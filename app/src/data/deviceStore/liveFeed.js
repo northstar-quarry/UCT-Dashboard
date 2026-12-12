@@ -49,13 +49,15 @@ const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
  * @param {(info:object) => void} [o.onFrame]  told each frame the LIVE consumer applied, after the overlay took it
  *                                           (its frameDone info). workerCore tells the pages (lib/minuteFrames/applied.js).
  *                                           It never reaches the overlay and can never cost it a frame.
+ * @param {object|null} [o.keep]           today's frames kept across a page reload (lib/minuteFrames/dayKeep.js): ONE for the
+ *                                           feed, handed to each consumer in turn; a replaced one can write nothing more to it
  * @param {() => boolean} [o.eth]            roll up the extended clock hours too (extHours.js); read per consumer
  * @param {(sym:string) => boolean} [o.ethKeeps]  ...of these tickers only, asked again each day (live.js ethKeeps); given, it
  *                                           decides alone: turned on while a consumer runs, the next day has them
  */
 const _bundled = () => ({ createMinuteFrameConsumer })
 
-export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null, eth = () => false, ethKeeps = null } = {}) {
+export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(), clock = now, accept = null, consumerOpts = {}, onFrame = null, eth = () => false, ethKeeps = null, keep = null } = {}) {
   let mod = null
   let consumer = null
   let generation = 0          // ⛔ a stopped consumer's catch-up still in flight writes NOTHING (see _sinkFor)
@@ -104,10 +106,22 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
     }
   }
 
+  /** The kept frames, for ONE consumer: once it is replaced it reads and writes none of them. */
+  function _keepFor(gen) {
+    if (!keep) return null
+    const live = () => gen === generation
+    return {
+      open: (...a) => (live() ? keep.open(...a) : Promise.resolve(null)),
+      cut: (...a) => { if (live()) keep.cut(...a) },
+      add: (...a) => { if (live()) keep.add(...a) },
+      repairedAt: (...a) => { if (live()) keep.repairedAt(...a) },
+    }
+  }
+
   function _create() {
     const gen = ++generation
     return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) }, ...consumerOpts,
+      sink: _sinkFor(gen), keep: _keepFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) }, ...consumerOpts,
     })
   }
 
@@ -145,15 +159,17 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       resyncs.reasons.push(reason)
       if (resyncs.reasons.length > 20) resyncs.reasons.shift()
       consumer.stop()
+      // a new seed changes which tickers are kept, never the frames; any other reason is that the frames were not right
+      if (reason !== 'seed') keep?.drop(reason)
       overlay.clear()
       consumer = _create()
       consumer.start()
       return true
     },
-    stop() { generation++; consumer?.stop(); consumer = null; starting = null },
+    stop() { generation++; consumer?.stop(); consumer = null; starting = null; keep?.close() },
     running: () => !!consumer,
     status: () => ({ running: !!consumer, visible: isVisible(), resyncs: { ...resyncs, reasons: [...resyncs.reasons] },
-      consumer: consumer?.status?.() ?? null, overlay: overlay.state() }),
+      consumer: consumer?.status?.() ?? null, overlay: overlay.state(), ...(keep ? { keep: keep.status() } : {}) }),
   }
   return api
 }

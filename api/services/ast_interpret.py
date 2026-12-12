@@ -1286,6 +1286,27 @@ def _cum_extreme_col(series: Sequence[float], higher: bool) -> List[float]:
     return out
 
 
+def _cum_extreme_since_col(series: Sequence[float], condition: Sequence[float], higher: bool) -> List[float]:
+    """⭐⭐ (2026-12-12) -- ``cummaxSince(source, condition)`` / ``cumminSince``: the highest / lowest ``source`` from the
+    most recent bar where ``condition`` was true (that bar included). ``na`` before the first true bar; an ``na``
+    condition is not a restart; an ``na`` source is held. MIRROR OF ``interpret.js::cumExtremeSinceCol``."""
+    out = [NAN] * len(series)
+    anchored, top = False, NAN
+    for i, v in enumerate(series):
+        c = condition[i] if i < len(condition) else NAN
+        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:
+            anchored, top = True, NAN
+        if not anchored:
+            continue                       # before the first anchor: no extreme
+        if not (isinstance(v, (int, float)) and math.isfinite(v)):
+            continue                       # out[i] stays NaN AND the anchored extreme is held
+        v = float(v)
+        if math.isnan(top) or (v > top if higher else v < top):
+            top = v
+        out[i] = top
+    return out
+
+
 def _cum_since_col(series: Sequence[float], condition: Sequence[float]) -> List[float]:
     """⭐⭐ E1 (2026-12-02) -- ``cumSince(source, condition)``: the running total of ``source`` from the most recent
     bar where ``condition`` was true (that bar included). ``na`` before the first true bar; an ``na`` condition is not a
@@ -2007,6 +2028,24 @@ def _crossing(a: Sequence[float], b: Sequence[float],
         if math.isnan(an) or math.isnan(bn) or math.isnan(ap) or math.isnan(bp):
             continue
         out[i] = 1.0 if fired(an, bn, ap, bp) else 0.0
+    return out
+
+
+def _crossing_any(a: Sequence[float], b: Sequence[float]) -> List[float]:
+    """Pine's ``ta.cross``: the SIDE changed, a tie keeping the last side (``interpret.js::crossAnyStep``, operation for
+    operation). ⛔ Not ``crossOver or crossUnder``: that pair also fires when the two leave a tie on the side they came
+    from (probe ``vw-cross-whole``, 2026-12-12). ``na`` where this bar's pair, or the one before it, is not known."""
+    out = _nan_col(len(a))
+    held = 0
+    for i in range(len(a)):
+        an, bn = a[i], b[i]
+        side = 1 if an > bn else -1 if an < bn else 0
+        before = held
+        if side:
+            held = side
+        if i == 0 or math.isnan(an) or math.isnan(bn) or math.isnan(a[i - 1]) or math.isnan(b[i - 1]):
+            continue
+        out[i] = 1.0 if side and before == -side else 0.0
     return out
 
 
@@ -3295,6 +3334,8 @@ FN: Dict[str, Callable[..., List[float]]] = {
     "cummax": lambda series: _cum_extreme_col(series, True),
     "cummin": lambda series: _cum_extreme_col(series, False),
     "cumSince": lambda series, condition: _cum_since_col(series, condition),
+    "cummaxSince": lambda series, condition: _cum_extreme_since_col(series, condition, True),
+    "cumminSince": lambda series, condition: _cum_extreme_since_col(series, condition, False),
     "wma": _window_fn("wma", _window_weighted_mean),
     "hma": lambda series, n: _hma_col(series, n),
     "sign": lambda series: [_guarded_sign(v) for v in series],
@@ -3307,6 +3348,7 @@ FN: Dict[str, Callable[..., List[float]]] = {
     "tieNewest": lambda series: list(series),
     "crossOver": lambda a, b: _crossing(a, b, lambda an, bn, ap, bp: an > bn and ap <= bp),
     "crossUnder": lambda a, b: _crossing(a, b, lambda an, bn, ap, bp: an < bn and ap >= bp),
+    "crossAny": lambda a, b: _crossing_any(a, b),
     # ── the indicators, bound to the server's own maths ────────────────────
     #
     # ⚠️ ``compute_rsi_raw`` and ``compute_macd_raw`` ALREADY TAKE A SERIES, so
@@ -5543,7 +5585,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
             at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
-        _name_chart_clock(opts, list(child_clock))
+        if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
+            _name_chart_clock(opts, list(child_clock))
     out = interpret(leaf_tree, bars, inputs, budget, scalars,
                     dict(opts or {}, **{DAILY_READ_COLUMNS: {"bars": bars if isinstance(bars, list) else [],
                                                               "columns": columns}}))
@@ -6526,7 +6569,7 @@ def window_hole_mask(tree: Any, bars: List[dict],
     _name_chart_clock(opts, sorted(codes))
     return mask
 _WITNESS_NESTED = ("sym", "tf", "tf_live", "tf_merge", "ltf")
-_WITNESS_WINDOW_CALLS = ("change", "crossOver", "crossUnder", "percentrank", "barsAgo")
+_WITNESS_WINDOW_CALLS = ("change", "crossOver", "crossUnder", "crossAny", "percentrank", "barsAgo")
 _WITNESS_FINITE = ("sma", "wma", "stdev", "sum", "dev", "median", "highest", "lowest", "highestbars", "lowestbars")
 
 #: ⭐⭐ RULING 1 -- the calls the left-edge measurement found answering a NUMBER on a bar whose window reaches before the
@@ -6698,6 +6741,16 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
             if out is None:
                 out = [0] * n
             out[i] = 1
+        # (2026-12-12) ``ta.cross`` keeps the side it last held through a tie, so on a chart that opens on a tie the first bar
+        # to leave it may cross or not: the side before the chart decides (the JS twin's ``edgeOf``)
+        if node.get("name") == "crossAny":
+            a, b = [[x["value"]] * n if x.get("type") == "num" else col_memo(x) for x in node["args"]]
+            j = f
+            while j < n and not (a[j] > b[j] or a[j] < b[j]):
+                j += 1
+            if f < j < n:
+                out = out if out is not None else [0] * n
+                out[j] = 1
         return out
 
     def unk(node: Any):
@@ -6898,9 +6951,10 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
     return mask if any(mask) else None
 
 
-#: ⭐⭐ ITEM 4 -- the ceiling ``_walk_two_starts`` compares ``two_start_steps`` against (``interpret.js``'s
-#: ``_twoStartCeiling``); tests may lower it.
-TWO_START_CEILING = [MAX_RECURRENCE_STEPS]
+#: ⭐⭐ ITEM 4 -- a bound on ``two_start_steps`` past which ``_walk_two_starts`` does not run start B (``interpret.js``'s
+#: ``_twoStartCeiling``). None ships (2026-12-12): B costs what A did, and each recurrence has its own ceiling. Priced in
+#: advance, an opening-range script was withheld whole past ~8,000 bars. Tests may lower it.
+TWO_START_CEILING = [math.inf]
 
 
 def two_start_steps(tree: Any, n: int) -> int:
@@ -7070,7 +7124,8 @@ def arg_extreme_tie_mask(tree: Any, bars: List[dict],
 
 def _reads_recurrence_binding(tree: Any) -> bool:
     """Does this subtree read a recurrence's own binding (``self``)? Such a tree
-    has no column outside the recurrence that runs it."""
+    has no column outside the recurrence that runs it. A whole ``accum(...)`` inside it runs its own ``self`` and is a
+    column (2026-12-12, ``interpret.js::readsRecurrenceBinding``)."""
     stack = [tree]
     seen = set()
     while stack:
@@ -7082,7 +7137,8 @@ def _reads_recurrence_binding(tree: Any) -> bool:
             return True
         args = node.get("args")
         if isinstance(args, list):
-            stack.extend(args)
+            bodies = _body_args_of(node)
+            stack.extend(a for k, a in enumerate(args) if k not in bodies)
     return False
 # C45 -- the bar-index shift analysis lives in its own module (it catches its own
 # "not provable"; this file may hold no ``try``). Re-exported: one authority, one name.
@@ -7100,10 +7156,10 @@ _BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "stochPine": (STOCH_FLAT_WIND
                           **{name: (VWAP_BEFORE_FIRST_ANCHOR,) for name in _ANCHOR_RESET_CALLS}}
 
 
-def _first_anchor_bar(anchor: Sequence[float], n: int) -> int:
+def _first_anchor_bar(anchor: Sequence[float], n: int, start: int = 0) -> int:
     """e95 (unit 2) -- ``interpret.js::firstAnchorBar``: the first bar whose anchor is finite and not 0 (the
     kernel's own reset test, ``_vwap_anchor_col``), or ``n`` when it never fires."""
-    for i in range(n):
+    for i in range(start, n):
         a = anchor[i] if i < len(anchor) else NAN
         if _finite(a) and a != 0:
             return i
@@ -7112,6 +7168,8 @@ def _first_anchor_bar(anchor: Sequence[float], n: int) -> int:
 
 #: ``interpret.js::WITNESS_CARRIED_CALLS``.
 _WITNESS_CARRIED_CALLS = frozenset(("ema", "rma", "rsi", "atr", "atrPine", "adx", "plusDI", "minusDI", "macd"))
+#: ``interpret.js::SO_FAR_CALLS``: running highs and lows, served "so far, on the loaded bars".
+_SO_FAR_CALLS = frozenset(("cummax", "cummin"))
 
 
 def builtin_witness_mask(tree: Any, bars: List[dict],
@@ -7127,17 +7185,20 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     found: List[tuple] = []
     # ``unbounded``: under any call that carries state; ``forever``: under one whose value a past bar
     # sets for good (``valuewhenOccurrence``, ``cum``, a recurrence) -- re-review R1
-    stack = [(tree, False, False, False)]
+    # ``hard``: forever for another reason than standing in an anchored call's source; ``resets``: those calls, outermost
+    # first, each with the source argument it was reached through (``interpret.js``, 2026-12-12)
+    # ``kept``: forever for a reason other than a running high / low served "so far" (``_SO_FAR_CALLS``)
+    stack = [(tree, False, False, False, False, (), False)]
     seen = set()
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded, forever = stack.pop()
+        node, nested, unbounded, forever, hard, resets, kept = stack.pop()
         if not isinstance(node, dict) or id(node) in seen:
             continue
         seen.add(id(node))
         name = node.get("name")
         if node.get("type") == "call" and name in _BUILTIN_WITNESS_CODES:
-            found.append((node, nested, unbounded, forever))
+            found.append((node, nested, unbounded, forever, hard, resets, kept))
         into = nested or node.get("type") in ("sym", "tf", "tf_live", "ltf")
         spec = functions.get(name) if node.get("type") == "call" and isinstance(name, str) else None
         keeps = bool(spec is not None and (spec.get("lookback") == SERIES_LOOKBACK or _is_stateful_call(node))
@@ -7145,8 +7206,12 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
         opened = unbounded or keeps or bool(spec is not None and name in _WITNESS_CARRIED_CALLS)
         args = node.get("args")
         if isinstance(args, list):
-            for a in args:
-                stack.append((a, into, opened, forever or keeps))
+            resetting = node.get("type") == "call" and name in _ANCHOR_RESET_CALLS
+            for k, a in enumerate(args):
+                source = resetting and k != 1          # argument 1 is the condition
+                stack.append((a, into, opened, forever or keeps, hard or (keeps and not source),
+                              resets + ((node, a),) if source else resets,
+                              kept or (keeps and name not in _SO_FAR_CALLS)))
     if not found:
         return None
     mask = [0] * n
@@ -7158,8 +7223,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
     def col_of(node: Any) -> List[float]:
         return _interpret_column(node, bars, inputs, budget, scalars, inner)
 
-    for node, nested, unbounded, forever in found:
+    for node, nested, unbounded, forever, hard, resets, kept in found:
         args = node.get("args") or []
+        carried, outermost = forever, node
         name = node.get("name")
         is_rci = name == "rci"
         # e95 (unit 2) -- an anchored VWAP, off the listing: unknown before the first bar its anchor fires on this
@@ -7176,8 +7242,19 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             if nested or _reads_recurrence_binding(node):
                 first = n
             else:
-                known = interpret(args[1], bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
-                first = _first_anchor_bar([NAN if v is None else v for v in known], n)
+                def known(anchor: Any) -> List[float]:
+                    got = interpret(anchor, bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
+                    return [NAN if v is None else v for v in got]
+                first = _first_anchor_bar(known(args[1]), n)
+                if first < n and not hard and resets:
+                    # the gap ends at each enclosing anchored call's own next known reset, where it starts fresh
+                    for call, source in reversed(resets):
+                        gap = max(0, max_lookback(source) - max_lookback(outermost))
+                        first = _first_anchor_bar(known(call["args"][1]), n, first + gap)
+                        outermost = call
+                    carried = False
+                if first < n and not kept:
+                    carried = False
             code_at = [VWAP_BEFORE_FIRST_ANCHOR if i < first else None for i in range(n)]
         elif _reads_recurrence_binding(node):
             continue      # never reached: a window over ``self`` is refused by the interpreter first
@@ -7196,7 +7273,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                 _, flags, edge = _stoch_pine_scan(col_of(args[0]), col_of(args[1]), col_of(args[2]), w, off_listing)
                 code_at = [STOCH_FLAT_WINDOW if flags[i] == 1 else STOCH_LEFT_EDGE if edge[i] == 1 else None
                            for i in range(n)]
-        reach = max(0, root_reach - max_lookback(node))
+        reach = max(0, root_reach - max_lookback(outermost))
         # only a flat-window flag is carried forever under a smoother; a left-edge flag reaches the
         # tree's own lookback and no further (review N1, ``builtinWitnessMask``)
         last_flat = -math.inf
@@ -7210,7 +7287,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             elif code:
                 last_edge = i
             flat_held = last_flat != -math.inf and (unbounded or i - last_flat <= reach)
-            edge_held = last_edge != -math.inf and (forever or i - last_edge <= reach)
+            edge_held = last_edge != -math.inf and (carried or i - last_edge <= reach)
             if flat_held or edge_held:
                 mask[i] = 1
                 held = True
@@ -9187,7 +9264,8 @@ def _interpret_column(ast: Any, bars: List[dict],
             base = (opts or {}).get("tf")
             if base is not None:
                 rb, rc = _tf_rank(base), _tf_rank(code)
-                if rb is not None and rc is not None and rc <= rb:
+                # a formula's read of the chart's own week or month is the bar before (``interpret.js``, 2026-12-12)
+                if rb is not None and rc is not None and (rc < rb or (rc == rb and kind != "tf")):
                     _refuse("interpret:timeframe",
                             "%r is not above %r \u2014 a higher-timeframe read can only "
                             "look UP from the bars it was handed, and %r cannot be "

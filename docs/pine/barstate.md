@@ -71,7 +71,27 @@ with the disclosure.
 were refused by ruling; the refusal is withdrawn because the reasoning was wrong about which end
 of the series moves. The fixture that motivated the re-examination is the vendor capture above.
 
-### ⛔ `barstate.isnew` is refused, by name
+### ⭐ `barstate.isnew` — RULING-ISNEW-CLOSED (2026-12-11): history served, newest bar blank
+
+Coordinator ruling, option 2, recorded beside RULING-0927 (`closedTable.json::_barstate._isnew_ruling`).
+`isnew` is now a clock column on both contracts and both lanes:
+
+- **1 on every bar before the newest.** A fetched history bar runs once, and that run is its
+  first. Witnessed by `tests/fixtures/vendor/barstate-full-spy-1d-closed-2026-09-10.json`: isnew
+  reads 1 on the four closed tail bars (`ruling0927.test.js` compares our column to them).
+- **BLANK on the newest bar, closed or forming**, for RULING-0927's reason, unchanged: there the
+  vendor's value is its own `ishistory` (0 while it holds the bar live, 1 once it lets it go,
+  `barstate-daily-timeline.json`), and nothing we receive says which.
+- It rides the realtime tri-state, so an untold fetch blanks it everywhere, like its siblings.
+- On the runtime lane a blank bool reads false in a condition, so a run that reads `barstate.isnew`
+  withholds its **whole newest bar** by name (`runtime:isnew-newest`): every column and drawing.
+- Repaint class: the clock leaf `isnew` (`forward: 1`, preview-repaints): the newest blank becomes
+  1 when the next bar arrives.
+
+To serve the newest bar: a capture that ties the vendor's release instant to something our
+calendar derives, plus a forming-bar reading.
+
+#### ⚰️ Before 2026-12-11: refused, by name
 
 > *requires per-tick evaluation; UCT evaluates once per bar.*
 

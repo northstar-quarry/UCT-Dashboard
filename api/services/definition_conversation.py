@@ -57,11 +57,12 @@ import logging
 import math
 import os
 import re
+import sys
 import time
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from jsonschema import Draft202012Validator
 
@@ -72,8 +73,12 @@ from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rule
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
 from api.services import reply_voice   # ⭐⭐ (2026-12-09, communication audit) the reply rules every lane shares
+from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read against the final build, every lane
+from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
+from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
@@ -560,8 +565,8 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "finished day")
 #: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
 #: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
-TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
-                 "build that, then add the rest.")
+#: (2026-12-12: never "just the main part first" over a request that has one part; a second try can get through)
+TOOK_TOO_LONG = "I ran out of time building that, so nothing changed. Try it again: a second try can get through."
 #: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
 #: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
 #: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
@@ -595,6 +600,11 @@ GUARD_AUDIT: Mapping[str, str] = {
         "apply"),
     # ⭐⭐ (2026-12-04 verify, a sealed run) a reply that says something drawn was removed, over a patch that removes
     # nothing drawn (a WORDING gate: soft on the last attempt, the build ships and the reply is corrected)
+    # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
+    # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
+    "envelope:unasked-removal": (
+        "the assistant also took away part of the indicator that your words did not name, so nothing was offered to "
+        "apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -631,7 +641,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D1) a read UCT does not serve right now (`formula_data_reads_uct.unserved_now`)
     "envelope:data-read-unserved": (
-        "the assistant read UCT data that is not served right now, so nothing was offered to apply"),
+        "the assistant read UCT data that is not being served right now, so nothing was offered to apply. Asking again will "
+        "not help until it is served"),
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
@@ -640,7 +651,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant read another series in place of the one you named, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
     "envelope:data-read-breadth": (
-        "the assistant read a breadth series that is not served to a formula right now, so nothing was offered to apply"),
+        "the assistant read a breadth series UCT is not serving right now, so nothing was offered to apply. Asking again "
+        "will not help until it is served; a count of UCT's own universe can be built instead"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -698,9 +710,9 @@ GUARD_AUDIT: Mapping[str, str] = {
     "envelope:asked-twice": (
         "the assistant asked its question a second time instead of building with its first choice, so nothing was "
         "offered to apply"),
-    # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
-    "envelope:false-limit": (
-        "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-11) `check_undeclared_limit`: an edit turned down with nothing named that stops it
+    "envelope:undeclared-limit": (
+        "the assistant turned down a change without naming what prevents it, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -761,10 +773,6 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant changed a part of the indicator that was left out of what it could read, to fit the turn, so "
         "nothing was offered to apply"),
     # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
-    # ⭐⭐ (2026-12-06, Deepvue fault "mixed-scale series in one pane") `check_mixed_scale` (a WORDING-class gate: soft)
-    "envelope:mixed-scale": (
-        "the assistant put lines of very different sizes in one pane, so the smaller one would read as flat, and "
-        "nothing was offered to apply"),
     # ⭐⭐ (2026-12-07, self-verification) `check_self_verify`: a new build run on the chart's own bars that does not do what
     # was asked (a WORDING-class gate: soft, its last attempt ships with UCT's line)
     "envelope:self-verify": (
@@ -854,6 +862,11 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
         "the indicator view sent with this turn is not one the assistant can read"),
     # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
     # "did not follow the change format" for an answer refused at its last attempt
+    # ⭐⭐ (2026-12-11, lane L) the two limits a script lane takes over (`SCRIPT_LANE_GATES`): no repair, so no guard
+    "envelope:column-cap": (
+        "this needs more lines and colour rules than one formula indicator can hold, so nothing was offered to apply"),
+    "unsupported:running-memory": (
+        "this has to remember further back than a formula can, so nothing was offered to apply"),
     "envelope:schema": (
         "the UCT Agent's answer was not in a form the chart can read, so nothing was changed. Asking again, or "
         "in other words, usually works"),
@@ -875,6 +888,9 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
     "envelope:revision": (
         "the assistant's change was written against a different version of this "
         "indicator, so nothing was offered to apply"),
+    "unsupported:period-reach": (
+        "this chart's bars may not reach back to the start of that period, so I drew nothing under its name; open a daily "
+        "chart and ask again there"),
     "unsupported:running-value": (
         "the indicator would need a kind of running value the assistant cannot write yet"),
     "unsupported:scalar": (
@@ -896,14 +912,15 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
         "an indicator made here may read at most %d other symbols"
         % int(json.loads(CROSS_CONTEXT_PATH.read_text(encoding="utf-8"))["maxOtherSymbols"])),
     "unsupported:timeframe": (
-        "a formula can read the weekly or monthly timeframe inside it, and no other"),
+        "an indicator here can read 30-minute, 1-hour, 2-hour, 4-hour, daily, weekly or monthly bars on a chart of "
+        "shorter bars, and no other timeframe"),
     "unsupported:symbol-unasked": (
         "the change that came back reads a symbol your request did not name, so nothing "
         "was offered to apply"),
 }
 
 #: what the member reads after the first-person sentence of a refused build: the way forward
-REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+REFUSAL_WAY_FORWARD = "Ask again: a second try can get it right."
 #: the audit sentence's own words that read wrongly once "the assistant" is "I"
 _FIRST_PERSON_FIXES = (
     ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
@@ -939,6 +956,11 @@ REFUSALS: Mapping[str, str] = {gate: member_voice(said) for gate, said in _REFUS
 
 #: Gates that END the turn with no repair: about this door's limits, not a
 #: mistake the model could correct.
+#: ⭐⭐ (2026-12-11, lane L) an answer that needs more columns than an indicator holds, and a running value that must
+#: remember further back than one can reach: with a script lane open, neither is repaired into a smaller build (a ribbon
+#: of ten lines came back with three coloured). The registry's ``needs`` name these gates (`capability_registry.need_gates`).
+COLUMN_CAP_GATE = "envelope:column-cap"
+RUNNING_MEMORY_GATE = "unsupported:running-memory"
 #: ⭐⭐ (2026-12-03, frontier F002 / F009; review of #3851) A FORMULA TOO LARGE ONCE ITS OFFERED FUNCTIONS ARE WRITTEN OUT
 #: (`call_expansions.TOO_LARGE` / `TOO_DEEP`). Deterministic for what the member asked (a Parabolic SAR flip reads its
 #: direction now and a bar ago, 2 x 561 terms against a cap of 1,000), so no repair is paid for: the first refusal ends
@@ -953,9 +975,10 @@ EXPANSION_SIZE_GATE = "resolve:expansion-size"
 #: one-line answer), and the door hands the turn to the script lane, which counts releases in a loop
 #: (`script_release_rule`). The gate keeps its one owner and its one repair (`test_door_each_guard_says_what_happened`).
 RELEASE_TERMS_MAX = 6
-_TERMINAL_GATES = frozenset({"unsupported:node", "unsupported:scalar",
+_TERMINAL_GATES = frozenset({"unsupported:period-reach", "unsupported:node", "unsupported:scalar",
                              "unsupported:symbol-ambiguous", "unsupported:symbol-count",
                              "unsupported:symbol-unasked", EXPANSION_SIZE_GATE})
+_TERMINAL_GATES |= {COLUMN_CAP_GATE, RUNNING_MEMORY_GATE}
 
 # ⭐⭐ 2026-11-18 -- TWO GUARDS, ADDED AFTER THE CONTRACT-CHECK INCIDENT (`_contract_errors` says what
 # happened). The check itself is linear now. These bound the two things nothing bounded:
@@ -1029,6 +1052,38 @@ _TURN_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextV
 #: True when the last model call made on this thread was given the TURN's remaining time as its read bound (shorter than
 #: the client's own), set by `_call_timeout`.
 _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_turn_bound_call", default=False)
+#: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
+_CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
+_CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
+#: ⭐⭐ (2026-12-12) THE FORMULA CALL'S TIME BOX, `DOOR_FORMULA_BOX_S` seconds (30 unless set; 0 = off). On an ask a formula
+#: cannot hold, the formula call thinks for 60-75 s and the turn ends with nothing; a script writes the same ask in about
+#: 30 s. A NEW indicator's first formula call that has no answer after this long is stopped and the script lane builds it
+#: with the rest of the turn (`_with_script_lane`). Of 184 first formula calls in two eval arms, 11 of the 128 that built
+#: ran past 30 s, and 16 of the 56 that did not.
+FORMULA_BOX_ENV = "DOOR_FORMULA_BOX_S"
+FORMULA_BOX_DEFAULT_S = 30.0
+FORMULA_BOX_MIN_S, FORMULA_BOX_MAX_S = 15.0, 60.0
+#: the least of the turn a boxed call must leave for the script call, or the call is not boxed at all
+BOXED_SCRIPT_MIN_S = 40.0
+_FORMULA_BOX: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_formula_box", default=None)
+
+
+def formula_box_s() -> Optional[float]:
+    """The seconds this turn's first formula call may take before a script lane takes over, or None: switched off, not a
+    number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script. Never raises."""
+    try:
+        box = float((os.environ.get(FORMULA_BOX_ENV) or "").strip() or FORMULA_BOX_DEFAULT_S)
+    except ValueError:
+        return None
+    left = turn_seconds_left()
+    if not FORMULA_BOX_MIN_S <= box <= FORMULA_BOX_MAX_S or left is None:
+        return None
+    return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None
+
+
+def turn_ceiling_s() -> float:
+    """The turn's wall-clock ceiling, read now (a deployment or rig may set `TURN_CEILING_S`)."""
+    return float(TURN_CEILING_S)
 
 
 def turn_seconds_left() -> Optional[float]:
@@ -1045,6 +1100,9 @@ def turn_seconds_left() -> Optional[float]:
 _PICTURE_FORMULA: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_formula", default=False)
 PICTURE_SCRIPT_RESERVE_S = 40.0
 PICTURE_FORMULA_MIN_S = 20.0
+#: ⭐⭐ (2026-12-11, lane L) set around a formula turn that has a script lane behind it: "bench" when the turn edits the
+#: indicator on the bench, "new" otherwise; "" when no script lane is open (then a limit is repaired, as before).
+_SCRIPT_LANES: "contextvars.ContextVar[str]" = contextvars.ContextVar("door_script_lanes", default="")
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
@@ -1096,6 +1154,23 @@ def schema_repair_fits() -> bool:
         return True
     expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
     return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected
+
+
+#: ⭐⭐ (2026-12-12) A REPAIR OF A REFUSED ANSWER IS SHORTER THAN A LONG FIRST CALL. `another_call_fits` expects 1.5 x the
+#: first call, so after a 37 s call it declined a repair with 55 s of the turn left and the member got nothing. Measured on
+#: the thinking door: after a first call of 25 s or more, 16 JavaScript repairs took 14-26 s and every formula repair that
+#: answered took 4-23 s. Without the repair the turn builds nothing, so a repair that runs out its time costs no build.
+REPAIR_EXPECTED_MAX_S = 30.0
+
+
+def refused_repair_fits() -> bool:
+    """Is there room to repair an answer that is otherwise REFUSED, in the lane that wrote it? Like `another_call_fits`,
+    with the expected length held to `REPAIR_EXPECTED_MAX_S`. Never for a hint, or for a hand-off to another lane."""
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))
+    return left - TURN_MARGIN_S >= expected and left >= CALL_MIN_SECONDS
 
 
 def schema_fields(detail: Any) -> str:
@@ -1194,6 +1269,37 @@ def _turn_cut_error(cause: Optional[BaseException] = None) -> BaseException:
 
 
 def door_create(shared: Any, **request: Any) -> Any:
+    """ONE door model call, in ANY lane, in the door's CALL SHAPE (`door_call_shape`: today's forced call, or the
+    `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
+    from api.services import door_call_shape
+    once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    box = _FORMULA_BOX.get()
+    if box is not None:                                      # the first formula call only: its repair is not boxed
+        _FORMULA_BOX.set(None)
+        boxed = _CALL_CAP_S.set(box)
+        try:
+            return door_call_shape.create(once, request, turn_seconds_left)
+        finally:
+            _CALL_CAP_S.reset(boxed)
+    share = door_call_shape.deadline_share() if door_call_shape.is_auto() else 0.0
+    if not share or turn_seconds_left() is None:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    # ⭐ (2026-12-11) THE PER-CALL DEADLINE (`door_call_shape.deadline_share`): this call may run `share` of the turn's
+    # ceiling; cut there with room left, ONE re-ask at effort low runs on the rest of the turn's own bound.
+    cap = _CALL_CAP_S.set(share * turn_ceiling_s())
+    try:
+        return door_call_shape.create(once, request, turn_seconds_left)
+    except Exception:
+        left = turn_seconds_left()
+        if not _CALL_CAP_FIRED.get() or left is None or left < door_call_shape.FALLBACK_MIN_LEFT_S:
+            raise
+    finally:
+        _CALL_CAP_S.reset(cap)
+    door_call_shape.STATS["deadline_fallbacks"] += 1
+    return door_call_shape.create(once, door_call_shape.fallback_request(request), turn_seconds_left)
+
+
+def _door_create_once(shared: Any, **request: Any) -> Any:
     """ONE door model call, in ANY lane: the answer message, or the SDK's error (an `APITimeoutError` when the turn's
     bound cut it, with `_TURN_BOUND_CALL` set). Streamed inside a bounded turn (see above), else `bounded_client`'s
     unstreamed call. The answer is the same `Message` either way (`get_final_message`)."""
@@ -1203,6 +1309,16 @@ def door_create(shared: Any, **request: Any) -> Any:
         return bounded_client(shared).messages.create(**request)
     import httpx
     wall = max(1.0, left - max(TURN_MARGIN_S, STREAM_RESERVE_S))
+    if _PICTURE_FORMULA.get():
+        # ⭐⭐ (2026-12-12) A STREAMED PICTURE FORMULA CALL LEAVES THE SCRIPT ITS ROOM TOO. The reserve was written for the
+        # unstreamed call (`_call_timeout`) and did nothing once door calls streamed (2026-12-09): two pictures wrote a
+        # formula to its output limit for 71-81 s and the turn ended with no script tried.
+        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))
+    capped = _CALL_CAP_S.get()
+    capped = capped is not None and capped < wall
+    if capped:
+        wall = max(1.0, _CALL_CAP_S.get())
+    _CALL_CAP_FIRED.set(False)
     base = getattr(shared, "timeout", None)
     read = base.read if isinstance(base, httpx.Timeout) else base
     silence = float(read) if isinstance(read, (int, float)) and not isinstance(read, bool) and read > 0 else wall
@@ -1212,6 +1328,7 @@ def door_create(shared: Any, **request: Any) -> Any:
     ends = time.monotonic() + wall
     fired = threading.Event()
     _TURN_BOUND_CALL.set(False)
+    door_call_times.streaming()
     with client.messages.stream(**request) as live:
         def cut() -> None:
             fired.set()
@@ -1225,6 +1342,7 @@ def door_create(shared: Any, **request: Any) -> Any:
         cause: Optional[BaseException] = None
         try:
             for _event in live:
+                door_call_times.first_event()
                 if time.monotonic() >= ends:
                     fired.set()
                     break
@@ -1239,6 +1357,7 @@ def door_create(shared: Any, **request: Any) -> Any:
         finally:
             timer.cancel()
     _TURN_BOUND_CALL.set(True)                      # the TURN's bound ended it: the turn's timeout, as unstreamed
+    _CALL_CAP_FIRED.set(capped)                     # ... or the per-call deadline, short of the turn's
     raise _turn_cut_error(cause)
 
 
@@ -1299,12 +1418,14 @@ def answer_size_problem(answer: Any) -> Optional[str]:
 _SIZED_FORMULA_KEYS = frozenset({"tree", "when"})
 
 
-def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, Any]]:
+def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str, Any]] = None,
+                  times: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     """Run one turn on its own thread and wait at most `TURN_CEILING_S` for it. Its result, or None
     when the ceiling passed: `cancelled` is then set, so the turn makes no further model call, and
     whatever it goes on to conclude is discarded (a model call already in flight is paid for and
     recorded in the ledger by the turn itself). What the member ANSWERED to one of the door's
-    questions is theirs and was remembered when they said it, before any call."""
+    questions is theirs and was remembered when they said it, before any call. ``kept``: the box this
+    turn's lanes hold a finished build in (`kept_build`)."""
     box: Dict[str, Any] = {}
     done = threading.Event()
     started = time.monotonic()
@@ -1313,6 +1434,8 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
+        kept_build.open_turn(kept)
+        door_call_times.open_turn(times)
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -1328,6 +1451,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     if done.wait(ceiling):
         return box["result"]
     cancelled.set()
+    kept_build.close(kept)
     logger.error("[converse] a turn passed its %.0f s ceiling: the member was answered and their slot freed",
                  ceiling)
     return None
@@ -1504,6 +1628,46 @@ DATA_READ_RELEASES_REPAIR = (
     "close. To compare or average its releases (a monthly series' year over year, a weekly one's 4-week average), with "
     "x = sym('{read}', close) and release = x != offset 1 of x: the value n releases back is valuewhenOccurrence(release, "
     "x, n), so year over year of a monthly series is (x / valuewhenOccurrence(release, x, 12) - 1) * 100.")
+#: ⭐⭐ (2026-12-12, canary session_seasonal-006, lane L) A TOTAL THAT RESETS HAS NO WINDOW. "reset each year" was an accum
+#: over 300 bars: on 5-minute bars that is four sessions, so from mid-January on a four-session total was labelled year to
+#: date. `cumSince` carries from the reset itself. The thinking model writes `cumSince(x, isfirst || <a new year>)`, which
+#: starts a partial total at the first loaded bar under the same label: the same wrong number where the chart's bars
+#: begin after January (`mend_period_totals`, `check_period_reach`).
+#: ⭐⭐ (2026-12-12, canary stats_table-008 "longest recovery", found by lane V) a count restarted at each new low since a
+#: high is a count whose EVENT reads a running low, which the engine withholds on every chart. The low and its bar are kept
+#: as ONE number instead, whose event is the high alone. Exact against a hand count of all 383 recoveries of AAPL's history.
+RECOVERY_TIME_RULE = (
+    "TIME FROM A DRAWDOWN'S LOW BACK TO A NEW HIGH, with H = close >= highest(close, 252) and n = cumSince(1, H): the lowest "
+    "close since the high and its bar are one number, k = cumminSince(round(close * 10000) * 10000 - n, H), so a recovery is "
+    "r = offset 1 of (n + 1 - (10000 - mod(k, 10000))) bars on the bar it ends, Z = H && !(offset 1 of H), and the longest of "
+    "the last year is sum(Z, 252) == 0 ? 0 / 0 : highest(Z ? r : 0, 252), blank when none ended in it; "
+    "say in `reply` that it counts from the last day at the low and needs about two years of bars. Never cumSince over an event that reads cumminSince or "
+    "cummaxSince: it is blank on every chart. ")
+TOTAL_SINCE_RULE = (
+    "A TOTAL THAT STARTS AGAIN on a new year, quarter, month, week or session, at each earnings report or at any other "
+    "event E is cumSince(x, E): the total of x from the last bar E was true, that bar included (year to date volume is "
+    "cumSince(volume, year != offset 1 of year); a compounded return since E is exp(cumSince(ln(1 + r), E)) - 1). Never "
+    "an accum, which adds only its own last `warmup` bars, and never with isfirst in E: a total that began at the first "
+    "loaded bar is not a year to date. THE HIGHEST OR LOWEST SINCE E is cummaxSince(x, E) / cumminSince(x, E) the same way, "
+    "never an accum and never highest / lowest over a guessed length: this year's high is cummaxSince(high, year != offset 1 "
+    "of year). These three may sit inside one another (E itself reads none of them): the largest drop from a high so far "
+    "this year, in percent, is 100 * cumminSince(close / cummaxSince(close, E) - 1, E). " + RECOVERY_TIME_RULE + "Since a DATE the member names, with D "
+    "its number, E is time >= D && offset 1 of time < D. "
+    "Before the first E on the chart each is blank, and `reply` says so in one clause. "
+    "ON A CHART BELOW A DAY a year's, quarter's or month's total of `volume`, high of `high` or low of `low` is the last "
+    "finished day's value off daily bars joined with today's so far, beside any other line: with Y = tf(year, D) == year, the "
+    "year's volume is (Y ? tf(cumSince(volume, year != offset 1 of year), D) : 0) + cumSince(volume, sessionfirst), and its "
+    "high is Y ? max(tf(cummaxSince(high, year != offset 1 of year), D), T) : (T > 0 ? T : 0 / 0) with T = "
+    "cummaxSince(regularhours ? high : 0, sessionfirst), since a day's bar holds the regular session alone (a low: min, with "
+    "regularhours ? low : 1000000000 and T < 1000000000). Never for a value that means something else on a day's bar (a sum of each bar's move, a "
+    "count of bars, the highest close): that total, high or low is calculated on daily bars: add "
+    "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line runs through "
+    "the last finished day. That setting moves the WHOLE indicator and lines only: when the request also needs lines of the "
+    "chart's own bars, or marks, this part is a second indicator (`note`). Only when the member asks for today's live bars "
+    "in it write cumSince(x, isfirst || E) on the chart's bars and name it for what it counts, never for the period "
+    "(\"Total since the chart's first bar\", never \"YTD\"). "
+    "An accum total is only for a fixed number of bars the member "
+    "names. ")
 #: ⭐⭐ (2026-12-02, final sweep T176) "IV rank over WHATEVER HISTORY THERE IS": a 252-bar highest / lowest is blank on
 #: a read whose history is shorter (UCT's options log began 2026-09-30); the running extreme since the read began is
 #: the member's window.
@@ -1558,6 +1722,33 @@ DISCLOSED_STAND_IN_RULE = (
     "(\"I had to count back to ..., not ...\"), do not build it and explain: set disposition unsupported, name the "
     "one thing a formula here cannot hold, and OFFER the nearest thing in one sentence. When you decline, the door "
     "can still have what was asked written as a script; when you build something else, it never does.\n")
+
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "no clarifying question": ambiguous_clarify-001/-002/-003/-006 at
+#: 518f57, ten of the same class at 902e6c) A KIND OR A QUALITY IS NOT AN INDICATOR. "Make me a momentum indicator" was
+#: built as Momentum(10), "when a stock is tight" as three-weeks-tight, "the good breakouts" as a 52-week high on volume
+#: and "a trend indicator for swing trading" as a 20/50/200 stack: each a guess between builds that DRAW DIFFERENT THINGS,
+#: shipped as if the words had settled it. Then the member's answer ("2-6 week holds", "volume 50% above average and RS
+#: at new high") was met with a second question and never built. The STANDARD READING rule was written for words with
+#: one reading; a kind of indicator, or a judgement word, has several, and the model took its first as standard.
+#: Comprehension, not a word list: the model decides whether the words name an indicator or a rule.
+UNSETTLED_KIND_RULE = (
+    "  * A KIND OR A QUALITY IS NOT AN INDICATOR. A NEW build whose words name only a kind of indicator (\"a momentum "
+    "indicator\", \"a trend indicator for swing trading\", \"something for volatility\") or a judgement (\"when a stock is "
+    "tight\", \"the good breakouts\", \"strong stocks\", \"the Webby thing\"), and no indicator, rule or number that picks "
+    "one, is REQUIRED information when the builds traders mean by those words DRAW DIFFERENT THINGS (ROC, RSI, MACD or "
+    "relative momentum; tight closes, a narrow range or a low ATR%; a breakout on volume, from a long base or with RS "
+    "at a high). Do not pick one and build it: set disposition clarify, `ops: []`, and ask ONE short question with 2-4 "
+    "`choices`, each a concrete build with its numbers (\"ROC over 63 bars\", \"RSI 14\"), the FIRST being the one you "
+    "would build by default, and say in `reply` that you will build that one if they just say go. This is NOT for a "
+    "named indicator or setup that has a standard definition (MFI, a TTM squeeze, a pocket pivot, a stalling day: build "
+    "it at its standard settings), NOT for a number or a detail the words leave open (that is an assumption), NOT for "
+    "an edit of what is already built, and NOT when the member leaves the choice to you (\"you pick\", \"your best "
+    "guess\", \"default\", \"surprise me\"): then build the first reading and say it in `assumptions`.\n"
+    "  * AN ANSWER IS BUILT, NEVER ASKED AGAIN. A follow-up that answers a question or narrows what was built (a horizon "
+    "such as \"2-6 week holds\", a definition, one of the readings, a threshold) is a change: build it now. Anything it "
+    "still leaves open takes its common default (an RS line is the close over SPY; a horizon in weeks is that many "
+    "trading days times five), said in `assumptions`, with the alternative as the ONE closing offer of `reply`. Never "
+    "answer a member's answer with another question.\n")
 
 #: The exit a repair note gives when the thing asked for cannot be written: the same words wherever a note teaches
 #: another way to write it. ⚰️ The compared-with-itself note taught percentrank (HOW MANY bars of a window are above
@@ -1778,7 +1969,38 @@ STYLED_LEVEL_RULE = (
 #: (`second_indicator_ask`, on an `unsupported` answer or on a `change` that built the part that belongs here), and the
 #: door writes it on the script lane as an indicator of its own, which the window draws in one tap beside the one being
 #: built (`_with_script_lane`). Where the script lane is closed, the door says how to add it (`SECOND_INDICATOR_HOW_LINE`).
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "unneeded question": style_heavy-024) AN EDIT OF NOTHING BUILT IS A BUILD.
+#: "Give the breakout markers ... a large upward triangle in gold" on an empty indicator was answered "there are no
+#: breakout markers to restyle yet, tell me what a breakout should be" and nothing was built, while the reply itself named
+#: the default it would use. The style the member asked for is the request; the thing it styles takes its common default.
+EDIT_OF_NOTHING_RULE = (
+    "  * AN EDIT OF NOTHING BUILT IS A BUILD. A change asked of a part the view does not hold yet (a style, colour, "
+    "length or marker for \"the breakout markers\", \"the moving average\", \"the signal\" on an EMPTY indicator) is a "
+    "change: build that part at its common default (a breakout is the close crossing above the prior 20-bar high; a "
+    "moving average is the 20-bar simple average of the close) WITH the change asked, say the default in `assumptions`, "
+    "and offer another definition as the ONE closing offer of `reply`. Never answer that there is nothing to change yet. "
+    "A part named only by a kind or a judgement (\"the good setups\") is not this: ask about it in ONE question with your default first (MISSING INFORMATION).\n")
 SECOND_INDICATOR_NOTE = "Second indicator:"
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: house_gallery-007) A PART ONLY A SCRIPT DRAWS IS DECLARED, NOT DROPPED.
+#: "anchored VWAP from the last earnings bar ... and say which anchor was used in the label" was built without the label,
+#: its reply saying "a formula here draws no free text labels, so that part needs a script": the member asked for every
+#: part, the script lanes draw it, and the hand-off (`ok_with_lane_limit`) reads only the limit sentences the capability
+#: registry knows by their words. The formula lane now DECLARES such a part in `note` (structure, never the reply's
+#: words), and the door has the whole request written by a script lane; the formula build stands when that does not build.
+NEEDS_SCRIPT_NOTE = "Needs a script:"
+NEEDS_SCRIPT_RULE = (
+    "DECIDE THE LANE FIRST, BEFORE WORKING OUT ANY FORMULA. WHAT A FORMULA CANNOT HOLD IS DECLARED BY NAME, NEVER DROPPED, "
+    "SHRUNK OR ONLY OFFERED. Read the request against this list and do not draft a formula to see whether one could be "
+    "bent to fit. These needs are a script's: "
+    + capability_registry.needs_text("formula") + ". When the request (or an edit of the indicator in the view) has one, "
+    "write `note` as \"" + NEEDS_SCRIPT_NOTE + " \" then its id, a colon and the part in plain words (\""
+    + NEEDS_SCRIPT_NOTE + " event_text: which anchor was used\"). When the need is the point of the request, answer "
+    "`unsupported` with that note, no ops and a reply of one short sentence: the door has the WHOLE request written by a "
+    "script lane at once, so never build a smaller version first (three of ten lines coloured, eight rows of ten with "
+    "two columns missing). When it is one part among others, build the rest with that note: your build stands only if "
+    "the script cannot be written. Everything else is yours to build: a part you choose to leave out, a restyle, a mark "
+    "the view does not hold yet (add it at its common default with the style asked), or data UCT does not serve is never "
+    "declared this way.")
 #: ⭐⭐ (2026-12-02, variety set dev V048) ANOTHER INDICATOR ADDED TO ONE ALREADY BUILT IS A CHANGE. "Add RSI 14 below it"
 #: on a MACD was refused as "an indicator draws in one place". An indicator in its own pane holds another pane reading.
 SAME_PANE_RULE = (
@@ -1914,6 +2136,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
     "sentence of `reply` (its ONE closing offer). Ask only when no reasonable default exists.\n"
+    + EDIT_OF_NOTHING_RULE +
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -1932,7 +2155,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  `reply` is shown to the member as your words; the read-back of the indicator is "
     "computed separately from the RESULT. Keep it to at most four short sentences of "
     "plain English: no formula syntax unless the member used it, no internal names, "
-    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + "\n"
+    "ids or field names. " + reply_voice.ONE_NEXT_STEP_RULE + " " + reply_voice_shape.REPLY_SHAPE_RULE + "\n"
     + READ_BACK_TIMING_RULE +
     "\n"
     "SOURCE OF TRUTH AND DATA\n"
@@ -2047,7 +2270,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "setting's value (set_input) also sets it on the chart being edited when the member saves. Informational "
     "only: nothing here places an order. When the member NAMES the indicator or an output "
     "(\"call it My Trend\"), use exactly their words; to rename later, rename_definition / "
-    "rename_output. Use only what `capabilities` lists.\n"
+    "rename_output. When an edit changes the symbol, market, timeframe or source that a line's label or the indicator's "
+    "name says, or otherwise makes a label untrue, rename it in the same patch, unless the member chose that name. Use only what `capabilities` lists.\n"
     f"  * At most {MAX_OPS} ops per turn.\n\n"
     "TREES\n"
     "  A tree is the canonical node shape and nothing else:\n"
@@ -2159,9 +2383,10 @@ CONVERSE_SYSTEM_PROMPT = (
     "year` for a year, `monthfirst` for a month, `weekfirst` for a week, and `monthfirst && (month == 1 || "
     "month == 4 || month == 7 || month == 10)` for a quarter. The year to date percent change is the close "
     "against the prior year's last close: valuewhen(year != offset 1 of year, offset 1 of close, 300). This "
-    "year's running high is accum(high, year != offset 1 of year ? high : max(self, high), 300). The last "
+    "year's running high is cummaxSince(high, year != offset 1 of year). The last "
     "argument of `valuewhen` is a WINDOW in bars and must reach back past the event (a year of daily bars "
-    "is about 252): never 1, which is blank on every bar but the event's own. These need no date, so never "
+    "is about 252): never 1, which is blank on every bar but the event's own. " + TOTAL_SINCE_RULE
+    + "These need no date, so never "
     "ask for one. The dates of the next paragraph are for an ANCHOR only (an anchored VWAP from the start "
     "of this year).\n"
     "  A DATE THE MEMBER NAMES BY THE CALENDAR (\"this year\", \"year to date\", \"this quarter\", \"since the start of the month\", \"this week\"): you do NOT know today's date, so never work out "
@@ -2241,14 +2466,14 @@ CONVERSE_SYSTEM_PROMPT = (
     "between 0 and 1. `warmup` is a plain whole number up to "
     + str(LOOKBACK_CAP[LOOKBACK_RECURRENCE]) + ": use 300 unless the member asks. " + HOW_FAR_BACK_RULE
     + "`self` exists ONLY inside an accum's update; one accum never sits inside another "
-    "(give the inner one its own output's formula instead). A TOTAL THAT NEVER FORGETS (on-balance "
+    "(give the inner one its own output's formula instead; cumSince, cummaxSince and cumminSince are not accums and do nest). A TOTAL THAT NEVER FORGETS (on-balance "
     "volume, an accumulation and distribution line, any \"running total\" or \"cumulative\" value with no "
     "window) is cum(x): the running total of x over every bar of the loaded history. On-balance volume is "
     "cum(close > offset 1 of close ? volume : close < offset 1 of close ? 0 - volume : 0). It is NEVER an "
     "accum: an accum over W bars is that total's CHANGE across the last W bars, a different line. Only "
     "when the member names a window (\"over the last 300 bars\") is it sum(x, N).\n"
     "  A RUNNING VALUE THAT STARTS ON A DATE the member names (\"a trailing stop from my entry on 2 June "
-    "2026\", \"the highest high since 3 March\", \"count the up days since 1 May\") has NO value before "
+    "2026\", \"an average that adapts from 3 March\") has NO value before "
     "that date and STARTS FRESH on the first bar on or after it: on that bar it is its starting value "
     "itself, and only the bars after it read `self`. With D that date's number from `uct_language_notes.dates`, write "
     "time < D ? 0 / 0 : accum(start, offset 1 of time < D ? start : update, 900). The stop two ATRs under "
@@ -2259,12 +2484,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "above its first number. Do not draw the unstarted level before the date; when the member wants that "
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
     # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
-    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
-    "\"the lowest low since the last gap up\", \"count the bars since the last cross\") is an accum whose update starts "
-    "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
-    "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
+    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT: with E the event's condition, the highest close since price last closed "
+    "above the 21 EMA is cummaxSince(close, E) and the lowest low since the last gap up is cumminSince(low, E), never an "
+    "accum. A stop that restarts at the event and only rises until it happens "
     "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
-    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length.\n"
+    "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length. A TOTAL or a "
+    "COUNT since an event (the volume since the last gap, the bars since the last cross, the gain since the last "
+    "signal) is never an accum either: it is cumSince(x, E), with x = 1 to count bars.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
@@ -2391,11 +2617,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * " + VOLUME_PROFILE_RULE + ".\n"
     "  * A TRADER TERM (a setup or pattern name) that `trader_terms` in <uct_language_notes> does not define and the "
     "member's words do not spell out is REQUIRED information: ask what it should mark. Never guess its meaning.\n"
+    + UNSETTLED_KIND_RULE +
     "  * A PICTURE (`picture` in <uct_language_notes>): build what the picture shows; every number you take from it is "
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
     "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
-    "goes in `reply`.\n\n"
+    "goes in `reply`. " + NEEDS_SCRIPT_RULE + "\n\n"
     "VOCABULARY\n"
 )
 
@@ -3713,18 +3940,22 @@ def one_sided_ask(message: Any) -> bool:
 
 def _abs_of_a_distance(node: Any) -> bool:
     """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
-    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
-    def walk(n: Any):
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one. ⛔⛔ (2026-12-12, canary state_machine-007: 3 of 3
+    hits in four arms were false) Nor is abs(state): a running value (`accum`) HOLDS a state built from a distance, it
+    is not one, so abs(trend) < 1 ("neutral") is never read through to the price inside it."""
+    def walk(n: Any, into_state: bool = True):
         if isinstance(n, Mapping):
             yield n
+            if not into_state and n.get("type") == "call" and n.get("name") == "accum":
+                return
             for v in n.values():
-                yield from walk(v)
+                yield from walk(v, into_state)
         elif isinstance(n, list):
             for v in n:
-                yield from walk(v)
+                yield from walk(v, into_state)
     for n in walk(node):
         if n.get("type") == "call" and n.get("name") == "abs":
-            inner = list(walk(n.get("args") or []))
+            inner = list(walk(n.get("args") or [], into_state=False))
             has_price = any(x.get("type") == "series" for x in inner)
             has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
             if has_price and has_line:
@@ -3804,7 +4035,8 @@ def lookback_repair(tree: Any = None) -> str:
 RUNNING_EXTREME_RULE = (
     "\"All-time\", \"ever\" and \"since the start\" are never a window: the highest or lowest so far is cummax(x) / "
     "cummin(x) (the all-time high is cummax(high), a new all-time high is high >= cummax(high), the highest volume ever "
-    "is cummax(volume)), and a running total since the last bar a condition was true is cumSince(x, condition) "
+    "is cummax(volume)); since the last bar a condition was true, the running total is cumSince(x, condition) and the "
+    "highest or lowest is cummaxSince(x, condition) / cumminSince(x, condition) "
     "(an anchored VWAP from the all-time high is vwapAnchor((high + low + close) / 3, high >= cummax(high), volume)). Say in `reply` that "
     "they count from the first bar loaded on the chart, so with more history loaded they can read differently (from "
     "the listing they are the all-time values).")
@@ -3903,7 +4135,7 @@ _EVERY_BAR_ASK = re.compile(r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+bars\b|\bwh
                             r"\bthe\s+whole\s+time\b|\bbars?\s+where\b", re.I)
 _SIGNAL_LABEL = re.compile(r"\b(?:buy|sell|long|short|entry|exit|signal)s?\b", re.I)
 _BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!"})
-_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "barssince", "rising", "falling", "change", "valuewhen"})
+_TRANSITION_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "barssince", "rising", "falling", "change", "valuewhen"})
 
 
 def _marks_a_transition(tree: Any) -> bool:
@@ -4733,7 +4965,7 @@ def _marks_a_first(tree: Any) -> bool:
     arm on the bar before that says something else (`close > sma && close[1] > 0`) marks no first."""
     for node in _walk(tree):
         args = node.get("args") or []
-        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
+        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder", "crossAny"):
             return True
         if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
                 and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)
@@ -5281,7 +5513,7 @@ _EVENT_COLOUR = re.compile(
 _EVENT_LABEL = re.compile(
     r"\b(?:turn(?:s|ed|ing)?|cross(?:es|ed|ing|overs?|unders?)?|flip(?:s|ped|ping)?|start(?:s|ed|ing)?|"
     r"begin(?:s|ning)?|began)\b", re.I)
-_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "rising", "falling"})
+_CROSS_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "rising", "falling"})
 #: Reads the probe cannot make on plain bars (another timeframe, another symbol): such a tree is not held (M1).
 _PROBE_UNREAD = frozenset({"tf", "tf_live", "tf_merge", "ltf", "sym"})
 
@@ -5424,7 +5656,7 @@ def _is_flip(tree: Any, settings: Any = ()) -> bool:
 
 
 #: ⭐⭐ (re-review of 2026-12-02, U1) the calls that are a crossing on their own bar
-_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "cross"})
+_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "cross"})
 
 
 def _is_level_state(node: Any) -> bool:
@@ -6250,6 +6482,21 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
+    anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
+    (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
+    from api.services import edit_preserve
+    lost = edit_preserve.unasked_removals(envelope, message, view)
+    if not lost:
+        return
+    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
+                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     """⭐⭐ (2026-12-04 verify) A change whose reply says it removed something, over a patch that removes or hides
     nothing the view draws (`removes_something_drawn`), is sent back with what is still drawn and how to remove it. A
@@ -6412,89 +6659,6 @@ def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     raise ttm_refused
 
 
-#: ⭐⭐ (2026-12-06, Deepvue h2h fault "mixed-scale series in one pane"; the JS lane's `mixed_scale_hint` twin) Two
-#: visible lines of one new pane whose largest sizes on UCT's probe bars are this many times apart are on different
-#: scales: the smaller reads as a flat line. Only trees that read the chart's own bars are run (a read of other data
-#: has nothing to run on here).
-MIXED_SCALE_RATIO = 10.0
-_PROBE_NODE_TYPES = frozenset({"series", "num", "op", "call", "offset"})
-
-
-def _scale_probe_bars(n: int = 300) -> List[Dict[str, Any]]:
-    import datetime as _dt
-    import math as _math
-    out, price, day = [], 100.0, _dt.date(2024, 1, 1)
-    while len(out) < n:
-        if day.weekday() < 5:
-            i = len(out)
-            c = price * (1 + 0.012 * _math.sin(i / 7.0) + 0.004 * _math.cos(i / 3.0))
-            out.append({"t": day.isoformat(), "o": price, "h": max(price, c) * 1.004, "l": min(price, c) * 0.996,
-                        "c": c, "v": 1_000_000.0 + 1000 * i})
-            price = c
-        day += _dt.timedelta(days=1)
-    return out
-
-
-def _bars_only(tree: Any) -> bool:
-    if isinstance(tree, Mapping):
-        if tree.get("type") not in _PROBE_NODE_TYPES:
-            return False
-        return all(_bars_only(a) for a in tree.get("args") or [])
-    return not isinstance(tree, list) or all(_bars_only(a) for a in tree)
-
-
-def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, float]]:
-    """``(bigger key, its largest size, smaller key, its largest size)`` of a new pane's visible lines on scales at least
-    ``MIXED_SCALE_RATIO`` apart on UCT's probe bars, or None."""
-    from api.services import ast_interpret                          # noqa: PLC0415
-    # (2026-12-07) only LINES are sized: an output drawn as markers (`set_marker`) or a yes/no condition is no line on
-    # the pane's scale (house-distribution-day-count: a 0..25 count beside its 0/1 marker source read as "mixed")
-    marked = {str(o.get("output")) for o in envelope.get("ops") or []
-              if isinstance(o, Mapping) and o.get("op") == "set_marker" and isinstance(o.get("output"), str)}
-    for op in envelope.get("ops") or []:
-        if not isinstance(op, Mapping) or op.get("op") != "create" or op.get("placement") in (None, "price"):
-            continue
-        sizes: List[Tuple[float, str]] = []
-        for o in op.get("outputs") or []:
-            if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
-                continue
-            if str(o.get("key")) in marked or _is_condition_tree(o.get("tree")):
-                continue
-            try:
-                vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _scale_probe_bars())
-            except Exception:                                           # noqa: BLE001 -- a probe never blocks a turn
-                continue
-            sizes_of = [abs(v) for v in vals if isinstance(v, (int, float)) and v == v and abs(v) != float("inf")]
-            if len(sizes_of) >= 10 and max(sizes_of) > 0:
-                sizes.append((max(sizes_of), str(o.get("key"))))
-        if len(sizes) >= 2:
-            sizes.sort()
-            (small, sk), (big, bk) = sizes[0], sizes[-1]
-            if big / small >= MIXED_SCALE_RATIO:
-                return bk, big, sk, small
-    return None
-
-
-MIXED_SCALE_NOTE = "Two of its lines share one pane at very different sizes, so the smaller one reads close to flat there."
-
-
-def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
-    """A new pane whose visible lines sit on scales ten or more times apart is sent back for a repair; on the last attempt
-    (`fail_soft`) it ships with ``MIXED_SCALE_NOTE`` after the reply."""
-    hit = mixed_scale(envelope)
-    if hit is None:
-        return
-    bk, big, sk, small = hit
-    refused = _Refused("envelope:mixed-scale",
-                       f"the outputs `{bk}` (up to {big:.4g}) and `{sk}` (up to {small:.4g}) share one pane at scales "
-                       f"{big / small:.0f} times apart, so `{sk}` reads as a flat line. Keep the lines on one scale in "
-                       f"the pane and show the other as an info value, or leave it out and say so in `reply`",
-                       soft={"note": MIXED_SCALE_NOTE})
-    if _soft_refusal(refused):
-        return
-    raise refused
-
-
 #: ⭐⭐ (2026-12-07, self-verification) a NEW formula build, applied and computed by the browser's own code on the chart's
 #: own bars (`door_self_verify.verify_formula`), that does not do what was asked: ONE repair, then it ships with UCT's
 #: honest line after the reply (a wording gate: `fail_soft`)
@@ -6515,12 +6679,86 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     raise refused
 
 
+#: how far back a table cell looks for its last regular-hours value: past the longest evening and morning of a 1-minute chart
+OFF_HOURS_HOLD_BARS = 1000
+OFF_HOURS_LABEL = " (reg. hours)"
+OFF_HOURS_LINE = "Outside regular hours {cells} in the table {keep} the last regular session's value."
+
+
+def hold_regular_hours(envelope: Mapping[str, Any], keys: Sequence[str]) -> Optional[Tuple[Dict[str, Any], List[str]]]:
+    """⭐⭐ (2026-12-12, live check LC03) A TABLE CELL THAT COUNTS REGULAR HOURS ONLY KEEPS ITS LAST VALUE OUTSIDE THEM, and its label
+    says so. ``keys`` are the outputs the run saw go blank after the close (`door_self_verify.off_hours_cells`). Only an output this
+    patch creates, that reads regular hours itself, and is shown by the table alone (hidden): a drawn line keeps its gaps, and an
+    alert its meaning. The patch with those held and the labels of their cells, or None when there is nothing to hold."""
+    ops = [dict(o) for o in envelope.get("ops") or [] if isinstance(o, Mapping)]
+    if len(ops) != len(envelope.get("ops") or []):
+        return None
+    held = set()
+    for op in ops:
+        outputs = []
+        for out in op.get("outputs") or []:
+            if (isinstance(out, Mapping) and out.get("key") in keys and out.get("hidden") is True and isinstance(out.get("tree"), Mapping)
+                    and re.search(r'"(?:regular(?:hours|first)|session(?:Open|High|Low))"', json.dumps(out["tree"]))):
+                held.add(out["key"])
+                out = {**out, "tree": {"type": "call", "name": "valuewhen", "args": [
+                    {"type": "series", "name": "regularhours"}, out["tree"], {"type": "num", "value": OFF_HOURS_HOLD_BARS}]}}
+            outputs.append(out)
+        if op.get("outputs"):
+            op["outputs"] = outputs
+    names: List[str] = []
+    for op in ops:
+        if op.get("op") != "set_table" or not held:
+            continue
+        cells = [dict(c) if isinstance(c, Mapping) else c for c in op.get("cells") or []]
+        for cell in [c for c in cells if isinstance(c, dict) and c.get("output") in held]:
+            beside = [c for c in cells if isinstance(c, dict) and isinstance(c.get("text"), str) and c.get("row") == cell.get("row")
+                      and isinstance(c.get("col"), int) and isinstance(cell.get("col"), int) and c["col"] < cell["col"]]
+            label = max(beside, key=lambda c: c["col"]) if beside else None
+            if label is None:
+                names.append(str(cell["output"]))
+                continue
+            names.append(label["text"])
+            if not re.search(r"regular|\bRTH\b|reg\. hours", label["text"], re.I) and len(label["text"]) + len(OFF_HOURS_LABEL) <= 40:
+                label["text"] += OFF_HOURS_LABEL
+        op["cells"] = cells
+    return ({**envelope, "ops": ops}, list(dict.fromkeys(names))) if names else None
+
+
+def with_regular_hours_held(envelope: Dict[str, Any], own_run: Any, message: Any, chart: Any, view: Any,
+                            working: Any = None) -> Tuple[Dict[str, Any], Any]:
+    """The patch and its run, with the table's regular-hours values held (`hold_regular_hours`) where the held patch runs as cleanly
+    and no held cell goes blank any more; else both as they were. The reply says which cells. Never raises."""
+    try:
+        keys = list(getattr(own_run, "off_hours", None) or [])
+        mended = hold_regular_hours(envelope, keys) if keys and envelope.get("disposition") in (None, "change") else None
+        if mended is None:
+            return envelope, own_run
+        patch, names = mended
+        again = door_self_verify.verify_formula(patch, message, chart, view, working=working)
+        if not again.ran or len(again.findings) > len(own_run.findings) or len(again.off_hours) >= len(keys):
+            return envelope, own_run
+        said = OFF_HOURS_LINE.format(cells=", ".join(f"`{n}`" for n in names[:3]), keep="keeps" if len(names) == 1 else "keep")
+        line = door_self_verify.line_for(own_run) or ""
+        reply = str(patch.get("reply") or "")
+        fresh = door_self_verify.line_for(again) or ""
+        reply = reply.replace(line, fresh) if line and line in reply else reply
+        patch["reply"] = f"{reply.rstrip()} {said}".strip()
+        return patch, again
+    except Exception:                              # noqa: BLE001 -- the patch as it was
+        logger.exception("[converse] the regular-hours hold failed")
+        return envelope, own_run
+
+
 def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
-                        working: Any = None) -> List[str]:
-    """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
+                        working: Any = None, trace: Optional[Dict[str, Any]] = None) -> List[str]:
+    """The factual line of a CLEAN run (counts and dates from the run, never the model), the plain sentence that the check
+    was meant to run and did not finish (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`), or nothing."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-    line = door_self_verify.line_for(verdict) if verdict.ok else None
-    return [line] if line else []
+    if trace is not None:                          # (2026-12-12) an unfinished check is counted on this lane too (`routes_of`)
+        door_self_verify.trace_skip(trace.setdefault("formula", {}), verdict)
+    line = door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict) else None
+    creates = any(isinstance(o, Mapping) and o.get("op") == "create" for o in envelope.get("ops") or [])
+    return [x for x in (line, door_self_verify.data_start_line(envelope) if creates else None) if x]
 
 
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
@@ -6842,7 +7080,7 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
                                                "house-rule-added",
-                                               "reply-disowns", "no-data-build", "ttm-quarter", "mixed-scale",
+                                               "reply-disowns", "no-data-build", "ttm-quarter",
                                                # (2026-12-07) a new build that does not do what was asked on real bars
                                                "self-verify",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
@@ -6850,10 +7088,10 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "event-as-state",
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
                                                "removal-unmade",
+                                               # (2026-12-11) an add-only follow-up keeps what it did not name
+                                               "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
-                                               # (2026-12-10, capability registry) a false limit's sentence is cut
-                                               "false-limit",
                                                # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
                                                # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
@@ -7146,30 +7384,131 @@ def check_reply_timeframe(envelope: Mapping[str, Any], chart: Any) -> None:
     raise refused
 
 
-def check_capability_claims(envelope: Mapping[str, Any]) -> None:
-    """⭐⭐ (2026-12-10, capability registry) A LIMIT IS SAID ONLY WHERE THE REGISTRY SAYS IT. A sentence of the reply (or
-    of an assumption) that says UCT cannot do, draw or serve something the formula lane draws or UCT serves
-    (`capability_registry.false_limits`: "UCT serves no new-lows count", "a table can't be drawn here") is refused for
-    its repair, which is told what the registry holds and to build it. A true limit (a NOT-served family: the order
-    book, a forecast, one fund's 13F book) and the formula's OWN limit that a script lane draws (handed to the script
-    lanes: `_lane_limit_sentences`) pass untouched. A WORDING gate: on the last attempt the false sentence is cut and
-    what UCT serves is said (`fail_soft`)."""
+def claimed_limits(envelope: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) TRACE ONLY: each limit the reply or an assumption claims that the
+    capability registry reads as false (`capability_registry.false_limits`), so a false refusal can be seen in production.
+    It was a repair (`envelope:false-limit`): 13 hits in two canary arms, 13 of them true statements (a formula cannot hold
+    40 separate values; NYSE-only highs are not served), 39% of all repair time, and pushed turns ran out with nothing
+    built. A wrong claim is mended by the facts the model is given, never by a gate. Never raises."""
+    if not isinstance(envelope, Mapping):
+        return []
     texts = [envelope.get("reply")] + [a.get("text") for a in envelope.get("assumptions") or [] if isinstance(a, Mapping)]
     said = " ".join(t if isinstance(t, str) else str((t or {}).get("untrusted_text") or "") if isinstance(t, Mapping)
                     else "" for t in texts)
-    found = capability_registry.false_limits(said, "formula")
-    if not found:
+    # ⭐⭐ (2026-12-11, canary breadth-004) "NYSE new highs are not served right now" is TRUE while that family is down
+    return capability_registry.trace_entry([c for c in capability_registry.false_limits(said, "formula")
+                                            if c.get("kind") != "data" or not names_a_family_down(c["sentence"])])
+
+
+#: A declared need in `note`: "Needs a script: event_table: the last 10 reactions".
+_DECLARED_NEED = re.compile(r"^\s*needs\s+a\s+script\s*:\s*`?(?:([a-z]+(?:_[a-z]+)+|restyle)`?\s*(?::|-|$)\s*)?(.*)$", re.I | re.S)
+
+
+def declared_need(envelope: Any) -> Optional[Tuple[Optional[str], str]]:
+    """``(need id or None, the part in words)`` the formula lane declared in `note` (`NEEDS_SCRIPT_NOTE`), or None."""
+    note = envelope.get("note") if isinstance(envelope, Mapping) else None
+    m = _DECLARED_NEED.match(note) if isinstance(note, str) else None
+    if m is None or not (m.group(1) or m.group(2).strip()):
+        return None
+    return (m.group(1).lower() if m.group(1) else None, m.group(2).strip())
+
+
+def declares_beyond_formula(envelope: Any) -> bool:
+    """Did the formula lane name something the registry says a formula does not hold and a script lane does? A named need
+    a formula holds (`restyle`, `latest_table`) is no reason to leave it; a part said only in words is taken as said."""
+    need = declared_need(envelope)
+    return need is not None and (capability_registry.beyond("formula", need[0]) if need[0] else True)
+
+
+#: How many finished days a calendar period holds at most (a running value that resets on it must reach that far back).
+_PERIOD_DAYS = {"year": 253, "quarter": 66, "month": 23}
+
+
+def _bars_in_period(period: str, tf: Any) -> Optional[int]:
+    """The most bars of ``tf`` one calendar period holds (the 390-minute session for a chart below a day), or None."""
+    days = _PERIOD_DAYS[period]
+    code = str(tf or "").strip().upper()
+    if code in ("D", "1D"):
+        return days
+    if code in ("W", "1W"):
+        return -(-days // 4)                        # (a short holiday week is still a bar)
+    if ast_interpret.is_below_a_day(tf):
+        return days * -(-390 // int(str(tf)))
+    return None
+
+
+def check_running_memory(envelope: Mapping[str, Any], chart: Any = None, view: Any = None) -> None:
+    """⭐⭐ (2026-12-11, canary A0 session_seasonal-006, lane L) A RUNNING VALUE THAT RESETS ON A CALENDAR PERIOD REACHES
+    BACK TO THE RESET. "reset each year" was written with a warm-up of 300 bars; on bars of a few minutes 300 bars are a
+    few days, so the "year to date" total is a rolling sum over those days, under a reply that says it restarts each
+    January. Read off the tree and the timeframe it is calculated on: the warm-up must hold the whole period. One that a
+    longer warm-up can hold is repaired; past the formula's reach it is a script lane's (`RUNNING_MEMORY_GATE`)."""
+    tf = calculation_timeframe(envelope, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if not _is_call(node, (RUNNING_VALUE_FN,)) or len(args) != 3 or not isinstance(args[2], Mapping):
+                continue
+            warmup = args[2].get("value")
+            if args[2].get("type") != "num" or not isinstance(warmup, (int, float)):
+                continue
+            for test in _walk(args[1]):
+                sides = test.get("args") or []
+                if test.get("type") != "op" or test.get("name") != "!=" or len(sides) != 2:
+                    continue
+                read = {n.get("name") for side in sides for n in _walk(side) if n.get("type") == "series"}
+                period = next(iter(read)) if len(read) == 1 else None
+                bars = _bars_in_period(period, tf) if period in _PERIOD_DAYS else None
+                if bars is None or warmup >= bars:
+                    continue
+                if bars <= RUNNING_VALUE_WINDOW_CAP:
+                    raise _Refused(
+                        RUNNING_VALUE_GATE,
+                        f"{where}: this accum resets each {period}, which holds up to {bars} bars here, and its warmup is "
+                        f"{int(warmup)}: past that it is a rolling sum. Set warmup to {bars}.",
+                        member=f"its running total was given too few bars to reach back to the start of the {period}")
+                too_far = (
+                    f"{where}: this accum resets each {period}, which holds up to {bars} bars here, and a running value "
+                    f"reaches back at most {RUNNING_VALUE_WINDOW_CAP}. Calculate the indicator on daily bars "
+                    "(set_calculation_timeframe D) when that is what was asked, or answer `unsupported`.")
+                member = f"its running total has to reach back to the start of the {period}, further than a formula can"
+                if _SCRIPT_LANES.get():
+                    raise _Refused(RUNNING_MEMORY_GATE, too_far, member=member)      # a script lane holds it
+                raise _Refused(RUNNING_VALUE_GATE, too_far, member=member)
+
+
+def needs_pine_only(result: Any) -> bool:
+    """Did the formula lane declare a need the registry says the Pine lane alone holds (a dropdown, a line shifted back)?
+    The turn then goes to Pine at once: the JavaScript lane could only decline it, or swap it for something it draws."""
+    need = declared_need(result.get("envelope")) if isinstance(result, Mapping) else None
+    return need is not None and capability_registry.capable_lanes(need[0]) == ("pine",)
+
+
+def check_undeclared_limit(envelope: Mapping[str, Any], message: Any, view: Any = None) -> None:
+    """⭐⭐ (2026-12-11, canary A0 multi_part-002, lane L) AN EDIT OF THE BENCH IS TURNED DOWN ONLY BY A NAMED NEED.
+    "make the squeeze dots bigger" on a three-part squeeze panel with no dots was declined, and the decline was handed to
+    the JavaScript lane, which wrote a second indicator beside the bench. A decline that names nothing a formula lacks
+    gets one repair: make the edit here, or name the need. Never for data UCT does not serve, nor a question."""
+    if (_SCRIPT_LANES.get() != "bench" or _SOFT_SINK.get() is not None or envelope.get("disposition") != "unsupported"
+            # (2026-12-12, canary multi_part-008 "put the slope on its own scale") a second indicator is handed on, not refused
+            or second_indicator_ask({"ok": True, "disposition": "unsupported", "envelope": envelope}) is not None
+            or declares_beyond_formula(envelope) or declares_unserved(envelope) or _asks_unheld_data(message)
+            or names_a_family_down(envelope.get("reply"))
+            or conversation_preflight.is_advisory(message)
+            or bench_needs_a_script({"disposition": "unsupported"}, {}, message, view)):      # the door knows why already
         return
-    note = capability_registry.held_note(found)
-    refused = _Refused("envelope:false-limit", capability_registry.repair_note(found, "formula"),
-                       soft={"cut": [c["sentence"] for c in found], **({"note": note} if note else {})})
-    if _soft_refusal(refused):
-        return
-    raise refused
+    raise _Refused(
+        "envelope:undeclared-limit",
+        "this declines an edit of the indicator in the view and names nothing a formula lacks. Colours, sizes, shapes, "
+        "widths, labels, levels, settings, a new line or marker, and a table of latest values are ops you have: make the "
+        "edit on this indicator. When the words name a part it does not draw, add that part at its common default with "
+        "the style asked, tied to what the view already computes, and say so. If it truly needs one of these, keep "
+        "`unsupported` and write `note` as \"" + NEEDS_SCRIPT_NOTE + " <id>: <part>\": "
+        + capability_registry.needs_text("formula") + ". If UCT has no such data, answer `unsupported` again.")
 
 
 def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, *, final: bool = False,
-                         softened: Optional[List[str]] = None) -> Dict[str, Any]:
+                         softened: Optional[List[str]] = None, view: Any = None) -> Dict[str, Any]:
     """The checks above, in one call at the door. Returns the patch to go on with: on the last attempt (``final``) a
     wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``. ⭐⭐ (round 3, B3)
     a degraded patch runs every check again, hard ones included, until it stands still."""
@@ -7182,8 +7521,8 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_reply_timeframe, chart),
               # ⭐⭐ (2026-12-02 variety set) a breakout's window, an event built as a state, a window one bar long
               (check_breakout_windows,), (check_event_words, message), (check_within_windows, message, chart),
-              # ⭐⭐ (2026-12-10, capability registry) a limit the registry proves false is repaired, never shipped
-              (check_capability_claims,)]
+              # ⭐⭐ (2026-12-11) an edit turned down with nothing named, and a reset too far back for a running value
+              (check_undeclared_limit, message, view), (check_running_memory, chart, view)]
     out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named
     for _pass in range(3 if final else 1):
         before = out
@@ -7673,7 +8012,8 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 why = _breadth_refusal(node.get("value")) if entry.get("family") == "breadth_library" else None
                 if why:
                     raise _Refused("envelope:data-read-breadth", f"{where}: sym {node['value']}: {why}. Build it "
-                                   "without that read, or say it is not served right now.", member=why)
+                                   "without that read, or say it is not served right now.",
+                                   member=f"{str(entry.get('words') or node['value']).split(' (')[0]} ({node['value']})")
             else:
                 # ⭐⭐ (lane D2, 2026-12-01) an economic series that is NOT a read (PIT class L or X, not shown to members,
                 # unknown) is refused BY NAME, never built and left to draw nothing
@@ -8090,7 +8430,9 @@ PICTURE_NOTE = (
     "grammar. " + PICTURE_WHOLE_RULE + ". EVERY number you take from the picture (a length, a level, a multiple) goes in `assumptions` with its slot "
     "id and the words 'read from the picture'. A number the picture does not show clearly is the usual default, and its "
     "assumption says it was not readable in the picture. Never say in `reply` that you read a number the picture does "
-    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM)
+    "not show. A number the member typed is theirs, not an assumption. " + PICTURE_CLEAN_ROOM + ". "
+    "DRAW IT AS THE PICTURE DOES: an area shaded between two lines is a fill between them, its colour switching per "
+    "bar when the picture's does (which line is on top, or the trend); build only the parts the picture shows")
 #: what the first bytes of each accepted type are, so a file is the picture it says it is
 _PICTURE_MAGIC = {"image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/gif": (b"GIF87a", b"GIF89a"),
                   "image/webp": (b"RIFF",)}
@@ -8691,6 +9033,399 @@ def mend_long_restarts(candidate: Any) -> Tuple[Any, int]:
     return (work, hits[0]) if hits[0] else (candidate, 0)
 
 
+#: the functions that carry from their event with no window, and what a line of each is
+_SINCE = {"cumSince": "Total", "cummaxSince": "High", "cumminSince": "Low"}
+#: ⭐⭐ (2026-12-12, lane L) A TOTAL THAT RESETS ON THE CALENDAR IS `cumSince` FROM THE RESET (`TOTAL_SINCE_RULE`); a running
+#: high or low is `cummaxSince` / `cumminSince` (#4955)
+MEND_PERIOD_TOTAL = "period-total-since-reset"
+#: the most finished days each calendar period holds, by the one series its reset condition reads
+_RESET_DAYS = {"year": 253, "monthfirst": 23, "weekfirst": 5, "sessionfirst": 1, "regularfirst": 1}
+_RESET_WORDS = {"year": "year", "monthfirst": "month", "weekfirst": "week", "sessionfirst": "session", "regularfirst": "session"}
+
+
+def _calendar_reset(cond: Any) -> Optional[str]:
+    """The series (`_RESET_DAYS`) a calendar reset reads: ``year != offset 1 of year``, ``monthfirst``, ``weekfirst``, the
+    session's first bar; None for any other condition (a quarter reads `month` too: judged by its `monthfirst`)."""
+    if not isinstance(cond, Mapping):
+        return None
+    read = {n.get("name") for n in _walk(cond) if n.get("type") == "series"}
+    if read == {"year"} and cond.get("type") == "op" and cond.get("name") == "!=":
+        return "year"
+    if "monthfirst" in read and read <= {"monthfirst", "month"}:
+        return "monthfirst"
+    return next(iter(read)) if len(read) == 1 and cond.get("type") == "series" and read <= set(_RESET_DAYS) else None
+
+
+def _bars_per_day(tf: Any) -> int:
+    return -(-390 // int(str(tf))) if ast_interpret.is_below_a_day(tf) else 1
+
+
+#: a calendar period of more minute bars than this may begin before the bars a chart has loaded. A 5-minute chart loads
+#: about 30,000 bars, seven months; the smaller number keeps the sentence where a shorter history would need it.
+PERIOD_REACH_BARS = 8000
+
+
+def _reset_word(reset: str, cond: Any) -> str:
+    """"year", "quarter" (a new month that is also a named month), "month", "week" or "session"."""
+    if reset == "monthfirst" and any(n.get("name") == "month" for n in _walk(cond)):
+        return "quarter"
+    return _RESET_WORDS[reset]
+
+
+def _out_of_reach(reset: str, cond: Any, tf: Any) -> bool:
+    days = 66 if _reset_word(reset, cond) == "quarter" else _RESET_DAYS[reset]
+    return ast_interpret.is_below_a_day(tf) and days * _bars_per_day(tf) > PERIOD_REACH_BARS
+
+
+#: the reads whose daily value means what the minute value does, so a total of them may be calculated on daily bars
+_DAILY_SAFE = frozenset({"open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4", "year", "month", "monthfirst",
+                         "weekfirst", "isfirst", "self"})
+#: the ops a calculation timeframe leaves true: it moves lines, never a mark, a table, an alert or a paint
+_LINE_OPS = frozenset({"create", "add_output", "set_output_tree", "set_style", "set_style_preset", "set_levels",
+                       "set_color_rule", "set_input", "set_intent", "set_placement", "rename_output", "rename_definition",
+                       "remove_output"})
+
+
+#: the presentation styles that draw a mark at a bar, which a calculation timeframe does not move
+_MARK_STYLES = frozenset({"markers", "marker", "circles", "cross"})
+
+
+def _moves_to_daily(envelope: Mapping[str, Any], view: Any) -> bool:
+    """Can the WHOLE indicator, as this patch leaves it, be calculated on daily bars: lines only, each read from the
+    chart's own daily-safe series, with no session, timeframe or other-symbol read? Never raises (False)."""
+    try:
+        d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+        # the browser's own spelling (`compactView.js`): a number on every bar is type "series", and a line is drawn by it
+        if any(isinstance(o, Mapping) and (o.get("type") != "series" or (o.get("presentation") or {}).get("paints")
+                                           or (o.get("presentation") or {}).get("style") in _MARK_STYLES)
+               for o in (d or {}).get("outputs") or []) or (d or {}).get("table"):
+            return False
+        if any(not isinstance(o, Mapping) or o.get("op") not in _LINE_OPS for o in envelope.get("ops") or []):
+            return False
+        for tree in _authored_trees(envelope, view).values():
+            for n in _walk(tree):
+                kind, name = n.get("type"), str(n.get("name") or "")
+                if kind in SCOPE_NODES or (kind == "series" and name not in _DAILY_SAFE) or (
+                        kind == "call" and re.search(r"session|opening|regular|^vwap$", name, re.I)):
+                    return False
+        return True
+    except Exception:                              # noqa: BLE001 -- the total stays on the chart's own bars, named so
+        logger.exception("[converse] could not judge a move to daily bars")
+        return False
+
+
+#: what a reply says of the minute bars the total was written on, or offers about daily ones: untrue once it is moved
+_MINUTE_BAR_WORDS = re.compile(r"\bdaily\s+(?:bars?|chart|timeframe)\b|\bwarm-?up\b|\b\d+\s+bars\b|\b\d+-minute\b|"
+                               r"\bfirst\s+loaded\s+bar\b|\bintraday\s+(?:bars?|chart)\b", re.I)
+
+
+#: what a reply says of the part of a period a total started in, untrue once the door takes that start out
+_PARTIAL_START_WORDS = re.compile(r"\bpartial\b|\bfirst\s+(?:\w+\s+)?(?:bar|day)\s+(?:loaded|on\s+the\s+chart)\b|"
+                                  r"\bfirst\s+loaded\s+(?:bar|day)\b|\bearliest\s+(?:year|quarter|month)\b", re.I)
+
+
+def _without_minute_bar_words(envelope: Mapping[str, Any], words: "re.Pattern[str]" = _MINUTE_BAR_WORDS) -> Dict[str, Any]:
+    """``envelope``, moved to daily bars by the door, without the model's sentences about the minute bars it was written
+    on ("300 bars of warm-up, about four sessions. Want me to run this on daily bars?"), in its reply and assumptions: the
+    door's own line says what the indicator is calculated on (`with_partial_totals_named`). ``words`` is what the change
+    the door made has turned untrue (`_PARTIAL_START_WORDS` where it took a partial start out)."""
+    out = dict(envelope)
+    stale = lambda text: [x for x in re.split(r"(?<=[.!?])\s+", text) if words.search(x)]   # noqa: E731
+    if isinstance(out.get("reply"), str):
+        out["reply"] = _cut_said(out["reply"], stale(out["reply"]))
+    if isinstance(out.get("assumptions"), list):
+        kept = []
+        for a in out["assumptions"]:
+            raw = a.get("text") if isinstance(a, Mapping) else None
+            raw = raw.get("untrusted_text") if isinstance(raw, Mapping) else raw
+            if not (isinstance(raw, str) and words.search(raw)):
+                kept.append(a)
+        out["assumptions"] = kept
+    return out
+
+
+def _counts_a_long_period(envelope: Mapping[str, Any], tf: Any) -> bool:
+    """Does a line total, or keep the high or low, over a calendar period that ``tf``'s bars may not reach, not named as a part of it by the model?"""
+    named = {o.get("label") for op in envelope.get("ops") or [] if isinstance(op, Mapping)
+             for o in [op, *(op.get("outputs") or [])] if isinstance(o, Mapping)}
+    if any(isinstance(x, str) and "first bar" in x.casefold() for x in named):
+        return False                               # (the member asked for today's live bars: `TOTAL_SINCE_RULE`)
+    for _where, tree in _trees_of(envelope):
+        for n in _walk(tree):
+            args = n.get("args") or []
+            cond = args[1] if _is_call(n, tuple(_SINCE)) and len(args) == 2 else None
+            if _is_call(n, (RUNNING_VALUE_FN,)) and len(args) == 3 and isinstance(args[1], Mapping) and args[1].get("name") == "?:":
+                # a running total (self + x) or a running high or low (max / min of self): the two a day's bar keeps true
+                first, _fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+                kept = isinstance(carried, Mapping) and (carried.get("name") == "+" or _is_call(carried, ("max", "min")))
+                cond = first if kept and any(_is_self(x) for x in carried.get("args") or []) else None
+            sides = cond.get("args") or [] if isinstance(cond, Mapping) and cond.get("name") == "||" else [cond]
+            if any(r and _out_of_reach(r, cond, tf) for r in map(_calendar_reset, sides)):
+                return True
+    return False
+
+
+#: the totals, highs and lows a day's bar holds exactly as its minute bars do: their value through yesterday, off daily bars,
+#: joins today's so far with nothing lost (a sum of each bar's move, or the highest close, is another number by day)
+_JOINS_TODAY = {("cumSince", "volume"), ("cummaxSince", "high"), ("cumminSince", "low")}
+
+
+def _through_today(fn: str, x: Any, cond: Any, reset: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12; the engine lane's pattern, #4997) ``fn(x, <calendar reset>)`` on minute bars, whole: the value through
+    the last finished day off daily bars, while that day is of this period, joined with today's bars so far. None when the
+    two do not join exactly (`_JOINS_TODAY`)."""
+    if not (isinstance(x, Mapping) and x.get("type") == "series" and (fn, x.get("name")) in _JOINS_TODAY):
+        return None
+    ser = lambda n: {"type": "series", "name": n}                                     # noqa: E731
+    num = lambda v: {"type": "num", "value": v}                                       # noqa: E731
+    op = lambda n, *a: {"type": "op", "name": n, "args": list(a)}                     # noqa: E731
+    call = lambda n, *a: {"type": "call", "name": n, "args": list(a)}                 # noqa: E731
+    day = lambda t: {"type": "tf", "value": "D", "args": [t]}                         # noqa: E731
+    period = {"year": ser("year"), "month": op("+", op("*", ser("year"), num(12)), ser("month")),
+              "quarter": op("+", op("*", ser("year"), num(4)), call("floor", op("/", op("-", ser("month"), num(1)), num(3))))
+              }.get(_reset_word(reset, cond))
+    if period is None:
+        return None
+    same, before = op("==", day(period), period), day(call(fn, x, cond))
+    if fn == "cumSince":
+        return op("+", op("?:", same, before, num(0)), call(fn, x, ser("sessionfirst")))
+    # ⚰️ (the audit of real SPY bars) a day's bar holds the regular session alone, and the minute high of premarket or after
+    # hours was above it on 230 of 469 days: the year's high rose on it and fell back the next day. Today's part is the
+    # regular session's too; until it opens there is none (``none``: below every high, above every low).
+    high = fn == "cummaxSince"
+    none = num(0) if high else num(1000000000)
+    today = call(fn, op("?:", ser("regularhours"), x, none), ser("sessionfirst"))
+    return op("?:", same, call("max" if high else "min", before, today),
+              op("?:", op(">" if high else "<", today, none), today, op("/", num(0), num(0))))
+
+
+def _joined_with_today(envelope: Mapping[str, Any], tf: Any) -> Tuple[Mapping[str, Any], int]:
+    """Every long-period total, high or low of ``envelope`` that `_through_today` can write whole, written so; its own
+    sentences about a partial or minute-bar start go, and one line says what it holds."""
+    hits = [0]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping) or node.get("type") == "tf":
+            return node
+        args, fn, x, cond = node.get("args") or [], None, None, None
+        if _is_call(node, tuple(_SINCE)) and len(args) == 2:
+            fn, x, cond = node["name"], args[0], args[1]
+        elif _is_call(node, (RUNNING_VALUE_FN,)) and len(args) == 3 and isinstance(args[1], Mapping) and args[1].get("name") == "?:":
+            cond, fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+            kind = carried.get("name") if isinstance(carried, Mapping) else None
+            rest = [a for a in carried.get("args") or [] if not _is_self(a)] if kind in ("+", "max", "min") else []
+            if len(rest) == 1 and rest[0] == fresh and len(carried["args"]) == 2:
+                fn, x = {"+": "cumSince", "max": "cummaxSince", "min": "cumminSince"}[kind], fresh
+        if fn and isinstance(cond, Mapping):
+            sides = cond.get("args") or [] if cond.get("name") == "||" else []
+            alone = [a for a in sides if not (isinstance(a, Mapping) and a.get("name") == "isfirst")]
+            cond = alone[0] if len(sides) == 2 and len(alone) == 1 else cond
+            reset = _calendar_reset(cond)
+            whole = _through_today(fn, x, cond, reset) if reset and _out_of_reach(reset, cond, tf) else None
+            if whole is not None:
+                hits[0] += 1
+                return whole
+        return {k: walk(v) for k, v in node.items()}
+
+    work = walk(envelope)
+    if not hits[0]:
+        return envelope, 0
+    work = _without_minute_bar_words(_without_minute_bar_words(work), _PARTIAL_START_WORDS)
+    if isinstance(work.get("reply"), str) and work["reply"].strip():
+        work = _with_soft_notes(work, ["It reads the finished days off daily bars and adds today so far."])
+    return work, hits[0]
+
+
+def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> Tuple[Any, int]:
+    """``(answer, how many)``. ``accum(seed, E ? a : self + b, W)`` whose calendar reset E can be more than W bars back is
+    written ``cumSince(E ? a : b, E)``: the same total, carried from the reset instead of W bars. The partial start
+    ``cumSince(x, isfirst || E)`` loses its ``isfirst`` where the bars reach E: before the first E the total is blank,
+    never a part of a period under its name. Where they may not (`_out_of_reach`: a year of 5-minute bars) the total keeps,
+    or is given, that start, so a line is drawn, and the door says what it counts (`with_partial_totals_named`). Exact rewrites
+    of these shapes only; the same object back when there is none."""
+    if not isinstance(candidate, Mapping):
+        return candidate, 0
+    tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
+    hits, moved, strict = [0], False, []
+    if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf):
+        candidate, hits[0] = _joined_with_today(candidate, tf)
+    if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf) and _moves_to_daily(candidate, view):
+        # ⭐⭐ (2026-12-12, coordinator's ruling; the product's binder checked over 60,000 values) daily bars reach the
+        # reset: the whole indicator is calculated on them, and holds the total through the last finished day
+        candidate = _without_minute_bar_words(
+            {**candidate, "ops": [*candidate["ops"], {"op": "set_calculation_timeframe", "timeframe": "D"}]})
+        tf, hits[0], moved = "D", hits[0] + 1, True
+    per_day = _bars_per_day(tf)
+
+    def reads_self(node: Any) -> bool:
+        return any(_is_self(n) for n in _walk(node))
+
+    def total(args: Any) -> Optional[Dict[str, Any]]:
+        if len(args) != 3 or not all(isinstance(a, Mapping) for a in args) or args[1].get("name") != "?:":
+            return None
+        cond, fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+        reset, window = _calendar_reset(cond), args[2].get("value")
+        if reset is None or not isinstance(window, (int, float)) or (
+                window >= _RESET_DAYS[reset] * per_day and not moved):
+            return None
+        fn = "cumSince" if isinstance(carried, Mapping) and carried.get("name") == "+" else (
+            {"max": "cummaxSince", "min": "cumminSince"}.get(carried.get("name")) if _is_call(carried, ("max", "min")) else None)
+        sides = carried.get("args") if fn else None
+        if not sides or len(sides) != 2 or sum(_is_self(x) for x in sides) != 1 or reads_self(fresh):
+            return None
+        added = sides[1] if _is_self(sides[0]) else sides[0]
+        if reads_self(added):
+            return None
+        x = fresh if fresh == added else {"type": "op", "name": "?:", "args": [cond, fresh, added]}
+        return {"type": "call", "name": fn, "args": [x, started(cond, reset)]}
+
+    def started(cond: Any, reset: str) -> Any:
+        return {"type": "op", "name": "||", "args": [{"type": "series", "name": "isfirst"}, cond]} if _out_of_reach(
+            reset, cond, tf) else cond
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping) or (node.get("type") == "tf" and node.get("value") in ("D", "W", "M")):
+            return node                                # (read on daily or higher bars: that read's own history)
+        out = {k: walk(v) for k, v in node.items()}
+        args = out.get("args") or []
+        if _is_call(out, (RUNNING_VALUE_FN,)):
+            since = total(args)
+            if since is not None:
+                hits[0] += 1
+                return since
+        if _is_call(out, tuple(_SINCE)) and len(args) == 2 and isinstance(args[1], Mapping):
+            sides = list(args[1].get("args") or []) if args[1].get("name") == "||" else []
+            rest = [a for a in sides if not (isinstance(a, Mapping) and a.get("type") == "series" and a.get("name") == "isfirst")]
+            cond = rest[0] if len(sides) == 2 and len(rest) == 1 else args[1]
+            reset = _calendar_reset(cond)
+            new = started(cond, reset) if reset else args[1]
+            if new is not args[1] and new != args[1] and not (cond is not args[1] and _out_of_reach(reset, cond, tf)):
+                hits[0] += 1
+                if cond is not args[1]:
+                    strict.append(_reset_word(reset, cond))          # its `isfirst` is gone: said once, below
+                return {**out, "args": [args[0], new]}
+        return out
+
+    work = walk(candidate)
+    if strict:
+        work = _without_minute_bar_words(work, _PARTIAL_START_WORDS)
+        if isinstance(work.get("reply"), str) and work["reply"].strip():
+            work = _with_soft_notes(work, [f"It starts at the first new {strict[0]} in the loaded history."])
+    return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
+def _partial_total(tree: Any, tf: Any) -> Optional[str]:
+    """The period ("year", "quarter", "month") of a calendar total, high or low in ``tree`` that counts from the first loaded bar
+    because the chart's minute bars may begin after the reset (`_out_of_reach`), or None."""
+    for node in _walk(tree):
+        args = node.get("args") or []
+        if _is_call(node, tuple(_SINCE)) and len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("name") == "||":
+            reset = next((r for r in map(_calendar_reset, args[1].get("args") or []) if r), None)
+            if reset and _out_of_reach(reset, args[1], tf):
+                return _reset_word(reset, args[1])
+    return None
+
+
+def _partial_word(trees: List[Any]) -> str:
+    """What the partial lines are: "Total", "High" or "Low", or "Value" when they are not all one kind."""
+    kinds = {_SINCE[n["name"]] for t in trees for n in _walk(t) if _is_call(n, tuple(_SINCE))}
+    return kinds.pop() if len(kinds) == 1 else "Value"
+
+
+#: what such a line is called on the chart: the legend stays long after the reply that explained it is gone
+PARTIAL_TOTAL_LABEL = "Total since the chart's first bar"
+_SINCE_FIRST = " since first bar"
+_LABEL_MAX = 60
+#: the words that call a line by its calendar period. Read off a LABEL, never a reply; a label matched without need is
+#: only replaced by a true one.
+_PERIOD_NAMED = re.compile(r"\b(?:ytd|qtd|mtd|year\w*|annual\w*|quarter\w*|month\w*|jan(?:uary)?)\b", re.I)
+PERIOD_REACH_GATE = "unsupported:period-reach"
+
+
+def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-12, coordinator's ruling) A PART OF A YEAR IS NEVER NAMED A YEAR TO DATE ON THE CHART. Each output that
+    reads a partial total (`_partial_total`) is named for what it counts, and so is the indicator when its name says the
+    period; the reply says it in one sentence and offers the daily chart. When another text of the patch (a table cell, a
+    marker) names the period, the name cannot be made to follow the build: nothing is drawn and the daily chart is
+    offered (`PERIOD_REACH_GATE`), for a wrong label is worse than no line."""
+    out = dict(envelope)
+    tf = calculation_timeframe(envelope, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
+    ops = [dict(o) if isinstance(o, Mapping) else o for o in out.get("ops") or []]
+    d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+    plain = lambda v: v.get("untrusted_text") if isinstance(v, Mapping) else v      # noqa: E731
+    held = {o.get("key"): plain(o.get("label")) for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping)}
+    renamed = {o.get("output"): o for o in ops if isinstance(o, Mapping) and o.get("op") == "rename_output"}
+    period, taken, added, seen = None, set(), [], []
+
+    def called(trees: List[Any]) -> str:
+        return PARTIAL_TOTAL_LABEL.replace("Total", _partial_word(trees), 1)
+
+    def named(label: Any, tree: Any) -> str:
+        seen.append(tree)
+        label = label.strip() if isinstance(label, str) else ""
+        base = called([tree]) if not label or _PERIOD_NAMED.search(label) else (
+            label if label.casefold().endswith("first bar") else label[:_LABEL_MAX - len(_SINCE_FIRST)].rstrip() + _SINCE_FIRST)
+        new, n = base, 2
+        while new in taken:
+            new, n = f"{base[:_LABEL_MAX - 4]} ({n})", n + 1
+        taken.add(new)
+        return new
+
+    for o in ops:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") == "create":
+            o["outputs"] = [dict(x) if isinstance(x, Mapping) else x for x in o.get("outputs") or []]
+        for x in o.get("outputs") or [] if o.get("op") == "create" else [o] if o.get("op") == "add_output" else []:
+            found = _partial_total(x.get("tree"), tf) if isinstance(x, Mapping) else None
+            if found:
+                period, x["label"] = found, named(x.get("label"), x.get("tree"))
+        if o.get("op") == "set_output_tree" and _partial_total(o.get("tree"), tf):
+            period, key = _partial_total(o.get("tree"), tf), o.get("output")
+            if key in renamed:
+                renamed[key]["label"] = named(renamed[key].get("label"), o.get("tree"))
+            else:
+                added.append({"op": "rename_output", "output": key, "label": named(held.get(key), o.get("tree"))})
+    if period is None:
+        chart_tf = chart.get("tf") if isinstance(chart, Mapping) else None
+        moved = any(isinstance(o, Mapping) and o.get("op") == "set_calculation_timeframe" and o.get("timeframe") == "D" for o in ops)
+        said = out.get("reply") if isinstance(out.get("reply"), str) else ""
+        if (moved and ast_interpret.is_below_a_day(chart_tf) and not re.search(r"\bfinished\s+day\b", said, re.I)
+                and _counts_a_long_period(envelope, chart_tf)):
+            return _with_soft_notes(out, [f"It is calculated on daily bars, so on this {chart_tf}-minute chart it runs "
+                                          "through the last finished day."])
+        return out
+    namers = [o for o in ops if isinstance(o, Mapping) and o.get("op") in ("create", "rename_definition")]
+    for o in namers:
+        if isinstance(o.get("name"), str) and _PERIOD_NAMED.search(o["name"]):
+            o["name"] = called(seen)
+    if not namers and _PERIOD_NAMED.search(str(plain((d or {}).get("name")) or "")):
+        added.append({"op": "rename_definition", "name": called(seen)})
+
+    def texts(node: Any) -> Any:
+        if isinstance(node, Mapping):
+            for k, v in node.items():
+                if k in ("text", "label", "title", "name", "message") and isinstance(v, str) and "type" not in node:
+                    yield v
+                elif k not in ("tree", "when"):
+                    yield from texts(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from texts(v)
+
+    if any(_PERIOD_NAMED.search(t) for t in texts(ops)):
+        raise _Refused(PERIOD_REACH_GATE, f"a text on the chart names a {period} its bars may not hold",
+                       member=f"the {period} so far on {tf}-minute bars")
+    out["ops"] = ops + added
+    return _with_soft_notes(out, [
+        f"On {tf}-minute bars this chart may not reach back to the start of the {period}, so the line is the {_partial_word(seen).lower()} since the "
+        f"chart's first bar, a start that moves as older bars load; open a daily chart for the whole {period}."])
+
+
 def _sym_spelling_hints(envelope: Any) -> List[str]:
     """⭐⭐ (2026-12-03, T177) For a schema refusal: the EXACT valid spelling of each ``sym`` read written with an ``@``
     pin the vocabulary does not serve, so the repair writes it rather than guessing again."""
@@ -9063,17 +9798,45 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
     return out
 
 
+#: the colour rules that colour every bar, so the line's base colour is never on the chart
+_RULES_EVERY_BAR = frozenset({"sign", "rising", "condition", "ramp", "imported"})
+
+
+def view_as_drawn(view: Any) -> Any:
+    """⭐⭐ (2026-12-12, set A: ten replies called a green and red line "gold") THE COLOUR THE MODEL IS TOLD IS THE COLOUR ON
+    THE CHART. An output with a colour rule still carries its base colour (UCT's gold by default), and the view handed
+    the model both: it repeated the one that is never drawn. Where a rule colours every bar, `color` now says so and
+    the base colour has a name of its own; where states leave bars uncoloured, the base colour is said to be for those.
+    A copy; the view the door works with is never changed. Anything unreadable is returned as it came."""
+    try:
+        outputs = view["definition"]["outputs"]
+        told = []
+        for o in outputs:
+            look = o.get("presentation") if isinstance(o, Mapping) else None
+            rule = look.get("colorRule") if isinstance(look, Mapping) else None
+            if not isinstance(rule, Mapping) or "color" not in look:
+                told.append(o)
+                continue
+            every = rule.get("rule") in _RULES_EVERY_BAR or (rule.get("rule") == "states" and bool(rule.get("otherwise")))
+            told.append({**o, "presentation": {
+                **look, "color": "its colorRule, on every bar" if every else "its colorRule; colorElsewhere where no state holds",
+                "colorIfRuleRemoved" if every else "colorElsewhere": look["color"]}})
+        return {**view, "definition": {**view["definition"], "outputs": told}}
+    except Exception:                                  # noqa: BLE001 -- no definition, or a shape this does not know
+        return view
+
+
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
-              state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
+              state: Mapping[str, Any], snippets: List[Mapping[str, str]], cookbook_blocks: bool = True) -> str:
     """The ONE place request data enters the conversation."""
     from api.services import cookbook
     # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
-    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula") if cookbook_blocks else ""
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
         _block("uct_language_notes", notes),
-        _block("uct_indicator_data", view),
+        _block("uct_indicator_data", view_as_drawn(view)),
         _block("uct_authoring_state", state),
         _block("uct_recent_turns", snippets),
     ] + ([_block("uct_cookbook", blocks)] if blocks else []))
@@ -11220,6 +11983,57 @@ def read_on_note(tree: Any, asked: Any) -> Optional[str]:
     return f"Read on {_TIMEFRAME_WORDS.get(code, code + '-minute')} bars."
 
 
+#: the assistant's rule for a name whose request says more than the name (``held_to`` "said")
+NAMED_OWN_RULE = ("a NAMED indicator the member's words may change. Where they ask for the standard one, copy each output's "
+                  "`tree` exactly (its `numbers` may be the member's). Where they describe their own rule or a change to "
+                  "it, build THEIR rule, label it by what it does, and say in `reply` how it differs")
+#: what a build of the member's own rule says beside a name UCT holds a checked formula for (``held_to`` "said")
+NAMED_OWN_RULE_NOTE = "This build does not use UCT's checked {name} formula."
+#: "the McGinley Dynamic, and a squeeze when ...": the second thing asked is its own clause, so the first is judged alone
+_NEXT_ASK = re.compile(r",?\s+(?:and|plus)\s+(?:also\s+)?(?:a|an|the)\b", re.I)
+
+
+def with_held_to(named: Any, terms: Any, message: Any) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) WHICH NAMED ENTRIES A BUILD IS HELD TO. ``held_to`` is:
+
+      * "formula"  the request is the standard indicator and nothing more (its exact spelling, and only settings, a place,
+                   a ticker and polite words beside it: `bare_built_in_request`): the checked formula, or a repair;
+      * "said"     the name is spelled, and the member's words say more ("an ATR trailing stop that WIDENS in high-vol
+                   regimes"): their rule is built, and a build that is not the checked formula says so;
+      * "nothing"  the name was only read out of other words ("darker" as DeMarker, "super smooth" as Super Smoother).
+
+    The gate demanded the checked formula of all three: 4 of 4 hits on Opus 5.5 were the second kind, one a refusal."""
+    out: List[Dict[str, Any]] = []
+    for e in named or []:
+        exact = {str(x).strip().lower() for x in (e.get("name"), *(e.get("aliases") or ()), *(e.get("acronyms") or ()))
+                 if isinstance(x, str)}
+        wrote = [str(t.get("matched_as") or "") for t in terms or [] if isinstance(t, Mapping)
+                 and t.get("section") == named_indicators.SECTION and t.get("name") == e.get("id")]
+        spelled = any(w.strip().lower() in exact for w in wrote)
+        clauses = [c for c in _NEXT_ASK.split(message if isinstance(message, str) else "")
+                   if any(w.strip() and w.strip().lower() in c.lower() for w in wrote)]
+        bare = spelled and any(bare_built_in_request(c, e, w) for c in clauses for w in wrote)
+        out.append({**e, "held_to": "formula" if bare else "said" if spelled else "nothing"})
+    return out
+
+
+def check_named_held(envelope: Mapping[str, Any], view: Any, named: Any) -> Dict[str, Any]:
+    """`check_named` for the entries the request is held to, and the patch with a line for each spelled name its build
+    does not follow (`with_held_to`). An entry with no ``held_to`` is held to its formula."""
+    check_named(envelope, view, [e for e in named or [] if e.get("held_to", "formula") == "formula"])
+    notes = []
+    for e in named or []:
+        if e.get("held_to") != "said":
+            continue
+        try:
+            check_named(envelope, view, [e])
+        except _Refused:
+            notes.append(NAMED_OWN_RULE_NOTE.format(name=e["name"]))
+    said = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    notes = [n for n in notes if n not in said]
+    return _with_soft_notes(envelope, notes) if notes else dict(envelope)
+
+
 def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     """⛔ NEVER APPROXIMATED. The member named a library indicator, so a patch that brings a formula
     in must hold that indicator's checked formula (`named_indicators.output_in`: equal in shape
@@ -13145,7 +13959,22 @@ def _check_scopes(where: str, tree: Any) -> None:
                 raise _Refused("unsupported:symbol-ambiguous", f"{where}: sym {value}",
                                member=f"it reads {value}")
         elif value not in codes[kind]:
-            raise _Refused("unsupported:timeframe", f"{where}: {kind} {value!r}",
+            _refuse_unserved_timeframe([(where, node)])
+
+
+def _refuse_unserved_timeframe(trees: List[Tuple[str, Any]]) -> None:
+    """⭐⭐ (2026-12-11, lane L) A TIMEFRAME UCT DOES NOT SERVE IS SAID BY NAME. The envelope's schema lists the codes a
+    `tf` read may name, so "3 hour bars" written as `tf 180` failed the SCHEMA and the member read "couldn't produce a
+    valid change" instead of the timeframe's own sentence. Read off the trees the model wrote; the one
+    place this gate is raised (`_check_scopes` asks it too)."""
+    cc = cross_context()
+    codes = {"tf": {*cc["tfCodes"], *cc["tfBelowADayCodes"], *cc["tfIntradayCodes"]}, "tf_live": set(cc["tfLiveCodes"])}
+    for where, node in ((w, n) for w, t in trees for n in _walk(t)):
+        kind = node.get("type")
+        value = node.get("value")
+        if kind in codes and (not isinstance(value, str) or value not in codes[kind]):
+            raise _Refused("unsupported:timeframe", f"{where}: {kind} {value!r}: UCT serves only {sorted(codes[kind])}. Read the "
+                           "nearest of these and say so, or answer `unsupported` naming the timeframes that can be read.",
                            member=f"it asks for {_member_value(value).strip() or 'another timeframe'}")
 
 
@@ -13286,6 +14115,7 @@ STOP_VARIANT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":stop-variant-
 #: the guard list, never a third literal (`test_door_each_guard_says_what_happened`)
 RELEASE_AVERAGE_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":release-average"))
 SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})
+SCRIPT_LANE_GATES |= capability_registry.need_gates("formula")   # (2026-12-11) read off the declared needs
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 
@@ -13810,14 +14640,16 @@ def _check_references(envelope: Mapping[str, Any], view: Any) -> None:
     extra = sorted(t for t in wanted if t not in owned and (t.startswith("fill:") or t in keys
                                                            or t in ("candles", "background")))
     if len(keys) + len(extra) > MAX_OUTPUTS:
-        raise _Refused(
-            "envelope:reference",
+        too_many = (
             f"this answer needs {len(keys) + len(extra)} columns and an indicator holds {MAX_OUTPUTS}: "
             f"{len(keys)} outputs, plus one hidden column for each output colored by state or by "
             f"rising/falling and each conditional fill ({len(extra)} here). For several lines that "
             "share ONE state, color the candles or the background once (set_color_states with "
             "`channel`) and leave the lines one color, or color fewer lines; and do not add an output "
             "that only repeats a `when` tree.")
+        if _SCRIPT_LANES.get():
+            raise _Refused(COLUMN_CAP_GATE, too_many)      # a script lane holds it: never a smaller build first
+        raise _Refused("envelope:reference", too_many)
 
     if tables:
         settings = declared_inputs(envelope, view)
@@ -13921,6 +14753,7 @@ MEND_STATE_PAINT = "state-as-paint"
 MEND_BAR_FIELDS = "bar-field-order"
 #: ⭐ 2026-11-24 -- AN OPERATOR NODE NAMED AFTER A FUNCTION (`mend_operator_named_function`).
 MEND_OPERATOR_FUNCTION = "operator-named-function"
+MEND_CONSTANT_TERM = "constant-term"   # (2026-12-10) `&& (1 > 0)` dropped from a condition
 #: ⭐ 2026-11-24 -- A CHOICE OVER ITS LIMIT ONLY BECAUSE OF THE DOOR'S OWN WORDS (`mend_choice_phrases`).
 MEND_CHOICE_PHRASE = "choice-bars-phrase"
 _MEND_MAX_PASSES = 8
@@ -14233,6 +15066,55 @@ def _respell_function_ops(node: Any, functions: Mapping[str, Any], operators: fr
     return out
 
 
+_CONSTANT_COMPARE = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b,
+                     "<=": lambda a, b: a <= b, "==": lambda a, b: a == b, "!=": lambda a, b: a != b}
+
+
+def _constant_true(node: Any) -> bool:
+    """A comparison of two written numbers that holds (`1 > 0`)."""
+    if not (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") in _CONSTANT_COMPARE):
+        return False
+    args = node.get("args")
+    if not (isinstance(args, list) and len(args) == 2 and all(isinstance(a, Mapping) and a.get("type") == "num"
+                                                               and isinstance(a.get("value"), (int, float))
+                                                               for a in args)):
+        return False
+    return bool(_CONSTANT_COMPARE[node["name"]](args[0]["value"], args[1]["value"]))
+
+
+def _drop_constant_terms(node: Any, count: List[int]) -> Any:
+    if isinstance(node, list):
+        return [_drop_constant_terms(x, count) for x in node]
+    if not isinstance(node, Mapping):
+        return node
+    work = {k: _drop_constant_terms(v, count) for k, v in node.items()}
+    args = work.get("args")
+    if work.get("type") == "op" and work.get("name") == "&&" and isinstance(args, list) and len(args) == 2:
+        kept = [a for a in args if not _constant_true(a)]
+        if len(kept) == 1:
+            count[0] += 1
+            return kept[0]
+    return work
+
+
+def mend_constant_terms(candidate: Any) -> Tuple[Any, int]:
+    """``(answer, n)``: (2026-12-10, house gallery trend-template-check) every term of an `&&` that is a TRUE comparison
+    of two written numbers (`&& (1 > 0)`) dropped, and how many. It changes nothing the condition means and reads as a
+    rule the member never asked for. A constant-false term and an `||` are left: dropping them changes the meaning.
+    An answer with none is returned untouched. Never raises."""
+    if not isinstance(candidate, Mapping) or not isinstance(candidate.get("ops"), list):
+        return candidate, 0
+    try:
+        count = [0]
+        ops = _drop_constant_terms(candidate["ops"], count)
+        if not count[0]:
+            return candidate, 0
+        return {**candidate, "ops": ops}, count[0]
+    except Exception:                              # noqa: BLE001 -- a mend never costs the turn
+        logger.exception("[converse] constant-term mend failed; the answer is checked as it came")
+        return candidate, 0
+
+
 def mend_operator_named_function(candidate: Any) -> Tuple[Any, int]:
     """``(answer, n)``: every `op` node named after a function of the engine's table, with exactly that function's
     number of arguments, re-spelled as that call (arguments in the same order); and how many. Anything else, and an
@@ -14356,6 +15238,29 @@ def _type_only_relabel(old: Any, new: Any, old_tree: Any, new_tree: Any) -> bool
     return old_hits > 0 and new_hits == old_hits and old_masked == new_masked
 
 
+def _shape(tree: Any) -> Any:
+    """A formula with every number masked: equal shapes differ in numbers alone."""
+    if isinstance(tree, Mapping):
+        return {k: ("#" if k == "value" and tree.get("type") == "num" else _shape(v)) for k, v in tree.items()}
+    return [_shape(v) for v in tree] if isinstance(tree, list) else tree
+
+
+def _formulas_replaced(ops: Any, current_trees: Mapping[str, Any]) -> set:
+    """⭐⭐ (2026-12-12, canary: 18 right renames dropped) The lines whose FORMULA this patch really replaces: a new tree that
+    differs in more than its numbers, or a condition added or taken away. Their old label may now be false ("% gain since
+    first power move" after "reset on the next power move"), so the assistant may rename them. A look or a number is neither:
+    a number in a label is moved by `_numbers_only_relabel` and the builder."""
+    out: set = set()
+    for o in ops or []:
+        if not isinstance(o, Mapping) or not isinstance(o.get("output"), str):
+            continue
+        if o.get("op") in ("add_clause", "remove_clause"):
+            out.add(o["output"])
+        elif o.get("op") == "set_output_tree" and _shape(current_trees.get(o["output"])) != _shape(o.get("tree")):
+            out.add(o["output"])
+    return out
+
+
 def _outputs_edited(ops: Any) -> set:
     """The output keys whose MATHS this patch changes: a slot of theirs set (``key#n``), their
     tree replaced, or a clause added to or removed from them."""
@@ -14385,6 +15290,24 @@ def _reads_other_symbol(tree: Any) -> bool:
     return False
 
 
+def _member_named(label: Any, cue_names: set, asked: List[str]) -> bool:
+    """Did the member give this label in their own words, this turn or an earlier one?"""
+    return bool(label) and (label in cue_names or any(_named_after_intent(label, a) for a in asked))
+
+
+def _member_texts(message: Any, turns: Any) -> Tuple[set, List[str]]:
+    """``(the names after a naming cue, the rest of each text)`` of everything the member wrote."""
+    cue_names: set = set()
+    asked: List[str] = []
+    for text in [message if isinstance(message, str) else ""] + [
+            t["text"] for t in (turns or [])
+            if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]:
+        names, rest = conversation_preflight.naming_split(text)
+        cue_names.update(_label_text(n) for n in names)
+        asked.append(_label_text(rest))
+    return cue_names, asked
+
+
 def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                         turns: Any = ()) -> List[Tuple[int, Any, str, str]]:
     """``[(op index, output key, the label it had, the label the patch gave)]`` for each ``rename_output`` the member's
@@ -14409,17 +15332,10 @@ def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                      if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
     new_trees = {o["output"]: o.get("tree") for o in ops
                  if o.get("op") == "set_output_tree" and isinstance(o.get("output"), str)}
-    texts = [message if isinstance(message, str) else ""] + [
-        t["text"] for t in (turns or [])
-        if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]
-    cue_names: set = set()
-    asked: List[str] = []
-    for text in texts:
-        names, rest = conversation_preflight.naming_split(text)
-        cue_names.update(_label_text(n) for n in names)
-        asked.append(_label_text(rest))
+    cue_names, asked = _member_texts(message, turns)
     one_line = len(current) <= 1
     edited = _outputs_edited(ops)
+    replaced = _formulas_replaced(ops, current_trees)
     raw_ops = envelope.get("ops") or []
     for i, o in enumerate(raw_ops):
         if not isinstance(o, Mapping) or o.get("op") != "rename_output" or o.get("output") in new_keys:
@@ -14434,13 +15350,17 @@ def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
             continue
         if (one_line and label in cue_names) or any(_named_after_intent(label, a) for a in asked):
             continue
+        if o.get("output") in replaced and not _member_named(current.get(o.get("output")), cue_names, asked):
+            continue
         out.append((i, o.get("output"), current.get(o.get("output")) or "", label))
     return out
 
 
 #: ⭐⭐ (2026-12-04 verify, a sealed run) the mend's name in `usage.mended`, and the door's line for each label it kept
 MEND_RENAME_UNREQUESTED = "rename-unrequested"
-RENAME_KEPT_NOTE = "The line keeps its name \u201c{old}\u201d: renaming it was not part of the request."
+#: (2026-12-12) ⛔ the fact alone: "renaming it was not part of the request" was said over renames the edit had made right
+RENAME_KEPT_NOTE = "The line keeps its name \u201c{old}\u201d."
+RENAME_YOURS_NOTE = "The line keeps the name you gave it, \u201c{old}\u201d."
 
 
 def mend_output_renames(envelope: Any, message: Any, view: Any, turns: Any = ()) -> Tuple[Any, List[str]]:
@@ -14460,7 +15380,9 @@ def mend_output_renames(envelope: Any, message: Any, view: Any, turns: Any = ())
         drop = {i for i, *_ in hits}
         out = dict(envelope)
         out["ops"] = [o for i, o in enumerate(ops) if i not in drop]
-        notes = [{"text": RENAME_KEPT_NOTE.format(old=old)[:ASSUMPTION_MAX_CHARS], "output": key}
+        said = _member_texts(message, turns)
+        notes = [{"text": (RENAME_YOURS_NOTE if _member_named(old, *said) else RENAME_KEPT_NOTE).format(old=old)[
+                      :ASSUMPTION_MAX_CHARS], "output": key}
                  for _i, key, old, _new in hits if old]
         out = _with_door_notes(out, notes) if notes else out
         return out, [old for *_x, old, _new in hits]
@@ -14559,6 +15481,7 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     _refuse_scalars(_trees_of(envelope))
     errors = _schema_errors(envelope)
     if errors:
+        _refuse_unserved_timeframe(_trees_of(envelope))
         raise _Refused("envelope:schema", "; ".join(errors + _sym_spelling_hints(envelope)))
     ops = envelope.get("ops") or []
     if envelope.get("questions") and ops:
@@ -14781,7 +15704,8 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL,
+        from api.services import door_call_shape
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
                                   cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
         dc._record_spend(user_id, market_date, spent)
@@ -15505,14 +16429,52 @@ def reset_conversation_usage() -> None:
         _CONVERSATIONS.clear()
 
 
+#: ⭐⭐ (2026-12-12, coordinator's ask) the route flags a turn's trace may hold, each counted under its own name: how often
+#: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
+ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
+               "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
+               "handed_off")
+
+
+def routes_of(trace: Any) -> Optional[str]:
+    """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
+    try:
+        out = [k for k in ROUTE_FLAGS if trace.get(k) is True]
+        if trace.get("declared_need"):
+            out.append(f"need:{trace['declared_need']}")
+        for lane in ("formula", "script", "js"):
+            skipped = (trace.get(lane) or {}).get("verify_skipped") if isinstance(trace.get(lane), Mapping) else None
+            if skipped in door_self_verify.UNFINISHED:
+                out.append("check:unfinished")
+        return ",".join(out) or None
+    except Exception:                              # noqa: BLE001 -- a count never fails a turn
+        return None
+
+
+def _pod_up_s() -> Optional[int]:
+    """Whole seconds this process has been up, from `boot_probe`'s clock (imported at app start), or None where it was
+    never loaded (a test, a tool): a clock started by this call would read as a pod that just booted."""
+    probe = sys.modules.get("api.services.boot_probe")
+    try:
+        return int(probe.boot_age()) if probe is not None else None
+    except Exception:                              # noqa: BLE001 -- a count never fails a turn
+        return None
+
+
 def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              outcome: str, admin: bool, cap_usd: float,
              repair_gate: Optional[str] = None,
              browser_codes: Optional[str] = None,
              input_wrapper: Optional[str] = None,
              examples: Optional[int] = None, mended: Optional[str] = None,
-             house: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+             house: Optional[List[Dict[str, Any]]] = None, routes: Optional[str] = None,
+             times: Optional[List[Dict[str, Any]]] = None,
+             turn_s: Optional[float] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
+
+    ⭐⭐ (2026-12-12, LC03's 66.9 s) ``turn_s`` is the door's own wall time for the turn and ``pod_up_s`` how long this
+    process had been up when it ended (`_pod_up_s`). What a member waited minus ``turn_s`` is time spent BEFORE the door
+    ran (a deploy swap, a booting leader, the proxy); a small ``pod_up_s`` says the turn ran on a pod still booting.
 
     ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
     UCT checking its own work, never charged to the member. They are LISTED (``calls`` counts them, ``per_call`` holds
@@ -15542,7 +16504,13 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         # ⭐ 2026-11-17 -- WHICH deterministic mends the answer needed ("output-ref,assumption-link"),
         # or None. Names only: a count of how often the model needs them, never what they touched.
         "mended": mended,
+        # ⭐⭐ (2026-12-12) which routes the turn took (`routes_of`): closed names, for the log and the count only
+        "routes": routes,
         "conversation": None,
+        # ⭐ (2026-12-12) what each request really took, in seconds, the cut ones included (`door_call_times`)
+        "call_times": [dict(t) for t in times or []],
+        "turn_s": round(float(turn_s), 1) if isinstance(turn_s, (int, float)) and math.isfinite(turn_s) else None,
+        "pod_up_s": _pod_up_s(),
     }
     if house:
         usage["house_calls"] = len(house)
@@ -15659,8 +16627,13 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None, script: Any = None, working: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None, working: Any = None,
+             as_new: Any = False) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-12) ``as_new`` is True when the member pressed "Make this a separate indicator instead": the same words, settled as a
+    new indicator. No script is carried, whatever the browser sent, and a script answer is marked `companion`, so it is added
+    beside the one it left. ``could_be_new: True`` on a script answer is what offers that press (`could_mean_new`).
 
     ⭐⭐ (2026-12-08) ``working`` is the browser's WHOLE working formula (untrusted, bounded by
     `door_self_verify.working_of`): an edit's patch is applied to it and run on the chart's bars like a new build.
@@ -15708,9 +16681,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     ``conversation_id`` (optional, opaque) keys the per-conversation aggregate.
     """
     calls: List[Dict[str, Any]] = []
+    times: List[Dict[str, Any]] = []               # ⭐ every request sent, cut ones too (`door_call_times`)
     trace: Dict[str, Any] = {}
     cap_usd = conversation_cap_usd(admin=admin)
     started = time.monotonic()
+    if as_new is True:
+        script, trace["as_new"] = None, True
     spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
@@ -15743,6 +16719,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
 
             # ⭐⭐ (2026-12-10) the picture is refused by the reader's own gates before ANY lane is tried (said, no call)
             picture, carried_picture = picture_of(image)
+            # ⭐⭐ (2026-12-11) A PICTURE THE DOOR CANNOT READ NEVER REFUSES THE TURN: the reader off, or the picture failing
+            # its gates, and the turn is built from the words alone and says so (`picture_parts.with_picture_unread`)
+            unread = carried_picture.get("gate") if isinstance(carried_picture, Mapping) else None
+            if unread is not None:
+                trace["picture_unread"] = unread
+                image, carried_picture = None, None
             if carried_picture is None and image is not None and _view_is_empty(view):
                 # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
                 # it in silence; said, with no call, unless the words ask for a new indicator
@@ -15756,6 +16738,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
                                                        snippets=snippets, working=working, authoring=authoring)
+            finished: Dict[str, Any] = {}          # ⭐⭐ (2026-12-12) the build this turn already has (`kept_build`)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
                 lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
@@ -15764,9 +16747,18 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                           carried=script, kept=refused_patch_rule(browser_refusal),
                                           picture=picture)),
-                cancelled)
+                cancelled, finished, times)
+            if result is None:
+                # ⭐ THE CEILING PASSED. The turn's own thread may still be inside a model call: what is recorded and
+                # written to from here on is a copy of what it had done so far, never its live objects.
+                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+            result = kept_build.answer(result, finished, trace)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
+            result = move_takes_the_line(result, message, view, script)
             result = move_keeps_the_bench(result, message, view)
+            if unread is not None:
+                from api.services import picture_parts as _pp_unread
+                result = _pp_unread.with_picture_unread(result)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -15774,10 +16766,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 from api.services import picture_parts as _pp
                 result = _pp.with_not_held(result, plan_read)
             if result is None:
-                # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
-                # block ends. The turn's own thread may still be inside a model call: what is
-                # recorded here is a copy of what it had done so far, never its live objects.
-                calls, trace = _as_it_stood(calls), dict(_as_it_stood(trace))
+                # ...and no build was finished. The member is answered now and their slot is freed as this block ends.
                 result = _refusal(TIMEOUT_GATE)
         else:
             result = {"ok": False, "gate": "rate:busy", "reason": dc.REFUSALS["rate:busy"]}
@@ -15800,7 +16789,17 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+        # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no
+        # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
+        result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
+                                            picture=image is not None)
+    result = without_dead_alert_offer(result, working)                 # ⭐⭐ (2026-12-12) never an alert that cannot be armed
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
+    if result.get("ok") and isinstance(result.get("script"), Mapping):
+        if as_new is True:
+            result = as_companion(result)
+        elif trace.get("could_be_new"):
+            result = {**result, "could_be_new": True}
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -15811,10 +16810,16 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    repair_gate=trace.get("repair_gate"),
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
-                                   examples=trace.get("examples"), mended=trace.get("mended"),
-                                   house=door_spec.house_calls(spec_handle))
+                                   examples=trace.get("examples"), mended=trace.get("mended"), routes=routes_of(trace),
+                                   house=door_spec.house_calls(spec_handle), times=_as_it_stood(times),
+                                   turn_s=latency_ms / 1000.0)
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
+    # ⭐⭐ (2026-12-11, picture round 6) what the picture review did, in counts and scores only (never a picture, never
+    # a word of the comparer's): beside the turn's usage, so a run's latency can be read by its cause
+    picture_said = {k: trace[k] for k in PICTURE_TRACE_KEYS if k in trace}
+    if picture_said and isinstance(result.get("usage"), dict):
+        result["usage"]["picture"] = picture_said
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
                           latency_ms=latency_ms, learned=trace)
     data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
@@ -16020,6 +17025,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
+            routes=usage.get("routes"),
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
@@ -16338,6 +17344,7 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # teeth): only those may be built alone (`named_indicators.ribbon_whole`); a whole name asks for every line
     named = [{**e, "lines_asked": named_indicators.lines_named_in(message, e)}
              if named_indicators.lines_named_in(message, e) else e for e in named]
+    named = with_held_to(named, understanding.get("terms"), message)
     notes = _language_notes(understanding)
     if lengths_read:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
@@ -16352,9 +17359,12 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
     read_names = {e["name"]: named_indicators.formula_read(e) for e in built_in_reads}
-    for term in notes["matched_terms"] if read_names else ():
+    held_to = {e["name"]: e.get("held_to") for e in named}
+    for term in notes["matched_terms"]:
         if term.get("named_indicator") in read_names:
             term["rule"] = BUILT_IN_READ_RULE.format(read=read_names[term["named_indicator"]])
+        elif term.get("rule") == NAMED_RULE and held_to.get(term.get("named_indicator")) == "said":
+            term["rule"] = NAMED_OWN_RULE
     if discussed:
         notes["not_understood"] = []
         notes["not_in_vocabulary"] = [{"phrase": n.get("phrase"), "rule": NOT_IN_VOCABULARY_RULE}
@@ -16473,7 +17483,10 @@ CARRIED_NAME_MAX = 60
 #: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
 _UNDO_ASK = re.compile(
     r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
-    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    # ⭐⭐ (2026-12-11, REPORT-1200 edit_followup-001) "undo that last change", "undo my last edit": a determiner, an
+    # optional last/previous, an optional change/edit/step (the browser's `workingScript.UNDO_ASK` is this text)
+    r"(?:\s+(?:it|(?:that|this|my|the)(?:\s+(?:last|previous|latest|most\s+recent))?(?:\s+(?:change|edit|one|step))?|"
+    r"to\s+(?:the\s+)?(?:previous|last|earlier|old|"
     r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
 UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
               "before it is the one above in this conversation, and going back is done in this window, not by asking.")
@@ -16516,9 +17529,19 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     return out, None
 
 
+#: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
+#: browser goes back that many versions with no call (`workingScript.undoStepsOf`, the same words); here it is the same
+#: no-call answer, never the writer's "there's no undo step here"
+_UNDO_COUNTED = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back)(?:\s+(?:the\s+)?(?:last|previous))?\s+"
+    r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:changes?|edits?|steps?|versions?)(?:\s+back)?"
+    r"\s*(?:please)?\s*[.!]?\s*$", re.I)
+
+
 def undo_ask(message: Any) -> bool:
-    """Does this follow-up only ask to go back a change?"""
-    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+    """Does this follow-up only ask to go back a change (or a counted number of them)?"""
+    return (isinstance(message, str) and len(message) <= 80
+            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))
 
 
 def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:
@@ -16541,7 +17564,7 @@ CARRIED_ASK = "ask"
 _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
-    r"|\bsomething\s+else\b", re.I)
+    r"|\bsomething\s+else\b|\b(?:separate|different|unrelated)\s+(?:thing|idea|one|question|request)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
 #: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
 #: after a script build is a change of that script, never a new indicator
 _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
@@ -16553,7 +17576,10 @@ _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|
 #: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
     r"\b(?:it|its|it's|itself|this|that|these|those|them|"
-    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    # ⭐ (2026-12-11, 1,200-idea eval class #15: "extend each box to session close" was asked "change or new?") "each",
+    # "every" and "both" point at the script's own parts too
+    r"(?:the|my|your|its|their|our|these|those|this|that|each|every|both|all(?:\s+(?:the|my|your))?)\s+"
+    r"(?:[a-z][a-z-]*\s+){0,2}?"
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
@@ -16584,6 +17610,18 @@ _BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|p
                            r"candles?|x|times|atr|sd|std)?\W*$", re.I)
 _NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
                         "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+#: ⭐⭐ (2026-12-11) a follow-up that opens with a verb that changes a RULE of what is on screen
+_EDIT_OPEN = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+|just\s+)*(?:allow|stop|merge|flag|cap|"
+    r"limit|keep|ignore|require|exclude|skip|wait|start|end|count|filter|combine|split|cut|clip|trim|treat|let|"
+    r"tighten|loosen|relax|lag|lead|delay|anchor|reanchor|re-anchor|recalculate|recount|sort|group|dedupe|"
+    r"deduplicate|expose)\b", re.I)
+#: ... or answers the door's own question ("ok then just make your best guess", "your call", "go ahead")
+_ANSWER_CUE = re.compile(r"\b(?:best\s+guess|your\s+call|go\s+ahead|you\s+(?:choose|decide|pick)|whatever\s+you\s+"
+                         r"think|sounds\s+good|do\s+that|do\s+it)\b", re.I)
+_HAS_NUMBER = re.compile(r"\d")
+#: a follow-up this short that carries a number ("flag above 2", "8-25%") is a setting of the script on screen
+SHORT_EDIT_WORDS = 8
 CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
                      "change this script, or “a new indicator: …” to start a new one.")
 PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
@@ -16704,15 +17742,115 @@ def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
         return False
 
 
+#: words that name nothing to draw or change
+_SAYS_NOTHING = re.compile(r"\b(?:something|anything|whatever|stuff)\b", re.I)
+
+
+#: a follow-up that asks for an indicator by that word ("I want a sector indicator", "make an indicator for ...")
+_AN_INDICATOR = re.compile(r"\ban?\s+(?:[\w%/.-]+\s+){0,4}?(?:indicator|study|oscillator|strategy)\b", re.I)
+
+
+#: a long request that goes on from the last one ("now only take it if ...", "also ...", "... as well")
+_GOES_ON = re.compile(r"^\s*(?:please\s+)?(?:now|also|and|but|then|ok(?:ay)?|plus|yes|no|only)\b|\b(?:as\s+well|instead|in\s+addition|"
+                      r"alongside|in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: a change verb that as often asks for something of its own ("mark days where ...", "make a ..."). An alert stays the
+#: script's own: it is added to the script, which keeps what it draws
+_MAKES_ITS_OWN = re.compile(r"^\s*(?:please\s+)?(?:mark|label|highlight|put|colou?r|shade|count|flag|"
+                            r"(?:make|create|give)\s+(?:me\s+)?(?:an?|\d+|two|three|four)\b)", re.I)
+#: the opening words that take the script itself as their object: "show it ...", "plot these ...", "draw the lines ..."
+_OPENS_ON_IT = re.compile(r"^\s*(?:\S+\s+){1,2}?(?:(?:it|them|itself|this|these|those)\b|(?:the|each|every|all|both|its|my|your)\s+(?:the\s+)?"
+                          r"(?:[a-z][a-z-]*\s+){0,2}?(?:script|indicator|study|lines?|plots?|labels?|colou?rs?|markers?|arrows?|shapes?|fills?|"
+                          r"tables?|box(?:es)?|dots?|bands?|settings?|inputs?|alerts?|title|background|histogram|columns?)\b)", re.I)
+
+
+#: "recreate this indicator", "build this", "I want this exact heatmap": another indicator, shown or pasted, made here
+_RECREATES = re.compile(r"^\s*(?:please\s+|now\s+|can\s+you\s+|could\s+you\s+)*(?:(?:re-?create|replicate|reproduce|re-?build|clone)\b|"
+                        r"(?:build|create|import)\s+(?:this|what\s+this)\b|i\s+want\s+this\s+exact\b)(?!.*\b(?:line|label|colou?r)s?\b)", re.I)
+
+
+#: an alert keeps to the script; so does a short pointer early in the words ("make it ...", "the line ...")
+_POINTS_EARLY = re.compile(r"^\s*(?:\S+\s+){0,3}?(?:it|its|them|this|these|those|that)\b", re.I)
+#: changes whose words cannot ask for anything else: a style, a size, taking something away
+_CLEAR_EDIT = re.compile(r"^\s*(?:please\s+)?(?:colou?r|shade|label|highlight|remove|delete|drop|hide|lose|rename|move|swap|switch|change|"
+                         r"replace|increase|decrease|raise|lower|thicken|thin|widen|narrow|undo|revert|reset|extend|show\s+as|use|let|make\s+the|actually|\d+)\b|"
+                         r"\b(?:thicker|thinner|bigger|smaller|larger|darker|lighter|brighter|bolder|dotted|dashed|looser|tighter|slower|faster)\b", re.I)
+
+
+def could_mean_new(words: Any) -> bool:
+    """(2026-12-12, coordinator ruling: generously) Words read as a change that could also have asked for an indicator of their own:
+    every change but the clear ones (a number, a colour or a size, taking something away, an undo, going on from the last request,
+    pointing at "it" or a part of the script). The answer then offers "Make this a separate indicator instead". Never raises (False)."""
+    try:
+        said = words.strip() if isinstance(words, str) else ""
+        if not said or said.endswith("?") or _BARE_SETTING.match(said) or undo_ask(said):
+            return False
+        if _GOES_ON.search(said) or _OPENS_ON_IT.match(said) or _POINTS_EARLY.match(said) or _CORRECTS.search(said) or _EDIT_CUE.search(said):
+            return False
+        if _CLEAR_EDIT.search(said) and len(said.split()) <= SHORT_EDIT_WORDS:
+            return False                           # (a long one may be a whole idea: "colour the candle white when ...")
+        return not _EDIT_OPEN.match(said) and not (_HAS_NUMBER.search(said) and len(said.split()) <= 3)
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+#: a table asked for whole ("table of this stock's return on each weekday"), never one added or changed
+_A_WHOLE_TABLE = re.compile(r"^\s*(?:please\s+)?(?:(?:show|make|build|create|give)\s+(?:me\s+)?)?(?:an?\s+)?(?:[\w%-]+\s+){0,2}?table\s*"
+                            r"(?::|\b(?:of|with|that|showing|listing|for)\b)", re.I)
+
+
+def _asks_for_its_own(words: str, prior: Mapping[str, Any]) -> bool:
+    """(2026-12-12, the blind test's "TRIX 15 with a 9 signal" and "Table of this stock's return on each weekday") a named indicator
+    the script on screen does not hold, or a whole table where it draws none, asked for with no word of change or of going on."""
+    source = str(prior.get("source") or "") + " " + str(prior.get("name") or "")
+    if _A_WHOLE_TABLE.match(words) and len(words.split()) > 4 and not _GOES_ON.search(words):
+        return re.search(r"\btable\b", source, re.I) is None
+    if (_GOES_ON.search(words) or _ANSWER_CUE.search(words) or _OPENS_ON_IT.match(words) or _POINTS_EARLY.match(words) or _CORRECTS.search(words)
+            or _ALERT_OPEN.match(words) or _EDIT_CUE.search(words) or _EDIT_OPEN.match(words) or _CHANGE_VERB.match(words) or words.endswith("?")):
+        return False
+    held = re.sub(r"[^a-z0-9]+", "", source.lower())
+    opening = " ".join(words.split()[:5]).lower()
+    for term in understand_turn(words, None).get("terms") or []:
+        name = str(term.get("matched_as") or "").lower() if isinstance(term, Mapping) else ""
+        if (term.get("section") in (("named_indicators",) if _PART_WORD.search(words) else ("named_indicators", "functions")) and len(name) > 2 and name in opening
+                and re.sub(r"[^a-z0-9]+", "", name.split()[0]) not in held):
+            return True
+    return False
+
+
+#: words that correct what is on screen wherever they stand: "make it react to ...", "the labels smaller", "medians, not means"
+_CORRECTS = re.compile(r"\b(?:make|turn|change|set|keep|move|put|let)\s+(?:it|them)\b(?!\s+(?:like|an?)\b)|\bshould\s+be\b|"
+                       r"\b(?:labels?|lines?|dots?|arrows?|text|boxes|markers?)\s+(?:smaller|bigger|larger|thicker|thinner|darker|lighter)\b|"
+                       r"^\s*[\w%-]+(?:\s+[\w%-]+)?,?\s+not\s+[\w%-]+(?:\s+[\w%-]+)?\W*$", re.I)
+
+
+def _whole_request(words: str, said: set, its_names: set) -> bool:
+    """⭐⭐ (2026-12-12, coordinator ruling: where it is unclear, a new indicator, which destroys nothing) Is this a request of its own,
+    said after a script: more than `SHORT_EDIT_WORDS` words that do not go on from the last one, do not take the script or a part
+    of it as their object, do not open by changing something, and do not say its name back? A pronoun further on stands for
+    something in the same sentence. 666 recorded FIRST asks typed after another script: 501 were taken for a change of it,
+    because one shared word ("days", "volume") or one "that" counted as pointing at it."""
+    if _ALERT_OPEN.match(words) or len(words.split()) <= SHORT_EDIT_WORDS or _GOES_ON.search(words) or _ANSWER_CUE.search(words) or _OPENS_ON_IT.match(words) \
+            or _CORRECTS.search(words):
+        return False
+    if (_CHANGE_VERB.match(words) or _EDIT_OPEN.match(words)) and not _MAKES_ITS_OWN.match(words):
+        return False
+    shared = len(said & its_names)
+    if _CHANGE_VERB.match(words):
+        return shared == 0                         # "mark the first zigzag turn after ...": about this script
+    return shared < 2 or 2 * shared < len(its_names)
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
     it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
     (input and plot titles, identifiers) when they name nothing else, or ask a question (answered about the script).
-    ASK, too, when the script's own words are the only pointer AND the words name another indicator. NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
-    (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
-    recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
+    NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    (`_names_another_indicator`) or nothing recognises, or a whole request of its own (`_whole_request`).
+    ⭐⭐ (2026-12-12, coordinator ruling; 300 round session_seasonal-010 "change to 15 years", stats_table-018 "show 10") ANYTHING
+    ELSE IS A CHANGE OF THE ONE SCRIPT ON SCREEN. 27 saved follow-ups were met with "a change, or a new indicator?" and every
+    one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell)."""
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
@@ -16724,20 +17862,28 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
-        if _BARE_SETTING.match(words) or undo_ask(words):
+        if _BARE_SETTING.match(words) or undo_ask(words) or (_CORRECTS.search(words) and len(words.split()) <= 5):
             return CARRIED_EDIT
+        if _RECREATES.match(words) or _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
+            return CARRIED_NEW
+        if not names_it and _asks_for_its_own(words, prior):
+            return CARRIED_NEW
         if not refers and said & its_words:
-            # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
-            # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
-            if _names_another_indicator(words, chart, can_add):
-                return CARRIED_ASK
+            # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
+            # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
+            # ("change to 15 years" beside a setting in years)
+            if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
+                return CARRIED_NEW
             refers = True
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
         if _BUILD_VERB.match(words) and not refers:
-            # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
-            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
+            # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
+            if _SAYS_NOTHING.search(words):
+                return CARRIED_ASK
+            count_only = bool(_HAS_NUMBER.search(words)) and len(words.split()) <= 3          # "show 10", "show last 20"
+            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else CARRIED_NEW
         if refers or _CHANGE_VERB.match(words):
             # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
             if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
@@ -16748,7 +17894,14 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
-        return CARRIED_ASK
+        if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
+                                                                   and len(words.split()) <= SHORT_EDIT_WORDS):
+            # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
+            # 50%", -030 "merge adjacent boxes", session_seasonal-024 "flag above 2", wild-001 "ok then just make your
+            # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
+            # answers the door's own question is about the script on screen: never the change-or-new question
+            return CARRIED_EDIT
+        return CARRIED_ASK if len(_vocab_words(words)) < 2 or _SAYS_NOTHING.search(words) else CARRIED_EDIT
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
         return CARRIED_EDIT
@@ -16859,7 +18012,9 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
                         "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
-BENCH_SCRIPT_GATES = frozenset({RELEASE_AVERAGE_GATE})
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L) every refusal an EMPTY bench hands to the script lanes (`SCRIPT_LANE_GATES`,
+#: `beyond_a_formula`) is a script's on the bench too: one door, whatever was built before.
+BENCH_SCRIPT_GATES = SCRIPT_LANE_GATES | frozenset({RELEASE_AVERAGE_GATE})
 
 
 #: (2026-12-04, Set D D0001) "calculate it on the weekly timeframe" (or monthly): the calculation timeframe asked.
@@ -16891,6 +18046,16 @@ def _calc_timeframe_stand_in(result: Mapping[str, Any], words: Any, view: Any) -
         return False
 
 
+def _asks_unheld_data(words: Any) -> bool:
+    """Does the request ask for data no lane here reads (`data_catalogue.impossible_asked` / `unheld_markets`)? Never
+    raises (True: the decline stands, as before this rule)."""
+    from api.services import data_catalogue
+    try:
+        return bool(data_catalogue.impossible_asked(words) or data_catalogue.unheld_markets(words))
+    except Exception:                              # noqa: BLE001 -- the formula's decline stands
+        return True
+
+
 def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = None, view: Any = None) -> bool:
     """Did the formula lane decline an edit on the bench because only a script can hold it: a refusal or repair at
     `BENCH_SCRIPT_GATES`, or (D0001) a calculation timeframe asked for an indicator that reads another series, which the
@@ -16904,6 +18069,19 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
         return _calc_timeframe_stand_in(result, words, view)
     if (words is not None and _ASKS_CALC_TIMEFRAME.search(str(words)) and _bench_reads_another_series(view)
             and result.get("disposition") in ("unsupported", "answer", None)):
+        return True
+    # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: stats_table-002 "add median", edit_followup-012 "alert message with the
+    # ticker and close", session_seasonal-009 "median time of the high over 20 days") THE FORMULA LANE'S OWN DECLINE OF
+    # AN EDIT IS A SCRIPT LANE'S TO BUILD, as it is on an empty bench (`result.disposition != "unsupported"` hands on
+    # there). Each was answered "a formula can't hold that ... want it rewritten as a script?" and nothing was built,
+    # while the JavaScript lane writes the bench again with the change (`js_rewrite_of_bench`). Read off the turn's
+    # DISPOSITION (the model's own "a formula cannot"), never its words; when the rewrite does not build, the formula's
+    # decline stands exactly as it was. Not for data nobody serves here (the order book, the future, a market UCT holds
+    # no bars for: `data_catalogue`'s own readers): no lane builds those, and a second call would only say so again.
+    # ⭐⭐ (2026-12-11, canary A0 multi_part-002) ...and only for a need the registry says a formula lacks, DECLARED in `note`
+    # (`check_undeclared_limit` asks for it once): a restyle declined in words stays an edit of the bench.
+    if (result.get("ok") is True and result.get("disposition") == "unsupported"
+            and declares_beyond_formula(result.get("envelope")) and not _asks_unheld_data(words)):
         return True
     gates = {result.get("gate"), (trace or {}).get("repair_gate")}
     gates |= {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
@@ -16944,12 +18122,116 @@ def _bench_lines(view: Any) -> List[str]:
 
 def js_rewrite_of_bench(js: Any, words: str, view: Any) -> Dict[str, Any]:
     """The JavaScript turn asked for the bench indicator WITH the member's edit: its lines are named in the request."""
+    return rewrite_of_bench(js, words, view)
+
+
+def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
+    """A script lane's turn (`writer`: the JavaScript or the Pine closure) asked for the bench indicator WITH the
+    member's edit: its lines are named in the request. ``{"ok": False}`` with no call when the bench has no lines."""
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
            + ". Write that whole indicator with this change in it.")
-    return js_with_words(js, ask)
+    return js_with_words(writer, ask)
+
+
+#: ⭐⭐ (2026-12-11, lane L) said with a Pine script written from the indicator on the bench (`bench_in_named_pine`)
+BENCH_PINE_LINE = ("This is the indicator you are editing written again as a Pine script of its own, with what you "
+                   "asked in it; the indicator you are editing is unchanged.")
+
+
+#: ⭐⭐ (2026-12-12) said when the door chose JavaScript for a request that named no language: how to get Pine instead
+JS_PINE_LINE = "It is a UCT JavaScript indicator; for a Pine script you can copy elsewhere, say \"write it in Pine\"."
+
+
+def with_pine_offer(written: Dict[str, Any]) -> Dict[str, Any]:
+    """A JavaScript build the door chose, its reply saying in one sentence how to get Pine (`JS_PINE_LINE`)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    said = sc.said_with_line(written.get("reply"), JS_PINE_LINE, sjs.REPLY_MAX_CHARS)
+    env = written.get("envelope")
+    return {**written, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+
+
+_ALERT_OFFER = re.compile(r"^\s*(?:want|would|do|shall|should|like|need)\b[^?]*\b(?:alerts?|notif\w*)\b[^?]*\?\s*$", re.I)
+
+
+def _built_trees(result: Mapping[str, Any], working: Any) -> List[Any]:
+    """The formula trees a result leaves on the chart: its patch's, or the working indicator's when the patch has none."""
+    env = result.get("envelope")
+    ops = env.get("ops") if isinstance(env, Mapping) else None
+    trees = [t for o in ops or [] if isinstance(o, Mapping)
+             for t in [o.get("tree")] + [x.get("tree") for x in o.get("outputs") or [] if isinstance(x, Mapping)] if isinstance(t, Mapping)]
+    compute = working.get("compute") if isinstance(working, Mapping) else None
+    held = compute.get("trees") if isinstance(compute, Mapping) else None
+    return trees or ([t for t in held.values() if isinstance(t, Mapping)] if isinstance(held, Mapping) else [])
+
+
+def alert_cannot_arm(result: Mapping[str, Any], working: Any = None) -> bool:
+    """⭐⭐ (2026-12-12, coordinator ruling) Would the server refuse to arm an alert on this build because it holds no daily bars for
+    an intraday chart? Asked of the arming lane itself (`alert_user_series`), so the answer changes the day that lane is given
+    them. Only that refusal counts: anything else the lane says is said where the alert is armed. Never raises (False)."""
+    from api.services import alert_user_series as aus
+    from api.services import script_js_conversation as sjs
+
+    def refused(ask: Callable[[], Any]) -> bool:
+        try:
+            ask()
+        except aus.AdmissionRefused as exc:
+            return getattr(aus, "UNSUPPLIED_DAILY_READ", "daily-read:unsupplied") in str(exc)
+        except Exception:                          # noqa: BLE001 -- a question about an offer never breaks a turn
+            return False
+        return False
+
+    def formula(tree: Any) -> Callable[[], Any]:
+        return lambda: aus._make_value_fn("offer", "v", {"id": "offer", "name": "offer", "version": 1, "meta": {"semantics": 2},
+                                          "plots": [{"key": "v", "style": "line"}], "inputs": [],
+                                          "compute": {"kind": "ast", "fn": "offer", "source": "offer", "ast": tree}})
+    script = result.get("script")
+    source = script.get("source") if isinstance(script, Mapping) else None
+    if isinstance(source, str):
+        try:
+            compute = {"symbols": sjs.declared_symbols(source), "timeframes": sjs.declared_timeframes(source)}
+        except Exception:                          # noqa: BLE001
+            return False
+        return "D" in (compute["timeframes"] or []) and refused(lambda: aus._script_read_fns("offer", {"compute": compute}))
+    return any(refused(formula(t)) for t in _built_trees(result, working) if ast_interpret.tree_reads_daily(t))
+
+
+def without_dead_alert_offer(result: Any, working: Any = None) -> Any:
+    """A reply's offer of an alert the server would refuse to arm is taken out ("Want an alert when price crosses the prior
+    day's high?" on a 5-minute chart). Nothing else of the reply changes."""
+    if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("reply"), str):
+        return result
+    reply = result["reply"]
+    offers = [x for x in reply_voice.sentences(reply) if _ALERT_OFFER.match(x)]
+    if not offers or not alert_cannot_arm(result, working):
+        return result
+    for x in offers:
+        reply = re.sub(r"\s*" + re.escape(x.strip()), "", reply, count=1)
+    reply = reply.strip()
+    env = result.get("envelope")
+    return {**result, "reply": reply, **({"envelope": {**env, "reply": reply}} if isinstance(env, Mapping) else {})}
+
+
+def bench_in_named_pine(script: Any, words: str, view: Any, *, js_open: bool) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-11, 600-idea dev set A edit_followup-030, lane L) A REQUEST THAT NAMES PINE, ABOUT THE FORMULA ON THE
+    BENCH ("convert this whole thing to Pine", "add a 50 EMA to it, in Pine"), IS WRITTEN BY THE PINE LANE from the
+    bench's lines: the formula lane answered "I can't write Pine from this formula lane" and nothing was built, and the
+    bench's script hand-off writes JavaScript, never the lane the member named. Its build stands, with the door's line;
+    its decline stands, saying why, with the JavaScript build offered (`NAMED_LANE_OFFER`), never swapped silently.
+    None (the ordinary bench turn goes on) when the bench has no lines, or the Pine turn neither built nor declined (a
+    transport failure: the formula lane still answers)."""
+    from api.services import script_conversation as sc
+    written = rewrite_of_bench(script, words, view)
+    if written.get("ok") and isinstance(written.get("script"), Mapping):
+        return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_PINE_LINE)}
+    if not written.get("ok") and written.get("gate") == sc.DECLINED_GATE:
+        return {**written, "reason": sc.said_with_line(written.get("reason"), NAMED_LANE_OFFER)} if js_open else written
+    if out_of_time(written):
+        return written
+    return None
 
 
 def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
@@ -16996,14 +18278,8 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
             return as_companion({**js_written, "reply": said})
-    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
-        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                          calls=calls if calls is not None else [], revision=revision,
-                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
-                                          picture=picture)
-        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
-            written = None
-    if written is None:
+    def without_it() -> Dict[str, Any]:
+        """The formula turn's answer, saying how to add the second indicator."""
         # (nit 5) nothing built on an empty bench: nothing to save, and asking for it alone here builds it
         built_nothing = bench_empty and result.get("disposition") != "change"
         how = SECOND_INDICATOR_ALONE_LINE if built_nothing else SECOND_INDICATOR_HOW_LINE
@@ -17011,6 +18287,18 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         envelope = result.get("envelope")
         return {**result, "reply": said,
                 **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
+
+    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(without_it(), "formula")        # (2026-12-12) a turn cut here says what is still open
+        written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                          calls=calls if calls is not None else [], revision=revision,
+                                          trace=trace if trace is not None else {}, cancelled=cancelled, turns=turns,
+                                          picture=picture)
+        if not written.get("ok") or not isinstance(written.get("script"), Mapping):
+            written = None
+    if written is None:
+        return without_it()
     written = as_companion(written)
     if result.get("disposition") == "change":
         return {**result, "second_indicator": written}
@@ -17029,6 +18317,50 @@ def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
 #: said when a move's script is kept beside the bench instead of replacing it (`move_keeps_the_bench`)
 MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is drawn in a pane of its own beside it, "
                     "and nothing was removed.")
+
+
+#: said when the line a new indicator redraws was taken out of the built one in the same answer
+MOVE_TAKEN_LINE = ("I took \"{label}\" out of {of} and made it an indicator of its own, with its own scale: press Add to "
+                   "chart under it. \"Undo\" puts the line back.")
+#: ...and when it could not be, or the member asked for a second copy
+DRAWN_TWICE_LINE = "\"{label}\" is still drawn in {of} too. To take it out there, ask: remove {label}."
+_A_SECOND_COPY = re.compile(r"\b(?:also|too|as\s+well|copy|duplicate|both|keep|second)\b", re.I)
+
+
+def move_takes_the_line(result: Any, message: Any, view: Any, script: Any = None) -> Any:
+    """⭐⭐ (2026-12-12, canary A2m multi_part-008) A LINE THAT GETS A PANE OF ITS OWN LEAVES THE ONE IT WAS IN. A formula
+    draws in one place, so "put the slope on its own scale" is written as a new indicator, and the line stayed in the old
+    one as well, unsaid. When the new script draws a line the built formula already draws, and only that
+    (`edit_scope.line_drawn_twice`), the answer is BOTH: the patch that takes it out, and the new indicator beside it
+    (`second_indicator`, which the window draws after applying the change; its Undo puts the line back). Where it cannot
+    be taken out cleanly, or the words ask for a copy, the reply says it is drawn twice. Never raises."""
+    try:
+        made = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        lane = {"js": "js", "script": "pine"}.get(str((result or {}).get("turn")))
+        if not isinstance(made, Mapping) or lane is None or _view_is_empty(view):
+            return result
+        if isinstance(script, Mapping) and script.get("source"):
+            return result                               # an edit of the script beside it, not a new line
+        from api.services import edit_scope, script_conversation as sc
+        twice = edit_scope.line_drawn_twice(view, made.get("source") if lane == "js" else made.get("pine"), lane)
+        revision = view.get("revision")
+        if twice is None:
+            return result
+        # (checked in a browser) a new indicator that could not be run must never cost the member the line they had
+        ran = isinstance(result.get("verified"), Mapping) and result["verified"].get("ok") is True
+        if not ran or not twice["removable"] or not isinstance(revision, int) or _A_SECOND_COPY.search(str(message or "")):
+            return {**result, "reply": sc.said_with_line(result.get("reply"), DRAWN_TWICE_LINE.format(**twice))}
+        said = MOVE_TAKEN_LINE.format(**twice)
+        beside = as_companion({k: result[k] for k in ("ok", "disposition", "turn", "reply", "script", "envelope") if k in result})
+        # "the indicator you are building stays as it is" is not so any more
+        beside["reply"] = re.sub(r"\s{2,}", " ", str(beside.get("reply") or "").replace(SECOND_INDICATOR_LINE, " ")).strip()
+        return {**{k: v for k, v in result.items() if k not in ("script", "verified")}, "disposition": "change",
+                "turn": "patch", "reply": said, "second_indicator": beside,
+                "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "disposition": "change", "reply": said,
+                             "ops": [{"op": "remove_output", "output": twice["key"]}]}}
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the moved-line check failed")
+        return result
 
 
 def move_keeps_the_bench(result: Any, message: Any, view: Any) -> Any:
@@ -17068,17 +18400,68 @@ def _bench_output_words(view: Any) -> set:
 
 
 def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
-    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's, or
+    one of its lines or settings more fully than any line of the bench?
+
+    ⭐⭐ (2026-12-12) "make the histogram slope line orange", for a slope drawn beside a MACD: "histogram" is also a line of
+    the bench, and "slope" may still be in the bench's NAME, so the words reached the formula, which has no such line.
+    The title the words say most of is the one meant; a tie stays with the bench."""
     if not isinstance(message, str):
         return False
     said = _vocab_words(message)
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
-    return bool((said & names) - bench) and not (said & bench)
+    if (said & names) - bench and not (said & bench):
+        return True
+    _titles, captions = _script_strings(str(prior.get("source") or ""))
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    lines = [o.get("label") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping) and not o.get("role")]
+
+    def most(labels: List[Any]) -> int:
+        plain = [x.get("untrusted_text") if isinstance(x, Mapping) else x for x in labels]
+        return max((len(said & {w for w in _vocab_words(str(x or "")) if w not in _NAME_STOP}) for x in plain), default=0)
+    return most(captions) > most(lines)
+
+
+def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
+    """`picture_compare.compare`, looked up at call time (one seam for tests)."""
+    from api.services import picture_compare
+    return picture_compare.compare(picture, built, chart, **kw)
+
+
+#: ⭐⭐ (round 6) the picture review's trace entries carried into the turn's usage (counts, scores, reasons only)
+PICTURE_TRACE_KEYS = ("picture_repair", "picture_compare", "picture_compare_skipped", "picture_formula_to_js",
+                      "picture_left", "picture_unread")
+
+
+def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str, Any],
+                          cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-11, picture round 6) A formula build of a picture compared with the picture (`compare`); a low score
+    (`picture_compare.low`) with room for a call builds it again in the JavaScript lane (``js()``), whose build replaces
+    the formula's only when it built a script. Anything else is returned as it is. Never raises."""
+    from api.services import picture_compare as pc
+    try:
+        if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
+                or not callable(compare) or not another_call_fits()
+                or (cancelled is not None and cancelled.is_set())):
+            return result
+        diff = compare(result)
+        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
+            return result
+        trace["picture_formula_to_js"] = {"score": diff.get("score")}
+        written = js()
+        if isinstance(written, Mapping) and written.get("ok") and isinstance(written.get("script"), Mapping):
+            trace["picture_formula_to_js"]["kept"] = True
+            return written
+        return result
+    except Exception:                              # noqa: BLE001 -- the formula build stands
+        logger.exception("[converse] the formula picture check failed")
+        return result
 
 
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None,
+                   look: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17095,33 +18478,84 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         source = script.get("source") if lane == "js" else script.get("pine")
         parts = result.get("parts") or []
         missing = pp.missing_parts(parts, source)
-        findings = pp.shape_findings(source, words, parts)
+        # ⭐⭐ (2026-12-10, picture round 5) BOTH SIDES OF A PAIR, a check sent with the missing parts to the one repair
+        sides = pp.symmetry_findings(source, words, plan)
+        # ⭐⭐ (2026-12-11, picture round 6) the PICTURE's parts (read before the build) whose kind the source never draws
+        unshown = pp.plan_missing_findings(source, plan, words)
+        # ⭐⭐ (2026-12-11, picture round 7) the picture's LOOKS: a colour that switches drawn in one colour, and levels
+        # the picture breaks into segments drawn joined (`look`: the build run on the chart's bars)
+        looks = pp.switch_findings(source, plan) + (list(look(result) or []) if callable(look) else [])
+        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
+                    + unshown + looks)
+        # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
+        # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
+        # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
+        # repair only when it scores under `picture_compare.REPAIR_BELOW`
+        from api.services import picture_compare as pc
+        stopped = cancelled is not None and cancelled.is_set()
+        agreed = not missing and not findings and pp.plan_settled_by_presence(plan)
+        if agreed and callable(compare):
+            trace["picture_compare_skipped"] = "agreed"
+        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()
+                else None)
+        compared = pc.findings(diff) if (missing or findings or pc.low(diff)) else []
+        findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
-            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings)}
-            again = redo(pp.repair_note(missing, findings),
+            trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
+                                       "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
+            # ⭐⭐ (2026-12-12) until the choice below is made, a turn cut short answers with THIS build (its parts not drawn
+            # yet said), never with a repair nobody compared
+            kept_build.hold_again(with_parts_left(result, parts, missing, {}), lane)
+            kept_build.judge()
+            again = redo(pp.repair_note(missing, findings, words),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
             again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
             if isinstance(again_script, Mapping):
-                result = {**again, "parts": again.get("parts") or parts}
-                source = again_script.get("source") if lane == "js" else again_script.get("pine")
-                parts = result["parts"]
-                missing = pp.missing_parts(parts, source)
-                trace["picture_repair"]["kept"] = True
-        left = pp.left_for_later(parts) + [p for p in missing if p not in pp.left_for_later(parts)]
-        if not left:
-            return result
-        line = pp.not_drawn_line(left)
-        said = result.get("reply") or ""
-        if line not in said:
-            said = f"{said} {line}".strip()
-        env = result.get("envelope")
-        trace["picture_left"] = len(left)
-        return {**result, "reply": said, "next_step": pp.next_step(left),
-                **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+                repaired = {**again, "parts": again.get("parts") or parts}
+                # the better of the two by the comparer's score, when there is room to compare the repair too
+                first_score = diff.get("score") if isinstance(diff, Mapping) else None
+                second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
+                          else None)
+                second_score = second.get("score") if isinstance(second, Mapping) else None
+                better = second_score is None or second_score >= first_score
+                kept_build.settle(better)
+                if not better:
+                    trace["picture_repair"]["kept"] = False
+                else:
+                    result = repaired
+                    source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                    parts = result["parts"]
+                    missing = pp.missing_parts(parts, source)
+                    trace["picture_repair"]["kept"] = True
+        told = with_parts_left(result, parts, missing, trace)
+        kept_build.hold_again(told, lane)
+        return told
     except Exception:                              # noqa: BLE001 -- the build stands as it was
         logger.exception("[converse] picture review failed")
         return result
+    finally:
+        kept_build.settle(False)                   # no choice was made: the first build is the one held
+
+
+def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[str, Any]],
+                    trace: Dict[str, Any]) -> Any:
+    """A picture's build with the parts it does not draw yet said in one plain line and offered as one next step."""
+    from api.services import picture_parts as pp
+    script = result.get("script")
+    source = (script.get("source") if result.get("turn") == "js" else script.get("pine")) if isinstance(script, Mapping) else ""
+    later = [p for p in pp.left_for_later(parts) if not pp.already_drawn(p, parts, source)]
+    left = later + [p for p in missing if p not in later]
+    if not left:
+        return result
+    line = pp.not_drawn_line(left)
+    said = result.get("reply") or ""
+    if line not in said:
+        said = f"{said} {line}".strip()
+    env = result.get("envelope")
+    trace["picture_left"] = len(left)
+    return {**result, "reply": said, "next_step": pp.next_step(left),
+            **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
 
 
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
@@ -17172,6 +18606,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
+        elif intent == CARRIED_EDIT and stand_in is not None and could_mean_new(message):
+            trace["could_be_new"] = True
     if prior_refusal is not None:
         return prior_refusal
     if not sc.lane_open(accepts, admin):
@@ -17193,7 +18629,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if prior is not None:
         trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
-    def script(refused=None, keep=None, built_in=None):
+    def script(refused=None, keep=None, built_in=None, words=words):
         # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
@@ -17231,10 +18667,32 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=prior, kept=keep, picture=picture)
 
+    bare_formula = formula_turn
+
+    def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+        token = _SCRIPT_LANES.set(("bench" if on_bench else "new") if js_open else "")
+        try:
+            result = bare_formula(*args, **kwargs)
+        finally:
+            _SCRIPT_LANES.reset(token)
+        need = declared_need(result.get("envelope")) if isinstance(result, Mapping) else None
+        if need is not None:                       # (2026-12-12) counted, never acted on here (`routes_of`)
+            trace["declared_need"] = need[0] if capability_registry.capable_lanes(need[0]) else "words"
+        return result
+
     if picture:
         # ⭐⭐ (2026-12-10, picture round 2) A PICTURE BUILD IS CHECKED AGAINST THE PICTURE'S PARTS (`picture_review`), and
         # the picture turn's formula call leaves a script call's room (`_PICTURE_FORMULA`)
         plain_formula, plain_script, plain_js = formula_turn, script, js
+
+        def compare(built: Any) -> Any:
+            """⭐⭐ (round 5) this build rendered on the chart's bars beside the member's picture (`picture_compare`)"""
+            return _picture_compare(picture, built, chart, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+
+        def look(built: Any) -> Any:
+            """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
+            from api.services import picture_compare as _pc
+            return _pc.break_findings(built, chart, picture.get("plan"))
 
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
@@ -17243,21 +18701,23 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             finally:
                 _PICTURE_FORMULA.reset(token)
 
-        def script(refused=None, keep=None, built_in=None):
-            out = plain_script(refused, keep, built_in)
+        def script(refused=None, keep=None, built_in=None, words=words):
+            out = plain_script(refused, keep, built_in, words)
             if refused is not None or pine_prior is not None:
                 return out
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled)
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                look=look)
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled)
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                                  look=look)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17308,23 +18768,37 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # a request that still reaches here is answered with no call and nothing changes.
             trace["bench_undo"] = True
             return undo_answer(revision, BENCH_UNDO_REPLY)
+        named_pine = asks_for_pine(words)
+        if (named_pine and _bench_lines(bounded_view) and another_call_fits()
+                and not (cancelled is not None and cancelled.is_set())):
+            trace["bench_to_pine"] = True
+            in_pine = bench_in_named_pine(script, words, bounded_view, js_open=js_open)
+            if in_pine is not None:
+                return in_pine
         on_bench_result = formula_turn()
-        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
+        if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
+                and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             # ⭐⭐ (2026-12-04, capability matrix Set H HD022..HD028) AN EDIT ONLY A SCRIPT CAN HOLD, ON A FORMULA ON THE
             # BENCH: "add a 30-bar simple moving average of it" on a weekly release is an average of 30 releases, past
             # what a formula can write out (`check_release_averages`), and the member was told no where an empty bench
             # hands the same answer to the JavaScript lane. Here the JavaScript lane writes the indicator WITH the edit,
             # from the lines on the bench, as an indicator of its own (the window offers it; the bench is not touched).
+            if needs_pine_only(on_bench_result):
+                trace["bench_to_pine"] = trace["handed_off"] = True
+                in_pine = bench_in_named_pine(script, words, bounded_view, js_open=False)
+                return in_pine if in_pine is not None and in_pine.get("ok") else on_bench_result
             trace["bench_to_js"] = True
             trace["handed_off"] = True                 # (diag 262168a) a hand-off carries the output budget
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
-        elif ok_with_lane_limit(on_bench_result) or ok_with_lookback_limit(on_bench_result, trace, words):
+        elif ((ok_with_lane_limit(on_bench_result) and on_bench_result.get("disposition") != "unsupported")
+              or ok_with_lookback_limit(on_bench_result, trace, words)):
             # ⭐⭐ (2026-12-06 diag fc76b4b class D) a drawing limit the formula lane claimed on a formula ON THE BENCH: the
             # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
-            if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            if (js_open and not named_pine and another_call_fits()
+                    and not (cancelled is not None and cancelled.is_set())):
                 trace["patch_lane_limit_rerouted"] = True
                 trace["handed_off"] = True             # (diag 262168a) a hand-off carries the output budget
                 written = js_rewrite_of_bench(js, words, bounded_view)
@@ -17345,6 +18819,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐ C (2026-11-25): PASTED CODE. Pine that passes the first look is the member's own script, opened with no model
     # call; any other paste (Deepvue's, or Pine the first look refuses) is written by the script turn, as a translation
     pasted = code_paste.kind_of(words)
+    if pasted == code_paste.PINE and code_paste.instructed(words) and not code_paste.asks_to_convert(words):
+        # ⭐⭐ (2026-12-10, 600-idea eval pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT OF THE PASTED
+        # SCRIPT ("This never fires. Why? Fix it:" was opened as pasted, locally, and the fix ignored): the pasted source
+        # is the working script and the member's words the request. Only a bare paste opens as written (below).
+        trace["paste_edit"] = True
+        pasted_prior = sc.pasted_prior(words)
+        return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                              contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled,
+                              strategy=bool(pasted_prior.get("strategy")), turns=turns, prior=pasted_prior,
+                              picture=picture)
     if pasted == code_paste.PINE:
         answer = sc.pasted_pine_turn(words, revision=revision, contract=PATCH_CONTRACT, trace=trace)
         # ⭐⭐ (2026-12-08 h2h H07) PASTED PINE ASKED AS A NATIVE INDICATOR, OR ONE THE RUNTIME LANE DOES NOT ADMIT, IS
@@ -17376,6 +18860,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         answered = carried_follow_up()
         if answered is not None:
             return answered
+        if js_prior is not None and asks_for_pine(words):
+            # ⭐⭐ (2026-12-12) the JavaScript indicator the member has, asked for in Pine: written by the Pine lane from it
+            trace["carried"]["in_pine"] = True
+            return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                                  contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,
+                                  strategy=asks_for_strategy(words), from_js=js_prior["source"])
         if js_prior is not None:
             if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
                 # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
@@ -17390,7 +18880,22 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                     return as_companion({**written,
                                          "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)})
             return js() if js_open else _script_lane_closed()
-        return script()
+        # ⭐⭐ (2026-12-11, canary A0 session_seasonal-004 and strategy-008, lane L) A SCRIPT THE CHART REFUSES NEVER SHIPS
+        # AGAIN: the first build went out refused, and the follow-up edited it and shipped it refused a second time. An
+        # edit of a carried Pine script the member's chart still cannot draw (`door_self_verify.chart_cannot_draw`, after
+        # the lane's own repair) is written by the JavaScript lane from that script; never when the words name Pine.
+        edited = script()
+        if (js_open and edited.get("ok") and isinstance(edited.get("script"), Mapping) and not asks_for_pine(words)
+                and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+            trace["withheld_to_js"] = True
+            trace["handed_off"] = True
+            source = str(edited["script"].get("pine") or pine_prior["source"])[:sjs.MAX_SOURCE_CHARS]
+            written = js(words=f"{words}\n\nThe indicator this is about is this Pine script, which this chart cannot draw. "
+                               f"Write that whole indicator with this change in it:\n{source}", prior=None)
+            if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                return written
+        return edited
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap
     # bands" got the one-tap offer, and "draw ATR Bands" was improvised where UCT has the indicator. The same holds
@@ -17406,12 +18911,43 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # lane, which reads it: its answer stands when it builds, and its own decline otherwise (never a type-in script)
         if cancelled is not None and cancelled.is_set():
             return scripted
+        # ⭐⭐ (2026-12-11, house gallery market-direction-ftd; 600 set A strategy-002, event_memory-005, house_gallery-004,
+        # drawing_set-006) A NEW PINE BUILD THE MEMBER'S CHART CANNOT DRAW IS THE JAVASCRIPT LANE'S, ON EVERY SCRIPT
+        # ROUTE. The door's own check of the script AS SHIPPED (after its one repair) said the chart refuses it, loses
+        # its drawings or withholds a part (`door_self_verify.chart_cannot_draw`), and the member got that script with
+        # an honest line over an empty pane: the hand-off ran on the method route only, so a strategy ask, a named
+        # built-in's variation or a picture-free drawing ask shipped it anyway. The JavaScript lane holds state, draws
+        # boxes, labels and backgrounds, and simulates a strategy's trades as an indicator; its build stands, and when
+        # it does not build the Pine answer stands with its honest line, exactly as before.
+        # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the
+        # member asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with
+        # its honest line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
+        undrawn = (js_open and scripted.get("ok") and isinstance(scripted.get("script"), Mapping)
+                   and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings")))
+        if undrawn and asks_for_pine(words):
+            trace["named_pine_kept"] = True
+            said = sc.said_with_line(scripted.get("reply"), NAMED_LANE_OFFER)
+            env = scripted.get("envelope")
+            scripted = {**scripted, "reply": said,
+                        **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        elif undrawn and another_call_fits():
+            trace["withheld_to_js"] = True
+            written = js()
+            if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                return with_pine_offer(written)
         # ⭐⭐ (2026-12-04, capability matrix A0272 / A0600, local rig) A PINE DECLINE IS NOT THE DOOR'S LAST WORD WHEN THE
         # JAVASCRIPT LANE IS OPEN. "label each change in <a UCT series> with its new value" went to the Pine lane (a
         # label word), which cannot read UCT's series and declined, saying a JavaScript indicator could build it; the
         # member was told no. Structural, never read off the decline's words: a Pine decline (`sc.DECLINED_GATE`) of
         # anything but a strategy hands the turn to the JavaScript lane, whose build stands; when it does not build,
         # the formula hand-off below and the Pine decline stand exactly as before.
+        # ⭐⭐ (2026-12-11, lane L) never for a request that NAMES Pine (`asks_for_pine`): the lane the member named is
+        # never swapped silently. Its decline stands, saying why, with the JavaScript build offered (`NAMED_LANE_OFFER`)
+        named_pine = asks_for_pine(words)
+        if (not strategy and js_open and not scripted.get("ok") and scripted.get("gate") == sc.DECLINED_GATE
+                and named_pine):
+            trace["named_pine_kept"] = True
+            return {**scripted, "reason": sc.said_with_line(scripted.get("reason"), NAMED_LANE_OFFER)}
         if (not strategy and js_open and not scripted.get("ok") and scripted.get("gate") == sc.DECLINED_GATE
                 and another_call_fits()):
             trace["pine_declined_to_js"] = True
@@ -17465,6 +19001,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
             return handed_on(script(), strategy=True)
+        # ⭐⭐ (2026-12-12) "Make this a separate indicator instead": only a SCRIPT answer can stand beside the one on screen
+        # (`as_companion`); a formula would take its place in the window, and the old one would be gone
+        if trace.get("as_new"):
+            written = js() if js_open else handed_on(script())
+            if js_open and not written.get("ok") and not out_of_time(written) and another_call_fits():
+                written = script()
+            return written
         # ⭐⭐ (2026-12-04, capability matrix dev slice 2, B0030 / B0072) THE LANE THE MEMBER NAMES IS THE LANE THAT
         # ANSWERS: "plot the 20 SMA as crosses as a JavaScript indicator" went to the Pine lane, which wrote Pine and
         # told the member "this tool writes Pine only". Named JavaScript on a browser that runs it goes to the JavaScript
@@ -17476,7 +19019,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 return written
             trace["handed_to_formula"] = True
             return formula_turn()
-        named_built_in, beyond = customised_built_in_read(words, chart)
+        # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: lane_specific-001) A FORMULA THE MEMBER NAMES IS THE FORMULA LANE'S
+        # FIRST. "Write me this as a simple formula only, no script: ..." went to the Pine lane (its "script" is a script
+        # word, `sc.wants_script`, read with no regard for the "no"), which answered with the formula as TEXT and built
+        # nothing. Named formula skips the script-first routes below; the formula lane's own hand-offs (a decline it
+        # cannot hold) are unchanged.
+        named_formula = asks_for_formula(words)
+        if named_formula:
+            trace["named_formula"] = True
+        named_built_in, beyond = (None, None) if named_formula else customised_built_in_read(words, chart)
         if named_built_in is not None:
             # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
             # the built-in is built, with no built-in facts and no `use_built_in` honoured
@@ -17489,9 +19040,20 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
+        # ⭐⭐ (2026-12-12, the owner's table ask) A TABLE WHOSE CELLS NEED THE PAST WALKED IS WRITTEN IN JAVASCRIPT FIRST
+        # (`output_budget.table_walks_the_past`): the formula call was cut at 30 s with nothing in 3 runs of 3 before the
+        # JavaScript lane built it. Its build stands; when it does not build, the turn goes on exactly as before.
+        walks = [] if named_formula or not js_open or asks_for_pine(words) else output_budget.table_walks_the_past(words)
+        if walks and not door_answers_by_name(words, chart, can_add) and another_call_fits():
+            trace["table_to_js"] = walks
+            written = js()
+            if out_of_time(written):
+                return core_retry(written)
+            if (written.get("ok") and not says_formula_only(written)) or not another_call_fits():
+                return written
         # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
-        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
-             or output_budget.many_part_rule_ask(words))
+        if (not named_formula and (sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
+                                   or output_budget.many_part_rule_ask(words))
                 and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
@@ -17502,18 +19064,44 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
+            # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
-    result = formula_turn()
+    # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.
+    # Never for the member's own data or a formula asked for by name, which only the formula lane answers.
+    box = formula_box_s() if js_open and not own and not asks_for_formula(words) else None
+    token = _FORMULA_BOX.set(box)
+    try:
+        _CALL_CAP_FIRED.set(False)
+        result = formula_turn()
+    finally:
+        _FORMULA_BOX.reset(token)
     if cancelled is not None and cancelled.is_set():
         return result
-    if out_of_time(result):
+    if stopped_by_unserved(result, trace):
+        trace["unserved_stands"] = True              # (2026-12-11) no lane reads what UCT is not serving right now
+        return result
+    boxed_out = box is not None and out_of_time(result) and _CALL_CAP_FIRED.get()
+    if boxed_out:
+        trace["formula_boxed"] = box
+        logger.info("[converse] the formula call had no answer after %.0f s: the script lane takes the turn", box)
+    elif out_of_time(result):
         return core_retry(result)
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped
-        return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True, picture=picture)
+        paired = with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                       calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                       bench_empty=True, picture=picture)
+        if picture and js_open and _view_is_empty(view):
+            # ⭐⭐ (2026-12-11, picture round 7) the formula build AND the script beside it, drawn as one picture and
+            # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
+            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
+        return paired
+    if picture and js_open and _view_is_empty(view) and not boxed_out:
+        # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
+        # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
+        # picture review); the formula build stands when that does not build
+        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in
@@ -17559,7 +19147,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["capability_claims"] = named
         result = (without_lookback_limit(result) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
-    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
+        if result.get("ok") and result.get("disposition") == "change":
+            kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
+    if (result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit
+            and not boxed_out):
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
     # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
@@ -17570,7 +19161,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
     written = None
-    if not another_call_fits():
+    if boxed_out and asks_for_pine(words):             # the lane the member named, never JavaScript in its place
+        trace["handed_off"] = True
+        in_pine = script(keep=keep)
+        return in_pine if in_pine.get("ok") or said_why(in_pine) else script_refused(in_pine) or result
+    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
@@ -17578,7 +19173,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (2026-12-07 diag 262168a) A HAND-OFF IS A HEAVY ASK: the formula lane gave up on it, so every script call
     # that follows in this turn carries the output budget whatever the words (`output_budget.is_heavy`)
     trace["handed_off"] = True
-    if js_open:
+    if js_open and not needs_pine_only(result):
         written = js(keep=keep)
         # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW that the formula lane BUILT as a readout is never answered
         # by the script lane's words instead ("I can't read a live number"): the build stands
@@ -17601,10 +19196,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 again = js(keep=keep)
                 if again.get("ok"):
                     return again
-            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
+            # (diag class D) a BUILT formula answer stands, its false sentence dropped; one that built nothing does not
+            # hide the timeout (2026-12-11: since #4528 the registry names more lane limits, e.g. "a streak of labels")
+            return result if lane_limit and result.get("disposition") == "change" else written
     if written is not None and not another_call_fits():
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
-        return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
+        built = result.get("ok") and result.get("disposition") == "change"
+        return (written if js_said_why(written) and not lane_limit
+                else (None if built else script_refused(written)) or no_room_for_script(result))
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -17627,7 +19226,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # for another reason (no answer, a shape refused, the repair rounds spent) says nothing about the request.
     if said_why(scripted) and not built_stand_in:
         return scripted
-    return result
+    if result.get("ok") and result.get("disposition") == "change":
+        return result
+    return (None if out_of_time(scripted) else script_refused(written, scripted)) or result
 
 
 #: ⭐⭐ (2026-12-01, capability sweep S259-S264) A REQUEST ABOUT THE MEMBER'S OWN TRADES: one of their journal series by
@@ -18036,6 +19637,44 @@ def asks_for_javascript(message: Any) -> bool:
         return False
 
 
+_NAMES_PINE = re.compile(r"(?<![\w-])(?:[Pp]ine|PINE(?=\s*(?:SCRIPT|V\d)))(?:\s*script)?(?![\w-])")  # case kept: PINE alone is a ticker
+_DECLINES_PINE = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:a\s+)?pine\b", re.I)
+
+
+#: (2026-12-11) said when a request named Pine and this chart does not draw (part of) it: the switch is the member's.
+NAMED_LANE_OFFER = ("You asked for Pine, so this stays a Pine script; say \"write it in JavaScript\" if you want a "
+                    "version this chart draws in full.")
+
+
+def asks_for_pine(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the Pine lane ("in Pine", "Pine:", "the Pine
+    version", "a Pine script")? A bare all-caps PINE is a ticker, never the lane; a negated mention ("not in Pine",
+    "rather than Pine") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_PINE.search(message) is not None
+                and _DECLINES_PINE.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
+_NAMES_FORMULA = re.compile(
+    r"\b(?:formula|formulas)\s+only\b|\bonly\s+(?:as\s+)?a\s+formula\b"
+    r"|\b(?:no|not\s+an?|without\s+an?|instead\s+of\s+an?|rather\s+than\s+an?)\s+(?:pine\s+|js\s+|javascript\s+)?script\b"
+    r"|\b(?:as|in|with|using)\s+(?:an?\s+)?(?:(?:simple|plain|single|one-line|chart)\s+)?formula\b", re.I)
+_DECLINES_FORMULA = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:an?\s+)?formula\b",
+                               re.I)
+
+
+def asks_for_formula(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the formula lane ("as a simple formula", "formula
+    only", "no script")? A negated mention ("not as a formula") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_FORMULA.search(message) is not None
+                and _DECLINES_FORMULA.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
 def names_a_uct_series(message: Any) -> bool:
     """⭐⭐ (2026-12-04, capability matrix pilot rerun A0766, local rig) Does the request name a UCT data series by its
     catalogue name ("AAII Bearish", "Aluminum COT · Commercials")? A Pine script here cannot read one: asked to "label
@@ -18116,7 +19755,8 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
         (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
-    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    (A formula's background shade is always drawn translucent: `SIGNAL_BG_OPACITY` for an opaque colour, else the
+    colour's own alpha floored at `SIGNAL_BG_MIN_OPACITY`, never the two multiplied -- `authoringIntent.signalBgPaintOf`.)
     Returns a NEW result; never raises (the result as it came)."""
     from api.services import reply_claims
     out = dict(result)
@@ -18256,10 +19896,78 @@ def gap_notes(message: Any) -> Dict[str, str]:
     return {"gap_definition": GAP_RULE} if isinstance(message, str) and _GAP_WORD.search(message) else {}
 
 
+#: The breadth universes whose whole family can be out of service at once, as a member says them.
+_BREADTH_UNIVERSES = {"NYSE": "NYSE", "NASDAQ": "Nasdaq", "US": "all US-listed"}
+UNSERVED_FAMILY_RULE = (
+    "UCT is not serving these breadth families right now, so no lane reads them, whatever the request calls them. When "
+    "the request is for one: where UCT's own universe has the same COUNT of the same thing (new highs, new lows, "
+    "advancing, declining issues), build that and say in the first sentence of `reply` that the named exchange's breadth "
+    "is not being served right now and that this counts UCT's own universe, so its numbers differ; otherwise answer "
+    "`unsupported`, say exactly that it is not being served right now, and write `note` as \"Not served: \" then its "
+    "prefix (\"Not served: NYSE\"). Never say UCT does not have it")
+_DECLARED_UNSERVED = re.compile(r"^\s*not\s+served\s*:\s*([A-Za-z]+)", re.I)
+
+
+def unserved_breadth_families() -> Dict[str, str]:
+    """⭐⭐ (2026-12-11, canary A0 breadth-004, lane L) ``{prefix: member's name}`` of each Breadth Library universe with NO
+    series served right now (the exchange authority down, a universe not published): a FACT about the server, read from the
+    serving gate itself. `unserved_named` finds a series by its full catalogue name only, so "new highs minus new lows on
+    the NYSE" was written on NYSE reads, refused, declined, and handed to a lane that cannot read them either. Never
+    raises ({})."""
+    try:
+        served: Dict[str, bool] = {}
+        for ticker, entry in formula_data_reads().items():
+            prefix = ticker.split(":")[0]
+            if entry.get("family") == "breadth_library" and prefix in _BREADTH_UNIVERSES and not served.get(prefix):
+                served[prefix] = _breadth_refusal(ticker) is None
+        return {p: _BREADTH_UNIVERSES[p] for p in sorted(served) if not served[p]}
+    except Exception:                              # noqa: BLE001 -- a fact we could not read is no fact
+        logger.exception("[converse] the unserved breadth families could not be read")
+        return {}
+
+
+def unserved_family_notes() -> Dict[str, Any]:
+    """``{"not_served_right_now": {...}}`` while a breadth family is out of service, {} otherwise."""
+    down = unserved_breadth_families()
+    return {"not_served_right_now": {"series": [f"every {p}:* breadth series ({w} stocks)" for p, w in down.items()],
+                                     "rule": UNSERVED_FAMILY_RULE}} if down else {}
+
+
+#: the gates that refuse a read because UCT is not serving it right now: no lane reads it, so none is asked to
+UNSERVED_READ_GATES = frozenset(g for g in GUARD_REFUSALS if g.split(":")[-1] in ("data-read-breadth", "data-read-unserved"))
+
+
+def names_a_family_down(text: Any) -> bool:
+    """Does ``text`` name (NYSE, Nasdaq, US) a breadth family that the serving gate says is down right now?"""
+    return isinstance(text, str) and any(re.search(rf"\b{p}\b", text, 0 if p == "US" else re.I)
+                                         for p in unserved_breadth_families())
+
+
+def declares_unserved(envelope: Any) -> bool:
+    """Did the formula lane name, in `note`, a breadth family that the serving gate agrees is down right now?"""
+    note = envelope.get("note") if isinstance(envelope, Mapping) else None
+    said = _DECLARED_UNSERVED.match(note) if isinstance(note, str) else None
+    return bool(said) and said.group(1).upper() in unserved_breadth_families()
+
+
+def stopped_by_unserved(result: Any, trace: Optional[Mapping[str, Any]]) -> bool:
+    """Did the formula turn build nothing because a read it needs is not served right now (a gate of
+    `UNSERVED_READ_GATES` this turn, or the family the formula lane named in `note`), with no need declared that another lane holds? Never raises."""
+    if not isinstance(result, Mapping) or result.get("disposition") == "change" or declares_beyond_formula(result.get("envelope")):
+        return False
+    if declares_unserved(result.get("envelope")):
+        return True
+    gates = {result.get("gate")} | {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
+    return bool(gates & UNSERVED_READ_GATES)
+
+
 def unserved_named_script_facts(message: Any) -> str:
     """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
     the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
     gap = f" A RULE FOR THIS REQUEST: {GAP_RULE}." if gap_notes(message) else ""
+    down = unserved_family_notes().get("not_served_right_now")
+    if down:
+        gap += f" NOT SERVED RIGHT NOW (a fact): {'; '.join(down['series'])}. Rule: {down['rule']}."
     named = unserved_named(message)
     if not named:
         return gap
@@ -18431,10 +20139,23 @@ def _lane_limit_sentences(reply: Any) -> List[str]:
 
 
 def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
-    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have? Never raises."""
+    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have, or that declared a
+    part only a script draws (`declares_script_part`)? Never raises."""
     try:
         return (result.get("ok") is True and result.get("turn") in ("patch", "noop")
-                and result.get("answered_by") != "door" and bool(_lane_limit_sentences(result.get("reply"))))
+                and result.get("answered_by") != "door"
+                and (bool(_lane_limit_sentences(result.get("reply"))) or declares_script_part(result)))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def declares_script_part(result: Any) -> bool:
+    """Did the formula lane BUILD the request and declare, in `note`, a part only a script draws (`NEEDS_SCRIPT_NOTE`,
+    any case)? Never raises (False)."""
+    try:
+        if not isinstance(result, Mapping) or result.get("disposition") != "change":
+            return False
+        return declares_beyond_formula(result.get("envelope"))
     except Exception:                              # noqa: BLE001
         return False
 
@@ -18558,6 +20279,25 @@ NO_ROOM_FOR_SCRIPT_REPLY = ("This needs a script, and there was not enough time 
                             "nothing changed. Ask again and it is written as a script first.")
 
 
+#: ⭐⭐ (2026-12-12) said when a script WAS written and the door's own checks turned it down, whatever the formula call did
+#: before it. The member was told "I ran out of time" or "not enough time left to write one" with 22-45 s left.
+SCRIPT_REFUSED_REPLY = ("I wrote a script for this, but it did not pass my checks, so nothing changed. "
+                        "Ask again: a second try can get it right.")
+
+
+def script_refused(*written: Any) -> Optional[Dict[str, Any]]:
+    """The refusal of the last of these script answers that the door's own checks turned down, under ITS gate, with its own
+    first-person reason when it has one, else `SCRIPT_REFUSED_REPLY`; None when none was (a timeout, a decline, a cap)."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    checks = {sc.SHAPE_GATE, sc.ROUNDS_GATE, sjs.SHAPE_GATE, sjs.ROUNDS_GATE, sjs.NAMED_READ_GATE}
+    for out in reversed(written):
+        if isinstance(out, Mapping) and not out.get("ok") and out.get("gate") in checks:
+            own = out.get("reason")
+            return {**out, "reason": own if isinstance(own, str) and own.startswith(("I ", "My ")) else SCRIPT_REFUSED_REPLY}
+    return None
+
+
 def no_room_for_script(result: Mapping[str, Any]) -> Dict[str, Any]:
     """The formula lane's answer when no script call fits the turn: a build it made stands; otherwise the member is told
     plainly that nothing changed and that asking again writes the script (`NO_ROOM_FOR_SCRIPT_REPLY`). A NEW result."""
@@ -18654,11 +20394,36 @@ _BACKTEST_CLAIM = re.compile(
     r"|\bonly builds indicators\b", re.I)
 
 
+#: ⭐ (2026-12-12) the member asks for a strategy TO BE BUILT: "write a strategy", "make it a strategy", "convert this into a
+#: strategy", "Strategy: go long when ..." (the words between the verb and `strategy` are never the indicator or the member's own)
+_BUILD_STRATEGY = re.compile(
+    r"\b(?:write|build|make|create|code|turn\s+(?:\w+\s+){0,2}?into|convert\s+(?:\w+\s+){0,2}?(?:in)?to|as|into)\s+(?:me\s+|it\s+)?"
+    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b"
+    r"|^\s*strateg(?:y|ies)\s*:", re.I)
+#: "my swing strategy", "our breakout strategy": the member's own way of trading, described, not a strategy asked for
+_OWN_STRATEGY = re.compile(r"\b(?:my|our|his|her|their)\s+(?:[\w-]+\s+){0,3}?strateg(?:y|ies)\b", re.I)
+#: the member names what is to be built as an indicator (a study, an overlay, a dashboard)
+_INDICATOR_ASK = re.compile(r"\b(?:indicators?|study|overlay|dashboard)\b", re.I)
+
+
 def asks_for_strategy(message: Any) -> bool:
-    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...")."""
+    """A request for a backtest, or for a strategy with trade rules ("buy when ...", "go long ...", "exit on ...").
+    ⛔⛔ (2026-12-12, the 100-idea round) NOT AN ASK THAT ONLY MENTIONS A STRATEGY. "Mark the entries of my breakout
+    strategy", "an indicator that shows where my strategy would buy": written as `strategy(...)`, and the chart's broker
+    refused the build (`runtime:strategy-unpinned`, B-ROUND-MARK) where an indicator would have drawn. A strategy is
+    picked for a backtest, or for a strategy the member asks to be BUILT; a strategy that is only the member's own, or an
+    ask that names an indicator, is an indicator."""
     if not isinstance(message, str):
         return False
-    return bool(_BACKTEST_WORDS.search(message) or (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)))
+    if _BACKTEST_WORDS.search(message):
+        return True
+    if not (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)):
+        return False
+    if _BUILD_STRATEGY.search(message):
+        return True
+    if len(_OWN_STRATEGY.findall(message)) >= len(_STRATEGY_WORD.findall(message)):
+        return False                                                   # every "strategy" in it is the member's own
+    return not _INDICATOR_ASK.search(message)
 
 
 def _without_backtest_claims(reply: Any) -> str:
@@ -18732,9 +20497,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     except _Refused as refused:
         return {"ok": False, "gate": refused.gate, "reason": refused.reason}
     revision = view["revision"]
-    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: refused by the picture reader's own gates
+    picture, picture_refused = picture_of(image)                # ⭐⭐ G1: the picture reader's own gates
     if picture_refused is not None:
-        return picture_refused
+        # ⭐⭐ (2026-12-11) never a refusal: the words alone are built (`converse` says the picture was not read)
+        trace["picture_unread"] = picture_refused.get("gate")
+        picture = None
     if picture:
         trace["picture"] = True
 
@@ -18912,6 +20679,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"
                                                           for n in named_unserved], "rule": UNSERVED_NAMED_RULE}}
         trace["unserved_named"] = len(named_unserved)
+    notes = {**notes, **unserved_family_notes()}                    # ⭐⭐ (2026-12-11) a breadth family out of service
     notes = {**notes, **_catalogue.markets_not_served_notes(message)}   # ⭐⭐ (T265 / T277) a market UCT serves no
                                                                         # bars for: a FACT and its rule, never a refusal
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
@@ -18957,10 +20725,29 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["view_compacted"] = compacted = step
                 break
     if len(content) > MAX_INPUT_CHARS:
+        # ⭐⭐ (2026-12-11, slice session_seasonal-005: "include only up-trend days" after a weekday table was refused
+        # "the turn as a whole is too large", 0.1 s, nothing changed) A FOLLOW-UP SHEDS BEFORE IT IS REFUSED: on the
+        # smallest view, the older recent turns go (the last two stay), then the cookbook blocks; only a turn still too
+        # large is refused.
+        steps = compacted_views(view)
+        last_step, smallest = steps[-1] if steps else (None, view)
+        shed_notes = {**notes, **view_compact_note(last_step)} if last_step else notes
+        for kept, with_blocks in ((turns[-2:], True), (turns[-2:], False), ([], False)):
+            content = user_turn(request_text, shed_notes, smallest, state, kept, cookbook_blocks=with_blocks)
+            if len(content) <= MAX_INPUT_CHARS:
+                trace["turn_shed"] = {"turns_kept": len(kept), "cookbook": with_blocks}
+                if last_step:
+                    trace["view_compacted"] = compacted = last_step
+                break
+    if len(content) > MAX_INPUT_CHARS:
         return _refusal("converse:too-large", f"turn {len(content)} > {MAX_INPUT_CHARS}",
                         member="the turn as a whole is too large to send")
 
     market_date = dc._market_date()
+    if picture:
+        # ⭐⭐ (2026-12-11, picture-018) the indicator the picture's legend names, read by the plan call, is the build's core
+        from api.services import picture_parts as _pp_named
+        content += _pp_named.named_note(picture.get("plan") or trace.get("picture_plan_read"))
     messages: List[dict] = [{"role": "user", "content": picture_content(picture, content) if picture else content}]
     # ⭐ the browser refused the patch this door offered for this same turn: the model answers THAT
     replayed = browser_refusal(refused_by_browser, revision, view) if refused_by_browser is not None else None
@@ -19056,6 +20843,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.warning("[converse] the answer was refused for its size on attempt=%d: %s", attempts, oversize)
                 return _refusal(SIZE_GATE, oversize, **extra)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
+        limits_said = claimed_limits(candidate)            # (2026-12-12) seen in the trace, never a repair
+        if limits_said:
+            trace.setdefault("false_limit", []).extend(limits_said)
+            logger.info("[converse] attempt %d claims a limit the registry does not hold: %s", attempts,
+                        ",".join(sorted({c["topic"] for c in limits_said})))
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
         raw_patches.append(_canonical_ops(own_ops))
         if wrapper:
@@ -19078,6 +20870,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, constant_terms = mend_constant_terms(candidate)   # `&& (1 > 0)` says nothing (gallery d30b49-h)
         candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
@@ -19086,6 +20879,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
         candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
+        candidate, since_reset = mend_period_totals(candidate, chart, view)    # a calendar total carried from its reset
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -19107,6 +20901,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_CHOICE_PHRASE]
         if respelled:
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
+        if constant_terms:
+            mended = list(mended) + [MEND_CONSTANT_TERM]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
         if read_into_daily:
@@ -19121,6 +20917,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
             mended = list(mended) + [MEND_CHART_SYMBOL_READ]
+        if since_reset:
+            mended = list(mended) + [MEND_PERIOD_TOTAL]
         if restarted:
             mended = list(mended) + [MEND_LONG_RESTART]
         if replied:
@@ -19167,7 +20965,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_named_reads(envelope, message)               # a read named by its catalogue name is the read built
             check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
-            envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
+            envelope = check_formula_shapes(envelope, message, chart, view=view,   # shapes that drew a wrong number
                                             final=soft_final, softened=softened)
             if softened:
                 # shape only: WHICH wording gates shipped degraded on the last attempt, never what they cut
@@ -19202,9 +21000,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
+            envelope = fail_soft(envelope, check_unasked_removals, message, view,
+                                 final=soft_final, softened=kept_softened)
+            if kept_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
-            check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
+            envelope = check_named_held(envelope, view, named)  # the standard one asked for is its checked formula
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
@@ -19214,17 +21017,19 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
-            scale_softened: List[str] = []                      # (2026-12-06) lines of one pane on scales 10x apart
-            envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)
-            if scale_softened:
-                trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
+            # ⭐⭐ (2026-12-12) A BUILD THE CHART REFUSES IS NO BUILD: shipping it "softened" gives the member an error in the
+            # browser, so its repair is started whenever a refused answer's would be, not only inside the hint's 45 s
+            undrawable = (soft_final and not verify_repaired and attempts < MAX_MODEL_CALLS and refused_repair_fits()
+                          and any(f.code == "chart-refuses" for f in door_self_verify.verify_formula(
+                              envelope, message, chart, view, working=working).findings))
             envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
-                                 final=soft_final or verify_repaired, softened=verify_softened)
+                                 final=(soft_final and not undrawable) or verify_repaired, softened=verify_softened)
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
-                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working))
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working, trace))
+            envelope = with_partial_totals_named(envelope, chart, view)   # (2026-12-12) a part of a year is named as one
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
@@ -19297,9 +21102,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if refused.gate == SELF_VERIFY_GATE:
                 verify_repaired = True
                 trace["verify_repaired"] = True
-            if refused.gate == capability_registry.GATE:
-                # ⭐⭐ (2026-12-10) a limit the registry proves false, flagged by attempt (the repair is told to build it)
-                trace.setdefault("false_limit", []).append(attempts)
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
@@ -19313,6 +21115,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     schema_extra += 1
                     trace["schema_extra"] = schema_extra
                     final = False
+            if final and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():
+                final = False                      # (2026-12-12) refused otherwise: the repair's measured length decides
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
@@ -19389,10 +21193,16 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
             # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
             # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
-            unbacked = reply_claims.formula_claims(reply, envelope)
+            if isinstance(view, Mapping) and view.get("empty"):   # (2026-12-10, drawing_set-018) nothing built before
+                cut = reply_claims.cut_carryover(reply)
+                if cut and cut != reply:
+                    reply = cut
+                    envelope = {**envelope, "reply": reply}
+            unbacked = reply_claims.formula_claims(reply, envelope, view)
             if unbacked:
+                # ⭐⭐ (2026-12-11, REPORT-1200 cluster 20) corrected IN PLACE, never a "correction" sentence after it
                 trace["reply_claims"] = unbacked
-                reply = f"{reply.strip()} {reply_claims.correction_line(unbacked, what='formula')}"
+                reply = reply_claims.formula_corrected(reply, envelope, view)
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
@@ -19402,32 +21212,47 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                   registry=clarify_registry(), readings=readings,
                                   max_chars=MAX_MESSAGE_CHARS,
                                   defaulted=term_defaults) if envelope.get("disposition") == "change" else []
+
+        def answered(run: Any) -> Dict[str, Any]:
+            """This patch's whole answer; ``run`` is its check on the chart's bars (None: not made yet)."""
+            facts = door_self_verify.public_facts(run)
+            return {
+                **({"flips": flips} if flips else {}),
+                **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
+                **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
+                   if choices_read(standard_used, envelope) else {}),
+                "ok": True,
+                "disposition": envelope["disposition"],
+                "reply": reply.strip() if isinstance(reply, str) else "",
+                "turn": turn,
+                "envelope": envelope,
+                **extra,
+                "tokens": tokens,
+                "cost_usd": round(cost_usd, 6),
+                "attempts": attempts,
+                "model": dc.MODEL,
+                **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
+                **({"verified": facts} if facts else {}),
+            }
+
         own_run = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-        result = {
-            **({"flips": flips} if flips else {}),
-            **({"remembered": [qid for qid, _label in as_before]} if as_before else {}),
-            **({"standard": [u[0] for u in choices_read(standard_used, envelope)]}
-               if choices_read(standard_used, envelope) else {}),
-            "ok": True,
-            "disposition": envelope["disposition"],
-            "reply": reply.strip() if isinstance(reply, str) else "",
-            "turn": turn,
-            "envelope": envelope,
-            **extra,
-            "tokens": tokens,
-            "cost_usd": round(cost_usd, 6),
-            "attempts": attempts,
-            "model": dc.MODEL,
-            **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
-            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(own_run)) else {}),
-        }
+        door_self_verify.trace_skip(trace, own_run)       # (2026-12-10) a skip is counted and traced, never silent
+        if turn == "patch":
+            envelope, own_run = with_regular_hours_held(envelope, own_run, message, chart, view, working)
+            reply = envelope.get("reply")
+        result = answered(own_run)
         # ⭐⭐ (2026-12-10, DOOR_SPEC=check only) THE INTENT CHECK, AFTER EVERY GATE: a build that passed them all and whose
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
         spec_kept = _SPEC_KEPT.get()
+        chosen = not spec_kept or door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
+                                                          spec_kept[1], working)
+        # ⭐⭐ (2026-12-12) a checked patch that passed every gate is held before a spec repair, a second indicator or a script;
+        # a spec repair only once it is chosen over the patch it repairs
+        if chosen and turn == "patch" and envelope.get("disposition") == "change":
+            kept_build.hold(lambda: result, "formula", own_run)
         if spec_kept:
-            if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
-                                       spec_kept[1], working):
+            if chosen:
                 trace["spec_repair"] = "kept"
                 return result
             trace["spec_repair"] = "original"

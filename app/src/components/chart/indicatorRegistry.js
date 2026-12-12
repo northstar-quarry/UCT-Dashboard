@@ -144,7 +144,8 @@ export const LINE_STYLES = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted',
 export const LINE_WIDTHS = [[1, '1px'], [2, '2px'], [3, '3px'], [4, '4px']]
 export const PLOT_STYLES = [['line', 'Line'], ['histogram', 'Histogram'], ['area', 'Area']]
 
-const NOT_WIRED = 'Coming soon — needs renderer support'
+/** A field nothing draws yet. A setting a document LOCKS is disabled too, with its own sentence, and is a real setting. */
+export const NOT_WIRED = 'Coming soon — needs renderer support'
 
 /** The engine definition that IS the member's "Moving Average".
  *  ⚠️ NAMED ONCE so the row builder and any reader agree; see `memberConcept`. */
@@ -588,7 +589,7 @@ export function styleInputKeys(def) {
     const refs = plot && plot.$refs
     if (!refs) continue
     for (const [field, ref] of Object.entries(refs)) {
-      if (field === 'levels') {
+      if (field === 'levels' || field === 'colorPalette') {
         for (const k of (Array.isArray(ref) ? ref : [])) if (typeof k === 'string' && k) keys.add(k)
       } else if (typeof ref === 'string' && ref) {
         keys.add(ref)
@@ -973,7 +974,10 @@ export function listEngineIndicators(settings, registry) {
   for (const def of (Array.isArray(defs) ? defs : [])) {
     if (!def || typeof def.id !== 'string') continue
     const declared = fieldsFromDefinition(def)
-    if (!declared.length) continue
+    const live = liveInstancesFor(def.id, settings)
+    // (2026-12-12) one that declares no setting is still on the chart: what it draws is coloured, hidden and removed from
+    // its row. Only the offer to turn it on is left out, as it was.
+    if (!declared.length && !live.length) continue
     // ⛔ A CONTROL THE BLOB CANNOT CARRY IS GREYED, WITH THE REASON. `ichimoku`
     // declares three periods `CHART_DEFAULTS.indicators.ichimoku` has never had,
     // and it is UN-FLIPPED — its hand-written block calls `computeIchimoku(bars)`
@@ -995,7 +999,6 @@ export function listEngineIndicators(settings, registry) {
     // BRANCHES. Two branches is two row shapes to keep in step, and the row a
     // fresh chart shows — the "turn it on" control — is the one every earlier
     // regression in this function landed on (B5 Task 9's blank Period box).
-    const live = liveInstancesFor(def.id, settings)
     // ⭐ RS split U1 — a `meta.requiresServer` definition the live server has
     // not listed gets no "turn it on" row: that row is an OFFER, and the server
     // cannot compute it yet. An instance already on the chart keeps its rows —
@@ -1304,6 +1307,19 @@ export function indTarget(rowId, field) {
  */
 export function signTarget(rowId, which) {
   return `indsg:${rowId}:${which}`
+}
+
+/** The target of one colour an indicator draws that no input declares (`engine/drawnColours.js`): its own lane, as a sign
+ *  colour is, because it is presentation. `thing` may hold a colon (`paint:0`), `from` (`#RRGGBB`) never does. */
+export function drawnTarget(rowId, thing, from) {
+  return `inddr:${rowId}|${thing}|${from}`
+}
+export const isDrawnTarget = (target) => typeof target === 'string' && target.startsWith('inddr:')
+export function splitDrawnTarget(target) {
+  const parts = String(target).slice('inddr:'.length).split('|')
+  const from = parts.pop()
+  const thing = parts.pop()
+  return { rowId: parts.join('|'), thing, from }
 }
 
 /** Is this a swatch target for a signed histogram's up/down pair? */

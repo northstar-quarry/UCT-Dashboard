@@ -514,7 +514,8 @@ describe('🔴 the two that CANNOT be expressed, and say so by name', () => {
       // e95 unit 2: the anchored VWAP is reached only through Pine's `ta.vwap(source, anchor[, stdev_mult])`
       vwapAnchor: 'ta.vwap(hlc3, close > open)',
       // E1 (2026-12-02): the anchored running total takes its condition as the second argument
-      cumSince: 'cumSince(volume, close > open)' }
+      cumSince: 'cumSince(volume, close > open)', cummaxSince: 'cummaxSince(high, close > open)',
+      cumminSince: 'cumminSince(low, close > open)' }
     // ...and its band leg only through the three-value form, which is a statement, not a plot argument
     const HOST_BODY = { vwapAnchorDev: '[m, u, l] = ta.vwap(hlc3, close > open, 1)\nplot(u)' }
     for (const name of collisions) {
@@ -568,9 +569,9 @@ ${hostBody}
 // was the single blocker on a real published script in the corpus. The table
 // declares both directions, so this costs zero new names — the `roc`/`avg` bar.
 describe('ta.cross — either direction, spelled out', () => {
-  it('IS the native either-direction tree, by astHash', () => {
-    const native = parseFormula('crossOver(sma(close, 9), sma(close, 200))'
-      + ' || crossUnder(sma(close, 9), sma(close, 200))')
+  it('IS the native `crossAny`, by astHash, and not the pair joined by `||` (which also fires on leaving a tie)', () => {
+    // ⚰️ until 2026-12-12 this pinned `crossOver || crossUnder`; `runtime/__tests__/crossTie.test.js` holds the capture
+    const native = parseFormula('crossAny(sma(close, 9), sma(close, 200))')
     expect(native.ok, native.error).toBe(true)
     expect(astHash(treeOf('ta.cross(ta.sma(close, 9), ta.sma(close, 200))')))
       .toBe(astHash(native.ast))
@@ -597,10 +598,10 @@ describe('ta.cross — either direction, spelled out', () => {
     expect(both.filter((x) => x === 1).length).toBeGreaterThan(up.filter((x) => x === 1).length)
   })
 
-  it('needs both series — arity refuses before the expansion builds', () => {
+  it('needs both series — refused for its arity, by name', () => {
     const ref = refusalOf('ta.cross(close)')
     expect(ref && ref.guard).toBe('pine:arity')
-    expect(ref.message).toContain('needs both')
+    expect(ref.message).toContain('`ta.cross` was given 1 argument')
   })
 })
 

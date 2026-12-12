@@ -960,7 +960,7 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/index-refresh":
             # A follower served a stale cash-index copy (stale-while-revalidate): the refresh is the leader's.
             from api import index_bars
-            index_bars._kick_bg_refresh(str(payload.get("sym") or ""), str(payload.get("tf") or ""))
+            index_bars.refresh_for_follower(str(payload.get("sym") or ""), str(payload.get("tf") or ""))
             return self._reply(200, {"ok": True})
         return self._reply(404, {"detail": "not found"})
 

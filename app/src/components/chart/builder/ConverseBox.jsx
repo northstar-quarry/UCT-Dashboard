@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
+import { nameFromAssistant, undoneSentence, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -347,7 +347,7 @@ export default function ConverseBox({
   /** Run one envelope through the engine and report. */
   const applyEnvelope = useCallback((envelope, extra = {}) => {
     const cur = stateRef.current
-    const out = applyTurn(cur, envelope, { gateCtx })
+    const out = applyTurn(cur, envelope, { gateCtx, ...(typeof extra.words === 'string' ? { doorWords: extra.words } : {}) })
     const { result } = out
     if (result.status === 'refused') {
       const ops = Array.isArray(envelope && envelope.ops) ? envelope.ops : []
@@ -502,8 +502,8 @@ export default function ConverseBox({
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its
       // name field, where the member can change it before saving.
       applyEnvelope(offeredEnvelope(turn, words), turn.outcome === OUTCOMES.CHANGE
-        ? { updated: true, flips: (res && res.flips) || null }
-        : { reply: turn.reply, cards: (res && res.choice_cards) || null })
+        ? { updated: true, flips: (res && res.flips) || null, words }
+        : { reply: turn.reply, cards: (res && res.choice_cards) || null, words })
     } finally {
       setBusy(false)
     }
@@ -601,7 +601,7 @@ export default function ConverseBox({
     const next = undo(cur)
     commit(next)
     setPartial(null)
-    say({ role: 'uct', kind: 'undo', lines: ['Undid the last change.', ...readback(next.working, next, gateCtx).lines] })
+    say({ role: 'uct', kind: 'undo', lines: [next.working ? undoneSentence('Undid the last change', cur, next, gateCtx) : 'Undid the last change. The chart preview is cleared.'] })
   }, [commit, say, gateCtx])
 
   // ⭐ SETTINGS (2026-11-17) — the tunable numbers of the indicator this conversation built, derived

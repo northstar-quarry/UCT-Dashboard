@@ -131,8 +131,9 @@ export function formingByBar(bars, forming) {
  *
  *  ⛔ IT COMPUTES NOTHING FROM THE CLOCK, like the rest of this module: no `Date.now()`.
  *  Two runs over the same bars with the same ledger answer the same column.
- *  ⛔ NOT SERVED YET: `closedTable.json::_barstate.refused.isnew` still refuses the name
- *  on every contract; lifting it is an owner ruling. This is the producer it would read.
+ *  ⛔ NOT READ BY THE NAME: RULING-ISNEW-CLOSED (2026-12-11) serves `barstate.isnew` as the clock
+ *  column (1 on history, the newest bar withheld), not from this ledger producer, because the
+ *  newest bar's value on TradingView is not known to us (RULING-0927).
  *
  *  @param {Array<{t: number}>} bars oldest first
  *  @param {{has: (t: number) => boolean}|null} executed the times already run (a Set or

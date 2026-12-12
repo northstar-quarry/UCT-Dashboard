@@ -105,6 +105,8 @@ const CARRIED_SHAPE = {
   cummax: 'cumExtremeCol — ONE running max, na-in/na-out, the extreme HELD across the hole',
   cummin: 'cumExtremeCol — ONE running min, na-in/na-out, the extreme HELD across the hole',
   cumSince: 'cumSinceCol — ONE running total, reset where the condition fires',
+  cummaxSince: 'cumExtremeSinceCol — ONE running max, reset where the condition fires',
+  cumminSince: 'cumExtremeSinceCol — ONE running min, reset where the condition fires',
   cumFrom: 'barCumFrom — running sum from an anchor',
   vwap: 'computeVWAP — running Σpv / Σv',
   vwapOf: 'computeVWAP — the same running Σpv / Σv, weighting a bar price (H3)',
@@ -185,6 +187,7 @@ const WINDOW_COMPOSITE = {
 const OFFSET_ONE = {
   change: 'v - v[1]',
   crossOver: 'crossing — a,b against a[1],b[1]',
+  crossAny: 'crossingAny — a,b against a[1],b[1] and the side last held',
   crossUnder: 'crossing — a,b against a[1],b[1]',
   // ⭐ (2026-09-30, C38) the same read at a PER-BAR count: `v[k]`, which the
   // runtime lane already executes (`vm.js` `READ_*_DYN`, C29).

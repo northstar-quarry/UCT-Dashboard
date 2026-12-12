@@ -29,10 +29,23 @@ import { armedCapabilities, PREVIEW_COPY } from './journal-2-0/components/notebo
 import {
   ANSWER_PREFIX, HELP_SEARCH_ID, NEW_TICKET_HREF, QUICK_ANSWERS_ID, WALKTHROUGHS_ID,
 } from '../components/helpAnchors'
+import { mutate as swrMutate } from 'swr'
+import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
 
 const CONTACT_EMAIL = 'contact@uctintelligence.com'
 const RESPONSE_TIME = 'We reply within one business day'
+
+/** What a member is told to expect, from the measured median first reply (last 30 days). With fewer than five answered
+ *  conversations the median is not worth quoting, and the standing promise stands. */
+export function replyPromise(rt) {
+  const m = rt?.median_minutes
+  if (!rt || rt.sample < 5 || m == null) return RESPONSE_TIME
+  if (m < 60) return 'We usually reply in under an hour'
+  if (m < 24 * 60) { const h = Math.round(m / 60); return `We usually reply in about ${h} hour${h === 1 ? '' : 's'}` }
+  const d = Math.round(m / 1440)
+  return `We usually reply in about ${d} day${d === 1 ? '' : 's'}`
+}
 
 const CATEGORIES = [
   { value: 'question', label: 'Question' },
@@ -68,6 +81,9 @@ const SEEN_KEY = (id) => `uct.support.seen.${id}`
 function readSeen(id) { try { return localStorage.getItem(SEEN_KEY(id)) || '' } catch { return '' } }
 function markSeen(id, stamp) { try { if (stamp) localStorage.setItem(SEEN_KEY(id), String(stamp)) } catch { /* private mode */ } }
 export function hasNewReply(t) {
+  // The server keeps it now (2026-12-10), so a reply read on the phone is not "new" on the desktop. The browser marker
+  // is the fallback for an answer from an older server.
+  if (t && t.unread != null) return Boolean(t.unread)
   return t?.last_sender === 'admin' && !!t.updated_at && String(t.updated_at) > readSeen(t.id)
 }
 
@@ -222,7 +238,7 @@ function Lightbox({ item, onClose }) {
   )
 }
 
-function MessageBubble({ m, attachments }) {
+function MessageBubble({ m, attachments, receipt }) {
   const [showDiag, setShowDiag] = useState(false)
   const [copied, setCopied] = useState(false)
   const [lightbox, setLightbox] = useState(null)
@@ -277,6 +293,7 @@ function MessageBubble({ m, attachments }) {
           ))}
         </div>
       )}
+      {receipt && <div className={styles.receipt}><UIcon name="check" size={11} gold={false} /> {receipt}</div>}
       {lightbox && <Lightbox item={lightbox} onClose={closeLightbox} />}
     </li>
   )
@@ -1181,13 +1198,13 @@ function Note({ tone = 'neutral', children, onDismiss }) {
 }
 
 /** Where to reach a person: the reply time, the email address, and the form. */
-function ContactCard({ onNew }) {
+function ContactCard({ onNew, promise = RESPONSE_TIME }) {
   return (
     <section className={styles.sideCard} aria-labelledby="support-contact">
       <h2 id="support-contact" className={styles.sideTitle}>Talk to us</h2>
       <div className={styles.contactRow}>
         <UIcon name="clock" size={14} gold={false} />
-        <span>{RESPONSE_TIME}, and email you when we do.</span>
+        <span>{promise}, and email you when we do.</span>
       </div>
       <div className={styles.contactRow}>
         <UIcon name="chat" size={14} gold={false} />
@@ -1283,6 +1300,101 @@ function TicketsCard({ tickets, loading, error, onRetry, onOpen }) {
           {filtered.map(t => <TicketRow key={t.id} t={t} onOpen={onOpen} />)}
         </ul>
       )}
+    </section>
+  )
+}
+
+// ── Where a conversation stands, and closing the loop ──────────────────────
+
+/** Received, then answered, then resolved: a member sees at a glance where their conversation is. */
+export function ThreadProgress({ ticket, messages }) {
+  const answered = messages.some(m => m.sender_role === 'admin')
+  const steps = [
+    { key: 'received', label: 'Received', done: true },
+    { key: 'answered', label: 'Answered', done: answered },
+    { key: 'resolved', label: 'Resolved', done: ticket.status === 'resolved' },
+  ]
+  const current = steps.findIndex(s => !s.done)
+  return (
+    <ol className={styles.progress} aria-label="Where this conversation is">
+      {steps.map((s, i) => (
+        <li key={s.key} className={`${styles.step} ${s.done ? styles.stepDone : ''} ${i === current ? styles.stepNow : ''}`}
+          aria-current={i === current ? 'step' : undefined}>
+          <span className={styles.stepDot} aria-hidden="true">{s.done ? <UIcon name="check" size={10} gold={false} /> : null}</span>
+          {s.label}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+const RATING_OPTIONS = [
+  { value: 3, label: 'Great' },
+  { value: 2, label: 'Okay' },
+  { value: 1, label: 'Not good' },
+]
+
+/** "How did we do?" on a resolved conversation. A rating can be changed; a "Not good" reaches the team at once. */
+export function RatingCard({ ticketId, rating, onRated }) {
+  const [choice, setChoice] = useState(null)
+  const [comment, setComment] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
+  useEffect(() => { setEditing(false) }, [rating])
+  if (rating && !editing) {
+    const label = RATING_OPTIONS.find(o => o.value === rating)?.label || ''
+    return (
+      <div className={styles.rateDone}>
+        <span>You rated this conversation <strong>{label.toLowerCase()}</strong>. Thank you, it helps us get better.</span>
+        <button type="button" className={styles.btnQuiet} onClick={() => { setEditing(true); setChoice(rating) }}>Change</button>
+      </div>
+    )
+  }
+  async function send() {
+    if (!choice || sending) return
+    setSending(true)
+    setError('')
+    try {
+      const r = await fetch(`/api/auth/tickets/${ticketId}/rating`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: choice, comment: comment.trim() }),
+      })
+      if (!r.ok) throw new Error(String(r.status))
+      setComment('')
+      await onRated?.()
+    } catch {
+      setError('Your rating didn’t send. Try again.')
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <section className={styles.rateCard} aria-labelledby="support-rate">
+      <h3 id="support-rate" className={styles.rateTitle}>How did we do?</h3>
+      <div className={styles.rateRow} role="group" aria-label="Rate this conversation">
+        {RATING_OPTIONS.map(o => (
+          <button key={o.value} type="button" aria-pressed={choice === o.value}
+            className={`${styles.rateBtn} ${choice === o.value ? styles.rateBtnOn : ''}`} onClick={() => setChoice(o.value)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {choice && (
+        <>
+          <label className={styles.srOnly} htmlFor="support-rate-comment">Anything to add</label>
+          <textarea id="support-rate-comment" className={styles.textarea} value={comment} onChange={e => setComment(e.target.value)}
+            placeholder={choice === 1 ? 'What should we have done better?' : 'Anything to add? (optional)'} maxLength={2000} />
+          <div className={styles.formActions}>
+            {editing && <button type="button" className={styles.btnQuiet} onClick={() => setEditing(false)}>Cancel</button>}
+            <button type="button" className={styles.btnPrimary} onClick={send} disabled={sending}>
+              {sending ? 'Sending…' : 'Send rating'}
+            </button>
+          </div>
+        </>
+      )}
+      <Note tone="bad">{error}</Note>
     </section>
   )
 }
@@ -1393,6 +1505,16 @@ export default function Support() {
       .catch(() => setVotes(prev => ({ ...prev, [faqId]: before || { up: 0, down: 0, own: null } })))
   }, [])
 
+  // The reply time a member is promised is the measured one (replyPromise falls back to the standing promise).
+  const [responseTime, setResponseTime] = useState(null)
+  useEffect(() => {
+    fetch('/api/auth/support/response-time')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d) setResponseTime(d) })
+      .catch(() => { /* the standing promise stands */ })
+  }, [])
+  const promise = replyPromise(responseTime)
+
   // ── Tickets ──
   const fetchTickets = useCallback(() => {
     setLoading(true)
@@ -1423,6 +1545,7 @@ export default function Support() {
         setThread(t)
         setThreadState('idle')
         if (t?.ticket) markSeen(t.ticket.id, t.ticket.updated_at)
+        swrMutate(SUPPORT_UNREAD_KEY)   // opening it read our reply: the nav badge catches up now, not at its next poll
         const map = {}
         for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setAttachmentsByMsg(map)
@@ -1453,6 +1576,7 @@ export default function Support() {
           if (stopped || !d) return
           const prev = threadRef.current
           const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
+            || d.ticket?.admin_seen_at !== prev.ticket?.admin_seen_at
           if (changed) fetchThread(activeTicketId, { quiet: true })
         })
         .catch(() => { /* the next tick tries again */ })
@@ -1495,7 +1619,7 @@ export default function Support() {
       setCategory('question')
       setUrgent(false)
       setSuggestionsDismissed(false)
-      const sent = `Sent. ${RESPONSE_TIME}, and we’ll email you when we do.`
+      const sent = `Sent. ${promise}, and we’ll email you when we do.`
       setNotice(failed
         ? { tone: 'bad', text: `${sent} ${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload: add ${failed === 1 ? 'it' : 'them'} in a reply.` }
         : { tone: 'good', text: sent })
@@ -1542,6 +1666,21 @@ export default function Support() {
     }
   }
 
+  async function handleSolved() {
+    if (!activeTicketId || replying) return
+    setReplying(true)
+    setReplyError('')
+    try {
+      const r = await fetch(`/api/auth/tickets/${activeTicketId}/resolve`, { method: 'POST' })
+      if (!r.ok) throw new Error(String(r.status))
+      await fetchThread(activeTicketId, { quiet: true })
+    } catch {
+      setReplyError('We couldn’t mark it solved. Try again.')
+    } finally {
+      setReplying(false)
+    }
+  }
+
   async function handleReopen() {
     if (!activeTicketId || replying) return
     setReplying(true)
@@ -1575,7 +1714,7 @@ export default function Support() {
             {!haveTickets && ticketsCard}
           </div>
           <aside className={styles.aside} aria-label="More ways to get help">
-            <ContactCard onNew={startNew} />
+            <ContactCard onNew={startNew} promise={promise} />
             <div className={styles.sideCard} data-empty-hides="">
               <WhatsNewSection />
               <WalkthroughsSection />
@@ -1602,7 +1741,7 @@ export default function Support() {
             <div className={styles.cardHead}>
               <h2 id="support-new" className={styles.cardTitle}>Write to support</h2>
             </div>
-            <p className={styles.cardLede}>{RESPONSE_TIME}. Screenshots and a line on what you expected help us fix things faster.</p>
+            <p className={styles.cardLede}>{promise}. Screenshots and a line on what you expected help us fix things faster.</p>
             <form onSubmit={handleSubmit} className={styles.form}>
               <div className={styles.field}>
                 <span className={styles.fieldLabel} id="support-topic-label">Topic</span>
@@ -1660,6 +1799,13 @@ export default function Support() {
 
   // ── One conversation ──
   const head = thread ? splitUrgent(thread.ticket.subject) : null
+  // "Seen by support" sits under the member's latest message once the team has opened the thread after it.
+  const msgs = thread?.messages || []
+  const lastMine = [...msgs].reverse().find(m => m.sender_role !== 'admin')
+  const seenBySupport = Boolean(lastMine && thread?.ticket?.admin_seen_at
+    && String(thread.ticket.admin_seen_at) >= String(lastMine.created_at))
+  const awaitingMember = thread && thread.ticket.status !== 'resolved' && msgs.length > 0
+    && msgs[msgs.length - 1].sender_role === 'admin'
   return (
     <div className={`uct-sig ${styles.page}`}>
       <PageHeader />
@@ -1690,17 +1836,35 @@ export default function Support() {
                 <span aria-hidden="true">·</span>
                 <span>Opened {timeAgo(thread.ticket.created_at)}</span>
               </div>
+              <ThreadProgress ticket={thread.ticket} messages={msgs} />
             </div>
             {thread.ticket.status === 'resolved' && (
               <div className={styles.resolved}>
-                <span>We marked this resolved. Still stuck? Reopen it, or just reply.</span>
+                <span>{thread.ticket.resolved_by === 'member' ? 'You marked this solved.' : 'We marked this resolved.'} Still stuck? Reopen it, or just reply.</span>
                 <button type="button" className={styles.btn} onClick={handleReopen} disabled={replying}>Reopen</button>
               </div>
             )}
             <ol className={styles.messages} aria-label="Messages">
-              {thread.messages.map(m => <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} />)}
+              {msgs.map(m => (
+                <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]}
+                  receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} />
+              ))}
             </ol>
             <div ref={messagesEndRef} />
+            {awaitingMember && (
+              <div className={styles.solvedAsk}>
+                <span>Did this answer it?</span>
+                <span className={styles.solvedActions}>
+                  <button type="button" className={styles.btnPrimary} onClick={handleSolved} disabled={replying}>Yes, it’s solved</button>
+                  <button type="button" className={styles.btnQuiet}
+                    onClick={() => document.getElementById('support-reply')?.focus()}>I still need help</button>
+                </span>
+              </div>
+            )}
+            {thread.ticket.status === 'resolved' && (
+              <RatingCard ticketId={thread.ticket.id} rating={thread.ticket.rating}
+                onRated={() => fetchThread(activeTicketId, { quiet: true })} />
+            )}
             <div className={styles.composer}>
               <label className={styles.srOnly} htmlFor="support-reply">Your reply</label>
               <textarea

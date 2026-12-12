@@ -60,8 +60,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       } else plots.push({ ...base, ...style })
     } else if (o.type === 'area' || o.type === 'step') {
       // (2026-12-07, visual plan step 3) a shaded area under the value, or a stepped line, as the formula lane draws them
-      plots.push(o.type === 'area' ? { ...base, style: 'area', ...(o.width ? { width: o.width } : {}) }
-        : { ...base, style: 'stepline', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
+      const step = { style: 'stepline', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) }
+      if (o.type === 'area') plots.push({ ...base, style: 'area', ...(o.width ? { width: o.width } : {}) })
+      // (2026-12-12) a step is a line drawn in steps, so it takes a colour by bar as a line does (a stop, a grade)
+      else if (o.barColor === true) plots.push({ ...base, ...step, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
+      else plots.push({ ...base, ...step })
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
@@ -103,7 +106,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
         { key: `${key}__down`, label: `${label} down`, color: o.colorDown || '#EF5350', style: 'markers',
           marker: { shape: 'arrowDown', position: 'aboveBar', arrow } })
     } else if (o.type === 'hline') {
-      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}),
+      // (lane U) a price naming a declared input is a level the member sets: the stored plot reads it by reference
+      // (`defSchema` levels substitution, re-applied per instance), so the guide moves with the setting
+      const level = typeof o.price === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.price)
+        ? `$${o.price}` : o.price
+      plots.push({ key, label, style: 'hlines', levels: [level], ...(o.color ? { color: o.color } : {}),
         ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
     } else {
       plots.push({ ...base, style: 'line', width: 2 })
@@ -153,6 +160,8 @@ export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}
   if (!live.length) return null
   const notes = formingIds.length ? { [SCRIPT_FORMING_NOTE_KEY]: formingDrawingsSentence(formingIds) } : null
   return { live, withheld: {}, reason: null, status: 'ok', pineVersion: null, formingIds,
+    // ⭐ (2026-12-12) text with no colour of its own is drawn readable, never in Pine's default (`objectTextContrast.js`)
+    readableText: true,
     ...(notes ? { notes } : {}),
     // the binder's repaint signature: the drawings themselves, so a change at the same bar count still repaints
     stats: { nextId: hashText(JSON.stringify(list)) } }

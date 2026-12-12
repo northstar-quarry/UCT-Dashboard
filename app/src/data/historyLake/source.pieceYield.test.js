@@ -32,10 +32,9 @@ function edge() {
     if (!data) return new Response('{}', { status: 404 })
     const { header, offset } = parsePrefix(data)
     const body = new Uint8Array(zlib.brotliDecompressSync(data.subarray(offset)))
-    const res = new Response(body, { status: 200, headers: { [HEADER_NAME]: JSON.stringify(header) } })
-    const ab = res.arrayBuffer.bind(res)
-    res.arrayBuffer = async () => { const out = await ab(); st.bodies += 1; return out }
-    return res
+    // (counted as its last byte is read, whoever reads it: the source reads it through utils/stalledFetch)
+    const counted = new Response(body).body.pipeThrough(new TransformStream({ flush() { st.bodies += 1 } }))
+    return new Response(counted, { status: 200, headers: { [HEADER_NAME]: JSON.stringify(header) } })
   }
   return st
 }

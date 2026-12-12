@@ -8,7 +8,7 @@ The cases are the review's own replies (speed5-asks/judge/pack_k.json, K01 / K03
   2. A hidden plot's invented purpose ("so the script can be used in alerts") is replaced by the true one.
   3. No member reads an internal catalogue code (EV-FSI-D0, SCR:IV_RANK), on any lane.
   4. A mark on the NET insider read compared with zero says it marks only the sessions buying outweighed.
-  5. A see-through shade asked for is see-through: a formula background is always drawn at SIGNAL_BG_OPACITY; a Pine
+  5. A see-through shade asked for is see-through: a formula background is drawn translucent (SIGNAL_BG_OPACITY, or the colour's own alpha floored); a Pine
      shade written opaque gets transparency 80.
 
 Mutants this file must kill (ci/mutants/reply-truth-speed5.json):
@@ -197,7 +197,11 @@ def test_a_formula_background_is_always_drawn_translucent():
     js = (ROOT / "app" / "src" / "components" / "chart" / "builder" / "authoringIntent.js").read_text(encoding="utf-8")
     opacity = float(re.search(r"export const SIGNAL_BG_OPACITY = ([\d.]+)", js).group(1))
     assert 0 < opacity <= 0.5
-    assert "colorUp: bgcolor, colorDown: NO_PAINT, opacity: SIGNAL_BG_OPACITY" in js
+    # (2026-12-11, lane V) a colour's own alpha is the shade's ONE opacity (never multiplied by the default), floored
+    # so it stays visible; the drawn alpha is railed in builder/authoring/signalBgAlpha.test.js
+    floor = float(re.search(r"export const SIGNAL_BG_MIN_OPACITY = ([\d.]+)", js).group(1))
+    assert 0.1 <= floor <= opacity
+    assert "colorUp: bg.colorUp, colorDown: NO_PAINT, opacity: bg.opacity" in js
 
 
 def test_a_see_through_shade_asked_for_is_see_through():

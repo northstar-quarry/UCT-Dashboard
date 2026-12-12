@@ -1,0 +1,19 @@
+//@version=6
+indicator("UCTPROBE_VW_CROSS_TIE", overlay = false)
+
+// PROVENANCE: written 2026-12-12 for the Pine parity programme. `ta.cross(a, b)` when a == b on the bar before: a crossing
+// (as `ta.crossover` / `ta.crossunder` answer), or not? Every bar, no block. bar_index % 7 makes exact ties; m3 on SPY too.
+// CAPTURE: NYSE:RDDT 1D from the listing, then AMEX:SPY 1D. No inputs.
+
+w = bar_index % 7
+a = w == 0 ? -1.0 : w == 1 ? 0.0 : w == 2 ? 1.0 : w == 3 ? 0.0 : w == 4 ? 1.0 : w == 5 ? -1.0 : 0.0
+z = 0.0 * close
+m3 = ta.sma(close, 3)
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(a, "A01_a_CONTROL")
+plot(ta.cross(a, z) ? 1 : 0, "R01_cross")
+plot(ta.crossover(a, z) ? 1 : 0, "R02_crossover")
+plot(ta.crossunder(a, z) ? 1 : 0, "R03_crossunder")
+plot(ta.cross(close, m3) ? 1 : 0, "S01_cross_m3")
+plot(ta.crossover(close, m3) ? 1 : 0, "S02_crossover_m3")
+plot(ta.crossunder(close, m3) ? 1 : 0, "S03_crossunder_m3")

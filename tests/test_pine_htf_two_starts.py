@@ -4,7 +4,7 @@ The twin of ``app/src/components/chart/engine/ast/htfTwoStarts.test.js``, over t
 (``tests/fixtures/ast/htf_two_starts.json``). A running value (``ema``, ``rma``, ``cum``, a recurrence) that carries a
 partial first period, or a read before the chart, is drawn only where two starts agree: A as built, B with each such
 running value started later (its argument NaN on the bars the walk found unknown, each site NaN on its own), bit-equal,
-NaN equal to NaN; over the recurrence ceiling (``two_start_steps`` > ``TWO_START_CEILING``) B is not run and the running
+NaN equal to NaN; over a bound a test sets (``two_start_steps`` > ``TWO_START_CEILING``; none ships) B is not run and the running
 value is withheld from its first unknown bar on. The JS rail holds the acceptance measure (every bar drawn equals the
 longer chart's); here the Python lane must equal the JS lane's column bar for bar, both with two starts and over the bound.
 """
@@ -71,8 +71,8 @@ def test_over_the_bound_the_python_lane_withholds_as_the_js_lane_does(case):
     _same(got, case["bound"], f"{case['name']} (bound)")
 
 
-def test_the_bound_is_the_recurrence_ceiling():
-    assert ast_interpret.TWO_START_CEILING[0] == ast_interpret.MAX_RECURRENCE_STEPS
+def test_no_bound_ships_and_the_count_a_test_lowers_is_nodes_and_warm_ups():
+    assert ast_interpret.TWO_START_CEILING[0] == float("inf")
     ema_merge = {"type": "call", "name": "ema", "args": [
         {"type": "tf_merge", "value": "W", "args": [{"type": "series", "name": "high"}]}, {"type": "num", "value": 3}]}
     assert ast_interpret.two_start_steps(ema_merge, 10) == 4 * 10

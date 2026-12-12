@@ -528,7 +528,7 @@ export function buildContext(host, ctx = {}) {
   }
   const sections = { surface: ctx.surface || null }
   for (const p of PROVIDERS.values()) {
-    try { sections[p.key] = p.build(host, refFor, { message: ctx.message || '', nl1: ctx.nl1 === true }) } catch { /* a broken provider drops out, never breaks the turn */ }
+    try { sections[p.key] = p.build(host, refFor, { message: ctx.message || '', nl1: ctx.nl1 === true, ...(ctx.layoutRefs === true ? { layoutRefs: true } : {}) }) } catch { /* a broken provider drops out, never breaks the turn */ }
   }
   // ⛔ AN EXPLICIT BUDGET, NEVER A SILENT CUT. Over it, providers that can compact themselves do
   // so, one at a time in registration order, and the compacted section says what it left out

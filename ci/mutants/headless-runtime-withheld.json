@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "HEADLESS-WITHHELD (fix/headless-runtime-withheld-by-name): computeHeadless's runtime lane refuses a plot the run withheld by name (a refused broker's taint) by that name, as the host lane does, never as engine-error. Each half broken once must turn the rail red.",
+  "mutants": [
+    {
+      "id": "W1",
+      "mutant": "the withheld check is skipped (back to engine-error)",
+      "file": "app/src/components/chart/engine/headlessCompute.js",
+      "from": "  if (withheldWhole.length) {",
+      "to": "  if (false && withheldWhole.length) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/headlessRuntimeWithheld.test.js",
+      "expectRed": "strategy-value"
+    },
+    {
+      "id": "W2",
+      "mutant": "the refusal drops the column error guard",
+      "file": "app/src/components/chart/engine/headlessCompute.js",
+      "from": "    return refused(lane, first.guard || first.status || ENGINE_ERROR, String(first.message || ''), { plots: withheldWhole })",
+      "to": "    return refused(lane, ENGINE_ERROR, String(first.message || ''), { plots: withheldWhole })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/headlessRuntimeWithheld.test.js",
+      "expectRed": "strategy-value"
+    },
+    {
+      "id": "W3",
+      "mutant": "every mapped key is read as withheld",
+      "file": "app/src/components/chart/engine/headlessCompute.js",
+      "from": ".filter((k) => errors[k])",
+      "to": ".filter((k) => true)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/headlessRuntimeWithheld.test.js",
+      "expectRed": "control"
+    }
+  ]
+}

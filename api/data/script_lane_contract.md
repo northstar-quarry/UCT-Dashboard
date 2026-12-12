@@ -61,7 +61,7 @@ More output types, each drawn by the chart:
   series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
   Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`). A GRADIENT FILL is
   this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
-- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
+- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
@@ -70,6 +70,8 @@ More output types, each drawn by the chart:
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
   each long in proportion to its size against the largest, between `minHeight` and `maxHeight` px.
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
+  A level the member can set is an input, and the `hline` names it: `price: 'ob'` with `inputs: { ob: { type: 'float', default: 70 } }`
+  draws the line at that setting and moves it when the setting changes.
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
@@ -129,7 +131,10 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   `bar.past` of a name not set yet reads `null`; a name never set anywhere is an error).
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
-  bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.
+  bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it. A running value seeded from a helper that is
+  `null` during its warm-up (`bar.ta.atr(14)`, an average before it has its bars) is seeded on the first bar
+  that helper has a value (`if (bar.state.stop == null && atr != null) bar.state.stop = bar.close - 3 * atr`),
+  never on bar 0: a value seeded from `null` stays `null` (or `NaN`) for good.
 - `bar.data(id)`: a UCT data read on this bar, or `null` where UCT did not know it yet. The ids are the ones the
   request lists as served on this chart (a company's financials and earnings, another symbol's earnings reports as
   `'EV-FRA-D0@NVDA'`, UCT breadth and universe series, economic and FRED series) and, on the member's own chart, their
@@ -290,6 +295,6 @@ many sessions may `bar.remove` the oldest.
 16. AN EVENT KNOWN THE SESSION AFTER IS MARKED ON ITS OWN BAR BY PLACING THE DRAWING BACK. An earnings read is known from the session after its report date, so a test on it is first true one session late. To mark the report's own session, draw the label or line back on it from the session it becomes known (`bar.label(id, bar.index - 1, ...)`: the report date's session is the bar before when the report fell on a session); otherwise say the mark sits on the session after the report. A drawing for a FUTURE date (the next earnings date) can only sit on the chart's newest bar: put the date in its label and say it sits on the newest bar.
 17. "Anchor at the latest event" (the last earnings report, the last pivot, the last gap) is the MOST RECENT bar where the event fires, moved forward each time it fires again (`bar.state.anchor = bar.index` on every bar where it fires, and the sums restart there), never the first one the chart holds. When the symbol can have no such event (a fund or an index has no earnings) or none is on the chart, draw nothing and say so in `reply`: never fall back silently to another anchor.
 18. Distance from the N-bar high (or low) INCLUDES this bar unless the member says "before today" or "prior": `bar.ta.highest('high', 252)`, so a bar that makes the high reads 0. (Rule 12 is a BREAK of the high, which needs the bars before; a distance is not a break.)
-19. A fixed guide line (zero, 70 and 30, a threshold setting) is an `hline` output: `zero: { type: 'hline', price: 0, color: '#787b86' }`. Never a `line` that returns a constant (`0 * close`, `bar.close * 0`, `bar.input.level` on every bar): that is a plotted series with a value in the legend on every bar.
+19. A fixed guide line (zero, 70 and 30, a threshold setting) is an `hline` output: `zero: { type: 'hline', price: 0, color: '#787b86' }`. A guide at a level the script also declares as a setting names that input (`price: 'hi'`), never the same number again as a literal: a literal guide stays put when the member changes the setting. Never a `line` that returns a constant (`0 * close`, `bar.close * 0`, `bar.input.level` on every bar): that is a plotted series with a value in the legend on every bar.
 20. A divergence compares PRICE swings with the oscillator at the same bars: find the swings on price (a pivot high is the bar `r` back whose `high` is above the `l` bars before it and the `r` after it, read with `bar.past('high', k)`; a pivot low the same on `low`) and read the oscillator on those pivot bars (`bar.past('rsi', r)`). Swings found on the oscillator are another indicator; if you build that, say so in `reply`.
 21. `reply` names EVERY condition the script applies, including any you added that the member did not ask for (a gap that must also clear the prior high, a minimum price, a trend filter). A condition in the code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.

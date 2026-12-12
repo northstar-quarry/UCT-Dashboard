@@ -1,0 +1,70 @@
+/* Chart IQ switches in UCT Signature style (docs/uct-signature-style.md; owner 12/10: "clean and simple ... friendly UI
+   for customisation"). Graphite panel, cards with hairline rows, soft squares left of the label, choices as ChoiceMenu
+   dropdowns, sentence case. Gold appears only as the ChoiceMenu's ✓ on the chosen option (§2b). */
+.panel {
+  box-sizing: border-box; color: #ededed; background: #111214; font-family: var(--font-sans, inherit); font-size: 13px;
+  display: flex; flex-direction: column; gap: 6px; color-scheme: dark;
+}
+/* the panel scrolls; its cards never squash (live 12/10: in a short chart the flex column shrank the cards, cutting the
+   View row and hiding the last two area rows behind the card's overflow) */
+.panel > * { flex-shrink: 0; }
+.pop {
+  position: absolute; top: 100%; left: 0; margin-top: 4px; width: 264px; max-width: calc(100vw - 16px); padding: 8px; z-index: 7;
+  border: 1px solid #383b41; border-radius: 10px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.popRight { left: auto; right: 0; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; max-height: 80vh; overflow-y: auto;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #383b41; border-radius: 12px 12px 0 0; box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.55);
+}
+
+/* a group of rows: a lighter card, hairlines between rows, no boxes inside boxes */
+.card { background: #1a1b1f; border-radius: 9px; overflow: hidden; }
+.card > * + * { border-top: 1px solid #26282c; }
+.row {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; box-sizing: border-box; width: 100%;
+}
+.tall { min-height: 44px; }
+.rowText { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-weight: 500; }
+.rowName { flex: 1 1 auto; min-width: 0; text-align: left; font-weight: 500; }
+.hint { font-size: 11px; color: #93939a; font-weight: 400; }
+.hintBlock { font-size: 11px; color: #93939a; padding: 0 2px; line-height: 1.4; }
+.label { font-size: 11.5px; font-weight: 600; color: #c9c6be; padding: 4px 2px 0; }
+
+/* the whole row is the on/off */
+.toggleRow { border: 0; background: none; color: #ededed; font: inherit; cursor: pointer; text-align: left; }
+.toggleRow:hover { background: #222327; }
+.toggleRow:focus-visible, .fold:focus-visible, .squareRow:focus-within { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: -2px; }
+.rowOff { color: #a9a59b; }
+.rowOff svg { opacity: 0.35; }
+
+/* the soft square: off = a faint ring, on = the selected grey with a white ✓ (never gold) */
+.square {
+  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 5px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: #f8f7f3;
+  box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22);
+}
+.toggleRow:hover .square, .squareRow:hover .square { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
+.squareOn, .toggleRow:hover .squareOn, .squareRow:hover .squareOn { background: #2c2e33; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28); }
+
+/* several related on/offs (the Setups & signals kinds) in a two-column grid */
+.squareGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding: 2px 10px 8px; border-top: 0 !important; }
+.squareRow { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 12px; color: #ededed; }
+.srInput { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+
+/* folding sections: a quiet text row with a grey chevron */
+.fold {
+  display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 2px; border: 0; background: none; cursor: pointer;
+  font: 500 12px var(--font-sans, inherit); color: #c9c6be; text-align: left;
+}
+.fold:hover { color: #f8f7f3; }
+.chev { width: 10px; color: #93939a; }
+.key { margin: 0; padding: 0 2px 0 16px; font-size: 11px; color: #a9a59b; line-height: 1.45; }
+.key li + li { margin-top: 4px; }
+.foot { padding: 0 2px; }
+.done {
+  margin-top: 4px; width: 100%; min-height: 44px; border: 0; border-radius: 7px; cursor: pointer;
+  background: rgba(248, 247, 243, 0.08); color: #f8f7f3; font: 600 12.5px var(--font-sans, inherit);
+}
+.done:hover { background: rgba(248, 247, 243, 0.13); }

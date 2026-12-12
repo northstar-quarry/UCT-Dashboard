@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A background a JavaScript indicator leaves unset on a bar shades nothing there (2026-12-12).",
+  "mutants": [
+    {
+      "id": "BG-1",
+      "mutant": "an unset background takes the declared colour again",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      var unset = val === undefined && t === \"background\";\n",
+      "to": "      var unset = false;\n",
+      "expectRed": "left out of the result outside lunch",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBackgroundUnset.test.js"
+    }
+  ]
+}

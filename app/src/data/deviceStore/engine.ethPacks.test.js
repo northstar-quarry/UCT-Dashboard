@@ -3,7 +3,7 @@
 // the newest rows of both sessions, under its own slot: read by that slot only, then today's bars of both sessions from the
 // minute feed (the server's own, tests/fixtures/minute_frames), complete through the extended close. Nothing of the regular
 // packs changes.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -237,6 +237,41 @@ describe('the extended-hours packs on the device', () => {
       expect(r.status).toBe('ingested')
       expect([Object.keys(eng.info().ext).map((t) => `x${t}`), eng.info().eth ?? null]).toEqual([left, null])
     }
+  })
+
+  it('any pack short of room takes today\'s kept frames first, and no pack when that is enough', async () => {
+    const GIB = 1024 ** 3
+    const of = (name, seedStep) => seedPackOf({ [SYM]: yesterday(seedStep) }, { tf: '5', asof: '2026-11-17', build: name })
+    const files = { m1: of('b1', 600), x1: of('b1', 1200), m2: of('b2', 300), e1: of('h1', 900) }
+    const entry = (u, build) => ({ url: u, bytes: files[u].length, sha256: sha(files[u]), build })
+    const device = async (spare) => {
+      const eng = createDeviceEngine({ io: memoryIO(new Map()), fetchFn: async (u) => new Response(files[u]), now: () => AFTER_DAY, spare })
+      await eng.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('m1', 'b1') }, ext: { 5: entry('x1', 'b1') } })
+      await eng.ingestEth({ v: 1, kind: 'ffseed', session: 'eth', build: 'h1', tfs: { 5: entry('e1', 'h1') } })
+      return eng
+    }
+    const held = (eng) => [Object.keys(eng.info().ext ?? {}), Object.keys(eng.info().eth ?? {})]
+    const M2 = { ...entry('m2', 'b2'), tf: '5' }
+    for (const [freed, left] of [[files.m2.length, [['5'], ['e5']]], [1, [['5'], []]], [0, [['5'], []]]]) {
+      const spare = vi.fn(async () => freed)
+      const eng = await device(spare)
+      expect(held(eng), 'NON-VACUITY').toEqual([['5'], ['e5']])
+      expect(spare, 'not while there is room').not.toHaveBeenCalled()
+      eng.setDisk({ free: 2 * GIB + files.m2.length - files.e1.length, total: 128e9 })
+      expect((await eng.ingest(M2)).status).toBe('ingested')
+      expect(spare).toHaveBeenCalledTimes(1)
+      expect(held(eng), `${freed} bytes given back`).toEqual(left)
+    }
+    // a spare that fails is no answer
+    const bad = await device(async () => { throw new Error('busy') })
+    bad.setDisk({ free: 2 * GIB + files.m2.length - files.e1.length, total: 128e9 })
+    expect((await bad.ingest(M2)).status).toBe('ingested')
+    expect(held(bad)).toEqual([['5'], []])
+    // the PC's disk already under the floor: it goes first there too
+    const low = await device(async () => files.m2.length)
+    low.setDisk({ free: 2 * GIB - 10, total: 128e9 })
+    await low.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { 5: entry('m1', 'b1') }, ext: { 5: entry('x1', 'b1') } })
+    expect(held(low)).toEqual([['5'], ['e5']])
   })
 
   it('they outlive a reload, and the main manifest\'s next ingest neither asks for nor removes them', async () => {

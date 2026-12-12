@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) an undo says in one sentence what came back.",
+ "mutants": [
+  {
+   "id": "US-1",
+   "mutant": "every line is named, changed or not",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "[...b.keys()].filter((k) => a.get(k) !== b.get(k))",
+   "to": "[...b.keys()]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoneSentence.test.js",
+   "expectRed": "only the line that changed is named, a colour alone counts"
+  },
+  {
+   "id": "US-2",
+   "mutant": "a colour the undo brings back is not seen",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "|| null, read])]",
+   "to": "|| null])]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoneSentence.test.js",
+   "expectRed": "only the line that changed is named, a colour alone counts"
+  },
+  {
+   "id": "US-3",
+   "mutant": "a line the undo takes away is not said",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "    ...(gone.length ? [",
+   "to": "    ...(false ? [",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoneSentence.test.js",
+   "expectRed": "a line the change had added is gone, one it had removed is back"
+  }
+ ]
+}

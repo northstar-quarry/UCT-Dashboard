@@ -181,21 +181,24 @@ def test_blank_sales_not_flagged_but_counted(monkeypatch):
 
 
 # ── self-heal ─────────────────────────────────────────────────────────────────
-def test_heal_uses_exact_delete_for_earnings_table(monkeypatch):
-    # D4 CP4' (F-D4-1): the earnings_table:: key now carries a trailing \x1f
-    # terminator so a per-ticker delete_prefix is safe BY CONSTRUCTION (healing
-    # 'A' can never prefix-wipe AAPL/AMZN) — exact-key invalidate is still what
-    # this call site uses. mb_year_earnings_ IS separator-anchored so
-    # delete_prefix is safe there too.
+def test_heal_builds_the_record_anew(monkeypatch):
     fm = _mod()
-    invalidated, prefixed = [], []
-    monkeypatch.setattr(fm.cache, "invalidate", lambda k: invalidated.append(k))
+    built, prefixed = [], []
+    monkeypatch.setattr(fm._intel, "refresh_earnings", lambda sym: built.append(sym))
     monkeypatch.setattr(fm.cache, "delete_prefix", lambda p: prefixed.append(p) or 0)
     monkeypatch.setattr(fm, "get_earnings_table", lambda s, now=None: _payload())
     r = fm._heal("a")
     assert r["ok"] is True
-    assert invalidated == ["earnings_table::A" + fm._KEY_TERM]  # exact, not prefix
-    assert prefixed == ["mb_year_earnings_A_"]            # anchored prefix ok
+    assert built == ["A"] and prefixed == ["mb_year_earnings_A_"]     # separator-anchored prefix
+
+
+def test_the_record_says_how_far_behind_it_is(monkeypatch):
+    fm = _mod()
+    monkeypatch.setattr(fm, "sec_newest_reported_quarter", lambda s: "2026 Q3")
+    for behind, flagged in ((0, False), (2, True)):
+        monkeypatch.setattr(fm, "get_earnings_table", lambda s, now=None: {
+            **_payload(quarterly=[_rep("2025 Q4")]), "stale_quarters": behind})
+        assert any(i["kind"] == "stale_reported" for i in fm.check_ticker("ZZ")["issues"]) is flagged
 
 
 # ── cycle + alert-on-change ───────────────────────────────────────────────────
@@ -254,11 +257,10 @@ def test_get_state_shape():
 # ── warm-biased sampling ──────────────────────────────────────────────────────
 def test_sample_prefers_warm_and_bounds_cold_tail(monkeypatch):
     fm = _mod()
-    T = fm._KEY_TERM
+    head = fm._intel._KIND + "::"
     monkeypatch.setattr(fm, "_COLD_TAIL", 2)
     monkeypatch.setattr(fm.cache, "keys_with_prefix",
-                        lambda p: ["earnings_table::WARMA" + T, "earnings_table::WARMB" + T,
-                                   "earnings_table::WARMC" + T])
+                        lambda p: [head + s for s in ("WARMA", "WARMB", "WARMC")] if p == head else [])
     monkeypatch.setattr(fm, "_load_universe", lambda: ["COLD1", "COLD2", "COLD3", "COLD4", "COLD5"])
     out = fm._sample_tickers(12)
     assert len(out) == len(set(out))                       # deduped
@@ -267,25 +269,6 @@ def test_sample_prefers_warm_and_bounds_cold_tail(monkeypatch):
     assert len(cold) <= 2                                  # cold tail bounded
     warm = [s for s in out if s.startswith("WARM")]
     assert warm                                            # warm cache entries included
-
-
-def test_sample_refuses_a_malformed_warm_key_rather_than_guessing(monkeypatch):
-    """D4 CP4' (F-D4-1): a key missing the \\x1f terminator (e.g. a stale key
-    from before this format, or an unrelated family that happens to share the
-    'earnings_table::' prefix) must be SKIPPED, never split-and-upcased into a
-    garbled 'ticker' that then gets fed to check_ticker as if it were real."""
-    fm = _mod()
-    T = fm._KEY_TERM
-    monkeypatch.setattr(fm, "_PRIORITY", [])
-    monkeypatch.setattr(fm, "_COLD_TAIL", 0)
-    monkeypatch.setattr(fm.cache, "keys_with_prefix",
-                        lambda p: ["earnings_table::GOOD" + T, "earnings_table::NOTERM",
-                                   "earnings_table::"])
-    monkeypatch.setattr(fm, "_load_universe", lambda: [])
-    out = fm._sample_tickers(12)
-    assert "GOOD" in out
-    assert "NOTERM" not in out
-    assert "" not in out
 
 
 def test_warm_ticker_recovery_cannot_collide_a_short_ticker_into_a_longer_one(monkeypatch):

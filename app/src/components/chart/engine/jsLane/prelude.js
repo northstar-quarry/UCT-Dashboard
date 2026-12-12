@@ -50,7 +50,15 @@ function __pack(hex) {
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
 var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step", "barcolor", "arrow"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
-function __checkOutputs(outs) {
+// (2026-12-11, dev set A, fix lane U: volatility_regime-005 declared "Choppy level" 61.8 and drew its guide at a
+// literal 61.8, so the setting moved nothing) A LEVEL CAN BE A SETTING: an hline's price names a declared number input
+// (price: "hi"), and the guide line follows that setting on the chart (the stored plot's levels read "$hi").
+var __NUM_INPUTS = ["int", "float", "number"];
+function __levelInput(price, inputs) {
+  return typeof price === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, price)
+    && !!inputs[price] && __NUM_INPUTS.indexOf(String(inputs[price].type)) >= 0;
+}
+function __checkOutputs(outs, inputs) {
   var keys = Object.keys(outs);
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
@@ -58,10 +66,12 @@ function __checkOutputs(outs) {
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
-    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
-      __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
+    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram"))) {
+      __refuse("script:output", who + ": barColor: true colours a line, a step or a histogram bar by bar; this output is a " + t);
     }
-    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price))) __refuse("script:output", who + ": an hline needs price: <a number>");
+    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
+      __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
+    }
     if (t === "fill") {
       var bt = od.between;
       if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
@@ -87,7 +97,7 @@ function indicator(def) {
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
-  __checkOutputs(def.outputs);
+  __checkOutputs(def.outputs, def.inputs);
   __def = def;
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
@@ -123,7 +133,27 @@ function __window(src, len, j) {
   for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; out[k] = v; }
   return out;
 }
-function __sma(src, len, j) { var w = __window(src, len, j); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s / w.length; }
+// ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
+// 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+function __total(src, len, j) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  var a = __src(src), s = 0;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
+  return s;
+}
+function __extreme(src, len, j, up) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") return __num(src);
+  var a = __src(src), m = null;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
+  return m;
+}
+function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
 function __recursive(kind, src, len, alpha, j) {
   var key = kind + "|" + src + "|" + len;
@@ -144,9 +174,9 @@ var __ta = {
   ema: function (src, len) { return __recursive("ema", src, len, 2 / (len + 1), __i); },
   rma: function (src, len) { return __recursive("rma", src, len, 1 / len, __i); },
   wma: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0, d = 0; for (var k = 0; k < w.length; k++) { s += w[k] * (k + 1); d += k + 1; } return s / d; },
-  sum: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s; },
-  highest: function (src, len) { var w = __window(src, len, __i); return w ? Math.max.apply(null, w) : null; },
-  lowest: function (src, len) { var w = __window(src, len, __i); return w ? Math.min.apply(null, w) : null; },
+  sum: function (src, len) { return __total(src, len, __i); },
+  highest: function (src, len) { return __extreme(src, len, __i, true); },
+  lowest: function (src, len) { return __extreme(src, len, __i, false); },
   stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length; var s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
   change: function (src, k) { k = k === undefined ? 1 : k; var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
   rsi: function (src, len) {
@@ -298,7 +328,7 @@ var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
 // the marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
 var __SHAPES = ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"];
-var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
+var __POSITIONS = ["auto", "top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
   if (typeof id === "number" && isFinite(id)) id = String(id);
@@ -374,7 +404,7 @@ var __draw = {
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
     var pos = __oone(position, __POSITIONS, who + "'s position");
-    if (pos === undefined) __refuse("script:object", who + " needs a position: one of " + __POSITIONS.join(", "));
+    if (pos === undefined) pos = "auto";   // nobody placed it: the chart picks the corner that hides the fewest bars
     if (!Array.isArray(rows) || !rows.every(Array.isArray)) __refuse("script:object", who + "'s cells are rows: an array of arrays, one entry per cell");
     var cells = [];
     for (var r = 0; r < rows.length; r++) {
@@ -392,11 +422,200 @@ var __draw = {
   remove: function (id) {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
+    if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
     if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
     return !!was;
   }
 };
 var __state = Object.create(null);
+// ⭐⭐⭐ (2026-12-12) THE READY-MADE PARTS a trader's table is built from, written once here so a build does not write them again:
+// 'bar.day' (today's session so far, and the one before), 'bar.ta.support(n)' / 'bar.ta.resistance(n)', 'bar.size({...})'
+// and 'bar.pct(part, whole)'. Both hosts run this text, so the chart, an alert and a scan read one number.
+// ⛔ NOTHING OLDER MOVES: each is a NEW name, left out of Object.keys(bar), and a script that gives 'bar' one of these names
+// itself keeps its own. One global name ('__parts') is added, so a script's own variables cannot meet another.
+var __parts = (function () {
+  var DAY = 86400000, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // ── the New York Stock Exchange's 13:00 closes, by their rule: the day after Thanksgiving, 24 December and 3 July where the
+  // holiday after it is not kept a day early (Monday to Thursday), and the two days the rule does not give since 2000. Held to
+  // 'lib/marketClock/market_calendar.json' day for day by 'jsLaneParts.test.js' (a sandbox has no calendar of its own)
+  function closeMinute(day) {
+    var y = +day.slice(0, 4), m = +day.slice(5, 7), d = +day.slice(8, 10);
+    if (m !== 7 && m !== 11 && m !== 12) return 960;
+    var wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    var half = m === 11 ? wd === 5 && d >= 23 && d <= 29
+      : m === 12 ? (d === 24 && wd >= 1 && wd <= 4) || day === "2003-12-26"
+      : (d === 3 && wd >= 1 && wd <= 4 && day !== "2002-07-03") || day === "2002-07-05";
+    return half ? 780 : 960;
+  }
+  // ── the session the bar shows and the one before it, filled oldest to newest (a script may first ask on the last bar)
+  function sessions(sessionAt, gap, kind) {
+    var seen = [], cur = null, last = null, cut = null, gapMin = gap / 60000;
+    function copy(s) { return s && !s.bad ? { date: s.date, open: s.open, high: s.high, low: s.low, close: s.close } : s ? { date: s.date, open: null, high: null, low: null, close: null } : null; }
+    function step(q) {
+      var s = sessionAt(q);
+      if (!s) return { day: null, prev: null, isToday: false };
+      var hi = __at("high", q), lo = __at("low", q), op = __at("open", q), cl = __at("close", q);
+      var on = kind === "daily" || (s.weekday >= 1 && s.weekday <= 5 && s.minute >= 570 && s.minute < closeMinute(s.day));
+      // a bar that starts before the open and ends after it holds both: where the next one does not start at 09:30, the
+      // session's own high and low are not in these bars, and are not guessed
+      if (kind !== "daily" && s.minute < 570 && s.minute + gapMin > 570) cut = s.day;
+      if (on && hi !== null && lo !== null) {
+        if (!cur || cur.date !== s.day) {
+          if (cur) last = cur;
+          cur = { date: s.day, open: op, high: hi, low: lo, close: cl, bad: kind !== "daily" && s.minute > 570 && (q === 0 || cut === s.day) };
+        } else { if (hi > cur.high) cur.high = hi; if (lo < cur.low) cur.low = lo; if (cl !== null) cur.close = cl; }
+      }
+      return { day: copy(cur), prev: copy(cur && cur.date < s.day ? cur : last), isToday: !!cur && cur.date === s.day };
+    }
+    return function (i) { while (seen.length <= i) seen.push(step(seen.length)); return seen[i]; };
+  }
+  function dayOf(at, i) {
+    var r = at ? at(i) : null, d = r && r.day, p = r && r.prev;
+    return {
+      open: d ? d.open : null, high: d ? d.high : null, low: d ? d.low : null, close: d ? d.close : null,
+      prevOpen: p ? p.open : null, prevHigh: p ? p.high : null, prevLow: p ? p.low : null, prevClose: p ? p.close : null,
+      date: d ? d.date : null, prevDate: p ? p.date : null, isToday: !!r && r.isToday,
+      // what a label adds so it says which day it shows: nothing for today's, " (Dec 11)" before the open
+      tag: d && !r.isToday ? " (" + MONTHS[+d.date.slice(5, 7) - 1] + " " + (+d.date.slice(8, 10)) + ")" : ""
+    };
+  }
+  // ── ONE DEFINITION of the nearest level: a swing low is a low no lower than any of the n before it and lower than each of the
+  // n after it (the rule of UCT's own pivots: a tie on the left is one, on the right is not). It is known n bars later, never
+  // sooner; it holds until a bar CLOSES beyond it; the nearest is the highest one still holding
+  function level(n, up) {
+    if (typeof n !== "number" || !(n >= 1) || Math.floor(n) !== n) throw new Error("bar.ta." + (up ? "resistance" : "support") + "(n) needs a whole number of bars each side, at least 1");
+    var key = "__level|" + up + "|" + n, m = __memo[key];
+    if (!m) m = __memo[key] = { i: -1, held: [], vals: [] };
+    var src = up ? "high" : "low", sign = up ? 1 : -1;
+    while (m.i < __i) {
+      var t = m.i + 1, c0 = __at("close", t), j = t - n, x = __at(src, j), ok = x !== null && j - n >= 0;
+      for (var k = 1; ok && k <= n; k++) {
+        var a = __at(src, j - k), b = __at(src, j + k);
+        if (a === null || b === null || sign * (a - x) > 0 || sign * (b - x) >= 0) ok = false;
+      }
+      if (ok) m.held.push(x);
+      if (c0 !== null) m.held = m.held.filter(function (v) { return sign * (v - c0) >= 0; });
+      var best = null;
+      for (var q = 0; q < m.held.length; q++) if (best === null || sign * (best - m.held[q]) > 0) best = m.held[q];
+      m.vals[t] = best; m.i = t;
+    }
+    return m.vals[__i];
+  }
+  // ── Pine's ta.pivothigh / ta.pivotlow: on this bar, the value 'right' bars back where it beats every one of the 'right' bars
+  // after it and matches or beats the 'left' before it (a plateau pivots once, on its last bar; an na on the left is skipped),
+  // else null. The engine's own rule ('ast/interpret.js::pivotCol'), known 'right' bars after the pivot, never sooner
+  function pivot(left, right, src, up) {
+    var name = "bar.ta." + (up ? "pivothigh" : "pivotlow");
+    if (right === undefined) right = left;
+    if (typeof left !== "number" || !(left >= 0) || Math.floor(left) !== left || typeof right !== "number" || !(right >= 0) || Math.floor(right) !== right)
+      throw new Error(name + "(left, right) needs whole numbers of bars, 0 or more");
+    if (src === undefined) src = up ? "high" : "low";
+    var j = __i - right;
+    if (j - left < 0) return null;
+    var v = __at(src, j);
+    if (v === null) return null;
+    for (var k = j - left; k <= __i; k++) {
+      if (k === j) continue;
+      var w = __at(src, k);
+      if (w === null) { if (k < j) continue; return null; }
+      if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
+    }
+    return v;
+  }
+  // ── numbers as a trader reads them; a value there is none of is "n/a", never 0
+  function commas(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  /** Does a size written to 'd' decimals show anything but zeros? */
+  function shows(a, d) { return a >= 1 || +a.toFixed(d) > 0; }
+  function fixed(v, d) {
+    var a = Math.abs(v), s = a.toFixed(d);
+    if (a >= 999) { var dot = s.indexOf("."); s = dot < 0 ? commas(s) : commas(s.slice(0, dot)) + s.slice(dot); }
+    return v < 0 && shows(a, d) ? "-" + s : s;
+  }
+  var FORMATS = {
+    price: function (v) { return fixed(v, Math.abs(v) < 1 && v !== 0 ? 4 : 2); },
+    pct: function (v) { return fixed(v, 2) + "%"; },
+    signedPct: function (v) { return (v > 0 && shows(v, 2) ? "+" : "") + fixed(v, 2) + "%"; },
+    shares: function (v) { return fixed(v, 0); },
+    big: function (v) {
+      var a = Math.abs(v), u = ["", "K", "M", "B", "T"], k = 0;
+      while (k < 4 && +(a / Math.pow(1000, k)).toFixed(2) >= 1000) k++;
+      return k === 0 ? fixed(v, Math.floor(a) === a ? 0 : 2) : fixed(v / Math.pow(1000, k), 2) + u[k];
+    }
+  };
+  // ⭐ (2026-12-12) CHEAP ON EVERY BAR: a call keeps the newest rows of its id, and they are checked, formatted and drawn once,
+  // after the last bar ('flush', called by '__run'), on the bar of that newest call. A script that forgets 'bar.isLast' costs a
+  // copy of its rows per bar, not a table per bar
+  var pendingRows = null;
+  function rows(id, position, list, opts) {
+    if (!pendingRows) pendingRows = new Map();
+    if (Array.isArray(list)) list = list.map(function (r) { return Array.isArray(r) ? r.slice() : r; });
+    pendingRows.delete(id);
+    pendingRows.set(id, { i: __i, position: position, list: list, opts: opts });
+    return id;
+  }
+  /** Draw every table 'bar.rows' left pending, each on the bar of its newest call; a removed one is not drawn. */
+  function flush() {
+    if (!pendingRows) return;
+    var keep = __i, all = pendingRows; pendingRows = null;
+    all.forEach(function (p, id) { __i = p.i; drawRows(id, p.position, p.list, p.opts); });
+    __i = keep;
+  }
+  function forget(id) { return !!pendingRows && pendingRows.delete(id); }
+  function drawRows(id, position, list, opts) {
+    // (called on every bar by some scripts: what it says when it refuses is written only then)
+    function who(r) { return "bar.rows(" + JSON.stringify(id) + ")" + (r === undefined ? "" : " row " + (r + 1)); }
+    var o = opts === undefined || opts === null ? {} : __oopts(opts, who()), out = [];
+    if (!Array.isArray(list) || !list.every(Array.isArray)) __refuse("script:object", who() + " takes rows of [label, value, format]");
+    function pick(a, b) { return a === undefined || a === null ? b : a; }
+    for (var r = 0; r < list.length; r++) {
+      var row = list[r], v = row[1], f = row[2], own = row[3] === undefined || row[3] === null ? {} : __oopts(row[3], who(r)), blank = v === null || v === undefined || (typeof v === "number" && !isFinite(v));
+      if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
+      if (f && !blank && typeof v !== "number") __refuse("script:object", who(r) + ": '" + f + "' formats a number, not " + JSON.stringify(v));
+      if (typeof v === "boolean") v = v ? "Yes" : "No";
+      var text = blank ? "n/a" : f ? FORMATS[f](v) : v;
+      // ⛔ nothing else is coloured: a cell that names no colour or size is drawn in the chart's own table look ('objectTableLook.js')
+      var ink = f === "signedPct" && !blank && shows(Math.abs(v), 2) ? (v > 0 ? pick(o.up, "#26A69A") : pick(o.down, "#EF5350")) : o.value;
+      var sz = pick(own.size, o.size), bg = own.bg;
+      var left = { text: row[0], color: pick(own.label, o.label), bg: bg, size: sz };
+      out.push(row.length < 2 ? [left] : [left, { text: text, color: pick(own.color, ink), bg: bg, size: sz }]);
+    }
+    return __draw.table(id, position, out, { bg: o.bg === null ? undefined : o.bg, border: o.border === null ? undefined : o.border });
+  }
+  function pct(part, whole) {
+    part = __num(part); whole = __num(whole);
+    return part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
+  }
+  // ── whole shares that lose 'riskPct' of the account at the stop, never more than the account buys
+  function size(o) {
+    if (!o || typeof o !== "object") throw new Error("bar.size({ account, riskPct, stop }) takes one object");
+    if (o.side !== undefined && o.side !== "long" && o.side !== "short") throw new Error("bar.size: side is 'long' or 'short', not " + JSON.stringify(o.side));
+    var acct = __num(o.account), risk = __num(o.riskPct), stop = __num(o.stop), entry = o.entry === undefined ? __at("close", __i) : __num(o.entry);
+    if (acct === null || risk === null || stop === null || entry === null || !(acct > 0) || !(risk > 0) || !(entry > 0) || !(stop > 0)) return null;
+    var per = o.side === "short" ? stop - entry : entry - stop;
+    if (!(per > 0)) return null;
+    // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
+    function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
+    return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
+  }
+  /** The new names, on this run's 'bar' and on 'bar.ta'. */
+  function add(bar, sessionAt, daily, times) {
+    // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
+    var gap = Infinity;
+    for (var q = 1; q < times.length; q++) if (times[q] - times[q - 1] > 0) gap = Math.min(gap, times[q] - times[q - 1]);
+    var kind = !daily ? "intraday" : gap !== Infinity && gap > 2 * DAY ? null : "daily";
+    var at = kind ? sessions(sessionAt, gap, kind) : null;
+    function name(on, k, v) { if (!(k in on)) Object.defineProperty(on, k, { value: v, writable: true, configurable: true, enumerable: false }); }
+    Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
+      get: function () { return dayOf(at, __i); },
+      set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
+    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows);
+    name(bar.ta, "support", function (n) { return level(n, false); });
+    name(bar.ta, "resistance", function (n) { return level(n, true); });
+    name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
+    name(bar.ta, "pivotlow", function (l, r, src) { return pivot(l, r, src, false); });
+  }
+  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget };
+})();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
@@ -502,6 +721,7 @@ function __run(IN) {
       return __readAt("", f, src);
     }
   };
+  __parts.add(bar, __session, __daily, t);
   __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
@@ -509,6 +729,7 @@ function __run(IN) {
     for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
     for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
+  __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
@@ -527,7 +748,11 @@ function __run(IN) {
     }
     if (t === "background" || t === "fill" || t === "barcolor") {
       // a colour, null / false (nothing on this bar), or undefined / true (the declared colour)
-      var paint = val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
+      // ⭐ (2026-12-12) EXCEPT A BACKGROUND: one the script leaves unset on a bar (the key absent, or undefined) shades nothing
+      // there. A session shade returned only on the bars it covers ('{ lunch: inLunch || undefined }', '{}' outside) painted
+      // every other bar with its colour too. 'true' or a colour still shades
+      var unset = val === undefined && t === "background";
+      var paint = unset ? null : val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
       if (t === "background" || t === "barcolor") { out[key][__i] = __pack(paint); return; }
       var a = od.between[0], b = od.between[1];
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
@@ -536,7 +761,7 @@ function __run(IN) {
       return;
     }
     if (val !== null && typeof val === "object") {
-      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line or histogram and return { value, color }");
+      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line, step or histogram and return { value, color }");
       out[key][__i] = typeof val.value === "boolean" ? (val.value ? 1 : 0) : __num(val.value);
       out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
       return;

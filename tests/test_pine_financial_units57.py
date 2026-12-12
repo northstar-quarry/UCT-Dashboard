@@ -284,7 +284,8 @@ def test_nothing_held_is_none_by_name_and_nothing_is_computed():
 def test_read_lays_the_current_levels_over_the_copy_without_storing_them(monkeypatch, tmp_path):
     monkeypatch.setenv("PINE_FINANCIAL_DIR", str(tmp_path / "pf"))
     pf._MEM.clear()
-    doc = {"schema": pf.SCHEMA, "symbol": "NVDA", "familyState": "none", "refreshedAt": 1e12, "fields": {"A:FQ": {}}}
+    doc = {"schema": pf.SCHEMA, "symbol": "NVDA", "familyState": "none", "refreshedAt": 1e12, "fields": {"A:FQ": {}},
+           "fieldsKey": pf.fields_key()}         # a copy of today's field map (another one is gathered again)
     pf._remember("NVDA", doc)
     monkeypatch.setattr(pf, "_current_fields", lambda sym: pu.current_fields(sym, held=HELD))
     out = pf.read("NVDA", now=1e12)

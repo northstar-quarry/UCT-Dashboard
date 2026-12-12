@@ -65,6 +65,12 @@ SERVICES = {
     # file. Measured that day, its stored settings differed from the file: restart ON_FAILURE (file:
     # ALWAYS), health timeout and draining unset (file: 600 s, 30 s).
     "econ-ingest": "railway.econ.json",
+    # 2026-12-12: bars-api was built from the shared `railway.json`, whose build command also builds
+    # the frontend (`npm install && npm run build`) that bars-api never serves (`api.bars_api_main`
+    # never imports `api.main`). Its own file is `railway.json` with a pip-only build and nothing
+    # else changed (`tests/test_railway_stored_settings.py` pins that). Railway reads it once the
+    # service's config path is `/railway.bars.json`; its stored build command already says the same.
+    "bars-api": "railway.bars.json",
 }
 
 #: (section, key) in a config file -> field of Railway's `ServiceInstanceUpdateInput`.

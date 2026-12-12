@@ -111,7 +111,10 @@ export function registerBarHolder(name, held) {
   _expose()
 }
 /** What each cache holds now, and the sums: `{ total, bytes, byCache: { name: { bars, bytes, entries, budget } } }`
- *  (`bytes`: the bars x BYTES_PER_BAR estimate, the page's retained-heap share of bar data). */
+ *  (`bytes`: the bars x BYTES_PER_BAR estimate, the page's retained-heap share of bar data). The registry's row also says
+ *  what its bars are held FOR (2026-12-11): `held`, the bars no budget may drop (a chart or a pin on them), and `ledger`,
+ *  every bar by its holder (data/barStore/registry.js `ledger`: shown, hidden, handoff, keep, live, pinned, recent,
+ *  dwell, idle). */
 export function barsHeld() {
   const byCache = {}
   let total = 0, bytes = 0

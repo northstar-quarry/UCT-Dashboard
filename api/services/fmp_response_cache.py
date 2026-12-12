@@ -161,5 +161,23 @@ def put(path: str, params: dict, body, now: float | None = None) -> None:
         _log.warning("[fmp-cache] write failed for %s: %s", path, type(e).__name__)
 
 
+def drop(path: str, params: dict | None = None, *, symbol: str | None = None) -> None:
+    """Forget one stored answer, or every answer of `path` about `symbol`, so the next read asks FMP. For a
+    report that has just landed; never on a member's request. Never raises."""
+    if not enabled():
+        return
+    try:
+        with _lock:
+            c = _db()
+            if symbol:
+                c.execute("DELETE FROM r WHERE k >= ? AND k < ? AND instr(k, ?) > 0",
+                          (path + "?", path + "@", f'"symbol": "{symbol.upper()}"'))
+            else:
+                c.execute("DELETE FROM r WHERE k = ?", (_key(path, params or {}),))
+            c.commit()
+    except Exception as e:
+        _log.warning("[fmp-cache] drop failed for %s: %s", path, type(e).__name__)
+
+
 def stats() -> dict:
     return dict(_stats)

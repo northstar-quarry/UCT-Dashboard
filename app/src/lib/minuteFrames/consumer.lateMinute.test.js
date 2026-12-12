@@ -7,11 +7,13 @@
 //   L3 (red first) ...and one not out yet is asked again in a second, not a minute
 //   L4 the bound: a minute that never comes is asked for LATE_TRIES times, further and further apart, then left to the next
 //      minute's read; a publisher that stays stopped costs one head.json a minute, and the minute it starts again is taken
+//   L6 (red first) a clock that stands still just short of a due minute: one look a second, never several
+//   L7 (red first) a minute was skipped and the head does not name the new one yet: the head is read again in 2 s
 //   L5 CONTROL: a device that is current reads one file a minute, and no head
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { hhmmOfSeq } from './codec'
-import { createMinuteFrameConsumer, DEFAULT_BASE, LATE_TRIES, LATE_WAIT_MAX_MS, FIRST_RETRY_MS } from './consumer'
+import { createMinuteFrameConsumer, DEFAULT_BASE, LATE_TRIES, LATE_WAIT_MAX_MS, FIRST_RETRY_MS, STEP_MIN_MS, RETRY_MS } from './consumer'
 import { createMemorySink } from './memorySink'
 
 const raw = new Uint8Array(fs.readFileSync(new URL('../../../../tests/fixtures/minute_frames/day_regular.today.bin', import.meta.url)))
@@ -33,7 +35,7 @@ async function device() {
     asked.push({ file, at: clock.ms })
     if (file === 'head.json') return new Response(JSON.stringify({ day: 20261118, seq: state.head, today_seq: null, grace_ms: 5000 }))
     const seq = FRAMES.findIndex((_, s) => `${hhmmOfSeq(s)}.bin` === file)
-    return seq < 0 || seq > state.file ? new Response('{}', { status: 404 }) : new Response(FRAMES[seq])
+    return seq < 0 || seq > state.file || seq === state.missing ? new Response('{}', { status: 404 }) : new Response(FRAMES[seq])
   }
   const c = createMinuteFrameConsumer({
     sink: createMemorySink(), fetchImpl, now: () => clock.ms, isVisible: () => true, random: () => 0,
@@ -64,6 +66,28 @@ describe('a minute is never skipped', () => {
     expect(d.last(), 'NON-VACUITY: nothing was due yet').toBe(seqAt(13, 59))
     await d.run(at(14, 1, 8))
     expect(d.last(), 'the minute was skipped').toBe(seqAt(14, 0))
+  })
+
+  it('L6 the clock stands still 0.1 s short of a due minute: it looks once a second', async () => {
+    const d = await device()
+    d.clock.ms = at(14, 1, 5) + 600
+    for (let i = 0; i < 5; i++) {
+      await d.t.fire()
+      expect(d.t.due - d.clock.ms).toBe(STEP_MIN_MS)
+    }
+  })
+
+  it('L7 14:00 was never published, 14:01 is out and the head does not name it yet: read again in 2 s', async () => {
+    const d = await device()
+    d.state.missing = seqAt(14, 0)
+    d.state.file = seqAt(14, 1)
+    d.clock.ms = at(14, 2, 5) + 700
+    await d.t.fire()
+    expect(d.last(), 'NON-VACUITY: the head named nothing new').toBe(seqAt(13, 59))
+    expect(d.t.due - d.clock.ms).toBe(RETRY_MS)
+    d.state.head = seqAt(14, 1)
+    await d.run(at(14, 2, 8))
+    expect(d.last()).toBe(seqAt(14, 1))
   })
 
   it('L2 one minute behind and the head still names the one before: current again in one step', async () => {
@@ -101,7 +125,11 @@ describe('a minute is never skipped', () => {
     expect(Math.max(...waits)).toBeLessThanOrEqual(LATE_WAIT_MAX_MS)
     d.asked.length = 0
     await d.run(at(14, 11, 0))
-    expect(d.asked.map((a) => a.file), 'one head a minute').toEqual(Array(9).fill('head.json'))
+    // (14:02, two behind: the head again a few times, as for any minute; from 14:03, one a minute)
+    const heads = d.asked.filter((a) => a.at >= at(14, 3, 0))
+    expect(d.asked.every((a) => a.file === 'head.json')).toBe(true)
+    expect(d.asked.length - heads.length).toBe(1 + LATE_TRIES)
+    expect(heads.length, 'one head a minute').toBe(8)
     d.state.file = d.state.head = seqAt(14, 10)
     await d.run(at(14, 11, 10))
     expect(d.last()).toBe(seqAt(14, 10))

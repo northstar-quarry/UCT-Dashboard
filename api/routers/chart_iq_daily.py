@@ -20,15 +20,24 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from api.routers.chart_iq import _gate, require_paid
+from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
+from api.routers.chart_iq import _gate
 
 router = APIRouter(prefix="/api/chart-iq/daily", tags=["chart-iq"])
 
 _SYM = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 TICKERS_PARAM_MAX = 50
+
+
+def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
+    """The paid gate of the daily lists: the same answer as Chart IQ's own, for every viewer, with its own sentence, so a refusal
+    names the screen it came from (tests/test_user_definitions_auth.py)."""
+    if not is_paid_user(user):
+        raise HTTPException(status_code=402, detail="The Chart IQ daily lists require a paid plan")
+    return user
 
 
 def _tickers(raw: str | None) -> list:

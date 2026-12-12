@@ -233,13 +233,13 @@ def buzz_panel(token: str = "", window: str = "open"):
 def render_earnings_history(token: str = "", syms: str = ""):
     """Per-ticker last-reported-quarter ACTUALS + upcoming-quarter estimate & projected
     YoY growth (est vs the year-ago actual) — token-gated public read over the cached
-    FMP-backed earnings table. Powers the newsletter's 'set to report' blocks."""
+    earnings record every table on the site reads. Powers the newsletter's 'set to report' blocks."""
     _check_token(token)
-    from api.services import earnings_table as et
+    from api.services import earnings_record_table as et
     out = {}
     for sym in [s.strip().upper() for s in (syms or "").split(",") if s.strip()][:12]:
         try:
-            q = (et.get_earnings_table(sym) or {}).get("quarterly", []) or []
+            q = (et.get_table(sym) or {}).get("quarterly", []) or []
             reported = [r for r in q if r.get("reported")]
             forward = [r for r in q if not r.get("reported")]
             # Order-independent: labels are "YYYY QN" (lexicographic == chronological).

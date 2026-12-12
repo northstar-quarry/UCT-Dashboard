@@ -24,6 +24,8 @@ can evaluate runtime documents. Everything is staged: nothing here arms anything
    `node tools/pine_runtime_host_parity.mjs --host node --write` (it refuses to move a digest without a
    bump), and re-record the smoke digest: `python tools/pine_runtime_service_smoke.py --record` against a
    running service. `--write` runs on the recording V8 (see section 2); never on the gate's Node 20.
+   Any Node 24 may record that FIRST reproduces the committed digests: run `--check` on the exact head with the number set
+   back (working copy only), and record only on 167 of 167. (Engine 106 was recorded this way, on v24.13.1.)
 3. **Image contents.** `services/pine_runtime/Dockerfile` copies each `services/pine_runtime/*.mjs`
    individually. W5-T9's `canary.mjs` imports `tools/pine_runtime_host_parity.mjs`, which reads
    `runtime/columnDigest.js` and `runtime/__fixtures__/hostParity/**` (`corpus.json`,

@@ -243,9 +243,71 @@
       "by_ours": {}
     }
   },
+  "instrument_type": {
+    "_": "⭐⭐ `syminfo.type`, SERVED BY INSTRUMENT CLASS AND ONLY WHERE A CAPTURE SAYS SO (2026-12-10). Keyed by OUR STORE's instrument class (`Stock` / `ADR` / `ETF`: `ticker_meta.security_type`, threaded as the symbol's `securityType`, the key space of `classification.*.by_class`). A row answers TradingView's text for EVERY symbol of that class, so it belongs only to a class whose witnesses all printed the same value: capture Q-RS4 read 12 stocks (`stock`) and 8 ETFs (`fund`, a commodity trust GLD and a bond fund TLT included), agreeing with the 2026-09-30 roster (AAPL, BRK.B, F `stock`; SPY `fund`). ⛔ NO OUR-STRING FALLBACK and no default: a class with no row (`ADR`, or a symbol whose class our store does not hold) leaves `syminfo.type` unsettled and the fold refuses it by name (`pending_measurement.type`). ⛔ A ROW NEEDS `value`, `witnesses`, `captures`, `captured` AND `how`, the `min_contract` discipline; `bind.js::instrumentTypeTable` (mirrored by `ast_bind.py::instrument_type_table`) serves nothing from a row missing any of them.",
+    "by_class": {
+      "Stock": {
+        "value": "stock",
+        "witnesses": [
+          "NASDAQ:AAPL",
+          "NASDAQ:AMD",
+          "NASDAQ:COIN",
+          "NYSE:JPM",
+          "NYSE:KO",
+          "NASDAQ:MSFT",
+          "NASDAQ:NVDA",
+          "NASDAQ:PLTR",
+          "NYSE:RDDT",
+          "NASDAQ:TSLA",
+          "NYSE:UNH",
+          "NYSE:XOM"
+        ],
+        "captures": [
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-aapl-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-amd-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-coin-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-jpm-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-ko-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-msft-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-nvda-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-pltr-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-rddt-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-tsla-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-unh-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-xom-1d-2026-11-15.json"
+        ],
+        "captured": "2026-11-15",
+        "how": "capture Q-RS4 (probe tools/visual_conformance/probes/rs-syminfo-industry.pine), the last-bar label TYPE=<syminfo.type>, read per witness into docs/pine/evidence/2026-11-15-q-rs4/witnesses.json (tvType); every witness of the class printed this value"
+      },
+      "ETF": {
+        "value": "fund",
+        "witnesses": [
+          "CBOE:ARKK",
+          "AMEX:GLD",
+          "AMEX:IWM",
+          "NASDAQ:QQQ",
+          "NASDAQ:SMH",
+          "AMEX:SPY",
+          "NASDAQ:TLT",
+          "AMEX:XLK"
+        ],
+        "captures": [
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-arkk-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-gld-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-iwm-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-qqq-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-smh-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-spy-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-tlt-1d-2026-11-15.json",
+          "tests/fixtures/vendor/harness/rs-syminfo-industry-xlk-1d-2026-11-15.json"
+        ],
+        "captured": "2026-11-15",
+        "how": "capture Q-RS4 (probe tools/visual_conformance/probes/rs-syminfo-industry.pine), the last-bar label TYPE=<syminfo.type>, read per witness into docs/pine/evidence/2026-11-15-q-rs4/witnesses.json (tvType); every witness of the class printed this value"
+      }
+    }
+  },
   "unserved": {
     "_": "⛔ THE `syminfo.*` FIELDS THAT ARE REFUSED BY NAME, each with the reason a member can act on. A generic `pine:builtin` — *\"the engine grammar does not hold this\"* — would be FALSE the moment `syminfo.ticker` works one line above, and a refusal that is false about its neighbours teaches the reader to distrust every refusal.",
-    "type": "what kind of instrument the symbol is (`stock`, `fund`, `crypto`…). ⭐ MEASURED 2026-09-30 (`tests/fixtures/vendor/harness/syminfo-roster-*-1d-2026-09-30.json`, S6/S8): AAPL, BRK.B and F answer `stock`, SPY answers a 4-character type that is NOT `stock` (a fund), and our symbol store holds no stock-vs-fund fact for a listing — so an answer served per exchange would call SPY a stock. It is refused until the store can tell the two apart exactly, per instrument, never per exchange.",
     "description": "the instrument's long name. It is free text from a data vendor, it differs between our providers for the same symbol, and a script that branches on it would branch on which provider answered — the definition of a value that is not reproducible."
   },
   "_why_unserved_is_a_ROSTER_and_not_a_default": "⛔ BECAUSE A DEFAULT CANNOT BE COUNTED. A namespace-wide fallthrough would refuse an unknown `syminfo.whatever` with the same sentence as `syminfo.mintick`, and nobody could tell from the outside which names had been THOUGHT ABOUT and which had merely fallen through. The roster is the thinking; the fallthrough stays behind it for names nobody has ruled on yet.",
@@ -262,7 +324,8 @@
     "pointvalue": "the currency value of one point — 1 on every US listing captured 2026-09-30. Served only for a symbol whose exchange has a `listing_fields` entry; this symbol's exchange has none, and a futures contract's point value is its contract specification.",
     "mincontract": "the smallest amount of the symbol that can be traded — set by the exchange, per the Pine reference, which says only that it is \"often\" 1 outside cryptocurrencies. It is served only for a symbol whose exchange (our store's spelling) has a `min_contract` entry backed by a TradingView capture, and this symbol's exchange has none (`tools/visual_conformance/probes/syminfo-mincontract.pine` is the capture that would add one). A guessed 1 would be wrong for a cryptocurrency, which trades in fractions of a token.",
     "industry": "the symbol's industry in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it.",
-    "sector": "the symbol's sector in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it."
+    "sector": "the symbol's sector in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it.",
+    "type": "what kind of instrument the symbol is (`stock`, `fund`, …) in TradingView's own words. It is served by our store's instrument class from a capture-witnessed row (`instrument_type`: Stock answers `stock`, ETF answers `fund`); this symbol's class has no witnessed row (an ADR, or a symbol whose class our store does not hold), so it is not guessed."
   },
   "unserved_on_a_screen": {
     "_": "⛔ FIELDS THE CHART PANE SERVES AND A SCREEN CANNOT. A screen evaluates one saved definition across many symbols on the server, and its rows carry no exchange, so a per-symbol value the fold settles from `{ticker, exchange}` has nothing to settle from there. The Pine door refuses these on the screener lane by name, with this sentence, instead of saving a screen that would refuse on every row.",

@@ -203,6 +203,10 @@ def set_price_alert(*, symbol: str, target_price: float, direction: str,
         d = "below"
     else:
         return {"ok": False, "narration": "Should that alert fire above or below the price?"}
+    from api.services import alert_checkability
+    verdict = alert_checkability.check(sym, alert_checkability.PRICE)
+    if not verdict.ok:
+        return {"ok": False, "narration": verdict.reason}
     watchlist_alert_service.create_alert(user_id, sym, price, d)
     return {
         "ok": True,

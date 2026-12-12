@@ -774,11 +774,11 @@
 .etTop { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 14px; padding: 8px 12px 6px; }
 .etFactsLine {
   flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px;
-  font-size: 11.5px; line-height: 1.45; color: var(--t-secondary, #a9a59b);
+  font-size: 11.5px; line-height: 1.45; color: var(--text-muted);
 }
 .etFactsLine b { font-weight: 600; color: var(--text, #ededed); font-variant-numeric: tabular-nums; }
 .etBarsBox { flex: 0 0 auto; display: none; text-align: right; }
-.etBarsTitle { display: block; font-size: 10.5px; margin-bottom: 3px; color: var(--t-secondary, #93939a); }
+.etBarsTitle { display: block; font-size: 10.5px; margin-bottom: 3px; color: var(--text-muted); }
 .etBars { display: flex; align-items: flex-end; gap: 2px; height: 28px; }
 .etBars > span { width: 7px; min-height: 2px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--text) 28%, transparent); }
 .etBars > .etBarNow { background: var(--ut-gold); }
@@ -786,6 +786,29 @@
 .etBars > .etBarEst { background: none; border: 1px dashed color-mix(in srgb, var(--text) 38%, transparent); border-bottom: 0; }
 .etControls { flex: 0 0 auto; display: flex; gap: 6px; padding: 2px 12px 8px; }
 .etPick { height: 26px; }
+.etExport { margin-left: auto; display: flex; gap: 4px; }
+.etExportBtn { height: 26px; padding: 0 9px; border: 1px solid var(--divider, color-mix(in srgb, var(--text) 10%, transparent)); border-radius: 6px;
+  background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.etExportBtn:hover { color: var(--text); }
+.etExportBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.etCols { position: relative; }
+.etColsList {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 190px;
+  display: flex; flex-direction: column; padding: 6px; border-radius: 8px;
+  background: var(--bg-elevated); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.etColsItem { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px;
+  font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.etColsItem:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.etColsItem input { accent-color: var(--ut-gold); margin: 0; }
+/* Chosen columns past the panel's width: the table scrolls sideways, header and rows together. */
+.etHasExtra { overflow-x: auto; }
+/* --et-base-w is what the fixed columns need at each panel width (tracks, gaps and padding):
+   below it the flexible EPS and Sales columns would be squeezed to nothing by the extras. */
+.etHasExtra .etHead, .etHasExtra .etBody {
+  min-width: calc(var(--et-base-w) + var(--et-extra-w, 0px) + var(--et-extra-n, 0) * var(--et-gap));
+}
 
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {
@@ -795,6 +818,7 @@
      would let +1.4K% and +9% settle at different edges, which is the precise
      alignment failure this redesign exists to remove. */
   --et-cols: 66px minmax(0, 1fr) 54px minmax(0, 1fr) 54px;
+  --et-base-w: 400px;
   --et-gap: 8px;
   --et-pad: 12px;
   flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0;
@@ -802,7 +826,8 @@
 .etHead,
 .etRow {
   display: grid;
-  grid-template-columns: var(--et-cols);
+  /* The chosen optional columns follow the fixed ones (--et-extra, set on .etTable by the chooser). */
+  grid-template-columns: var(--et-cols) var(--et-extra,);
   column-gap: var(--et-gap);
   align-items: baseline;
 }
@@ -810,7 +835,7 @@
   flex: 0 0 auto;
   padding: 5px var(--et-pad) 6px;
   font-size: 11px; font-weight: 500;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .etHeadR { text-align: right; white-space: nowrap; }
@@ -820,7 +845,8 @@
 
 .etBody {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  padding: 0 0 10px; scrollbar-width: thin;
+  /* the voice orb floats over the panel's bottom-right corner (64px): the last lines must scroll clear of it */
+  padding: 0 0 76px; scrollbar-width: thin;
 }
 .etBody::-webkit-scrollbar { width: 8px; }
 .etBody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 12%, transparent); border-radius: 4px; }
@@ -852,7 +878,7 @@
   font-size: 12px; font-weight: 600; color: var(--text-bright, #f8f7f3);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.etOn { display: none; font-size: 11px; font-weight: 400; color: var(--t-secondary, #93939a); }
+.etOn { display: none; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 /* Both period forms ship; the container query below picks one. */
 .etPeriodShort { display: none; }
 
@@ -861,7 +887,13 @@
 .etEst {
   flex: 0 0 auto; font-size: 8.5px; font-weight: 500;
   padding: 0 3px; border-radius: 3px;
-  color: var(--t-secondary, #93939a); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+  color: var(--text-muted); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* A result the newswire has and the record does not yet. Shown at every width: the figure is provisional. */
+.etNew {
+  flex: 0 0 auto; font-size: 8.5px; font-weight: 600; padding: 0 3px; border-radius: 3px;
+  color: var(--ut-gold); border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
 }
 
 /* LEVELS — real reported financials, kept at the panel's primary value tier.
@@ -890,14 +922,24 @@
 /* ≥100%: gold IS the signal. Two gold cells on one row already say EPS and
    sales both cleared it, so nothing repeats that in a badge. */
 .etGold { color: var(--ut-gold); font-weight: 600; }
+/* The key to the marks above: one quiet line, shown only when a mark is on screen. */
+.etKey {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  margin: 8px var(--et-pad) 4px; padding: 0;
+  color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;
+}
+.etKeyItem { display: inline-flex; align-items: center; gap: 5px; }
+.etKeyBar {
+  display: inline-block; width: 3px; height: 11px; border-radius: 2px;
+  background: var(--dock-up-text, #3fbf9a);
+}
 /* Compound so semantic colour beats the base .etGrowth colour regardless of
    source order — the same specificity trap .mVal.pos solves in Overview. */
 .etGrowth.pos { color: var(--dock-up-text, #3fc885); }
 .etGrowth.neg { color: var(--dock-down-text, #f1696e); }
-.etGrowth.muted { color: var(--t-secondary, #93939a); }
+.etGrowth.muted { color: var(--text-muted); }
 .etGrowth.pos, .etGrowth.neg { font-weight: 500; }
 .etGrowth.etStrong { font-weight: 700; }
-.etGrowth.pos.etStrong { color: color-mix(in srgb, var(--dock-up-text, #3fbf9a) 78%, #b8ffe4); }
 .etRowEst .etVal, .etRowEst .etPeriod { font-weight: 500; }
 
 /* ── sections ────────────────────────────────────────────────────────────── */
@@ -908,12 +950,12 @@
 .etSectionTitle {
   flex: 1 1 auto;
   font-size: 11.5px; font-weight: 600;
-  color: var(--t-secondary, #c9c6be);
+  color: var(--text-muted);
 }
 .etSectionMeta { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .etSectionMetaK {
   font-size: 11px; font-weight: 400;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
 }
 .etSectionMetaV {
   font-size: 10.5px; font-weight: 700; color: var(--text-bright, #f8f7f3);
@@ -938,6 +980,16 @@
   color: var(--text-muted, #cfcac0); font-size: 10.5px; font-weight: 600; cursor: pointer;
 }
 .etMore:hover { color: var(--accent, #c9a84c); text-decoration: underline; }
+
+/* Sales the SEC filing reports under another definition: a quiet mark, the filed figure on hover. */
+.etFlag { margin-left: 2px; color: var(--text-muted, #cfcac0); font-size: 9px; vertical-align: super; }
+
+/* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
+.etHalfNote {
+  margin: 8px var(--et-pad) 10px; padding: 0;
+  color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;
+}
+.etHalfNote a { color: var(--accent, #c9a84c); }
 
 /* ── Earnings Quality — label/value pairs, NOT a card grid ───────────────────
    Two columns where there is room, one where there is not. Deliberately shares
@@ -1022,6 +1074,8 @@
   font-size: 11px; font-weight: 700; color: var(--accent, #c9a84c); text-decoration: none;
 }
 .etPrimaryDoc:hover { text-decoration: underline; }
+.etGoChart { background: none; border: 0; padding: 0; margin-right: 14px; font-family: inherit; cursor: pointer; }
+.etGoChart:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
 /* ── Earnings responsive ──────────────────────────────────────────────────
    ⚠️ These MUST stay after the .et* rules above. A container query carries no
@@ -1056,6 +1110,7 @@
 @container dock (min-width: 470px) {
   .etTable {
     --et-cols: minmax(112px, 1fr) minmax(0, 66px) 58px minmax(0, 76px) 58px 58px;
+    --et-base-w: 500px;   /* 428 tracks + 5 gaps of 8 + 2 x 14 padding = 496 */
     --et-gap: 8px;
     --et-pad: 14px;
   }
@@ -1071,6 +1126,7 @@
 @container dock (min-width: 680px) {
   .etTable {
     --et-cols: minmax(120px, 1fr) minmax(0, 76px) 64px minmax(0, 84px) 64px 70px 76px 66px;
+    --et-base-w: 740px;   /* 620 tracks + 7 gaps of 12 + 2 x 18 padding = 740 */
     --et-gap: 12px;
     --et-pad: 18px;
   }
@@ -1160,7 +1216,7 @@
 .owHead {
   padding: 5px var(--et-pad) 6px;
   font-size: 11px; font-weight: 500;
-  color: var(--t-secondary, #93939a);
+  color: var(--text-muted);
   border-bottom: 1px solid var(--divider, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .owR { text-align: right; }

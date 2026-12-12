@@ -762,6 +762,13 @@ export default function ScreensManager({ currentSpec, onApply, onUseScan }) {
             {/* The authoring door moved to the TOP of the menu (it was here and
                 got no attention). This header is now just its label. */}
             <div className={styles.saveMenuHdr}>My scans<TypeBadge>SCAN</TypeBadge></div>
+            {/* a scan evaluates the saved definition, which holds no settings a member moved on a chart
+                (`scan_evaluator.py`: "the script runs with its DEFAULT inputs"), so it says so */}
+            {scans.length > 0 && (
+              <div className={styles.saveMenuEmpty} data-testid="scans-default-settings">
+                Scans use each indicator&apos;s default settings, not changes you made on a chart.
+              </div>
+            )}
             {defsError ? (
               <p role="alert" data-testid="screens-manager-error--scans" className={styles.saveMenuEmpty}>
                 Your saved scans could not be read ({String(defsError.message || defsError)}).

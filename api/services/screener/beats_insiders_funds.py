@@ -54,12 +54,13 @@ from datetime import date, timedelta
 from typing import Optional
 
 #: snapshot columns, in the order the view shows them
-EARNINGS_COLUMNS = ("eps_surprise_last", "eps_beat_streak")
+EARNINGS_COLUMNS = ("eps_surprise_last", "eps_beat_streak", "sales_surprise_last", "sales_beat_streak",
+                    "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est")
 INSIDER_COLUMNS = ("insider_buys_30d", "insider_buy_value_30d")
 FUND_COLUMNS = ("fund_net_adds",)
 COLUMNS = EARNINGS_COLUMNS + INSIDER_COLUMNS + FUND_COLUMNS
 #: the whole-number columns (the other two are REAL)
-INT_COLUMNS = ("eps_beat_streak", "insider_buys_30d", "fund_net_adds")
+INT_COLUMNS = ("eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak")
 #: the insider window, calendar days ending on the session (the column's name)
 INSIDER_DAYS = 30
 #: the store day states that mean "its index was read"
@@ -119,7 +120,7 @@ def stock_earnings(payload: dict, session: str, last: Optional[dict] = None) -> 
     from api.services import earnings_intel as EI                  # noqa: PLC0415 -- lazy, like held_copies
     from api.services import sector_earnings_calc as EC            # noqa: PLC0415
     dated = []
-    for q in payload.get("quarters") or ():
+    for q in (payload.get("quarters") or ())[:EI._SUMMARY_QUARTERS]:
         if not isinstance(q, dict) or q.get("reported") is not True:
             continue
         day, key = _iso(q.get("report_date")), _fiscal(q)
@@ -145,7 +146,39 @@ def stock_earnings(payload: dict, session: str, last: Optional[dict] = None) -> 
                 break
             streak, prev = streak + 1, key
         out["eps_beat_streak"] = streak
+    if rows[0][EC.REV_PCT] is not None:
+        out["sales_surprise_last"] = rows[0][EC.REV_PCT]
+    if rows[0][EC.REV_STATE] != "none":
+        out["sales_beat_streak"] = _streak(dated, rows, EC.REV_STATE, EI)
+    out.update(next_quarter(payload, dated[0][0], EI))
     return out, "ok"
+
+
+def _streak(dated, rows, state, EI) -> int:
+    n, prev = 0, None
+    for (key, _d, _q), r in zip(dated, rows):
+        if r[state] != "beat" or (prev is not None and key != EI._prev_fiscal(*prev)):
+            break
+        n, prev = n + 1, key
+    return n
+
+
+def next_quarter(payload: dict, last: tuple, EI) -> dict:
+    """The quarter after the newest reported one: the consensus's growth on the year-ago quarter (the copy's own
+    figures), and the company's guided EPS against the consensus, in percent of it."""
+    want = (last[0], last[1] + 1) if last[1] < 4 else (last[0] + 1, 1)
+    row = next((e for e in payload.get("estimates") or () if isinstance(e, dict) and _fiscal(e) == want), None)
+    if row is None or row.get("converted"):
+        return {}
+    out = {}
+    for ours, theirs in (("eps_growth_next_q", "eps_yoy_pct"), ("sales_growth_next_q", "rev_yoy_pct")):
+        v = row.get(theirs)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            out[ours] = round(v, 2)
+    est, g = row.get("eps_estimate"), row.get("guide_eps")
+    if isinstance(est, (int, float)) and abs(est) >= 0.05 and isinstance(g, list) and len(g) == 2:
+        out["guide_eps_vs_est"] = round(((g[0] + g[1]) / 2 - est) / abs(est) * 100, 2)
+    return out
 
 
 def read_earnings_fields(targets, failures=None, *, session: Optional[date] = None,

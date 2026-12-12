@@ -112,6 +112,7 @@ import { memberNumber } from './memberValue.js'
 // ⭐⭐ CBC-FMT — the request reads a `calc_bars_count` window refuses (pure, imports nothing).
 import { CALC_BARS_REQUEST_SOURCE } from '../calcBarsWindow.js'
 import { timeInputDefaultOf, isTimeInputCall } from '../runtime/runtimeInputs.js'
+import { constantZoneOffsetMin } from '../runtime/clockFns.js'
 // ⭐ The budget's own verdict, asked at the translate door (see the row builder
 // in `translatePine`). ⚠️ NOT A CYCLE: `budget.js` imports `interpret.js` and
 // `parse.js`, neither of which imports this file.
@@ -1278,6 +1279,12 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // above b", and so is this table's `crossOver(a, b)`. Railed.
   crossover: { table: 'crossOver', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   crossunder: { table: 'crossUnder', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  // ⭐⭐ 2026-12-12 — A TIE IS NOT A SIDE. ⚰️ LIVE FAULT: this was `crossOver || crossUnder`, which fires when the pair LEAVES a
+  // tie, whichever side it came from. CAPTURED (our probe `vw-cross-whole`, Pine v4 / v5 / v6, RDDT 685 and SPY 8,526 daily
+  // bars, five whole-number pairs, 0 misses): TradingView fires only when the side changes, a tie keeping the last side. On
+  // SPY `round(close)` against `round(sma(close, 5))` the old rule differed on 594 bars, beside 1,509 real crossings.
+  // `ta.crossover` / `ta.crossunder` match TradingView as they are.
+  cross: { table: 'crossAny', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // Two series and order-INSENSITIVE; the rail asserts the commutativity rather
   // than assuming it.
   min: { table: 'min', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
@@ -1293,6 +1300,8 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // walkers enforce, so a swapped pair refuses rather than summing a condition. No Pine script spells it (it is the
   // Create Indicator door's own); it is served on the host lane only (`PINE_INEXPRESSIBLE.cumSince` for a screen).
   cumsince: { table: 'cumSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cummaxsince: { table: 'cummaxSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  cumminsince: { table: 'cumminSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // ⭐⭐ `math.log` IS THE NATURAL LOG AND THIS TABLE CALLS IT `ln`, so the only
   // thing missing was the spelling. A shape renames through `shape.table`, which
   // is the mechanism this file's header already credits to a `PINE_NAME_ALIASES`
@@ -2102,6 +2111,12 @@ export const BUILTIN_TIMEFRAME_ALIAS = Object.freeze({
 export const BUILTIN_SESSION_ALIAS = Object.freeze({
   'session.isfirstbar_regular': 'regularfirst',
   'session.ismarket': 'regularhours',
+  // ⭐⭐ ENGINE NUMBER PENDING (session-isfirstbar) — `session.isfirstbar` is the first bar of each New York trading
+  // day IN THE BARS THE CHART HOLDS: the `sessionfirst` column. Captures Q-BI-SFB (`vw-bi-session-isfirstbar-spy-5`,
+  // extended hours ON: the 04:00 bar, not the 09:30 one; `-spy-1d`: every bar), graded in `sessionIsFirstBar.test.js`.
+  // The oldest bar is blank (no previous day to differ from). ⛔ `session.islastbar` stays refused: it is decided by
+  // the session's END, which no bar before it shows.
+  'session.isfirstbar': 'sessionfirst',
 })
 
 /** ⭐⭐ `timeframe.multiplier` — A FIFTH KIND OF DOTTED NAME: a value the BARS
@@ -2296,6 +2311,9 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   // by name from the fold.
   'syminfo.industry': 'industry',
   'syminfo.sector': 'sector',
+  // ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — by the symbol's instrument class, from a witnessed row only
+  // (`symbolScope.json::instrument_type`, `bind.js::symbolConstantsWith`), else refused by name from the fold.
+  'syminfo.type': 'type',
 })
 
 /** The `syminfo.*` fields REFUSED BY NAME, with their reasons — read straight off
@@ -2749,18 +2767,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // (`pineRuntimeFrontend.js::callTreeExpansion`), so the two lanes are one formula.
   toradians: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(Math.PI)]), cNum(180)]) : null),
   todegrees: (a) => (a.length === 1 ? cOp('/', [cOp('*', [a[0], cNum(180)]), cNum(Math.PI)]) : null),
-  // ta.cross(a, b) = they crossed in EITHER direction on this bar. The table
-  // already declares both directions, so this costs zero new vocabulary — the
-  // same bar `roc` and `avg` clear.
-  //
-  // ⛔ NOT `crossOver` ALONE, which is the near-miss that makes this worth
-  // writing down: it parses, lints, saves, scans, and silently answers half the
-  // question. A member screening "the 9 crossed the 200" who is handed only the
-  // upward cross loses every breakdown in the list and has no way to see it.
-  //
-  // ⚠️ The operands appear TWICE, which is affordable for the reason stated
-  // above `PCF`'s derived logic: `seriesRefs` counts DISTINCT reads, so naming a
-  // column twice is still one column.
   // ⭐ `iff(cond, a, b)` IS PINE v2/v3's TERNARY, and this table already declares
   // the operator it means. Pine v4 replaced it with `? :`, which this door has
   // always taken — so a v3 script was being refused for spelling a thing we
@@ -2869,10 +2875,6 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const rangeEma = cCall('ema', [span, length])
     return cOp('/', [cOp('*', [cNum(2), cOp('*', [mult, rangeEma])]), basis])
   },
-  cross: (a) => cOp('||', [
-    cCall('crossOver', [a[0], a[1]]),
-    cCall('crossUnder', [a[0], a[1]]),
-  ]),
   // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`, TradingView's published `pine_swma`,
   // verbatim in its arithmetic and its order:
   //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
@@ -3174,6 +3176,12 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
   cummin: 'the lowest value so far over whatever history was loaded: with more history an earlier, lower value '
     + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
+  cummaxSince: 'the highest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
+  cumminSince: 'the lowest value since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
   cumSince: 'a running total since the last bar a condition was true. Before the first such bar inside the loaded '
     + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
     + '"no match". A pane may draw it.',
@@ -3350,13 +3358,36 @@ const own = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(ob
  *  (`tools/visual_conformance/probes/vw-hs2-v3-highestbars.pine`) witnesses it, a
  *  v1-v3 bare call is refused by THIS name on every lane (the translator's Resolver
  *  and the runtime lane's `windowTarget` both ask `legacyBarsSignUnstated`). A script
- *  with no `//@version` (the formula box) has no version and is untouched. */
+ *  with no `//@version` (the formula box) has no version and is untouched.
+ *
+ *  ⭐ Q-HS2 CAPTURED (2026-12-11): TradingView runs the v4 sign in v1, v2 and v3. On AMEX:SPY 1D the bare
+ *  `highestbars` / `lowestbars` (lengths 5 and 20) read 0 on the extreme bar and -1, -2, … otherwise, never
+ *  positive, and the v2 and v1 captures equal the v3 capture on all 8,504 common bars
+ *  (docs/pine/evidence/2026-12-11-capture-gated-top5/EVIDENCE.md, item 5). A version whose capture is named in
+ *  `LEGACY_BARS_SIGN_WITNESS` is served the v4 rule (`pineNamespacedName` already re-routes v1-v4 bare calls);
+ *  the refusal stays for a version no capture names. */
+export const LEGACY_BARS_SIGN_WITNESS = Object.freeze({
+  1: 'vw-hs2-v1-highestbars-spy-1d-2026-12-11 (no //@version line: Pine v1)',
+  2: 'vw-hs2-v2-highestbars-spy-1d-2026-12-11',
+  3: 'vw-hs2-v3-highestbars-spy-1d-2026-11-16',
+})
 export const LEGACY_BARS_SIGN_SENTENCE = 'the sign of a Pine v1-v3 `highestbars` / `lowestbars` offset '
   + 'is not stated by any reference text this engine holds (the v4 reference states v4 only) and is '
   + 'not yet captured (Q-HS2); write it in `//@version=4` or later'
 export const legacyBarsSignUnstated = (pineName, pineVersion) => (
   pineVersion !== null && pineVersion !== undefined && pineVersion <= 3
-  && (pineName === 'highestbars' || pineName === 'lowestbars'))
+  && (pineName === 'highestbars' || pineName === 'lowestbars')
+  && typeof LEGACY_BARS_SIGN_WITNESS[pineVersion] !== 'string')
+/** ⭐⭐ (coordinator ruling, owner-delegated, 2026-12-11) — A VERSIONLESS PINE SOURCE IS v1 FOR THE BARS SIGN.
+ *  A source that comes in through a PINE path with no `//@version` and declares itself Pine (`study(` /
+ *  `strategy(`, `pineV1Declared`) is Pine v1, as TradingView runs it: its bare `highestbars` / `lowestbars` take
+ *  the v1 sign (Q-HS2, `vw-hs2-v1-highestbars-spy-1d-2026-12-11`, a source with no version line: 0, -1, -2, …).
+ *  UCT's own formula box (no `//@version`, no Pine declaration) is NOT Pine and keeps the house column: never
+ *  inferred v1. Scoped to these two names: other bare v1-v4 names keep their own rules (`pineNamespacedName` is
+ *  re-routed only by a stated version). The version both lanes ask the bars rules with. */
+export const barsSignVersion = (pineName, pineVersion, pineV1) => (
+  (pineVersion === null || pineVersion === undefined) && pineV1 === true
+    && (pineName === 'highestbars' || pineName === 'lowestbars') ? 1 : pineVersion)
 
 export const pineNamespacedName = (pineName, pineVersion) => {
   const name = String(pineName)
@@ -6228,7 +6259,7 @@ function lowerTfCodesHeld(t) {
 const readsVolume = (name) => own(TABLE.functions, name) && /\bvolume\b/i.test(JSON.stringify(TABLE.functions[name]))
 const LOWER_TF_EXTENT_LEAVES = new Set(['barindex', 'lastbarindex', 'lastbartime', 'lastbaryear',
   'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', 'islast', 'isfirst',
-  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory'])
+  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory', 'isnew'])
 
 /** ⭐⭐ C29 — THE CHART-PERIOD VALUES A TRANSLATION FOLDED. The door translates
  *  once, at `basePeriodOf` (`D`), and folds `timeframe.period` text,
@@ -7299,6 +7330,45 @@ function foldWindow(node) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12) A LENGTH THAT IS AN INEXACT DIVISION, AS TRADINGVIEW TAKES IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`. The fraction is kept through the arithmetic (`len / 3` plots 13.33, and v3's
+ *  `t / 3 - 1` plots 7.33) and the RESULT is cut to a whole number where it is used as a length or an offset.
+ *  ⭐ FROM CAPTURES ONLY, by Pine version and function: `vw-hist-frac-length` (v3 to v6) and `vw-w4-int-div-window`
+ *  (v4 to v6), NYSE:RDDT from its first bar and AMEX:SPY, 1D, every bar equal to the truncated length and to no other.
+ *  ⛔ Any function or version not in this list refuses, as before: none was asked. */
+const FRACTION_LENGTH_PROVEN = Object.freeze({
+  3: new Set(['sma']),
+  4: new Set(['wma', 'ema', 'sma', 'offset']),
+  5: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+  6: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+})
+
+/** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
+ *  ⛔ THE FORMS CAPTURED: `a / b`, and that plus or minus `k`, each of `a`, `b` and `k` a whole number fixed before the
+ *  first bar and holding no division of its own. `len * 0.5` and a written `27.5` are floats, which Pine does not take
+ *  as a length. ⛔ At least 1 bar for a length (`floor` of it), and never negative: `1 / 2` was not captured. */
+export function truncatedDivision(node, version, use, atLeast = 1) {
+  const proven = FRACTION_LENGTH_PROVEN[version]
+  if (!proven || !proven.has(use) || !node || node.type !== 'op') return null
+  const whole = (n) => {
+    const stack = [n]
+    while (stack.length) {
+      const x = stack.pop()
+      if (!x || x.type === 'call' || (x.type === 'op' && x.name === '/')) return false
+      for (const a of x.args || []) stack.push(a)
+    }
+    return Number.isInteger(constantValueOf(n))
+  }
+  const division = (n) => !!n && n.type === 'op' && n.name === '/' && n.args.length === 2 && n.args.every(whole)
+  const a = node.args || []
+  const shape = division(node)
+    || ((node.name === '+' || node.name === '-') && a.length === 2 && division(a[0]) && whole(a[1]))
+    || (node.name === '+' && a.length === 2 && whole(a[0]) && division(a[1]))
+  if (!shape) return null
+  const v = constantValueOf(node)
+  return v !== null && Math.trunc(v) >= atLeast ? cNum(Math.trunc(v)) : null
+}
+
 /** The extra half of a `pine:window` sentence, for the one case where the length
  *  DID reduce to a constant and that constant is not a whole number of bars.
  *  Empty string for every other decline, so those keep the sentence they had.
@@ -7919,7 +7989,7 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
-  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder'
+  if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
     || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
@@ -9293,6 +9363,22 @@ export class Resolver {
      *  daily chart, `"D"` on an intraday chart, any lower timeframe) keeps its refusal: no capture reads it, and on an
      *  intraday chart the extended series has bars the regular one does not. */
     this.runtimeExtendedOwnDaily = opts.requestExtendedOwn === 'daily-identity'
+    /** ⭐⭐ HA-OWN (2026-12-11) — THE CHART'S OWN SYMBOL AS HEIKIN-ASHI BARS, AT THE CHART'S OWN DAILY TIMEFRAME.
+     *  Set by `pineRuntimeFrontend.js` on its own resolvers (`requestHeikinAshiOwn: 'daily'`) and by nothing else:
+     *  `request.security(ticker.heikinashi(<this chart's symbol>), <the chart's own daily timeframe>, x)` reads `x`
+     *  over Heikin-Ashi bars made from the chart's own (`heikinAshiOwnTickerOf`), supplied to the run's request by
+     *  `runtime/requestSupply.js::heikinAshiRows`. CAPTURED: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11`
+     *  (#4882), H01-H05 exact on every bar of both symbols. ⛔ The host translator never sets it (the host has no
+     *  Heikin-Ashi series: its request is refused there, by name), and NOTHING WIDER: another symbol's Heikin-Ashi
+     *  bars, another timeframe (H06-H09's weekly reads are captured but not served here), a non-daily chart. */
+    this.runtimeHeikinAshiOwnDaily = opts.requestHeikinAshiOwn === 'daily'
+    /** ⭐⭐ RENKO-OWN (2026-12-11) — THE CHART'S OWN SYMBOL AS RENKO BRICKS, AT THE CHART'S OWN DAILY TIMEFRAME. Set by
+     *  `pineRuntimeFrontend.js` on its own resolvers (`requestRenkoOwn: 'daily'`) and by nothing else: reads
+     *  `ticker.renko(<this chart's symbol>, <style>, <param>)` (`renkoOwnTickerOf`); the style and the box are handed to
+     *  the run's supply, which builds the "Traditional" bricks the capture grades (`requestSupply.js::renkoRows`,
+     *  `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` R01/R02) and refuses every other style BY NAME ("ATR": the
+     *  capture shows one whole-number box per request and not how it is derived). ⛔ The host never sets it. */
+    this.runtimeRenkoOwnDaily = opts.requestRenkoOwn === 'daily'
     /** ⛔ W1 (review, 2026-11-02) — THE RUNTIME LANE'S OBJECT DOOR. Set by
      *  `pineRuntimeFrontend.js` when it builds a drawing script's values
      *  (`atObjectDoor`: `runtimeColumns.js::probeObjectRuntime` /
@@ -12923,6 +13009,7 @@ export class Resolver {
           if (folded.type !== 'num') {
             for (const n of declaredInputNames(folded)) this.windowBoundInputs.add(n)
             folded = foldWindow(folded)
+            folded = truncatedDivision(folded, this.pineVersion, 'offset', 0) || folded
           }
           if (folded.type !== 'num' || !Number.isInteger(folded.value)) {
             // ⭐⭐ C38 — A PER-BAR INDEX IS A READ, NOT A WINDOW (`historyReadOf`).
@@ -15207,13 +15294,33 @@ export class Resolver {
           ? /^(?:GMT|UTC)([+-])(?:(\d{1,2})|(\d{2}):?(\d{2}))$/.exec(tz.trim()) : null
         const hh = g ? Number(g[2] !== undefined ? g[2] : g[3]) : NaN
         const mm = g && g[4] !== undefined ? Number(g[4]) : 0
-        if (!g || hh > 14 || mm > 59 || hh * 60 + mm > 14 * 60) {
+        // ⭐ ENGINE NUMBER PENDING (time-zone) — A ZONE WITH ONE OFFSET IS THAT FIXED OFFSET.
+        // Bare `"UTC"` / `"GMT"` (and `"Etc/UTC"`, `"Etc/GMT"`) is the zero offset (the user manual,
+        // Time: "UTC (or GMT) offset notation"; `"UTC+0"` is the same zone). An IANA `Area/Location`
+        // name the database holds at ONE offset from 1970 to 2100 (`clockFns.js::constantZoneOffsetMin`:
+        // "Asia/Tokyo" +09:00, "Asia/Kolkata" +05:30) is that fixed offset, read by the arithmetic
+        // measured on "GMT-4" / "GMT-5" below. ⛔ A zone that keeps daylight saving ("Europe/London",
+        // "Australia/Sydney", "America/Chicago") or changed its offset since 1970 stays refused by
+        // name: its offset is a per-bar question this tree does not ask.
+        const bare = typeof tz === 'string' && /^(?:UTC|GMT|Etc\/UTC|Etc\/GMT)$/.test(tz.trim())
+        const fixedIana = !g && !bare && typeof tz === 'string' ? constantZoneOffsetMin(tz) : null
+        if (bare || fixedIana !== null) {
+          offset = bare ? 0 : fixedIana
+        } else if (!g || hh > 14 || mm > 59 || hh * 60 + mm > 14 * 60) {
+          if (typeof tz === 'string' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz.trim())
+            && !/^Etc\//.test(tz.trim())) {
+            throw no(`the zone \`"${tz}"\` keeps more than one offset (daylight saving, or a change since 1970) `
+              + 'or is not one the time-zone database holds, and this translation reads a zone at ONE offset. '
+              + 'It takes `"America/New_York"`, `syminfo.timezone`, `"UTC"`, a fixed UTC/GMT offset (`"GMT-4"`, '
+              + '`"UTC+05:30"`), or an IANA zone that keeps one offset ("Asia/Tokyo", "Asia/Kolkata").')
+          }
           throw no(`the zone ${tz === null ? 'is not text this translation can read' : `\`"${tz}"\``} `
             + 'is not one this engine reads. It takes `"America/New_York"`, '
             + '`syminfo.timezone`, or a fixed UTC/GMT offset (`"GMT-4"`, `"UTC+1"`, `"UTC+05:30"`, '
             + '`"GMT+0100"`) — the forms the vendor was measured on and the manual spells.')
+        } else {
+          offset = (g[1] === '-' ? -1 : 1) * (hh * 60 + mm) // minutes east of UTC
         }
-        offset = (g[1] === '-' ? -1 : 1) * (hh * 60 + mm) // minutes east of UTC
       }
     }
 
@@ -16224,6 +16331,73 @@ export class Resolver {
    *  nothing else (no adjustment, no back-adjustment, no settlement)? The one spelling a capture grades
    *  (`runtimeExtendedOwnDaily`). ⛔ The prefix and the ticker are the chart's own BY NAME (`syminfo.prefix`,
    *  `syminfo.ticker`, unbound): a literal names another listing, which this does not read. */
+  /** ⭐⭐ HA-OWN — is this `ticker.heikinashi(<this chart's symbol>)` (v4 and older: `heikinashi(…)`), followed through
+   *  plain bindings, with nothing else named? Pine's reference, `ticker.heikinashi(symbol)`: "Creates a ticker identifier
+   *  for requesting Heikin Ashi bar values." The symbol is this chart's own by `ownSymbolNameOf` (the same reader every
+   *  request asks, so a shadowed `tickerid` keeps its meaning). ⛔ Read only where `runtimeHeikinAshiOwnDaily` is set. */
+  heikinAshiOwnTickerOf(node, depth = 0) {
+    if (!node || depth > 4) return false
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return !!bound && bound.kind === 'expr' && this.heikinAshiOwnTickerOf(bound.node, depth + 1)
+    }
+    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return false
+    // ⛔ v4 and older spell it `heikinashi` (v5 renamed it `ticker.heikinashi`); from v5 a bare `heikinashi` is no
+    // built-in, so it is never read as one
+    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return false
+    const args = (node.args || []).filter(Boolean)
+    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return false
+    return this.ownSymbolNameOf(args[0].value) !== null
+  }
+
+  /** ⭐⭐ RENKO-OWN — `ticker.renko(<this chart's symbol>, style, param)` (v4 and older: `renko(sym, "close", style,
+   *  param)`), followed through plain bindings, as `{style, box}`: the style text and the box (`param`) fixed before
+   *  bar 0. ⛔ `request_wicks` only as `false`, `source` only as `"close"` (the capture's defaults); anything else,
+   *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
+  renkoOwnTickerOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.renkoOwnTickerOf(bound.node, depth + 1) : null
+    }
+    if (node.type !== 'call') return null
+    const legacy = node.name === 'renko' && (this.pineVersion === null || this.pineVersion <= 4)
+    if (node.name !== 'ticker.renko' && !legacy) return null
+    const NAMES = legacy ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
+    const given = {}
+    let named = false
+    const args = (node.args || []).filter(Boolean)
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i]
+      if (a.name) {
+        named = true
+        if (!NAMES.includes(a.name) || given[a.name] !== undefined) return null
+        given[a.name] = a.value
+      } else {
+        if (named || i >= NAMES.length) return null
+        given[NAMES[i]] = a.value
+      }
+    }
+    if (!given.symbol || !given.style || !given.param) return null
+    if (this.ownSymbolNameOf(given.symbol) === null) return null
+    if (given.source !== undefined && this.stringValueOf(given.source) !== 'close') return null
+    if (legacy && given.source === undefined) return null
+    if (given.request_wicks !== undefined) {
+      const w = given.request_wicks
+      if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null
+    }
+    // (a member's own text setting is already its input's default node here: `runtimeInputs.js::runtimeBuildInputs`)
+    const style = this.stringValueOf(given.style)
+    if (typeof style !== 'string' || !style) return null
+    let box = null
+    try { const f = this.resolve(given.param); box = f && f.type === 'num' ? Number(f.value) : null } catch (e) {
+      if (isStackOverflow(e)) throw e
+      box = null
+    }
+    if (!(Number.isFinite(box) && box > 0)) return null
+    return { style, box }
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -16450,6 +16624,8 @@ export class Resolver {
   securityAsNode(node, resolveInner) {
     const target = this.requestTargetOf(node)
     if (!target) return null
+    // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
+    if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
 
@@ -16663,6 +16839,15 @@ export class Resolver {
     const extendedOwn = own === null && this.runtimeExtendedOwnDaily && this.basePeriod === 'D'
       && this.extendedOwnTickerOf(positional[0])
     if (extendedOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ HA-OWN — the chart's own symbol as Heikin-Ashi bars, on a daily chart, on the runtime lane's reader alone
+    // (`runtimeHeikinAshiOwnDaily`); held to the chart's own timeframe below, and never the identity (`chartType`)
+    const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
+      && this.heikinAshiOwnTickerOf(positional[0])
+    if (heikinAshiOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ RENKO-OWN — the chart's own symbol as renko bricks, likewise held to the chart's own daily timeframe
+    const renkoOwn = own === null && !extendedOwn && !heikinAshiOwn && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
+      ? this.renkoOwnTickerOf(positional[0]) : null
+    if (renkoOwn) own = 'syminfo.tickerid'
     const otherSym = own === null ? this.otherSymbolOf(positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
@@ -16704,6 +16889,10 @@ export class Resolver {
       if (!code && raw !== null && this.intradayHtfReads && ['120', '2H'].includes(String(raw).trim().toUpperCase())) code = '120'
       // ⛔ (request unit PR 2, EXT-OWN) — an extended-session ticker is read at the chart's own daily timeframe only
       if (extendedOwn && code !== this.basePeriod) return null
+      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe only
+      if (heikinAshiOwn && code !== this.basePeriod) return null
+      // ⛔ (RENKO-OWN) — and a renko ticker at the chart's own daily timeframe only (R05/R06's weekly reads unserved)
+      if (renkoOwn && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
       // `request.security(syminfo.tickerid, '3M', x, lookahead = barmerge.
       // lookahead_on)` reads the quarter the bar is INSIDE — `tf_live`, as the
@@ -16833,6 +17022,10 @@ export class Resolver {
     // `timeframe.period` is the identity the same way `lookahead_off` is.
     if (live && !code) live = false
 
+    // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
+    // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
+    if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
+    if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     return { own, other, venue, code, live, positional, folded }
   }
 
@@ -17541,14 +17734,6 @@ export class Resolver {
         }
         return tree
       }
-      if (bare === 'cross' && built.length !== 2) {
-        // ⛔ ARITY IS CHECKED BEFORE THE EXPANSION RUNS, like its two neighbours.
-        // `cross(x)` would otherwise build `crossOver(x, undefined)` and die in
-        // `assertCanonical` with a message about node shape — a true sentence
-        // about the wrong subject.
-        throw new PineRefusal('pine:arity',
-          `\`${pineName}\` crosses one series with another, and needs both`, locate(tok))
-      }
       // ⭐ PHASE 1 — the two expansions that decline (`null`) on a shape they do
       // not take say which shape, rather than handing `null` on as a tree.
       // ⭐ U-BUILTIN B2 — the angle conversions take one angle, by position.
@@ -17729,10 +17914,12 @@ export class Resolver {
     // the argument walk here is `lesson_a_second_authority_over_one_value`, and
     // the two would drift the first time either was touched.
     // ⛔⛔ HONESTY-SWEEP item 2 — a v1-v3 bare `highestbars`/`lowestbars` has no stated sign.
-    if (legacyBarsSignUnstated(pineName, this.pineVersion)) {
+    // ⭐ (ruling 2026-12-11) a versionless PINE source (`this.pineV1`) is v1 for the bars sign; the formula box is not
+    const barsVersion = barsSignVersion(pineName, this.pineVersion, this.pineV1)
+    if (legacyBarsSignUnstated(pineName, barsVersion)) {
       throw new PineRefusal('pine:builtin', `\`${pineName}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, locate(tok))
     }
-    const namespacedName = pineNamespacedName(pineName, this.pineVersion)
+    const namespacedName = pineNamespacedName(pineName, barsVersion)
     if (namespacedName) {
       // ⛔ NAMES REFUSE BEFORE ANYTHING IS RESOLVED — see `refuseUnmeasuredNamedArgs`.
       // `ta.pivothigh(source = high, rightbars = 3, leftbars = 7)` translated to
@@ -18256,6 +18443,7 @@ export class Resolver {
         // move half the formula. The caller refuses the whole input by name.
         for (const n of declaredInputNames(resolved)) this.windowBoundInputs.add(n)
         resolved = foldWindow(resolved)
+        resolved = truncatedDivision(resolved, this.pineVersion, key) || resolved
         // ⛔ A WINDOW MUST BE A LITERAL, AND THAT IS THE REPAINT LINTER'S RULE
         // RATHER THAN THIS MODULE'S TASTE. `lint.js::resolveDeclaration` returns
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length
@@ -29348,6 +29536,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
           unsupportedProp(op.family, k, node)
           continue
         }
+        // ⭐ (2026-12-12) Pine takes only a constant here. `true` is carried, `false` is the default, and anything else is
+        // named, never guessed: a drawing in the wrong pane stands at another scale's prices.
+        if (k === 'force_overlay') {
+          const word = node && node.tok && node.tok.value   // the parser folds both words to a number
+          if (word === 'true') props[k] = { v: 'const', value: true }
+          else if (word !== 'false') unsupportedProp(op.family, k, node)
+          continue
+        }
         if (op.family === 'linefill' && (k === 'line1' || k === 'line2')) {
           const r = targetRef({ value: node })
           if (!r) { bad = true; break }
@@ -36344,9 +36540,11 @@ function resolvePaint(p, ctx) {
     // (`memberPaneDefinition::runtimeReadPaints`). NON-ENUMERABLE, so the translation
     // every other reader sees (and serialises) is byte-identical; the record stays
     // WITHHELD here, and only a door that can read it exactly lifts it.
-    // ⛔ `barcolor` only: it has no style transparency, so the run's packed colour is
-    // the whole answer. A `bgcolor`'s `transp` / v4 default is not read from a run here.
-    if (p.kind === 'barcolor' && p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
+    // ⛔ `barcolor`, and (BG-STATE) a `bgcolor` that states no `transp` and takes no v4 default transparency
+    // (Pine v5 / v6 has no `transp` on `bgcolor`: the colour, alpha included, is the whole answer, so the run's packed
+    // colour is exact). A `bgcolor`'s `transp` / v4 default is not read from a run here: it stays withheld by name.
+    const runnable = p.kind === 'barcolor' || (p.kind === 'bgcolor' && !named.has('transp') && !v4DefaultTransp)
+    if (runnable && p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
       try {
         Object.defineProperty(out, PAINT_RUNTIME_COLOUR, {
           value: Object.freeze({ line: p.tok.line, column: p.tok.column, node: runtimeSpecNode(colour) }),
@@ -36722,6 +36920,14 @@ function packedColourTreeOf(pres) {
 /** ⭐⭐ e96 — what a `plotcandle` / `plotbar` call says about where it is drawn and in what colours (the close row
  *  carries it, `row.candle`): `showLast`, `display` (the constant's name, or `'unread'`), `forceOverlay`
  *  (`true` / `false` / `'unread'`), and `colours[param]` for each colour the call WRITES (absent when it does not). */
+/** ⭐⭐ (2026-12-11) THE v4 CANDLE / BAR DEFAULT COLOURS, as TradingView draws a colour the call does not write:
+ *  `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (#4836), the capture's own `study.ohlcPlotState` (body / bar
+ *  #2962FF, wick #737375, border #000000; opaque). Captured for v4 only: v5 / v6 keep the refusal until a capture
+ *  names theirs. ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
+export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
+export const candleDefaultColourOf = (version, param) => (
+  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()
   let k = 0
@@ -36749,8 +36955,14 @@ function candleFactsOf(args, kind, ctx) {
     const b = byName.get('color') && byName.get('color').value
     return !!(a && b && a.type === 'name' && b.type === 'name' && a.name === b.name)
   }
+  const version = ctx.resolver && Number.isInteger(ctx.resolver.pineVersion) ? ctx.resolver.pineVersion : null
   for (const param of CANDLE_COLOUR_PARAMS[kind]) {
-    if (!byName.has(param)) continue
+    if (!byName.has(param)) {
+      // ⭐ a colour the call does not write is TradingView's default, where a capture names it (v4)
+      const dflt = candleDefaultColourOf(version, param)
+      if (dflt !== null) facts.colours[param] = packedColourTreeOf({ color: dflt })
+      continue
+    }
     if (param !== 'color' && sameAsBody(param) && facts.colours.color) { facts.colours[param] = facts.colours.color; continue }
     let pres = null
     // ⭐ e98 (candle bodies) — the row's own read is the body's only when it READ a colour: a `color` passed by

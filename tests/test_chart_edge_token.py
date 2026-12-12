@@ -318,7 +318,8 @@ def test_the_COOKIE_PATH_does_not_reach_the_historical_cache_surfaces():
         for other in refused:
             assert not rfc6265_sends(rp, other), (rp, other)
     assert cet.COOKIE_PATHS == (cet.COOKIE_PATH, cet.HIST_COOKIE_PATH, cet.STREAM_COOKIE_PATH, cet.SEED_COOKIE_PATH,
-                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS
+                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS \
+        + cet.PACK_COOKIE_PATHS
 
 
 def test_the_HISTORY_cookie_path_IS_the_worker_route_prefix():

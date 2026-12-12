@@ -1173,6 +1173,16 @@ FILTERS = dict([
                             "beats_insiders_funds", "eps_surprise_last", unit="%")),
     _agent_omit(_open_range("eps_beat_streak", "EPS Beat Streak (quarters)",
                             "beats_insiders_funds", "eps_beat_streak")),
+    _agent_omit(_open_range("sales_surprise_last", "Sales Surprise, Last Report",
+                            "beats_insiders_funds", "sales_surprise_last", unit="%")),
+    _agent_omit(_open_range("sales_beat_streak", "Sales Beat Streak (quarters)",
+                            "beats_insiders_funds", "sales_beat_streak")),
+    _agent_omit(_open_range("eps_growth_next_q", "EPS Growth Expected, Next Quarter",
+                            "beats_insiders_funds", "eps_growth_next_q", unit="%")),
+    _agent_omit(_open_range("sales_growth_next_q", "Sales Growth Expected, Next Quarter",
+                            "beats_insiders_funds", "sales_growth_next_q", unit="%")),
+    _agent_omit(_open_range("guide_eps_vs_est", "Company EPS Guidance vs Consensus",
+                            "beats_insiders_funds", "guide_eps_vs_est", unit="%")),
     _agent_omit(_open_range("insider_buys_30d", "Insider Buy Filings, Last 30 Days",
                             "beats_insiders_funds", "insider_buys_30d")),
     _agent_omit(_open_range("insider_buy_value_30d", "Insider Buy Value, Last 30 Days",
@@ -1536,7 +1546,8 @@ VIEWS = {
     # date and the last report's move the Screener already carries.
     "beats_insiders_funds": {"label": "Beats, Insiders & Funds", "columns": [
         "ticker", "company", "price", "chg_pct_1d", "next_earnings_date", "eps_surprise_last",
-        "eps_beat_streak", "last_report_move_pct", "post_earn_drift_5d", "insider_buys_30d",
+        "eps_beat_streak", "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q",
+        "sales_growth_next_q", "guide_eps_vs_est", "last_report_move_pct", "post_earn_drift_5d", "insider_buys_30d",
         "insider_buy_value_30d", "fund_net_adds"]},
     # FACTORS & CAPTURE (2026-11-24): FCTX's loadings and R-squared and STAT's up / down capture,
     # beside the vendor's beta the Screener already carries (one slope against the market).

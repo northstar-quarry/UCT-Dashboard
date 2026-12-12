@@ -21,6 +21,7 @@ from pathlib import Path
 from api.services import definition_concierge as concierge
 from api.services import definition_conversation as dc
 from api.services import reply_voice as rv
+from api.services import reply_voice_shape
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = json.loads((ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "closedTable.json").read_text(encoding="utf-8"))["functions"]
@@ -33,7 +34,7 @@ def test_the_read_back_rule_stands_once_where_the_reply_is_described():
     rule = dc.READ_BACK_TIMING_RULE
     assert PROMPT.count(rule) == 1
     # (2026-12-09, communication audit D1) the ONE-offer rule closes the `reply` paragraph, then this rule
-    assert "ids or field names. " + rv.ONE_NEXT_STEP_RULE + "\n" + rule + "\n" in PROMPT
+    assert "ids or field names. " + rv.ONE_NEXT_STEP_RULE + " " + reply_voice_shape.REPLY_SHAPE_RULE + "\n" + rule + "\n" in PROMPT
     assert PROMPT.index("`reply` is shown to the member as your words") < PROMPT.index(rule) < PROMPT.index("SOURCE OF TRUTH AND DATA")
     for part in ("WHEN `reply` SAYS WHEN a value appears or changes", "that must be what your formula does, bar for bar",
                  "where it writes its value and which bars it reads",

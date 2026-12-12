@@ -15,6 +15,7 @@ import { astHash } from '../engine/ast/parse'
 // this form built without it would be refused at its own save door.
 import { freshnessFor } from '../engine/ast/freshness'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from './builderInputs'
+import { hasPaletteInputs, storedRuleColours } from './paletteInputs'
 import { treesHash, worstRepaint, stalestFreshness } from '../engine/ast/trees'
 import { chipName } from '../engine/labelText'
 import { NEW_LINE_FLAG, rowIsNewLine } from '../engine/lineIdentity'
@@ -26,8 +27,13 @@ export const LEVELS_PLOT_KEY = 'levels'
  *  ⛔ NOT SUBSTITUTABLE AND DELIBERATELY UNTUNABLE: a guide with a colour input
  *  is a settings row for a dashed line, which is three controls of noise for a
  *  reference the member already chose by typing the number. */
-const LEVELS_GUIDE = Object.freeze({
-  color: 'rgba(255,255,255,0.12)', width: 1, lineStyle: 'largeDashed', role: 'context',
+/*  ⭐⭐ (2026-12-11, lane V) READABLE ON EITHER THEME. It was `rgba(255,255,255,0.12)`: 12% white, which on the dark
+ *  chart (#131722) is a contrast of about 1.4 and on the light chart is no line at all. Dev set A graded the member's
+ *  own reference level "very faint" on four builds (house_gallery-006 / -012, volume-006, breadth-006). The guide is
+ *  now Pine's own `hline` default colour, #787B86 (opaque grey), which reads at about 4:1 on both backgrounds and is
+ *  still a quiet dashed line beside a data series. A level the member typed is a line they asked to SEE. */
+export const LEVELS_GUIDE = Object.freeze({
+  color: '#787B86', width: 1, lineStyle: 'largeDashed', role: 'context',
 })
 
 /** The default placement — its own pane, at the height every authored formula
@@ -221,8 +227,10 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // unreachable divergence is still two authorities over one fact.
       label: r.label || (i === 0 ? DEFAULT_PLOT1_LABEL(short) : r.key),
       style: r.style || 'line',
-      color: `$${keys.color}`,
-      width: `$${keys.width}`,
+      // (lane U, `paletteInputs.js`) a colour or width that is not a setting is written as itself
+      color: r.settingless === true || (hasPaletteInputs(r) && r.paletteInputs.full)
+        ? (r.color || BUILDER_INPUTS[0].default) : `$${keys.color}`,
+      width: r.settingless === true ? (Number.isFinite(r.width) ? r.width : BUILDER_INPUTS[1].default) : `$${keys.width}`,
       role: i === 0 ? 'primary' : 'secondary',
       // ⛔⛔ EVERY DATA PLOT GETS A LEGEND BLOCK — see `legacyDefinition`. A plot
       // with none gets no chip, and no chip means no name, no hide, no settings
@@ -245,13 +253,13 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // colours (a mode with nothing to alternate between draws one flat colour
       // while registering happily), so a half-set row must not reach it.
       ...(r.colorMode && r.colorUp && r.colorDown
-        ? { colorMode: r.colorMode, colorUp: r.colorUp, colorDown: r.colorDown }
+        ? { colorMode: r.colorMode, ...(hasPaletteInputs(r) ? storedRuleColours(r, i) : { colorUp: r.colorUp, colorDown: r.colorDown }) }
         : {}),
       // ⭐⭐ …or a PALETTE: the named column holds which entry each bar uses (an
       // N-way Pine colour chain). Same all-or-none rule: mode and palette travel
       // together or neither does.
       ...(r.colorMode && !r.colorUp && Array.isArray(r.colorPalette) && r.colorPalette.length >= 2
-        ? { colorMode: r.colorMode, colorPalette: r.colorPalette.slice() }
+        ? { colorMode: r.colorMode, ...storedRuleColours(r, i) }
         : {}),
       // ⭐⭐ C37 — …or a GRADIENT: the named column holds the bar's position
       // between two static colours. Mode and endpoints travel together or

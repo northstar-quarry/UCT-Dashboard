@@ -119,6 +119,14 @@ const ENTRIES = [
       why: 'reads the JSON of the response `createAlert` already received (`await res.json()`), '
          + 'tagged ok/not-ok. It makes no request of its own; give it one that writes and this '
          + 'rail goes red.',
+    }, {
+      // (2026-12-12) `createAlert` answers with the server's reason, so it reads a refused response too.
+      name: 'failureDetail',
+      from: '../lib/responseBody',
+      inModule: 'lib/responseBody.js',
+      revalidatesVia: 'failureDetail',
+      why: 'reads the `detail` of the refused response `createAlert` already received (`await res.json()`). '
+         + 'It makes no request of its own; give it one that writes and this rail goes red.',
     }],
   },
   {

@@ -72,6 +72,18 @@ this Python service never ran: `--apply` would have changed how it builds. The f
 only the deploy settings (start, health path + 600 s timeout, restart `ALWAYS`, draining 30 s), and the service
 is in `SERVICES`, so `--apply --service econ-ingest` stores exactly those.
 
+### `bars-api`: its own file, a pip-only build (2026-12-12)
+
+`bars-api` turned out to be built from the root `railway.json` (its builds ran the file's
+`npm install && npm run build`), so the "reads no file" list above is out of date for it. It never serves
+the frontend (`api.bars_api_main` never imports `api.main`), so `railway.bars.json` is `railway.json` with
+the build command `pip install -r requirements.txt` and nothing else changed
+(`test_the_bars_api_file_is_the_shared_file_with_a_pip_only_build` pins that). Railway reads it once
+bars-api's config path (Settings, Config-as-code) is `/railway.bars.json`. Its stored build command was
+set to the same on 2026-12-12, so the cutover on 2027-01-01 changes nothing for it. Its stored watch
+paths still name `railway.json`, so a change to `railway.json` still redeploys bars-api, while a change
+to `railway.bars.json` alone doesn't.
+
 ## The tool
 
 ```sh

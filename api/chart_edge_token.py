@@ -121,12 +121,20 @@ BARS_HISTORY_COOKIE_PATH = "/api/bars-history"
 REFERENCE_COOKIE_PATHS = ("/api/ticker-meta", "/api/ticker-ipo", "/api/chart/markers", "/api/research/snapshot",
                           "/api/delisted", "/api/single-stock-etfs")
 
+#: ⭐ THE DEVICE-PACK SHARDS (2026-12-11). `/api/barspack/<date>/...`, `/api/intradaypack/<date>/...` and
+#: `/api/earningspack/<version>/<idx>` answer `immutable` but were never edge-cached (no rule, no route: DYNAMIC, 10.4 +
+#: 3.6 GB a day of 1.75-2.8 MB shards). The Worker (edge/bars-edge-router/packs.js) keeps its own copy and answers it to an
+#: ENTITLED read only, so the member needs the token there. None of the paths above reaches them (RFC 6265: after
+#: `/api/bars` comes `p`). `PACK_PREFIXES` in packs.js must stay these paths + "/" (`tests/test_edge_pack_reads.py` reads
+#: both). Until the routes exist the origin ignores the extra cookie; a member without it is served by the origin.
+PACK_COOKIE_PATHS = ("/api/barspack", "/api/intradaypack", "/api/earningspack")
+
 #: The one gate class a member token can state (claim `g`). reference.js `GATE_PAID` must stay this value.
 GATE_PAID = "paid"
 
 #: Every path the entitlement cookie is issued AND revoked on (auth.py `_set_chart_edge_cookie`).
 COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH,
-                BARS_HISTORY_COOKIE_PATH) + REFERENCE_COOKIE_PATHS
+                BARS_HISTORY_COOKIE_PATH) + REFERENCE_COOKIE_PATHS + PACK_COOKIE_PATHS
 
 #: Entitlement class — WHO the bearer is, not what they may read.
 #:

@@ -230,9 +230,8 @@ describe('S3 — a region holding history is drawn while it has run on every bar
       expect(stop.stop.message).toMatch(/one arm of `\?:`/)
       expect(stop.stop.message).toContain('`ta.highest` (line 3)')   // the stop names the call
     }
-    // ⛔ a v5 arm keeps no per-call-site serving (Q-PT1 is not captured): the witnessed v6 `ta.sma`
-    // arm is per call site, the v5 one is checked
-    expect(run(v5('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop.guard).toBe(R4)
+    // ⭐ 2026-12-12: the v5 arm is captured too (`vw-cond-builtins-v5`), so `ta.sma` is per call site in both
+    expect(run(v5('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop).toBeUndefined()
     expect(run(v6('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop).toBeUndefined()
   })
 

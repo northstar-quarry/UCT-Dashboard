@@ -1,9 +1,9 @@
 """MD-1 kind `earnings` (owner: agent-md) — contract MD-1 v1.1 §4.
 
 Event-driven earnings: the reported quarters (actuals vs estimates) and the NEXT scheduled report. An
-adapter over `services/earnings_table.get_earnings_table`, the canonical payload behind
-/api/fundamentals/earnings-table and the one the fundamentals monitor guards. Its staleness
-(`stale_quarters`, from `reported_staleness`) is reused, never re-derived.
+adapter over `services/earnings_record_table.get_table` (the same earnings record every earnings table
+on the site reads, in the older earnings_table shape). Its staleness (`stale_quarters`) is reused, never
+re-derived.
 
 * Reported rows carry only a fiscal LABEL ("2026 Q2"), with no report date or period end. Turning a label
   into a date would be a guess, so `as_of` is null and a note names `reported_through`
@@ -62,8 +62,8 @@ def read_earnings(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-u
         return env.unavailable(kind, params, SOURCE, why)
     sym = str(params["symbol"]).strip().upper()
 
-    from api.services import earnings_table
-    payload = earnings_table.get_earnings_table(sym)
+    from api.services import earnings_record_table
+    payload = earnings_record_table.get_table(sym)
     calls = 1
     quarterly = payload.get("quarterly") if isinstance(payload, dict) else None
     if not isinstance(quarterly, list):

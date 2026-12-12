@@ -150,11 +150,14 @@ def test_every_prices_frame_carries_a_strictly_increasing_id():
 
 
 def test_every_bars_frame_carries_an_id_including_the_heartbeat(monkeypatch):
-    # A private clock for the router only (never the global `time.time`): the
-    # generator's first read seeds `last_heartbeat`, the second is 100 s later,
-    # so the one loop pass is also a heartbeat pass.
+    # A private clock for the router only (never the global `time.time`): every read is 100 s after the one
+    # before, so the one loop pass is also a heartbeat pass however many times the generator reads the clock
+    # (2026-12-11: the no-trade watermark added a read, b03378f77d, and a clock that counted reads then gave the
+    # heartbeat check no gap at all).
+    import itertools
     import types
-    monkeypatch.setattr(stream, "time", types.SimpleNamespace(time=_clock([0, 100])))
+    ticks = itertools.count(0, 100)
+    monkeypatch.setattr(stream, "time", types.SimpleNamespace(time=lambda: next(ticks)))
     frames = _bars(monkeypatch, {
         ("AAPL", "5"): [{"sym": "AAPL", "tf": "5", "bar": {"t": 1, "c": 1}}],
         ("MSFT", "1"): [{"sym": "MSFT", "tf": "1", "bar": {"t": 2, "c": 2}}],

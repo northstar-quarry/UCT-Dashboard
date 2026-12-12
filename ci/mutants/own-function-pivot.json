@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A pivot, stoch or cross inside a script's own function called in an if is refused, not drawn from its runs (the wider guard of feat/own-functions-in-a-branch: `ownBodyVerdict`'s wrong mark).",
+ "mutants": [
+  {
+   "id": "OP1",
+   "mutant": "a pivot in a function called in an if is drawn from its runs (the live fault)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fn.condUnsafeCalls || ownMarkOf(fn).wrong",
+   "to": "fn.condUnsafeCalls",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionPivotInAnIf.test.js",
+   "expectRed": "draws nothing and says why"
+  },
+  {
+   "id": "OP2",
+   "mutant": "only the function's first line is read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    collect(st && st.sub)\n    let wrong = false",
+   "to": "    let wrong = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionPivotInAnIf.test.js",
+   "expectRed": "in a body of several lines"
+  },
+  {
+   "id": "OP3",
+   "mutant": "a script's own function called cross counts as Pine's (the bare v4 spelling)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(!fnByName.has(v) && (OWN_FN_WRONG.has(`ta.${v}`) || OWN_FN_UNCAPTURED.has(`ta.${v}`)))",
+   "to": "(OWN_FN_WRONG.has(`ta.${v}`) || OWN_FN_UNCAPTURED.has(`ta.${v}`))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionPivotInAnIf.test.js",
+   "expectRed": "called `cross` is its own"
+  }
+ ]
+}

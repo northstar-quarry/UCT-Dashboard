@@ -218,17 +218,34 @@ def test_armed_adds_a_url_and_a_footer_and_nothing_else():
     assert fields["url"].startswith("https://uctintelligence.com/flow/alert?")
 
 
-def test_the_description_line_is_a_markdown_link_naming_the_print_count():
+def test_the_description_line_is_a_markdown_link_in_BOLD_CAPS():
     """⭐ A webhook cannot send buttons, so the title URL and a description link
-    are the only two click targets available."""
+    are the only two click targets available.
+
+    ⚰️ THIS PINNED "See all 14 prints" UNTIL 2026-12-11. The owner replaced the
+    count-naming label with one fixed call to action in caps and bold, so the
+    rail follows the decision rather than the wording it replaced.
+
+    ⛔ THE ASTERISKS ARE INSIDE THE BRACKETS, AND THAT IS THE ONLY ORDER DISCORD
+    RENDERS. `**[x](url)**` emboldens nothing and shows the stars as literal
+    text, which is why the markup is asserted and not just the words.
+    """
     line = fal.description_link_line(ITEM, session_date=DAY)
-    assert "See all 14 prints" in line
+    assert "[**SEE DETAILS**](" in line
     assert line.strip().startswith("[") and "](https://" in line
 
 
-def test_a_payload_without_a_hit_count_still_gets_a_label():
+def test_the_label_is_the_SAME_with_or_without_a_hit_count():
+    """⛔ ONE LABEL FOR EVERY CARD. The two-label split is what was removed; a
+    reintroduced count-aware branch would turn this green-on-both into a
+    difference, so the rail compares the shapes rather than checking each.
+    """
     item = {"sym": "NVDA", "topContract": {"cp": "C", "K": 950, "exp": "6/18/2027"}}
-    assert "See the prints behind this" in fal.description_link_line(item, session_date=DAY)
+    bare = fal.description_link_line(item, session_date=DAY)
+    assert "[**SEE DETAILS**](" in bare
+    # ⚠️ The URLs differ (different scope), so only the label is compared.
+    assert (bare.split("](")[0]
+            == fal.description_link_line(ITEM, session_date=DAY).split("](")[0])
 
 
 def test_the_url_carries_the_readable_scope_and_the_token():
@@ -308,7 +325,7 @@ def test_a_curated_url_verifies_against_its_own_scope():
 
 def test_the_curated_shape_has_no_hit_count_and_still_gets_a_label():
     line = fal.description_link_line(CURATED, session_date=DAY)
-    assert "See the prints behind this" in line
+    assert "[**SEE DETAILS**](" in line
 
 
 @pytest.mark.parametrize("item", [

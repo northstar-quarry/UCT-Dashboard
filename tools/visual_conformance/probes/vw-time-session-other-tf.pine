@@ -1,0 +1,56 @@
+//@version=6
+indicator("UCTPROBE_VW_TIME_SESSION_OTHER_TF", overlay = false)
+
+// ─── 2026-12-10 — `time(tf, session)` WITH A TIMEFRAME THAT IS NOT THE CHART'S ─────
+//
+// The engine reads `time(tf, session)` only on the chart's own timeframe (`pine.js::sessionClockOf`
+// step 1: "a different period groups the session into bars this chart does not have, and nothing
+// measured says how"). 23 census-9 rows stop there. This probe asks the two readings apart:
+//   (a) a HIGHER timeframe: is the value the OPEN of the enclosing tf bar, and is membership
+//       asked of that tf bar (any overlap with the session) or of the chart bar?
+//   (b) a LOWER timeframe ("1" on a 5m / 60m chart): the value of the FIRST lower bar inside
+//       the session within this chart bar, or the chart bar's own time?
+//   (c) the session-straddling edge: a 60m tf bar 09:00-10:00 against "0930-1600".
+// Every row is `na ? 1 : 0` or `(t - time) / 1000` seconds (-1 when na).
+//
+// CAPTURE THREE TIMES, inputs at defaults, extended hours OFF: AMEX:SPY 5, AMEX:SPY 60, AMEX:SPY 1D
+// (>= 300 bars; the intraday ones as deep as the chart loads).
+
+plot(bar_index, "S00_bar_index_CONTROL")
+plot(hour,      "S01_hour_MUST_VARY_ON_INTRADAY")
+plot(minute,    "S02_minute")
+
+isNa(t) => na(t) ? 1 : 0
+secs(t) => na(t) ? -1.0 : (t - time) / 1000.0
+
+t1   = time("1",   "0930-1600")
+t5   = time("5",   "0930-1600")
+t15  = time("15",  "0930-1600")
+t60  = time("60",  "0930-1600")
+t60b = time("60",  "1000-1100")
+t240 = time("240", "0930-1600")
+tD   = time("D",   "0930-1600")
+tDb  = time("D",   "1000-1100")
+tW   = time("W",   "0930-1600")
+t1b  = time("1",   "0935-0940")
+
+plot(isNa(t1),   "O01_na_tf1_0930_1600")
+plot(secs(t1),   "O02_secs_tf1_0930_1600")
+plot(isNa(t5),   "O03_na_tf5_0930_1600")
+plot(secs(t5),   "O04_secs_tf5_0930_1600")
+plot(isNa(t15),  "O05_na_tf15_0930_1600")
+plot(secs(t15),  "O06_secs_tf15_0930_1600")
+plot(isNa(t60),  "O07_na_tf60_0930_1600_STRADDLES")
+plot(secs(t60),  "O08_secs_tf60_0930_1600")
+plot(isNa(t60b), "O09_na_tf60_1000_1100")
+plot(secs(t60b), "O10_secs_tf60_1000_1100")
+plot(isNa(t240), "O11_na_tf240_0930_1600")
+plot(secs(t240), "O12_secs_tf240_0930_1600")
+plot(isNa(tD),   "O13_na_tfD_0930_1600")
+plot(secs(tD),   "O14_secs_tfD_0930_1600")
+plot(isNa(tDb),  "O15_na_tfD_1000_1100")
+plot(secs(tDb),  "O16_secs_tfD_1000_1100")
+plot(isNa(tW),   "O17_na_tfW_0930_1600")
+plot(secs(tW),   "O18_secs_tfW_0930_1600")
+plot(isNa(t1b),  "O19_na_tf1_0935_0940_INSIDE_ONE_5M_BAR")
+plot(secs(t1b),  "O20_secs_tf1_0935_0940")

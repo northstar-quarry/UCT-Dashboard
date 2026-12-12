@@ -32,17 +32,21 @@ export default function Switch({
   className,
   checkedClassName,
   knobClassName,
+  // ROW MODE, explicit opt-in only: `knob={false}` renders the caller's `children` in place of the knob, for a switch
+  // that IS a whole row (label, indicator, glyph). Anything else, children or not, is the knob switch, byte for byte
+  // what it rendered before row mode existed (Switch.rowMode.test.jsx). The semantics stay the primitive's either way.
+  knob = true,
   // consumed, never forwarded — the semantics are the primitive's, not the caller's
   type: _type,
   role: _role,
   'aria-checked': _ariaChecked,
-  children: _children,
+  children,
   ...rest
 }) {
   const cls = [className, checked ? checkedClassName : null].filter(Boolean).join(' ')
   return (
     <button type="button" role="switch" aria-checked={checked} className={cls || undefined} {...rest}>
-      <span className={knobClassName} />
+      {knob === false ? children : <span className={knobClassName} />}
     </button>
   )
 }

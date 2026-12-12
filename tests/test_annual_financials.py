@@ -53,7 +53,7 @@ def test_rollup_excludes_in_progress_year(monkeypatch, tmp_path):
     cur_y = datetime.fromtimestamp(now, tz=timezone.utc).year  # 2026
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
 
     def fake_rollup(ticker, years):
         # The rollup would return a partial for cur_y IF it were asked for it.
@@ -78,7 +78,7 @@ def test_annual_cur_year_uses_et_not_utc(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
 
     def fake_rollup(ticker, years):
         seen["years"] = list(years)
@@ -120,7 +120,7 @@ def test_annual_skips_yf_when_fmp_covers_recent_window(monkeypatch, tmp_path):
     fmp = {y: {"eps": 2.0, "sales": 6e9} for y in range(2019, 2027)}  # 2019..2026 contiguous, ends 2026
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: fmp)
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     af.get_annual_financials("ZZCOV", years_back=8, now=1_782_000_000.0)  # now ≈ mid-2026
     assert called["yf"] == 0
 
@@ -135,7 +135,7 @@ def test_annual_calls_yf_when_fmp_thin(monkeypatch, tmp_path):
     monkeypatch.setattr(af, "_annual_actuals_from_fmp",
                         lambda t: {2024: {"eps": 2.0, "sales": 6e9}, 2025: {"eps": 2.5, "sales": 6.9e9}})
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     af.get_annual_financials("ZZTHIN", years_back=8, now=1_782_000_000.0)
     assert called["yf"] == 1
 
@@ -150,7 +150,7 @@ def test_annual_calls_yf_when_fmp_deep_but_stale(monkeypatch, tmp_path):
     fmp = {y: {"eps": 2.0, "sales": 6e9} for y in range(2015, 2023)}  # 2015..2022, ends 2022 (stale vs 2026)
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: fmp)
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     af.get_annual_financials("ZZSTALE", years_back=8, now=1_782_000_000.0)
     assert called["yf"] == 1
 
@@ -164,7 +164,7 @@ def test_yoy_pct_and_estimate_rows(monkeypatch, tmp_path):
     })
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {})
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [
         {"year": 2026, "eps": 3.00, "sales": 7.8e9},
         {"year": 2027, "eps": 3.30, "sales": 8.6e9},
     ])
@@ -187,7 +187,7 @@ def test_fmp_falls_back_to_rollup(monkeypatch, tmp_path):
         2024: {"eps": 1.0, "sales": 1.0e9},
         2025: {"eps": 1.2, "sales": 1.1e9},
     })
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     rows = af.get_annual_financials("ZZROLL", now=1_782_000_000.0)
     assert [r["year"] for r in rows] == [2024, 2025]
     assert rows[0]["_source"] == "rollup"
@@ -202,7 +202,7 @@ def test_estimate_revision_marker(monkeypatch, tmp_path):
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {2025: {"eps": 2.5, "sales": 6.9e9}})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {})
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [{"year": 2026, "eps": 3.00, "sales": 7.8e9}])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [{"year": 2026, "eps": 3.00, "sales": 7.8e9}])
     rows = af.get_annual_financials("ZZREV", now=base)
     r26 = next(r for r in rows if r["year"] == 2026)
     assert r26["eps_revision"] == "up"
@@ -213,7 +213,7 @@ def test_empty_returns_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {})
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     assert af.get_annual_financials("ZZNADA", now=1_782_000_000.0) == []
 
 
@@ -232,7 +232,7 @@ def test_contiguity_drops_orphan_year_and_gap(monkeypatch, tmp_path):
         2025: {"eps": 7.46, "sales": 416e9},
     })
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
     rows = af.get_annual_financials("ZZGAP", now=1_782_000_000.0)
     years = [r["year"] for r in rows]
     assert years == [2022, 2023, 2024, 2025]   # 2020 orphan dropped, no 2021 hole
@@ -257,7 +257,7 @@ def test_non_december_fiscal_keeps_latest_actual_and_labels_forward_fiscally(mon
     })
     monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, y: {})
     # Forward helper returns 0y, +1y values; provisional 'year' is ignored.
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [
         {"year": 2026, "eps": 8.96, "sales": 390e9},
         {"year": 2027, "eps": 12.73, "sales": 550e9},
     ])

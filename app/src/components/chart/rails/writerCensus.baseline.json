@@ -8,7 +8,7 @@
     "seriesUpdate": 38,
     "candleWrites": 20,
     "liveRefAssign": 23,
-    "barCacheImports": 22,
+    "barCacheImports": 21,
     "swrCaches": 11,
     "idbOpen": 1
   },
@@ -17,7 +17,7 @@
       "setData": 24,
       "seriesUpdate": 7,
       "candleWrites": 2,
-      "barCacheImports": 5,
+      "barCacheImports": 4,
       "swrCaches": 5
     },
     "components/chart/ChartSettingsIndicators.jsx": {

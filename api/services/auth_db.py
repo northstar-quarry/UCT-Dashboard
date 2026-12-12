@@ -967,6 +967,9 @@ def init_db():
         # Journal v2 migration
         _migrate_journal_v2(conn)
 
+        # Support conversations: read receipts, a member's own "solved", their rating, saved replies, feedback replies
+        _migrate_support(conn)
+
         # Pattern Recognition tables moved to their own DB 2026-07-16
         # (api/services/pattern_engine/pattern_db.py — patterns.db). The hourly
         # universe scan's writes were starving broker syncs of auth.db's single
@@ -976,6 +979,32 @@ def init_db():
         print(f"[auth] Database ready at {_DB_PATH}")
     finally:
         conn.close()
+
+
+def _migrate_support(conn):
+    """Additive columns and one table for the support conversation (2026-12-10). Every column is nullable or defaulted,
+    so an older writer still produces correct rows."""
+    adds = [
+        ("support_tickets", "member_seen_at", "TIMESTAMP"),   # when the member last read the thread
+        ("support_tickets", "admin_seen_at", "TIMESTAMP"),    # when the team last read it
+        ("support_tickets", "resolved_by", "TEXT"),           # 'member' | 'admin' when resolved
+        ("support_tickets", "rating", "INTEGER"),             # 3 great, 2 okay, 1 not good
+        ("support_tickets", "rating_comment", "TEXT"),
+        ("support_tickets", "rated_at", "TIMESTAMP"),
+        ("feedback", "kind", "TEXT"),                         # idea | bug | praise | other
+        ("feedback", "status", "TEXT DEFAULT 'new'"),         # new | replied
+        ("feedback", "ticket_id", "TEXT"),                    # the conversation a reply opened
+    ]
+    for table, col, decl in adds:
+        cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        if col not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS support_saved_replies ("
+        " id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT,"
+        " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+    )
+    conn.commit()
 
 
 def _migrate_journal_v2(conn):

@@ -191,3 +191,41 @@ def test_CONTROL_serve_with_no_runtime_lane_keeps_every_host_verdict(tmp_path):
     _shard(tmp_path, {"a": host(False), "b": host(True)}, None)
     out = _serve(tmp_path)
     assert [(out[k]["clean"], out[k]["servedBy"]) for k in "ab"] == [(False, None), (True, "host")]
+
+
+# ── ⭐⭐ owner ruling 2026-12-11: a strategy whose witnessed trade markers are drawn is served ────────────────────
+def armed(transfers=True, markers="ok", guard=None):
+    return {"schema": CM.ARMED_SCHEMA, "transfers": transfers, "wall": None,
+            "markers": {"status": markers, **({"guard": guard} if guard else {})}}
+
+
+def strat_rt(**over):
+    r = rt(refusals=[{"guard": "pine:strategy-call"}], lossVerdict="partial")
+    r["strategyArmed"] = armed(**over)
+    return r
+
+
+def test_a_strategy_whose_witnessed_markers_are_drawn_is_served_by_its_markers():
+    assert CM.served_by(host(False), strat_rt(), STRAT_ORDERS, None, ADMITTED) == "strategy-markers"
+    assert CM.member_served(host(False), strat_rt(), STRAT_ORDERS, None, ADMITTED) is True
+
+
+def test_CONTROL_a_strategy_whose_markers_are_refused_by_name_stays_unserved():
+    for guard in ("runtime:strategy-unpinned", "runtime:strategy-markers-unwitnessed",
+                  "runtime:strategy-markers-tie-order", "runtime:strategy-markers-unlabelled"):
+        r = strat_rt(markers="refused", guard=guard)
+        assert CM.served_by(host(False), r, STRAT_ORDERS, None, ADMITTED) is None, guard
+
+
+def test_CONTROL_a_run_that_does_not_transfer_or_is_not_admitted_stays_unserved():
+    assert CM.served_by(host(False), strat_rt(transfers=False), STRAT_ORDERS, None, ADMITTED) is None
+    for adm in ({"status": "not-admitted", "missing": ["strategy-decl"]}, {"status": "killed", "missing": []}, None):
+        assert CM.served_by(host(False), strat_rt(), STRAT_ORDERS, None, adm) is None, adm
+    # a row with no armed counterfactual (an older census) is never read as served
+    assert CM.served_by(host(False), rt(), STRAT_ORDERS, None, ADMITTED) is None
+
+
+def test_CONTROL_an_indicator_is_never_credited_by_the_marker_branch():
+    r = rt(lossVerdict="partial")
+    r["strategyArmed"] = armed()
+    assert CM.strategy_markers_served(r, IND, ADMITTED) is False

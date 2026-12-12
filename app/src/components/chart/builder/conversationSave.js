@@ -48,7 +48,8 @@ export async function storeScriptDefinition(definition, { save = saveUserDefinit
   const editing = typeof defId === 'string' && !!defId
   const res = await save(definition, editing ? defId : null, null, editing && Number.isInteger(baseVersion) ? { baseVersion } : null)
   if (!res || !res.ok) {
-    return { ok: false, stage: res && res.conflict ? 'conflict' : 'store', error: (res && res.error) || 'The definition could not be saved.' }
+    return { ok: false, stage: res && res.conflict ? 'conflict' : 'store', error: (res && res.error) || 'The definition could not be saved.',
+      ...(res && Number.isInteger(res.status) ? { status: res.status } : {}) }
   }
   const row = res.row || {}
   const storedDoc = withLocalLineIdentities({

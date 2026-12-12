@@ -25,6 +25,11 @@ GALLERY_PATH = Path(__file__).resolve().parents[1] / "data" / "house_gallery.jso
 
 #: Every key an entry carries, and nothing else.
 ENTRY_KEYS = frozenset({"id", "title", "summary", "category", "prompt", "approved"})
+#: ⭐ (2026-12-11) keys an entry MAY carry: `chart`, the chart the entry is shown and checked on ({"sym": "AAPL", "tf":
+#: "D"}): an earnings anchor on a fund, or a daily rule on a 5-minute chart, tests nothing the member will see
+OPTIONAL_KEYS = frozenset({"chart"})
+CHART_TFS = frozenset({"1", "5", "15", "30", "60", "D", "W", "M"})
+_SYM = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 CATEGORIES = frozenset({"trend", "relative strength", "volume", "volatility", "pattern",
                         "levels", "momentum", "market", "intraday"})
 #: The Create Indicator box keeps at most this many characters of a placed request
@@ -46,8 +51,9 @@ def schema_problems(doc: Any) -> list[str]:
         if not isinstance(e, dict):
             problems.append(f"{where}: not an object")
             continue
-        if set(e) != ENTRY_KEYS:
-            problems.append(f"{where}: keys must be exactly {sorted(ENTRY_KEYS)}, got {sorted(e)}")
+        if not (ENTRY_KEYS <= set(e) <= ENTRY_KEYS | OPTIONAL_KEYS):
+            problems.append(f"{where}: keys must be exactly {sorted(ENTRY_KEYS)} (and optionally "
+                            f"{sorted(OPTIONAL_KEYS)}), got {sorted(e)}")
             continue
         where = f"entry {e['id']!r}"
         if not isinstance(e["id"], str) or not _ID.match(e["id"]):
@@ -66,6 +72,11 @@ def schema_problems(doc: Any) -> list[str]:
             problems.append(f"{where}: category {e['category']!r} is not one of {sorted(CATEGORIES)}")
         if not isinstance(e["approved"], bool):
             problems.append(f"{where}: approved must be true or false")
+        if "chart" in e:
+            c = e["chart"]
+            if (not isinstance(c, dict) or set(c) != {"sym", "tf"} or not isinstance(c.get("sym"), str)
+                    or not _SYM.match(c["sym"]) or c.get("tf") not in CHART_TFS):
+                problems.append(f"{where}: chart must be {{sym: an upper-case ticker, tf: one of {sorted(CHART_TFS)}}}")
     return problems
 
 
@@ -90,7 +101,8 @@ def approved_entries(path: Optional[Path] = None) -> list[dict]:
         _log.warning("[house_gallery] schema problems, offering nothing: %s", problems[:3])
         return []
     return [{"id": e["id"], "title": e["title"], "summary": e["summary"],
-             "category": e["category"], "prompt": e["prompt"], "house": True}
+             "category": e["category"], "prompt": e["prompt"], "house": True,
+             **({"chart": dict(e["chart"])} if "chart" in e else {})}
             for e in doc["entries"] if e["approved"] is True]
 
 

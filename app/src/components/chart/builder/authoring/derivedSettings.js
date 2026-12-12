@@ -112,6 +112,52 @@ function captionOf(parent, node) {
   } catch { return null }
 }
 
+// ⭐⭐ (2026-12-12) ONE LENGTH IS ONE SETTING, ONE LEVEL IS ONE SETTING. "The 52-week range" was two settings of 252, a
+// table over the last five years five settings of 120: a member who changed one broke the rest (set A: ten ideas).
+// · LOOKBACK: the functions that only say how far back to look, and "N bars ago", share one window at one value. An average
+//   or an oscillator keeps its own length (an EMA 20 beside a 20-day high is a choice of its own).
+// · LEVEL: one expression held against one number, whichever way ("crosses above 50", "crosses below 50", "above 50").
+// · SLOPE: a regression line's end less its value a bar before is its slope; its length, written twice, and the same number
+//   multiplied in ("per 9 bars") are the bars the slope is taken over.
+const LOOKS_BACK = new Set(['highest', 'lowest', 'sum', 'percentrank', 'highestbars', 'lowestbars', 'percentile', 'median'])
+/** Below this a step back is a pattern ("two bars ago"), not a window. */
+const LOOKBACK_MIN = 5
+const COMPARES = new Set(['>', '>=', '<', '<=', 'crossOver', 'crossUnder'])
+
+const isLinreg = (n) => isObj(n) && n.type === 'call' && n.name === 'linreg' && Array.isArray(n.args) && isObj(n.args[1]) && n.args[1].type === 'num'
+/** `{source, length}` of a regression line's slope (its end less its value one step back), else null. */
+function slopeOf(n) {
+  if (!isOp(n, '-') || !Array.isArray(n.args) || n.args.length !== 2 || !n.args.every(isLinreg)) return null
+  const [a, b] = n.args
+  return a.args[1].value === b.args[1].value && JSON.stringify(a.args[0]) === JSON.stringify(b.args[0]) && JSON.stringify(a.args[2]) !== JSON.stringify(b.args[2])
+    ? { source: JSON.stringify(a.args[0]), length: a.args[1].value } : null
+}
+
+const slopeSign = (slope) => `slope|${slope.length}|${slope.source}`
+/** The slopes of `tree` that are multiplied by their own length, by sign. */
+function scaledSlopes(tree, out = new Set()) {
+  if (!isObj(tree) || !Array.isArray(tree.args)) return out
+  if (isOp(tree, '*')) tree.args.forEach((a, i) => { const s = slopeOf(a); if (s && isNum(tree.args[1 - i], s.length)) out.add(slopeSign(s)) })
+  tree.args.forEach((a) => scaledSlopes(a, out))
+  return out
+}
+
+/** The setting a number shares with others elsewhere in the formula: `{kind, sign, other}`, or null when it stands alone. */
+function sharedPlace(slot, parent, index, offset, whole, tree, at) {
+  const slope = offset || !isObj(parent) ? null
+    : isLinreg(parent) && index === 1 && at.length >= 2 ? slopeOf(nodeAt(tree, at.slice(0, -2)))
+      : isOp(parent, '*') && index >= 0 ? slopeOf(parent.args[1 - index]) : null
+  if (slope && slope.length === slot.value && !slot.negated) return { kind: 'slope', sign: slopeSign(slope), words: 'Slope over (bars)' }
+  if (whole && slot.value >= LOOKBACK_MIN && (offset || (isObj(parent) && parent.type === 'call' && LOOKS_BACK.has(String(parent.name).toLowerCase())))) {
+    return { kind: 'lookback', sign: `lookback|${slot.value}`, words: 'Lookback' }
+  }
+  if (!offset && isObj(parent) && COMPARES.has(parent.name) && parent.args.length === 2 && index >= 0) {
+    const other = parent.args[1 - index]
+    return { kind: 'level', sign: `level|${slot.negated ? '-' : ''}${slot.value}|${JSON.stringify(other)}`, other, cross: parent.type === 'call' }
+  }
+  return null
+}
+
 /**
  * Every tunable number of `def`, in plot order.
  * Numbers that are THE SAME NUMBER IN THE SAME PLACE (an identical enclosing expression, which is
@@ -218,6 +264,22 @@ export function runningValueOwns(tree, segs) {
   return null
 }
 
+// ─── ⭐⭐ (2026-12-11, dev set A, fix lane U) AN ENGINE SEARCH BOUND IS NOT A SETTING ────────────────────────────
+// session_seasonal-023's only setting read "Value when length 300", and event_memory-006's "Value when 500": the window
+// `valuewhen` takes is a bound this engine needs (Pine's `ta.valuewhen` has none: "the most recent time X" searches
+// as far back as it must), never something the member asked for or would tune. It stays in the formula.
+// ⛔ `barssince`'s window is NOT here: "within the last 20 bars" is the member's own number (`barssince(c, 20) < 20`).
+export const SEARCH_BOUNDS = Object.freeze({ valuewhen: 2 })
+
+/** Is the number at `segs` the search bound of the call that holds it (`SEARCH_BOUNDS`)? */
+export function searchBound(tree, segs) {
+  if (!Array.isArray(segs) || !segs.length) return false
+  const parent = nodeAt(tree, segs.slice(0, -1))
+  const at = segs[segs.length - 1]
+  return isObj(parent) && parent.type === 'call' && Object.prototype.hasOwnProperty.call(SEARCH_BOUNDS, parent.name)
+    && SEARCH_BOUNDS[parent.name] === at
+}
+
 /** Why `value` is outside what a library setting can be, in a member's words; null when it can. */
 function libraryRefusal(setting, value) {
   const { min, max, integer } = setting.library
@@ -242,6 +304,7 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
   // (review of #3817, F3) and lines keyed for an entry's lines of one shape (the Alligator's jaw, teeth, lips) by name
   const ctx = ribbonContext([...trees.values()], inputs, outputs.map((o) => ({ key: o.key, label: o.label })))
   const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs, ctx)]))
+  const scaled = new Set([...trees.values()].flatMap((t) => [...scaledSlopes(t)]))
   const groups = new Map()
   for (const slot of outputs.flatMap((o) => slotsOfTree(o.key, o.tree))) {
     if (slot.kind !== 'number' || typeof slot.value !== 'number' || !Number.isFinite(slot.value)) continue
@@ -249,7 +312,16 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
     const segs = parsePath(slot.path)
     if (!tree || !segs) continue
     const lib = library.get(slot.output)
-    const site = lib.sites.get(slot.path)
+    const offset = segs[segs.length - 1] === 'n'
+    const at = offset ? segs.slice(0, -1) : segs
+    const node = nodeAt(tree, at)
+    const parent = offset ? node : (at.length ? nodeAt(tree, at.slice(0, -1)) : null)
+    const whole = !!slot.window || slot.role === 'bars-ago'
+    const index = !offset && isObj(parent) && Array.isArray(parent.args) ? parent.args.indexOf(node) : -1
+    const shared = isObj(node) ? sharedPlace(slot, parent, index, offset, whole, tree, at) : null
+    // (the library's own slope has one length too; multiplied by that length, the two are one setting here)
+    const ownSlope = !!shared && shared.kind === 'slope' && scaled.has(shared.sign)
+    const site = ownSlope ? null : lib.sites.get(slot.path)
     if (site) {
       // one setting per declared parameter of the entry, at one value, across its outputs
       const { part, param } = site
@@ -264,26 +336,32 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
       })
       continue
     }
-    if (lib.inside(segs.filter((x) => x !== 'n'))) continue                // the formula's own number, not a setting
+    if (!ownSlope && lib.inside(segs.filter((x) => x !== 'n'))) continue                // the formula's own number, not a setting
     if (runningValueOwns(tree, segs)) continue                             // a running value's own number: checked with it
+    if (searchBound(tree, segs)) continue                                  // an engine search bound (valuewhen's window)
     if (fixedZero(tree, segs)) continue                                    // a zero that spells or guards "no value"
-    const offset = segs[segs.length - 1] === 'n'
-    const at = offset ? segs.slice(0, -1) : segs
-    const node = nodeAt(tree, at)
-    const parent = offset ? node : (at.length ? nodeAt(tree, at.slice(0, -1)) : null)
     if (!isObj(node) || structural(slot, node, parent)) continue
-    const whole = !!slot.window || slot.role === 'bars-ago'
     const role = roleWord(slot, parent)
-    const index = !offset && isObj(parent) && Array.isArray(parent.args) ? parent.args.indexOf(node) : -1
-    const sign = `${role}|${slot.negated ? '-' : ''}${slot.value}|${index}|${JSON.stringify(isObj(parent) ? parent : node)}`
+    const sign = shared ? shared.sign : `${role}|${slot.negated ? '-' : ''}${slot.value}|${index}|${JSON.stringify(isObj(parent) ? parent : node)}`
     const had = groups.get(sign)
-    if (had) { had.slots.push(slot.id); continue }
     const full = captionOf(parent, node) || slot.label
+    if (had) {
+      had.slots.push(slot.id)
+      // said of several places, it is named for what they share
+      if (shared) had.cross = had.cross && shared.cross
+      if (shared && (had.joined || had.captionFull !== full)) {
+        const words = shared.words || `${captionOf(shared.other, shared.other) || had.said} ${had.cross ? 'crosses' : 'level'}`
+        Object.assign(had, { joined: shared.kind, caption: clipMiddle(words), captionFull: words })
+      }
+      continue
+    }
     groups.set(sign, {
       // a number written negative ("down 3% or more": `<= -3`) is shown negative; the tree holds
       // its size under a minus sign, and that is what an edit writes
       caption: clipMiddle(full), captionFull: full, role, value: slot.negated ? -slot.value : slot.value, whole,
-      min: whole ? 1 : null, negated: !!slot.negated, slots: [slot.id],
+      // (a slope has a length of at least 2 bars, and any multiplier joined to it is that same count)
+      min: shared && shared.kind === 'slope' ? 2 : whole ? 1 : null, negated: !!slot.negated, slots: [slot.id],
+      ...(shared ? { cross: shared.cross === true, said: full, ...(shared.kind === 'slope' ? { whole: true, joined: 'slope', caption: shared.words, captionFull: shared.words } : {}) } : {}),
     })
   }
   const all = [...groups.values()]
@@ -305,7 +383,7 @@ export const settingsCount = (def) => settingsOf(def).length
 export function settingRefusal(setting, value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 'Enter a number.'
   if (setting.library) return libraryRefusal(setting, value)
-  if (setting.whole && (!Number.isInteger(value) || value < 1)) return 'This is a count of bars: a whole number of at least 1.'
+  if (setting.whole && (!Number.isInteger(value) || value < (setting.min || 1))) return `This is a count of bars: a whole number of at least ${setting.min || 1}.`
   // ⛔ A NUMBER KEEPS ITS SIGN HERE. Crossing zero changes the formula's shape (a minus sign appears
   // or goes), which is a change to describe, not a value to type.
   if (!setting.whole && setting.negated && value > 0) return 'This number is negative in the formula. Keep it at or below zero, or describe the change instead.'

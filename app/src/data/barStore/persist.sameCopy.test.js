@@ -8,6 +8,9 @@
 //   S4 the next MINUTE: dispatched again (the reducer reads the clock at a bucket's end)
 //   S5 the ENTRY changed (another state object): dispatched again, and a copy that now adds rows lands
 //   S6 the entry changed UNDER the same copy (another action moved it): that copy is dispatched again
+//   S7 (red first, 2026-12-11 production sweep: JBHT D / UGI D answered 'same' on an EMPTY entry six times and waited for
+//      the saved copy) a read begun before its key was evicted lands on the key's NEW life, empty, and is refused for its
+//      old generation: that refusal is never remembered for the entry's own generation, whose copy then lands at once
 // All prices are synthetic.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -40,14 +43,14 @@ function copy(rows, through, { named = true } = {}) {
   return c
 }
 
-function rig() {
-  const registry = createRegistry()
+function rig(regOpts = undefined) {
+  const registry = createRegistry(regOpts)
   const cur = { copy: null }
   const device = { peek: vi.fn(() => cur.copy?.hit() ?? null), read: vi.fn(async () => cur.copy?.hit() ?? null) }
   const io = { memPeekEntry: () => null, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
   const persist = createPersist({ registry, io, device, idle: (fn) => fn(), lastInput: () => 0 })
   const look = async () => { const r = await persist.refreshDevice(K, { urgent: true }); for (let i = 0; i < 20; i++) await Promise.resolve(); return r }
-  return { registry, persist, cur, look }
+  return { registry, persist, cur, look, device }
 }
 
 let fakeDb
@@ -122,5 +125,33 @@ describe('the same device copy on the same entry in the same minute is dispatche
     expect(r.registry.peek(K), 'CONTROL: the action moved the entry').not.toBe(r.entry)
     await r.look()
     expect(r.B.built, 'remembered for the entry it was answered on, not for the key').toBeGreaterThanOrEqual(2)
+  })
+
+  it('S7 a refusal for an earlier generation of the key never skips the copy for the entry it now is: it lands', async () => {
+    // one idle key at most: any other key's landing evicts K, and K comes back as a new life (registry `_lifeGen`)
+    const r = rig({ maxKeys: 1 })
+    const A = copy(closedTo(685), T(686))
+    let land = null
+    r.device.read.mockImplementationOnce(() => new Promise((res) => { land = res }))
+    // the read leaves with the generation of K's first life (nothing is held for it on the device yet: no peek hit)
+    const first = r.persist.refreshDevice(K, { urgent: true })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(land, 'CONTROL: the read is out').toBeTypeOf('function')
+    const gen0 = r.registry.peek(K).gen
+    r.registry.dispatch(keyOf({ sym: 'BBB', tf: '5' }), { type: ACTION.DEVICE_KILLED, key: keyOf({ sym: 'BBB', tf: '5' }) })
+    expect(r.registry.peek(K), 'CONTROL: K was evicted').toBe(null)
+    const life = r.registry.getSnapshot(K)
+    expect(life.gen, 'CONTROL: K is a new life, another generation').not.toBe(gen0)
+    expect(life.bars.length).toBe(0)
+    // the read lands now, on the new life's EMPTY entry, with the old generation: the reducer refuses it (staleReason 'gen')
+    r.cur.copy = A
+    land(A.hit())
+    expect(await first, 'CONTROL: the stale read changed nothing').toBe(false)
+    expect(A.built, 'CONTROL: it was dispatched').toBe(1)
+    expect(r.registry.peek(K)).toBe(life)
+    // the switch looks again, with the entry's own generation: the SAME copy (same columns, same minute) must land
+    expect(await r.look(), 'the copy lands on the entry it was never refused for').toBe(true)
+    expect(r.registry.peek(K).source).toBe('device')
+    expect(r.registry.peek(K).bars.length).toBeGreaterThan(0)
   })
 })

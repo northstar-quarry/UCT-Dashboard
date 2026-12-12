@@ -98,6 +98,30 @@ describe('barsStreamManager', () => {
     expect(status.mock.calls.length).toBeGreaterThan(afterConnect)  // first-bar status flip
   })
 
+  it('onReconnect says when the connection was LOST (an error, a wake), and never for an open that follows no loss', () => {
+    vi.useFakeTimers()
+    const a = vi.fn(); const t = vi.fn()
+    const last = () => MockES.instances[MockES.instances.length - 1]
+    bars.subscribe('AAPL', '1', { onReconnect: a })
+    bars._flushRebuild()
+    last()._open()
+    expect(a.mock.calls.map((c) => c[1]), 'the first open').toEqual([undefined])
+    bars.subscribe('TSLA', '1', { onReconnect: t })        // a press: the connection is rebuilt with a new pair on it
+    bars._flushRebuild()
+    last()._open()
+    expect(t.mock.calls.map((c) => c[1]), 'a rebuild').toEqual([undefined])
+    last()._error()
+    vi.advanceTimersByTime(6_000)                          // (its first retry: well inside the silence watchdog)
+    last()._open()
+    expect(t.mock.calls.map((c) => c[1]), 'after an error').toEqual([undefined, true])
+    bars.reconnectNow()                                    // a wake, or the network came back
+    last()._open()
+    expect(t.mock.calls.map((c) => c[1]), 'after a wake').toEqual([undefined, true, true])
+    last()._open()
+    expect(t.mock.calls.map((c) => c[1]), 'the loss is told once').toEqual([undefined, true, true, undefined])
+    vi.useRealTimers()
+  })
+
   it('onReconnect gap-backfill receives the last seen bar time', () => {
     const recon = vi.fn()
     bars.subscribe('AAPL', '1', { onReconnect: recon })

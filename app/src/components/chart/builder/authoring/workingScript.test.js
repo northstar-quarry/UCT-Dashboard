@@ -229,3 +229,19 @@ describe('Pine written while changing a saved script opens as its next version o
     expect(editsSavedPine(null, row)).toBe(false)
   })
 })
+
+describe('(2026-12-12) a companion rides with the formula it was split from', () => {
+  const comp = { role: 'uct', kind: 'script-js', said: 's', jsScript: { source: 'indicator({})', name: 'Slope', runs: true, companion: true } }
+  const own = { role: 'uct', kind: 'script-js', said: 's', jsScript: { source: 'indicator({ a: 1 })', name: 'Old', runs: true } }
+  const uct = (kind) => ({ role: 'uct', kind, lines: [] })
+  it.each([
+    ['right after the move', [uct('created'), uct('patched'), comp], 'Slope'],
+    ['after an Undo', [uct('created'), uct('patched'), comp, uct('undo')], 'Slope'],
+    ['after later edits of the formula', [uct('created'), uct('patched'), comp, uct('patched'), uct('setting')], 'Slope'],
+    ['CONTROL: never into another indicator', [uct('created'), comp, uct('created'), uct('patched')], null],
+    ['CONTROL: a script the formula replaced stays ended', [own, uct('created'), uct('patched')], null],
+  ])('%s', (_n, entries, name) => {
+    const s = currentScriptOf(entries)
+    expect(s ? s.name : null).toBe(name)
+  })
+})

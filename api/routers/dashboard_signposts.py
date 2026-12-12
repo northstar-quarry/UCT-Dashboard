@@ -190,8 +190,8 @@ def signposts(user: dict = Depends(get_current_user)) -> dict:
     #                   calls get_earnings() (its `earnings` step, ~20 s+ after startup;
     #                   until 2026-12-08 the unpaced `_warm_dashboard_caches` at ~8 s).
     #   * every 15min — `fundamentals_reporters_warm`, `CronTrigger(day_of_week=
-    #                   "mon-fri", hour="6-9,16-19", minute="*/15")`, which reads
-    #                   `amc_tonight` itself. Cadence is under the key's 1800s TTL.
+    #                   "mon-fri", hour="6-9,16-19", minute="*/15")`, which calls
+    #                   get_earnings(). Cadence is under the key's 1800s TTL.
     # Between ~10:15 and 16:00 ET the key can expire and the door goes bare
     # until a member opens /calendar. Closing THAT would mean adding provider
     # load on a schedule, which is an owner call, not a signposts change.

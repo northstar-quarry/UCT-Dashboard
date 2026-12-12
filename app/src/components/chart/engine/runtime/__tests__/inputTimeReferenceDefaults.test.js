@@ -55,12 +55,13 @@ describe('C1 — the forms the reference settles are served, and each is the val
     expect(same(run(body(String(MS_2024)))[0], run(body(WITNESSED))[0])).toBe(true)
     expect(run(body(String(MS_2024)))[1][0]).toBe(MS_2024)
   })
-  it('`timestamp("UTC", 2024, 1, 1, 0, 0)` and `"GMT"` are the captured form\'s instant', () => {
-    for (const z of ['UTC', 'GMT']) {
-      const out = run(body(`timestamp("${z}", 2024, 1, 1, 0, 0)`))
-      expect(out[1][0]).toBe(MS_2024)
-      expect(same(out[0], run(body(WITNESSED))[0])).toBe(true)
-    }
+  // ⚰️ RULING-0927 r3 (2026-12-10): `timestamp("UTC" | "GMT", 2024, 1, 1, 0, 0)` was served here (C1). TradingView does
+  // not COMPILE a timezone-argument `input.time` default (`batch-results/vw-input-time-forms-tzarg-spy-d.json`), so
+  // it is refused by name (below), and the no-zone date string it stood for serves as GMT+0 (Q-D1)
+  it('r3 — `timestamp("1 Jan 2024")` (no zone, witnessed GMT+0) is the captured form\'s instant', () => {
+    const out = run(body('timestamp("1 Jan 2024")'))
+    expect(out[1][0]).toBe(MS_2024)
+    expect(same(out[0], run(body(WITNESSED))[0])).toBe(true)
   })
   it('`timestamp(2024, 1, 2, 9, 30)` on a New York symbol is New York wall time, the lane\'s own exchange clock', () => {
     const out = run(body('timestamp(2024, 1, 2, 9, 30)'))
@@ -94,14 +95,18 @@ describe('C1 — what stays refused, by name', () => {
     refused(body('timestamp(2024, 11, 3, 1, 30)'), /skips or repeats/)
   })
   it('a zone with an offset (its sign is CR-S1\'s) and every other spelling (Q-D2)', () => {
-    refused(body('timestamp("GMT+3", 2024, 1, 1, 0, 0)'), /no capture holds this form/)
-    refused(body('timestamp("1 Jan 2024 00:00 +0300")'), /not written in the captured form/)
-    refused(body('timestamp("2024-01-01T00:00:00")'), /not written in the captured form/)
+    // ⭐ r3: a timezone argument is a TradingView compile error; `+0300` and ISO-T are witnessed forms now (serve)
+    for (const z of ['GMT+3', 'UTC', 'GMT']) refused(body(`timestamp("${z}", 2024, 1, 1, 0, 0)`), /does not compile/)
+    // (the spellings capture: a WEST numeric offset serves now; an ISO `Z` is a TradingView compile error)
+    refused(body('timestamp("2024-01-01 00:00-03:00")'), /not written in the captured form/)
+    refused(body('timestamp("2024-01-01T00:00:00Z")'), /does not compile/)
+    expect(run(body('timestamp("2024-01-01T00:00:00")'))[1][0]).toBe(MS_2024)
   })
   it('the shared reader with no symbol (settings, translator): the exchange form stays skipped; the others serve', () => {
     expect(readerOf('timestamp(2024, 1, 2, 9, 30)').skip).toMatch(/New York symbol/)
     expect(readerOf(String(MS_2024)).ms).toBe(MS_2024)
-    expect(readerOf('timestamp("UTC", 2024, 1, 1, 0, 0)').ms).toBe(MS_2024)
+    expect(readerOf('timestamp("UTC", 2024, 1, 1, 0, 0)').skip).toMatch(/does not compile/)
+    expect(readerOf('timestamp("2024-01-01")').ms).toBe(MS_2024)
     expect(readerOf('timestamp(2024, 1, 2, 9, 30)', { exchangeZone: 'America/New_York' }).ms).toBe(Date.UTC(2024, 0, 2, 14, 30))
   })
 })

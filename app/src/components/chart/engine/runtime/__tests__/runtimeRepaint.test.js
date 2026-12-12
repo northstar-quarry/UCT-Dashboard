@@ -65,9 +65,11 @@ describe('RT2 — the rules, each with its control', () => {
     }
   })
 
-  it('varip, barstate.isnew and the visible range repaint', () => {
+  it('varip and the visible range repaint; barstate.isnew moves once (its newest blank becomes 1)', () => {
     expect(of('varip int n = 0\nn += 1\nplot(n)').mode).toBe('repaints')
-    expect(of('plot(barstate.isnew ? 1 : 0)').mode).toBe('repaints')
+    // ⚰️ `barstate.isnew` repainted (unbounded) while it was a per-tick read; RULING-ISNEW-CLOSED
+    // (2026-12-11) made it the clock leaf `isnew`, final once one later bar exists.
+    expect(of('plot(barstate.isnew ? 1 : 0)').mode).toBe('preview-repaints')
     expect(of('plot(time > chart.left_visible_bar_time ? 1 : 0)').mode).toBe('repaints')
   })
 

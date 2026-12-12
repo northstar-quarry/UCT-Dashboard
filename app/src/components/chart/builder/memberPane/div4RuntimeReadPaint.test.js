@@ -105,10 +105,14 @@ describe('⭐⭐ DIV-4 — the host lane withholds this colour, and says why', (
     expect(JSON.stringify(p)).not.toContain('"node"')
     // and no copy of the record (`{...p}`, as readers spread it) carries it either
     expect(Object.getOwnPropertySymbols({ ...p })).toEqual([])
-    // ⛔ a bgcolor carries none: its style transparency is not read from a run
+    // ⭐ BG-STATE: a v5 bgcolor with NO `transp` carries it too (its colour is the whole answer; vw-bgcolor-state)
     const bg = translatePine(SRC.replace('barcolor(', 'bgcolor('), { strict: true }).presentation.paints[0]
     expect(bg.withheld.code).toBe('paint:colour')
-    expect(bg[PAINT_RUNTIME_COLOUR]).toBeUndefined()
+    expect(bg[PAINT_RUNTIME_COLOUR]).toMatchObject({ line: PAINT_LINE, column: 1 })
+    // ⛔ one with a `transp` carries none: its style transparency is not read from a run
+    const bgT = translatePine(SRC.replace(/barcolor\(([^\n]*)\)/, 'bgcolor($1, transp = 40)'), { strict: true }).presentation.paints[0]
+    expect(bgT.withheld.code).toBe('paint:colour')
+    expect(bgT[PAINT_RUNTIME_COLOUR]).toBeUndefined()
   })
   it('⛔ with the runtime pane OFF the document is exactly what it was', () => {
     const d = door(false)

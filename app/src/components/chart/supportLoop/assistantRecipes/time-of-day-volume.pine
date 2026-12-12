@@ -16,7 +16,8 @@ if newDay
             array.push(past, i < array.size(today) ? array.get(today, i) : full)
         if array.size(past) > days * slots
             for i = 1 to slots
-                array.shift(past)
+                if array.size(past) > 0
+                    array.shift(past)
     daysBegun += 1
     array.clear(today)
     soFar := 0.0

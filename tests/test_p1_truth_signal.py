@@ -439,3 +439,10 @@ def test_P1_12_is_true_fires_once_per_episode_and_an_unknown_bar_never_rearms(cl
         fires_after.append(len(alert_fired_log.fires_for_alert(alert_id, 50)))
     #            T   U   T   F   T
     assert fires_after == [1, 1, 1, 1, 2]
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(monkeypatch):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

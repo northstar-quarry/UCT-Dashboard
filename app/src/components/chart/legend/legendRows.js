@@ -56,3 +56,27 @@ export function legendRows(chips) {
     return { chip: lead, more: drawn.length > 1 ? drawn.filter((m) => m !== lead) : NO_MORE }
   })
 }
+
+/**
+ * ⭐ (2026-12-12, lane V) THE ROWS OF THE PRICE CHART'S OWN LEGEND: what draws there, and every indicator the member has switched
+ * off, wherever it draws. A pane of its own goes when its indicator is hidden, and no other pane lists a hidden row.
+ * ⚰️ So a hidden RSI left no trace on the chart once the "Undo" message had faded: the only way back was the settings window.
+ *
+ * ⛔ THE INDICATOR'S OWN SWITCH, not the chip's `hidden`: that is also true for ONE output turned off inside an indicator that is
+ * still in its pane, and a "Show" on such a row would switch the whole indicator off.
+ * One row for each such indicator, not one per output: there is one thing to bring back.
+ *
+ * @param chips     the legend's chips, one per row
+ * @param hostOf    chip → its pane's key, null on the price chart (`chipPaneHost`)
+ * @param isOff     instance id → whether the member switched the indicator off
+ */
+export function priceStackChips(chips, hostOf, isOff) {
+  const listed = new Set()
+  return (Array.isArray(chips) ? chips : []).filter((c) => {
+    if (!c) return false
+    if (hostOf(c) == null) return true
+    if (c.hidden !== true || !isOff(c.instanceId) || listed.has(c.instanceId)) return false
+    listed.add(c.instanceId)
+    return true
+  })
+}

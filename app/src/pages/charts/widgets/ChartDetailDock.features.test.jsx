@@ -9,7 +9,7 @@ import { SWRConfig } from 'swr'
 
 vi.mock('./DockProfile', () => ({ default: () => <div data-testid="tab-overview" /> }))
 vi.mock('./DockFinancials', () => ({ default: () => <div data-testid="tab-financials" /> }))
-vi.mock('./DockEarnings', () => ({ default: () => <div data-testid="tab-earnings" /> }))
+vi.mock('./DockEarnings', () => ({ default: (p) => { globalThis.__dockEarningsProps = p; return <div data-testid="tab-earnings" /> } }))
 vi.mock('./DockOwnership', () => ({ default: () => <div data-testid="tab-ownership" /> }))
 vi.mock('./DockNews', () => ({ default: () => <div data-testid="tab-news" /> }))
 vi.mock('./dockPrefetch', () => ({ prefetchPanel: () => {}, clearNewsPrefetch: () => {} }))
@@ -197,5 +197,20 @@ describe('Earnings Strip — presence and honest states', () => {
     stubFetch({ '/api/earnings-intel/QQQ': { quarters: [] } })
     render(<Host initial={{ strip: true }} sym="QQQ" />)
     expect(await screen.findByText('No quarterly earnings for QQQ.')).toBeTruthy()
+  })
+})
+
+
+describe("the earnings tab reaches this chart's date jump", () => {
+  it('hands the chart\'s goToDate to the earnings tab as it is', () => {
+    const go = () => {}
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ChartDetailDock sym="AAPL" dock={normalizeDock({ company: true, open: true, tab: 'earnings' })} setDock={() => {}} onGoToDate={go}>
+          <div data-testid="chart" />
+        </ChartDetailDock>
+      </SWRConfig>)
+    expect(screen.getByTestId('tab-earnings')).toBeTruthy()
+    expect(globalThis.__dockEarningsProps.onGoToDate).toBe(go)
   })
 })

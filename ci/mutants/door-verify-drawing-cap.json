@@ -1,0 +1,38 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "door verify: the JavaScript drawing cap is a finding (2026-12-11, event_memory-012).",
+  "mutants": [
+    {
+      "id": "DC-1",
+      "mutant": "a cap refusal on the check's own bars is skipped",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too\n                return _threw(v, refused.sentence, started)\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
+    },
+    {
+      "id": "DC-2",
+      "mutant": "the check never runs the chart's longer history for drawings",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if bars is None and drawings_may_pass_cap(alive, len(rows), tf):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
+    },
+    {
+      "id": "DC-3",
+      "mutant": "the projection drops its margin",
+      "file": "api/services/door_self_verify.py",
+      "from": "    return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()[\"maxDrawings\"]",
+      "to": "    return scaled >= ssl.drawing_caps()[\"maxDrawings\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
+    },
+    {
+      "id": "DC-4",
+      "mutant": "the lifecycle rule leaves the script lanes",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in (\"script\", \"js\")})",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
+    }
+  ]
+}

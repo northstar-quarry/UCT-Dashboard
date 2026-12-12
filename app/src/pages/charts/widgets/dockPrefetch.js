@@ -22,6 +22,7 @@
  * fetches as it always did.
  */
 import { preload } from 'swr'
+import { SWRGlobalState, cache } from 'swr/_internal'
 
 import { feedQuery } from './newsFeedModel'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
@@ -72,6 +73,21 @@ export function clearNewsPrefetch() {
 }
 
 /**
+ * True while SWR already has a request out for `key`. `preload` checks only its own list,
+ * never SWR's in-flight requests, and the panel that is open starts its request in a LAYOUT
+ * effect, before this dock's effect runs: a head start then sent the same request twice
+ * (measured live 2026-12-11, every symbol switch, 3 ms apart).
+ */
+export function inFlight(key) {
+  try {
+    const FETCH = SWRGlobalState.get(cache)?.[2]
+    return !!(FETCH && FETCH[key])
+  } catch {
+    return false
+  }
+}
+
+/**
  * Start every panel request for `sym`. Safe to call repeatedly; SWR dedupes and
  * the news map holds one entry per URL.
  */
@@ -79,6 +95,7 @@ export function prefetchPanel(sym, { fetcher = json } = {}) {
   const s = (sym || '').trim()
   if (!s) return
   for (const key of panelKeys(s)) {
+    if (inFlight(key)) continue
     try {
       // The panel that mounts awaits this same promise and sees its rejection; the
       // no-op handler only stops an UNTAKEN failed head start being reported as unhandled.

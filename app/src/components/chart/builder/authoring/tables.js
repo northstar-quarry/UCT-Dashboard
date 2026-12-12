@@ -8,7 +8,7 @@
 // translator produced such a program. This module lets conversational authoring produce
 // one from a small TABLE SPEC — no second renderer, no new output type, no new format:
 //
-//   spec = { position: 'top_right' | …nine anchors…,
+//   spec = { position: 'auto' | 'top_right' | …nine anchors…,
 //            cells: [{ row, col, text }                                    a label
 //                  | { row, col, output, format?, prefix?, suffix? }       an output's
 //                    … + { color?, background?, bold? } ]}                 latest value
@@ -37,7 +37,7 @@
 import { sameTree } from './colorRules'
 import { outputsOf, outputTreeOf } from '../../engine/outputType'
 
-export const TABLE_POSITIONS = Object.freeze(['top_left', 'top_center', 'top_right', 'middle_left',
+export const TABLE_POSITIONS = Object.freeze(['auto', 'top_left', 'top_center', 'top_right', 'middle_left',
   'middle_center', 'middle_right', 'bottom_left', 'bottom_center', 'bottom_right'])
 
 /** The number formats a cell may use → the `str.tostring` pattern the runtime reads. */
@@ -270,6 +270,7 @@ export function tableSpecOfDefinition(def) {
 }
 
 const POSITION_WORDS = Object.freeze({
+  auto: 'corner that hides the fewest bars',
   top_left: 'top left', top_center: 'top centre', top_right: 'top right', middle_left: 'middle left',
   middle_center: 'centre', middle_right: 'middle right', bottom_left: 'bottom left',
   bottom_center: 'bottom centre', bottom_right: 'bottom right',

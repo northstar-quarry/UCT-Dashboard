@@ -789,7 +789,11 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   }, 300_000)
   it('names the engine refuses are listed apart, never among what is served', () => {
     const ref = build()
-    expect(ref.refusedNames).toEqual(expect.arrayContaining(['barstate.isnew', 'syminfo.type']))
+    // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; description stays refused
+    // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now (history 1, newest blank)
+    expect(ref.refusedNames).toEqual(expect.arrayContaining(['syminfo.description']))
+    expect(ref.refusedNames).not.toContain('barstate.isnew')
+    expect(ref.barstate).toContain('barstate.isnew')
     for (const name of ref.refusedNames) {
       expect(ref.barstate.includes(name) || ref.symbol.includes(name) || ref.values.some((v) => v.name === name), name).toBe(false)
     }

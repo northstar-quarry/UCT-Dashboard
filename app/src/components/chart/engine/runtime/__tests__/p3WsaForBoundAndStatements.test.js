@@ -61,10 +61,9 @@ describe('F1 — a Pine 6 `for` whose body can move its `to` bound', () => {
     expect(run(v6 + MOVING)).toEqual(Array(N).fill(6))
   })
 
-  it('⛔ v6: the same loop with a `by` step keeps the refusal (whether `by` is re-read is not stated)', () => {
-    const r = refusalOf(v6 + MOVING.replace('for i = 0 to n', 'for i = 0 to n by 1'))
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/Pine 6 re-reads/)
+  it('⭐ v6: the same loop with a `by` step re-reads its bound too (Q-A1 captured, vw-v6-for-bound L04)', () => {
+    // ⚰️ it kept the refusal while whether `by` is re-read was not stated; #4836's capture states it (read once)
+    expect(run(v6 + MOVING.replace('for i = 0 to n', 'for i = 0 to n by 1'))).toEqual(run(v6 + MOVING))
   })
 
   it('⭐ v6: the direction is the entry one — lowering the bound below the counter ends the loop', () => {

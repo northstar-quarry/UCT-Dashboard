@@ -6,6 +6,9 @@
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch, { EXACT_PREFIX_SETTLE_MS } from './SymbolSearch'
+// (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && Object.keys(c[1]).length === 1 && 'originGate' in c[1] ? [c[0]] : c))
+
 
 // The open dialog fires a `/api/breadth-symbols` prefetch regardless of query;
 // stub it so opening the picker in the tests below never touches a real network.
@@ -100,7 +103,7 @@ test('typing tells the host the typed ticker before Enter (onTypedIntent)', asyn
   const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
   fireEvent.change(input, { target: { value: 'nvda' } })
   await wait(SETTLED)
-  expect(onTypedIntent).toHaveBeenCalledWith('NVDA')
+  expect(onTypedIntent).toHaveBeenCalledWith('NVDA', { originGate: expect.any(Promise) })
   // Its own symbol is not re-warmed, and a cleared box says nothing.
   onTypedIntent.mockClear()
   fireEvent.change(input, { target: { value: 'aapl' } })
@@ -138,7 +141,7 @@ test('CONTROL: the same pause with no Enter does report the text', async () => {
     fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'nvda' } })
     await wait(SETTLED)
-    expect(onTypedIntent).toHaveBeenCalledWith('NVDA')
+    expect(onTypedIntent).toHaveBeenCalledWith('NVDA', { originGate: expect.any(Promise) })
   } finally { raf.mockRestore() }
 })
 
@@ -160,16 +163,16 @@ test('the highlighted suggestion is reported once it holds still, and the arrow 
   await within(screen.getByRole('dialog')).findByRole('button', { name: /^NVDA/ })
   await wait(SETTLED)
   // (2026-11-28) the top row is not what Enter opens (Enter opens the typed text): it is not warmed
-  expect(onTypedIntent.mock.calls.map((c) => c[0])).not.toContain('NVDA')
+  expect(told(onTypedIntent).map((c) => c[0])).not.toContain('NVDA')
   onTypedIntent.mockClear()
   // (review of #3159) row 0 is "Go to NV" (what Enter opens): the first arrow reaches NVDA, the second NVO
   fireEvent.keyDown(input, { key: 'ArrowDown' })
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['NVDA']])
+  expect(told(onTypedIntent)).toEqual([['NVDA']])
   onTypedIntent.mockClear()
   fireEvent.keyDown(input, { key: 'ArrowDown' })
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['NVO']])
+  expect(told(onTypedIntent)).toEqual([['NVO']])
 })
 
 // ⭐ (2026-11-27, owner: "close to 30MS for everything always") THE FIRST UNAMBIGUOUS MATCH: text that is a ticker the
@@ -187,7 +190,7 @@ test('finishing a ticker the search already listed reports it at once, not after
   onTypedIntent.mockClear()
   fireEvent.change(input, { target: { value: 'crbg' } })
   await wait(30)                                         // well inside TYPED_INTENT_SETTLE_MS
-  expect(onTypedIntent.mock.calls).toEqual([['CRBG']])
+  expect(told(onTypedIntent)).toEqual([['CRBG']])
 })
 
 test('CONTROL: text the search never listed waits for the pause', async () => {
@@ -204,7 +207,7 @@ test('CONTROL: text the search never listed waits for the pause', async () => {
   await wait(30)
   expect(onTypedIntent).not.toHaveBeenCalled()
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['CRBX']])
+  expect(told(onTypedIntent)).toEqual([['CRBX']])
 })
 
 test('CONTROL: with no suggestions (only "Go to {text}") the highlight reports nothing of its own', async () => {
@@ -214,7 +217,7 @@ test('CONTROL: with no suggestions (only "Go to {text}") the highlight reports n
   const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
   fireEvent.change(input, { target: { value: 'nv' } })
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['NV']])   // the settled text only
+  expect(told(onTypedIntent)).toEqual([['NV']])   // the settled text only
 })
 
 test('typing GOOGL at a typist pace (~70 ms/key) reports ONE intent, for GOOGL — no prefix', async () => {
@@ -224,7 +227,7 @@ test('typing GOOGL at a typist pace (~70 ms/key) reports ONE intent, for GOOGL �
   const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
   for (const v of ['G', 'GO', 'GOO', 'GOOG', 'GOOGL']) { fireEvent.change(input, { target: { value: v } }); await wait(70) }
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['GOOGL']])
+  expect(told(onTypedIntent)).toEqual([['GOOGL']])
   // An unrelated re-render (the breadth catalogue landing) is not new intent.
   fireEvent.change(input, { target: { value: 'GOOGL' } })
   await wait(SETTLED)
@@ -252,9 +255,9 @@ test('universe: a prefix with one completion names it at once, and the prefix it
   const input = await openWithUniverse(onTypedIntent)
   fireEvent.change(input, { target: { value: 'nvd' } })
   await wait(20)
-  expect(onTypedIntent.mock.calls).toEqual([['NVDA']])
+  expect(told(onTypedIntent)).toEqual([['NVDA']])
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['NVDA']])  // NVD itself never (it would abort NVDA's warm)
+  expect(told(onTypedIntent)).toEqual([['NVDA']])  // NVD itself never (it would abort NVDA's warm)
 })
 
 test('universe: a ticker typed to its last key is told at once, a ticker prefix (GOOG) too, then GOOGL', async () => {
@@ -265,9 +268,9 @@ test('universe: a ticker typed to its last key is told at once, a ticker prefix 
   // (2026-11-28, cold-arch 3.3 item 2) a ticker that can still grow (GOOGL) is told on its key: no settle
   expect(EXACT_PREFIX_SETTLE_MS).toBe(0)
   fireEvent.change(input, { target: { value: 'GOOG' } }); await wait(5)
-  expect(onTypedIntent.mock.calls).toEqual([['GOOG']])
+  expect(told(onTypedIntent)).toEqual([['GOOG']])
   fireEvent.change(input, { target: { value: 'GOOGL' } }); await wait(5)
-  expect(onTypedIntent.mock.calls).toEqual([['GOOG'], ['GOOGL']])   // nothing longer: at once
+  expect(told(onTypedIntent)).toEqual([['GOOG'], ['GOOGL']])   // nothing longer: at once
 })
 
 // ⭐ (2026-11-28, cold-arch 3.3 item 2, supersedes review of #2938 T2) EVERY KEYSTROKE THAT SPELLS A KNOWN TICKER IS TOLD:
@@ -278,7 +281,7 @@ test('universe: typing through A and AM to AMZN tells A, AM and AMZN, each on it
   const input = await openWithUniverse(onTypedIntent)
   for (const v of ['A', 'AM', 'AMZ']) { fireEvent.change(input, { target: { value: v } }); await wait(30) }
   fireEvent.change(input, { target: { value: 'AMZN' } }); await wait(20)
-  expect(onTypedIntent.mock.calls).toEqual([['A'], ['AM'], ['AMZN']])
+  expect(told(onTypedIntent)).toEqual([['A'], ['AM'], ['AMZN']])
 })
 
 test('CONTROL universe: text it does not know still waits for the typing pause', async () => {
@@ -288,7 +291,7 @@ test('CONTROL universe: text it does not know still waits for the typing pause',
   await wait(20)
   expect(onTypedIntent).not.toHaveBeenCalled()
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['ZZQ']])
+  expect(told(onTypedIntent)).toEqual([['ZZQ']])
 })
 
 // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TEXT'S LIKELIEST COMPLETIONS, ON EVERY KEYSTROKE AND ON A PASTE
@@ -315,11 +318,11 @@ test('candidates: each settled text tells the ranked completions, by popularity,
   fireEvent.change(input, { target: { value: 'c' } }); await wait(DEB)
   expect(onTypedCandidates, 'a one-letter prefix that is no ticker told its completions').not.toHaveBeenCalled()
   fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
   fireEvent.change(input, { target: { value: 'crb' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRBG', 'CRBN']])
+  expect(told(onTypedCandidates).at(-1)).toEqual([['CRBG', 'CRBN']])
   fireEvent.change(input, { target: { value: 'crbg' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRBG']])
+  expect(told(onTypedCandidates).at(-1)).toEqual([['CRBG']])
   expect(onTypedCandidates).toHaveBeenCalledTimes(3)
 })
 
@@ -328,7 +331,7 @@ test('candidates: keys faster than the debounce tell only the text they settle o
   fireEvent.change(input, { target: { value: 'cr' } }); await wait(10)
   fireEvent.change(input, { target: { value: 'crb' } }); await wait(10)
   fireEvent.change(input, { target: { value: 'crbg' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRBG']]])
+  expect(told(onTypedCandidates)).toEqual([[['CRBG']]])
 })
 
 test('candidates: a one-letter text that IS a ticker tells only itself', async () => {
@@ -338,7 +341,7 @@ test('candidates: a one-letter text that IS a ticker tells only itself', async (
   fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
   await wait(10)
   fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'f' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['F']]])
+  expect(told(onTypedCandidates)).toEqual([[['F']]])
 })
 
 test('candidates: a small cap beyond the cap universe (the common shares) is a candidate at its last key', async () => {
@@ -350,7 +353,7 @@ test('candidates: a small cap beyond the cap universe (the common shares) is a c
   fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
   await wait(10)
   fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'zzsm' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['ZZSM']]])
+  expect(told(onTypedCandidates)).toEqual([[['ZZSM']]])
 })
 
 test('candidates: Enter before the debounce tells nothing after it', async () => {
@@ -364,9 +367,9 @@ test('candidates: Enter before the debounce tells nothing after it', async () =>
 test('candidates: a paste is one change, its exact ticker leads; the chart\'s own symbol is never a candidate', async () => {
   const { input, onTypedCandidates } = await openWithCandidates({ sym: 'CRM' })
   fireEvent.change(input, { target: { value: 'CRBN' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRBN']]])
+  expect(told(onTypedCandidates)).toEqual([[['CRBN']]])
   fireEvent.change(input, { target: { value: 'CR' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRWD', 'CRBG']])
+  expect(told(onTypedCandidates).at(-1)).toEqual([['CRWD', 'CRBG']])
 })
 
 test('candidates: this member\'s history leads popularity', async () => {
@@ -376,7 +379,7 @@ test('candidates: this member\'s history leads popularity', async () => {
   try {
     const { input, onTypedCandidates } = await openWithCandidates()
     fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
-    expect(onTypedCandidates.mock.calls.at(-1)).toEqual([['CRS', 'CRM']])
+    expect(told(onTypedCandidates).at(-1)).toEqual([['CRS', 'CRM']])
   } finally { th.__resetTypedHistoryForTests() }
 })
 
@@ -396,7 +399,7 @@ test('CONTROL candidates: with no candidate host the pause still tells the text 
   await wait(10)
   fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'crb' } })
   await wait(SETTLED)
-  expect(onTypedIntent.mock.calls).toEqual([['CRB']])
+  expect(told(onTypedIntent)).toEqual([['CRB']])
 })
 
 // ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once, so it withdraws the typed names it gave the
@@ -409,28 +412,28 @@ test('candidates: closing the search tells the host null, once; CONTROL a search
   v.unmount()
   const { input, onTypedCandidates } = await openWithCandidates()
   fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
   fireEvent.keyDown(document, { key: 'Escape' })
   await wait(DEB)
-  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([null])
-  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
+  expect(told(onTypedCandidates).at(-1)).toEqual([null])
+  expect(told(onTypedCandidates).filter((c) => c[0] === null)).toHaveLength(1)
 })
 
 // (re-check of #3723) a close that CHOSE a symbol says so: the host keeps the names (the chosen one must still flip)
 test('candidates: Enter on a result closes with { selected: true }; CONTROL Escape closes with null alone', async () => {
   const { input, onTypedCandidates } = await openWithCandidates()
   fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
-  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']]])
   fireEvent.keyDown(input, { key: 'Enter' })
   await wait(DEB)
-  const nulls = onTypedCandidates.mock.calls.filter((c) => c[0] === null)
+  const nulls = told(onTypedCandidates).filter((c) => c[0] === null)
   expect(nulls).toEqual([[null, { selected: true }]])
   cleanup()
   const b = await openWithCandidates()
   fireEvent.change(b.input, { target: { value: 'cr' } }); await wait(DEB)
   fireEvent.keyDown(document, { key: 'Escape' })
   await wait(DEB)
-  expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+  expect(told(b.onTypedCandidates).filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
 })
 
 // (review of #3719, F3) ...and when the search unmounts while open
@@ -441,5 +444,5 @@ test('candidates: unmounting an open search that told something tells null once;
   const { input, onTypedCandidates } = await openWithCandidates()
   fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
   cleanup()
-  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
+  expect(told(onTypedCandidates).filter((c) => c[0] === null)).toHaveLength(1)
 })

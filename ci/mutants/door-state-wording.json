@@ -1,0 +1,30 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "class #7 wording regressions (2026-12-11, class-slice blind grade).",
+  "mutants": [
+    {
+      "id": "SW-1",
+      "mutant": "a trade machine may fall back a stage again",
+      "file": "api/services/door_build_rules.py",
+      "from": "end on their stop, target or reset, then return to the start, never falling back a stage;",
+      "to": "end on their stop, target or reset; a later stage can fall back to the one before it;",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SW-2",
+      "mutant": "a timed stage never expires",
+      "file": "api/services/door_build_rules.py",
+      "from": "expires back to the start when N \"\n    \"bars pass without it",
+      "to": "stays \"\n    \"until it happens",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SW-3",
+      "mutant": "every state is labelled though the member named one",
+      "file": "api/services/door_build_rules.py",
+      "from": " When the member says which \"\n    \"states get a label or a mark (\\\"label only the Resumed bar\\\"), only those do.\"",
+      "to": "\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    }
+  ]
+}

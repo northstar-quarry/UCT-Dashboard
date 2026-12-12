@@ -111,3 +111,13 @@ def test_the_licensing_register_records_the_ruling():
     from api.services import provider_licensing_class as plc
     assert plc.licensing_class_for("fmp", "indices") == "LA"   # T-40 DDLA column (restated 2026-11-19)
     assert plc.licensing_class_for("yahoo", "indices") == "X"    # the licence fact stands
+
+
+def test_a_weekend_row_is_dropped_and_a_holiday_session_is_not(calls, monkeypatch):
+    """RUT's vendor history holds Saturday 2025-04-26, a flat copy of Friday's close; VIX trades on Labor Day."""
+    row = lambda d, c: {"date": d, "open": c, "high": c, "low": c, "close": c, "volume": 0}  # noqa: E731
+    rows = [row("2025-04-25", 1957.62), row("2025-04-26", 1957.62), row("2025-04-28", 1965.55), row("2025-09-01", 17.0)]
+    monkeypatch.setattr(index_bars, "_fetch_fmp_daily", lambda sym, div: [
+        {"t": _utc_midnight(r["date"]), "o": r["open"], "h": r["high"], "l": r["low"], "c": r["close"], "v": 0} for r in rows])
+    got = [b["t"] for b in index_bars._fetch_full_series("RUT", "D")]
+    assert got == [_utc_midnight(d) for d in ("2025-04-25", "2025-04-28", "2025-09-01")]

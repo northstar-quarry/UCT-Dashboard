@@ -35,6 +35,24 @@ def _copy(*quarters, nxt=None):
     return out
 
 
+def test_the_sales_columns_and_the_quarter_ahead():
+    """The sales surprise and streak by the EPS rule; the next quarter's consensus growth and the company's guide."""
+    q = lambda fq, rev, rd: {"reported": True, "report_date": rd, "fiscal_year": 2026, "fiscal_quarter": fq,  # noqa: E731
+                             "eps_basis": "consensus_comparable", "eps_surprise_pct": 5.0, "rev_surprise_pct": rev}
+    p = {"quarters": [q(3, 2.0, "2026-11-05"), q(2, 1.0, "2026-08-05"), q(1, 0.2, "2026-05-05")],
+         "estimates": [{"fiscal_year": 2027, "fiscal_quarter": 1, "eps_estimate": 9, "eps_yoy_pct": 99},
+                       {"fiscal_year": 2026, "fiscal_quarter": 4, "eps_estimate": 1.2, "eps_yoy_pct": 20.0,
+                        "rev_yoy_pct": float("nan"), "guide_eps": [1.25, 1.31]}]}
+    vals, _ = BIF.stock_earnings(p, "2026-11-20")
+    assert (vals["sales_surprise_last"], vals["sales_beat_streak"]) == (2.0, 2)
+    assert vals["eps_growth_next_q"] == 20.0 and "sales_growth_next_q" not in vals
+    assert vals["guide_eps_vs_est"] == 6.67
+    p["estimates"][1].update(eps_estimate=0.01)
+    assert "guide_eps_vs_est" not in BIF.stock_earnings(p, "2026-11-20")[0]
+    p["estimates"][1]["converted"] = True
+    assert "eps_growth_next_q" not in BIF.stock_earnings(p, "2026-11-20")[0]
+
+
 def test_the_newest_reports_surprise_and_a_beat_streak_by_ernscs_rule():
     copy = _copy(_q(2026, 3, "2026-11-05", 1.10, 1.00),           # +10% beat
                  _q(2026, 2, "2026-08-06", 0.92, 0.90),           # +2.2% beat
@@ -348,7 +366,7 @@ def test_the_client_text_states_the_owners_numbers():
     from tests.test_screener_filters import _column_def_block as block
     streak = block("eps_beat_streak")
     assert f"above {EC.IN_LINE_PCT:g}% is a beat" in streak and f"within {EC.IN_LINE_PCT:g}% either way" in streak
-    assert f"at most the {EI._QUARTERS_BACK} quarters" in streak
+    assert f"at most the {EI._SUMMARY_QUARTERS} quarters" in streak
     assert f"in the last {BIF.INSIDER_DAYS} days" in block("insider_buys_30d")
     assert f"the {BIF.INSIDER_DAYS} calendar days ending on the last session" in block("insider_buys_30d")
 

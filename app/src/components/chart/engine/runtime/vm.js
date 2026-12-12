@@ -22,6 +22,7 @@
 // forever, and the budget lives on the call rather than the module so that a
 // screener pass over 5,000 symbols cannot let symbol 4,000 inherit 3,999's spend.
 
+import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
 import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
@@ -745,7 +746,7 @@ export function execute(program, ctx, limits, opts) {
   // the slot the cursor is about to overwrite IS the Nth most recent firing.
   const car2Plan = program.carried2 || []
   const car2Spec = car2Plan.map((c) => {
-    const spec = CARRIED2[c.fn]
+    const spec = CARRIED2[c.fn] || COND_KERNELS[c.fn]
     if (!spec) throw new VmError(`no two-input carried-state implementation for \`${c.fn}\``)
     return spec
   })
@@ -991,8 +992,8 @@ export function execute(program, ctx, limits, opts) {
   const brokerReruns = !!broker && program.broker.calcOnOrderFills === true
   // ⛔ DEFENSIVE, NOT REACHABLE THROUGH A PRODUCT DOOR TODAY: the realtime hooks exist only for a program
   // with a `varip` or a `barstate.isnew` read (`runtimeColumns.js::realtimeRun`), and in a broker program
-  // `varip` refuses first (rule 11, `runtime:varip`) while `barstate.isnew` is refused by name on this lane
-  // (`closedTable.json::_barstate.refused`). Kept so that a ruling opening either one cannot let a
+  // `varip` refuses first (rule 11, `runtime:varip`); `barstate.isnew` is served as a clock column since
+  // RULING-ISNEW-CLOSED (2026-12-11) and such a broker run with calc_on_order_fills refuses here by name. Kept so that a ruling opening either one cannot let a
   // rolled-back re-run step a realtime ledger built for one execution per update. Railed only through
   // `execute` with test hooks (w9T6FillTiming, X7).
   if (brokerReruns && realtime) {

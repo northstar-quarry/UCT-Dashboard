@@ -230,6 +230,104 @@ def test_a_settle_whose_repair_mostly_failed_leaves_today_pending(env, monkeypat
 
 
 
+# ---- a settle cut by a restart (2026-12-10) -----------------------------------------------------------------------------
+
+@pytest.fixture
+def night(env, monkeypatch):
+    """Ten names covered, the vendor answering nothing, `seen` = what the repair was asked."""
+    from api.services import halfday_gap
+    sq, trades, pages = env
+    seen: list = []
+    for k, v in (("enabled", lambda: True), ("SETTLE_ENABLED", True), ("_fetch", lambda *a: []), ("_settle_take", lambda: None)):
+        monkeypatch.setattr(bls, k, v)
+    monkeypatch.setattr(sr, "repair_day", lambda sym, d, take, **k: seen.append((sym, d)) or {"flagged": 0, "replaced": 0})
+    monkeypatch.setattr(halfday_gap, "pending_days", lambda *a: [])
+    with bls._lock:
+        bls._covered5.update(f"T{i}" for i in range(10))
+    return seen
+
+
+NAMES = [f"T{i}" for i in range(10)]
+AFTER = datetime(2026, 11, 12, 1, 0, tzinfo=_ET)                 # past midnight, the night of NEW
+
+
+def test_a_resumed_settle_repairs_every_name_not_only_the_ones_to_go(night):
+    for s in NAMES[:8]:
+        bls._progress_add(20261111, s, "5")
+    counts = bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert counts["tickers"] == 2 and [s for s, _d in night] == NAMES and counts["spike"]["tickers"] == 10
+    assert NEW not in sr.pending_days(date(2026, 11, 12), covered=10)
+
+
+def test_one_with_nothing_left_to_settle_too(night):
+    for s in NAMES:
+        bls._progress_add(20261111, s, "5")
+    bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert [s for s, _d in night] == NAMES
+
+
+def test_the_half_days_rebuild_is_every_names_too(night, monkeypatch):
+    from api.services import halfday_gap
+    asked: list = []
+    monkeypatch.setattr(bls, "HALFDAY_GAP_ENABLED", True)
+    monkeypatch.setattr(halfday_gap, "gap_window", lambda d: (1, 2))
+    monkeypatch.setattr(halfday_gap, "done_days", lambda: set())
+    monkeypatch.setattr(halfday_gap, "run_day", lambda d, names, *a, **k: asked.extend(names) or {})
+    for s in NAMES[:8]:
+        bls._progress_add(20261111, s, "5")
+    bls.settle_pass(datetime(2026, 11, 11, 20, 31, tzinfo=_ET))
+    assert asked == NAMES
+
+
+@pytest.mark.parametrize("marked, again", [(7, True), (8, False), (10, False)])
+def test_a_day_marked_over_too_few_of_the_names_is_run_again_once(night, marked, again):
+    """What 12-10 was left as."""
+    for d in (NEW, date(2026, 11, 10), date(2026, 11, 9)):
+        sr.mark_done(d, {"tickers": 10})
+    sr.mark_done(NEW, {"tickers": marked})
+    bls.spike_backfill_step(AFTER)
+    assert (night[:10] == [(s, NEW) for s in NAMES]) is again
+    assert NEW not in sr.pending_days(AFTER.date(), covered=10), "and is whole then"
+
+
+@pytest.mark.parametrize("day, whole", [(date(2026, 11, 9), False), (date(2026, 11, 6), True)])
+def test_only_of_the_last_three_sessions(day, whole):
+    """An older one was marked when fewer names were covered: it is not all done again."""
+    monkey = {20261111: 10, 20261110: 10, 20261109: 10, 20261106: 10, int(day.strftime("%Y%m%d")): 2}
+    real, sr._marks = sr._marks, lambda: monkey
+    try:
+        assert (day not in sr.pending_days(AFTER.date(), days=4, covered=10)) is whole
+    finally:
+        sr._marks = real
+
+
+def test_before_the_names_are_covered_again_nothing_is_concluded(night):
+    with bls._lock:
+        bls._covered5.clear()
+        bls._covered5.add("T0")
+    for d in sr.pending_days(AFTER.date()):
+        sr.mark_done(d, {"tickers": 10})
+    assert bls.spike_backfill_step(AFTER) is None and night == []
+
+
+def test_with_no_name_covered_yet_no_day_is_marked(night):
+    with bls._lock:
+        bls._covered5.clear()
+    assert bls.spike_backfill_step(AFTER) is None and NEW in sr.pending_days(AFTER.date())
+
+
+def test_it_ends_where_it_may_no_longer_run_and_the_day_stays_pending(night, monkeypatch):
+    clock = iter([datetime(2026, 11, 12, 3, 59, tzinfo=_ET)] * 3 + [datetime(2026, 11, 12, 4, 0, tzinfo=_ET)] * 9)
+    got = bls.spike_backfill_step(AFTER, clock=lambda: next(clock))
+    assert got["stopped_after"] == 3 and [s for s, _d in night] == NAMES[:3]
+    assert NEW in sr.pending_days(AFTER.date(), covered=10)
+
+
+def test_the_loop_gives_it_the_clock():
+    import inspect
+    assert "spike_backfill_step(now, clock=lambda: datetime.now(_ET))" in inspect.getsource(bls._settle_loop)
+
+
 def test_F1_the_keys_are_recorded_BEFORE_the_write(env, monkeypatch):
     """A crash between the two never leaves a repaired bar unrecorded: the record raising writes nothing; the write
     raising leaves the key recorded over the vendor's own row (harmless)."""
@@ -275,3 +373,177 @@ def test_F3_a_key_carries_its_ET_day_and_legacy_days_are_a_snapshot(env):
     assert sr.unrecorded_repair_days() == {int(OLD.strftime("%Y%m%d"))}   # the snapshot, NEW not added
     sr.mark_done(NEW, {"tickers": 1, "flagged": 1, "replaced": 1})        # repaired WITH keys: never legacy
     assert sr.unrecorded_repair_days() == {int(OLD.strftime("%Y%m%d"))}
+
+# ---- the overnight session (2026-12-07 on) -----------------------------------------------------------------------
+
+def _overnight(d, step=5, px=60.0):
+    """Quiet bars of `d`'s calendar day outside 04:00-20:00 ET."""
+    out = []
+    for lo, hi in (((0, 0), (4, 0)), ((21, 0), (23, 55))):
+        t = _ts(d, *lo)
+        while t < _ts(d, *hi):
+            out.append({"t": t, "o": px, "h": px + 0.005, "l": px - 0.005, "c": px, "v": 10})
+            t += step * 60
+    return out
+
+
+@pytest.mark.parametrize("tf,step", [("5", 5), ("15", 15)])
+def test_quiet_overnight_bars_flag_no_more_daytime_wicks(env, tf, step):
+    """An ordinary $0.28 wick: over 0.3% of the price, under three times the day's range, and over three times a range
+    the overnight bars have shrunk."""
+    sq, trades, pages = env
+    day = _day(NEW, step)
+    spike = day[10]
+    spike["h"] = max(spike["o"], spike["c"]) + 0.28
+    night = _overnight(NEW, step)
+    sq.put_bars("SPY", tf, day + night)
+    assert sr.flag([(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in day + night]), "the day as it was counted"
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 0, "replaced": 0}
+    assert trades["calls"] == []
+
+
+def test_an_overnight_bar_is_not_judged(env):
+    sq, trades, pages = env
+    night = _overnight(NEW)
+    night[5]["h"] = night[-5]["h"] = 66.0
+    sq.put_bars("SPY", "5", _day(NEW, 5) + night)
+    trades["rows"] = [_trade(NEW, 0, 26, 0, 60.0), _trade(NEW, 23, 31, 0, 60.0)]
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 0, "replaced": 0}
+    assert trades["calls"] == [] and _row(sq, "SPY", "5", night[5]["t"])[2] == 66.0
+
+
+def test_a_day_whose_only_5m_is_overnight_is_repaired_from_its_15m(env):
+    sq, trades, pages = env
+    day = _day(NEW, 15)
+    day[10]["h"] = 66.0
+    sq.put_bars("SPY", "5", _overnight(NEW))
+    sq.put_bars("SPY", "15", day)
+    # (a bar's trades reach its own body: #4744's `overlaps_body`) the trade at the bar's open
+    trades["rows"] = [_trade(NEW, 12, 1, 0, day[10]["o"])]
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+    assert trades["calls"] == [("SPY", _ts(NEW, 12, 0), _ts(NEW, 12, 15))]
+
+
+@pytest.mark.parametrize("t", [(4, 0), (9, 15), (16, 5), (19, 55)])
+def test_the_whole_extended_session_is_still_judged(env, t):
+    sq, trades, pages = env
+    day = _day(NEW, 5, start=(4, 0), end=(20, 0))
+    spike = next(b for b in day if b["t"] == _ts(NEW, *t))
+    spike["h"] = 66.0
+    sq.put_bars("SPY", "5", day + _overnight(NEW))
+    trades["rows"] = [_trade(NEW, t[0], t[1] + 1, 0, spike["o"])]          # (at the bar's open: its body, #4744)
+    assert sr.repair_day("SPY", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+    assert _row(sq, "SPY", "5", spike["t"])[2] < 61
+
+
+def test_a_name_that_trades_round_the_clock_is_judged_at_every_hour(env):
+    sq, trades, pages = env
+    night = _overnight(NEW)
+    night[5]["h"] = 66.0
+    sq.put_bars("BTC-USD", "5", night)
+    trades["rows"] = [_trade(NEW, 0, 26, 0, 60.0)]
+    assert sr.repair_day("BTC-USD", NEW, lambda: None, trade_pages=pages) == {"flagged": 1, "replaced": 1}
+
+
+# ---- review of #4744: a past day's repairs stop by day; trades on another scale; a resume point ----------------------
+
+@pytest.mark.parametrize("ratio", [2.0, 0.1])
+def test_trades_on_another_scale_never_rewrite_a_bar(env, ratio):
+    """A split since the day rescaled the stored rows; the vendor's raw trades are on the old scale. 2:1 forward: the
+    trades sit ~2x above the body (a huge false high); 1:10 reverse: ~0.1x below it (a real wick cut to the body)."""
+    sq, trades, pages = env
+    day = _day(OLD, 15)
+    spike = next(b for b in day if b["t"] == _ts(OLD, 13, 30))
+    spike["h"] = spike["c"] + 4.0                             # a flagged high
+    sq.put_bars("SPLT", "15", day)
+    p = spike["o"] * ratio
+    trades["rows"] = [_trade(OLD, 13, 31, 0, p), _trade(OLD, 13, 40, 0, p + 0.3 * ratio), _trade(OLD, 13, 44, 0, p - 0.1)]
+    got = sr.repair_day("SPLT", OLD, lambda: None, trade_pages=pages)
+    assert got == {"flagged": 1, "replaced": 0, "off_scale": 1}
+    assert round(_row(sq, "SPLT", "15", spike["t"])[2], 4) == round(spike["h"], 4), "left as stored"
+    assert sr.overlaps_body((spike["o"] + 0.5, spike["o"] - 0.2), spike["o"], spike["c"])
+
+
+def _halfday_and_wall(monkeypatch, wall):
+    from api.services import halfday_gap as hg
+    rebuilt: list = []
+    monkeypatch.setattr(bls, "HALFDAY_GAP_ENABLED", True)
+    monkeypatch.setattr(hg, "gap_window", lambda d: (1, 2))
+    monkeypatch.setattr(hg, "done_days", lambda: set())
+    monkeypatch.setattr(hg, "rebuild", lambda sym, d, take, **k: rebuilt.append(sym) or {"written": {}})
+    monkeypatch.setattr(hg, "mark_done", lambda *a: rebuilt.append("MARKED"))
+    monkeypatch.setattr(bls, "_wall_et", lambda: wall)
+    return rebuilt
+
+
+@pytest.mark.parametrize("wall, runs", [(datetime(2026, 11, 12, 8, 30, tzinfo=_ET), False),
+                                        (datetime(2026, 11, 12, 3, 59, tzinfo=_ET), True),
+                                        (datetime(2026, 11, 12, 19, 59, tzinfo=_ET), False),
+                                        (datetime(2026, 11, 12, 20, 0, tzinfo=_ET), True)])
+def test_a_resumed_past_day_repairs_nothing_from_04_00_to_20_00_and_stays_pending(night, monkeypatch, wall, runs):
+    """(review of #4744) a past day cut by a restart and resumed at 08:30 repaired every name with no time check."""
+    rebuilt = _halfday_and_wall(monkeypatch, wall)
+    counts = bls._settle_pass(datetime(2026, 11, 11, 23, 59, tzinfo=_ET), repair_stop=bls.past_day_repair_stop)
+    if runs:
+        assert [s for s, _d in night] == NAMES and rebuilt == NAMES + ["MARKED"]
+        assert NEW not in sr.pending_days(date(2026, 11, 12), covered=10)
+    else:
+        assert night == [] and rebuilt == []
+        assert counts["spike"]["stopped_after"] == 0 and counts["halfday"]["stopped_after"] == 0
+        assert NEW in sr.pending_days(date(2026, 11, 12), covered=10), "left for the backfill"
+
+
+def test_the_run_route_gives_a_past_day_the_stop_and_today_none(night, monkeypatch):
+    import time as _t
+    got: list = []
+
+    def gated(at, repair_stop=None):
+        got.append((at.date(), repair_stop))
+        bls._settle_gate.release()
+        return {}
+    monkeypatch.setattr(bls, "_settle_pass_gated", gated)
+    now = datetime(2026, 11, 12, 22, 0, tzinfo=_ET)
+    for day in ("2026-11-11", "2026-11-12"):
+        assert bls.settle_run_day(day, now=now)[0] == 202
+        for _ in range(200):
+            if len(got) == (1 if day == "2026-11-11" else 2):
+                break
+            _t.sleep(0.01)
+    assert got == [(date(2026, 11, 11), bls.past_day_repair_stop), (date(2026, 11, 12), None)]
+
+
+def test_the_half_day_backfill_stops_where_it_may_no_longer_run(night, monkeypatch):
+    from api.services import halfday_gap as hg
+    rebuilt = _halfday_and_wall(monkeypatch, datetime(2026, 11, 12, 1, 0, tzinfo=_ET))
+    monkeypatch.setattr(hg, "pending_days", lambda *a: [NEW])
+    clock = iter([datetime(2026, 11, 12, 3, 59, tzinfo=_ET)] * 2 + [datetime(2026, 11, 12, 4, 0, tzinfo=_ET)] * 9)
+    got = bls.halfday_backfill_step(AFTER, clock=lambda: next(clock))
+    assert got["stopped_after"] == 2 and rebuilt == NAMES[:2]
+    import inspect
+    assert "halfday_backfill_step(now, clock=lambda: datetime.now(_ET))" in inspect.getsource(bls._settle_loop)
+
+
+def test_a_cut_backfill_resumes_where_it_stopped_not_from_A(night):
+    clock = iter([datetime(2026, 11, 12, 3, 59, tzinfo=_ET)] * 4 + [datetime(2026, 11, 12, 4, 0, tzinfo=_ET)] * 9)
+    bls.spike_backfill_step(AFTER, clock=lambda: next(clock))
+    assert [s for s, _d in night] == NAMES[:4]
+    night.clear()
+    got = bls.spike_backfill_step(AFTER)                      # the next night: the rest only
+    assert [s for s, _d in night] == NAMES[4:] and got["resumed_skipped"] == 4
+    assert NEW not in sr.pending_days(AFTER.date(), covered=10) and sr.progress(NEW) == set(), "marked, point cleared"
+
+
+def test_a_doji_under_five_cents_is_not_off_scale_from_rounding_alone():
+    """(review of #4754) stored to 4 decimals: 0.00996 is stored 0.0100."""
+    assert sr.overlaps_body((0.00996, 0.00996), 0.0100, 0.0100)
+    assert sr.overlaps_body((0.01004, 0.01004), 0.0100, 0.0100)
+    assert not sr.overlaps_body((0.0200, 0.0199), 0.0100, 0.0100)                       # a 2-for-1, however small
+
+
+def test_marking_a_day_clears_resume_points_older_than_the_backfill_reaches(env):
+    from datetime import timedelta as _td
+    far, near = NEW - _td(days=sr.HISTORY_DAYS * 2 + 15), date(2026, 11, 10)
+    sr._progress_add(far, ["A"])
+    sr._progress_add(near, ["B"])
+    sr.run_day(NEW, [], lambda: None)
+    assert sr.progress(far) == set() and sr.progress(near) == {"B"}

@@ -1261,7 +1261,15 @@ describe('the interpreter is PURE', () => {
     // `market_calendar.json`). Both modules are inside this closure, and admitting
     // either edge unscanned would be the hollow widening the notes above warn
     // against. Any OTHER import is still a failure.
-    expect(indicatorsScan.imports).toEqual(['../../lib/marketClock/tradingViewSession.js'])
+    // ⭐ (2026-12-12) `engine/barDateKey.js` (what a daily bar's date is) is a SECOND edge, admitted the same way: scanned
+    // here, a leaf, and `Date` only as a CONSTRUCTOR over the number it is handed (`new Date(t * 1000)`), as in this file.
+    expect(indicatorsScan.imports.sort()).toEqual(['../../lib/marketClock/tradingViewSession.js', './engine/barDateKey.js'])
+    const bdTree = acorn.parse(fs.readFileSync(path.join(path.dirname(INDICATORS), 'engine', 'barDateKey.js'), 'utf8'),
+      { ecmaVersion: 2023, sourceType: 'module' })
+    const bdScan = scan(bdTree, ['Date'])
+    expect(bdScan.findings, 'barDateKey.js reached something outside pure arithmetic').toEqual([])
+    expect(bdScan.imports).toEqual([])
+    expect(scan(bdTree).findings).toEqual(['free identifier: Date'])
     const CLOCK_LIB = path.join(path.dirname(INDICATORS), '..', '..', 'lib', 'marketClock')
     const tvTree = acorn.parse(fs.readFileSync(path.join(CLOCK_LIB, 'tradingViewSession.js'), 'utf8'),
       { ecmaVersion: 2023, sourceType: 'module' })

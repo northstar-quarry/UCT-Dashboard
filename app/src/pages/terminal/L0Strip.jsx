@@ -23,6 +23,7 @@ import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { sessionModel } from '../../components/dashboard/sessionModel'
+import { serverFaceNow } from '../../lib/serverClock'   // (the market's time, not the PC's)
 import AlertBell from '../../components/AlertBell'
 import { activeChannelOf, groupStyle } from './boardModel'
 import styles from './L0Strip.module.css'
@@ -32,9 +33,9 @@ import styles from './L0Strip.module.css'
 const breadthFetcher = (url) => jsonFetcher(url)
 
 function useEtNow() {
-  const [now, setNow] = useState(() => new Date())
+  const [now, setNow] = useState(() => new Date(serverFaceNow()))
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000)
+    const id = setInterval(() => setNow(new Date(serverFaceNow())), 1000)
     return () => clearInterval(id)
   }, [])
   return now

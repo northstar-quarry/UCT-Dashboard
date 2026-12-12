@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script's own function called in an if or a ?: keeps the history of its own runs, only where captured.",
+ "mutants": [
+  {
+   "id": "OF1",
+   "mutant": "any body is taken as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "ownMarkOf(fn).proven && !fn.rt5History && ",
+   "to": "!fn.rt5History && ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "neither is the history of an expression"
+  },
+  {
+   "id": "OF2",
+   "mutant": "a pivot in a function called in an if is drawn from the runs (the live fault)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fn.condUnsafeCalls || ownMarkOf(fn).wrong",
+   "to": "fn.condUnsafeCalls",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "never a wrong value"
+  },
+  {
+   "id": "OF3",
+   "mutant": "the drawing build still refuses every such function",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(",
+   "to": "conditionalHistoryGuard(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "vw-cond-own-function"
+  },
+  {
+   "id": "OF4",
+   "mutant": "a running offset counts as written",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']')\n          && OWN_FN_OFFSETS.has(Number(all[k + 1].value)))",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "neither is the history of an expression"
+  },
+  {
+   "id": "OF5",
+   "mutant": "an average over the chart's own close in the body is taken as the runs'",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "ownMarkOf(fn).proven && !fn.rt5History && ",
+   "to": "ownMarkOf(fn).proven && ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "never a wrong value"
+  },
+  {
+   "id": "OF6",
+   "mutant": "an own function on the right of a v6 `and` runs per call site (not captured)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fnArmHistory(name) && (n.inShortCircuit === true || ",
+   "to": "fnArmHistory(name) && (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "right of v6"
+  },
+  {
+   "id": "OF7",
+   "mutant": "ta.crossover in an own function counts as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "'math.sum', 'ta.cum'])",
+   "to": "'math.sum', 'ta.cum', 'ta.crossover'])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "uncaptured built-in"
+  },
+  {
+   "id": "OF8",
+   "mutant": "a branch inside an own function's body counts as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "OWN_FN_BRANCH_WORDS.has(String(t.value))) { proven = false",
+   "to": "false) { proven = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "a branch inside its body"
+  },
+  {
+   "id": "OF9",
+   "mutant": "any written offset in an own function counts as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "\n          && OWN_FN_OFFSETS.has(Number(all[k + 1].value))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4ArmHistory.test.js",
+   "expectRed": "a function that keeps history"
+  },
+  {
+   "id": "OF10",
+   "mutant": "barssince / valuewhen through an own function count as captured in an if block",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "OWN_FN_WRONG.has(v) || OWN_FN_UNCAPTURED.has(v) ||",
+   "to": "OWN_FN_WRONG.has(v) ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "uncaptured built-in (barssince, valuewhen) is refused"
+  },
+  {
+   "id": "OF11",
+   "mutant": "a function that branches inside and keeps history is served in an if block",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": " || (ownMarkOf(fn).branchy && (fnAnyHistory(fn) || fn.persistCount > 0))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "branches inside and keeps history"
+  }
+ ]
+}

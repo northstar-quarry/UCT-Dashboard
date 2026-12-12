@@ -981,7 +981,15 @@ const ARRAY_NEW = {
   args: ['number', 'any'], returns: 'array', generic: true, minArgs: 0, maxArgs: 2,
   fn: (a, budget, typeArg) => {
     if (a.length === 0) return []
-    const n = a[0]
+    // ⭐ (2026-12-10) an `na` size is an EMPTY array: WITNESSED by
+    // `candlestick-patterns-on-backtest-rddt-1d-2026-11-15` (an `array.new<string>(na)` pushed into and drawn into a
+    // table from column 0, with no leading `na` cell). It stopped the run here by name. ⛔ Only the witnessed form:
+    // an `na` size WITH an initial value is not in the capture and still stops, as do negative / fractional sizes.
+    const naSize = typeof a[0] === 'number' && Number.isNaN(a[0])
+    if (naSize && a.length === 2) {
+      throw new CollectionError('array.new: an `na` size with an initial value has not been measured (only `array.new<T>(na)` is witnessed)')
+    }
+    const n = naSize ? 0 : a[0]
     if (!Number.isInteger(n) || n < 0) {
       throw new CollectionError(`array.new: a size is a whole number of elements, got ${n}`)
     }

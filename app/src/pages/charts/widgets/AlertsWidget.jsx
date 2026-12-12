@@ -14,6 +14,8 @@
 import { useDockedSettingsState } from '../density/widgetDock'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
+import { alertRefusal } from '../../../lib/priceAlert'
+import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
 import { useWorkspace } from '../WorkspaceContext'
 import { useAuth } from '../../../context/AuthContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -142,20 +144,17 @@ export default function AlertsWidget({
   const [ticker, setTicker] = useState('')
   const [dir, setDir] = useState('above')
   const [priceStr, setPriceStr] = useState('')
+  const [addRefused, setAddRefused] = useState(null)
   const cleanTicker = ticker.trim().toUpperCase()
   const canAdd = !!cleanTicker && Number.isFinite(Number(priceStr)) && Number(priceStr) > 0
   const addAlert = useCallback(async () => {
     if (!canAdd) return
-    try {
-      await fetch('/api/watchlist-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym: cleanTicker, target_price: Number(priceStr), direction: dir }),
-      })
-      setTicker('')
-      setPriceStr('')
-      mutate()
-    } catch { /* non-fatal */ }
+    const refused = alertRefusal(await createPriceAlert({ sym: cleanTicker, target_price: Number(priceStr), direction: dir }))
+    setAddRefused(refused)
+    if (refused) return                     // what was typed stays, to be corrected
+    setTicker('')
+    setPriceStr('')
+    mutate()
   }, [canAdd, cleanTicker, priceStr, dir, mutate])
 
   const removeAlert = useCallback(async (id) => {
@@ -199,6 +198,8 @@ export default function AlertsWidget({
               ? (fmtDate(a.triggered_at) ? `Triggered ${fmtDate(a.triggered_at)}` : 'Triggered')
               : (fmtDate(a.created_at) ? `Set ${fmtDate(a.created_at)}` : '')}
           </div>
+          {/* the server's own sentence for an alert it can never check (alert_checkability.note) */}
+          {!isTriggered && a.check_note && <div className={styles.refused} data-testid="alert-check-note">{a.check_note}</div>}
         </div>
         {!isTriggered && (
           <span className={styles.right}>
@@ -349,6 +350,8 @@ export default function AlertsWidget({
         </button>
       </div>
       )}
+
+      {!readOnly && addRefused && <div role="alert" className={styles.refused}>{addRefused}</div>}
 
       {/* Body */}
       <div className={styles.list}>

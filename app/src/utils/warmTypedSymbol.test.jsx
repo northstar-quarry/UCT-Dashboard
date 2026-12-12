@@ -31,6 +31,7 @@ afterAll(() => clock.restore())
 const { warmTypedSymbol, prepareDailyForDisplay, _noteWarmResult, __resetTypedWarm } = await import('./prefetchBars')
 const { memClear, memPeek, memPeekSavedAt, memPut } = await import('./barsMemCache')
 const { dailyCachePaintVerdict } = await import('./marketSession')
+const { LIGHT_PACKS_KEY, __resetLightPacksForTests } = await import('../lib/lightPacks')
 
 const URL_FOR = (s) => `/api/bars/${s}?tf=D&bars=600`
 const bar = (t, c = 1.5) => ({ t, o: 1, h: 2, l: 0.5, c, v: 1 })
@@ -67,6 +68,18 @@ describe('warmTypedSymbol', () => {
     await expect(warmTypedSymbol('GOO', 'D')).resolves.toBe('unknown')
     expect(f).not.toHaveBeenCalled()
     expect(memPeek('GOO', 'D')).toBeNull()
+  })
+
+  it('a stamp from before the packs stopped coming (lib/lightPacks.js) vouches for nothing: asked', async () => {
+    const f = vi.fn(async () => answer('GOO'))
+    vi.stubGlobal('fetch', f)
+    localStorage.setItem('barspack.version', '2026-11-10')
+    localStorage.setItem(LIGHT_PACKS_KEY, '1')
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })   // (a metered line)
+    __resetLightPacksForTests()
+    try {
+      await expect(warmTypedSymbol('GOO', 'D')).resolves.toBe('network')
+    } finally { localStorage.removeItem(LIGHT_PACKS_KEY); Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true }); __resetLightPacksForTests() }
   })
 
   it('a pack-seeded name WITH a today seed: promoted to memory, NO request', async () => {

@@ -463,6 +463,8 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
 #: EV-FRD-D0 != EV-FRD-D0[1]: calendar days since the report changes on EVERY session, so every bar was marked. The
 #: index shows a read's words up to their first bracket, so the reset is said here, for the reads the catalogue derives
 #: as days since (`derive: daysSince`), never a list typed here.
+#: ⭐⭐ (2026-12-12, blind table test, "How often does this stock fill its earnings gap within 10 days?") three of five builds counted
+#: a report where the gap read CHANGED and found 138 gaps where the report dates give 156 to 158.
 DAYS_SINCE_RULE = (
     "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
     "session and falls back to a small number on the session each report becomes known (the session after its report "
@@ -470,7 +472,8 @@ DAYS_SINCE_RULE = (
     "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
     "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
     "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
-    "a report.")
+    "a report. COUNT OR MARK EACH REPORT BY THAT RESET, never by a change in another earnings read (a gap, a surprise, an "
+    "EPS figure): two reports in a row can carry the same value, and such a count misses them.")
 
 
 def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
@@ -485,11 +488,17 @@ def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = Non
 #: ⭐⭐ (2026-12-08 h2h H12) "from THE LAST earnings" is ONE anchor: the latest report's own read, never a restart at
 #: every report (said with the days-since rule whenever the vocabulary serves that read)
 LATEST_REPORT_READ = "EV-FRL-D0"
+#: ⭐⭐ (2026-12-11, class-slice blind grade event_memory-024: "remember the lowest low since the last earnings report and
+#: plot it as a support line" was one line from the latest report only; with the EDGAR past sessions served (#4825), a
+#: line read bar by bar restarts at each report, so its history shows every quarter)
 LATEST_REPORT_RULE = (
-    "ONE REPORT OR EACH: anything 'from / since / at the last (latest, most recent) earnings' is anchored on ONE report, "
-    "the first bar {latest} is known (nothing before it), never restarted at every report; 'each / every earnings' "
-    "restarts at each report. A report made before the open is known on its own session; say which session the anchor "
-    "sits on.")
+    "ONE REPORT OR EACH: an ANCHORED drawing 'from / at the last (latest, most recent) earnings' (an anchored VWAP, a "
+    "level or zone from the report) is anchored on ONE report, the first bar {latest} is known (nothing before it), "
+    "never restarted at every report. A running value read bar by bar 'since the last earnings' (the lowest low, the "
+    "highest high, the return or the volume since the report) is, on each bar, since the report latest AS OF THAT BAR: "
+    "it restarts at EACH report, read from the every-report days-since read (the session where it is lower than the bar "
+    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. A report made "
+    "before the open is known on its own session; say which session the anchor sits on.")
 
 
 def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:

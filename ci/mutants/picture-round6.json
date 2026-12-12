@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Picture door round 6 (feat/picture-round6, 2026-12-11): the picture's own parts checked against the source; the render-and-compare skipped when presence settles every part and the checks agree, a compare alone repairing only a low score, no recheck by default; JavaScript reads supplied, Pine drawings placed by the door-verify bundle, a formula build compared and rebuilt in JavaScript when it scores low. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "S1",
+   "mutant": "a part the picture shows and the source never draws is not a finding",
+   "file": "api/services/picture_parts.py",
+   "from": "        if rx is None or rx.search(text) or re.search(",
+   "to": "        if True or re.search(",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_part_the_picture_shows_that_the_source_never_draws"
+  },
+  {
+   "id": "S2",
+   "mutant": "every picture counts as settled by presence",
+   "file": "api/services/picture_parts.py",
+   "from": "    return bool(parts) and all(isinstance(p, Mapping) and p.get(\"kind\") in PRESENCE_SETTLES for p in parts)",
+   "to": "    return bool(parts)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_only_a_picture_of_presence_settled_parts"
+  },
+  {
+   "id": "S3",
+   "mutant": "a picture the checks agree with is compared anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "        agreed = not missing and not findings and pp.plan_settled_by_presence(plan)",
+   "to": "        agreed = False",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_picture_the_checks_already_agree_with"
+  },
+  {
+   "id": "S4",
+   "mutant": "a compare alone repairs whatever it scores",
+   "file": "api/services/definition_conversation.py",
+   "from": "        compared = pc.findings(diff) if (missing or findings or pc.low(diff)) else []",
+   "to": "        compared = pc.findings(diff)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_compare_alone_repairs_only_a_low_score"
+  },
+  {
+   "id": "S5",
+   "mutant": "the repair is compared again with the recheck off",
+   "file": "api/services/definition_conversation.py",
+   "from": "                second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()",
+   "to": "                second = (compare(repaired) if callable(compare) and first_score is not None",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_compare_alone_repairs_only_a_low_score"
+  },
+  {
+   "id": "S6",
+   "mutant": "a score at the threshold counts as low",
+   "file": "api/services/picture_compare.py",
+   "from": "    return isinstance(score, int) and score < repair_below()",
+   "to": "    return isinstance(score, int) and score <= repair_below()",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_compare_alone_repairs_only_a_low_score"
+  },
+  {
+   "id": "S7",
+   "mutant": "the threshold ignores its env override",
+   "file": "api/services/picture_compare.py",
+   "from": "        return int(os.environ.get(REPAIR_BELOW_ENV, REPAIR_BELOW_DEFAULT))",
+   "to": "        return REPAIR_BELOW_DEFAULT",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_compare_alone_repairs_only_a_low_score"
+  },
+  {
+   "id": "S8",
+   "mutant": "a JavaScript build's declared reads are not supplied",
+   "file": "api/services/picture_compare.py",
+   "from": "            run = ssl.run(source, bars, raw_drawings=True, **supply(bars))",
+   "to": "            run = ssl.run(source, bars, raw_drawings=True)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_javascript_builds_declared_reads_are_supplied"
+  },
+  {
+   "id": "S9",
+   "mutant": "the render does not ask the bundle to place Pine drawings",
+   "file": "api/services/picture_compare.py",
+   "from": "\"tf\": where[1], \"cut\": 0, \"placed\": PINE_PLACED_MAX})",
+   "to": "\"tf\": where[1], \"cut\": 0})",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
+  },
+  {
+   "id": "S10",
+   "mutant": "a Pine drawing script whose drawings were not placed is rendered without them",
+   "file": "api/services/picture_compare.py",
+   "from": "    if (drawings.get(\"ops\") or 0) > 0 and not isinstance(placed, list):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pine_build_is_rendered_through_the_door_verify_engine"
+  },
+  {
+   "id": "S11",
+   "mutant": "a formula build of a picture is rebuilt whatever it scores",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
+   "to": "        if not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_low_scoring_formula_build"
+  },
+  {
+   "id": "S12",
+   "mutant": "the formula picture check is not wired into the picture turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)",
+   "to": "        result = result",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k end_to_end"
+  },
+  {
+   "id": "S13",
+   "mutant": "the bundle places drawings drawn by time",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "      if (!o || !PLACED_FAMILIES.includes(o.family) || !o.props || o.props.xloc === 'bar_time') continue",
+   "to": "      if (!o || !o.props) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.placed.test.js"
+  },
+  {
+   "id": "S14",
+   "mutant": "the bundle ignores the cap on placed drawings",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "      if (out.length >= max) break",
+   "to": "      if (false) break",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.placed.test.js"
+  },
+  {
+   "id": "S15",
+   "mutant": "the bundle places drawings when not asked",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    if (max && drawings && drawings.ops > 0) {",
+   "to": "    if (drawings && drawings.ops > 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.placed.test.js"
+  }
+ ]
+}

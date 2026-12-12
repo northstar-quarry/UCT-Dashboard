@@ -19,6 +19,7 @@ import { adjustColumns, cleanSplitTable } from './adjust'
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
 import { HIST_BASE, lakeSymbol, lakeIndexUrl, takeBootLakeIndex } from './lakeIndex'
+import { stalledFetch } from '../../utils/stalledFetch'
 export const HEADER_NAME = 'X-Ubh-Header'
 /** Pieces in flight at once for one load (the connection is shared: HTTP/2 or 3 to the edge).
  *  ⭐ 24, not 8 (2026-11-18): measured live, a cold 1h ticker with 9 yearly pieces fetched its NEWEST one
@@ -146,7 +147,11 @@ export function createHistorySource(o = {}) {
   const decoder = o.decoder ?? sharedLakeDecoder()
   const indexes = new Map()      // lake symbol -> Promise<index | null>
 
-  const get = (url, signal, priority = null) => doFetch(url, { credentials: 'same-origin', signal, ...(priority ? { priority } : {}) })
+  // ⛔ (2026-12-10) ...GIVEN UP ONCE NOTHING HAS COME FOR A MINUTE (utils/stalledFetch: a slow one still coming never is). A read
+  // that never settled was joined, unanswered, by every later ask for that piece, index or load, for the page's life (its
+  // place among the background pieces comes back sooner: lane.js LAKE_PLACE_MS). It fails as any failed read does; the next
+  // ask is a new request. The clock starts when the request goes out, not while a piece waits its turn.
+  const get = (url, signal, priority = null) => stalledFetch(url, { credentials: 'same-origin', signal, ...(priority ? { priority } : {}) }, { doFetch })
   // which piece is asked when, and at what priority (lane.js): one that a chart waits on at once, any other in turn
   const lane = o.lane ?? createLakeLane()
   const ALWAYS = () => true
@@ -217,7 +222,8 @@ export function createHistorySource(o = {}) {
     asked.get(shared)?.also(use.wanted, use.rank)
     const joined = shared.catch((err) => {
       if (signal?.aborted) throw abortReason(signal)
-      if (err?.name !== 'AbortError') throw err
+      // (or given up for silence, 2026-12-10: this reader has not had a request of its own)
+      if (err?.name !== 'AbortError' && !err?.stalled) throw err
       // asked again through the same door, however deep: a re-ask that is given up in turn is asked again too
       // (review of #2852: adopting the re-ask as it was left a third read with an abort it never asked for)
       return readPiece(url, signal, use)

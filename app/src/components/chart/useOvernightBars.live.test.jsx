@@ -45,6 +45,19 @@ describe('useOvernightBars', () => {
     a.unmount(); b.unmount(); c.unmount()
   })
 
+  it('a failed first read is asked again within seconds, not a minute', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValue({ ok: true, json: async () => ({ bars: [row(T0, 10)], live: true, poll_s: 8 }) })
+    const h = renderHook(() => useOvernightBars({ sym: 'RETRY1', minutes: 5, on: true }))
+    await settle(10)
+    expect(h.result.current.rows).toHaveLength(0)
+    await settle(8_500)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(h.result.current.rows.map((r) => r.t)).toEqual([T0])
+    h.unmount()
+  })
+
   it('off: no read, no subscription, one shared empty result', async () => {
     const { result, rerender } = renderHook((p) => useOvernightBars(p), { initialProps: { sym: 'NVDA', minutes: 5, on: false } })
     const first = result.current

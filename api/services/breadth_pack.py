@@ -41,6 +41,10 @@ def _today_et() -> str:
     return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
 
 
+#: The series the manifest names for a browser's presence probe (app barsPackClient PRESENCE_SAMPLE).
+PRESENCE_SAMPLE = 64
+
+
 def _symbols() -> list:
     """`[(symbol, universe, kind)]` for every served breadth series: the UCT library, every
     published PIT universe's library rows, and the breadth-derived market indicators."""
@@ -118,7 +122,10 @@ def refresh() -> dict:
             return {"ok": True, "version": version, "unchanged": True}
     gz = {i: gzip.compress(json.dumps({"tickers": shards[u]}, separators=(",", ":")).encode(), 6)
           for i, u in enumerate(SHARDS)}
+    # (2026-12-12) the series a browser's presence probe asks for by name (app barsPackClient._presenceSample): this
+    # pack's own, never the stock universe (a light browser holds no daily pack)
     manifest = {"available": True, "version": version, "ticker_count": len(sig),
+                "sample": sorted(x[0] for x in sig)[:PRESENCE_SAMPLE],
                 "bars": PACK_BARS, "shards": [{"idx": i, "universe": u, "tickers": len(shards[u]),
                                                "bytes": len(gz[i])} for i, u in enumerate(SHARDS)]}
     with _lock:

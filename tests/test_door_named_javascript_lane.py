@@ -22,8 +22,13 @@ ASKS = ["plot the 20 SMA as crosses as a JavaScript indicator",
         "label every new 20-bar high with its price as a JavaScript indicator"]
 
 
+#: (2026-12-12, #4890) the source answers the asked "20-bar" / "20 SMA": a build without the member's number is itself a
+#: finding (`door_self_verify.missing_conditions`), which this lane test is not about
+SOURCE_20 = RANGE_JS.replace("default: 14", "default: 20")
+
+
 def js_writes(reply="Plots the 20-bar simple average of the close as crosses."):
-    answer = {"disposition": "script", "name": "20 SMA crosses", "source": RANGE_JS, "reply": reply, "not_built": []}
+    answer = {"disposition": "script", "name": "20 SMA crosses", "source": SOURCE_20, "reply": reply, "not_built": []}
     return _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
               usage=_B(input_tokens=900, output_tokens=400))
 

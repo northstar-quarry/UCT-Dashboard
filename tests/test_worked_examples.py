@@ -24,8 +24,9 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOUSE = json.loads((ROOT / "app/src/components/chart/house/houseIndicators.json").read_text(encoding="utf-8"))
 EXAMPLES = we.all_examples()
-CREATE = {"op": "create", "name": "EMA 20", "outputs": [{"key": "e", "tree": {
-    "type": "call", "name": "ema", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 20}]}}]}
+#: a stand-in answer to ASK (no worked example of ours): it holds the 50 days ASK names, or #4890 rightly sends it back
+CREATE = {"op": "create", "name": "EMA 50", "outputs": [{"key": "e", "tree": {
+    "type": "call", "name": "ema", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 50}]}}]}
 ASK = "show me how stretched price is from the 50 day in ATRs"
 
 

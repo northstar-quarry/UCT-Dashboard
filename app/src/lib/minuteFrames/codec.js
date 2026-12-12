@@ -239,8 +239,9 @@ export function todayInfo(u8) {
 /** Every frame of a RAW today file, decoded one at a time (a full-market day is ~1.9 M rows:
  *  never all of them in memory at once). `refused: true`: a frame this decoder permanently refuses
  *  (FrameError.frame, e.g. a flag bit it does not know) is yielded as `{ refused: true, error, ...header }`
- *  in its place instead of ending the walk (the file's own CRC already proved every byte). */
-export function* todayFrames(u8, { refused = false } = {}) {
+ *  in its place instead of ending the walk (the file's own CRC already proved every byte). `raw: true`: each carries its
+ *  own bytes (`f.raw`, a view). */
+export function* todayFrames(u8, { refused = false, raw = false } = {}) {
   const info = todayInfo(u8)
   const end = u8.length - 12
   let pos = 16, count = 0
@@ -254,6 +255,7 @@ export function* todayFrames(u8, { refused = false } = {}) {
       if (!refused || !(e instanceof FrameError) || !e.frame) throw e
       f = { refused: true, error: e.message, ...e.frame }
     }
+    if (raw) f.raw = u8.subarray(pos, pos + len)
     yield f
     pos += len
     count++

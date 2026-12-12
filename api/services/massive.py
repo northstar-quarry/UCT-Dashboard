@@ -906,6 +906,9 @@ class _MassiveRestClient:
                 "day_close":  _px(day.get("c")),
                 "min_close":  _px((t.get("min") or {}).get("c")),
                 "min_t_ms":   _ns((t.get("min") or {}).get("t")),
+                # (2026-12-11) the minute bar's volume: the 1m post-market pass compares a minute it stored while
+                # that minute was forming with the provider's finished one (ffseed_onemin.quiet_from)
+                "min_v":      (t.get("min") or {}).get("v"),
             }
         # (2026-10-12) WHEN THE DATA IS FROM, beside the rows (their shape is unchanged for
         # every other consumer). `data_at` = the vendor's own per-ticker `updated` stamp at the

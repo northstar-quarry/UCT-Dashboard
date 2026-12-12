@@ -21,6 +21,7 @@
 // Protocol (`main`): ONE JSON object on stdin, ONE on stdout:
 //   in   {lane: 'formula'|'pine', envelope?, working?, revision?, source?, bars: [{t,o,h,l,c,v}], sym, tf, cut, rerunMs}
 //   out  {ok: true, meta, columns, prefix|null, ms}  |  {ok: false, skip: <code>, why?}
+import { shownPlotLabel } from '../labelText'
 import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/authoring/authoringState.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
@@ -62,6 +63,20 @@ export function pineDefinition(source) {
   return { definition: pane.definition }
 }
 
+/** ⭐ (2026-12-10) THE ENGINE'S OWN DISCLOSURES — what the chart could not reproduce as written (a colour, a line style,
+ *  a fold, a dropped drawing) — `meta.disclosures`, the `{name, note}` list the member pane shows. Handed to the door so
+ *  its reply can say it (`door_self_verify.dropped_line`). Only member sentences, bounded; never throws. */
+export function disclosuresOf(def) {
+  const list = def && def.meta && Array.isArray(def.meta.disclosures) ? def.meta.disclosures : []
+  const out = []
+  for (const d of list) {
+    if (!isObj(d) || typeof d.note !== 'string' || !d.note.trim()) continue
+    out.push({ name: typeof d.name === 'string' ? d.name.slice(0, 80) : '', note: d.note.trim().slice(0, 300) })
+    if (out.length >= 8) break
+  }
+  return out
+}
+
 function levelValue(v, def) {
   if (typeof v === 'number' && Number.isFinite(v)) return v
   if (typeof v === 'string' && v.startsWith('$')) {
@@ -76,7 +91,7 @@ export function metaOf(def) {
   const outputs = {}
   for (const p of Array.isArray(def.plots) ? def.plots : []) {
     if (!p || typeof p.key !== 'string') continue
-    const label = (typeof p.label === 'string' && p.label) || (typeof p.title === 'string' && p.title) || p.key
+    const label = (typeof p.label === 'string' && p.label && shownPlotLabel(def, p)) || (typeof p.title === 'string' && p.title) || p.key
     if (p.style === 'hlines') {
       (Array.isArray(p.levels) ? p.levels : []).forEach((lv, i) => {
         const price = levelValue(lv, def)
@@ -86,7 +101,16 @@ export function metaOf(def) {
     }
     const type = p.style === 'histogram' ? 'histogram' : p.style === 'markers' ? 'marker'
       : LINE_STYLES.has(p.style || 'line') ? 'line' : 'other'
-    outputs[p.key] = { type, label, hidden: p.hidden === true }
+    const out = { type, label, hidden: p.hidden === true }
+    // ⭐ (2026-12-11, lane V) a mark's label, for the door's overlap advice (`door_self_verify.check_labels_overlap`):
+    // its text, whether a number is written beside it (`textFrom`), and its side of the bar
+    const mk = type === 'marker' && p.marker && typeof p.marker === 'object' ? p.marker : null
+    if (mk && typeof mk.text === 'string' && mk.text) out.text = mk.text
+    if (mk && typeof mk.textFrom === 'string' && mk.textFrom) out.textFrom = true
+    if (mk && typeof mk.position === 'string') out.position = mk.position
+    // (2026-12-12) its text is drawn in the mark's own colour (`door_self_verify.check_mark_contrast`)
+    if (out.text && typeof p.color === 'string') out.textColor = p.color
+    outputs[p.key] = out
   }
   for (const e of Array.isArray(def.events) ? def.events : []) {
     if (e && typeof e.key === 'string' && !outputs[e.key]) {
@@ -99,18 +123,43 @@ export function metaOf(def) {
 
 const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** ⭐⭐ (2026-12-11, lane G) THE CHART'S SYMBOL AS THE CHART BINDS IT: its ticker AND our store's exchange for it
+ *  (`chartExchange`, what the chart reads from `/api/ticker-meta`). The bind settles `syminfo.mintick`, `syminfo.prefix`,
+ *  the listing fields and a strategy's own symbol fields from that exchange (`ast/bind.js::symbolConstantsWith`); a run
+ *  given the ticker alone refuses such a script `interpret:bind-time-text` where the member's chart draws it. No
+ *  exchange known: the ticker alone, as before. ⛔ The ONE authority: the drawing pass (`doorVerifyDrawings.js`) reads
+ *  this, so the self-check's columns and its drawings bind the same symbol. */
+export function symbolOf({ sym, exchange } = {}) {
+  const ticker = typeof sym === 'string' ? sym : ''
+  return typeof exchange === 'string' && exchange.trim() ? { ticker, exchange: exchange.trim() } : { ticker }
+}
+
+/** ⭐⭐ (2026-12-12, canary session_seasonal-023) THE DEFINITION AS THE CHECK COMPUTES IT: every output shown. A signal that
+ *  only tints the bars or the background is a HIDDEN output its paint reads, and `computeHeadless` lists what is drawn: the
+ *  check got no column for it and read the build as empty. `metaOf` is given the real definition and keeps the real flag. */
+export function checkedOf(def) {
+  return Array.isArray(def.plots) && def.plots.some((p) => p && p.hidden === true)
+    ? { ...def, plots: def.plots.map((p) => (p && p.hidden === true ? { ...p, hidden: false } : p)) } : def
+}
+
+/** A run's columns `{key: (number|null)[]}`: its outputs and events. ⛔ The ONE reader of a check's run, for the three ways
+ *  the check computes a build (this file's, and `doorVerifyDrawings.js`' bar-by-bar and data-fed runs). */
+export function columnsFrom(out) {
+  const columns = {}
+  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
+  return columns
+}
+
 /** The run's columns `{key: (number|null)[]}`, or a skip naming the engine's refusal code. */
-export function columnsOf(def, bars, { sym, tf } = {}) {
+export function columnsOf(def, bars, { sym, tf, exchange } = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true })
+    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  const columns = {}
-  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
-  return { columns }
+  return { columns: columnsFrom(out) }
 }
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
@@ -121,7 +170,8 @@ export function answer(req) {
   try {
     const r = isObj(req) ? req : {}
     const bars = Array.isArray(r.bars) ? r.bars : []
-    const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D' }
+    const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D',
+      exchange: typeof r.chartExchange === 'string' ? r.chartExchange : '' }
     const built = r.lane === 'formula'
       ? formulaDefinition(r.envelope, where, { working: r.working === undefined ? null : r.working, revision: r.revision })
       : r.lane === 'pine' ? pineDefinition(r.source) : { skip: 'unknown-lane' }
@@ -136,7 +186,8 @@ export function answer(req) {
       const p = columnsOf(built.definition, bars.slice(0, bars.length - cut), where)
       prefix = p.skip ? null : p.columns
     }
-    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix, ms: Math.round(ms) }
+    return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix, ms: Math.round(ms),
+      disclosures: disclosuresOf(built.definition) }
   } catch (err) {
     return { ok: false, skip: 'entry-threw', why: String((err && err.message) || err).slice(0, 200) }
   }

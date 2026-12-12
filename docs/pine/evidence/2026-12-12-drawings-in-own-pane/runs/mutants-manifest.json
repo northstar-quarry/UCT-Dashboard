@@ -1,0 +1,149 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "OP-1",
+   "mutant": "own-pane drawings go back to the candles",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "  return own.find(shown) || own[0] || candles",
+   "to": "  return candles",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-2",
+   "mutant": "a hidden series is read before a shown one",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "own.find(shown) || own[0]",
+   "to": "own[0]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-3",
+   "mutant": "a pane's own place in the chart is forgotten",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "  const top = band ? band.top : 0",
+   "to": "  const top = 0",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-4",
+   "mutant": "the price chart's scale is not followed",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "follow: over ? [host, candles] : [host]",
+   "to": "follow: [host]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-5",
+   "mutant": "a fill is split from its lines",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "fills: fills.filter((f) => !over.has(f.a)) }",
+   "to": "fills }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-6",
+   "mutant": "trade marks go into the indicator's pane",
+   "file": "app/src/components/chart/engine/objectPriceMap.js",
+   "from": "if (!marks.length && !SPLIT",
+   "to": "if (!SPLIT",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-7",
+   "mutant": "drawings run over the pane beside",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "    if (m.band) ctx.rect(0, m.band.top, plotRight, m.band.height)\n    else ctx.rect",
+   "to": "    ctx.rect",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-8",
+   "mutant": "a label with no price is placed on the whole chart",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "(m.band ? m.band.top : 0) + (m.band ? m.band.height : height)",
+   "to": "height",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-10",
+   "mutant": "off-pane drawings count as in the pane",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (b >= top && t <= end) inPane.pane += 1",
+   "to": "inPane.pane += 1",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-12",
+   "mutant": "force_overlay is dropped by the translator",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (word === 'true') props[k]",
+   "to": "if (word === 'never') props[k]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-13",
+   "mutant": "force_overlay = false is carried as true",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (word === 'true') props[k]",
+   "to": "if (word) props[k]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-14",
+   "mutant": "force_overlay is dropped by the run",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "if (values[i] === true || values[i] === 1) out[prop] = true; ",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-15",
+   "mutant": "the picture never learns a drawing asked for the price chart",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "p.force_overlay === true ? { overlay: true } : {}",
+   "to": "{}",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectPriceMap.test.js"
+  },
+  {
+   "id": "OP-16",
+   "mutant": "the second scale is never watched",
+   "file": "app/src/components/chart/priceScaleWatch.js",
+   "from": "at = want.map((series)",
+   "to": "at = want.slice(0, 1).map((series)",
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
+  },
+  {
+   "id": "OP-17",
+   "mutant": "the layer paints the price chart's drawings in the pane",
+   "file": "app/src/components/chart/engine/objectLayer.js",
+   "from": "map.over ? splitOverlay(state) : [state, null]",
+   "to": "[state, null]",
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
+  },
+  {
+   "id": "OP-18",
+   "mutant": "the chart places every drawing by the candles",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "              maps = drawingMaps(mine, series, rectOf)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/StockChart.pinScaleWiring.test.js"
+  },
+  {
+   "id": "OP-19",
+   "mutant": "a pan is painted a frame late again",
+   "file": "app/src/components/chart/priceScaleWatch.js",
+   "from": "(chart ? `${priceKey(s)}|${timeKey(chart)}` : priceKey(s))",
+   "to": "priceKey(s)",
+   "rail": "cd app && npx vitest run src/components/chart/priceScaleWatch.test.js"
+  },
+  {
+   "id": "OP-20",
+   "mutant": "a translator change under the same engine number passes",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (word === 'true') props[k]",
+   "to": "if (word === 'never') props[k]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/translatorOutput.test.js"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the member reads the whole reply.",
+ "mutants": [
+  {
+   "id": "SW-1",
+   "mutant": "a reply is cut at 400 again",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "export const SAID_MAX = PATCH_SCHEMA.properties.reply.maxLength",
+   "to": "export const SAID_MAX = 400",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/saidWhole.test.js",
+   "expectRed": "THE FINDING: a recorded reply is shown whole"
+  },
+  {
+   "id": "SW-2",
+   "mutant": "a long reply ends inside a sentence",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  return end > 0 ? head.slice(0, end + 1) :",
+   "to": "  return false ? head.slice(0, end + 1) :",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/saidWhole.test.js",
+   "expectRed": "CONTROL: past the contract it ends at a sentence, and is still bounded"
+  }
+ ]
+}

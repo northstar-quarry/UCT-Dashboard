@@ -50,7 +50,7 @@ def delisted_one(sym: str, response: Response = None, _user: dict = Depends(requ
     rec = delisted_registry.resolve(sym)
     # The registry is loaded from the release and does not change while it runs: both answers
     # are complete, so the member's browser may keep either (api/services/reference_cache.py).
-    reference_cache.allow(response, reference_cache.DELISTED_S)
+    reference_cache.allow(response, reference_cache.DELISTED_S, reference_cache.DELISTED_EDGE_STALE_S)
     if not rec:
         return {"ticker": (sym or "").upper(), "delisted": False}
     return {**rec, "delisted": True}

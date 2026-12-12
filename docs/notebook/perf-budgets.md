@@ -1370,3 +1370,11 @@ the lead's ruling of 2026-12-02 under the owner's standing approval of budget ra
 the budget and get it done", then "always"): max 2,311,169 -> 2,327,553 B (+16,384 B as ONE raise, about 13 KB of
 headroom), listed in `owner_raises`. Moving the columnar codec and the migration behind a dynamic import could give
 most of these bytes back.
+
+## 2026-12-10: +4,096 B for master itself, owner standing approval
+
+The chart-speed merges of 2026-12-10 used what the quiet reload's raise had left: CI read 2,331,708 B at 01eff1f8c3
+against the 2,331,649 B line (+59 B), and the red lane refused every promotion. Raised by the owner's standing approval
+of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,331,649 ->
+2,335,745 B (+4,096 B), listed in `owner_raises`. Loading the old market-pack client on demand should take about 3 KB
+out, after which this raise can come back down.

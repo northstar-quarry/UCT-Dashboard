@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Edits preserve what they did not name (2026-12-11, REPORT-1200 follow-up edit broke something): an add-only follow-up that removes or hides something drawn goes back for its one repair (a soft gate: the last attempt ships with a line saying what was taken away). Every rule, broken once, must turn its rail red. And whole sentences: an orphaned clause joins the sentence before it; the next-report note only over a read whose value is used; a quoted request is one sentence.",
+  "mutants": [
+    {
+      "id": "EP-1",
+      "mutant": "the formula lane never checks an add-only follow-up for what it took away",
+      "file": "api/services/definition_conversation.py",
+      "from": "            envelope = fail_soft(envelope, check_unasked_removals, message, view,",
+      "to": "            envelope = dict(envelope) if True else fail_soft(envelope, check_unasked_removals, message, view,",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_an_add_only\"",
+      "expectRed": "test_at_the_door_an_add_only"
+    },
+    {
+      "id": "EP-2",
+      "mutant": "the gate is hard: the last attempt dead-ends",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"unasked-removal\",",
+      "to": "",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_the_last_attempt_ships\"",
+      "expectRed": "test_at_the_door_the_last_attempt_ships"
+    },
+    {
+      "id": "EP-3",
+      "mutant": "words that take away are read as an add",
+      "file": "api/services/edit_preserve.py",
+      "from": "    return isinstance(message, str) and bool(ADDS.search(message)) and not TAKES_AWAY.search(message)",
+      "to": "    return isinstance(message, str) and bool(ADDS.search(message))",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_words_that_take_away\"",
+      "expectRed": "test_CONTROL_words_that_take_away"
+    },
+    {
+      "id": "EP-4",
+      "mutant": "levels dropped by an add are not read",
+      "file": "api/services/edit_preserve.py",
+      "from": "                lost = [v for v in levels if v not in new and v not in constants]",
+      "to": "                lost = []",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_an_add_that_clears_the_levels\"",
+      "expectRed": "test_THE_FINDING_an_add_that_clears_the_levels"
+    },
+    {
+      "id": "EP-5",
+      "mutant": "a level redrawn as a line counts as lost",
+      "file": "api/services/edit_preserve.py",
+      "from": "                     and o[\"tree\"].get(\"type\") == \"num\" and isinstance(o[\"tree\"].get(\"value\"), (int, float))}",
+      "to": "                     and False}",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_an_add_that_keeps\"",
+      "expectRed": "test_CONTROL_an_add_that_keeps"
+    },
+    {
+      "id": "EP-6",
+      "mutant": "a removed visible line is not read",
+      "file": "api/services/edit_preserve.py",
+      "from": "            if name == \"remove_output\" and key in visible:",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_an_add_that_removes_a_line\"",
+      "expectRed": "test_THE_FINDING_an_add_that_removes_a_line"
+    },
+    {
+      "id": "WS-1",
+      "mutant": "an orphaned clause is left alone",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "    return bool(_ORPHAN.match(s)) and \",\" not in s and len(s) < 120",
+      "to": "    return False",
+      "rail": "python -m pytest tests/test_reply_whole_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_an_orphaned_clause\"",
+      "expectRed": "test_THE_FINDING_an_orphaned_clause"
+    },
+    {
+      "id": "WS-3",
+      "mutant": "the next-report note is said whether or not the read's value is used",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not next_schedule_value_used(source):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_reply_whole_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_read_only_tested\"",
+      "expectRed": "test_THE_FINDING_a_read_only_tested"
+    },
+    {
+      "id": "WS-4",
+      "mutant": "a read whose value is drawn loses the note",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                if len(re.findall(r\"(?<![\\w$.])\" + n + r\"(?![\\w$])\", rest)) > 1:   # more than its own declaration",
+      "to": "                if False:",
+      "rail": "python -m pytest tests/test_reply_whole_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_read_whose_value\"",
+      "expectRed": "test_CONTROL_a_read_whose_value"
+    },
+    {
+      "id": "WS-5",
+      "mutant": "a quoted request keeps its sentence breaks",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "        head = re.sub(r\"(?<=[.!?])\\s+\", \"; \", head.strip()).replace(\"?;\", \";\").replace(\".;\", \";\")   # one sentence in the quote",
+      "to": "        head = head.strip()",
+      "rail": "python -m pytest tests/test_reply_whole_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_quoted_request\"",
+      "expectRed": "test_THE_FINDING_a_quoted_request"
+    }
+  ]
+}

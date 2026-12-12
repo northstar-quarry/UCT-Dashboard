@@ -571,12 +571,14 @@ describe('P2 engine — the remaining ops and guards', () => {
     expect(bad.definition).toBe(d)
   })
 
-  it('ASSUMPTION TARGETS — an assumption naming a slot the result lacks refuses the turn (no mis-disclosure)', () => {
+  it('ASSUMPTION TARGETS — an assumption naming a slot the result lacks claims no slot (no mis-disclosure), and never costs the turn', () => {
     const d = deepFreeze(created())
     const r = applyPatch(d, env({ revision: 0 }, [{ op: 'set_slot', slot: 'value#1', value: 80 }],
       { assumptions: [{ slot: 'value#7', text: 'x' }] }))
-    expect(r.errors[0].code).toBe('assumption:unknown-slot')
-    expect(r.definition).toBe(d)
+    // (ruling 2026-12-12: a note never refuses a build) the words stay on their output; no setting and no value is named
+    expect(r.status).toBe('applied')
+    expect(r.assumptions[0]).toEqual({ output: 'value', text: 'x', source: 'model' })
+    expect(r.mended).toEqual(['assumption:unknown-slot'])
   })
 
   it('NO DEFINITION YET — a first turn that is not a create is refused; a second create is refused', () => {

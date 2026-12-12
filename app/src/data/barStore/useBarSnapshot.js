@@ -7,12 +7,12 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
-import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, useLayerBoard } from '../../components/chart/boardVisibility'
+import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
  *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
  *  value. */
-const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'deviceExt', 'noDataReason', 'grid', 'cacheKey']
+const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'deviceExt', 'noDataReason', 'grid', 'cacheKey', 'extGapFrom']
 const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */
@@ -141,15 +141,20 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       }, smallFromShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))
+      }, promptChange: () => {
+        // (2026-12-11) the device's copy joined the saved one this layer drew (persist `_seen`: a hidden layer is seen by
+        // nobody): drawn at the next quiet moment, so the press that comes flips to it
+        const sh = shownRef.current
+        return !!sh && sh.key === key && sh.snap?.source !== 'device' && s.getBaseSnapshot(key)?.source === 'device'
       } })
       : forwardWhileShown(layer, cb, () => syncCb(), { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
     // shown, or a quiet moment (network `_owe`); its first answer comes as any other's. The layer's show / hide is told on.
-    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer) })
+    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer), unseen: layerOwnHidden(layer) })
     subRef.current = off
     fwdRef.current = f
     const offVis = layer && typeof layer.subscribe === 'function' && typeof off.setHidden === 'function'
-      ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer)) } catch { /* ignore */ } })
+      ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer), layerOwnHidden(layer)) } catch { /* ignore */ } })
       : null
     return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); f.stop(); off() }
   }, [s, key, depth, priority, base, layer])

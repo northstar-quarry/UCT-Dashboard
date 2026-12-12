@@ -58,8 +58,10 @@ export const SWITCH_ROUTE = ['other', 'decision', 'now', 'deferred', 'daily-hold
  *   starting          on, no facts yet                    seeding           on, this timeframe's pack not held yet
  *   gap               held, the minute feed has a regular-session hole today (no intraday copy is served)
  *   ready             held, no hole                       unserved          the device never serves this timeframe
+ *   held:no-room      (2026-12-12, APPENDED: the list is sent by index) held, but a "no room" stands for it: its next
+ *                     build cannot land (an older build may paint)
  */
-export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved']
+export const SWITCH_DS = ['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered', 'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota', 'starting', 'seeding', 'gap', 'ready', 'unserved', 'held:no-room']
 export const SWITCH_COUNTERS = ['superseded', 'abandoned', 'unpressed', 'untracked', 'unclocked', 'overflow', 'released']
 /** (2026-12-09) WHICH RULE HELD A `daily-hold` switch (hooks/useSymbolHandoff dailyHoldWhy). The members' field data
  *  said only `daily-hold`, 2 of 24 within 60 ms; the report now counts each held switch under its rule(s), per trigger:

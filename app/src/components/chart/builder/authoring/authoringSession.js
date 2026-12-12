@@ -38,9 +38,10 @@ import { outputNamer, slotWords } from './readback'
 import { soleCueName, memberCueNames, derivedRowName } from './derivedName'
 import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
+import PATCH_SCHEMA from './patchSchema.json'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
-import { scriptOfDefinition, isUndoAsk, scriptUndoEntry } from './workingScript'
+import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
 import { presetAskOf } from './stylePresets'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
@@ -252,7 +253,24 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
   // ⭐⭐ (2026-12-02) "undo" ABOUT THE WORKING SCRIPT goes back to the version before it, here, with no call (a writer
   // asked to undo would rewrite from memory); with no earlier version, that is said and nothing changes
   if (!before.working && transcript && isUndoAsk(words)) {
-    const back = scriptUndoEntry(transcript)
+    // ⭐ (2026-12-11) a counted undo walks the same stack that many times: each went-back entry stands for its version
+    const steps = undoStepsOf(words)
+    let back = null
+    let went = 0
+    let list = transcript
+    for (let k = 0; k < steps; k += 1) {
+      const e = scriptUndoEntry(list)
+      if (!e) break
+      if (!e.wentBack) { if (!back) back = e; break }
+      back = e
+      went += 1
+      list = [...list, e]
+    }
+    if (back && back.wentBack && steps > 1) {
+      const line = went < steps ? `Went back ${went} change${went === 1 ? '' : 's'}; there is no earlier version of this script.`
+        : `Went back ${went} changes.`
+      back = back.lines ? { ...back, lines: [line] } : { ...back, said: line }
+    }
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
   const typedUndo = typedUndoTurn(before, words, gateCtx)
@@ -308,14 +326,25 @@ export const NO_EARLIER_BUILD = 'There is no earlier version of this indicator t
  * @returns null when the words are no undo or nothing is on the bench, else a `localTurn` result.
  */
 export function typedUndoTurn(before, words, gateCtx = {}) {
-  if (!before || !before.working || !isUndoAsk(words)) return null
+  const steps = before && before.working ? undoStepsOf(words) : 0
+  if (!steps) return null
   const prev = before.history.length ? before.history[before.history.length - 1] : null
   if (!prev || !prev.working) {
     return { ok: false, state: null, changed: false,
       entries: [{ role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] }] }
   }
-  const back = undoTurn(before, gateCtx)
-  return { ok: true, state: back.state, changed: true, entries: [back.entry] }
+  if (steps === 1) {
+    const back = undoTurn(before, gateCtx)
+    return { ok: true, state: back.state, changed: true, entries: [back.entry] }
+  }
+  // ⭐⭐ (2026-12-11, edit_followup-007) "undo the last two changes": back that many versions in ONE step, never to an
+  // empty bench (the earliest version with a build is as far as it goes, and that is said)
+  let index = Math.max(0, before.history.length - steps)
+  while (index < before.history.length && !before.history[index].working) index += 1
+  const out = goBackToTurn(before, index, gateCtx)
+  if (!out) return null
+  const short = out.steps < steps ? [`There ${out.steps === 1 ? 'was' : 'were'} only ${out.steps} earlier version${out.steps === 1 ? '' : 's'} with a build to go back to.`] : []
+  return { ok: true, state: out.state, changed: true, entries: [{ ...out.entry, lines: [...out.entry.lines, ...short] }] }
 }
 
 /**
@@ -520,13 +549,20 @@ export function stackFlipOn(next, prev) {
   return Object.freeze({ ...next, history: [...prev.history, snapshot].slice(-HISTORY_MAX) })
 }
 
-/** The longest description of its own work the dock shows from the assistant. */
-export const SAID_MAX = 400
+/** ⭐⭐ (2026-12-12, canary BASE + BATCH: 122 of 148 formula replies were shown cut mid-sentence) THE MEMBER READS THE WHOLE
+ *  REPLY. The limit was 400 characters (2026-11-16, when replies were one sentence); a formula's reply is 500 to 600 now, so
+ *  its end (what can be changed, the next step, UCT's own check) was never seen, while a script's reply was shown whole. The
+ *  limit is the contract's own, which the door already keeps: nothing it sends is cut here. */
+export const SAID_MAX = PATCH_SCHEMA.properties.reply.maxLength
 
 /** The assistant's description of a change, as plain bounded text; '' when there is none. */
 export function saidOf(reply) {
-  const t = typeof reply === 'string' ? reply.replace(/\s+/g, ' ').trim() : ''
-  return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
+  // the line breaks stay: a short list reads as one (2026-12-12)
+  const t = typeof reply === 'string' ? reply.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : ''
+  if (t.length <= SAID_MAX) return t
+  const head = t.slice(0, SAID_MAX)
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('? '), head.lastIndexOf('! '))
+  return end > 0 ? head.slice(0, end + 1) : `${head.slice(0, SAID_MAX - 1).trimEnd()}…`       // at a sentence, never inside one
 }
 
 /**
@@ -687,17 +723,20 @@ function refusalWithNextStep(refusal, errors, working, gaps) {
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
 /** ⭐⭐ (2026-12-10, picture round 2) a script answer's one planned follow-up (`converseClient.nextStepOf`), on its entry */
-function plannedStep(res) {
-  return res && res.nextStep ? { nextStep: res.nextStep } : {}
+function plannedStep(res, image = null) {
+  return { ...(res && res.nextStep ? { nextStep: res.nextStep } : {}), 
+    // (the words of a turn with a picture say nothing without it, and a press sends the words alone: no such way out there)
+    ...(res && res.couldBeNew === true && !image ? { couldBeNew: true } : {}) }
 }
 
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
   // ⭐⭐ (2026-12-10) `image`: a picture of a chart for THIS turn (`picturePick.js`), sent with the turn and with every
   // repair of it (a script the sandbox refused, a patch this engine refused), as ConverseBox sends it
-  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}) }
+  // ⭐⭐ (2026-12-12) `asNew`: the words are settled as a new indicator (`useIndicatorConversation.makeSeparate`), repairs included
+  const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}), ...(asNew ? { asNew: true } : {}) }
   const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
@@ -718,12 +757,12 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const { settleJs } = await import('./jsScriptAnswer')
     const settled = await settleJs(res,
       (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
-      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
+      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true })
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
@@ -742,7 +781,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
-    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res) }, { script: true, rounds: settled.rounds })
+    return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps], ...plannedStep(res, image) }, { script: true, rounds: settled.rounds })
   }
   if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {
     // ⭐ 2026-11-30 — "what does my saved indicator ATR Extension say on NVDA": the door recognised the question and
@@ -801,7 +840,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   const wantsName = (typeof keepCreateName === 'function' || typeof keepCreateLabel === 'function') && !before.working
   const envelope = wantsName ? nameFromAssistant(current(), named, words, gateCtx, keepCreateName, keepCreateLabel) : named
   const now = current()
-  const out = applyTurn(now, envelope, { gateCtx, memberWords: words })
+  const out = applyTurn(now, envelope, { gateCtx, memberWords: words, doorWords: words })
   const { result } = out
   if (result.status === 'refused') {
     const refusal = said(false, { role: 'uct', kind: 'refusal', codes: (result.errors || []).map((e) => e.code),
@@ -832,9 +871,13 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   if (result.status === 'question') {
     return { ok: true, state: out.state, changed: false, outcome: turn.outcome,
       entries: [{ role: 'uct', kind: 'question', questions: out.state.questions, reply: turn.reply || '',
+        // the door's short line about each choice (`choice_cards`): it helps a member decide, and only the older window drew it
+        ...(Array.isArray(res && res.choice_cards) && res.choice_cards.length ? { cards: res.choice_cards } : {}),
         lines: [...(turn.reply ? [turn.reply] : []), ...gaps, ...out.state.questions.map((q) => q.text)] }] }
   }
   logStudioAction(out.state.lineage, 'preview', { surface: 'studio' })
+  // a detail dropped so that it never cost the build: counted, by its kind only
+  for (const k of new Set((result.mended || []).map((c) => (c.startsWith('assumption:') ? 'mended_note' : 'mended_style')))) logStudioAction(out.state.lineage, k, { surface: 'studio' })
   // ⭐⭐ (2026-12-03, review of #3851) A SECOND INDICATOR BESIDE THE CHANGE: the part of the request that draws in the other
   // place, written by the door as a Pine script of its own (`converseClient.secondIndicatorOf`). Checked and repaired
   // on THIS chart like any script answer, after the change is applied, and offered on its own entry ("Draw it on my
@@ -849,7 +892,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
     // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
     const settled = second.turn === 'js'
-      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted) })
+      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted), words, prior: script ? script.source : null })
       : await settleScript(second, resend,
         { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (!(signal && signal.aborted)) secondEntry = settled.entry
@@ -898,6 +941,50 @@ export function unavailableLines(res) {
   return out
 }
 
+/** Everything about one line of a definition that an undo can bring back: its plot, its formula and the settings it names. */
+function lineFacts(def) {
+  const compute = (def && def.compute) || {}
+  const inputs = new Map(((def && def.inputs) || []).map((x) => [x && x.key, x]))
+  return new Map(((def && def.plots) || []).map((p, i) => {
+    // (a first line with no label of its own wears the indicator's name: that is the name's change, not the line's)
+    const look = JSON.stringify(i === 0 ? { ...p, label: undefined } : p)
+    const read = (look.match(/\$[A-Za-z_]\w*/g) || []).map((r) => inputs.get(r.slice(1)))
+    return [p.key, JSON.stringify([look, (compute.trees && compute.trees[p.key]) || (i === 0 ? compute.ast : null) || null, read])]
+  }))
+}
+
+const UNDO_NAMES_MAX = 4
+const listed = (names) => {
+  const shown = names.slice(0, UNDO_NAMES_MAX)
+  if (names.length > shown.length) return `${shown.join(', ')} and ${names.length - shown.length} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]
+}
+
+/**
+ * ⭐⭐ (2026-12-12, canary edit_followup-001: "a run-on machine description of each output") AN UNDO SAYS IN ONE SENTENCE WHAT
+ * CAME BACK: the lines that differ between the two versions, by name. Read off the two definitions, so it is exact.
+ * @param {string} head  "Undid the last change" / "Went back 3 changes"
+ * @param {object} was  the state undone, @param {object} now  the state restored (it has a build)
+ */
+export function undoneSentence(head, was, now, gateCtx = {}) {
+  const [a, b] = [lineFacts(was && was.working), lineFacts(now.working)]
+  const named = (state, keys) => {
+    const hidden = new Set((state.working.plots || []).filter((p) => p.hidden === true).map((p) => p.key))
+    const outs = (readback(state.working, state, gateCtx).outputs || []).filter((o) => !hidden.has(o.key))
+    return outs.filter((o) => keys.has(o.key)).map((o) => o.name || o.label).filter(Boolean)
+  }
+  const back = named(now, new Set([...b.keys()].filter((k) => a.get(k) !== b.get(k))))
+  const gone = was && was.working ? named(was, new Set([...a.keys()].filter((k) => !b.has(k)))) : []
+  const name = (s) => (s && s.working && s.working.meta && s.working.meta.name) || null
+  const renamed = name(was) && name(now) && name(was) !== name(now)
+  const said = [
+    ...(back.length ? [`${listed(back)} ${back.length > 1 ? 'are back as they were, colours and settings included' : 'is back as it was, colour and settings included'}`] : []),
+    ...(gone.length ? [`${listed(gone)} ${gone.length > 1 ? 'are' : 'is'} gone again`] : []),
+    ...(renamed && !back.length && !gone.length ? [`the name “${name(now)}” is back`] : []),
+  ]
+  return said.length ? `${head}: ${said.join(', and ')}.` : `${head}: the indicator is back as it was before.`
+}
+
 /** Undo the last applied change. @returns null (nothing to undo) | `{state, entry}`. */
 export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (!cur.history.length) return null
@@ -911,9 +998,8 @@ export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (keepFirstBuild && cur.working && !next.working) {
     return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
   }
-  const after = readback(next.working, next, gateCtx)
   return { state: next, entry: { role: 'uct', kind: 'undo', lines: next.working
-    ? ['Undid the last change.', ...(after.outputs || []).map((o) => (o.phrase ? `${o.name || o.label} — ${o.phrase}` : o.sentence)).filter(Boolean)]
+    ? [undoneSentence('Undid the last change', cur, next, gateCtx)]
     : ['Undid the last change. The chart preview is cleared.'] } }
 }
 
@@ -942,11 +1028,10 @@ export function goBackToTurn(cur, index, gateCtx = {}) {
   if (!cur || !Number.isInteger(index) || index < 0 || index >= cur.history.length) return null
   const steps = cur.history.length - index
   const next = undoToState(cur, index)
-  const after = readback(next.working, next, gateCtx)
-  const head = steps === 1 ? 'Undid the last change.' : `Went back ${steps} changes.`
+  const head = steps === 1 ? 'Undid the last change' : `Went back ${steps} changes`
   return { state: next, steps, entry: { role: 'uct', kind: 'undo', lines: next.working
-    ? [head, ...outputLinesOf(after)]
-    : [`${head} The chart preview is cleared.`] } }
+    ? [undoneSentence(head, cur, next, gateCtx)]
+    : [`${head}. The chart preview is cleared.`] } }
 }
 
 /**

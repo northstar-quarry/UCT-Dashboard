@@ -104,10 +104,12 @@ def test_read_all_carries_the_dark_pool_read_and_a_failing_one_takes_no_other_do
     monkeypatch.setattr(pm, "read_analyst", lambda sym: None)
     monkeypatch.setattr(pm, "read_13f", lambda sym: None)
     monkeypatch.setattr(pm, "read_timing", lambda sym: None)
+    monkeypatch.setattr(pm, "read_filed", lambda sym: None)
     monkeypatch.setattr(pm, "read_dp", lambda sym: {"rows": [], "sym": sym})
     assert pm.read_all("SPY")["dp"] == {"rows": [], "sym": "SPY"}
     monkeypatch.setattr(pm, "read_dp", lambda sym: 1 / 0)
-    assert pm.read_all("SPY") == {"oi": None, "analyst": None, "13f": None, "timing": None, "dp": None}
+    assert pm.read_all("SPY") == {"oi": None, "analyst": None, "13f": None, "timing": None, "filed": None,
+                                  "dp": None}
 
 
 def test_the_catalog_row_its_licence_and_the_vocabulary():

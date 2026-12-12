@@ -22,7 +22,9 @@
 // ⛔ NOTHING HERE CALLS A MODEL. ⛔ NOTHING HERE WRITES `meta.semantics`.
 // ⛔ PROSE (`note`, `*.text`) NEVER REACHES THE DEFINITION.
 
-import { namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { cornerOfTable } from './tablePlace'
+import { nameOfTree, namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
+import { followTexts } from './labelFollows'
 import { validatePatchShape, opIndexOf, PATCH_LIMITS } from './patchValidate'
 import {
   modelOf, buildFromModel, fidelityPlan, graftCarried, orderLike, evaluateRowSource, AuthoringError, LEVELS_PLOT_KEY,
@@ -35,14 +37,14 @@ import { BUILDER_INPUTS, chromeInputsFor } from '../builderInputs'
 import { CHART_DEFAULTS } from '../../chartDefaults'
 import {
   INTENTS, intentReadback, markerRequestProblem, presentationVerdict, signalPaintsFor, NO_PAINT,
-  SIGNAL_MARKER_DEFAULT,
+  SIGNAL_MARKER_DEFAULT, ownAlphaOf,
 } from '../authoringIntent'
 import { printFormula } from '../../engine/ast/pine'
 import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/parse'
 import { isBelowADay, intradayHtfRefusal } from '../../engine/ast/interpret'
 import { expandCalls, collapseExpansions, ExpansionRefusal } from '../../engine/ast/callExpansions'
 import { declaredInputs } from '../../engine/ast/lint'
-import { outputTypeOf, outputsOf, treeOutputType, OUTPUT_TYPES } from '../../engine/outputType'
+import { outputTypeOf, outputsOf, treeOutputType, outputTreeOf, OUTPUT_TYPES } from '../../engine/outputType'
 import { evaluability, LANES, STATUS } from '../../engine/evaluability'
 import { signalAlertGate, numericAlertGate, NUMERIC_CONDITIONS } from '../../engine/triggerPolicy'
 import { infoValueOutputExists } from '../../engine/infoValueResolve'
@@ -56,8 +58,9 @@ import { isOwnDataReadTicker } from '../../engine/memberSeries'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
-import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
+import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree, settlePaletteInputs } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
+import { asksForStrength, changesOnlyOnHigherClose, readingLines, softShade, wholeRange } from './houseLines'
 import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
 import { tableProgram, tableSpecOf, tableSpecProblem, cellOutputKeys } from './tables'
 import {
@@ -117,6 +120,17 @@ function scopeOf(model) {
  * reparse is the SAME tree (`astHash`) → not `repaints`.
  * @returns {{source, ast, mode, readback, dialect}}
  */
+
+/** (2026-12-11) Is `tree` a fixed number: number literals joined by arithmetic only (`0`, `-15`, `100 - 30`)? */
+function isConstantNumber(tree) {
+  if (!tree || typeof tree !== 'object') return false
+  if (tree.type === 'num') return typeof tree.value === 'number' && Number.isFinite(tree.value)
+  if (tree.type === 'op' && ['u-', '+', '-', '*', '/'].includes(tree.name) && Array.isArray(tree.args) && tree.args.length) {
+    return tree.args.every(isConstantNumber)
+  }
+  return false
+}
+
 export function gateTree(tree, scope, key, gateCtx = null) {
   // ⭐⭐ U-DAILY (e96) — a daily read (`tf` of D: the last finished day on each bar) is authored on a chart BELOW A
   // DAY only (`crossContext.tfBelowADayCodes`); on any other chart, or one not said, it is refused here as before
@@ -347,6 +361,31 @@ function writeTable(st, spec) {
   m.objects = tableProgram(spec, (k) => m.rows.find((r) => r.key === k).ast, (k) => types.get(k))
 }
 
+/** ⭐⭐ (2026-12-12, canary breadth-004) a label, name, setting or table text the DOOR wrote follows the symbol, market,
+ *  timeframe or source it names (`labelFollows.js`). A text this patch wrote itself is left as the patch wrote it. */
+function followDoorTexts(st, namingBefore, ops, ctx) {
+  const table = tableSpecOfModel(st.model)
+  const frames = [normRequests(ctx.requests).calculationTimeframe, st.requests.calculationTimeframe]
+  const got = followTexts(st.model, namingBefore, {
+    texts: ctx.doorTexts, renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs,
+    rewritten: new Set(ops.map((o) => (o.op === 'set_table' ? 'table' : o.op === 'set_input' && o.input ? o.input.key : null)).filter(Boolean)),
+    frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
+    cellsBefore: table ? table.cells.map((c) => c.text) : null,
+  })
+  if (got.cells) {
+    writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+    // an automatic name or label may BE a table's words (its title, a calculator's row): derived again from the moved ones
+    st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  }
+  st.changes.push(...got.changes)
+  st.followedTexts = got.texts
+}
+
+/** Is this row a YES/NO, which has no line to colour? ⭐⭐ (2026-12-12, state_machine-013, 6 of 6 whole builds refused) a plain 0 or 1 is
+ *  typed as one, but a line at a constant is a LEVEL: the strip on the zero line coloured by state, the very thing the door tells
+ *  the assistant to draw for a squeeze. */
+const isYesNoLine = (row) => treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION && row.ast.type !== 'num'
+
 // ─── ⭐ PHASE 5 — colour-rule / cloud helpers ─────────────────────────────────
 //
 // A RISING rule and an ABOVE/BELOW cloud read a hidden 0/1 column the Builder's
@@ -464,7 +503,7 @@ function setColorRamp(st, op, i, owner, channel) {
   }
   if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
   if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a colour ramp needs a line or histogram.`, { output: row.key })
-  if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+  if (isYesNoLine(row)) {
     throw err('color:condition-output', `"${row.key}" is a yes/no; a colour ramp colours a number.`, { output: row.key })
   }
   const was = colorRuleOf(m, row)
@@ -605,6 +644,7 @@ const OPS = {
     // wears a colour a member chose
     st.model.rows.filter(isNumberLine).forEach((row, n) => { row.color = lineColorAt(n) })
     st.created = true
+    for (const k of keys) st.newLines.add(k)
     // ⭐ a name / label the member gave in their own words is CUSTOM (derivedName.js)
     if (memberNamed(st.memberNames, st.model.name)) st.renamedDefinition = true
     // ⭐ …AND IT IS THE NAME EVEN WHEN THE MODEL PUT ANOTHER ON THE CREATE. ⚰️ Measured
@@ -643,6 +683,7 @@ const OPS = {
       ? { ...newRow(op.key, op.label, op.hidden), [NEW_LINE_FLAG]: true }
       : newRow(op.key, op.label, op.hidden)
     st.model.rows.push(row)
+    st.newLines.add(op.key)
     Object.assign(row, gateTree(op.tree, scopeOf(st.model), op.key, gateCtxOf(st)))
     // ⭐ a number line added beside others takes the first colour none of them wears (`LINE_COLORS`)
     if (isNumberLine(row)) row.color = nextLineColor(st.model.rows.filter((r) => r !== row))
@@ -820,14 +861,18 @@ const OPS = {
     if (op.lineStyle !== undefined) {
       const drawn = op.style !== undefined ? op.style : row.style
       if (!LINE_DRAWN_STYLES.includes(drawn)) {
-        throw err('style:line-style-inert', `"${row.key}" is drawn as ${drawn === 'markers' ? 'markers' : `a ${drawn}`}, which has no line to make ${op.lineStyle}.`, { output: row.key })
+        // ⛔⛔ (2026-12-12, coordinator's ruling) A DETAIL THAT DRAWS NOTHING NEVER COSTS THE MEMBER THE BUILD: a histogram has no
+        // line to dash, so the word is dropped, said in the changes and logged (`mended`); the rest of the op stands
+        st.mended.push('style:line-style-inert')
+        op = { ...op }; delete op.lineStyle
       }
     }
     // ⭐ ROW 42 — `breaks` is a LINE's choice: a histogram or markers have no join.
     if (op.breaks !== undefined) {
       const drawn = op.style !== undefined ? op.style : row.style
       if (!LINE_DRAWN_STYLES.includes(drawn)) {
-        throw err('style:breaks-inert', `"${row.key}" is drawn as ${drawn === 'markers' ? 'markers' : `a ${drawn}`}, which has no line to break.`, { output: row.key })
+        st.mended.push('style:breaks-inert')             // …nor one to break (stats_table-022, -024: two whole builds refused)
+        op = { ...op }; delete op.breaks
       }
     }
     const look = () => ({ color: row.color, width: row.width, style: row.style, hidden: row.hidden,
@@ -835,6 +880,7 @@ const OPS = {
     const from = look()
     for (const f of ['color', 'width', 'style', 'hidden']) if (op[f] !== undefined) row[f] = op[f]
     if (op.hidden !== undefined) st.hiddenSet.add(row.key)
+    if (op.style !== undefined) st.newLines.delete(row.key)          // a style asked for is never second-guessed
     // ⭐ P3 — solid is the default and is written as NO field, so an undashed
     // plot stays byte-identical to one that never had a line style.
     if (op.lineStyle === 'solid') delete row.lineStyle
@@ -922,6 +968,7 @@ const OPS = {
   // ─── ⭐ P3 — levels and fills: presentation the Builder already writes ────
 
   set_levels(st, op, i) {
+    st.levelsAsked = true
     if (!st.model) throw err('definition:none', 'There is no definition yet.')
     const values = op.values
     if (!values.every((n) => typeof n === 'number' && Number.isFinite(n))) {
@@ -998,7 +1045,10 @@ const OPS = {
     // Pine script (`color.red` IS opaque there) and so is not changed in the renderer. The words door chooses the
     // look for the member, so it gives the colour-changing cloud the static band's opacity, ONE constant for both.
     // ⛔ An opacity the member names, or the one an existing band already has, is kept: only an unset one is filled.
-    if (conditional && row.fillOpacity === undefined) row.fillOpacity = FILL_DEFAULT_OPACITY
+    // ⭐⭐ (2026-12-11, lane U) …and only over OPAQUE colours: a cloud whose two colours already carry their own alpha
+    // ("#26a69a40") is drawn as they say (`authoringIntent.ownAlphaOf`), never dimmed twice
+    if (conditional && row.fillOpacity === undefined
+      && !(ownAlphaOf(op.colorAbove) !== null && ownAlphaOf(op.colorBelow) !== null)) row.fillOpacity = FILL_DEFAULT_OPACITY
     if (conditional) {
       let key = op.when
       if (key === undefined) {
@@ -1068,7 +1118,7 @@ const OPS = {
     const row = rowOf(st, op.output)
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour-rule column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a per-bar colour rule needs a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)
@@ -1106,6 +1156,7 @@ const OPS = {
       Object.assign(row, { colorMode: `column:${w.key}`, colorUp: op.up, colorDown: op.down })
     }
     if (oldKey && oldKey !== (row.colorMode || '').slice('column:'.length)) dropHelper(st, oldKey, i)
+    if (needsColours) st.paletteSet.add(row.key)      // (lane U) its two colours become settings (`settlePaletteInputs`)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: op.rule === 'none' ? 'color-rule-removed' : 'color-rule-set', output: row.key,
       rule: op.rule, ...(needsColours ? { up: op.up, down: op.down } : {}), ...(op.when ? { when: op.when } : {}), from: was })
@@ -1175,7 +1226,7 @@ const OPS = {
     const row = owner
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; colour states need a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)
@@ -1198,6 +1249,7 @@ const OPS = {
     delete row.colorGradient
     row.colorMode = `column:${key}`
     row.colorPalette = palette
+    st.paletteSet.add(row.key)       // (lane U) its colours become settings (`settlePaletteInputs`)
     if (oldKey && oldKey !== key) dropHelper(st, oldKey, i)
     st.touched.add(row.key)
     st.changes.push({ op: i, kind: 'color-states-set', output: row.key, states: states.length, otherwise: op.otherwise !== undefined, from: was.rule })
@@ -1220,7 +1272,7 @@ const OPS = {
     if (m.objects && !was) {
       throw err('table:foreign', 'This indicator already draws imported chart objects; a table is not added over them here.')
     }
-    const spec = { position: op.position || (was && was.position) || 'top_right', cells: op.cells.map((c) => ({ ...c })) }
+    const spec = { position: cornerOfTable(op.position, was && was.position, st.ctx.memberWords), cells: op.cells.map((c) => ({ ...c })) }
     const problem = tableSpecProblem(spec, outputTypes(m))
     if (problem) throw err('table:invalid', problem)
     writeTable(st, spec)
@@ -1361,6 +1413,11 @@ function finalChecks(st, input, gateCtx) {
     if (!(st.fills.has(row.key) || st.touched.has(row.key) || st.touched.has(row.fill.with))) continue
     for (const k of [row.key, row.fill.with]) {
       const t = outputTypeOf(def, k)
+      // ⭐⭐ (2026-12-11, gallery high-52w-proximity) A FIXED LEVEL IS A NUMBER: a tree of number literals only (`0`, `-15`)
+      // reads as a yes/no to the sentence rules (0 and 1 are also truth values), so "shade between 0 and -15%" was
+      // refused `fill:not-series` and the band was dropped. A band between two fixed levels, or a line and a level, is
+      // an area between two numbers.
+      if (t && t.type === OUTPUT_TYPES.CONDITION && isConstantNumber(outputTreeOf(def, k))) continue
       if (!t || t.type !== OUTPUT_TYPES.SERIES) {
         throw err('fill:not-series', `"${k}" is ${t && t.type === OUTPUT_TYPES.CONDITION ? 'a yes/no, not a number' : 'not a number line'}; a fill shades between two number outputs.`, { output: row.key })
       }
@@ -1499,6 +1556,70 @@ function hidePaintedConditionLines(st) {
   }
 }
 
+/**
+ * ⭐⭐ (2026-12-11, lane V, visual quality) A TABLE-ONLY BUILD NEVER OPENS AN EMPTY PANE. A statistics table whose
+ * numbers come from hidden outputs (`create placement: 'pane'`, every output `hidden`, then `set_table`) draws
+ * nothing in the pane it asked for: the member gets a blank strip under the chart with a table in its corner
+ * (dev set A stats_table-015 / -029, graded "opens an empty lower pane"). When NOTHING in the build draws a line --
+ * every output hidden, no marker, no level, no paint -- and it carries the door's own table, the build sits on the
+ * price chart, where the table floats over the chart the member is reading. Disclosed. ⛔ A placement the member
+ * named in this change (`set_placement`) is never overruled, and a build that draws anything keeps its pane.
+ */
+function tableOnlyOnPrice(st, ops) {
+  const m = st.model
+  if (!m || (m.placement && m.placement.target === 'price')) return
+  if (ops.some((o) => o && o.op === 'set_placement')) return
+  if (!tableSpecOfModel(m)) return
+  // (a marker is a visible row: `set_marker` shows its output, so `hidden` already says it draws)
+  if (!m.rows.length || m.rows.some((r) => r.hidden !== true)) return
+  if ((Array.isArray(m.levels) && m.levels.length) || (Array.isArray(m.paints) && m.paints.length)) return
+  m.placement = { target: 'price' }
+  st.changes.push({ op: null, kind: 'placement-set', from: 'pane', to: 'price', reason: 'table-only' })
+  st.engineAssumptions.push({ output: m.rows[0].key, source: 'engine',
+    text: 'nothing in this build draws a line, so its table sits on the price chart instead of opening an empty pane' })
+}
+
+/** ⭐⭐ (2026-12-12, lane V) A NEW LINE STARTS OUT DRAWN FOR WHAT IT IS (`houseLines.js`): steps for a value that changes only
+ *  when a higher timeframe closes, and the lines a new pane is read against (0 under a momentum, 70 / 50 / 30 under an RSI). Both are ordinary
+ *  settings afterwards (the line's style, the pane's levels). ⛔ ONLY WHAT THIS PATCH MADE and nobody styled: a stored
+ *  indicator is never restyled by an edit, and a level the patch set, a histogram's own base, or a condition of its own thresholds is enough. */
+function drawNewLinesForWhatTheyAre(st) {
+  const m = st.model
+  // a background this patch put there is a faint tint, unless the member's words name a strength
+  if (Array.isArray(m.paints) && !asksForStrength(st.ctx.memberWords)) {
+    const had = new Set(((st.basePaints) || []).map((p) => JSON.stringify(p)))
+    m.paints = m.paints.map((p) => {
+      if (!p || p.kind !== 'bgcolor' || had.has(JSON.stringify(p))) return p
+      if (Number.isFinite(p.opacity)) return p           // a signal's own shade keeps its own rule (`signalBgPaintOf`)
+      const soft = { ...p }
+      for (const k of ['color', 'colorUp', 'colorDown']) if (typeof soft[k] === 'string' && soft[k] !== NO_PAINT) soft[k] = softShade(soft[k])
+      if (Array.isArray(soft.colorPalette)) soft.colorPalette = soft.colorPalette.map(softShade)
+      return soft
+    })
+  }
+  const isNew = m.rows.filter((r) => st.newLines.has(r.key) && r.ast)
+  for (const row of isNew) {
+    if (row.hidden === true || row.marker || row.style !== 'line' || !isNumberLine(row) || !changesOnlyOnHigherClose(row.ast)) continue
+    row.style = 'stepline'
+    st.changes.push({ op: null, kind: 'line-stepped', output: row.key })
+    st.engineAssumptions.push({ output: row.key, source: 'engine',
+      text: 'drawn as steps: it changes only when the higher timeframe closes' })
+  }
+  // a new pane of a bounded reading shows all of its range, tall enough to read it
+  const range = st.created && !m.placement ? wholeRange(m.rows.filter((r) => isNumberLine(r) && !r.marker).map((r) => r.ast)) : null
+  if (range) m.placement = { target: 'pane', pane: { height: 0.28 }, scale: range }
+  if (!st.created || st.levelsAsked || (m.levels && m.levels.length) || (m.placement && m.placement.target === 'price')) return
+  const shown = m.rows.filter((r) => isNumberLine(r) && !r.marker)
+  if (shown.some((r) => r.style === 'histogram' || r.style === 'baseline')) return
+  const lines = readingLines(shown.map((r) => r.ast))
+  if (!lines) return
+  // thresholds of the member's own ("mark RSI under 25") are the ones to read; the usual ones beside them would mislead
+  if (lines.length > 1 && m.rows.some((r) => r.ast && treeOutputType(r.ast).type === OUTPUT_TYPES.CONDITION)) return
+  m.levels = lines
+  st.changes.push({ op: null, kind: 'levels-set', from: [], to: [...lines], reason: 'house' })
+  st.engineAssumptions.push({ output: shown[0].key, source: 'engine', text: lines.length === 1 ? 'with a line at 0, where it changes sign' : `with the usual lines at ${lines.join(', ')}` })
+}
+
 function runOps(input, ops, ctx) {
   const st = {
     model: null, ctx, changes: [], touched: new Set(), removed: new Set(), requested: new Set(),
@@ -1506,7 +1627,7 @@ function runOps(input, ops, ctx) {
     engineAssumptions: [], replacedForeign: {}, created: false, intentTouched: false, fills: new Set(),
     fillOpacityNamed: new Set(),
     renamedDefinition: false, renamedOutputs: new Set(), memberNames: memberNamePhrases(ctx.memberWords),
-    newPaints: new Set(), hiddenSet: new Set(), calcTouched: false,
+    paletteSet: new Set(), newPaints: new Set(), hiddenSet: new Set(), newLines: new Set(), levelsAsked: false, calcTouched: false, mended: [],
   }
   let namingBefore = null
   if (input) {
@@ -1529,6 +1650,7 @@ function runOps(input, ops, ctx) {
     // The row model BEFORE the patch — what a carried field's conflict is judged against.
     st.baseModel = plan.carry.length ? JSON.parse(JSON.stringify(st.model)) : null
   }
+  st.basePaints = st.model && st.model.paints ? clone(st.model.paints) : null
   for (let i = 0; i < ops.length; i += 1) {
     try {
       OPS[ops[i].op](st, clone(ops[i]), i)
@@ -1539,10 +1661,14 @@ function runOps(input, ops, ctx) {
   }
   if (!st.model) return { ok: false, errors: [{ op: null, code: 'definition:none', message: 'There is no definition yet; the first turn must create one.' }] }
   hidePaintedConditionLines(st)
+  tableOnlyOnPrice(st, ops)
+  drawNewLinesForWhatTheyAre(st)
   // ⭐⭐ THE NAME DESCRIBES THE RESULT (derivedName.js): an auto name and auto
   // labels are re-derived from the patched trees; a custom one is kept.
   st.changes.push(...applyDerivedNaming(st.model, namingBefore,
     { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  followDoorTexts(st, namingBefore, ops, ctx)
+  settlePaletteInputs(st.model.rows, { fresh: st.paletteSet, nameOf: nameOfTree })
   const gateCtx = ctx.gateCtx || {}
   let def
   try {
@@ -1604,7 +1730,13 @@ function authoredTrees(ops) {
 export const NOTE_BY_UCT = 'uct'
 const sourceOf = (a) => (a.by === NOTE_BY_UCT ? 'uct' : 'model')
 
-function checkAssumptions(patchAssumptions, def, authored = new Map()) {
+/**
+ * ⛔⛔ (2026-12-12, coordinator's ruling; picture R13, 4 of 6 runs) A NOTE NEVER COSTS THE MEMBER THE BUILD. "Bollinger multiple 2"
+ * pointed at `bb_upper#1.0`, the 2 the assistant wrote; stored as `bbUpper(close, 20, 2)` that path names nothing, and the
+ * whole build was refused. A pointer is followed by what it pointed AT (the one parameter of that output with that value);
+ * when that is not certain the note keeps its words and loses its pointer. Each is counted in `mended`.
+ */
+function checkAssumptions(patchAssumptions, def, authored = new Map(), mended = []) {
   const all = parameterSlots(def)
   const slots = new Map(all.map((s) => [s.id, s]))
   const keys = new Set(outputsOf(def).map((o) => o.key))
@@ -1627,11 +1759,22 @@ function checkAssumptions(patchAssumptions, def, authored = new Map()) {
           }
         }
       }
-      if (!s) throw err('assumption:unknown-slot', `The assumption names "${a.slot}", which is not a parameter of the result.`)
+      if (!s) {
+        mended.push('assumption:unknown-slot')
+        const id = parseSlotId(a.slot)
+        const node = id && authored.has(id.output) ? nodeAt(authored.get(id.output), id.segs) : undefined
+        const value = node && node.type === 'num' ? node.value : undefined
+        const meant = value === undefined ? [] : all.filter((x) => x.output === id.output && x.value === value)
+        if (meant.length === 1) [s] = meant
+        else {
+          out.push({ ...(id && keys.has(id.output) ? { output: id.output } : {}), text: a.text, source: 'model' })
+          continue
+        }
+      }
       out.push({ slot: s.id, output: s.output, label: s.label, value: s.value, text: a.text, source: 'model' })
     } else if (a.output !== undefined) {
-      if (!keys.has(a.output)) throw err('assumption:unknown-output', `The assumption names "${a.output}", which is not an output.`)
-      out.push({ output: a.output, text: a.text, source: sourceOf(a) })
+      if (!keys.has(a.output)) mended.push('assumption:unknown-output')
+      out.push({ ...(keys.has(a.output) ? { output: a.output } : {}), text: a.text, source: sourceOf(a) })
     } else {
       out.push({ text: a.text, source: sourceOf(a) })
     }
@@ -1692,7 +1835,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   let assumptions
   try {
     const trees = authoredTrees(patch.ops)
-    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees), ...run.st.engineAssumptions,
+    assumptions = [...checkAssumptions(patch.assumptions, run.def, trees, run.st.mended), ...run.st.engineAssumptions,
       ...dataReadAssumptions(trees)]
   } catch (e) {
     if (e instanceof AuthoringError) return refused([{ op: null, code: e.code, message: e.message }])
@@ -1701,7 +1844,7 @@ export function applyPatch(definition, patch, ctx = {}) {
   return {
     ok: true, status: 'applied', definition: run.def, changes: run.changes, errors: [], assumptions,
     intent: run.st.intent, requests: run.st.requests, questions: [],
-    replacedForeign: run.st.replacedForeign, created: run.st.created,
+    replacedForeign: run.st.replacedForeign, created: run.st.created, followedTexts: run.st.followedTexts || [], mended: [...new Set(run.st.mended)],
   }
 }
 

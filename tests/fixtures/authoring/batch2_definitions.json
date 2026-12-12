@@ -676,24 +676,33 @@
         "default": "#c9a84c"
       },
       {
+        "key": "colorState1",
+        "type": "color",
+        "label": "Colour: above zero and rising",
+        "default": "#00e676"
+      },
+      {
+        "key": "colorState2",
+        "type": "color",
+        "label": "Colour: above zero and falling",
+        "default": "#1b5e20"
+      },
+      {
+        "key": "colorState3",
+        "type": "color",
+        "label": "Colour: below zero and falling",
+        "default": "#d50000"
+      },
+      {
+        "key": "colorState4",
+        "type": "color",
+        "label": "Colour: below zero and rising",
+        "default": "#ff9800"
+      },
+      {
         "key": "lineWidth",
         "type": "int",
         "label": "Line width",
-        "default": 1,
-        "min": 1,
-        "max": 10,
-        "step": 1
-      },
-      {
-        "key": "hist_csColor",
-        "type": "color",
-        "label": "hist colour rule colour",
-        "default": "#c9a84c"
-      },
-      {
-        "key": "hist_csWidth",
-        "type": "int",
-        "label": "hist colour rule width",
         "default": 1,
         "min": 1,
         "max": 10,
@@ -713,18 +722,18 @@
         },
         "colorMode": "column:hist_cs",
         "colorPalette": [
-          "#00e676",
-          "#1b5e20",
-          "#d50000",
-          "#ff9800"
+          "$colorState1",
+          "$colorState2",
+          "$colorState3",
+          "$colorState4"
         ]
       },
       {
         "key": "hist_cs",
         "label": "hist colour rule",
         "style": "line",
-        "color": "$hist_csColor",
-        "width": "$hist_csWidth",
+        "color": "#c9a84c",
+        "width": 1,
         "role": "secondary",
         "legend": {
           "decimals": 2
@@ -2097,13 +2106,13 @@
       {
         "key": "corrColor",
         "type": "color",
-        "label": "CORRELATION 20 (SPY Close) colour",
+        "label": "Corr SPY colour",
         "default": "#4ade80"
       },
       {
         "key": "corrWidth",
         "type": "int",
-        "label": "CORRELATION 20 (SPY Close) width",
+        "label": "Corr SPY width",
         "default": 1,
         "min": 1,
         "max": 10,
@@ -2124,7 +2133,7 @@
       },
       {
         "key": "corr",
-        "label": "CORRELATION 20 (SPY Close)",
+        "label": "Corr SPY",
         "style": "line",
         "color": "$corrColor",
         "width": "$corrWidth",

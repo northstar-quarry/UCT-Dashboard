@@ -325,6 +325,40 @@ def transfers_fully(census_row, u, src=None):
         places_orders(u))
 
 
+#: ⭐⭐ PICK ON THE CHART (2026-12-10) — the rail that proves a member can PICK a `confirm = true` input's value on
+#: the chart (the chart arms the pick, the click writes the value, the run then draws). Without it a script whose run
+#: waits for a pick is never credited: nothing a member can do would make it draw.
+PICK_MEMBER_PATH_RAIL = os.path.join(ROOT, "app", "src", "components", "StockChart.pinePick.test.jsx")
+#: The runtime lane's WAIT for a pick: never a wall (the member's next click is what it waits for).
+AWAITING_PICK = "runtime:awaiting-pick"
+
+
+def pick_of(row):
+    """Step 0's pick reading (`coverageMapDoorCensus.measure.test.js::pickReadingOf`), or None."""
+    st = ((row or {}).get("steps") or [{}])[0]
+    p = st.get("pick")
+    return p if isinstance(p, dict) else None
+
+
+def pick_withheld(row, rail=None):
+    """⭐⭐ PICK ON THE CHART — must this row's RUNTIME credit be withheld for a pick? A runtime document with a
+    `confirm = true` input waits for the member (TradingView creates no study until the pick, capture Q-D5), so the
+    door's clean answer (its compile check stands the author's default in) is credited only when the census bound it
+    clean WITH the author's defaults as the picked values (`cleanOnPick`) AND the member's pick path is railed
+    (`rail` exists). A row with no pick reading is not asked."""
+    p = pick_of(row)
+    if p is None:
+        return False
+    rail = PICK_MEMBER_PATH_RAIL if rail is None else rail
+    return not (p.get("cleanOnPick") is True and os.path.exists(rail))
+
+
+def served_on_pick(row, rail=None):
+    """Is this a script the runtime lane serves only once the member picks (and that pick is credited)?"""
+    p = pick_of(row)
+    return p is not None and not pick_withheld(row, rail)
+
+
 def runtime_own_clean(rt_row):
     """⭐ 2026-12-09 (owner decision, delegated): did the RUNTIME lane itself draw this script cleanly at step 0?
     Attached by the runtime lane, installed, nothing lost or withheld, and no refusal of the runtime lane's own
@@ -338,6 +372,8 @@ def runtime_own_clean(rt_row):
     r = rt_row or {}
     st = (r.get("steps") or [{}])[0]
     if st.get("runOwnsDrawings") and not isinstance(st.get("runObjects"), dict):
+        return False
+    if pick_withheld(r):
         return False
     return (bool(r.get("attached")) and st.get("lane") == "runtime" and st.get("installed") is not False
             and st.get("lossVerdict") in ("clean", None) and not st.get("withheldObjects")
@@ -378,6 +414,30 @@ def runtime_admitted(u, admission, closed_bars_served=False):
     return not places_orders(u) and a.get("status") in SERVED_ADMISSION and not a.get("historyOnly")
 
 
+def strategy_markers_served(rt_row, u, admission, prod_row=None):
+    """⭐⭐ OWNER RULING (2026-12-11, delegated; MK-LOOK pinned, engine 105): A STRATEGY WHOSE WITNESSED TRADE MARKERS ARE
+    DRAWN IS SERVED, its markers being its output, when its broker run matches TradingView's. The census states that
+    run as the armed counterfactual (`strategyArmed`, ARMED_SCHEMA): `transfers` is the member door attaching it clean,
+    its broker run finishing on the reference bars with EVERY rule it exercised pinned by MATCHing captures, and its
+    trades drawn or disclosed; `markers.status == "ok"` is the member door drawing its markers by the pinned look.
+    The server must admit it (`admission`, as every runtime credit; closed-bar history is served since 2026-12-10).
+    ⛔ A strategy whose markers are refused by name (unpinned, an unwitnessed order kind, a computed comment, a tie)
+    or whose run does not transfer stays unserved."""
+    if not places_orders(u):
+        return False
+    v = None
+    for row in (rt_row, prod_row):
+        cand = (row or {}).get("strategyArmed")
+        if isinstance(cand, dict) and cand.get("schema") == ARMED_SCHEMA:
+            v = cand
+            break
+    if v is None or v.get("transfers") is not True:
+        return False
+    if ((v.get("markers") or {}).get("status")) != "ok":
+        return False
+    return (admission or {}).get("status") in SERVED_ADMISSION
+
+
 def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
     """⭐⭐ 2026-12-09 — WHICH LANE SERVES THIS SCRIPT on production: `host` (the host lane transfers it fully),
     `runtime` (the runtime lane's own clean result, admitted), `runtime-run-half` (the HOST document, clean but for
@@ -390,6 +450,9 @@ def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
     # ⭐⭐ (owner ruling 2026-12-10) the runtime document's own clean result is credited on closed bars too
     if runtime_admitted(u, admission, closed_bars_served=True) and runtime_own_clean(rt_row):
         return "runtime"
+    # ⭐⭐ (owner ruling 2026-12-11) an order-placing strategy whose witnessed markers are drawn (`strategy_markers_served`)
+    if strategy_markers_served(rt_row, u, admission, prod_row):
+        return "strategy-markers"
     if not runtime_admitted(u, admission):
         return None
     if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:
@@ -460,8 +523,9 @@ def runtime_on_transfers(census_row, orders, killed=False, host_listed=False):
     # answers to the runtime lane's own gates, so the kill list stops it as it stops a runtime attach, and
     # the host known-divergence list (which refuses the host document by name) stops it as it stops a clean
     # host row.
+    # ⭐⭐ PICK ON THE CHART: a runtime attach whose run waits for a pick credits only clean-on-pick, railed (`pick_withheld`)
     return not orders and ((bool(r.get("clean")) and not host_listed) or (
-        bool(r.get("attached")) and st0.get("lane") == "runtime" and not killed) or (
+        bool(r.get("attached")) and st0.get("lane") == "runtime" and not killed and not pick_withheld(r)) or (
         bool(r.get("cleanByRunHalf")) and not killed and not host_listed))
 
 
@@ -1052,6 +1116,9 @@ def runtime_wall_steps(row, src=None):
         if si > 0 and re.match(r"^[A-Za-z_]\w*\s*=\s*0\.0$", (pr.get("text") or "").strip()):
             continue
         g = (pr.get("guard") if pr.get("agrees") is not False else None) or rd.get("code") or pr.get("guard")
+        # ⭐⭐ PICK ON THE CHART: a wait for the member's pick is not a wall
+        if g == AWAITING_PICK:
+            continue
         if not g:
             gs = sorted({r.get("guard") for r in st.get("refusals") or []} - {None}) or [st.get("guard") or "unnamed"]
             g = "host:" + ",".join(gs)
@@ -1059,6 +1126,31 @@ def runtime_wall_steps(row, src=None):
             continue
         out.append((g, _wall_tags(g, pr, rd, facts)))
     return out
+
+
+# ⭐ (2026-12-10) NO-OUTPUT RE-ATTRIBUTION. A runtime-on row's counterfactual summary (`row["runtime"]`,
+# `coverageMapDoorCensus.measure.test.js`) carries the DOOR's guard. When that guard is the host lane's
+# `pine:no-output` ("offers no plot and no alert condition"), the runtime lane was offered the script and DECLINED
+# it for its own reason (step 0's `runtimeDeclined.code`): that decline is the wall the script hits, and ranking the
+# row under `pine:no-output` hid it. Measured on census 9 (5,379 rows): 403 unserved rows carried `pine:no-output`,
+# of which 350 had a runtime decline of another code (pine:builtin 53, runtime:statement 34, pine:function 27, ...);
+# only 53 were a true `runtime:no-output`. The raw host guard is kept beside the wall, so nothing is lost.
+REATTRIBUTED_HOST_GUARDS = frozenset({"pine:no-output"})
+
+
+def runtime_on_wall(row):
+    """{"wall", "hostGuard", "declined", "reattributed"} for a runtime-on census row's counterfactual summary:
+    `wall` is the runtime decline's own code when the door's guard is a re-attributed host guard and the runtime
+    lane declined; otherwise the door's guard unchanged. None when the row has no runtime summary or no guard."""
+    rt = row.get("runtime") or {}
+    host = rt.get("hostGuard", rt.get("guard"))
+    if not host:
+        return None
+    st0 = (row.get("steps") or [{}])[0] or {}
+    declined = rt.get("declined") or (st0.get("runtimeDeclined") or {}).get("code")
+    reattr = host in REATTRIBUTED_HOST_GUARDS and bool(declined)
+    return {"wall": declined if reattr else host, "hostGuard": host, "declined": declined or None,
+            "reattributed": reattr}
 
 
 def runtime_walls_of(row):

@@ -1,6 +1,6 @@
 // The ticker universe the symbol search reads at the keystroke (lib/tickerUniverse.js).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ensureTickerUniverse, ensureCommonShares, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions, __resetTickerUniverseForTests } from './tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions, universeSample, cachedUniverseSample, __resetTickerUniverseForTests } from './tickerUniverse'
 
 const LIST = ['GOOGL', 'GOOG', 'CRBG', 'CRBN', 'NVDA', 'nvo']
 const fetchOk = (symbols = LIST, v = 'abc') => vi.fn(async () => ({ ok: true, json: async () => ({ v, symbols }) }))
@@ -180,5 +180,28 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
     expect(isKnownTicker('ZZSM')).toBe(true)
     __resetTickerUniverseForTests()
     expect(await ensureCommonShares({ fetchImpl: vi.fn(async () => { throw new Error('down') }) })).toBe(false)
+  })
+})
+
+// (2026-12-12, review of #4854) THE PACK PRESENCE PROBE'S SAMPLE: the busiest tickers, from what the browser holds, never a fetch
+describe('universeSample / cachedUniverseSample', () => {
+  const fetchPop = (symbols, pop) => vi.fn(async () => ({ ok: true, json: async () => ({ v: 'p', symbols, pop }) }))
+  it('US1 busiest first (pop 1 = busiest); a tie by A-Z; a ticker with no popularity last, A-Z among them; n honoured', async () => {
+    await ensureTickerUniverse({ fetchImpl: fetchPop(['ZZZ', 'AAA', 'MMM', 'BBB', 'CCC', 'NOP1', 'NOP0'], [2, 2, 1, 5, 3, 0, null]) })
+    expect(universeSample(10)).toEqual(['MMM', 'AAA', 'ZZZ', 'CCC', 'BBB', 'NOP0', 'NOP1'])
+    expect(universeSample(2)).toEqual(['MMM', 'AAA'])
+  })
+  it("US2 no list held: []; the cached sample reads this browser's saved copy and never fetches", async () => {
+    __resetTickerUniverseForTests({ cache: true })
+    expect(universeSample(5)).toEqual([])
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    try {
+      expect(cachedUniverseSample(5), 'nothing held, nothing saved').toEqual([])
+      localStorage.setItem('uct.tickerUniverse', JSON.stringify({ v: 's', at: Date.now(), symbols: ['QQQ', 'SPY', 'IWM'], pop: [2, 1, 3] }))
+      expect(cachedUniverseSample(5)).toEqual(['SPY', 'QQQ', 'IWM'])
+      await new Promise((r) => setTimeout(r, 0))   // (a fetch would leave in a later turn)
+      expect(f, 'never a fetch').not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals(); localStorage.removeItem('uct.tickerUniverse') }
   })
 })

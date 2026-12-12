@@ -1,0 +1,14 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "door verify: a data-fed Pine run keeps its drawing facts (2026-12-11, gallery market-direction-ftd).",
+  "mutants": [
+    {
+      "id": "SD-1",
+      "mutant": "the supplied answer drops the drawing facts",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "      ...(drawings !== undefined ? { drawings } : {}) }",
+      "to": "    }",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
+    }
+  ]
+}

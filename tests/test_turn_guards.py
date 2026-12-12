@@ -331,9 +331,9 @@ def test_a_turn_that_runs_past_the_ceiling_is_answered_by_name_and_the_account_i
     took = time.monotonic() - started
     assert 0.3 < took < 1.2, took                                            # at the ceiling, not when the call ended
     assert r["ok"] is False and r["gate"] == "internal:timeout" and "envelope" not in r
-    # (2026-12-09, communication audit D10) first person, with a way forward (a smaller ask, never a bare retry)
-    assert r["reason"] == ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first "
-                           "and I'll build that, then add the rest.") == conv.TOOK_TOO_LONG
+    # (2026-12-12, coordinator's ruling over audit D10) first person, with a way forward: the same ask again
+    assert r["reason"] == ("I ran out of time building that, so nothing changed. Try it again: a second try can get "
+                           "through.") == conv.TOOK_TOO_LONG
     # recorded as an internal error, so the weekly report counts it
     assert last_turn()["failure_class"] == "internal"
     assert tel.weekly_report(7)["internal_error"]["this"]["turns"] == 1
@@ -384,6 +384,6 @@ def test_the_window_says_the_same_sentence():
     code = "\n".join(line for line in re.sub(r"/\*.*?\*/", "", js, flags=re.S).splitlines() if not line.lstrip().startswith("//"))
     (line,) = [ln for ln in code.splitlines() if ln.startswith("export const TOOK_TOO_LONG = ")]
     from api.services import definition_conversation as dconv
-    assert line == f"export const TOOK_TOO_LONG = \"{dconv.TOOK_TOO_LONG}\"" and "Ask me for just the main part" in line
+    assert line == f"export const TOOK_TOO_LONG = \"{dconv.TOOK_TOO_LONG}\"" and "Try it again" in line
     assert dconv.REFUSALS["internal:timeout"] == dconv.TOOK_TOO_LONG
     assert "  if (g === 'internal:timeout') return TOOK_TOO_LONG" in code

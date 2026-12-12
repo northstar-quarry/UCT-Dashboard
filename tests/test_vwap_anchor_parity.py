@@ -142,7 +142,7 @@ LOW_ANCHOR = O("<", S("close"), N(95))
 
 def test_the_anchored_sums_are_their_own_class_not_a_running_total():
     from api.services import ast_bar_index_shift as bis
-    assert bis.ANCHOR_RESET_CALLS == ("vwapAnchor", "vwapAnchorDev", "cumSince")   # E1: cumSince is an anchored sum too
+    assert bis.ANCHOR_RESET_CALLS == ("vwapAnchor", "vwapAnchorDev", "cumSince", "cummaxSince", "cumminSince")   # E1: cumSince is an anchored sum too
     assert bis.RUNNING_TOTAL_CALLS == ("cum",)
     assert not bis.reads_running_total(C("vwapAnchor", HLC3, LOW_ANCHOR, S("volume")))
 

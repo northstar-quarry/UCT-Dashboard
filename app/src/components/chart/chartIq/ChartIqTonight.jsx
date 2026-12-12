@@ -17,8 +17,9 @@ import { loadRisk } from './chartIqPlan'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { changeLines, overnightUrl, sessionLabel, setupLine, setupsUrl } from './chartIqDaily'
 
-const gold = 'var(--gold, #e3b341)'
-const sub = { color: 'var(--text-muted, #8b949e)', fontSize: 11 }
+// UCT Signature: a ticker is a plain bright link; gold stays for what is current or chosen
+const link = '#f8f7f3'
+const sub = { color: '#93939a', fontSize: 11 }
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then(async (r) => {
   if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e }
@@ -27,7 +28,7 @@ const fetcher = (url) => fetch(url, { credentials: 'include' }).then(async (r) =
 const SWR_OPTS = { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false, dedupingInterval: 300000 }
 
 function SymLink({ sym, onPickSymbol, children }) {
-  const style = { color: gold, fontWeight: 700, textDecoration: 'none', cursor: 'pointer', background: 'none', border: 0,
+  const style = { color: link, fontWeight: 600, textDecoration: 'none', cursor: 'pointer', background: 'none', border: 0,
     padding: 0, font: 'inherit', fontSize: 11 }
   if (typeof onPickSymbol === 'function') {
     return <button type="button" data-sym={sym} style={style} onClick={() => onPickSymbol(sym)}>{children}</button>

@@ -248,7 +248,7 @@ def _heal_env(monkeypatch, clock, call_s, market=ROLL, rows=(), order=None, wind
     monkeypatch.setattr(bf, "_is_intraday_stale", lambda new: False)
     monkeypatch.setattr(bf._sqlite, "put_bars", lambda *a, **k: None)
     monkeypatch.setattr(bf, "market_published_through", _market, raising=False)
-    monkeypatch.setattr(bf, "_mark_tail_verified", lambda t, tf, at: stamped.append(at))
+    monkeypatch.setattr(bf, "_mark_tail_verified", lambda t, tf, at, checked_at=None: stamped.append(at))
     monkeypatch.setattr(bf, "tail_verified_through", lambda *a, **k: max(stamped) if stamped else None)
     return stamped
 
@@ -430,7 +430,7 @@ def test_P6_the_live_streams_watermark_is_not_a_rest_publication_proof(monkeypat
 
     monkeypatch.setattr(bf, "_provider_write", lambda checked_at: bf._NullCheck())
     monkeypatch.setattr(bf, "_delta_intraday", _delta)
-    monkeypatch.setattr(bf, "_mark_tail_verified", lambda t, tf, at: stamped.append(at))
+    monkeypatch.setattr(bf, "_mark_tail_verified", lambda t, tf, at, checked_at=None: stamped.append(at))
     bf._heal_intraday_tail("LIQ", "1", ONE_SHORT)
     assert not stamped or max(stamped) < ROLL
 

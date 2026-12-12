@@ -8,7 +8,7 @@ ticker whose gap was never repaired, and every ticker outside cap_universe, was 
 ⛔ FILL-ONLY (owner's review of #4512). It deletes nothing and overwrites nothing: it INSERTS bars the store lacks.
   * the last SESSIONS trading sessions, the settled one included, and no more;
   * only from a PROVEN answer: Massive's 5m over those sessions, every page status OK and every page read
-    (`minute_frame_publisher.vendor_minute_bars`, the one rule), and only for a session that answer holds bars of. An
+    (`vendor_minutes.vendor_minute_bars`, the one rule), and only for a session that answer holds bars of. An
     error, an empty or a partial answer changes nothing, and a session it does not hold is left alone: nothing is ever
     concluded from silence;
   * a 15m / 30m / 60m bar is inserted only where its whole bucket is missing, in a series the store already holds. A
@@ -95,7 +95,7 @@ def read_proven(sym: str, lo: int, hi: int, minutes: int = 5, take=None) -> list
     from urllib.parse import urlencode
 
     from api.services import bars_fetch
-    from api.services.minute_frame_publisher import vendor_minute_bars
+    from api.services.vendor_minutes import vendor_minute_bars
     bars_fetch._roles.leader_only("provider fetch")
     client = bars_fetch._get_client()
 

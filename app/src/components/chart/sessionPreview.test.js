@@ -3,6 +3,7 @@ import {
   aggregateExtBars,
   applySessionCandle,
   computeSessionTagLines,
+  extTagWord,
   etDateStr,
   etMinutes,
 } from './sessionPreview'
@@ -147,6 +148,13 @@ describe('computeSessionTagLines', () => {
     expect(ext).toMatchObject({ price: 9.7, color: '#f5a623', title: 'Pre', lineVisible: false })
     const post = computeSessionTagLines({ rthBars: rth, session: 'post', extPrice: 9.7, ...colors })
     expect(post.find(l => l._sessionTag === 'ext').title).toBe('Post')
+  })
+  it('an overnight price says Overnight, never Post; at 04:00 the tag is Pre whatever the last quote says', () => {
+    expect(extTagWord({ session: 'post', overnight: true })).toBe('Overnight')
+    expect(extTagWord({ session: 'post', overnight: false })).toBe('Post')
+    expect(extTagWord({ session: 'pre', overnight: true })).toBe('Pre')
+    const night = computeSessionTagLines({ rthBars: rth, extTitle: extTagWord({ session: 'post', overnight: true }), extPrice: 9.7, ...colors })
+    expect(night.find(l => l._sessionTag === 'ext').title).toBe('Overnight')
   })
   it('omits the ext tag when there is no live ext price', () => {
     const lines = computeSessionTagLines({ rthBars: rth, session: 'pre', extPrice: null, ...colors })

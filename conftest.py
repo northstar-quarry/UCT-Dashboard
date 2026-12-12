@@ -1525,6 +1525,15 @@ if not _INERT_IN_PRODUCTION:
     os.environ.setdefault("SCREENER_SNAPSHOT_WARM_ENABLED", "0")
 
 
+# ─── the door's call shape: FORCED under pytest (2026-12-11) ────────────────
+#
+# Production's default is `auto` + strict + a re-ask with adaptive thinking (`api/services/door_call_shape.py`). The
+# suite's ~20 door test files assert the request a lane sends (`tool_choice`, the last user message), written for the
+# forced call; they keep asserting it. `tests/test_door_call_shape.py` sets `auto` itself and proves the default, the
+# request it sends, the re-ask, the thinking replay and the strict-schema rules.
+os.environ.setdefault("DOOR_CALL_SHAPE", "forced")
+
+
 # ─── the RS envelope store: OFF under pytest ───────────────────────────────
 #
 # `api/services/signature/rs_store.py` keeps a built RS envelope in a sqlite file

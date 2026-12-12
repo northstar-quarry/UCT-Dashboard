@@ -280,3 +280,12 @@
 :global(.uct-frame) .dirBtnBelow.dirBtnOn { background: none; font-weight: 700; }
 :global(.uct-frame) .dirBtnOn::after { content: ''; position: absolute; left: 7px; right: 7px; bottom: 0; height: 2px; border-radius: 2px; background: currentColor; }
 :global(.uct-frame) .status { text-transform: none; letter-spacing: 0; font-size: 0.72em; }
+
+/* why an alert was not set, or can never be checked: the server's own sentence */
+.refused {
+  color: var(--danger-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 8px;
+  overflow-wrap: anywhere;
+}

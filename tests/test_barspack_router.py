@@ -46,6 +46,17 @@ def test_manifest_present_short_cache(monkeypatch):
     assert "max-age=300" in r.headers["cache-control"]
 
 
+def test_the_sparkline_file_is_served(monkeypatch):
+    body = gzip.compress(json.dumps({"asof": "2026-08-13", "tickers": {"AAPL": "+A"}}).encode())
+    monkeypatch.setattr(ds, "get_bytes", lambda k: body if k == "barspack/2026-08-14/spark.json.gz" else None)
+    r = _client().get("/api/barspack/2026-08-14/spark")
+    assert r.status_code == 200
+    assert r.json()["tickers"] == {"AAPL": "+A"}
+    assert "immutable" in r.headers["cache-control"]
+    assert _client().get("/api/barspack/nope/spark").status_code == 404
+    assert _client().get("/api/barspack/2026-08-15/spark").status_code == 404
+
+
 def test_shard_served_gzipped_and_decodes(monkeypatch):
     payload = gzip.compress(json.dumps({"format": 1, "tickers": {"AAPL": {}}}).encode())
     seen = {}

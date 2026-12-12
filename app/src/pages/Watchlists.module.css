@@ -2206,3 +2206,12 @@
 
 /* Scanner widget: a yes/no criterion column shows a quiet check for every stock that met it. */
 .checkCell { color: var(--widget-text, var(--text-muted, #a9a59b)); font-weight: 600; }
+
+/* why an alert was not set, or can never be checked: the server's own sentence */
+.alertRefused {
+  color: var(--danger-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 8px;
+  overflow-wrap: anywhere;
+}

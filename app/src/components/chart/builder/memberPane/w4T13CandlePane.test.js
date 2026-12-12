@@ -109,10 +109,23 @@ describe('W4-T13 - the document', () => {
     // force_overlay over a script that is not an overlay asks for the price chart
     expect(why(`plotcandle(${full}, force_overlay = true)`, H.replace('overlay = true', 'overlay = false')))
       .toMatch(/force_overlay = true/)
-    // v4 candles carry a transparency default no capture shows
-    expect(why('plotcandle(open, high, low, close, "C", color.green, color.green, bordercolor = color.green)',
-      H.replace('@version=6', '@version=4').replace('indicator(', 'study(')))
-      .toMatch(/v4 candle have no capture/)
+    // ⭐ (2026-12-11) a v4 candle is captured (`vw-candle-v4-colours`), its defaults included: one that leaves a colour
+    // to its default is DRAWN in it (wick #737375, border #000000), on this lane too
+    const v4 = door(`${H.replace('@version=6', '@version=4').replace('indicator(', 'study(')}plotcandle(open, high, low, close, "C", color = color.green)\nplot(mn, "mn")\n`, 'u_t13_w4')
+    expect(v4.ok, JSON.stringify(v4.runtimeDeclined)).toBe(true)
+    const row = v4.definition.plots.find((p) => p.style === 'candles')
+    expect(row, JSON.stringify(v4.definition.plots.map((p) => p.style))).toBeTruthy()
+    expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+  })
+
+  it('⭐ a v4 candle that writes every colour is drawn, as the v4 capture shows (vw-candle-v4-colours K2)', () => {
+    const v4 = '//@version=4\nstudy("cndl", overlay = true)\nplot(close, "c")\n'
+    const d = door(`${v4}plotcandle(open, high, low, close, "C", color.orange, color.purple, bordercolor = color.teal)\n`, 'u_t13_v4')
+    expect(d.ok, JSON.stringify(d.runtimeDeclined)).toBe(true)
+    const row = d.definition.plots.find((p) => p.style === 'candles')
+    expect(row, JSON.stringify(d.definition.plots.map((p) => p.style))).toBeTruthy()
+    expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+    expect(validateDefinition(d.definition).ok).toBe(true)
   })
 
   it('…and a hidden one (display.none) or an overlay\'s force_overlay is not withheld', () => {

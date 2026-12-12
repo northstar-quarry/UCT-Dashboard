@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-11, visual quality): the Levels guide a member typed is readable on both chart themes (contrast >= 3), never 12% white (graded 'very faint' on four dev-set A builds).",
+  "mutants": [
+    {
+      "id": "LV-1",
+      "mutant": "the guide is 12% white again (the finding)",
+      "file": "app/src/components/chart/builder/buildDefinition.js",
+      "from": "  color: '#787B86', width: 1,",
+      "to": "  color: 'rgba(255,255,255,0.12)', width: 1,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/levelsGuideVisible.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "LV-2",
+      "mutant": "the guide grey at 30% alpha: still too faint",
+      "file": "app/src/components/chart/builder/buildDefinition.js",
+      "from": "  color: '#787B86', width: 1,",
+      "to": "  color: 'rgba(120,123,134,0.3)', width: 1,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/levelsGuideVisible.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "LV-3",
+      "mutant": "a build's guide no longer carries the house style",
+      "file": "app/src/components/chart/builder/buildDefinition.js",
+      "from": "levels: [...levels], ...LEVELS_GUIDE }]",
+      "to": "levels: [...levels], color: 'rgba(255,255,255,0.12)', width: 1 }]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/levelsGuideVisible.test.js",
+      "expectRed": "THE FINDING"
+    }
+  ]
+}

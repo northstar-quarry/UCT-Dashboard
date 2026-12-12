@@ -16,6 +16,9 @@
    "w9-x3-oca-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-CLOSE-ENTER": [
+   "s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10"
+  ],
   "B-COMM-CONTRACT": [
    "w9-k2-commission-contract-rddt-1d-2026-11-15"
   ],
@@ -72,6 +75,9 @@
   ],
   "B-EXIT-GAP-ORDER": [
    "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
+  "B-EXIT-LEVELS": [
+   "s1q-q-s1k-rel-and-abs-rddt-1d-2026-12-10"
   ],
   "B-EXIT-LIFE": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
@@ -135,6 +141,26 @@
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x3-oca-rddt-1d-2026-11-15"
   ],
+  "B-IMMEDIATE": [
+   "s1q-b-immediate-rddt-1d-2026-12-10",
+   "s2-breakout-stop-aapl-1d-2026-12-12"
+  ],
+  "B-IMMEDIATE-MISS": [
+   "s1q-b-immediate-rddt-1d-2026-12-10",
+   "s2-breakout-stop-aapl-1d-2026-12-12"
+  ],
+  "B-LEVEL-TICK": [
+   "macd-shortlong-strategy-is-rddt-1d-2026-11-18",
+   "opt-slippage-price-orders-rddt-1d-2026-12-10",
+   "s1q-b-immediate-rddt-1d-2026-12-10",
+   "s1q-q-s1k-rel-and-abs-rddt-1d-2026-12-10",
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "w9-p1-on-close-rddt-1d-2026-11-15",
+   "w9-q-s1e-live-past-rddt-1d-2026-11-15",
+   "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
+   "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
+   "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
   "B-MARGIN": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
    "w9-k2-commission-contract-rddt-1d-2026-11-15",
@@ -177,6 +203,10 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-MODIFY": [
+   "opt-slippage-price-orders-rddt-1d-2026-12-10",
+   "s2-breakout-stop-aapl-1d-2026-12-12"
+  ],
   "B-OCA": [
    "w9-x3-oca-rddt-1d-2026-11-15"
   ],
@@ -184,12 +214,27 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-PAST-AT-ENTRY": [
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "s2-slippage-aapl-1d-2026-12-12"
+  ],
   "B-PATH": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x3-oca-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
+  ],
+  "B-POC": [
+   "s1b-v4-margin-g4-rddt-1d-2026-12-10",
+   "s2-on-close-aapl-1d-2026-12-12",
+   "w9-p1-on-close-rddt-1d-2026-11-15"
+  ],
+  "B-POC-COST": [
+   "w9-p1-on-close-rddt-1d-2026-11-15"
+  ],
+  "B-POC-PYR": [
+   "w9-p1-on-close-rddt-1d-2026-11-15"
   ],
   "B-PYR": [
    "w9-d11-late-first-use-rpt-rddt-1d-2026-11-16",
@@ -211,11 +256,27 @@
    "w9-x3-oca-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-QTY-COMM": [
+   "s1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10"
+  ],
+  "B-QTY-LEVEL": [
+   "s2-breakout-stop-aapl-1d-2026-12-12"
+  ],
+  "B-QTY-OPEN": [
+   "s1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10",
+   "s1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10",
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "s2-pyramid-aapl-1d-2026-12-12",
+   "w9-q-s1b-v4-shape-e-rddt-1d-2026-12-10"
+  ],
   "B-QTY-REVERSE": [
    "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
   ],
   "B-QTY-REVERSE-M0": [
    "macd-shortlong-strategy-is-rddt-1d-2026-11-18"
+  ],
+  "B-QTY-SLIP": [
+   "s2-slippage-aapl-1d-2026-12-12"
   ],
   "B-REVERSE": [
    "w9-r1-risk-ddown-rddt-1d-2026-11-15"
@@ -240,8 +301,34 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-ROUND-ENTRY": [
+   "s2-breakout-stop-aapl-1d-2026-12-12"
+  ],
   "B-ROUND-LEVEL": [
    "macd-shortlong-strategy-is-rddt-1d-2026-11-18"
+  ],
+  "B-ROUND-LIMIT": [
+   "opt-slippage-price-orders-rddt-1d-2026-12-10",
+   "s1q-b-immediate-rddt-1d-2026-12-10",
+   "s2-exit-with-entry-aapl-1d-2026-12-12"
+  ],
+  "B-ROUND-LONG": [
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "s2-slippage-aapl-1d-2026-12-12"
+  ],
+  "B-ROUND-MARK": [
+   "s2-breakout-stop-aapl-1d-2026-12-12",
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "s2-on-close-aapl-1d-2026-12-12",
+   "s2-pyramid-aapl-1d-2026-12-12",
+   "s2-slippage-aapl-1d-2026-12-12"
+  ],
+  "B-ROUND-QTY": [
+   "s2-breakout-stop-aapl-1d-2026-12-12",
+   "s2-exit-with-entry-aapl-1d-2026-12-12",
+   "s2-on-close-aapl-1d-2026-12-12",
+   "s2-pyramid-aapl-1d-2026-12-12",
+   "s2-slippage-aapl-1d-2026-12-12"
   ],
   "B-ROUND-TRAIL": [
    "w9-x1-trail-rddt-1d-2026-11-15"
@@ -262,6 +349,11 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-SLIP-PRICE": [
+   "opt-slippage-price-orders-rddt-1d-2026-12-10",
+   "s2-slippage-aapl-1d-2026-12-12",
+   "w9-p1-on-close-rddt-1d-2026-11-15"
+  ],
   "B-SLIPPAGE": [
    "w9-k4-slippage-rddt-1d-2026-11-15"
   ],
@@ -271,6 +363,18 @@
   ],
   "B-TICK-HIST": [
    "w9-p3-every-tick-history-rddt-1d-2026-11-15"
+  ],
+  "B-TICK-PRICES": [
+   "macd-shortlong-strategy-is-rddt-1d-2026-11-18",
+   "opt-slippage-price-orders-rddt-1d-2026-12-10",
+   "s1b-v4-margin-g1-rddt-1d-2026-12-10",
+   "s1b-v4-margin-g3-rddt-1d-2026-12-10",
+   "s1b-v4-margin-g4-rddt-1d-2026-12-10",
+   "s1b-v4-margin-g5-rddt-1d-2026-12-10",
+   "s1q-b-immediate-rddt-1d-2026-12-10",
+   "s1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10",
+   "s1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10",
+   "s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10"
   ],
   "B-TRAIL": [
    "w9-x1-trail-rddt-1d-2026-11-15"
@@ -337,6 +441,10 @@
   ],
   "B-WHEN": [
    "w9-q-s1p-when-rddt-1d-2026-11-15"
+  ],
+  "MK-LOOK": [
+   "s1q-q-s1k-rel-and-abs-rddt-1d-2026-12-10",
+   "w9-mk1-markers-rddt-1d-2026-12-10"
   ]
  }
 }

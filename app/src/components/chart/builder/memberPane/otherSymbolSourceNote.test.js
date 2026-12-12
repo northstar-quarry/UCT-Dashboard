@@ -71,13 +71,14 @@ describe('2. both member-door paths carry it, on the saved document', () => {
   // named, and therefore no disclosure owed on that path. The runtime document's disclosure line stays in the door for
   // the own-pane other-symbol supply (the request unit's branch); its rail belongs with that supply, which mints one.
   // Fred RS reads SP:SPX through the HOST document's run half, and carries the note there (section 4).
-  it('the RUNTIME path: another symbol on its own pane is declined by name, so no runtime document carries a note', () => {
+  // ⭐⭐ (2026-12-10) THAT SUPPLY NOW MINTS ONE: the runtime document carries the host translation's spelling table
+  // (`meta.otherSymbols`), the chart fetches SPY by it, and the run reads it by the host's rules
+  // (`runtimeOtherSymbolState.test.js`). So the runtime document owes, and carries, the ruled note.
+  it('the RUNTIME document: another symbol on its own pane is drawn bar by bar, and carries the note', () => {
     const built = runtimeLane(OTHER_RT)
-    expect(built.ok).toBe(false)
-    expect(built.runtimeDeclined && built.runtimeDeclined.code).toBe('runtime:request')
-    expect(built.runtimeDeclined.why).toMatch(/another symbol/)
-    expect(sourceNotes(built)).toEqual([])
-    expect(saved(built)).toEqual([])
+    expect(built.ok, JSON.stringify(built.runtimeDeclined || built.reason)).toBe(true)
+    expect(built.definition.compute.kind).toBe('runtime')
+    expect(saved(built).map((n) => n.note)).toEqual([RULED])
   })
 })
 

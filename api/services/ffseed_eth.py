@@ -33,7 +33,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from api.services import ffseed
+from api.services import ffseed, ffseed_known_wrong, spike_share
 from api.services import ffseed_format as fmt
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,33 @@ def deadline_s() -> int:
     return ffseed._int_env("FFSEED_ETH_DEADLINE_S", 270)
 
 
+# ── LATE REPORTS (2026-12-11): the previous session is read ONCE more ───────────────────────────────────────────────────
+# The night's extended-hours check found 10 charts (MU, DT, ABBV, UAL, XLF, BAC, PSX, WELL, WHR; 12-04..12-09, regular
+# hours and the 09:00 hour) where the server's hour held MORE volume than the device pack's, in round steps (+100,000):
+# block trades reported late. The server's rows took a later vendor read; the worker reads a session once, in that
+# session's quiet gap, and never again, so its packs kept the early numbers for as long as they held that session.
+# So each extended-pack symbol's PREVIOUS session is read once more, a day later: the 5m / 15m inside the night's
+# intraday pass (`ffseed_intraday.complete_session`: its one request a symbol and timeframe starts a session earlier,
+# no extra call; 30m / 60m are re-derived over the same days, as always) and the 1m inside the post-close 1m pass
+# (`ffseed_onemin.backfill`: a symbol it reads anyway starts a session earlier; one it would skip, the prewarm keeping
+# it current, gets ONE paced read of that session alone, after everything else, and never in the build's own pass, so the
+# 21:00 ET build bound (#4752) is not touched). Off: FFSEED_ETH_REREAD=0.
+
+def reread_enabled() -> bool:
+    return enabled() and os.environ.get("FFSEED_ETH_REREAD", "1").strip() != "0"
+
+
+def reread_symbols(asof: date) -> frozenset:
+    """The symbols whose session before `asof` is read again (`universe`, upper case); empty when off or unknown."""
+    if not reread_enabled():
+        return frozenset()
+    try:
+        return frozenset(str(s).upper() for s in universe(asof) if s)
+    except Exception:  # noqa: BLE001 - an unknown universe asks nothing again
+        log.exception("[ffseed-eth] the re-read universe could not be read")
+        return frozenset()
+
+
 def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str) -> List[dict]:
     """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session."""
     out = [b for b in served if not isinstance(b.get("t"), bool) and isinstance(b.get("t"), (int, float))
@@ -122,23 +149,31 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
 
     def take(tf: str, served: List[dict], every: bool) -> None:
         rows = _last_rows(served, n, asof_ymd, tf)
+        # (2026-12-11) the main packs' known-wrong list holds here too: corrected, or the ticker's timeframe left out
+        rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
             out[tf] = (rows, every)
 
+    def read_day(tf: str, count: int) -> Tuple[List[dict], int]:
+        """The store's rows with the as-of day's spike repairs laid over them (bars-api's, `spike_share.overlay`)."""
+        served, raw = read(sym, tf, count)
+        return spike_share.overlay(sym, tf, served, asof_ymd), raw
+
     for tf in ("5", "30"):
         if complete(sym, tf):
-            served, raw = read(sym, tf, n)
+            served, raw = read_day(tf, n)
             take(tf, served, raw < n)
     if complete(sym, "15"):
         want = n * 4
-        served, raw = read(sym, "15", want)
+        served, raw = read_day("15", want)
         take("15", served, raw < want)
         if served and "15" in out:
             take("60", eth_hours(served, raw >= want), False)       # (no `series_from`: the server states the 15m's)
     if "5" in out:
-        served, raw = read(sym, "1", n)
+        served, raw = read_day("1", n)
         rows = _last_rows(served, n, asof_ymd, "1")
-        if minutes_whole(rows, out["5"][0]):
+        rows = ffseed_known_wrong.checked(sym, "1", rows) if rows else rows
+        if rows and minutes_whole(rows, out["5"][0]):
             out["1"] = (rows, raw < n)
     return out
 

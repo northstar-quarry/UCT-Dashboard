@@ -50,7 +50,8 @@ export const compactInt = (v) => (v == null ? '—' : v >= 1000 ? formatCompact(
 const personName = (v) => (v == null ? null : String(v).replace(/^(Mr|Mrs|Ms|Dr|Prof)\.?\s+/i, '').trim() || null)
 
 function pctChange(a, b) { return (a == null || b == null || b === 0) ? null : ((a - b) / Math.abs(b)) * 100 }
-function parseQ(label) { const s = String(label || ''); const y = s.match(/(\d{4})/); const q = s.match(/Q\s*([1-4])/i); return { year: y ? +y[1] : null, q: q ? +q[1] : null } }
+// "2026 H1" is a half: placed where the feed files it (its second quarter; H2 its fourth).
+function parseQ(label) { const s = String(label || ''); const y = s.match(/(\d{4})/); const q = s.match(/Q\s*([1-4])/i); const h = s.match(/H\s*([12])\b/); return { year: y ? +y[1] : null, q: q ? +q[1] : h ? +h[1] * 2 : null } }
 function useGrowth(quarterly) {
   return useMemo(() => {
     const rep = (quarterly || []).filter(q => q.reported && (q.eps_actual != null || q.rev_actual != null))

@@ -506,6 +506,8 @@ function _connectBucket(bucket) {
     if (bucket.es !== es) return
     bucket.connected = true
     bucket.retryDelay = INITIAL_RETRY_MS
+    const lost = bucket.lost === true   // (the connection before this one failed, or the machine woke: not a press's rebuild)
+    bucket.lost = false
     touch()
     // On (re)connect, ask each subscriber in this bucket to gap-backfill; a pair the rebuild carried waits for its
     // first frame (REJOIN_KICK_MS).
@@ -517,7 +519,7 @@ function _connectBucket(bucket) {
           const key = sub.key
           _rejoinKick.set(key, { t: ks.rejoinT, timer: setTimeout(() => _settleRejoinKick(key, true), REJOIN_KICK_MS) })
         }
-      } else if (sub.onReconnect) { try { sub.onReconnect(ks ? ks.lastBarT : null) } catch { /* ignore */ } }
+      } else if (sub.onReconnect) { try { sub.onReconnect(ks ? ks.lastBarT : null, ...(lost ? [true] : [])) } catch { /* ignore */ } }
       _notifyStatus(sub)
     }
   }
@@ -640,6 +642,7 @@ function _connectBucket(bucket) {
     try { es.close() } catch { /* ignore */ }
     bucket.es = null
     bucket.connected = false
+    bucket.lost = true
     _breakLive(bucket.pairs)
     const delay = bucket.retryDelay
     bucket.retryDelay = Math.min(delay * 2, STREAM_RECONNECT_CAP_MS)
@@ -658,6 +661,7 @@ function _watchdogSweep() {
     if (bucket.es && now - bucket.lastMsg > BARS_WATCHDOG_MS) {
       // Silent death: not even the 15s heartbeat arrived — force reconnect.
       _teardownBucket(bucket)
+      bucket.lost = true
       _breakLive(bucket.pairs)
       bucket.retryDelay = INITIAL_RETRY_MS
       _connectBucket(bucket)
@@ -691,6 +695,7 @@ if (typeof document !== 'undefined') {
 export function reconnectNow() {
   for (const bucket of _buckets) {
     _teardownBucket(bucket)
+    bucket.lost = true
     _breakLive(bucket.pairs)   // a wake or a network return: whatever the pairs carried meanwhile is lost
     bucket.retryDelay = INITIAL_RETRY_MS
     _connectBucket(bucket)

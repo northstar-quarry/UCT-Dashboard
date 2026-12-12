@@ -238,7 +238,7 @@ export const TF_INTENT_MS = 1500
  * @param {() => Element[]} o.layerEls each layer's wrapper element
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -312,7 +312,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const shown = !parentVis || parentVis.state === 'visible' || parentVis.away === true
       let next = null
       if (shown && !release) {
-        release = acquireShadow(key, owner)
+        release = acquireShadow(key, owner, { charts: Number.isInteger(boardCharts) ? boardCharts : null })
         next = !!release
       } else if (!shown && release) {
         release(); release = null
@@ -326,7 +326,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     sync(true)
     const off = parentVis && typeof parentVis.subscribe === 'function' ? parentVis.subscribe(() => sync(false)) : null
     return () => { if (off) off(); if (release) release(); heldRef.current = false }
-  }, [eligible, scope, owner, parentVis])
+  // (2026-12-11) `boardCharts` too: a board whose charts change gives back and takes again under its new cap (every cleanup of
+  // a commit runs before its effects, so the widgets the old cap held let go first, and the first ones under the new cap
+  // keep theirs)
+  }, [eligible, scope, owner, parentVis, boardCharts])
   // a widget without a shadow holds no hidden pane (its canvases go): in idle time, as a transition
   useEffect(() => {
     if (!eligible || slotOk) return undefined

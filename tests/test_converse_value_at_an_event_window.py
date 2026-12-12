@@ -85,11 +85,13 @@ def test_CONTROL_what_is_not_the_mistake_passes_first_time(conv, clean_env, mode
         held(num(252)),
         op("?:", SURGE, CLOSE, NO_VALUE),                                 # the honest spelling of "only on those bars"
         call("barssince", SURGE, num(500)),                               # another call: not this guard's
-        call("sma", CLOSE, num(1)),                                       # a 1-bar window of an ordinary average is the bar itself, and says so
     ]
-    for tree in fine:
+    # (2026-12-11, #4890) a 1-bar window of an ordinary average is the bar itself, and says so; asked in words it
+    # answers, since under WORDS it leaves out the named volume average (a `condition-missing` repair, not this guard)
+    asks = [(tree, WORDS) for tree in fine] + [(call("sma", CLOSE, num(1)), "plot a 1 bar average of the close")]
+    for tree, words in asks:
         model([emits(create(tree))])
-        r = conv.converse(WORDS, user_id="u1", view=EMPTY())
+        r = conv.converse(words, user_id="u1", view=EMPTY())
         assert r["ok"] is True and r["attempts"] == 1, (tree, r.get("gate"), r.get("reason"))
 
 

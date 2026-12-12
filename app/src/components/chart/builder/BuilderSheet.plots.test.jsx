@@ -243,7 +243,7 @@ describe('🔴 many plots, one hash', () => {
     expect(doc.placement).toEqual({ target: 'price' })
     expect(doc.plots.at(-1)).toEqual({
       key: 'levels', label: 'Levels', style: 'hlines', levels: [70, 30],
-      color: 'rgba(255,255,255,0.12)', width: 1, lineStyle: 'largeDashed', role: 'context',
+      color: '#787B86', width: 1, lineStyle: 'largeDashed', role: 'context',
     })
     expect(validateUserDefinitions([doc]).errors).toEqual([])
   })

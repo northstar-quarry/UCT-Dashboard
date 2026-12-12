@@ -64,7 +64,7 @@ function useDockResize(current, commit, rootRef, min, axis = 'x', maxFrac = MAX_
   return { size: live == null ? current : live, onDown }
 }
 
-export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, chartSettings, children }) {
+export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, chartSettings, onGoToDate, children }) {
   const rootRef = useRef(null)
   const chartColRef = useRef(null)
   const [colW, setColW] = useState(0)
@@ -213,7 +213,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
               >
                 {tab === 'overview' && <DockProfile sym={sym} onPickSymbol={onPickSymbol} />}
                 {tab === 'financials' && <DockFinancials sym={sym} />}
-                {tab === 'earnings' && <DockEarnings sym={sym} />}
+                {tab === 'earnings' && <DockEarnings sym={sym} onGoToDate={onGoToDate} />}
                 {tab === 'ownership' && <DockOwnership sym={sym} />}
                 {tab === 'news' && <DockNews sym={sym} sentiment={dock.newsFilter} onSentiment={setNewsFilter} />}
               </ErrorBoundary>

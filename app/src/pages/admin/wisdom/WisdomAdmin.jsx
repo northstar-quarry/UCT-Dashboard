@@ -56,7 +56,7 @@ function actionErrorText(err, action) {
 function LoadError({ error, what }) {
   return (
     <p className={styles.error} role="alert">
-      <UIcon name="warning" size={14} /> Could not load {what} ({error?.status ?? 'network error'}).
+      <UIcon name="warning" size={14} gold={false} /> Could not load {what} ({error?.status ?? 'network error'}).
     </p>
   )
 }
@@ -417,10 +417,10 @@ function ReportsPanel() {
     <div>
       <div className={styles.filterRow}>
         <button type="button" className={styles.actionBtn} onClick={preview} disabled={state.running}>
-          <UIcon name="document" size={14} /> Generate preview
+          <UIcon name="document" size={14} gold={false} /> Generate preview
         </button>
         <button type="button" className={styles.actionBtn} onClick={() => mutate()}>
-          <UIcon name="refresh" size={14} /> Refresh
+          <UIcon name="refresh" size={14} gold={false} /> Refresh
         </button>
         {state.running && <span className={styles.muted}>Building preview…</span>}
         {state.error && <span className={styles.error}>Last preview failed: {state.error}</span>}
@@ -536,7 +536,7 @@ function ArchivePanel() {
         <label className={styles.noteLabel} htmlFor="archive-ticker">Ticker</label>
         <input id="archive-ticker" className={styles.select} value={tickerInput}
           onChange={(e) => setTickerInput(e.target.value)} placeholder="e.g. NVDA" />
-        <button type="submit" className={styles.actionBtn}><UIcon name="search" size={14} /> Look up</button>
+        <button type="submit" className={styles.actionBtn}><UIcon name="search" size={14} gold={false} /> Look up</button>
       </form>
       <ArchiveTicker sym={sym} />
 
@@ -555,7 +555,7 @@ function ArchivePanel() {
         <label className={styles.noteLabel} htmlFor="archive-search">Search</label>
         <input id="archive-search" className={styles.select} value={qInput}
           onChange={(e) => setQInput(e.target.value)} placeholder="words to find" />
-        <button type="submit" className={styles.actionBtn}><UIcon name="search" size={14} /> Search</button>
+        <button type="submit" className={styles.actionBtn}><UIcon name="search" size={14} gold={false} /> Search</button>
       </form>
       <ArchiveSearch q={q} />
 
@@ -599,7 +599,7 @@ export default function WisdomAdmin() {
             className={`${styles.sectionTab} ${s.key === section ? styles.sectionTabActive : ''}`}
             onClick={() => setSection(s.key)}
           >
-            <UIcon name={s.icon} size={15} /> {s.label}
+            <UIcon name={s.icon} size={15} gold={false} /> {s.label}
           </button>
         ))}
       </nav>

@@ -64,6 +64,7 @@
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { BoardVisibilityContext, forwardWhileShown } from './boardVisibility'
 import { flushSync } from 'react-dom'
+import { createScaleWatch } from './priceScaleWatch.js'
 import TrendlinePair from './patternShapes/TrendlinePair'
 import Neckline from './patternShapes/Neckline'
 import CupCurve from './patternShapes/CupCurve'
@@ -707,6 +708,17 @@ export default function PatternOverlay({
       try { timeScale.unsubscribeVisibleLogicalRangeChange(onRangeShown) } catch {}
     }
   }, [chart, containerRef, forceRedraw, measure, boardVisibility])
+
+  // …and when only the price scale moved: a drawing stands at its price (`priceScaleWatch.js`)
+  useEffect(() => {
+    if (!chart || !series) return undefined
+    const watch = createScaleWatch(() => {
+      if (!drawsRef.current) return
+      try { flushSync(forceRedraw) } catch { forceRedraw() }
+    })
+    watch.follow(series)
+    return watch.stop
+  }, [chart, series, forceRedraw])
 
   // A render that draws, on a pane with no size read yet (a mount that draws at once, or drawing that began before the
   // observer's first delivery): read it now, as the mount always did.

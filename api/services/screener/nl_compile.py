@@ -54,8 +54,13 @@ def is_enabled() -> bool:
     return os.environ.get(FLAG, "0").strip() == "1"
 
 
+#: ⛔ (2026-12-12) ITS OWN MODEL, never the door's `CONCIERGE_MODEL`: this call forces its tool, and the door now runs on
+#: Opus 5.5, which rejects a forced call. A shared variable set for the door would have broken every screen.
+DEFAULT_MODEL = "claude-opus-5"
+
+
 def model() -> str:
-    return os.environ.get("SCREENER_NL_MODEL") or os.environ.get("CONCIERGE_MODEL", "claude-opus-5")
+    return os.environ.get("SCREENER_NL_MODEL") or DEFAULT_MODEL
 
 
 def daily_cap() -> int:
@@ -116,7 +121,10 @@ def _tool() -> dict:
 
 
 def _call(messages: list[dict]) -> dict:
+    from api.services import forced_tool_choice
     from api.services.engine import _get_anthropic_client
+    if forced_tool_choice.rejects(model()):              # refused here, before a call that can only come back a 400
+        raise CompileError("Plain-English screens are not available right now. Build the screen with the filters instead.")
     client = _get_anthropic_client().with_options(max_retries=0)
     msg = client.messages.create(
         model=model(), max_tokens=MAX_TOKENS, system=SYSTEM + field_table(),

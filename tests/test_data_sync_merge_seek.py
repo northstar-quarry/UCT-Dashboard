@@ -63,6 +63,7 @@ def test_the_merge_never_scans_the_local_table():
         c.execute(f"CREATE TABLE {db}.ohlcv (ticker TEXT NOT NULL, tf TEXT NOT NULL, "
                   "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, "
                   "PRIMARY KEY (ticker, tf, ts))")
+    data_sync._ensure_spike_keys(c)
     for sql in (data_sync._MERGE_ADD_SQL, data_sync._MERGE_CORRECT_SQL):
         plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + sql, ("A", "5", 0))]
         assert not any(re.match(r"SCAN\b", p) for p in plan), plan

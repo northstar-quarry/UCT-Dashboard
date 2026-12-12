@@ -40,7 +40,9 @@ const RETIRED = [
 // refusing from the FOLD with `pending_measurement` where no row backs the
 // exchange. RETIRED keeps its corpus numbers as the record of why they were
 // rostered; the tests below now pin that they are served, not rostered.
-const ALREADY = ['type', 'description']
+// ⚰️ syminfo-type (ENGINE NUMBER PENDING): `type` left the roster, served by witnessed instrument class and
+// refused from the FOLD (`pending_measurement.type`) for a class no capture witnesses.
+const ALREADY = ['description']
 
 const useOf = (field) => `indicator("x")\nplot(close)\nplot(str.length(syminfo.${field}))\n`
 const refusalsOf = (src) => (translatePine(src, { strict: true }).refusals || [])
@@ -106,7 +108,7 @@ describe('(h) — three syminfo fields retire by name, from the roster', () => {
       // ⭐ RS Rating L3 (2026-11-15): `industry` / `sector` joined, refused here when a symbol
       // carries no classification at all (`classification` serves a witnessed or substituted one)
       .toEqual(['basecurrency', 'currency', 'industry', 'mincontract', 'mintick', 'pointvalue', 'prefix', 'root',
-        'sector', 'session', 'tickerid', 'timezone'])
+        'sector', 'session', 'tickerid', 'timezone', 'type'])
     expect(Object.keys(BUILTIN_SYMBOL_UNSERVED)).not.toContain('syminfo.mintick')
   })
 

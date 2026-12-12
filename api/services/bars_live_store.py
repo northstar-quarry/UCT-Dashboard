@@ -73,7 +73,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 _log = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ REPAIR1_WORKERS = int(os.environ.get("BARS_LIVE_1M_WORKERS", "4"))
 RETRY1_S = float(os.environ.get("BARS_LIVE_1M_RETRY_S", "30"))
 _s1 = {"m1_last_push_mono": None, "m1_watermark_ms": None, "m1_pushes": 0,
        "m1_rows_written": 0, "repairs_done": 0, "repairs_failed": 0, "repairs_full": 0,
-       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0}
+       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0, "m1_unchanged": 0}
 #: Tickers repaired for tf=1 in the CURRENT epoch (covered while stream + m1 are alive).
 _covered1: set[str] = set()
 #: Tickers whose 1m history a depth repair returned in full (see LIVE_HISTORY_MAX_BARS).
@@ -744,7 +744,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
         if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
             done = _state.get("applied")
             _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
-    save_checkpoint()
+    _checkpoint_after_push()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:
         out["m1"] = n1
@@ -852,16 +852,73 @@ def _ingest_m1_locked(payload: dict, parsed=False) -> Optional[list]:
     return out
 
 
+#: ⭐ (2026-12-11) A PUSH WRITES ONLY THE COVERED MINUTES THE STORE DOES NOT ALREADY HOLD EXACTLY. The forwarder re-sends
+#: EVERY minute of a dirty 5m bucket with each push (m1_rows: a minute lost or written over comes back with the next one),
+#: so on production 2026-12-11 the push at a bucket's 4th minute wrote 7,766 1m rows (2.2 s), most of them identical to
+#: what the previous pushes had written, and the 1m proof (`m1_watermark_ms`, set after the write) waited on all of them.
+#: Now the push first READS the stored rows of its minutes (point lookups on the primary key, no write lock) and writes
+#: only those that differ at the store's grain (`bars_fetch._px`) or are missing. The store itself is the record (review of
+#: #4948: a cache of "what this tier wrote" missed deletes and rewrites by other writers): a refused row, a failed write, a
+#: delete, another writer's change all read as different and are written, exactly as before. A read that fails writes
+#: everything, as before. A skipped row is ON DISK as pushed, so it counts for the ticker's own proof (`_note_written`).
+#: The 5m row (the bucket's whole OHLCV) is written on every push exactly as before.
+M1_SAME_CHUNK = 400
+
+
+def _stored_same1(rows: list) -> set:
+    """(sym, minute_s) of `rows` the store already holds exactly (OHLCV at the store's grain). Empty on any failure."""
+    from api.services import bars_sqlite
+    from api.services.bars_fetch import _px
+    want: dict = {}
+    for sym, mts, o, h, l, c, v in rows:
+        want[(sym, int(mts))] = (_px(o), _px(h), _px(l), _px(c), int(v or 0))
+    if not want:
+        return set()
+    try:
+        syms = sorted({k[0] for k in want})
+        tss = sorted({k[1] for k in want})
+        conn = bars_sqlite._conn()
+        same = set()
+        tq = ",".join("?" * len(tss))
+        for i in range(0, len(syms), M1_SAME_CHUNK):
+            part = syms[i:i + M1_SAME_CHUNK]
+            q = (f"SELECT ticker, ts, o, h, l, c, v FROM ohlcv WHERE tf='1' AND ticker IN ({','.join('?' * len(part))}) "
+                 f"AND ts IN ({tq})")
+            for t, ts, o, h, l, c, v in conn.execute(q, (*part, *tss)):
+                k = (t, int(ts))
+                w = want.get(k)
+                if w is not None and w == (o, h, l, c, int(v or 0)):
+                    same.add(k)
+        return same
+    except Exception as e:  # noqa: BLE001 - never a reason to skip a write
+        _s1["m1_same_read_failed"] = _s1.get("m1_same_read_failed", 0) + 1
+        _log.debug("[bars-live] 1m stored-row read failed, writing every minute: %s", e)
+        return set()
+
+
 def _write_m1(rows: list, epoch) -> int:
     """A push's covered minutes, one transaction (`put_bars_many`: the impossible-bar
-    gate applies), serialised with the repairs' overlays."""
+    gate applies), serialised with the repairs' overlays. Minutes the store already holds exactly are not written again
+    (`_stored_same1`)."""
     if not rows:
         return 0
     with _m1_write_lock:
         with _lock:
             if _state["epoch_ms"] != epoch:
                 return 0
-        return _write_rows("1", rows)
+        same = _stored_same1(rows)
+        todo = [r for r in rows if (r[0], int(r[1])) not in same] if same else rows
+        refused: set = set()
+        n = _write_rows("1", todo, refused_out=refused) if todo else 0
+        if same:
+            # ⛔ (re-review of #4948) only AFTER the rest was written, and never for a ticker the store refused a row of
+            # now: its stored later minute must not prove it past the refused one (None in `refused`: the store could
+            # not name them, so no skipped row vouches for anything)
+            if None not in refused:
+                _note_written("1", [r for r in rows if (r[0], int(r[1])) in same and r[0] not in refused])
+            with _lock:
+                _s1["m1_unchanged"] += len(same)
+        return n
 
 
 def _rewrite1(sym: str, epoch) -> int:
@@ -887,6 +944,7 @@ def _uncover1_locked() -> None:
             _gap1_from[sym] = stop if prev is None else min(prev, stop)
     again = _covered1 | _repairing1
     _covered1.clear()
+    _coverage_removed()
     _s1["m1_watermark_ms"] = None
     for sym in sorted(again):
         if sym not in _queued1:
@@ -974,40 +1032,145 @@ def _checkpoint_body_locked() -> Optional[dict]:
     return body
 
 
+# ⛔ (2026-12-11) THE CHECKPOINT NEVER RUNS INSIDE A PUSH. It ran at the end of every push request (throttled to
+# CKPT_EVERY_S), so the push's answer, and the forwarder's next push, waited on its commit: on production 2026-12-11 one
+# commit held the store's write lock 11.3 s (NFG) and a push behind it answered 503 after 15 s (EQNR). Now the push only
+# wakes the saver thread (`_ckpt_loop`, started by `start()`), which saves at most every CKPT_EVERY_S, never while a push is
+# being applied (`_applying`: so the body is still taken between pushes, after the last one's rows were committed) and
+# only from CKPT_MINUTE_FROM_S to CKPT_MINUTE_TO_S past each minute, away from the burst of pushes that follows a minute's
+# close. ⛔ A crash before a save loses nothing: every acknowledged push was committed before its answer; an older
+# checkpoint only covers fewer tickers (repaired from where it stopped) and a proof that is behind, never ahead.
+# Without the saver (a process that never called `start()`, the tests) a push saves inline, as before.
+# ⛔⛔ (review of #4948) A SAVED BODY NEVER PREDATES A COVERAGE REMOVAL IT COULD OUTLIVE. The body is taken under `_lock`
+# and committed after the store's write lock, which can be held for seconds: a push that uncovers meanwhile (a feed lost,
+# a new epoch) would otherwise see its removal overwritten on disk by the older body, and a restart on the same socket
+# would re-cover tickers whose minutes were never written. So every removal bumps `_cov["gen"]` (`_coverage_removed`);
+# a save re-checks it once it HOLDS the write lock and re-takes the body if it moved; a removal that lands during the
+# commit itself leaves `saved_gen` behind, which makes the next save due at once (no CKPT_EVERY_S, no quiet window).
+# All saves (the saver, the inline one, the repair passes' forced ones) run one at a time (`_ckpt_save_lock`).
+CKPT_MINUTE_FROM_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_FROM_S", "10"))
+CKPT_MINUTE_TO_S = float(os.environ.get("BARS_LIVE_CKPT_MINUTE_TO_S", "50"))
+#: A push being applied defers the save this long before it looks again.
+CKPT_BUSY_RETRY_S = 0.2
+_ckpt_wake = threading.Event()
+_ckpt_worker: dict = {"thread": None, "gen": 0}
+#: `gen`: bumped by every coverage removal; `saved_gen`: the gen of the newest body committed.
+_cov = {"gen": 0, "saved_gen": None}
+_ckpt_save_lock = threading.Lock()
+#: Times a save re-takes a body that moved under it before it gives up (the next one is due at once).
+CKPT_RETAKE_MAX = 5
+
+
+def _coverage_removed() -> None:
+    """(under `_lock`) Coverage shrank: a body taken before now must not be committed, and a save is due at once."""
+    _cov["gen"] += 1
+    _ckpt_wake.set()
+
+
+def _ckpt_behind() -> bool:
+    """Coverage shrank since the newest committed body. Before this process's first save, any removal counts (re-review
+    of #4948: the PREVIOUS process's checkpoint is what is on disk, and it may over-cover)."""
+    saved = _cov["saved_gen"]
+    return _cov["gen"] > 0 if saved is None else saved != _cov["gen"]
+
+
+def _checkpoint_after_push() -> None:
+    t = _ckpt_worker["thread"]
+    if t is not None and t.is_alive():
+        _ckpt_wake.set()
+    else:
+        save_checkpoint()
+
+
+def _ckpt_due_in(now_mono: Optional[float] = None, now_wall: Optional[float] = None) -> float:
+    """Seconds until the saver may save (0 = now): CKPT_EVERY_S since the last save, no push being applied, and inside
+    the minute's quiet part."""
+    now_mono = _now_mono() if now_mono is None else now_mono
+    now_wall = _now_wall() if now_wall is None else now_wall
+    last = _ckpt["last_mono"]
+    wait = 0.0 if last is None else CKPT_EVERY_S - (now_mono - last)
+    sec = now_wall % 60.0
+    if not (CKPT_MINUTE_FROM_S <= sec < CKPT_MINUTE_TO_S):
+        wait = max(wait, (CKPT_MINUTE_FROM_S - sec) % 60.0)
+    if _ckpt_behind():
+        wait = 0.0          # coverage shrank since the last save: what is on disk over-covers, save now
+    # (advisory: a push may start right after this look; the save's own re-check under the write lock is the guarantee)
+    with _lock:
+        busy = bool(_applying)
+    if busy:
+        wait = max(wait, CKPT_BUSY_RETRY_S)
+    return max(0.0, wait)
+
+
+def _ckpt_loop(gen: int) -> None:
+    while _ckpt_worker["gen"] == gen:   # (a new generation, `_reset_for_tests`, ends this one)
+        _ckpt_wake.wait()
+        if _ckpt_worker["gen"] != gen:
+            return
+        try:
+            due = _ckpt_due_in()
+            if due > 0:
+                time.sleep(min(due, 60.0))
+                continue
+            _ckpt_wake.clear()
+            save_checkpoint()
+        except Exception as e:  # noqa: BLE001 - the saver must outlive any one failure
+            _log.warning("[bars-live] checkpoint saver: %s", e)
+            time.sleep(1.0)
+
+
+def _start_ckpt_saver() -> None:
+    t = _ckpt_worker["thread"]
+    if t is None or not t.is_alive():
+        t = threading.Thread(target=_cpu_pin.bg(_ckpt_loop), args=(_ckpt_worker["gen"],), daemon=True,
+                             name="bars-live-ckpt")
+        _ckpt_worker["thread"] = t
+        t.start()
+
+
 def save_checkpoint(force: bool = False) -> bool:
-    """Write the coverage checkpoint, at most every CKPT_EVERY_S unless `force`.
-    Taken under the state lock after the push's rows were committed, so every ticker it
-    calls covered has its series on disk through the watermark it records."""
+    """Write the coverage checkpoint, at most every CKPT_EVERY_S unless `force` or coverage shrank since the last save.
+    Taken under the state lock, so every ticker it calls covered has its series on disk through the watermark it records
+    (both are set only after their rows were committed), and committed only if no coverage was removed since it was
+    taken (re-checked holding the write lock; see `_cov`)."""
     if not enabled():
         return False
-    now = _now_mono()
-    last = _ckpt["last_mono"]
-    if not force and last is not None and now - last < CKPT_EVERY_S:
-        return False
-    _ckpt["last_mono"] = now
-    with _lock:
-        body = _checkpoint_body_locked()
-    if body is None:
-        return False
-    from api.services import bars_sqlite
-    try:
-        _ph = bars_sqlite.WritePhases("save_checkpoint")
-        with bars_sqlite._WRITE_LOCK:
-            _ph.mark("lock")
-            c = bars_sqlite._conn()
-            c.execute(_CKPT_DDL)
-            _ph.mark("ddl")
-            c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
-                      (time.time(), json.dumps(body, separators=(",", ":"))))
-            _ph.mark("insert")
-            c.commit()
-            _ph.mark("commit")
-        _ph.done()
-        _ckpt["saves"] += 1
-        return True
-    except Exception as e:  # noqa: BLE001
-        _ckpt["save_errors"] += 1
-        _log.warning("[bars-live] checkpoint save failed: %s", e)
+    with _ckpt_save_lock:
+        now = _now_mono()
+        last = _ckpt["last_mono"]
+        if not force and last is not None and now - last < CKPT_EVERY_S and not _ckpt_behind():
+            return False
+        _ckpt["last_mono"] = now
+        from api.services import bars_sqlite
+        for _try in range(CKPT_RETAKE_MAX):
+            with _lock:
+                body = _checkpoint_body_locked()
+                gen = _cov["gen"]
+            if body is None:
+                return False
+            try:
+                _ph = bars_sqlite.WritePhases("save_checkpoint")
+                with bars_sqlite._WRITE_LOCK:
+                    _ph.mark("lock")
+                    if _cov["gen"] != gen:
+                        continue        # coverage shrank while this waited for the lock: take the body again
+                    c = bars_sqlite._conn()
+                    c.execute(_CKPT_DDL)
+                    _ph.mark("ddl")
+                    c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
+                              (time.time(), json.dumps(body, separators=(",", ":"))))
+                    _ph.mark("insert")
+                    c.commit()
+                    _ph.mark("commit")
+                _ph.done()
+                _cov["saved_gen"] = gen
+                _ckpt["saves"] += 1
+                return True
+            except Exception as e:  # noqa: BLE001
+                _ckpt["save_errors"] += 1
+                _log.warning("[bars-live] checkpoint save failed: %s", e)
+                return False
+        _ckpt["save_retakes_exhausted"] = _ckpt.get("save_retakes_exhausted", 0) + 1
         return False
 
 
@@ -1081,6 +1244,7 @@ def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     _state["epoch_ms"] = epoch
     _state["first_full_bucket_ms"] = ffb
     _covered5.clear()
+    _coverage_removed()
     _b0_stream.clear()
     _b0_provider.clear()
     _b0_ver.clear()
@@ -1253,9 +1417,10 @@ def _late_repair_loop() -> None:
         _late_repair_run(item)
 
 
-def _write_rows(tf: str, rows: list[tuple]) -> int:
+def _write_rows(tf: str, rows: list[tuple], refused_out: Optional[set] = None) -> int:
     """One transaction for the whole batch, through the store's own write path so the
-    impossible-bar gate still applies."""
+    impossible-bar gate still applies. `refused_out` gets the tickers the store refused a row of (None in it: the store
+    could not name them and took fewer rows than given)."""
     from api.services import bars_sqlite
     from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
@@ -1276,6 +1441,8 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
             with _lock:
                 _late["refused_tickers"] += len(refused)
         _note_written(tf, rows, skip=refused)
+        if refused_out is not None:
+            refused_out.update(refused)
         return n
     n = put(tf, by_sym)
     try:
@@ -1284,8 +1451,11 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
         else:
             with _lock:
                 _late["unnamed_batches"] += 1
+            if refused_out is not None:
+                refused_out.add(None)
     except (TypeError, ValueError):
-        pass
+        if refused_out is not None:
+            refused_out.add(None)
     return n
 
 
@@ -1970,11 +2140,77 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     return n, seen
 
 
+# ⭐ THE POLL WRITES TODAY'S BAR WITHOUT LOOKING BEHIND IT (2026-12-10): a ticker whose stored daily stopped days ago is
+# then up to date by its newest bar, and the read path's own delta, which reaches back to the newest bar
+# (`bars_fetch._delta_days`), never reaches past today. So once a day, from REACH_FROM on (well after the open), the
+# tickers whose bar BEFORE today's is older than the previous session get that delta from THAT bar: most traded first, at
+# most REACH_MAX, one every REACH_PAUSE_S, on the warm share of the delta slots. Today's bar is still written at once:
+# skipped, a chart opened meanwhile would wait for the vendor (a daily missing today is read before it is answered). The
+# quiet names this also asks (no trade yesterday) are the reason for the cap; what it leaves, the nightly repair finds.
+REACH_FROM = 10 * 60
+REACH_MAX = 600
+REACH_PAUSE_S = 1.0
+_reach = {"running": False, "day": None, "found": 0, "asked": 0}
+
+
+def _behind(rows, now: datetime) -> list:
+    """[(ticker, the stored daily before today's)] of today's poll `rows` whose daily skips the previous session, the most
+    traded first."""
+    from api.services import bars_sqlite
+    today, prev = int(now.strftime("%Y%m%d")), _prev_session_ymd(now)
+    c, out = bars_sqlite._conn(), []
+    for sym, ymd, _o, _h, _l, cl, v in rows:
+        if ymd != today:
+            continue
+        r = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf='D' AND ts<?", (sym, today)).fetchone()[0]
+        if r is not None and int(r) < prev:
+            out.append((float(cl) * float(v), sym, int(r)))
+    return [(sym, ts) for _t, sym, ts in sorted(out, key=lambda x: -x[0])]
+
+
+def _reach_back(names: list, day: int) -> None:
+    from api.services import bars_fetch as bf
+    bf.set_background_caller(True)
+    try:
+        for sym, ts in names[:REACH_MAX]:
+            if not _in_daily_window(datetime.now(_ET)):
+                break
+            try:
+                bf._bounded_date_delta(sym, "D", ts)
+            except Exception as e:  # noqa: BLE001 - one ticker never ends it
+                _log.info("[bars-live] daily reach-back %s: %s", sym, type(e).__name__)
+            _reach["asked"] += 1
+            time.sleep(REACH_PAUSE_S)
+    finally:
+        _reach["running"] = False
+        _log.info("[bars-live] daily reach-back %s: %d found, %d asked", day, _reach["found"], _reach["asked"])
+
+
+def _start_reach(names: list, day: int) -> None:
+    if _reach["running"] or _reach["day"] == day:
+        return
+    _reach.update(running=True, day=day, found=len(names), asked=0)
+    threading.Thread(target=_cpu_pin.bg(_reach_back), args=(names, day), daemon=True, name="bars-live-daily-reach").start()
+
+
+def _report_behind(q, last: dict, told: dict) -> None:
+    """The child's, after a poll: once a day, from REACH_FROM."""
+    now = datetime.now(_ET)
+    today = int(now.strftime("%Y%m%d"))
+    if now.hour * 60 + now.minute < REACH_FROM or told.get("day") == today or not last:
+        return
+    names = _behind(last.values(), now)
+    told["day"] = today
+    if names:
+        q.put(("behind", today, names))
+
+
 def _daily_child(q, poll_s: float) -> None:
     """Long-lived child process: poll, write, and report (time, rows, NEW tickers) to
     the parent. Only new tickers cross the pipe, so a report is a few bytes."""
     last: dict = {}
     reported: set = set()
+    told: dict = {}
     while True:
         try:
             if enabled() and _in_daily_window(datetime.now(_ET)):
@@ -1983,6 +2219,7 @@ def _daily_child(q, poll_s: float) -> None:
                     fresh = seen - reported
                     reported |= fresh
                     q.put(("ok", n, sorted(fresh)))
+                _report_behind(q, last, told)
         except Exception as e:  # noqa: BLE001
             try:
                 q.put(("err", 0, str(e)[:200]))
@@ -1994,6 +2231,9 @@ def _daily_child(q, poll_s: float) -> None:
 def apply_daily_report(msg) -> None:
     """Parent side of the child's report."""
     kind, n, payload = msg
+    if kind == "behind":
+        _start_reach(payload, n)
+        return
     if kind != "ok":
         _log.warning("[bars-live] daily poll failed: %s", payload)
         return
@@ -2510,6 +2750,9 @@ def _settle_one(sym: str, tf: str, lo: int, hi: int, keep_got: Optional[list] = 
         _log.warning("[bars-live] settle %s tf=%s: %d diffs on a split's basis, not written", sym, tf, len(diff))
         diff = []
     if diff:
+        # (2026-12-11) the rows the worker's store lacks, recorded for it (settle_share; SETTLE_SHARE off: nothing)
+        from api.services import settle_share
+        settle_share.record(sym, tf, diff, stored, checked_at)
         bars_sqlite.put_bars(sym, tf, diff, checked_at=checked_at)
     return len(diff), lacks, immaterial, True, checked_at
 
@@ -2619,11 +2862,11 @@ def settle_pass(now: Optional[datetime] = None) -> dict:
     return _settle_pass_gated(now)
 
 
-def _settle_pass_gated(now: Optional[datetime]) -> dict:
-    """settle_pass with the gate ALREADY HELD by the caller; releases it."""
+def _settle_pass_gated(now: Optional[datetime], repair_stop: Optional[Callable[[], bool]] = None) -> dict:
+    """settle_pass with the gate ALREADY HELD by the caller; releases it. `repair_stop`: see `_settle_pass`."""
     try:
         try:
-            return _settle_pass(now)
+            return _settle_pass(now, **({"repair_stop": repair_stop} if repair_stop is not None else {}))
         finally:
             if _settle.get("running"):
                 _settle.update(running=False, finished_at=time.time(), ended="error")
@@ -2667,8 +2910,10 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
     # session and half-day calendar are all read from this instant's ET date.
     at = cur if want == cur.date() else datetime(want.year, want.month, want.day, 23, 59, tzinfo=_ET)
     resume = len(_progress_load(ymd))
+    # (review of #4744) a PAST day's repairs stop from 04:00 to 20:00 ET (`past_day_repair_stop`)
+    stop = past_day_repair_stop if want < cur.date() else None
     try:
-        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at)), daemon=True,
+        threading.Thread(target=_cpu_pin.bg(lambda: _settle_pass_gated(at, repair_stop=stop)), daemon=True,
                          name=f"bars-live-settle-{ymd}").start()
     except Exception:
         _settle_gate.release()
@@ -2677,7 +2922,27 @@ def settle_run_day(day: str, now: Optional[datetime] = None) -> tuple[int, dict]
     return 202, {"started": True, "day": ymd, "resumes_after": resume}
 
 
-def _settle_pass(now: Optional[datetime] = None) -> dict:
+def _wall_et() -> datetime:
+    return datetime.now(_ET)
+
+
+#: ET minutes in which a PAST day's repairs never run (review of #4744): from the morning re-heals (04:30, 06:00, 09:00)
+#: and the session to the extended close. 09:25-16:05 is the run route's own refusal; this covers the hours around it.
+PAST_REPAIR_STOP = (4 * 60, 20 * 60)
+
+
+def past_day_repair_stop() -> bool:
+    """True while a past day's spike repair and half-day rebuild must not run (PAST_REPAIR_STOP, wall clock ET)."""
+    n = _wall_et()
+    m = n.hour * 60 + n.minute
+    return PAST_REPAIR_STOP[0] <= m < PAST_REPAIR_STOP[1]
+
+
+def _settle_pass(now: Optional[datetime] = None, repair_stop: Optional[Callable[[], bool]] = None) -> dict:
+    """`repair_stop` (a past day, `settle_run_day`): checked before each name of the spike repair and the half-day
+    rebuild; true ends them, the day left unmarked (`spike_backfill_step` / `halfday_backfill_step` finish it later).
+    (2026-12-11: a past day cut by a restart and resumed at 08:30 repaired every name with no time check, holding up
+    the morning re-heals and running toward the open.)"""
     from api.services import bars_fetch
     d = (now or datetime.now(_ET)).astimezone(_ET)
     ymd = int(d.strftime("%Y%m%d"))
@@ -2692,6 +2957,7 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
             expired = _pending_expire(cut)            # (P1) forgotten, never deleted
     with _lock:
         work = [(s_, "5") for s_ in sorted(_covered5)] + [(s_, "1") for s_ in sorted(_covered1)]
+    names = sorted({s_ for s_, _tf in work})         # ...every one, for the day's repairs below: a resumed pass's too
     already = _progress_load(ymd)                    # series a pass for this day settled before a restart
     resumed = [w for w in work if w in already]
     if resumed:
@@ -2810,8 +3076,8 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
         try:
             from api.services import halfday_gap
             if halfday_gap.gap_window(d.date()) is not None and ymd not in halfday_gap.done_days():
-                counts["halfday"] = halfday_gap.run_day(d.date(), sorted({s_ for s_, _tf in work}), _settle_take,
-                                                        rederive=_settle_rederive)
+                counts["halfday"] = halfday_gap.run_day(d.date(), names, _settle_take,
+                                                        rederive=_settle_rederive, stop=repair_stop)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] half-day gap %s failed: %s", ymd, e)
     # ⭐ THE TARGETED SPIKE REPAIR (`spike_repair` module doc): today's flagged stored bars, re-aggregated from trades
@@ -2819,8 +3085,8 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
     if SPIKE_REPAIR_ENABLED:
         try:
             from api.services import spike_repair
-            counts["spike"] = spike_repair.run_day(d.date(), sorted({s_ for s_, _tf in work}), _settle_take,
-                                                   rederive=_settle_rederive)
+            counts["spike"] = spike_repair.run_day(d.date(), names, _settle_take,
+                                                   rederive=_settle_rederive, stop=repair_stop)
         except Exception as e:  # noqa: BLE001 - never let it stop the settle's own bookkeeping
             _log.warning("[bars-live] spike repair %s failed: %s", ymd, e)
     # The marker only moves FORWARD: a past day run by the route after a later day settled must not pull it back
@@ -2829,6 +3095,9 @@ def _settle_pass(now: Optional[datetime] = None) -> dict:
     _settle.update(counts, running=False, done_ymd=done, finished_at=time.time(), ended="done")
     _save_settle_marker(done)
     _progress_clear(ymd)                              # the day is settled: its progress is no longer needed
+    # (2026-12-11) the day's replaced rows to R2, for the worker and its packs (settle_share; off: nothing; never raises)
+    from api.services import settle_share
+    settle_share.publish_day(d.date())
     _log.info("[bars-live] settle %s: %s", ymd, counts)
     return counts
 
@@ -2846,8 +3115,10 @@ def _halfday_backfill_due(now: datetime) -> bool:
     return m < 4 * 60 or m >= bars_fetch._ext_close_minutes(int(d.strftime("%Y%m%d"))) + SETTLE_AFTER_CLOSE_MIN
 
 
-def halfday_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
-    """Rebuild the newest half day still pending (one per call), for every 5m-covered ticker. None when none is."""
+def halfday_backfill_step(now: Optional[datetime] = None, clock=None) -> Optional[dict]:
+    """Rebuild the newest half day still pending (one per call), for every 5m-covered ticker. None when none is. With
+    `clock` it stops, the day still pending, where it may no longer run (`_halfday_backfill_due`), as the spike
+    backfill does."""
     from api.services import halfday_gap
     d = (now or datetime.now(_ET)).astimezone(_ET)
     days = halfday_gap.pending_days(d.date())
@@ -2857,26 +3128,27 @@ def halfday_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
         tickers = sorted(_covered5 | _covered1)
     if not tickers:
         return None
-    counts = halfday_gap.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive)
+    counts = halfday_gap.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive,
+                                 stop=None if clock is None else lambda: not _halfday_backfill_due(clock()))
     _settle["halfday_backfill"] = dict(counts, day=days[0].isoformat(), at=time.time())
     return counts
 
 
-def spike_backfill_step(now: Optional[datetime] = None) -> Optional[dict]:
+def spike_backfill_step(now: Optional[datetime] = None, clock=None) -> Optional[dict]:
     """Repair the newest pending day of the last spike_repair.HISTORY_DAYS trading days (one per call), for every
-    covered ticker; None when none is pending."""
+    covered ticker; None when none is pending. With `clock` it stops, the day still pending, where it may no longer run
+    (`_halfday_backfill_due`: 04:00 ET on a trading day, or a settle)."""
     if not SPIKE_REPAIR_ENABLED:
         return None
     from api.services import spike_repair
     d = (now or datetime.now(_ET)).astimezone(_ET)
-    days = spike_repair.pending_days(d.date())
-    if not days:
-        return None
     with _lock:
         tickers = sorted(_covered5 | _covered1)
-    if not tickers:
+    days = spike_repair.pending_days(d.date(), covered=len(tickers))
+    if not days or not tickers:
         return None
-    counts = spike_repair.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive)   # marks the day done
+    counts = spike_repair.run_day(days[0], tickers, _settle_take, rederive=_settle_rederive,   # marks the day done
+                                  stop=None if clock is None else lambda: not _halfday_backfill_due(clock()))
     _settle["spike_backfill"] = dict(counts, day=days[0].isoformat(), at=time.time())
     return counts
 
@@ -3301,8 +3573,8 @@ def _settle_loop() -> None:
             elif not _settle.get("running") and resume_cut_pass(now) is not None:
                 pass                                  # a cut past-day pass was (re)started, or is waiting its turn
             elif _halfday_backfill_due(now):
-                if halfday_backfill_step(now) is None:
-                    spike_backfill_step(now)
+                if halfday_backfill_step(now, clock=lambda: datetime.now(_ET)) is None:
+                    spike_backfill_step(now, clock=lambda: datetime.now(_ET))
             # the settled night's fill of the bars every ticker lacks (off unless BARS_NIGHT_FILL is set)
             from api.services import bars_night_fill as _night
             _ymd_due = _night.due(datetime.now(_ET))
@@ -3313,6 +3585,12 @@ def _settle_loop() -> None:
             _ymd_due = _own.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _own.run(_ymd_due)
+            # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
+            from api.services import spike_share as _share
+            _share.republish_step()
+            # (2026-12-11) the published device packs against this store, once per pair of builds (PACK_RECONCILE)
+            from api.services import pack_reconcile as _reconcile
+            _reconcile.step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))
@@ -3663,6 +3941,7 @@ def start() -> None:
     if RETAIN1_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
+    _start_ckpt_saver()
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
         threading.Thread(target=_cpu_pin.bg(_seed1_loop), daemon=True, name="bars-live-1m-seed").start()
@@ -3694,6 +3973,8 @@ def status() -> dict:
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
         s["live_late_s"] = LIVE_LATE_S
         s["settle"] = dict(_settle, enabled=SETTLE_ENABLED)
+        from api.services import bars_sqlite as _sq
+        s["kept_wicks"] = dict(_sq._kept_wicks)       # bars whose longer wick a read was not let store, since the start
         try:
             from api.services import bars_night_fill as _night
             s["night_fill"] = _night.status()
@@ -3701,7 +3982,13 @@ def status() -> dict:
             s["vendor_check"] = _vcheck.status()
         except Exception:  # noqa: BLE001 - a status read never fails
             pass
+        s["daily_reach"] = dict(_reach)
         s["reheal"] = dict(_reheal, enabled=REHEAL_ENABLED, slots_done=list(_reheal.get("slots_done") or []))
+        try:
+            from api.services import bars_daily_holes
+            s["daily_holes"] = bars_daily_holes.status()
+        except Exception:  # noqa: BLE001 - a status read never fails
+            pass
         try:
             from api.services import split_auto
             s["split_auto"] = split_auto.status()
@@ -3732,6 +4019,10 @@ def _reset_for_tests() -> None:
     _restored = None
     _view = None
     _ckpt.update({"last_mono": None, "saves": 0, "save_errors": 0, "loaded": None, "adopted": 0})
+    _ckpt_worker["gen"] += 1          # a saver a test started ends; pushes save inline again
+    _cov.update(gen=0, saved_gen=None)
+    _ckpt_worker["thread"] = None
+    _ckpt_wake.set()
     _daily_ok.update(saved_mono=None, read_mono=None, read=None)
     with _lock:
         for k in _state:

@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Runtime lane: a Pine v6 `for` whose body can move its `to` bound re-reads the bound before every pass with the entry direction (User Manual v6, Loops); `by`, slice views, parameters and user calls in the bound keep the refusal. Each rule, broken once, must turn the rail red.",
+ "about": "Runtime lane: a Pine v6 `for` whose body can move its `to` bound re-reads the bound before every pass with the entry direction (User Manual v6, Loops); `by`, slice views, parameters and user calls in the bound keep the refusal. Each rule, broken once, must turn the rail red. RTL-3 retired 2026-12-11: Q-A1's capture (vw-v6-for-bound L04/L06, #4836) states the `by` rule, so a loop with a `by` step is now served; its inverse is ci/mutants/fgs-udt-method-for-bound.json FB1.",
  "mutants": [
   {
    "id": "RTL-1",
@@ -21,20 +21,11 @@
    "expectRed": "6 passes, never 4"
   },
   {
-   "id": "RTL-3",
-   "mutant": "a loop with a `by` step is re-read too (its rule is not stated)",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js -t \"with a .by. step keeps the refusal\"",
-   "expectRed": "with a"
-  },
-  {
    "id": "RTL-4",
    "mutant": "a bound over a possible `slice` view is re-read",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && !byToks && owner === null && !irCallsUserFn(toIr)",
+   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
+   "to": "          const toMoved = !atObjectDoor && owner === null && !irCallsUserFn(toIr)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js -t \"slice\"",
    "expectRed": "slice"
   },
@@ -42,8 +33,8 @@
    "id": "RTL-5",
    "mutant": "a bound whose call is the script's own function is re-read",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices",
+   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
+   "to": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaReviewFixes.test.js -t \"keeps .var. state\"",
    "expectRed": "keeps"
   },
@@ -51,8 +42,8 @@
    "id": "RTL-6",
    "mutant": "a loop in a function body over a parameter is re-read",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
-   "to": "          const toMoved = !atObjectDoor && !byToks && !scriptSlices && !irCallsUserFn(toIr)",
+   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
+   "to": "          const toMoved = !atObjectDoor && !scriptSlices && !irCallsUserFn(toIr)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js -t \"function parameter\"",
    "expectRed": "function parameter"
   }

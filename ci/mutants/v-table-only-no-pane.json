@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-11, visual quality): a build that draws only a table (every output hidden, no marker/level/paint) sits on the price chart instead of opening an empty pane (dev set A stats_table-015 / -029); a drawn build or a member-named pane is never moved.",
+  "mutants": [
+    {
+      "id": "TO-1",
+      "mutant": "the table-only pass is never run",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "  tableOnlyOnPrice(st, ops)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tableOnlyNoPane.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "TO-2",
+      "mutant": "a build that draws a line is moved too",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "m.rows.some((r) => r.hidden !== true)) return",
+      "to": "m.rows.some((r) => false)) return",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tableOnlyNoPane.test.js",
+      "expectRed": "keeps its pane"
+    },
+    {
+      "id": "TO-3",
+      "mutant": "the member's named pane is overruled",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "  if (ops.some((o) => o && o.op === 'set_placement')) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tableOnlyNoPane.test.js",
+      "expectRed": "never overruled"
+    },
+    {
+      "id": "TO-4",
+      "mutant": "a level is not counted as drawing",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "(Array.isArray(m.levels) && m.levels.length) || ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tableOnlyNoPane.test.js",
+      "expectRed": "a level draws"
+    },
+    {
+      "id": "TO-6",
+      "mutant": "the table check is dropped (any hidden build moves)",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "  if (!tableSpecOfModel(m)) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tableOnlyNoPane.test.js",
+      "expectRed": "NO table"
+    }
+  ]
+}

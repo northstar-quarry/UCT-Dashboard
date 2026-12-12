@@ -29,9 +29,11 @@ import { BARSTORE } from './barStoreSwitch'
 import { legacyBars, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { STATUS } from '../../data/barStore/types'
 import { chartKeyFor } from './useBarSnapshotBars'
-import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chartDerived'
+import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, highestVolumeBar, volExtremesFromHve } from './chartDerived'
+import { foldOffGridBars } from './offGridBars'
 import { toHeikinAshi } from './indicators'
 import { deriveCustomTf, customSpecOf } from './customTfRows'
+import { sessionTail, hvcTail, hveTail } from './tailDerive'
 import {
   neighborFramesOn, scanNeighborsFor, typedNextFor, subscribeScanNeighbors, scheduleIdle, cancelIdleFor,
   deriveFrom, deriveRows, hasDerived, identitySig, stableSig, chartTimesFor, nfCount, idleSupported, linkDerivedSource,
@@ -69,8 +71,35 @@ export const EMPTY_HVC = Object.freeze(new Set())
  * (StockChart's memos call these) and the preparer, so the two can never derive differently.
  */
 // (deriveSession / deriveDisplay file what they make under the row it came from: neighborFrames.linkDerivedSource)
+// ⭐ (2026-12-12) A TICK RE-DERIVES ONLY THE NEWEST ROWS (tailDerive.js): the session rows, the 52-week volume highs and
+// the highest-volume bar of a series' new array build on the series' last derivation, kept under its OLDEST row (the same
+// object across a tick's new array; history joined in front, or rewritten, has another, and starts over) and its recipe.
+// ⛔ ROWS ARE NEVER MUTATED (data/barStore/reducer.js freezeBar): a row that is the same object is the same values.
+const _tailLast = new WeakMap()   // the series' oldest row -> Map(`${name}|${sig}` -> { src, out, note })
+function _tailMemo(src, name, sig) {
+  const head = Array.isArray(src) ? src[0] : null
+  if (!head || typeof head !== 'object') return { get: () => null, set: () => {} }
+  const k = `${name}|${sig}`
+  return {
+    get: () => _tailLast.get(head)?.get(k) || null,
+    set: (v) => { let m = _tailLast.get(head); if (!m) { m = new Map(); _tailLast.set(head, m) } m.set(k, v) },
+  }
+}
+const _rthAll = (rows, out) => out === rows
 export function deriveSession(bars, r) {
-  const out = deriveFrom(bars, 'session', r.session.sig, () => sessionBarsOf(bars, r.session.p))
+  const out = deriveFrom(bars, 'session', r.session.sig, () => {
+    const p = r.session.p
+    if (!p || !p.intradayLike || !Array.isArray(bars)) return sessionBarsOf(bars, p)
+    const memo = _tailMemo(bars, 'session', r.session.sig)
+    const last = memo.get()
+    const tail = last ? sessionTail(last.src, last.out, last.note, bars, p) : null
+    if (tail) { memo.set({ src: bars, out: tail.out, note: tail.note }); return tail.out }
+    const full = sessionBarsOf(bars, p)
+    // what the full derivation did: handed the rows back from its fold (no off-grid row), and from its filter
+    const folded = p.isIntraday ? foldOffGridBars(bars, p.tf, { showExtended: p.showExtended }) : bars
+    memo.set({ src: bars, out: full, note: { fold: folded === bars, rth: p.showExtended ? true : _rthAll(folded, full) } })
+    return full
+  })
   linkDerivedSource(out, bars)
   return out
 }
@@ -81,7 +110,13 @@ export function deriveDisplay(sessionApplied, r) {
   return out
 }
 export function deriveHvc(filtered, r) {
-  return r.hvcOn && filtered?.length > 20 ? deriveFrom(filtered, 'hvc', '', () => computeHVC(filtered)) : EMPTY_HVC
+  return r.hvcOn && filtered?.length > 20 ? deriveFrom(filtered, 'hvc', '', () => {
+    const memo = _tailMemo(filtered, 'hvc', '')
+    const last = memo.get()
+    const out = (last && hvcTail(last.src, last.out, filtered)) || computeHVC(filtered)
+    memo.set({ src: filtered, out })
+    return out
+  }) : EMPTY_HVC
 }
 export function deriveOhlcBase(display, r) {
   return deriveRows(display, 'ohlcBase', r.ohlc.sig, r.ohlc.sig, (priors) => ohlcBaseOf(display, r.ohlc.sunrise, r.adjustTime, chartTimesFor(display, r.adjustTime), priors))
@@ -117,7 +152,15 @@ export function volExtremesRecipeOf(markVolumeExtremes, entryDate, exitDate) {
  *  it was computed from, so the preparer's and the chart's are ONE object (the volume's signature names it). */
 export function deriveVolExtremes(filtered, r) {
   if (!r.vx || !r.vx.on || !filtered?.length) return null
-  return deriveFrom(filtered, 'volExtremes', r.vx.sig, () => volExtremesOf(filtered, r.vx.entryDate, r.vx.exitDate))
+  return deriveFrom(filtered, 'volExtremes', r.vx.sig, () => {
+    // the highest-volume bar (a series property) from the tail; the year bound applied as volExtremesOf applies it
+    const memo = _tailMemo(filtered, 'hve', '')
+    const last = memo.get()
+    const t = last ? hveTail(last.src, last.out, filtered) : null
+    if (!t) { const hve = highestVolumeBar(filtered); memo.set({ src: filtered, out: hve }); return volExtremesFromHve(hve, r.vx.entryDate, r.vx.exitDate) }
+    memo.set({ src: filtered, out: t.hve })
+    return volExtremesFromHve(t.hve, r.vx.entryDate, r.vx.exitDate)
+  })
 }
 export function deriveVolMa(sessionApplied, r) {
   return deriveRows(sessionApplied, 'volMa', r.volMa.sig, r.volMa.sig, (priors) => volMaDataOf(sessionApplied, r.volMa.period, r.adjustTime, chartTimesFor(sessionApplied, r.adjustTime), priors))

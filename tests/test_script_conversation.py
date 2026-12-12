@@ -39,7 +39,7 @@ GOOD = "//@version=5\nindicator(\"ATR table\", overlay=true)\nplot(ta.atr(14), \
 WRONG_VERSION = GOOD.replace("version=5", "version=6")
 
 
-def writes(pine=GOOD, *, name="ATR table", reply="A table of the ATR.", disposition="script", tokens=(900, 400)):
+def writes(pine=GOOD, *, name="ATR table", reply="The ATR, plotted as a line.", disposition="script", tokens=(900, 400)):
     answer = {"disposition": disposition, "reply": reply}
     if disposition == "script":
         answer.update(name=name, pine=pine)
@@ -137,7 +137,7 @@ def test_a_request_only_a_script_can_hold_is_written_as_a_script_with_no_formula
     assert r["ok"] is True and r["turn"] == "script" and r["disposition"] == "answer"
     # (no recipe is behind a table of the ATR: `reference` is None and the answer says so, section 6)
     assert r["script"] == {"name": "ATR table", "pine": GOOD, "round": 0, "reference": None, "waits_for_the_bar": False}
-    assert r["reply"] == "A table of the ATR. " + pine_authoring.UNCHECKED_LINE
+    assert r["reply"] == "The ATR, plotted as a line. " + pine_authoring.UNCHECKED_LINE
     # the answer itself changes nothing: the script is not a patch, and the door does not say it runs
     assert r["envelope"]["ops"] == [] and r["envelope"]["disposition"] == "answer"
     assert conv.check_envelope(r["envelope"], 0, empty_view(0))
@@ -405,8 +405,8 @@ def test_a_script_that_is_not_the_recipe_is_not_vouched_for_by_it():
 def test_the_line_is_said_once_never_cut_and_only_without_a_reference():
     line = pine_authoring.UNCHECKED_LINE
     # (2026-12-09, communication audit D4) in the first person, and said only on the turn that creates the script
-    assert line == ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
-                    "its marks against the chart before trading on it.")
+    # (2026-12-12, set A: 28 replies) "with no checked reference to compare it to" is our word for our list, not a member's
+    assert line == "Check a few of its marks against the chart before you trade on it."
     assert pine_authoring.said_with_disclosure("It marks the pattern.", None, first=False) == "It marks the pattern."
     # (audit D1) the line goes BEFORE the reply's closing offer, so the offer stays last
     assert (pine_authoring.said_with_disclosure("It marks the pattern. Want an alert on it?", None)
@@ -671,7 +671,7 @@ TRAIL_STRATEGY = ("//@version=5\nstrategy(\"Trail\", overlay=true)\nif ta.crosso
                   "    strategy.entry(\"L\", strategy.long)\nstrategy.exit(\"X\", \"L\", trail_points=50, trail_offset=10)\n")
 
 
-@pytest.mark.parametrize("rule", ["B-CLOSE-QTY", "B-POC"])   # B-TRAIL, B-EXIT-QTY pinned by engine 99 (87862ca05b)
+@pytest.mark.parametrize("rule", ["B-CLOSE-QTY", "B-STOP-LIMIT"])   # B-TRAIL, B-EXIT-QTY pinned by engine 99 (87862ca05b); B-POC by 111
 def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, rule):
     sa = sc.strategy_authoring      # (read through the door: the census rail counts direct imports)
     assert rule not in sa.pinned_rules()
@@ -695,7 +695,7 @@ def test_a_pinned_rule_wall_still_refuses_by_name(conv, clean_env, model, lane):
 
 def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env, model, lane):
     client = model([writes(TRAIL_STRATEGY, reply="x"), writes(GOOD, reply="Simulated.")])
-    err = "strategy-wall run:runtime:strategy-unpinned:B-POC: the broker rule B-POC is not pinned"
+    err = "strategy-wall run:runtime:strategy-unpinned:B-STOP-LIMIT: the broker rule B-STOP-LIMIT is not pinned"   # B-POC pinned by 111
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
                        contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1},
                        strategy=True)

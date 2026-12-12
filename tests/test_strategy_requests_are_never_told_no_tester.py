@@ -34,6 +34,15 @@ def member_text(r):
     ("Plot the 14 day RSI with lines at 30 and 70", False),
     ("My swing strategy uses the 21 EMA, plot it in blue", False),
     ("Mark the days where volume is twice its average", False),
+    # ⭐ (2026-12-12, the 100-idea round) a strategy asked to be BUILT still is one...
+    ("Convert this indicator into a strategy that buys the cross and sells the cross back", True),
+    ("make it a strategy that goes long on the signal", True),
+    # ...⛔⛔ but an ask that only MENTIONS the member's strategy, or names an indicator, is an indicator: written as
+    # `strategy(...)`, the chart's broker refused it (`runtime:strategy-unpinned`, B-ROUND-MARK)
+    ("Mark the entries of my breakout strategy: buy when price closes above the 20 day high", False),
+    ("An indicator for my strategy that shows where to buy and where to sell", False),
+    ("Build an indicator for my strategy that marks long entries", False),
+    ("A trend strategy indicator: show buy and sell arrows when the 9 EMA crosses the 21 EMA", False),
 ])
 def test_what_counts_as_a_strategy_request(conv, words, yes):
     assert conv.asks_for_strategy(words) is yes, words

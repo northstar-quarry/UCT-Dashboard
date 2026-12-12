@@ -353,7 +353,8 @@ def test_CONTROL_T164_a_drawing_only_in_a_comment_is_no_drawing():
 
 def test_AT_THE_SCRIPT_LANE_T164_the_shipped_reply_carries_the_read_back(js_model):
     js_model["answers"] += [{"disposition": "script", "name": "Next earnings line", "source": FUTURE_SOURCE,
-                             "reply": "A dashed line marks the next earnings date.", "not_built": []}]
+                             # (2026-12-10) a label, said as one: "a dashed line" over a label is a STYLE claim
+                             "reply": "A label marks the next earnings date.", "not_built": []}]
     r = sjs.js_turn("vertical line on the next earnings date", user_id="u1", chart=DAILY, cap_usd=3.0, calls=[],
                     revision=0, contract_id="uct.authoring.patch/1")
     assert r["ok"] and r["reply"].endswith(sjs.FUTURE_DATE_NOTE)

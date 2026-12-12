@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 
 import { warmBarsSupply } from './ourSide'
 
@@ -38,11 +39,21 @@ describe('warm supply — the supplier is the window\'s own session', () => {
   })
 
   it.each(RTH_WINDOWS)('%s takes no prehistory from the extended-hours supplier, and says why', (f) => {
+    // over the whole committed pool: never the extended-hours supplier, and warm only from a regular-hours one
+    // (⚰️ RE-PINNED 2026-12-11, #4733: `vw-time-session-other-tf-spy-5-rth-2026-12-10`, a deeper 0930-1600 SPY 5m
+    // capture, now supplies all three windows, so the pool's search stops before it ever weighs the ETH supplier)
     const s = warmBarsSupply(read(f))
     expect(s.file).not.toBe(ETH_SUPPLIER)
-    const why = (s.refused || []).find((r) => r.startsWith(`${ETH_SUPPLIER}:`))
-    expect(why, JSON.stringify(s.refused)).toMatch(/lies inside the window's span and the window has no such bar/)
     if (s.kind === 'warm') expect(read(s.file).symbol.session, s.file).toBe('0930-1600')
+    // ⛔ and the bar check itself, asked with the extended-hours supplier as the ONLY candidate: refused, and why
+    const only = fs.mkdtempSync(path.join(os.tmpdir(), 'warm-eth-'))
+    try {
+      fs.copyFileSync(path.join(DIR, ETH_SUPPLIER), path.join(only, ETH_SUPPLIER))
+      const alone = warmBarsSupply(read(f), { dir: only, useIndex: false })
+      expect(alone.file).not.toBe(ETH_SUPPLIER)
+      const why = (alone.refused || []).find((r) => r.startsWith(`${ETH_SUPPLIER}:`))
+      expect(why, JSON.stringify(alone.refused)).toMatch(/lies inside the window's span and the window has no such bar/)
+    } finally { fs.rmSync(only, { recursive: true, force: true }) }
   })
 
   it('the control: the extended-hours window is still warm from the extended-hours supplier', () => {

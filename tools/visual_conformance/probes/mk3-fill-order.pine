@@ -1,0 +1,82 @@
+//@version=6
+strategy("UCTPROBE_MK3_FILL_ORDER", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1)
+// MK-LOOK-3 (Q-S1d), the follow-up to mk2-fill-order: buy-side levels, a stop and a limit at the SAME level, entry vs
+// exit with both as limits, and a market exit vs a limit exit. Ours, hand-written 2026-12-11 (not generated).
+// Scenario n: a fresh position "Pn" at bar 30 + 12n (market; long 4, short 4 in S0-S3 and S8-S9, long 2 in S10-S11);
+// at bar 33 + 12n two orders are placed in the order written, both through the market, so both fill at the open of
+// bar 34 + 12n. In S6-S9 the shared level is that bar's own open on NYSE:RDDT 1D (a literal read off a 2026-12-11
+// capture of these bars): a limit and a stop on one side can fill at one price only when the open is their level.
+// Bar 38 + 12n cancels and flattens. Read: filledOrders order and sizes on bar 34 + 12n, and provenance.markers.
+// Capture with tools/vendor_harness/tv_capture.js (gradeMethod none; markers read). Never the CSV, never exportData().
+k = bar_index - 30
+n = k >= 0 and k < 12 * 14 ? math.floor(k / 12) : -1
+p = k >= 0 ? k % 12 : -1
+id = "P" + str.tostring(n)
+shortSide = n == 0 or n == 1 or n == 2 or n == 3 or n == 8 or n == 9
+if n >= 0 and p == 0
+    strategy.entry(id, shortSide ? strategy.short : strategy.long, qty = n == 10 or n == 11 ? 2 : 4)
+if n >= 0 and p == 3
+    switch n
+        // S0 buy limits (cover a short): A limit 1e6 first, B limit 2e6 second
+        0 =>
+            strategy.exit("A", from_entry = id, qty = 2, limit = 1000000)
+            strategy.exit("B", from_entry = id, qty = 2, limit = 2000000)
+        // S1 buy limits: A limit 2e6 first, B limit 1e6 second
+        1 =>
+            strategy.exit("A", from_entry = id, qty = 2, limit = 2000000)
+            strategy.exit("B", from_entry = id, qty = 2, limit = 1000000)
+        // S2 buy stops (cover a short): A stop 1 first, B stop 2 second
+        2 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 1)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 2)
+        // S3 buy stops: A stop 2 first, B stop 1 second
+        3 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 2)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 1)
+        // S4 sell stops (exit a long): A stop 1e6 first, B stop 2e6 second
+        4 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 1000000)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 2000000)
+        // S5 sell stops: A stop 2e6 first, B stop 1e6 second
+        5 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 2000000)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 1000000)
+        // S6 SAME level, sell side: A limit 56.5 first, B stop 56.5 second (56.5 is the fill bar's open)
+        6 =>
+            strategy.exit("A", from_entry = id, qty = 2, limit = 56.5)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 56.5)
+        // S7 SAME level, sell side: A stop 57.52 first, B limit 57.52 second
+        7 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 57.52)
+            strategy.exit("B", from_entry = id, qty = 2, limit = 57.52)
+        // S8 SAME level, buy side (cover a short): A limit 69 first, B stop 69 second
+        8 =>
+            strategy.exit("A", from_entry = id, qty = 2, limit = 69)
+            strategy.exit("B", from_entry = id, qty = 2, stop = 69)
+        // S9 SAME level, buy side: A stop 73.75 first, B limit 73.75 second
+        9 =>
+            strategy.exit("A", from_entry = id, qty = 2, stop = 73.75)
+            strategy.exit("B", from_entry = id, qty = 2, limit = 73.75)
+        // S10 entry vs exit, both LIMITS, one side (sell): long 2; exit A (sell limit 1) first, a short entry S10 (sell limit 1, qty 1) second
+        10 =>
+            strategy.exit("A", from_entry = id, limit = 1)
+            strategy.entry("S10", strategy.short, qty = 1, limit = 1)
+        // S11 entry vs exit, both limits: the short entry first, the exit second
+        11 =>
+            strategy.entry("S11", strategy.short, qty = 1, limit = 1)
+            strategy.exit("A", from_entry = id, limit = 1)
+        // S12 market exit vs limit exit: strategy.close(id, qty = 2) first, exit A (qty 2, limit 1) second
+        12 =>
+            strategy.close(id, qty = 2)
+            strategy.exit("A", from_entry = id, qty = 2, limit = 1)
+        // S13 market exit vs limit exit: exit A first, strategy.close second
+        13 =>
+            strategy.exit("A", from_entry = id, qty = 2, limit = 1)
+            strategy.close(id, qty = 2)
+if n >= 0 and p == 8
+    strategy.cancel_all()
+    strategy.close_all()
+plot(n, "X01_scenario")
+plot(strategy.position_size, "X02_position_size")
+plot(strategy.closedtrades, "X03_closedtrades")
+plot(strategy.opentrades, "X04_opentrades")

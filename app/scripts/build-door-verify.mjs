@@ -56,7 +56,10 @@ function workerPure() {
 export function viteNamesRead(files) {
   const names = new Set()
   for (const f of files) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/import\.meta\.env\.(VITE_[A-Z0-9_]+)/g)) names.add(m[1])
+    // ⭐⭐ (2026-12-10) EVERY `VITE_*` NAME A SOURCE MENTIONS, not only `import.meta.env.VITE_X`: `runtimePaneGate.js`
+    // reads `source.VITE_PINE_RUNTIME_PANE_ENABLED` off a variable holding `import.meta.env`, so the old pattern never
+    // baked it and the runtime lane was OFF in this bundle (production included) while the browser's was on.
+    for (const m of readFileSync(f, 'utf8').matchAll(/\b(VITE_[A-Z0-9_]+)\b/g)) names.add(m[1])
   }
   return [...names].filter((n) => !SECRET_NAME.test(n)).sort()
 }

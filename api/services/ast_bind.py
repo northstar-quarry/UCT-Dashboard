@@ -310,6 +310,16 @@ def classification_table(raw) -> dict:
 SYMBOL_CLASSIFICATION = classification_table(_SYMBOL_SCOPE.get("classification"))
 
 
+def instrument_type_table(raw) -> dict:
+    """ENGINE NUMBER PENDING (syminfo-type) -- ``{class: value}`` from ``symbolScope.json::instrument_type.by_class``,
+    witnessed rows only (``bind.js::instrumentTypeTable`` twin). No our-string fallback, no default."""
+    return _classification_rows(raw.get("by_class") if isinstance(raw, Mapping) else None)
+
+
+#: Mirrors ``bind.js::SYMBOL_INSTRUMENT_TYPE``.
+SYMBOL_INSTRUMENT_TYPE = instrument_type_table(_SYMBOL_SCOPE.get("instrument_type"))
+
+
 def classification_with(table, symbol=None) -> dict:
     """``{"values": {...}, "substituted": [...]}`` -- ``bind.js::classificationWith``'s twin.
 
@@ -372,11 +382,12 @@ def symbol_constants(symbol=None) -> dict:
     witness.
     """
     return symbol_constants_with(SYMBOL_EXCHANGE_CONFIRMED, symbol, SYMBOL_TICK_SIZE,
-                                 SYMBOL_LISTING_FIELDS, SYMBOL_MIN_CONTRACT, SYMBOL_CLASSIFICATION)
+                                 SYMBOL_LISTING_FIELDS, SYMBOL_MIN_CONTRACT, SYMBOL_CLASSIFICATION,
+                                 SYMBOL_INSTRUMENT_TYPE)
 
 
 def symbol_constants_with(confirmed, symbol=None, ticks=None, listing=None, min_contracts=None,
-                          classification=None) -> dict:
+                          classification=None, instrument_types=None) -> dict:
     """``symbol_constants`` with the witness map handed in.
 
     ⭐⭐ THE PRODUCTION CALL IS THE ONE-LINE SPECIALISATION ABOVE. ``confirmed``
@@ -426,6 +437,10 @@ def symbol_constants_with(confirmed, symbol=None, ticks=None, listing=None, min_
         out["syminfo.mincontract"] = min_contracts[stored]
     # RS Rating L3 -- industry / sector from the symbol's class and strings (bind.js twin).
     out.update(classification_with(classification, symbol)["values"])
+    # ENGINE NUMBER PENDING (syminfo-type) -- the instrument type by class, witnessed rows only (bind.js twin).
+    cls = symbol.get("securityType").strip() if isinstance(symbol.get("securityType"), str) else ""
+    if cls and instrument_types and cls in instrument_types:
+        out["syminfo.type"] = instrument_types[cls]
     return out
 
 

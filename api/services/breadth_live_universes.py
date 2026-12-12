@@ -53,6 +53,8 @@ from typing import Optional
 
 import numpy as np
 
+from api.services import held_only
+
 _log = logging.getLogger("breadth_live_universes")
 
 UNIVERSES = ("us", "nyse", "nasdaq")
@@ -1046,6 +1048,8 @@ _inflight: dict = {}          # {"thread": Thread, "since": epoch s} of the refr
 
 def _kick() -> bool:
     """Start ONE background refresh unless one is genuinely running. True if started."""
+    if held_only.active():
+        return False
     with _kick_lock:
         if _refreshing.is_set():
             t = _inflight.get("thread")

@@ -116,13 +116,50 @@ CONVERT_OFFER = ("Want it as a native UCT indicator you can edit instead? Paste 
                  "I'll rebuild it and list every substitution.")
 
 
+# ── ⭐⭐ (2026-12-10, 600-idea eval set A, pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT ──────────────
+# "This never fires. Why? Fix it:" + a Pine script was opened as pasted, locally, with the fix ignored. The member's own
+# words around the code are read: words that only PRESENT the paste ("here is my script:") leave it a bare paste, opened
+# as written; any other word (a question, a change, a fix) is an instruction, and the paste is the script it edits.
+
+#: ⭐ AN INSTRUCTION IS NAMED, NEVER INFERRED FROM LEFTOVER WORDS: a question, a change verb, or a problem report
+#: ("doesn't fire", "repaints", "too late"). Words that present the paste ("here is my squeeze script:", "convert this
+#: so it works on this chart") are not one.
+_INSTRUCTION = re.compile(
+    r"\b(?:fix|change|make|add|remove|delete|drop|set|use|turn|switch|swap|replace|rewrite|move|show|hide|plot|draw|"
+    r"mark|colou?r|shade|label|only|instead|also|why|how|what|can|could|would|should|need|want|doesn'?t|isn'?t|won'?t|"
+    r"never|not|broken|wrong|error|bug|repaints?|lags?|late|early|too|more|less|fewer|update|upgrade|limit|filter|keep|"
+    r"stop|start|extend|shorten|increase|decrease|double|halve|thicker|thinner|bigger|smaller)\b|\bto\s+v\d\b",
+    re.I)
+#: a conversion asked FOR A PINE VERSION ("convert this v4 script to v6") is a Pine edit, not a native rebuild
+_TO_PINE_VERSION = re.compile(r"\bto\s+(?:pine\s*(?:script)?\s*)?v\d\b", re.I)
+
+
+def _code_start(message: str) -> int:
+    m = (re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
+         or re.search(r"globalThis\s*\.\s*indicator", message))
+    return m.start() if m else 0
+
+
+def instruction_of(message: Any) -> str:
+    """The member's own words before the pasted code ('' when the message is not a paste or has none)."""
+    if not isinstance(message, str) or kind_of(message) is None:
+        return ""
+    return message[:_code_start(message)].strip()
+
+
+def instructed(message: Any) -> bool:
+    """Do the member's words around a paste carry an instruction (more than words that present it)?"""
+    said = instruction_of(message)
+    return "?" in said or bool(_INSTRUCTION.search(said))
+
+
 def asks_to_convert(message: Any) -> bool:
     """Do the member's own words (before the pasted script) ask for a native conversion?"""
     if not isinstance(message, str) or kind_of(message) != PINE:
         return False
     m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
     said = message[:m.start()] if m else ""
-    return bool(_CONVERT_ASK.search(said))
+    return bool(_CONVERT_ASK.search(said)) and not _TO_PINE_VERSION.search(said)
 
 
 def pine_calls(pine: Any) -> list:

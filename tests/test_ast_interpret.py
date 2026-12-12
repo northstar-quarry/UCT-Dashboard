@@ -347,7 +347,10 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-22, e95 unit 2b) 151 -> 152: `refusedArm`, the leaf a refused knob arm stands as.
     # (2026-12-02, E1) 152 -> 155: `cummax`, `cummin` and `cumSince`, the window-free running extremes and the
     # anchored running total.
-    assert len(ast_table.bar_names()) == 155, len(ast_table.bar_names())
+    # (2026-12-11, RULING-ISNEW-CLOSED) 155 -> 156: the clock leaf `isnew`.
+    # (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
+    # (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
+    assert len(ast_table.bar_names()) == 159, len(ast_table.bar_names())
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     # ⭐ 111 -> 137 (2026-09-02): the TWENTY-SIX Wave-1 screener columns promoted
@@ -419,7 +422,8 @@ def test_ast_table_SPELLS_NO_TABLE_NAME_so_it_cannot_be_a_hand_copy():
     # (2026-11-22, e95 unit 2) 298 -> 300: `vwapAnchor`, `vwapAnchorDev`.
     # (2026-11-22, e95 unit 2b) 300 -> 301: `refusedArm`.
     # (2026-12-02, E1) 301 -> 304: `cummax`, `cummin`, `cumSince`.
-    assert len(declared) == 304, f"the table declares {len(declared)} names, not 304"
+    # (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 305 -> 307.
+    assert len(declared) == 308, f"the table declares {len(declared)} names, not 308"  # +1 isnew (RULING-ISNEW-CLOSED)
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     leaked = sorted(_string_constants(pathlib.Path(ast_table.__file__)) & declared)

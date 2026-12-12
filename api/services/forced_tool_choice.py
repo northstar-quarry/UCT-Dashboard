@@ -19,7 +19,10 @@ round trip to be refused, with nothing naming the cause where a person looks.
 INDICATOR_VISION_MODEL or SCREENER_NL_MODEL must read that section again for the model they choose: a model this
 table does not know is treated as accepting the forced call, and the API is then the one that says otherwise.
 
-⛔ NEVER A FALL BACK TO `tool_choice: auto` (ruled 2026-11-23). Under `auto` a model may answer in prose with no
+⭐ SUPERSEDED FOR THE ASSISTANT (owner, 2026-12-11): the assistant's calls moved to `auto` + strict + a re-ask
+(`door_call_shape`), because a forced call skips thinking and Opus 5.5 rejects it. The 2026-11-23 ruling below still
+holds for the calls that remain forced (the image reader, the screener).
+⛔ (2026-11-23) NEVER A FALL BACK TO `tool_choice: auto`. Under `auto` a model may answer in prose with no
 tool call, and the newer models differ in thinking and in their default effort. Every figure this product holds its
 assistant to was measured with a forced call on the configured model. A silent fall back would put members on a
 configuration nobody measured. The assistant refuses by name instead, before any call and any charge, and
@@ -38,6 +41,9 @@ READ_ON = "2026-11-23"
 REJECTED_BY = frozenset({
     "claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-mythos-5-1",
 })
+
+#: the assistant's entry in `configured()` (its calls follow `door_call_shape`)
+ASSISTANT = "the assistant (formula, conversation and script turns)"
 
 #: What `/api/health` says, and all it says: never the model, a variable's name or anything else.
 HEALTH_VALUE = "incompatible"
@@ -62,14 +68,21 @@ def configured() -> List[Tuple[str, Any]]:
     that make the calls (their own variable and their own default): never restated here."""
     from api.services import definition_concierge, indicator_from_image
     from api.services.screener import nl_compile
-    return [("the assistant (formula, conversation and script turns)", definition_concierge.MODEL),
+    return [(ASSISTANT, definition_concierge.MODEL),
             ("indicator from an image", indicator_from_image.MODEL),
             ("screener in plain words", nl_compile.model())]
 
 
 def incompatible() -> List[str]:
-    """What is configured with a model that rejects the forced call it makes ([] when all is well)."""
-    return [what for what, model in configured() if rejects(model)]
+    """What is configured with a model that rejects the forced call it makes ([] when all is well).
+
+    ⭐ (2026-12-11, owner approved) the assistant's calls (formula, conversation, Pine, JS, spec, picture) make NO forced
+    call under `door_call_shape` `auto` (the default): `auto` + strict where the schema allows + a re-ask, with adaptive
+    thinking. So a model that rejects forced calls (Opus 5.5) is compatible with them; only `DOOR_CALL_SHAPE=forced`
+    brings the old refusal back. The image reader and the screener still force their calls and are still checked."""
+    from api.services import door_call_shape
+    auto = door_call_shape.is_auto()
+    return [what for what, model in configured() if rejects(model) and not (auto and what == ASSISTANT)]
 
 
 def startup_problem() -> Optional[str]:

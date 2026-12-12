@@ -33,7 +33,10 @@ per-share or share-count figure while the company's split history is unverified)
 
 THE LANE (E1's, the #2422 pattern): a request is never a store read. In-process copy (`_MEM`, bounded), then the
 disk snapshot `<PINE_FINANCIAL_DIR>/<SYM>.json` (temp + os.replace), else `pending` (202) and ONE refresh queued
-on a bounded background pool. A copy older than `TTL_S` is served and kicks a refresh. A failed store read keeps
+on a bounded background pool. A copy older than `TTL_S` is served and kicks a refresh. ⭐⭐ (2026-12-11) A copy
+gathered under ANOTHER field map (`fieldsKey`: the catalog added, removed or re-pointed a field since) is NOT served:
+it answers `pending` and kicks a refresh, so a field the catalog serves is never silently absent from a 200 the chart
+then holds for hours (EV-FRL-D0 was missing from every production copy for days). A failed store read keeps
 the previous copy, marked `unavailable` with `staleSince`, never an empty answer in its place. The store read
 itself (`fundamentals_pit.serving`, the published artifact) runs on the pool only.
 
@@ -45,6 +48,7 @@ for members); `all` -> every paid member; `off` or any unknown value -> nobody (
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -111,6 +115,24 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
                                       # ⭐⭐ E106 Units 5-7: the field's own vendor and data class (``field_licence_refusal``)
                                       "licence": spec.get("licence")}
     return out
+
+
+def fields_key(catalog: Optional[dict] = None) -> str:
+    """⭐⭐ (2026-12-11) What a copy's field set is built from: each mapped key with its series and store. A copy stamps
+    it (`fieldsKey`); a held copy whose stamp is not today's map's was gathered before a field was added, removed or
+    re-pointed, and `read` answers `pending` for it instead of serving it without that field."""
+    rows = sorted((k, str(v.get("series")), str(v.get("store"))) for k, v in field_map(catalog).items())
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+
+
+_FIELDS_KEY: list = []
+
+
+def _current_fields_key() -> str:
+    """`fields_key()` of the catalog this process runs (it changes only with a deploy, so it is computed once)."""
+    if not _FIELDS_KEY:
+        _FIELDS_KEY.append(fields_key())
+    return _FIELDS_KEY[0]
 
 
 def _refusal() -> Optional[dict]:
@@ -497,7 +519,8 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
     now = time.time() if now is None else now
     prev = _read_disk(sym)
     refused = _refusal()
-    doc: dict = {"schema": SCHEMA, "symbol": sym, "family": FAMILY, "refreshedAt": now}
+    doc: dict = {"schema": SCHEMA, "symbol": sym, "family": FAMILY, "refreshedAt": now,
+                 "fieldsKey": _current_fields_key()}
     if refused:
         doc.update({"familyState": "refused", "refusal": refused, "fields": {}})
     else:
@@ -640,6 +663,13 @@ def read(sym: str, now: Optional[float] = None) -> dict:
         kick(sym)
         return {"schema": SCHEMA, "symbol": sym, "state": "pending",
                 "sentence": f"UCT is gathering {sym}'s figures from company filings; ask again in a few seconds."}
+    if (doc.get("familyState") in ("ok", "none") and doc.get("fieldsKey") != _current_fields_key()):
+        # ⭐⭐ (2026-12-11) gathered under another field map: serving it would answer every field added since as absent,
+        # and the chart holds a 200 for hours. Gather it again (a kept-over-failure `unavailable` copy is still served)
+        kick(sym)
+        return {"schema": SCHEMA, "symbol": sym, "state": "pending",
+                "sentence": f"UCT is gathering {sym}'s figures again (the figures it serves changed since its copy was "
+                            "made); ask again in a few seconds."}
     age = now - float(doc.get("refreshedAt") or 0)
     # ⛔ a copy kept over a failed read is retried on every read past the error window, not only past the TTL
     due = age > TTL_S or (doc.get("familyState") == "unavailable" and age > 60)

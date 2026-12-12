@@ -772,6 +772,13 @@ computes needs one (`scriptEngineVersion.js`); an evidence-only unit (admission)
   B-STOP-LIMIT, B-EXIT-LEVELS and `w9-q-s1a-size-stop-v6`.
 - **Risk:** a wrong fill is a wrong P&L a member trusts. No engine number for the registry row; each
   broker rule is its own engine unit (as e68's were).
+- **Ruling D12c (2026-12-11, owner-delegated): "a Pine v4 strategy with no margin argument runs at margin 0".**
+  16 of 16 v4 declaration shapes captured read back Margin Long / Short 0 / 0
+  (`docs/pine/evidence/2026-12-10-q-s1b-v4-margin/EVIDENCE.md`); B-V4-MARGIN0 widens from the witnessed shape
+  table to every v4 `strategy()` that states neither margin. One margin stated alone stays refused (Q-S1b).
+  Full text: `docs/pine/W9-DECISIONS-2026-11-07.md` D12c.
+- **MK-LOOK (2026-12-10 capture, pinned with the engine change):** a served strategy's trade markers are drawn as
+  TradingView draws them (`engine/tradeMarkerPaint.js`, `docs/pine/evidence/2026-12-10-mk-look-markers/EVIDENCE.md`).
 
 ### U-CONFIRM `strategy-bar-confirm` (part of U-STRAT): when TradingView confirms a closed daily bar (EVIDENCE)
 

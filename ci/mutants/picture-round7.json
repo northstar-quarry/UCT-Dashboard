@@ -1,0 +1,102 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Picture door round 7 (feat/picture-round7, 2026-12-11): the picture's looks read with its parts (a colour that switches with the trend, a stepped level broken into segments) and CHECKED against the build (a colour never chosen per bar; levels joined by vertical lines on the build's own run), bar colouring a drawn kind, and a formula build with a script beside it drawn and checked as one picture. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "T1",
+   "mutant": "a switching colour drawn in one colour is not a finding",
+   "file": "api/services/picture_parts.py",
+   "from": "    if not switching or not text or _CHOSEN_COLOUR.search(text):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_switching_colour_drawn_in_one_colour"
+  },
+  {
+   "id": "T2",
+   "mutant": "a Pine gradient no longer counts as a colour chosen per bar",
+   "file": "api/services/picture_parts.py",
+   "from": "                            r\"\\bcolor\\.from_gradient\\s*\\(\", re.I)",
+   "to": "                            r\"\\bNEVERMATCH\\b\", re.I)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_switching_colour_drawn_in_one_colour"
+  },
+  {
+   "id": "T3",
+   "mutant": "bar colouring is not a drawn kind",
+   "file": "api/services/picture_parts.py",
+   "from": "    \"colour\": (r\"\\bbarcolor\\s*\\(|\\bbgcolor\\s*\\(|\\bbarColor\\s*:\\s*true\\b|\"",
+   "to": "    \"colourx\": (r\"\\bbarcolor\\s*\\(|\\bbgcolor\\s*\\(|\\bbarColor\\s*:\\s*true\\b|\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_candles_coloured_in_the_picture"
+  },
+  {
+   "id": "T4",
+   "mutant": "the parts read drops each part's looks",
+   "file": "api/services/picture_parts.py",
+   "from": "                flagged[key] = {f: True for f in PLAN_FLAGS if raw.get(f) is True}",
+   "to": "                flagged[key] = {}",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_parts_read_keeps_each_parts_looks"
+  },
+  {
+   "id": "T5",
+   "mutant": "the build is not told a part's looks",
+   "file": "api/services/picture_parts.py",
+   "from": "            \"nothing else): \" + \"; \".join(f\"{p['part']} ({p['kind']}{_looks(p)})\" for p in parts) + \".\"",
+   "to": "            \"nothing else): \" + \"; \".join(f\"{p['part']} ({p['kind']})\" for p in parts) + \".\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_parts_read_keeps_each_parts_looks"
+  },
+  {
+   "id": "T6",
+   "mutant": "a held level joined where it changes is not found",
+   "file": "api/services/picture_compare.py",
+   "from": "        if same >= HELD_SHARE * len(pairs) and jumps >= HELD_JUMPS_MIN:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_held_level_joined"
+  },
+  {
+   "id": "T7",
+   "mutant": "a level broken by empty bars is read as joined (the gaps closed up)",
+   "file": "api/services/picture_compare.py",
+   "from": "        pairs = [(a, b) for a, b in zip(col, col[1:]) if a is not None and b is not None]",
+   "to": "        col = [v for v in col if v is not None]\n        pairs = list(zip(col, col[1:]))",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_held_level_joined"
+  },
+  {
+   "id": "T8",
+   "mutant": "the build is run for every picture, breaks or not",
+   "file": "api/services/picture_compare.py",
+   "from": "        if not any(isinstance(p, Mapping) and p.get(\"breaks\") for p in parts or []):\n            return []",
+   "to": "        if False:\n            return []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_break_check_runs_only"
+  },
+  {
+   "id": "T9",
+   "mutant": "the looks are not sent to the one repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "                    + unshown + looks)",
+   "to": "                    + unshown)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_go_to_the_one_repair"
+  },
+  {
+   "id": "T10",
+   "mutant": "the companion's outputs lose their pane",
+   "file": "api/services/picture_compare.py",
+   "from": "                outputs[f\"p{n}_{k}\"] = {**spec, \"_pane\": pane}",
+   "to": "                outputs[f\"p{n}_{k}\"] = dict(spec)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_formula_build_and_its_companion_script"
+  },
+  {
+   "id": "T11",
+   "mutant": "a formula build with a companion is drawn without it",
+   "file": "api/services/picture_compare.py",
+   "from": "            return _run_pair(result, companion, chart)",
+   "to": "            return _run_formula(result, chart)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_formula_build_and_its_companion_script"
+  },
+  {
+   "id": "T12",
+   "mutant": "the formula build and its companion are not checked",
+   "file": "api/services/definition_conversation.py",
+   "from": "            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)",
+   "to": "            paired = paired",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pictures_formula_build_with_a_companion_script"
+  }
+ ]
+}

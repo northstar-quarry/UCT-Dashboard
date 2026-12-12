@@ -30,6 +30,9 @@ const DECLARED = Object.freeze({
   // ⭐⭐ U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
   // ⭐ E105 (2026-11-28): +1, a Pine minute read on its own chart is the chart's series (it passes the caller's opts)
   'components/chart/engine/ast/interpret.js': { role: 'inherits', calls: 7 },
+  // (2026-12-12) a running value's note: the event, the value and the value since its last restart, each on the plot's own
+  // opts (`astColumns.js::noteResets`, which carries `semanticsOptsFor`); a Pine document never reaches it
+  'components/chart/engine/resetWindows.js': { role: 'inherits', calls: 3 },
   'components/chart/engine/lowerTf.js': { role: 'inherits', calls: 1 },
   'components/chart/engine/runtime/lower.js': { role: 'inherits', calls: 1 },
   'components/chart/builder/criteria.js': { role: 'native', calls: 2 },

@@ -1,6 +1,6 @@
 import useSWR, { mutate as globalMutate } from 'swr'
 import { useAuth } from '../context/AuthContext'
-import { readSuccessBody } from '../lib/responseBody'
+import { failureDetail, readSuccessBody } from '../lib/responseBody'
 
 const fetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 
@@ -12,6 +12,39 @@ const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
 const revalidateAllAlerts = () =>
   globalMutate(k => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
 
+/**
+ * THE ONE WRITER OF A PRICE, LINE OR TRENDLINE ALERT (2026-12-12): what the server answered, as a value.
+ *
+ * ⚰️ Every create surface posted by itself, ignored the answer and said "Alert set". An alert on SPX or VIX was stored, never
+ * checked, and the member was told it was watching. The server now refuses a symbol it cannot check
+ * (api/services/alert_checkability.py) and says why: say "set" only on `ok`, show `error` else (lib/priceAlert.js).
+ *
+ * @param {object} body the route's `AlertCreate` fields
+ * @returns {Promise<{ok: true, alert: object|null} | {ok: false, error: string}>} never throws, never null
+ */
+export async function createPriceAlert(body) {
+  let res
+  try {
+    res = await fetch('/api/watchlist-alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    return { ok: false, error: 'Alert not set: could not reach the server. Check your connection and try again.' }
+  }
+  if (!res?.ok) {
+    const detail = res ? await failureDetail(res) : null
+    return { ok: false, error: detail || `Alert not set: the server refused it (${res?.status ?? 'no answer'}).` }
+  }
+  // An unreadable body on a success skips only the instant row: the revalidation reads the truth (TERM-033).
+  const read = await readSuccessBody(res)
+  const alert = read.ok && read.body?.id ? read.body : null
+  if (alert) globalMutate(ALERTS_WIDGET_KEY, (cur) => (Array.isArray(cur) ? [alert, ...cur] : cur), { revalidate: true })
+  revalidateAllAlerts()
+  return { ok: true, alert }
+}
+
 export default function useWatchlistAlerts() {
   const { user } = useAuth()
   const { data } = useSWR(user ? '/api/watchlist-alerts' : null, fetcher, {
@@ -21,25 +54,9 @@ export default function useWatchlistAlerts() {
 
   const alerts = Array.isArray(data) ? data : []
 
-  async function createAlert(sym, targetPrice, direction) {
-    try {
-      const res = await fetch('/api/watchlist-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym, target_price: targetPrice, direction }),
-      })
-      // TERM-033: the body of an already-SUCCESSFUL create, read as a tagged outcome. It
-      // feeds only the optimistic insert; an unreadable body skips that insert and the
-      // revalidation below reads the truth.
-      const read = res.ok ? await readSuccessBody(res) : null
-      const created = read?.ok ? read.body : null
-      // Optimistically show it in the Alerts widget, then revalidate every alert cache.
-      if (created?.id) {
-        globalMutate(ALERTS_WIDGET_KEY,
-          cur => (Array.isArray(cur) ? [created, ...cur] : cur), { revalidate: true })
-      }
-      revalidateAllAlerts()
-    } catch { /* non-fatal */ }
+  /** `{ok: true}` or `{ok: false, error}`: say "set" only on `ok` (`createPriceAlert`). */
+  function createAlert(sym, targetPrice, direction) {
+    return createPriceAlert({ sym, target_price: targetPrice, direction })
   }
 
   async function deleteAlert(alertId) {

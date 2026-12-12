@@ -50,6 +50,15 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "A PRICE THE MEMBER'S BROKER HOLDS (open orders, a resting stop, a position, fills) is never read by UCT. The house "
      "build is a chart formula: ONE price setting the member types in (default 0, drawn as nothing until set), drawn as "
      "a flat red dashed line over the candles; the reply says the broker is not read and where to type the price."),
+    # ⭐⭐ (2026-12-11, 1,200-idea eval class #13: trading conventions, 18 FAIL) two readings a trader assumes
+    ("cross_both", re.compile(r"^(?!.*\b(?:above|below|over|under|up|down|upward|downward|bull\w*|bear\w*|golden|death|"
+                              r"rises?|falls?|positive|negative)\b).*\bcross(?:es|ed|ing|ings)?\b", re.I | re.S),
+     "A CROSS WITH NO DIRECTION NAMED (\"mark the crosses\", \"when the 10 and 21 cross\") is marked in BOTH directions: the "
+     "cross up and the cross down, each its own marker and colour (green up, red down), both named in the reply."),
+    ("gap_prior_bar", re.compile(r"^(?!.*\bclos(?:e|es|ing)\b).*\bgap(?:s|ped|ping)?\b", re.I | re.S),
+     "A GAP, when the member does not say \"from the close\": a gap up opens above the PRIOR BAR'S HIGH (open > high[1]) "
+     "and a gap down below its LOW (open < low[1]); the gap's size is measured from that high or low. The member's own "
+     "rule (\"open 3% above the prior close\") is used exactly as written."),
     ("only_what_asked", re.compile(r"^\s*(?:add|plot|show|draw|colou?r|shade|highlight)\b", re.I),
      "DRAW ONLY WHAT WAS ASKED. A shading or colouring request draws the shading alone (its inputs are NOT also drawn "
      "as lines); \"add <series>\" draws that one line alone (no change markers, labels or extra lines). Anything more is "

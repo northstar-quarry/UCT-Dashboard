@@ -10,7 +10,7 @@
 // served script's correct identity read onto a refusal).
 import { describe, it, expect, afterEach } from 'vitest'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtimeColumns.js'
-import { __namedRequestFollowOffForTests } from '../../ast/pineRuntimeFrontend.js'
+import { __namedRequestFollowOffForTests, __otherSymbolColumnDeclineOffForTests } from '../../ast/pineRuntimeFrontend.js'
 
 const DAYS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 0, 5) + i * 86400000).toISOString().slice(0, 10))
 const BARS = DAYS.map((t, i) => ({ t, o: 100, h: 102, l: 98, c: 100 + i, v: 1000 + i }))
@@ -29,7 +29,7 @@ const run = (lines, ctx = CTX) => {
 }
 const SPY_CLOSE = SPY.map((b) => b.c)
 
-afterEach(() => { __namedRequestFollowOffForTests(false); resetRuntimeSessions(); resetRuntimeLedgers() })
+afterEach(() => { __namedRequestFollowOffForTests(false); __otherSymbolColumnDeclineOffForTests(false); resetRuntimeSessions(); resetRuntimeLedgers() })
 
 describe('the three shapes measured: inline, `nz(e, d)`, `na(e)`', () => {
   it('inline: the run reads SPY (the control: this shape was always served)', () => {
@@ -54,7 +54,10 @@ describe('the three shapes measured: inline, `nz(e, d)`, `na(e)`', () => {
   })
 
   it('⛔ CONTROL: with the follow off, the named shapes read the columnar lane\'s supply-less na (the defect)', () => {
+    // and the FTD backstop off too (`columnOf` declines any subtree reading another symbol, 2026-12-11): either guard
+    // alone serves these shapes, so the defect is reachable only with both off
     __namedRequestFollowOffForTests(true)
+    __otherSymbolColumnDeclineOffForTests(true)
     expect(run([`e = ${REQ}`, 'plot(nz(e, -1))'])).toEqual(SPY_CLOSE.map(() => -1))
     expect(run([`e = ${REQ}`, 'plot(not na(e) ? 1 : 0)'])).toEqual(SPY_CLOSE.map(() => 0))
   })

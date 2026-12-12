@@ -252,7 +252,7 @@ def test_A1_a_price_set_arriving_during_a_check_is_checked_after_it_latest_price
     import api.services.watchlist_alert_service as was
     gate, seen = threading.Event(), []
 
-    def check(prices, reports=None):
+    def check(prices, reports=None, **_k):
         seen.append(dict(prices))
         if len(seen) == 1:
             gate.wait(5)                                   # the first check is still running ...
@@ -272,7 +272,7 @@ def test_A1_a_set_queued_as_the_check_lets_go_is_not_stranded(monkeypatch):
     """The window between the last drain and the release: a set queued there is checked by re-taking the lock."""
     import api.services.watchlist_alert_service as was
     seen = []
-    monkeypatch.setattr(was, "check_alerts_against_prices", lambda prices, reports=None: seen.append(dict(prices)) or [])
+    monkeypatch.setattr(was, "check_alerts_against_prices", lambda prices, reports=None, **_k: seen.append(dict(prices)) or [])
     real_release = was._check_lock.release
     injected = []
 

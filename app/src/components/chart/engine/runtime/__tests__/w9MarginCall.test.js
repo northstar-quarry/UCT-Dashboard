@@ -106,8 +106,10 @@ describe('[B-MARGIN-CALL] what the capture does not witness still stops by name 
     // (a fixed size, so the sizing itself never asks for the minimum contract)
     stops(SHORT(', default_qty_type = strategy.fixed, default_qty_value = 1000'), SPIKE(103), /minimum contract/, { minContract: null })
   })
-  it('a size that differs between the tick\'s price and its rounded fill (103.004: 272 at the price, 268 at 103.00)', () => {
-    stops(SHORT(), SPIKE(103.004), /which of the two TradingView computes with/)
+  it('[B-TICK-PRICES] a tick off the grid is walked at the grid (103.004 is 103.00): one price, no question (captured 2026-12-12)', () => {
+    const { err, rec } = run(SHORT(), SPIKE(103.004))
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.rulesUsed).toContain('B-TICK-PRICES')
   })
   it('a call due at an open where an order fills too (bar 12\'s close fills at bar 13\'s open of 125)', () => {
     // position 732 at 99 after bar 4; at 125: Available -11,604 (the third rail), due before the close's fill

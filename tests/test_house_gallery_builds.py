@@ -18,11 +18,7 @@ BUILDS = hgb.load()
 APPROVED = {e["id"]: e for e in house_gallery.approved_entries()}
 #: approved entries with NO verified build yet, each with its reason. The rail fails when one gains a build, or an
 #: approved entry is added without one, until this list says so.
-PENDING = {
-    "trend-template-check": "graded 80, not gallery-ready (gallery-b62f8e-h: the reply says 'all eight' rules)",
-    "up-down-volume-ratio": "graded 82, not gallery-ready (gallery-b62f8e-h: the reply's colour boundary is > not >=)",
-    "atr-trailing-stop": "graded 15 (gallery-b62f8e-h: the stop is seeded while the ATR is still na)",
-}
+PENDING: dict = {}
 SERVED = next(i for i in ("adr-percent", "squeeze", "pocket-pivot-marker") if i in APPROVED and i in BUILDS)
 
 

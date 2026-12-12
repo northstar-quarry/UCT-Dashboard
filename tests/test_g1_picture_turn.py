@@ -26,6 +26,7 @@ import pytest
 
 from api.services import definition_conversation as dc
 from api.services import indicator_from_image as vision
+from api.services import picture_parts as pp
 from tests.test_p2_truth_server import (CLOSE, ENDPOINT, call, conv, emits, empty_view, env, http,  # noqa: F401
                                         model, num)
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
@@ -151,7 +152,13 @@ def test_an_answer_or_a_question_is_never_held_to_it():
     assert unstated(env(0, [], disposition="answer", reply="It looks like a 21 EMA.")) == []
 
 
-# ── refused by the picture reader's own gates, before anything is spent ──
+# ── (2026-12-11) a picture the reader cannot take never refuses the turn: the words alone are built, and said so ──
+
+def _no_image_sent(client):
+    return all(not (isinstance(m.get("content"), list) and any(isinstance(b, dict) and b.get("type") == "image"
+                                                                for b in m["content"]))
+               for c in client.calls for m in c.get("messages") or [])
+
 
 @pytest.mark.parametrize("image, gate", [
     ({"media_type": "image/png"}, "vision:no-image"),
@@ -162,19 +169,22 @@ def test_an_answer_or_a_question_is_never_held_to_it():
     ({"media_type": "image/jpeg", "data": PNG}, "vision:image-type"),
     ({"media_type": "image/png", "data": "@@not base64@@"}, "vision:image-type"),
 ])
-def test_a_picture_the_reader_cannot_take_is_refused_by_its_own_gate(conv, clean_env, model, vision_on, image, gate):
-    client = model([])
-    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), image=image)
-    assert r["ok"] is False and r["gate"] == gate and r["reason"] == vision.REFUSALS[gate]
-    assert client.calls == [] and r["cost_usd"] == 0.0
+def test_a_picture_the_reader_cannot_take_is_built_from_the_words_and_said(conv, clean_env, model, vision_on, image,
+                                                                         gate):
+    assert dc.picture_of(image)[1]["gate"] == gate                    # the reader's own gate still reads it
+    client = model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=image)
+    assert r["ok"] is True and r.get("gate") is None, (r.get("gate"), r.get("reason"))
+    assert pp.PICTURE_UNREAD_LINE in r["reply"] and len(client.calls) >= 1 and _no_image_sent(client)
 
 
-def test_a_picture_over_the_ceiling_is_refused_before_it_is_decoded(conv, clean_env, model, vision_on, monkeypatch):
+def test_a_picture_over_the_ceiling_is_not_read_and_the_words_are_built(conv, clean_env, model, vision_on, monkeypatch):
     size = len((FIXTURES / "chart_screenshot.png").read_bytes())
     monkeypatch.setattr(vision, "MAX_IMAGE_BYTES", size - 1)
-    client = model([])
-    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), image=PICTURE)
-    assert r["ok"] is False and r["gate"] == "vision:image-too-large" and client.calls == []
+    assert dc.picture_of(PICTURE)[1]["gate"] == "vision:image-too-large"
+    client = model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=PICTURE)
+    assert r["ok"] is True and pp.PICTURE_UNREAD_LINE in r["reply"] and _no_image_sent(client)
     # and a picture exactly at the ceiling is taken (the size is the decoded size, padding included)
     monkeypatch.setattr(vision, "MAX_IMAGE_BYTES", size)
     assert dc.picture_of(PICTURE) == ({"media_type": "image/png", "data": PNG}, None)
@@ -186,11 +196,19 @@ def test_a_picture_over_the_ceiling_is_refused_before_it_is_decoded(conv, clean_
     assert dc.picture_of({"media_type": "image/png", "data": padded})[1]["gate"] == "vision:image-too-large"
 
 
-def test_a_picture_is_refused_while_the_picture_reader_is_switched_off(conv, clean_env, model, monkeypatch):
+def test_with_the_picture_reader_switched_off_the_words_are_built_and_said(conv, clean_env, model, monkeypatch):
     monkeypatch.delenv("INDICATOR_VISION_ENABLED", raising=False)
-    client = model([])
-    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), image=PICTURE)
-    assert r["ok"] is False and r["gate"] == "vision:disabled" and client.calls == []
+    client = model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=PICTURE)
+    assert r["ok"] is True and r.get("gate") != "vision:disabled", (r.get("gate"), r.get("reason"))
+    assert pp.PICTURE_UNREAD_LINE in r["reply"] and _no_image_sent(client)
+    assert pp.PICTURE_UNREAD_LINE in r["envelope"]["reply"]
+
+
+def test_a_readable_picture_is_never_said_unread(conv, clean_env, model, vision_on):
+    model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=PICTURE)
+    assert r["ok"] is True and pp.PICTURE_UNREAD_LINE not in r["reply"]
 
 
 def test_the_file_rules_are_the_picture_readers_never_restated_here():
@@ -218,7 +236,8 @@ def test_the_route_carries_the_picture_to_the_door(conv, clean_env, model, visio
     assert client.calls[0]["messages"][0]["content"][0]["type"] == "image"
 
 
-def test_the_route_refuses_a_bad_picture_by_name_never_a_422(conv, clean_env, model, vision_on, http):
-    model([])
-    r = http.post(ENDPOINT, json={"message": WORDS, "view": empty_view(0), "image": {"media_type": "image/bmp", "data": PNG}})
-    assert r.status_code == 200 and r.json()["gate"] == "vision:image-type"
+def test_the_route_builds_the_words_beside_a_bad_picture_never_a_422(conv, clean_env, model, vision_on, http):
+    model([emits(ema_change(SAID))])
+    r = http.post(ENDPOINT, json={"message": "add a 21 EMA like this", "view": empty_view(0),
+                                  "image": {"media_type": "image/bmp", "data": PNG}})
+    assert r.status_code == 200 and r.json()["ok"] is True and pp.PICTURE_UNREAD_LINE in r.json()["reply"]

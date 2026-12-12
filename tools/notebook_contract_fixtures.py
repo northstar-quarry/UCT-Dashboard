@@ -260,7 +260,7 @@ _PREIMPORT = (
     "api.services.earnings_table", "api.services.earnings_intel", "api.services.rs_ranking",
     "api.services.user_definitions", "api.services.screener.scan_store", "api.services.bars_sqlite",
     "api.services.calendar_alerts", "api.services.calendar_personalization", "api.services.call_recap_store",
-    "api.services.implied_store", "api.services.daily_counters", "api.routers.watchlist_alerts",
+    "api.services.implied_store", "api.services.daily_counters", "api.routers.watchlist_alerts", "api.services.price_alert_evaluator",
     "api.services.watchlist_alert_service", "api.services.ticker_meta", "api.services.entity_master.api",
     "api.services.journal_two.ticker_research", "api.services.fmp_transcripts", "api.services.transcript_index",
     "api.services.journal_two.note_excerpts", "api.services.journal_two.web_capture",
@@ -389,6 +389,9 @@ class World:
             cache.delete_prefix(prefix)
         cache.invalidate("calendar_weekly")
         _no_network(self.p)
+        # (2026-12-12) the alert door asks whether UCT can price the symbol (`alert_checkability`); the made-up names here can be
+        from api.services import price_alert_evaluator
+        self.p.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)
         _freeze(self.p)          # after every import above, and BEFORE the database is built
 
         auth_db.init_db()

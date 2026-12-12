@@ -22,8 +22,10 @@
 // C3A's markers: the container, the two coordinate functions and the frame
 // scheduler. A host that cannot provide them gets no drawings and no error —
 // the columns, the legend and the scan are untouched.
-import { paintObjects, layoutTables, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
-import { renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
+import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
+import { splitOverlay } from './objectPriceMap.js'
+import { AUTO_POSITION, BESIDE, cornerFor } from './objectTableCorner.js'
+import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
 
@@ -35,6 +37,14 @@ const PHONE_MAX = 640
 
 /** Both side margins the adapter reserves — `TABLE_MARGIN` on each side. */
 const TABLE_MARGIN_TOTAL = 16
+
+/** Two paints of one state, reported as one. */
+function sumOfPaints(a, b) {
+  const add = (x, y) => Object.fromEntries([...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].map((k) => [k, ((x || {})[k] || 0) + ((y || {})[k] || 0)]))
+  const box = a.bbox && b.bbox ? { x0: Math.min(a.bbox.x0, b.bbox.x0), y0: Math.min(a.bbox.y0, b.bbox.y0), x1: Math.max(a.bbox.x1, b.bbox.x1), y1: Math.max(a.bbox.y1, b.bbox.y1) } : a.bbox || b.bbox
+  return { ...a, inPane: add(a.inPane, b.inPane), drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
+    ...(a.labelOverflowRight || b.labelOverflowRight ? { labelOverflowRight: Math.max(a.labelOverflowRight || 0, b.labelOverflowRight || 0) } : {}) }
+}
 
 /**
  * @param {object} host
@@ -140,9 +150,47 @@ export function createObjectLayer(host) {
   let tableStats = { tables: 0, cells: 0, skipped: 0 }
   let lastRightInset = null
 
+  /** ⚰️ (2026-12-12) NO STATE IS AN EMPTY CANVAS, not the last picture. Nothing wiped it, so after a symbol switch the
+   *  previous stock's lines stood over the new stock's candles for as long as the script took to run. */
+  const wipe = () => {
+    const ctx = canvas.getContext ? canvas.getContext('2d') : null
+    if (!ctx || !ctx.clearRect) return
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (canvas.setAttribute) canvas.setAttribute('data-uct-objects-drawn', '')
+  }
+
+  // ⭐⭐ (2026-12-12) A TABLE NOBODY PLACED TAKES THE CORNER THAT HIDES LEAST (`objectTableCorner.js`): chosen when it is first
+  // drawn and again once a pan or zoom has settled, never on the frames in between.
+  let lastFit = null
+  let corner = null
+  let besideX = null
+  const placeStyle = (p) => (p === BESIDE ? { ...anchorStyle(TABLE_ANCHORS.top_left), left: `${Math.round(besideX || 0)}px` } : anchorStyle(TABLE_ANCHORS[p]))
+  let settle = 0
+  const placeAuto = (map, pane, w, h) => {
+    if (typeof map.tableRoom !== 'function') return
+    const el = typeof tableRoot.querySelectorAll === 'function' ? tableRoot.querySelector('[data-uct-table-auto]') : null
+    const size = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
+    if (!size || !size.w || !size.h) return
+    const top = pane ? Math.max(pane.top, Number(ins.top) || 0) : Number(ins.top) || 0
+    const area = { left: 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
+    let next = corner
+    let room = null
+    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, ...room }) } catch { return }
+    if (next === corner && next !== BESIDE) return
+    corner = next
+    besideX = room.beside
+    for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) {
+      for (const k of ['left', 'right', 'top', 'bottom', 'transform']) t.style[k] = ''
+      Object.assign(t.style, placeStyle(corner))
+      t.setAttribute('data-uct-table-position', corner)
+    }
+  }
+
   const draw = () => {
     frame = 0
-    if (dead || !state) return
+    if (dead) return
+    if (!state) { wipe(); return }
     const map = mapping()
     if (!map) return
     const w = Math.max(1, Math.round(map.width || container.clientWidth || 0))
@@ -181,6 +229,17 @@ export function createObjectLayer(host) {
     // short for this layer's tallest corner stack falls back to the PRICE pane
     // (`map.mainPane`), then to the whole container, exactly as before.
     const okRect = (r) => !!r && Number.isFinite(r.top) && Number.isFinite(r.height) && r.height > 0
+    // ⭐⭐ (2026-12-12) OUR OWN TABLE STAYS WITH ITS INDICATOR: in a pane too short for it, it first gives up the room inside
+    // its edge, then its text size; only then does it move, and then it says whose it is. Worked out once per size of pane.
+    const fitKey = okRect(map.pane) && okRect(map.mainPane) && map.pane.top !== map.mainPane.top ? `${Math.round(map.pane.height)}` : ''
+    if (tables.some((t) => t.name) && fitKey !== lastFit && typeof tableRoot.querySelectorAll === 'function') {
+      lastFit = fitKey
+      const mine = [...tableRoot.querySelectorAll('[data-uct-object-table]')]
+      const stays = () => fitKey === '' || ownStackHeight() + 2 * TABLE_MARGIN_EDGE <= map.pane.height
+      const tighten = (level) => mine.forEach((el) => tightenTable(el, level))
+      mine.forEach((el) => nameTable(el, false))
+      if (![0, 1, 2].some((level) => { tighten(level); return stays() })) { tighten(0); mine.forEach((el) => nameTable(el, true)) }
+    }
     const need = ownStackHeight()
     const fits = (r) => okRect(r) && (need === 0 || need + 2 * TABLE_MARGIN_EDGE <= r.height)
     const pane = fits(map.pane) ? map.pane : fits(map.mainPane) ? map.mainPane : null
@@ -227,14 +286,23 @@ export function createObjectLayer(host) {
         fit.scaled ? `${fit.factor.toFixed(3)}${fit.wrap ? ':wrap' : ''}` : 'none')
       setPaneScaled(String((host.instanceId) || '1'), !!fit.scaled)
     }
+    if (tables.some((t) => t.auto)) {
+      if (corner === null) placeAuto(map, pane, w, h)
+      else {
+        clearTimeout(settle)
+        settle = setTimeout(() => { if (!dead) { placeAuto(mapping() || map, pane, w, h); restackTables(container) } }, 400)
+      }
+    }
     if (tables.length) restackTables(container)
     const ctx = canvas.getContext ? canvas.getContext('2d') : null
     if (!ctx) return
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
-    stats = paintObjects(ctx, state, {
-      timeToX: map.timeToX, priceToY: map.priceToY, width: w, height: h, rightInset: map.rightInset,
-    })
+    const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
+    const [own, over] = map.over ? splitOverlay(state) : [state, null]
+    stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band, ownPane: !!map.over })
+    // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
+    if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
     // ⭐ (owner ruling 2026-11-24, "room for labels") a label at the newest bar that runs under the price scale: the
     // host widens the right gap by that much (`labelRoom.js`). ⛔ Wrapped: the drawings never fail for it.
     if (typeof host.onLabelOverflow === 'function') {
@@ -247,13 +315,18 @@ export function createObjectLayer(host) {
       canvas.setAttribute('data-uct-objects-skipped',
         `${sum(stats.skipped)}:${JSON.stringify(stats.skipped)}`)
       canvas.setAttribute('data-uct-objects-tables', String(tables.length))
+      // ⭐ `<in the pane>/<with their time in view>`: 0 of several is a picture with none of its drawings on it
+      canvas.setAttribute('data-uct-objects-in-pane', stats.inPane ? `${stats.inPane.pane}/${stats.inPane.time}` : '')
       canvas.setAttribute('data-uct-objects-bbox', JSON.stringify(stats.bbox || null))
       canvas.setAttribute('data-uct-objects-label-overflow', String(stats.labelOverflowRight || 0))
       canvas.setAttribute('data-uct-objects-pane', `${w}x${h}@${dpr}`)
       // ⛔ THE RAW COORDINATE BESIDE THE MAPPED ONE. "we drew off-screen" has two
       // possible causes — the object's coordinate is wrong, or the mapping is —
       // and only showing both can tell them apart.
-      const probe = (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
+      // ⭐ (2026-12-12) the newest line that STARTS in view, where there is one: the oldest of 500 is off the plot and
+      // unpainted, so it says nothing about what the member sees.
+      const inView = (l) => { const x = map.timeToX(l.x1); return x !== null && x >= 0 && x <= w }
+      const probe = [...(state.lines || [])].reverse().find(inView) || (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
       if (probe) {
         const rx = probe.x1 !== undefined ? probe.x1 : probe.x !== undefined ? probe.x : probe.left
         canvas.setAttribute('data-uct-objects-probe',
@@ -280,12 +353,15 @@ export function createObjectLayer(host) {
       const changed = next !== state || signature !== lastSig
       state = next || null
       lastSig = signature
-      tables = state ? layoutTables(state) : []
+      tables = (state ? layoutTables(state) : []).map((t) => (t.position !== AUTO_POSITION ? t
+        : { ...t, auto: true, position: corner || 'top_right', anchor: TABLE_ANCHORS[corner === BESIDE ? 'top_left' : corner || 'top_right'] }))
       // ⛔ REBUILT ON STATE, AND ONLY ON STATE — including the state going away,
       // which is what takes a switched-off indicator's dashboard off the pane.
       // A layer that stopped updating but left its last table there reads as
       // "the indicator is still on", the ghost-state defect `clear()` exists for.
       tableStats = renderTables(tableRoot, tables, doc)
+      if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
+      lastFit = null
       restackTables(container)
       if (tableRoot.setAttribute) {
         tableRoot.setAttribute('data-uct-tables-drawn', JSON.stringify(tableStats))
@@ -325,11 +401,21 @@ export function createObjectLayer(host) {
      *  ⭐ The table layer needs this too: the price scale's width changes with
      *  the zoom, and the right inset is read in `draw()`. */
     invalidate: schedule,
+    /** The same, now: the host calls it between the chart's paint and the browser's (`priceScaleWatch.js`). A paint
+     *  already waiting for the next frame is this one. */
+    repaint() {
+      if (frame) cancel(frame)
+      draw()
+    },
     tables: () => tables,
+    /** The picture it holds (`drawingAnchor.js` fits a pane to it). */
+    state: () => state,
     stats: () => stats,
     tableStats: () => tableStats,
     clear() {
       dead = true
+      if (typeof host.onClear === 'function') { try { host.onClear() } catch { noop() } }
+      clearTimeout(settle)
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []

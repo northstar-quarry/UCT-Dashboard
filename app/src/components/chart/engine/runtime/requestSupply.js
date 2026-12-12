@@ -29,6 +29,7 @@ import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeri
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
+import { etClockAt } from '../../indicators.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -113,6 +114,78 @@ function ladderCode(tf) {
   if (s === '1W') return 'W'
   if (s === '1M') return 'M'
   return s
+}
+
+/** ⭐⭐ HA-OWN (2026-12-11) — THE CHART'S OWN ROWS AS HEIKIN-ASHI BARS, for `request.security(ticker.heikinashi(<this
+ *  chart's symbol>), <the chart's own daily timeframe>, x)` (`pine.js::heikinAshiOwnTickerOf`, the run's reader alone).
+ *  CAPTURED (`vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11`, #4882: H01-H05 exact on 685 / 685 and 8,526 / 8,526 bars):
+ *    haClose = (open + high + low + close) / 4
+ *    haOpen  = (previous haOpen + previous haClose) / 2, and on the first bar (open + close) / 2
+ *    haHigh  = max(high, haOpen, haClose) · haLow = min(low, haOpen, haClose)
+ *  Every other field (the time, the volume) is the bar's own. ⛔ The first row is the first row HELD: a run handed fewer
+ *  rows than TradingView loads seeds later, and the difference halves on every bar after it (Pine's own recursion). */
+export function heikinAshiRows(rows) {
+  const out = new Array(rows.length)
+  let prevO = NaN
+  let prevC = NaN
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i]
+    const c = (r.o + r.h + r.l + r.c) / 4
+    const o = i === 0 ? (r.o + r.c) / 2 : (prevO + prevC) / 2
+    out[i] = { ...r, o, h: Math.max(r.h, o, c), l: Math.min(r.l, o, c), c }
+    prevO = o
+    prevC = c
+  }
+  return out
+}
+
+/** ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own daily bars as "Traditional" renko bricks of `box`, one row per chart
+ *  bar, `{...bar, o, h, l, c}` = the brick the bar SHOWS (`h`/`l` its ends; only `open` / `close` are read, see
+ *  `pineRuntimeFrontend.js`). CAPTURED: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882) R01/R02, equal on
+ *  every bar of both symbols (685 and 8,526):
+ *  - the grid starts at the FIRST bar's close rounded to the box (`round(close0 / box) * box`; SPY 43.94 -> 45);
+ *  - from the close alone: an up brick when the close reaches the last brick's top + box, a down brick when it reaches
+ *    its bottom - box (so a reversal needs two boxes from the last brick's close); several bricks on one bar;
+ *  - a bar shows the brick BEFORE the newest one (`na` until two bricks have formed: RDDT 3 bars, SPY 605), and the
+ *    newest bar of a FINISHED history shows the newest brick (`newestShowsLast`).
+ *  Returns null when the grid's start is a tie (`close0 / box` exactly half-way), which no capture decides. */
+export function renkoRows(rows, box, { newestShowsLast = false } = {}) {
+  const n = rows.length
+  const out = new Array(n)
+  if (!n) return out
+  const q = rows[0].c / box
+  if (Math.abs(q - Math.floor(q) - 0.5) < 1e-12) return null
+  const base = Math.round(q)
+  // bricks as grid levels: brick j spans [lo_j, lo_j + 1] in boxes, `up_j` its direction
+  const opens = []
+  const closes = []
+  for (let i = 0; i < n; i += 1) {
+    const c = rows[i].c
+    for (;;) {
+      const k = opens.length
+      if (k === 0) {
+        if (c >= (base + 1) * box) { opens.push(base); closes.push(base + 1); continue }
+        if (c <= (base - 1) * box) { opens.push(base); closes.push(base - 1); continue }
+        break
+      }
+      const o = opens[k - 1]
+      const cl = closes[k - 1]
+      const up = cl > o
+      if (up ? c >= (cl + 1) * box : c <= (cl - 1) * box) { opens.push(cl); closes.push(up ? cl + 1 : cl - 1); continue }
+      if (up ? c <= (o - 1) * box : c >= (o + 1) * box) { opens.push(o); closes.push(up ? o - 1 : o + 1); continue }
+      break
+    }
+    const back = i === n - 1 && newestShowsLast ? 1 : 2
+    const j = opens.length - back
+    const r = rows[i]
+    if (j < 0) out[i] = { ...r, o: NaN, h: NaN, l: NaN, c: NaN }
+    else {
+      const o = opens[j] * box
+      const c2 = closes[j] * box
+      out[i] = { ...r, o, h: Math.max(o, c2), l: Math.min(o, c2), c: c2 }
+    }
+  }
+  return out
 }
 
 /** Where a request was written, for a sentence. */
@@ -314,6 +387,8 @@ export function sessionDaysOf(rows) {
  *      19:00 on 656), and the newest bar, which reads the session's own (in progress: the developing day).
  *  A bar whose row is not held is withheld (`withheld`), and the supply's rules below apply.
  *  @returns {{refusal?: string, pending?: true, runBars?: object[], index?: Int32Array, withheld?: Float64Array, other?: string|null}} */
+/** 09:30 New York, in minutes of the day. */
+const REGULAR_OPEN_MINUTE = 570
 function aboveChartRead(target, rows, ctx) {
   const n = Array.isArray(rows) ? rows.length : 0
   let daily = null
@@ -418,6 +493,12 @@ function aboveChartRead(target, rows, ctx) {
     return prevOf.get(d)
   }
   const rowOf = (day) => (day !== null && at.has(day) ? at.get(day) : -1)
+  // an exchange session's bars before 09:30 New York (a chart whose sessions are not all the exchange's has no such hour)
+  const beforeRegularOpen = (t) => {
+    if (!onCalendar || typeof t !== 'number') return false
+    const c = etClockAt(t)
+    return !!c && (c.h * 60) + c.min < REGULAR_OPEN_MINUTE
+  }
   let curDay = null
   let chartPrev = null
   for (let i = 0; i < n; i += 1) {
@@ -430,7 +511,14 @@ function aboveChartRead(target, rows, ctx) {
       // ⭐⭐ U-DAILY (e96, part B) — the previous-day idiom (`high[1]`, look-ahead on): every bar of a session reads that
       // session's own row, as TradingView's look-ahead read does (the day's own close on every bar,
       // `request-realtime-alignment-spy-5-2026-10-01`), and its `[1]` is the day before
-      if (lookaheadOn || lastOfDay) {
+      // ⭐⭐ (2026-12-12) FROM THE FIRST BAR THAT STARTS AT THE REGULAR OPEN. ⚰️ The day was taken to begin with its first bar, so on
+      // a chart with extended hours every pre-market bar showed yesterday's levels where TradingView still shows the day
+      // before's (66 bars a morning on a 5-minute chart). Captured on 5, 30 and 60 minutes, 2,500 sessions, no exception: the
+      // 09:00 bar of a 60-minute chart is still the old day (`vw-daily-on-intraday-spy-*-2026-12-12`).
+      if (lookaheadOn && beforeRegularOpen(rows[i].t)) {
+        const want = [chartPrev, onCalendar ? calendarPrev(d) : null].filter(Boolean).sort().pop() || null
+        j = want === null ? -1 : rowOf(want)
+      } else if (lookaheadOn || lastOfDay) {
         j = rowOf(d)
       } else {
         const want = [chartPrev, onCalendar ? calendarPrev(d) : null].filter(Boolean).sort().pop() || null
@@ -656,6 +744,50 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       }
       srcBars = decision.symbols[ticker]
       other = ticker
+    } else if (code === null && target.chartType) {
+      // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars, bar for bar (`heikinAshiRows`). Which chart it is read on
+      // is the reader's one decision (`pine.js::requestTargetOf`: a daily chart only); a chart type this supply does not
+      // build is refused by name, never read as the chart's own bars.
+      if (target.chartType === 'renko') {
+        const style = target.chartParam && target.chartParam.style
+        const box = target.chartParam && target.chartParam.box
+        if (style !== 'Traditional') {
+          return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${String(style)}\` renko bricks. `
+            + (style === 'ATR'
+              ? 'TradingView sizes an "ATR" renko with ONE whole-number box per request, and no capture shows how that box '
+                + 'is derived, so nothing is drawn rather than a guessed grid'
+              : 'Only the "Traditional" style is captured, so nothing is drawn bar by bar'))
+        }
+        // the grid starts at the FIRST bar of the history: a chart that does not reach the listing has another grid
+        if (!(ctx && ctx.historyFromListing === true)) {
+          return refuse(`a \`request.security\`${at(site)} reads renko bricks, whose grid starts at the first bar of the `
+            + 'symbol\'s history, and this chart\'s history does not reach the listing, so the bricks are not known')
+        }
+        const finished = !!(ctx && ctx.newestBarIsForming === false)
+        const bricks = renkoRows(rows, box, { newestShowsLast: finished })
+        if (!bricks) {
+          return refuse(`a \`request.security\`${at(site)} reads renko bricks whose grid would start exactly half-way between `
+            + 'two boxes, which no capture decides, so nothing is drawn')
+        }
+        supply.push({ runBars: bricks, index: Int32Array.from({ length: n }, (_, i) => i) })
+        if (!finished && n) {
+          // ⛔ the newest bar of a history still forming: which brick it shows is not captured (the capture is a finished day)
+          out.newestWithheld = true
+          out.newestWithheldSites.push(s)
+          if (!out.codes.includes(REQUEST_GUARD)) {
+            out.codes.push(REQUEST_GUARD)
+            out.sentences.push('which renko brick the newest bar shows while it is still forming is not known, so that '
+              + "bar's values and drawings are withheld")
+          }
+        }
+        continue
+      }
+      if (target.chartType !== 'heikinashi') {
+        return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${target.chartType}\` bars, `
+          + 'which the run does not build, so nothing is drawn bar by bar')
+      }
+      supply.push({ runBars: heikinAshiRows(rows), index: Int32Array.from({ length: n }, (_, i) => i) })
+      continue
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
       supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i) })

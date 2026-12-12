@@ -1,0 +1,54 @@
+/* The phone/tablet frame around the desktop Company panels. The panels scroll themselves
+   (.etBody, .finBody, the news feed), so the Sheet body must NOT scroll: it is a bounded
+   column that hands its height down. */
+.body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.tabs::-webkit-scrollbar { height: 0; }
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  position: relative;
+  flex: 0 0 auto;
+  min-height: var(--tap-min, 44px);
+  padding: 0 12px;
+  color: var(--text-muted, #cfcac0);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tabOn { color: var(--text, #f0efea); }
+.tabOn::after {
+  content: '';
+  position: absolute;
+  left: 10px; right: 10px; bottom: -1px;
+  height: 2px;
+  background: var(--accent, #c9a84c);
+  border-radius: 2px 2px 0 0;
+}
+
+.panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.failed {
+  padding: 24px 16px;
+  color: var(--text-muted, #cfcac0);
+  font-size: 13px;
+}

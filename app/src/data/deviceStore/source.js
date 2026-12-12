@@ -23,7 +23,7 @@ import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceSt
 import { SERVED_TFS, PACK_TFS, wmNamedTf, isEthSlot } from './tfs'
 import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
-import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 import { serverNow } from '../../lib/serverClock'
 
 const _TFS = new Set(SERVED_TFS)
@@ -269,6 +269,15 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       // ⛔ (TERM-033) a failed ask answers `{error}`, never the `null` of "no feed yet": a reader takes only a `through`
       const failed = (e) => ({ error: String(e?.message || e || 'error') })
       try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(failed) : Promise.resolve(null) } catch (e) { return Promise.resolve(failed(e)) }
+    },
+    /** (2026-12-10) May this browser's device hold W / M copies at all? False only on the client's own word that it does not:
+     *  no worker, no engine, no room, or the pack not downloaded yet. Not loaded yet, or it has not said: true. */
+    packsHere(tf) {
+      if (_loadFailures > 0) return false
+      try {
+        const d = current()?.dsOf?.(String(tf))
+        return d == null || d === 'starting' || d === 'ready' || d === 'gap'
+      } catch { return true }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */

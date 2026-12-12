@@ -4,7 +4,7 @@
 // level off the pane draws no line, but its TAG is never hidden: it is pinned at the pane's edge (▲ / ▼) and a click fits
 // the price scale to it. Synthetic payload: __fixtures__/syntheticV6.json.
 import { describe, it, expect, vi, beforeAll } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { render, fireEvent, act } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
 import ChartIqOverlay from './ChartIqOverlay'
 import { buildPlan, defaultAreas } from './chartIqPlan'
@@ -27,6 +27,7 @@ function mount(top = 130, payload = FIX) {
     priceScale: () => ({ width: () => 60 }),
   }
   const series = {
+    primitives: [], attachPrimitive: (p) => series.primitives.push(p), detachPrimitive: () => {},
     priceToCoordinate: (p) => (top - p) * 10,
     coordinateToPrice: (y) => top - y / 10,
     getPane: () => ({ getHeight: () => PANE_H, paneIndex: () => 0 }),
@@ -37,7 +38,7 @@ function mount(top = 130, payload = FIX) {
   Object.defineProperty(el, 'clientHeight', { value: 400 })
   const r = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }}
     plan={buildPlan(payload, TIMES, defaultAreas())} candles={CANDLES} />)
-  return { ...r, setVisibleRange }
+  return { ...r, setVisibleRange, series, scaleTo: (t) => { top = t } }
 }
 
 describe('Chart IQ marks stay on the price pane', () => {
@@ -85,5 +86,13 @@ describe('Chart IQ marks stay on the price pane', () => {
   it('a line wholly below the pane (pivots and projection all in the volume pane) draws nothing', () => {
     const { container } = mount()                             // the fixture's line: 90 -> 98.4, y 400 -> 316, all > 300
     expect(container.querySelector('[data-chart-iq-line="line"]')).toBeNull()
+  })
+
+  it('(2026-12-12) a price scale that moved alone moves the marks, with no pan', async () => {
+    const { container, series, scaleTo } = mount()
+    expect(container.querySelector('[data-mark-id="sr:98.00"]')).toBeNull()
+    scaleTo(120)                                             // 98 is now at y 220, on the price pane
+    await act(async () => { for (const p of series.primitives) for (const v of p.paneViews()) v.renderer().draw() })
+    expect(container.querySelector('[data-mark-id="sr:98.00"]')).not.toBeNull()
   })
 })

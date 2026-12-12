@@ -9,6 +9,7 @@
 // "Opens Mon" when Monday is itself a market holiday).
 
 import { nextBoundary } from '../../lib/marketClock/marketClock'
+import { serverNow } from '../../lib/serverClock'   // (as the session itself is judged: hooks/useMarketOpen)
 
 export function sessionModel({ isOpen, isPremarket, isExtended }) {
   if (isOpen) return { label: 'MARKET OPEN', tone: 'open' }
@@ -18,7 +19,7 @@ export function sessionModel({ isOpen, isPremarket, isExtended }) {
 }
 
 function _formatBoundaryAt(at) {
-  const now = new Date()
+  const now = new Date(serverNow())
   const dateFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' })
   const time = at.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: true })
@@ -31,7 +32,7 @@ function _formatBoundaryAt(at) {
 // trading day ("Opens Mon 9:30 AM ET") — a holiday or weekend in between is
 // skipped by S11's own calendar, never guessed as "the next weekday."
 export function nextOpenHint() {
-  let probe = new Date()
+  let probe = new Date(serverNow())
   for (let i = 0; i < 20; i += 1) {
     const ev = nextBoundary(probe)
     if (!ev) break

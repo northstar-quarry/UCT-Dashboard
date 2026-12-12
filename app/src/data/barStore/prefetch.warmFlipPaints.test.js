@@ -11,6 +11,12 @@ import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsSer
 import { memClear } from '../../utils/barsMemCache'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+// (2026-12-11, #4772) a saved copy over one chunk is built in short REAL tasks before its dispatch (persist `_buildAhead`, a
+// MessageChannel turn: historyLake `nextTask`), which fake timers never drive. Each fake-time step lets those turns run too:
+// the warm's verdict waits for the copy exactly as it does on a page, a few task turns later than it did in one long task.
+const realTurn = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); r() }; ch.port2.postMessage(0) })
+async function advance(ms) { for (let i = 0; i < 40; i++) { await realTurn(); await vi.advanceTimersByTimeAsync(ms / 40) } }
 const paint = { verdict: true }
 vi.mock('../../utils/marketSession', async (orig) => {
   const real = await orig()
@@ -51,7 +57,7 @@ async function warmOnce(sym, tf, rows, verdict) {
   await w.idb.idbPutMonotonic(sym, tf, rows)
   paint.verdict = verdict
   w.pf.prefetchBarsToIDB([sym], tf, { priority: true })
-  await vi.advanceTimersByTimeAsync(50)
+  await advance(50)
   return w
 }
 

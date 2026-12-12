@@ -1,0 +1,70 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "1,200-idea eval set-A classes #7, #9, #10 and #12 (2026-12-11): state machines, counters and events; the WaveTrend Oscillator; every requested part.",
+  "mutants": [
+    {
+      "id": "SC-1",
+      "mutant": "the class #7 rules leave the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (STATE_EXIT_RULE, COUNT_RULE, ONSET_RULE, STATE_NAME_RULE)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-2",
+      "mutant": "the class #12 rules leave the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (SIBLING_PARTS_RULE, COMPARISON_OUTPUT_RULE)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-3",
+      "mutant": "a regime may be a two-state toggle",
+      "file": "api/services/door_build_rules.py",
+      "from": "never \"\n    \"a two-state toggle)",
+      "to": "\"\n    \")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-4",
+      "mutant": "WaveTrend's channel index is scaled by 0.02",
+      "file": "tests/named_indicators_values_classes.py",
+      "from": "ci = [(a - e) / (0.015 * x)",
+      "to": "ci = [(a - e) / (0.02 * x)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py tests/test_named_indicators.py"
+    },
+    {
+      "id": "SC-5",
+      "mutant": "WaveTrend's signal is an EMA",
+      "file": "tests/named_indicators_values_classes.py",
+      "from": "return sma(wavetrend(bars, channel, average), signal)",
+      "to": "return ema(wavetrend(bars, channel, average), signal)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py tests/test_named_indicators.py"
+    },
+    {
+      "id": "SC-6",
+      "mutant": "the formula lane's hand-off rule leaves its block",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN[\"formula\"] += (FORMULA_HANDOFF_RULE,)",
+      "to": "ONLY_IN[\"formula\"] += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-7",
+      "mutant": "the JavaScript hand-off rule reaches every lane",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN[\"js\"] = ONLY_IN.get(\"js\", ()) + (JS_HANDOFF_RULE,)",
+      "to": "RULES += (JS_HANDOFF_RULE,)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    },
+    {
+      "id": "SC-8",
+      "mutant": "the rolling-statistic rule leaves the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (ROLLING_STAT_RULE,)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_state_events.py"
+    }
+  ]
+}

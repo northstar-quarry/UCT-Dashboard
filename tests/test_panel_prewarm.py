@@ -27,8 +27,7 @@ def _spy(calls, fail=()):
                 raise RuntimeError(f"{name} down")
             return {"sym": sym}
         return fn
-    return [(n, make(n)) for n in ("fundamentals", "statements", "earnings_table",
-                                   "earnings_intel", "ownership")]
+    return [(n, make(n)) for n in ("fundamentals", "statements", "earnings_intel", "ownership")]
 
 
 class TestWarmSymbol:
@@ -36,14 +35,13 @@ class TestWarmSymbol:
         calls = []
         r = pp.warm_symbol("MU", surfaces=_spy(calls))
         assert [n for n, _ in calls] == ["fundamentals", "statements",
-                                         "earnings_table", "earnings_intel",
-                                         "ownership"]
-        assert r["ok"] == 5 and r["failed"] == 0
+                                         "earnings_intel", "ownership"]
+        assert r["ok"] == 4 and r["failed"] == 0
 
     def test_one_dead_provider_does_not_cost_the_others(self):
         calls = []
         r = pp.warm_symbol("MU", surfaces=_spy(calls, fail={"ownership"}))
-        assert r["ok"] == 4 and r["failed"] == 1
+        assert r["ok"] == 3 and r["failed"] == 1
         assert "ownership" in r["errors"]
 
     def test_never_raises(self):
@@ -114,7 +112,7 @@ class TestItIsNotASecondCodePath:
         via a private builder would create a second path nobody tests."""
         import inspect
         src = inspect.getsource(pp._surfaces)
-        for fn in ("get_fundamentals", "get_statements", "get_earnings_table",
+        for fn in ("get_fundamentals", "get_statements",
                    "get_earnings", "get_ownership"):
             assert fn in src, f"{fn} is the endpoint's own entry point"
         assert "_build" not in src, "must not call a private builder"
@@ -127,7 +125,7 @@ class TestMemorySafety:
     process; bulk warming has OOM'd this pod before."""
 
     def test_only_the_disk_backed_surfaces_are_swept(self):
-        assert pp.DISK_BACKED == ("statements", "earnings_table", "earnings_intel")
+        assert pp.DISK_BACKED == ("statements", "earnings_intel")
 
     def test_memory_only_surfaces_are_excluded(self):
         """fundamentals and ownership cache in MEMORY only: warming them in a

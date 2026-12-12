@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Q-A1 + W6-U1 (feat/fgs-udt-method-for-bound): the v6 `for` bound is re-read before every pass with or without a `by` step (the step read once), captured vw-v6-for-bound-spy-1d-2026-12-11; a script method beats a built-in member where the receiver's type is known and the declaration fits it, and an array<int> receiver runs a method declared on array<float> (vw-w6-receivers-*, #4836). Every lift, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FB1",
+   "mutant": "a `by` step keeps the refusal again (toMoved requires !byToks)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
+   "to": "          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/p3WsaForBoundAndStatements.test.js src/components/chart/engine/__tests__/vendorHarness/qa1V6ForBound.test.js",
+   "expectRed": "by"
+  },
+  {
+   "id": "U1",
+   "mutant": "the script's method never wins over a built-in member (userWins=false)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        const userWins = !!recvTy && tyComplete(recvTy) && methodSigsOf(method).some((t) => t && tyCompatible(t, recvTy))",
+   "to": "        const userWins = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6U1Receivers.test.js src/components/chart/engine/runtime/__tests__/w6ReceiverTypes.test.js",
+   "expectRed": "udt-method"
+  },
+  {
+   "id": "U2",
+   "mutant": "an array<int> receiver no longer takes a method declared on array<float> (intToFloatRecv=false)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "              const intToFloatRecv = k === 0 && methodDecls.has(String(node.name).split('#')[0]) && !!want && want.kind === 'array'",
+   "to": "              const intToFloatRecv = false && k === 0 && methodDecls.has(String(node.name).split('#')[0]) && !!want && want.kind === 'array'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6U1Receivers.test.js src/components/chart/engine/runtime/__tests__/w6ReceiverTypes.test.js",
+   "expectRed": "U04"
+  },
+  {
+   "id": "U3",
+   "mutant": "a number overload that is the only one of its shape keeps the number-overload refusal",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (!sameTyByArity(name, tyKey(sig))) return { fn: overloadFnName(name, sig) }",
+   "to": "      if (false && !sameTyByArity(name, tyKey(sig))) return { fn: overloadFnName(name, sig) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6U1Receivers.test.js src/components/chart/engine/runtime/__tests__/w6ReceiverTypes.test.js",
+   "expectRed": "one number type"
+  }
+ ]
+}

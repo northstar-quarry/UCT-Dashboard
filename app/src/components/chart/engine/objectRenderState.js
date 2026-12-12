@@ -33,12 +33,14 @@
 // ⭐ THE ONE AUTHORITY ON WHEN A DATE-KEYED DAILY BAR OPENED, and the New York
 // calendar it is read in. The clock columns read the same two, so an `xloc.bar_time`
 // coordinate built from `time` and the bar that `time` came from cannot disagree.
-import { barOpenInstant, etClockAt } from '../indicators.js'
+import { barDateKey, barOpenInstant, etClockAt, keepsMidnightInstants } from '../indicators.js'
 // ⭐ C37 — `chart.fg_color` / `chart.bg_color` are resolved HERE, against the
 // chart the objects are about to be drawn on (`objectTheme.js`).
 import { isThemeColour, resolveThemeColour } from './objectTheme.js'
 // ⭐ C37 — the defaults that depend on the script's Pine version.
 import { versionObjectDefaults, namedObjectDefaults } from './objectDefaults.js'
+import { readableInk, labelLayers } from './objectTextContrast.js'
+import { withTableLook } from './objectTableLook.js'
 
 /** Pine's own defaults, so an object drawn with two arguments still looks like
  *  the author's. ⛔ Every one of these is Pine's documented default, not a
@@ -71,6 +73,23 @@ export const OBJECT_DEFAULTS = Object.freeze({
 })
 
 const defaultsMemo = new Map()
+/** A drawing that asked for the price chart (`force_overlay = true`) carries it; every other one carries nothing. */
+/** ⭐⭐ (2026-12-12) `yloc.abovebar` / `belowbar` IS THE BAR'S HIGH OR LOW. ⚰️ Such a label carried no price, so the painter
+ *  put it at 12% or 88% of the pane's height: a "breakout" above a candle stood at the top edge of the chart, every one of
+ *  them in one row. `at` is the extreme of the bar the label is on (the newest bar's, for one placed past it), or null. */
+function barExtremes(bars) {
+  let byTime = null
+  return (x, yloc) => {
+    if (yloc !== 'abovebar' && yloc !== 'belowbar') return null
+    if (!byTime) byTime = new Map((bars || []).map((b) => [b.t, b]))
+    const last = bars && bars.length ? bars[bars.length - 1] : null
+    const b = byTime.get(x) || (last && x > last.t ? last : null)
+    const v = b ? num(yloc === 'abovebar' ? b.h : b.l) : null
+    return v
+  }
+}
+const onPrice = (p) => (p.force_overlay === true ? { overlay: true } : {})
+
 /** ⭐ C37 — `OBJECT_DEFAULTS` with the witnessed defaults of `pineVersion` laid
  *  over it (`objectDefaults.js`), plus `cell` (a table cell's own). An unknown
  *  or absent version is the base, unchanged. */
@@ -213,6 +232,9 @@ export function makeBarClock(bars, tf) {
   // open) is that bar, as TradingView places an `xloc.bar_time` coordinate. A
   // date-keyed series opens where `barOpenInstant` says (the clock columns' rule); an
   // instant-keyed one at its own time. `null` where a bar's open is unknown.
+  // ⭐⭐ (2026-12-12) …and so is a daily, weekly or monthly bar keyed by the MIDNIGHT UTC of its date (a cash index's,
+  // `indicators.js::barDateKey`): its `time` is its session's open, and its slot on the chart is still the midnight
+  const dated = !stringly && n > 0 && !keepsMidnightInstants(bars, tf) && raw.every((t) => barDateKey(t, tf) !== null)
   const opens = new Array(n)
   for (let i = 0; i < n; i += 1) {
     const o = stringly ? barOpenInstant(raw[i], tf) : epoch[i]
@@ -274,7 +296,7 @@ export function makeBarClock(bars, tf) {
       if (k >= 0) return raw[k]
       // ⭐ A SERIES KEYED BY INSTANTS IS ALREADY IN THIS UNIT: the instant IS the
       // time, in range or not, and the chart decides whether it holds a slot there.
-      if (!stringly) return sec
+      if (!stringly && !dated) return sec
       // ⭐⭐ A SERIES KEYED BY DATES places an instant on the date whose session
       // OPENED at it — `barOpenInstant`, the one rule the clock columns use, so
       // `label.new(time, …, xloc.bar_time)` lands on the bar whose `time` it read.
@@ -297,7 +319,8 @@ export function makeBarClock(bars, tf) {
       // A projection has no loaded span to fall inside, and the chart's future
       // slots are keyed by date: only a session open can name one. Dropped and
       // counted (and disclosed — `objectRenderNotice.js`).
-      return barOpenInstant(iso, tf) === sec ? iso : null
+      if (barOpenInstant(iso, tf) !== sec) return null
+      return dated ? Date.UTC(p.y, p.m - 1, p.d) / 1000 : iso
     },
   }
 }
@@ -368,6 +391,10 @@ export const RENDER_COLOUR_SLOTS = Object.freeze({ ...THEME_SLOTS, cell: CELL_TH
  * @param {number} [opts.pineVersion]  the script's Pine version, where the
  *                  program states one (`objectDefaultsFor`): the default colours
  *                  TradingView draws for an object the script left uncoloured.
+ * @param {boolean} [opts.readableText]  ⭐ (2026-12-12) a JavaScript indicator's drawings: text that named no
+ *                  colour takes an ink that reads on what is under it (`objectTextContrast.js`), never Pine's
+ *                  default. ⛔ Never set for a Pine script, whose unset text is TradingView's.
+ * @param {boolean} [opts.tablePanel]  ⭐ (2026-12-12) a table of UCT's own lanes sits on a panel (`objectTableLook.js`)
  * @returns {{lines, labels, boxes, tables, fills, dropped, counts}}
  */
 export function toRenderState(live, opts = {}) {
@@ -399,8 +426,10 @@ export function toRenderState(live, opts = {}) {
   /** A finite coordinate the clock could not place (an `na` one is the script's). */
   const lost = (value, x) => x === null && num(value) !== null
   const byId = new Map()
+  const extremeAt = barExtremes(opts.bars)
 
   const defaults = objectDefaultsFor(opts.pineVersion)
+  const auto = opts.readableText === true
   for (const o of live || []) {
     const base = defaults[o.family] || {}
     const p = { ...base, ...o.props }
@@ -418,7 +447,7 @@ export function toRenderState(live, opts = {}) {
       }
       const row = {
         id: o.id, x1, y1, x2, y2, extend: p.extend, color: p.color, style: p.style, width: p.width,
-        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc),
+        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc), ...onPrice(p),
       }
       lines.push(row)
       byId.set(o.id, row)
@@ -439,16 +468,18 @@ export function toRenderState(live, opts = {}) {
         // the adapter needs to know which — so `y` may legitimately be null.
         y: p.yloc === 'price' ? y : null,
         yloc: p.yloc,
+        ...(p.yloc === 'price' ? {} : { at: extremeAt(x, p.yloc) }),
         text: p.text === undefined || p.text === null ? '' : String(p.text),
         style: p.style,
         color: p.color,
-        textcolor: p.textcolor,
+        textcolor: auto && !o.props.textcolor ? readableInk(labelLayers(p.style, p.color), theme) : p.textcolor,
         size: p.size,
         textalign: p.textalign,
         ...(p.tooltip ? { tooltip: String(p.tooltip) } : {}),
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
         ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
           ? { text_formatting: p.text_formatting } : {}),
+        ...onPrice(p),
       })
     } else if (o.family === 'box') {
       const left = xOf(p.left, p.xloc, clock)
@@ -475,6 +506,7 @@ export function toRenderState(live, opts = {}) {
       const br = barOf(p.right, p.xloc)
       boxes.push({
         id: o.id,
+        ...onPrice(p),
         left: lo,
         right: hi,
         bleft: swapped ? br : bl,
@@ -490,13 +522,20 @@ export function toRenderState(live, opts = {}) {
         border_style: p.border_style,
         bgcolor: p.bgcolor,
         // ⭐ UIE PHASE 2 (M5) — and where in the box the author put it
-        ...(p.text ? { text: String(p.text), text_color: p.text_color, text_size: p.text_size,
+        ...(p.text ? { text: String(p.text),
+          text_color: auto && !o.props.text_color ? readableInk([p.bgcolor], theme) : p.text_color, text_size: p.text_size,
           text_halign: p.text_halign, text_valign: p.text_valign,
           ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
             ? { text_formatting: p.text_formatting } : {}) } : {}),
       })
     } else if (o.family === 'table') {
-      tables.push({
+      const shown = [...(o.cells || [])].filter((c) => {
+          if (c.props.text !== null) return true
+          dropped.cell = (dropped.cell || 0) + 1
+          unplaced.cell += 1
+          return false
+        }).sort((x, y) => (x.row - y.row) || (x.col - y.col))
+      const table = {
         id: o.id,
         position: p.position,
         bgcolor: p.bgcolor,
@@ -511,16 +550,12 @@ export function toRenderState(live, opts = {}) {
         // author happened to write first is not a table.
         // ⛔ A cell whose text is withheld (`null`) is not drawn — the cell IS its
         // text. Counted under `dropped.cell`, present only when it happened.
-        cells: [...(o.cells || [])].filter((c) => {
-          if (c.props.text !== null) return true
-          dropped.cell = (dropped.cell || 0) + 1
-          unplaced.cell += 1
-          return false
-        }).sort((x, y) => (x.row - y.row) || (x.col - y.col)).map((c) => ({
+        cells: shown.map((c) => ({
           col: c.col,
           row: c.row,
           text: c.props.text === undefined || c.props.text === null ? '' : String(c.props.text),
-          text_color: paint(c.props.text_color, undefined) ?? defaults.cell.text_color,
+          text_color: paint(c.props.text_color, undefined)
+            ?? (auto ? readableInk([p.bgcolor, paint(c.props.bgcolor, undefined)], theme) : defaults.cell.text_color),
           text_size: c.props.text_size,
           text_halign: c.props.text_halign,
           text_valign: c.props.text_valign,
@@ -536,7 +571,10 @@ export function toRenderState(live, opts = {}) {
           ...(c.props.colspan > 1 ? { colspan: c.props.colspan } : {}),
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
         })),
-      })
+      }
+      if (opts.tableName) table.name = opts.tableName      // said in the table when it cannot stay in its indicator's pane
+      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition)
+        : opts.tablePosition ? { ...table, position: opts.tablePosition } : table)
     } else if (o.family === 'linefill') {
       // ⛔ A FILL WITHOUT BOTH ITS LINES IS NOT A FILL. If either reference has
       // been deleted or was dropped for a bad coordinate, this is dropped too —
@@ -563,7 +601,7 @@ export function toRenderState(live, opts = {}) {
         continue
       }
       polylines.push({
-        id: o.id, points: placed, curved: p.curved === true, closed: p.closed === true,
+        id: o.id, ...onPrice(p), points: placed, curved: p.curved === true, closed: p.closed === true,
         line_color: p.line_color, fill_color: p.fill_color, line_style: p.line_style, line_width: p.line_width,
       })
     }

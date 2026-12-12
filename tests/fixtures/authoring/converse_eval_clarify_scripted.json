@@ -936,113 +936,6 @@
     ]
    }
   ],
-  "clarify-divergence-basis#1": [
-   {
-    "contract": "uct.authoring.patch/1",
-    "baseRevision": 0,
-    "disposition": "change",
-    "reply": "Marked bars where the close makes a lower low than the 20 bars before while RSI 14 makes a higher low, read on closing prices.",
-    "ops": [
-     {
-      "op": "create",
-      "name": "Bullish RSI divergence on closes",
-      "placement": "price",
-      "primary": "div",
-      "outputs": [
-       {
-        "key": "div",
-        "tree": {
-         "type": "op",
-         "name": "&&",
-         "args": [
-          {
-           "type": "op",
-           "name": "<",
-           "args": [
-            {
-             "type": "series",
-             "name": "close"
-            },
-            {
-             "type": "offset",
-             "value": 1,
-             "args": [
-              {
-               "type": "call",
-               "name": "lowest",
-               "args": [
-                {
-                 "type": "series",
-                 "name": "close"
-                },
-                {
-                 "type": "num",
-                 "value": 20
-                }
-               ]
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "type": "op",
-           "name": ">",
-           "args": [
-            {
-             "type": "call",
-             "name": "rsi",
-             "args": [
-              {
-               "type": "series",
-               "name": "close"
-              },
-              {
-               "type": "num",
-               "value": 14
-              }
-             ]
-            },
-            {
-             "type": "offset",
-             "value": 1,
-             "args": [
-              {
-               "type": "call",
-               "name": "lowest",
-               "args": [
-                {
-                 "type": "call",
-                 "name": "rsi",
-                 "args": [
-                  {
-                   "type": "series",
-                   "name": "close"
-                  },
-                  {
-                   "type": "num",
-                   "value": 14
-                  }
-                 ]
-                },
-                {
-                 "type": "num",
-                 "value": 20
-                }
-               ]
-              }
-             ]
-            }
-           ]
-          }
-         ]
-        }
-       }
-      ]
-     }
-    ]
-   }
-  ],
   "clarify-anchor-point#1": [
    {
     "contract": "uct.authoring.patch/1",
@@ -1283,6 +1176,113 @@
             {
              "type": "num",
              "value": 1.1
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "clarify-divergence-basis#0": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked bars where the low makes a lower low than the 20 bars before while RSI 14 makes a higher low, read on highs and lows.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Bullish RSI divergence on lows",
+      "placement": "price",
+      "primary": "div",
+      "outputs": [
+       {
+        "key": "div",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "low"
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "low"
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "rsi",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 14
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "rsi",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 14
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
             }
            ]
           }

@@ -1,0 +1,46 @@
+//@version=6
+indicator("UCTPROBE_VW_TIME_SESSION_DST_ZONES", overlay = false)
+
+// ─── 2026-12-10 — `time(tf, session, zone)` IN A ZONE THAT KEEPS DAYLIGHT SAVING ─────
+//
+// The engine reads a zone at ONE offset (fixed UTC/GMT, "UTC", and IANA zones the database holds
+// at one offset, e.g. Asia/Tokyo). A zone with daylight saving is refused by name. This probe
+// witnesses the per-bar reading in four DST zones on both hemispheres, plus the one-offset
+// controls, so the DST reader can be pinned to TradingView, not to the IANA database alone.
+// Every row is `na ? 1 : 0` or `(t - time) / 1000` seconds (-1 when na).
+//
+// CAPTURE ON BITSTAMP:BTCUSD 60 (a bar every hour of every day; exchange zone Etc/UTC), as deep
+// as the chart loads (must span at least one March AND one October/November DST change, and an
+// April / October southern-hemisphere change). Optionally also AMEX:SPY 60.
+
+plot(bar_index, "S00_bar_index_CONTROL")
+plot(hour,      "S01_hour_MUST_VARY_ON_INTRADAY")
+plot(dayofweek, "S02_dayofweek")
+
+isNa(t) => na(t) ? 1 : 0
+secs(t) => na(t) ? -1.0 : (t - time) / 1000.0
+
+tL  = time(timeframe.period, "0800-1630", "Europe/London")
+tL2 = time(timeframe.period, "0800-1630:23456", "Europe/London")
+tS  = time(timeframe.period, "1000-1600", "Australia/Sydney")
+tA  = time(timeframe.period, "1000-1600", "Australia/Adelaide")
+tC  = time(timeframe.period, "0830-1500", "America/Chicago")
+tLW = time(timeframe.period, "2200-0200", "Europe/London")
+tT  = time(timeframe.period, "0900-1500", "Asia/Tokyo")
+tK  = time(timeframe.period, "0915-1530", "Asia/Kolkata")
+tU  = time(timeframe.period, "0800-1630", "UTC")
+
+plot(isNa(tL),  "Z01_na_London_0800_1630")
+plot(secs(tL),  "Z02_secs_London_0800_1630")
+plot(isNa(tL2), "Z03_na_London_0800_1630_MON_FRI")
+plot(isNa(tS),  "Z04_na_Sydney_1000_1600")
+plot(secs(tS),  "Z05_secs_Sydney_1000_1600")
+plot(isNa(tA),  "Z06_na_Adelaide_1000_1600_HALF_HOUR_ZONE")
+plot(secs(tA),  "Z07_secs_Adelaide_1000_1600")
+plot(isNa(tC),  "Z08_na_Chicago_0830_1500")
+plot(secs(tC),  "Z09_secs_Chicago_0830_1500")
+plot(isNa(tLW), "Z10_na_London_2200_0200_WRAPS")
+plot(secs(tLW), "Z11_secs_London_2200_0200")
+plot(isNa(tT),  "Z12_na_Tokyo_CONTROL_ONE_OFFSET")
+plot(isNa(tK),  "Z13_na_Kolkata_CONTROL_ONE_OFFSET")
+plot(isNa(tU),  "Z14_na_UTC_CONTROL")

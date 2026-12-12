@@ -22,7 +22,7 @@ describe('the Help menu -- axe', () => {
     render(<MemoryRouter><main><FeedbackWidget /></main></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Help & Feedback' }))
     expect(screen.getAllByRole('menuitem').map((b) => b.textContent.trim()))
-      .toEqual(['Search help', 'Quick answers', 'Keyboard shortcuts', 'Tours', 'Send feedback'])
+      .toEqual(['Search help', 'Quick answers', 'Keyboard shortcuts', 'Tours', 'Send feedback', 'Contact support'])
     release()
   })
 

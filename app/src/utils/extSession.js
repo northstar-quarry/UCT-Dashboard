@@ -33,6 +33,7 @@
 // result by reference and inherit this fix automatically — none needed a
 // direct edit.
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
+import { serverNow } from '../lib/serverClock'
 
 const _pad = (n) => String(n).padStart(2, '0')
 const _etDateOf = (etDate) => `${etDate.getFullYear()}-${_pad(etDate.getMonth() + 1)}-${_pad(etDate.getDate())}`
@@ -60,7 +61,8 @@ function _prevTradingDay(etDate) {
   return x
 }
 
-export function getExtSession(now = new Date()) {
+// (2026-12-10: the server's clock, lib/serverClock: a PC 48 s fast called pre-market open, and the session closed, early)
+export function getExtSession(now = new Date(serverNow())) {
   // `et` holds ET wall-clock values in local fields (getHours/getDay/getDate = ET).
   const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }))
   const min = et.getHours() * 60 + et.getMinutes()
@@ -94,7 +96,7 @@ export function getExtSession(now = new Date()) {
 let _cacheAt = 0
 let _cacheVal = null
 export function getExtSessionCached() {
-  const t = Date.now()
+  const t = serverNow()
   // Math.abs, not a plain subtraction: a clock that moves BACKWARD (an NTP
   // correction, a VM resume, a test setting a past system time) makes the delta
   // negative, which a `< TTL` check reads as "still fresh" — and the cache never

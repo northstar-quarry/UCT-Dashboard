@@ -16,6 +16,9 @@
 //       named copy as short and the switch waited on the network: 36 of the 192 typed misses of 2026-12-08 (abl runs,
 //       build 20261208T0213Z) were named-whole copies, 41-43% of the named-whole typed charts painted late against
 //       2-4% of the deep ones. In that wake the copy now covers the view, at 5m and at 1h.
+//   RW7 (review of #4356) A NAMED COPY THE REDUCER REFUSES LEAVES NO NAME BEHIND. The name is written before the dispatch
+//       (RW6), so the refusal branch must put the old one back: a newer named copy on another price basis (its shared rows
+//       rescaled: reducer applyLocal refuses it, the held unnamed copy stays) must not make that unnamed copy read whole.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -129,5 +132,28 @@ describe('a named short device copy covers a regular-hours view', () => {
         expect(seen[0]).toBe(named ? COVER_ROWS : rows)
       }
     }
+  })
+
+  it('RW7 a named copy the reducer refuses leaves the held unnamed copy unnamed (the refusal puts the name back)', async () => {
+    const through = Date.UTC(2026, 10, 19) / 1000
+    const of = (rows, named, thr) => ({ rows, n: rows.length, through: thr, savedAt: thr * 1000, lastT: rows[rows.length - 1].t, wholeFrom: null, rthWholeFrom: named ? rows[0].t : null })
+    let cur = of(ROWS, false, through)                       // first: the unnamed copy
+    const hit = (s, t) => (s === 'THIN' && t === '5' ? cur : null)
+    const b = boot({ peek: vi.fn((s, t) => hit(s, t)), read: vi.fn(async (s, t) => hit(s, t)) })
+    const key = keyOf({ sym: 'THIN', tf: '5' })
+    await b.pf.deviceWarm('THIN', '5')
+    await vi.advanceTimersByTimeAsync(20)
+    const held = b.store.peek(key)
+    expect(held?.source).toBe('device')
+    expect(b.store.persist.deviceRthWhole(key)).toBe(false)
+    // a NEWER copy, named, starting at the same first bar, its rows on another basis (every price doubled)
+    const doubled = ROWS.map((r) => ({ ...r, o: r.o * 2, h: r.h * 2, l: r.l * 2, c: r.c * 2 }))
+    cur = of(doubled, true, through + 60)
+    await b.store.persist.refreshDevice(key)
+    await vi.advanceTimersByTimeAsync(20)
+    // (non-vacuity: the reducer refused it, the held copy is the entry still)
+    expect(b.store.peek(key)).toBe(held)
+    expect(b.store.persist.deviceRthWhole(key)).toBe(false)
+    expect(b.pf.heldRows('THIN', '5', { showExtended: false })).toBe(78)
   })
 })

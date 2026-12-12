@@ -419,9 +419,9 @@ describe('⚰️⚰️ THE EDITOR IS A SECOND COLUMN, NOT A REGION INSIDE A ROW'
     show(cs); openTab(); select(/^QQQ$/)
     const labels = [...inspector().querySelectorAll('[class*="insSectionLabel"]')]
       .map((n) => n.textContent.trim())
-    // ⭐ UCT Signature names: Inputs (core) · Style (appearance) · On the chart · …
+    // Layout A's names (2026-12-12): Inputs (core) · What it draws (appearance) · On the chart
     expect(labels).toContain('Inputs')
-    expect(labels).toContain('Style')
+    expect(labels).toContain('What it draws')
 
     // ⚠️ ADDRESSED BY `data-field`, NOT BY HASHED CLASS NAME. `[class*="insField"]`
     // also matches `insFieldLabel` and `insFieldCtl` — CSS-module substrings are a

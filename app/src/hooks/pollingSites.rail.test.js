@@ -319,7 +319,6 @@ const BARE_POLL_SITES = {
   'app/src/hooks/useCallRecap.js': 1,
   'app/src/hooks/useCatalysts.js': 1,
   'app/src/hooks/useEarningsAudio.js': 1,
-  'app/src/hooks/useEarningsTable.js': 1,
   'app/src/hooks/useFilings.js': 1,
   'app/src/hooks/useFundamentals.js': 1,
   'app/src/hooks/useIndicatorAlerts.js': 1,

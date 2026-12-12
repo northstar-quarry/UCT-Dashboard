@@ -29849,6 +29849,586 @@
      "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
     }
    ]
+  },
+  {
+   "id": "wavetrend_oscillator",
+   "name": "WaveTrend Oscillator",
+   "aliases": [
+    "wavetrend",
+    "wavetrend oscillator",
+    "wave trend",
+    "wave trend oscillator",
+    "wavetrend lazybear",
+    "lazybear wavetrend"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "channel",
+     "label": "Channel length",
+     "default": 10,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "average",
+     "label": "Average length",
+     "default": 21,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 4,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "wt1",
+     "label": "WaveTrend",
+     "type": "value",
+     "formula": "ema(((high + low + close) / 3 - ema((high + low + close) / 3, {channel})) / (0.015 * ema(abs((high + low + close) / 3 - ema((high + low + close) / 3, {channel})), {channel})), {average})",
+     "says": "the typical price's distance from its EMA as a channel index, smoothed by an EMA",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 3
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 10
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 0.015
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "abs",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       },
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 3
+                   }
+                  ]
+                 },
+                 {
+                  "type": "call",
+                  "name": "ema",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 3
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 10
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 10
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 21
+       }
+      ]
+     },
+     "sites": {
+      "channel": [
+       [
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1,
+        1
+       ]
+      ],
+      "average": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "wt2",
+     "label": "WaveTrend signal",
+     "type": "value",
+     "formula": "sma(ema(((high + low + close) / 3 - ema((high + low + close) / 3, {channel})) / (0.015 * ema(abs((high + low + close) / 3 - ema((high + low + close) / 3, {channel})), {channel})), {average}), {signal})",
+     "says": "a simple average of the WaveTrend line, the line it is read against",
+     "tree": {
+      "type": "call",
+      "name": "sma",
+      "args": [
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 3
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     },
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 3
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 10
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "num",
+              "value": 0.015
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         },
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 3
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "ema",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "series",
+                          "name": "close"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 3
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 10
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 10
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 21
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 4
+       }
+      ]
+     },
+     "sites": {
+      "channel": [
+       [
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        1,
+        1
+       ]
+      ],
+      "average": [
+       [
+        0,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::wavetrend_oscillator",
+    "published": {
+     "by": "LazyBear",
+     "url": "https://www.tradingview.com/script/2KE8wTuF-Indicator-WaveTrend-Oscillator-WT/",
+     "sources": [
+      {
+       "title": "TradingView (LazyBear): Indicator: WaveTrend Oscillator [WT], open-source script",
+       "url": "https://www.tradingview.com/script/2KE8wTuF-Indicator-WaveTrend-Oscillator-WT/",
+       "kind": "originator"
+      }
+     ],
+     "read": "2026-12-11",
+     "says": "n1 = 10 (Channel Length), n2 = 21 (Average Length); ap = hlc3; esa = ema(ap, n1); d = ema(abs(ap - esa), n1); ci = (ap - esa) / (0.015 * d); tci = ema(ci, n2); wt1 = tci; wt2 = sma(wt1, 4). Levels 60 and 53 overbought, -60 and -53 oversold.",
+     "note": "Read from the script's source as captured in tests/fixtures/pine_community/02-wavetrend-oscillator-lazybear.pine (fetched from the page 2026-08-25; the page itself shows the source only in its Source code view). The signal length, 4 in the source, is a setting here. The level lines and the wt1 - wt2 area are drawing choices, not outputs."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:6f4ea1ed259e2224f133196afd3f9b68f47ae726173f387f2a04025282c65e49",
+     "since": "2026-12-11",
+     "why": "first entry (1,200-idea eval set A class #10: picture-018 rebuilt WaveTrend as an EMA 12/26 difference)"
+    }
+   ]
   }
  ],
  "held": [

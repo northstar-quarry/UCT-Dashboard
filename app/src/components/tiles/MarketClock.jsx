@@ -6,12 +6,13 @@
 import { useEffect, useState } from 'react'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import { sessionModel, nextOpenHint } from '../dashboard/sessionModel'
+import { serverFaceNow } from '../../lib/serverClock'   // (the market's time, not the PC's)
 import styles from './MarketClock.module.css'
 
 function useEtNow() {
-  const [now, setNow] = useState(() => new Date())
+  const [now, setNow] = useState(() => new Date(serverFaceNow()))
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000)
+    const id = setInterval(() => setNow(new Date(serverFaceNow())), 1000)
     return () => clearInterval(id)
   }, [])
   return now

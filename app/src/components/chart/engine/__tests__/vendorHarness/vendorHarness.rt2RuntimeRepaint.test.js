@@ -145,10 +145,14 @@ describe('RT2 — a request of other bars is declined by name', () => {
       .toThrow(expect.objectContaining({ guard: 'runtime:request' }))
   })
 
-  it('⛔ the member door declines it as `runtime:request` and reads the host refusal', () => {
+  // ⭐⭐ (2026-12-10) the member door now MINTS the runtime document: it carries the host translation's spelling table
+  // (`meta.otherSymbols`), so the chart fetches SPY for the run's supply, and the run refuses or waits BY NAME where SPY
+  // is not supplied (the case above). `runtimeOtherSymbolState.test.js` holds the served values.
+  it('the member door mints a runtime document that carries the spelling the chart fetches SPY by', () => {
     on()
     const built = memberPaneDefinition({ source: SRC, id: DEF_ID })
-    expect(built.ok).toBe(false)
-    expect(built.runtimeDeclined && built.runtimeDeclined.code).toBe('runtime:request')
+    expect(built.ok, JSON.stringify(built.runtimeDeclined || built.reason)).toBe(true)
+    expect(built.definition.compute.kind).toBe('runtime')
+    expect(built.definition.meta.otherSymbols.map((o) => o.ticker)).toEqual(['SPY'])
   })
 })

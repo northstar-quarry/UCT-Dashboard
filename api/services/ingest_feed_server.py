@@ -347,7 +347,12 @@ class IngestFeedServer:
             return False
         # the no-trade watermark BEFORE the drain: every bar it vouches for was routed into this buffer already
         wm = self._watermark(client)
+        unmarked = buf.counters.get("rpc_unmarked", 0)
         batch = buf.drain()
+        if buf.counters.get("rpc_unmarked", 0) > unmarked:
+            log.warning("[ingest-feed] %s: %d bar(s) past the %d rest_post_close marks of one batch went unmarked "
+                        "(rpc_unmarked=%d)", client.client_id, buf.counters["rpc_unmarked"] - unmarked,
+                        fp.RPC_MAX_PER_BATCH, buf.counters["rpc_unmarked"])
         if batch is None:
             if wm is not None:
                 self._data_call("watermark_unsent", client)

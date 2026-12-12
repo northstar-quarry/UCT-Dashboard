@@ -232,3 +232,25 @@ Refines D12 points 2 to 5; points 1 and 6 stand.
    v4 margin default and Q-S1b). One probe per distinct shape the armed census meets is queued under row Q-S1b
    (`w9-q-s1b-v4-shape-a` to `-e`, `docs/pine/capture-queue-2026-11-05-w9.md`): its Properties read-back settles
    that shape. Evidence: `docs/pine/evidence/2026-11-17-strategy-v4-margin-d12b/EVIDENCE.md`.
+
+#### D12c (2026-12-11, ruling, owner-delegated): a Pine v4 strategy with no margin argument runs at margin 0
+
+**Ruling:** "a Pine v4 strategy with no margin argument runs at margin 0". Replaces D12b point 4 (the per-shape
+table); D12b points 1 to 3 stand as the first witnesses.
+
+1. **The evidence.** 16 v4 declaration shapes captured, all read back Margin Long 0 and Margin Short 0, whatever else
+   they state (capital, currency, pyramiding, size type and value, commission, `process_orders_on_close`,
+   `calc_on_every_tick`, `close_entries_rule`, `precision`, `max_bars_back`, fill assumptions): the 5 committed
+   before (`w9-q-s1a-size-v4`, `w9-q-s1b-defaults-v4`, `w9-q-s1b-v4-shape-a` / `-b`), and the 11 of
+   `docs/pine/evidence/2026-12-10-q-s1b-v4-margin/EVIDENCE.md` (`s1b-v4-margin-g1` to `-g8`,
+   `w9-q-s1b-v4-shape-c` / `-d` / `-e`). Every other read-back equals what each source states, so the declaration
+   was read and the margin stayed 0 regardless.
+2. **The rule.** A `//@version=4` `strategy()` that states NEITHER `margin_long` NOR `margin_short` runs at
+   margin_long = margin_short = 0, behind **B-V4-MARGIN0** (capture row Q-S1b), whatever its other arguments.
+   `ast/strategyBroker.js::readStrategyDeclaration` (`v4MarginReadBack`), `runtime/broker.js`.
+3. **Still refused by name.** A v4 `strategy()` that states only ONE of the two margins (not captured: is the other
+   0 or 100?) keeps D12's bind refusal (`runtime:strategy-unsettled`, Q-S1b). The v4 reference's "The default is 100"
+   stays on the record (D12b point 2); `DECLARATION_DEFAULTS[4]` still holds 100 for it.
+4. **What it does not change.** Options a probe states and our broker refuses (`currency`, `slippage`,
+   `close_entries_rule`, `backtest_fill_limits_assumption`, `calc_on_order_fills`: g2, g6, g7, g8) stay refused by
+   their own names; the margin was never their wall.

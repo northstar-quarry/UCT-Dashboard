@@ -57,6 +57,14 @@
 // the Part 2 evidence hook. ⛔ The document is the host's either way: the server lanes (alerts,
 // scans, backtests, `param_inputs.specialize`) read its formula half exactly as before.
 //
+// ⭐⭐ (2026-12-12, canary strategy-003) A TABLE CELL THE HOST PROGRAM LOST IS THE RUN'S TO WRITE, by the same rule, one
+// level down. A stats table is the common shape: the host carries the table and its headings and loses each value cell
+// (`cell:text`: a running count it cannot hold), so the run's whole table was refused as "its `cells[1]` differs" and the
+// member was left with the headings. A run cell at an address NO host table op names is a lost call's, and is drawn;
+// every cell the host does write is compared as before. ⛔ The addresses are read off the PROGRAM, never off these bars:
+// where one is computed, or the program clears or merges cells, no address is known to be lost and the cells are
+// compared whole, as before.
+//
 // The host program is evaluated here exactly as the binder draws it (`hostObjectRun`, which
 // the binder now calls too: one evaluation path, never two).
 import { OBJECT_STATUS } from './objectRuntime'
@@ -192,6 +200,27 @@ function hostCreateSites(program) {
   return out
 }
 
+/** The `col,row` addresses the host program's table ops write, or null when they are not all known from the program. */
+function hostCellAddresses(program) {
+  const out = new Set()
+  let known = true
+  const at = (v) => (v && v.v === 'const' && Number.isInteger(Number(v.value)) ? Number(v.value) : null)
+  const walk = (ops) => {
+    for (const op of ops || []) {
+      if (!op) continue
+      if (op.k === 'cell' || op.k === 'cellpatch') {
+        const c = at(op.col)
+        const r = at(op.row)
+        if (c === null || r === null) known = false
+        else out.add(`${c},${r}`)
+      } else if (op.k === 'clear' || op.k === 'clearcells' || op.k === 'mergecells') known = false
+      if (Array.isArray(op.body)) walk(op.body)
+    }
+  }
+  walk(program && program.ops)
+  return known ? out : null
+}
+
 /**
  * ⭐⭐ THE OBJECT RAIL, as a pure comparison (exported for its rails).
  * @param {object} a
@@ -274,6 +303,8 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   const themed = SENTINEL_THEMES.map((theme) => ({ hRows: hState(theme), rRows: rState(theme) }))
   const hPos = new Map(host.map((x, i) => [x.o.id, i]))
   const rPos = new Map(run.map((x, i) => [x.o.id, i]))
+  const written = hostCellAddresses(program)
+  let lostCells = 0
   for (let i = 0; i < host.length; i += 1) {
     const h = host[i]
     const r = run[i]
@@ -298,6 +329,13 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
           delete hRest[side]; delete rRest[side]
         }
       }
+      if (h.o.family === 'table' && written && Array.isArray(rRest.cells)) {
+        // the run's cells at addresses no host op names and the host drew nothing at: the calls the host lost (the header)
+        const drew = new Set((hRest.cells || []).map((c) => `${c.col},${c.row}`))
+        const kept = rRest.cells.filter((c) => written.has(`${c.col},${c.row}`) || drew.has(`${c.col},${c.row}`))
+        lostCells += rRest.cells.length - kept.length
+        rRest.cells = kept
+      }
       const diff = rowDiff(h.o.family, hRest, rRest)
       if (diff) return refuse(RUN_HALF_OBJECT_RAIL, `${at}: its \`${diff}\` differs`)
     }
@@ -310,7 +348,7 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   // program of its own: the calls it lost are the run's to draw, on the run half's own gates (the
   // header). Every site the host draws was compared above, and held.
   const uncompared = live.filter((o) => !(typeof o.site === 'string' && keys.has(o.site)))
-  const by = uncompared.length ? admittedBy() : null
+  const by = uncompared.length || lostCells ? admittedBy() : null
   if (uncompared.length && !by) {
     const o = unnamed || uncompared[0]
     return refuse(RUN_HALF_UNCOMPARED_SITE, `${uncompared.length} of the run's drawings come from a call the rail `

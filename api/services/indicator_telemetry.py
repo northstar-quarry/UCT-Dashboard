@@ -266,6 +266,8 @@ STUDIO_ACTIONS = frozenset({
     "undone",
     # Design A3: a door flip naming a number no built node holds was dropped from the chips.
     "flip_without_site",
+    # (2026-12-12) a note's dangling pointer, or a look that draws nothing, dropped instead of refusing the build
+    "mended_note", "mended_style",
 })
 #: Output/presentation kinds a saved conversation's definition carries (shape).
 _KINDS = frozenset({
@@ -328,6 +330,13 @@ def _ids_of(closed, *, also=frozenset(), many=True):
     return ok
 
 
+def _route_ids() -> frozenset:
+    """The names `definition_conversation.routes_of` may write: its flags, and a need the capability registry declares."""
+    from api.services import capability_registry, definition_conversation
+    return frozenset({*definition_conversation.ROUTE_FLAGS, "check:unfinished", "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs())})
+
+
 _VALUE_RULES: dict = {
     "converse_turn": {
         "asked": _ids_of(_clarify_ids, also=frozenset({"assistant"}), many=False),
@@ -347,6 +356,7 @@ _VALUE_RULES: dict = {
         "repair_gate": re.compile(r"[a-z_-]{2,32}:[a-z0-9_-]{2,48}"),
         "input_wrapper": frozenset({"args"}),
         "op_kinds": _csv_of(_CONVERSE_OPS),
+        "routes": _ids_of(_route_ids),
         "browser_codes": _browser_codes_ok,
         # What produced the turn (`definition_conversation.turn_stamps`). Each is a
         # strict pattern, never free text: a hash, a version, a model id.
@@ -373,7 +383,7 @@ EVENT_SCHEMAS.update({
         "outcome": (str,), "failure_class": (str,), "unsupported_category": (str,),
         "attempts": _N, "calls": _N, "repair_gate": (str,), "input_wrapper": (str,),
         "examples": (int,),
-        "mended": (str,),
+        "mended": (str,), "routes": (str,),
         "usd": _N, "input_tokens": _N, "output_tokens": _N,
         # ⭐⭐ (2026-12-10) the turn's HOUSE cost (the intent spec, DOOR_SPEC): never charged to the member
         "house_usd": _N,

@@ -84,7 +84,6 @@ export function paneObjectsGate(t) {
 /** ⭐ e97 U6 — does every output of this translation draw nothing because its AUTHOR said so (a literal
  *  `display.none`, or a display off the pane at every setting), with none refused, unread or otherwise hidden? */
 export function everyOutputAuthorHidden(t) {
-  const outs = ((t && t.outputs) || []).filter((o) => o && o.kind !== 'alertcondition')
   // ⛔ and the script draws nothing ELSE either: no drawing objects, no paint. One whose plots are all hidden but whose
   // labels or lines TradingView draws is not "nothing drawn" (session-highs-and-lows, measured), and keeps its refusal.
   const ops = t && t.objects && Array.isArray(t.objects.ops) ? t.objects.ops.length : 0
@@ -92,9 +91,19 @@ export function everyOutputAuthorHidden(t) {
   // a script whose labels the object program dropped still draws them on TradingView
   const attempted = t && t.objectDiagnostics && Number.isFinite(t.objectDiagnostics.attemptedOps) ? t.objectDiagnostics.attemptedOps : 0
   const paints = ((t && t.presentation && t.presentation.paints) || []).filter((p) => p && !p.hidden && !p.na)
-  return outs.length > 0 && ops === 0 && attempted === 0 && paints.length === 0 && outs.every((o) => !o.refusal && !o.displayUnread
+  return ops === 0 && attempted === 0 && paints.length === 0 && outputsAuthorHidden(t)
+}
+
+/** Is every output of this translation one its AUTHOR keeps off the pane, with none refused, unread or otherwise hidden? */
+function outputsAuthorHidden(t) {
+  const outs = ((t && t.outputs) || []).filter((o) => o && o.kind !== 'alertcondition')
+  return outs.length > 0 && outs.every((o) => !o.refusal && !o.displayUnread
     && ((o.hidden === true && o.hiddenReason === 'author') || o.offPane === true))
 }
+
+/** Does the translation carry a `bgcolor` / `barcolor` the pane draws? */
+const carriesPaint = (t) => !!(t.presentation && Array.isArray(t.presentation.paints)
+  && t.presentation.paints.some((p) => p && !p.withheld && !p.hidden && !p.na))
 
 export function paneGate(t, opts = {}) {
   const no = (reason, guard = null) => ({ ok: false, reason, guard })
@@ -138,6 +147,18 @@ export function paneGate(t, opts = {}) {
     // `pine:hidden-only` is the SCREENER's honest answer (nothing to screen); on a chart it is a script that draws
     // nothing at its author's own display, which is not a refusal (the door carries the hidden rows).
     if (r && r.guard === 'pine:hidden-only' && everyOutputAuthorHidden(t)) return { ok: true, reason: null, guard: null }
+    // ⭐⭐ (2026-12-12, lane G's holiday boxes) …AND ONE THAT DRAWS BESIDE ITS HIDDEN PLOTS IS ITS DRAWING: `display.none` hides
+    // that plot and nothing else. The same question, gate and flag as a script with no plot at all (objects-only, above).
+    // ⚰️ `plot(close, display = display.none)` added to a script of boxes sent it to the bar-by-bar lane, which a chart
+    // whose bars do not reach the listing refuses: every box went, where `display.data_window` kept them.
+    if (opts.allowObjectsOnly === true && r && r.guard === 'pine:hidden-only' && outputsAuthorHidden(t)) {
+      if (t.objects && Array.isArray(t.objects.ops) && t.objects.ops.length > 0) {
+        const og = paneObjectsGate(t)
+        return og.draw ? { ok: true, reason: null, guard: null } : no(og.refusal, og.guard)
+      }
+      const attempted = (t.objectDiagnostics && t.objectDiagnostics.attemptedOps) || 0
+      if (carriesPaint(t) && attempted === 0) return { ok: true, reason: null, guard: null }
+    }
     return no(r && r.message
       ? String(r.message)
       : 'the host lane refused this script', r ? r.guard || null : null)
@@ -174,8 +195,7 @@ export function paneGate(t, opts = {}) {
   // ⭐ B1 — a carried paint (`bgcolor` / `barcolor`) is a drawing too, admitted on
   // the same gate and the same flag as an objects-only script: it offers no column
   // to screen on either. `ok: true` here already means every paint was carried.
-  const drawsPaints = !!(t.presentation && Array.isArray(t.presentation.paints)
-    && t.presentation.paints.some((p) => p && !p.withheld && !p.hidden && !p.na))
+  const drawsPaints = carriesPaint(t)
   if (!Number.isInteger(t.selected) || t.selected < 0) {
     // ⭐⭐ e96 — a candle or bar whose four prices are the chart's own offers no column to screen on, and is still a
     // DRAWING (its colours are the indicator): the member door draws it or refuses it by name (`candleRule`).

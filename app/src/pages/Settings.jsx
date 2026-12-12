@@ -2468,22 +2468,19 @@ export default function Settings() {
       <div className={styles.header}>
         <h1 className={styles.heading}>Settings</h1>
         <div className={styles.headerRight}>
-          {/* Tier 2 review minor 15: ONE "?" here too. This was a second "?" (shortcuts only) beside the corner one;
-              it is now THE Help button (the one Help menu, whose "Keyboard shortcuts" row opens this page's list),
-              and the corner "?" steps aside while it is on screen. `?` still opens the list directly. */}
+          {/* ONE Help button (the member walk-through found a "?" and a "Support" side by side that went to the same
+              help). It opens the one Help menu: answers, keyboard shortcuts, feedback, and "Contact support". The corner
+              "?" steps aside while it is on screen, and `?` still opens the shortcut list directly. */}
           <button
             ref={helpBtnRef}
-            className={styles.kbdIconBtn}
+            type="button"
+            className={styles.supportLink}
             onClick={openHelp}
-            title="Help (? for keyboard shortcuts)"
-            aria-label="Help"
+            title="Help and support (? for keyboard shortcuts)"
             aria-haspopup="menu"
           >
-            <kbd className={styles.kbdKey}>?</kbd>
-          </button>
-          <button type="button" className={styles.supportLink} onClick={() => navigate('/support', { state: { from: '/settings' } })}>
             <UIcon name="chat" size={14} gold={false} />
-            Support
+            Help
           </button>
         </div>
       </div>

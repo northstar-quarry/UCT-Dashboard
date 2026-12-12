@@ -399,7 +399,7 @@ describe('W9-T7-F1 r1 (review N1, one fact two answers): a reversed trade\'s exi
     return { rec, report: strategyReportOf(rec, { isPinned: ALL }), markers: tradeMarkersOf(rec, { isPinned: ALL }) }
   }
 
-  it('exit_comment refuses W9-V1; the report\'s exit signal refuses W9-V1; the markers refuse whole, naming the fill', () => {
+  it('exit_comment refuses W9-V1; the report\'s exit signal refuses W9-V1; the marker is ONE entry order (MK-LOOK)', () => {
     const err = refusedAt(`${REV}${READ}`, 'W9-V1')
     expect(err.message).toMatch(/reversing entry/)
     const { report, markers } = surfaces(REV)
@@ -408,8 +408,12 @@ describe('W9-T7-F1 r1 (review N1, one fact two answers): a reversed trade\'s exi
     expect(x.sentence).not.toMatch(/flip/)
     // the reversing entry's OWN entry signal is its comment (stated)
     expect(report.trades.rows[1].entrySignal).toEqual({ status: 'served', value: 'flip' })
-    expect(markers.guard).toBe(MARKER_UNLABELLED_GUARD)
-    expect(markers.fills).toEqual(['trade 1 exit (order 2, a reversing entry)'])
+    // ⭐ MK-LOOK (engine 105): the MARKER is not the trade's exit label. TradingView draws a reversal as ONE entry order
+    // (`Short2` / -2, mk-look-markers-all), labelled as every entry is, by its text (`filledOrders.c`: comment, else id)
+    expect(markers.status).toBe('ok')
+    const flip = markers.markers.find((m) => m.label === 'flip')
+    expect([flip.role, flip.side, flip.qtyText]).toEqual(['entry', 'sell', '-2'])
+    expect(MARKER_UNLABELLED_GUARD).toBe('runtime:strategy-markers-unlabelled')
   })
 
   it('⛔ CONTROL — an exit command\'s comment is served on all three', () => {

@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The picture names itself (2026-12-11, picture-018: the pane's legend read 'WaveTrend Momentum (Expo)' and one sample of three rebuilt it as an EMA 9/21 difference). The plan call reads the indicator's title off its legend; a title naming a checked library indicator hands every lane its checked definition as the core. A title naming nothing changes nothing. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PN-1",
+   "mutant": "a legend title is never read against the library",
+   "file": "api/services/picture_parts.py",
+   "from": "        e = ni.entry(best[1]) if best else None\n",
+   "to": "        e = None\n",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -k \"legend_title_naming_a_library\"",
+   "expectRed": "test_THE_FINDING_a_legend_title_naming_a_library_indicator_is_read_as_it"
+  },
+  {
+   "id": "PN-2",
+   "mutant": "the plan call drops the name it read",
+   "file": "api/services/picture_parts.py",
+   "from": "                **({\"named\": named} if named else {})}",
+   "to": "                }",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -k \"checked_definition_as_the_core\"",
+   "expectRed": "test_every_lane_is_handed_the_checked_definition_as_the_core"
+  },
+  {
+   "id": "PN-3",
+   "mutant": "the script lanes' plan text never carries the checked definition",
+   "file": "api/services/picture_parts.py",
+   "from": " if tfs else \"\") + named_note(plan))",
+   "to": " if tfs else \"\"))",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -k \"checked_definition_as_the_core\"",
+   "expectRed": "test_every_lane_is_handed_the_checked_definition_as_the_core"
+  },
+  {
+   "id": "PN-4",
+   "mutant": "any library spelling inside any word names the picture",
+   "file": "api/services/picture_parts.py",
+   "from": "            if len(words) < 3 or not re.search(rf\"(?:^| ){re.escape(words)}(?: |$)\", text):",
+   "to": "            if len(words) < 2 or words[:2] not in text:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -k \"naming_nothing_in_the_library\"",
+   "expectRed": "test_CONTROL_a_title_naming_nothing_in_the_library_changes_nothing"
+  },
+  {
+   "id": "PN-5",
+   "mutant": "the formula lane never reads the named note",
+   "file": "api/services/definition_conversation.py",
+   "from": "        content += _pp_named.named_note(picture.get(\"plan\") or trace.get(\"picture_plan_read\"))",
+   "to": "        content += \"\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -k \"formula_lane_reads_the_named_note\"",
+   "expectRed": "test_the_formula_lane_reads_the_named_note_off_the_plan_it_was_handed"
+  }
+ ]
+}

@@ -48,7 +48,7 @@ BATCH = int(os.environ.get("PANEL_PREWARM_BATCH", "40"))
 #     against a 32 GB container. That is an OOM, not a slow warm.
 #   • warming them in a subprocess is pointless: the memory dies with it.
 # Giving those two a disk snapshot is the fix, and it is a separate change.
-DISK_BACKED = ("statements", "earnings_table", "earnings_intel")
+DISK_BACKED = ("statements", "earnings_intel")
 
 
 def _surfaces(only: tuple[str, ...] | None = None) -> list[tuple[str, Callable[[str], Any]]]:
@@ -69,8 +69,6 @@ def _surfaces(only: tuple[str, ...] | None = None) -> list[tuple[str, Callable[[
         "api.services.fundamentals", fromlist=["get_fundamentals"]).get_fundamentals)
     add("statements", lambda: __import__(
         "api.services.financial_statements", fromlist=["get_statements"]).get_statements)
-    add("earnings_table", lambda: __import__(
-        "api.services.earnings_table", fromlist=["get_earnings_table"]).get_earnings_table)
     add("earnings_intel", lambda: __import__(
         "api.services.earnings_intel", fromlist=["get_earnings"]).get_earnings)
     add("ownership", lambda: __import__(

@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+from api.services import held_only
 from api.services.market_indicators import mcclellan as mc
 
 import contextvars
@@ -588,6 +589,8 @@ def build(series_id: str):
         if disk_key != key or now - saved_at > _CACHE_TTL:
             _kick_rebuild(sid, key)
         return value
+    if held_only.active():
+        return None                         # not held: never built while a check waits
     from api.services import single_flight
     return single_flight.run("mi-build:" + key, lambda: _rebuild(sid, key))
 
@@ -606,6 +609,8 @@ _rebuild_inflight: set = set()
 
 
 def _kick_rebuild(sid: str, key: str) -> None:
+    if held_only.active():
+        return
     with _cache_lock:
         if key in _rebuild_inflight or len(_rebuild_inflight) >= 4:
             return

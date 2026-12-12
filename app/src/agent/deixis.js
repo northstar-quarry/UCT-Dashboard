@@ -1110,6 +1110,8 @@ export function saysOtherChart(text) {
   return /\bcharts?\b/i.test(rest)
 }
 const COUNT_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
+/** The chart count the words state ("both" = 2, "all three charts" = 3); null when none. The ONE reader: screenUnnamedTargets calls it. */
+export const statedChartCount = (text) => { const m = MANY_COUNT.exec(text); return m?.[1] ? 2 : m?.[2] ? (COUNT_WORDS[m[2].toLowerCase()] || Number(m[2])) : null }
 const ORDINAL = { first: 1, second: 2, third: 3, fourth: 4, '1st': 1, '2nd': 2, '3rd': 3, '4th': 4 }
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -1262,9 +1264,8 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   // ⭐ PACKAGE 3: "apply it to my other chart" on a board of TWO — the other chart is the one the plan does NOT read from
   // (a copy's `from`) and does not already carry what it adds; then the member named it
   if (targets.size === 1 && otherChartMeant(words, charts, [...targets.keys()][0], ops)) return null
-  const many = ignoreCount ? null : MANY_COUNT.exec(words)
-  if (many) {
-    const count = many[1] ? 2 : many[2] ? (COUNT_WORDS[many[2].toLowerCase()] || Number(many[2])) : null
+  if (!ignoreCount && MANY_COUNT.test(words)) {
+    const count = statedChartCount(words)
     return count && count !== targets.size
       ? { propose: true, count, note: `You said ${count} charts, and this changes ${targets.size} — check it first; nothing has changed yet.` }
       : null

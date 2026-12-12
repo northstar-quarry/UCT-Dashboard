@@ -1171,7 +1171,7 @@ def test_the_store_REFUSES_an_oversized_or_too_numerous_definition(store):
     for i in range(svc.MAX_DEFINITIONS_PER_USER):
         did = "u_%012x" % i
         svc.save(USER, did, defn(20, def_id=did))
-    with pytest.raises(ValueError, match="definition count exceeds"):
+    with pytest.raises(ValueError, match="your plan keeps at most"):
         svc.save(USER, "u_ffffffffffff", defn(20, def_id="u_ffffffffffff"))
     # …and the cap counts LIVE definitions: a delete makes room, and an EDIT of
     # an existing one is never refused (an editor that cannot save because the
@@ -1183,7 +1183,7 @@ def test_the_store_REFUSES_an_oversized_or_too_numerous_definition(store):
     # …and a RESURRECT pays the cap too. Checking only "no previous row" leaves
     # it trivially bypassable: delete fifty, create fifty, re-save the fifty
     # tombstones, stand at a hundred.
-    with pytest.raises(ValueError, match="definition count exceeds"):
+    with pytest.raises(ValueError, match="your plan keeps at most"):
         svc.save(USER, "u_%012x" % 1, defn(20, def_id="u_%012x" % 1))
 
 

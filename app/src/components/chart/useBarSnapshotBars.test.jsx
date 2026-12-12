@@ -59,6 +59,8 @@ describe('useBarSnapshotBars — status → frame (intraday)', () => {
     '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_resolveDailyTodaySeed',
     '_staleContext', '_symU', '_tailCatchupRef', '_tfSwitchHold', 'bars', 'compareData', 'dailyRepairTodayRef',
     'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',
+    // (2026-12-10) 28: `retry`, the member's Retry (network STALE_ASK_MS); the legacy source's is its `mutate`
+    'retry',
   ]
   it('returns the 25-binding shape of useLegacyChartBars', () => {
     const { result } = renderHook(() => useBarSnapshotBars(params()))

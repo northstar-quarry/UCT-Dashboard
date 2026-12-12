@@ -148,6 +148,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
         snap: {
           ref: e.ref, label: `${name} (${e.r.symbol})`, position: pos || null,
           symbol: e.r.symbol, tf: e.r.tf, cs: e.r.cs, stored: e.r.stored,
+          // T-001: the keys of this chart's STORED opts it does not have (of tf / settings / watermarkPos) — so an Undo puts an
+          // absent key back absent. Not reported when the adapter does not say (then an Undo writes the value it showed).
+          ...(Array.isArray(e.r.absent) ? { absent: [...e.r.absent] } : {}),
           // C2-094: the id this chart's Indicator Alerts popover is mounted with (ChartWidget's paneChartId: the widget id, or
           // widget:tab on an added chart tab) — what a "this chart only" indicator alert is scoped to
           alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,

@@ -196,6 +196,7 @@ const FORMS = [
   { kind: 'call', name: 'min', parts: ['the smaller of ', 0, ' and ', 1] },
   { kind: 'call', name: 'max', parts: ['the larger of ', 0, ' and ', 1] },
   { kind: 'call', name: 'crossOver', parts: [0, ' crossing above ', 1] },
+  { kind: 'call', name: 'crossAny', parts: [0, ' crossing ', 1, ' in either direction'] },
   // ⭐ THE ANCHORED VWAP (2026-08-26). Its sibling `vwap()` takes no arguments
   // at all and therefore lives in `NULLARY_PHRASE` above rather than here — a
   // form is matched by its argument chrome, and a row with no numeric part has
@@ -261,6 +262,8 @@ const FORMS = [
   { kind: 'call', name: 'cummax', parts: ['the highest ', 0, ' so far, over every bar of the loaded history'] },
   { kind: 'call', name: 'cummin', parts: ['the lowest ', 0, ' so far, over every bar of the loaded history'] },
   { kind: 'call', name: 'cumSince', parts: ['the running total of ', 0, ' since the last bar where ', 1, ' was true'] },
+  { kind: 'call', name: 'cummaxSince', parts: ['the highest ', 0, ' since the last bar where ', 1, ' was true'] },
+  { kind: 'call', name: 'cumminSince', parts: ['the lowest ', 0, ' since the last bar where ', 1, ' was true'] },
 
   // ⭐ THE BOUNDED-STATE FIVE (2026-08-26), hand-typed from the manifest's words
   // like every row above — deriving them would make the oracle agree with the
@@ -1184,6 +1187,8 @@ describe('totality over the closed table — derived from the manifest, never ha
       'clock:islast',
       'clock:islastconfirmedhistory',
       'clock:ismonthly',
+      // RULING-ISNEW-CLOSED (2026-12-11): 1 on history, blank on the newest bar
+      'clock:isnew',
       'clock:isrealtime',
       'clock:isweekly',
       // ⭐⭐ `lastbartime` + its five calendar fields (2026-09-20) —
@@ -1260,6 +1265,7 @@ describe('totality over the closed table — derived from the manifest, never ha
       'function:ceil',
       'function:change',
       'function:cos',
+      'function:crossAny',
       'function:crossOver',
       'function:crossUnder',
       // ⭐ 96 -> 97: `cumFrom`, the ANCHORED running total. It is a LIST entry
@@ -1278,7 +1284,9 @@ describe('totality over the closed table — derived from the manifest, never ha
       // ⭐⭐ E1 (2026-12-02): the running extremes and the anchored running total
       'function:cumSince',
       'function:cummax',
+      'function:cummaxSince',
       'function:cummin',
+      'function:cumminSince',
       'function:dev',
       'function:donchianLower',
       'function:donchianMiddle',
@@ -1396,7 +1404,10 @@ describe('totality over the closed table — derived from the manifest, never ha
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(entries.length).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`.
+    // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
+    // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
+    expect(entries.length).toBe(159)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
   })
@@ -1428,7 +1439,10 @@ describe('totality over the closed table — derived from the manifest, never ha
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
     // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
-    expect(subjects.length).toBe(155)
+    // RULING-ISNEW-CLOSED (2026-12-11) 155 -> 156: `isnew`, the clock's thirty-fifth leaf.
+    // (2026-12-12) `cummaxSince`, `cumminSince`, the running extremes since an event: 156 -> 158.
+    // (2026-12-12) `crossAny`, Pine's `ta.cross`: 158 -> 159.
+    expect(subjects.length).toBe(159)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const { entry, ast: tree } of subjects) {
@@ -2833,9 +2847,13 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
       // `islastconfirmedhistory` coincide, and a lane that confused them would
       // stay green.
       'barstate_islast', 'barstate_lastbarindex', 'barstate_isfirst', 'barstate_isrealtime',
-      'barstate_isconfirmed', 'barstate_ishistory', 'barstate_islastconfirmedhistory',
+      'barstate_isconfirmed', 'barstate_ishistory', 'barstate_islastconfirmedhistory', 'barstate_isnew',
       // (2026-12-02, E1) the window-free running extremes and the anchored running total
       'cummax_high', 'cummin_low', 'cumsince_volume_at_new_high',
+      // (2026-12-12) Pine's `ta.cross`, over whole numbers that tie
+      'crossany_whole_close_vs_ema',
+      // (2026-12-12) the running extremes since an event, one standing inside the other
+      'cummaxsince_high_since_new_low', 'cumminsince_drawdown_since_new_high',
     ])
   })
 
@@ -2905,7 +2923,8 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
     // e95 unit 2 (2026-11-22) + 149 -> + 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) + 151 -> + 152: `refusedArm`.
     // E1 (2026-12-02) + 152 -> + 155: `cummax`, `cummin`, `cumSince`.
-    expect(sentences.length).toBe(CORPUS.cases.length + 155)
+    // RULING-ISNEW-CLOSED (2026-12-11) + 155 -> + 156: `isnew`.
+    expect(sentences.length).toBe(CORPUS.cases.length + 159)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const s of sentences) {

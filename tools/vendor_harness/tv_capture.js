@@ -586,6 +586,117 @@
     return { properties, chartData: { adjustments } }
   }
 
+  // ── MK-LOOK (W9-MK1): TradingView's own trade markers, per fill, in numbers ─────────────
+  // ⭐ MEASURED 2026-12-10 (NYSE:RDDT 1D): a strategy source holds `_strategyOrdersPaneView`, whose
+  // `_updateImpl()` turns `ordersData()` (= `_reportData.filledOrders`) into `_items.{entryBuy, entrySell,
+  // exit}`, one item per filled order: {orderPoint (the arrow tip), pricePoint (the small fill-price
+  // arrow), label, qty, pos 'upper'|'lower', type 'buy'|'sell'}. It keeps only orders on VISIBLE bars and
+  // writes PIXELS, so it is never read off the live view: its OWN `_updateImpl` runs on a STAND-IN receiver
+  // whose time scale shows every loaded bar (x = the model bar index) and whose price scale is y = -k*price,
+  // run at k = 1 and k = 2. The tip's price is then y1 - y2 and the per-bar stacking offset (pixels) is
+  // y1 + price. The palette is the renderer `_strategyOrdersRenderer()` builds (constructed, never drawn).
+  // ⛔ READ-ONLY: the live pane view, the study and the chart are never written; the stand-in is discarded.
+  const STRATEGY_MARKERS_SCHEMA = 'uct.strategy-markers-capture/v1'
+  function readStrategyMarkers(ds, series, mm, state) {
+    const refused = (reason) => ({ schema: STRATEGY_MARKERS_SCHEMA, status: 'refused', reason })
+    const pv = ds && ds._strategyOrdersPaneView
+    if (!pv || typeof pv !== 'object') return refused('mk-look:no-view: the strategy source holds no _strategyOrdersPaneView')
+    const P = Object.getPrototypeOf(pv)
+    if (!P || typeof P._updateImpl !== 'function' || typeof P._strategyOrdersRenderer !== 'function') {
+      return refused('mk-look:view-shape: the orders pane view has no _updateImpl / _strategyOrdersRenderer')
+    }
+    const orders = tryOr(() => ds.ordersData(), null)
+    const idx = tryOr(() => ds.barsIndexes(), null)
+    if (!Array.isArray(orders)) return refused('mk-look:no-orders: ordersData() is not an array')
+    if (!Array.isArray(idx) || idx.length !== orders.length) {
+      return refused(`mk-look:bars-indexes: barsIndexes() holds ${Array.isArray(idx) ? idx.length : 'no'} entries for ${orders.length} orders`)
+    }
+    const bars = series.bars()
+    const first = bars.firstIndex()
+    const last = bars.lastIndex()
+    const realPs = series.priceScale()
+    const live = mm.timeScale()
+    const run = (k) => {
+      const ts = { isEmpty: () => false, visibleBarsStrictRange: () => ({ firstBar: () => first, lastBar: () => last }),
+        indexToCoordinate: (i) => i, barSpacing: () => 20, width: () => 1e12 }
+      const ps = { isEmpty: () => false, isInverted: () => realPs.isInverted(), priceToCoordinate: (p) => -k * p }
+      const fake = Object.create(P)
+      Object.assign(fake, {
+        _invalidated: true, _textWidths: { width: new Map() }, _study: ds,
+        _orderArrow: { ...pv._orderArrow }, _priceArrow: { ...pv._priceArrow }, _previousFont: pv._previousFont,
+        _text: { ...pv._text }, _items: { entryBuy: [], entrySell: [], exit: [] },
+        _series: new Proxy(series, { get: (t, n) => (n === 'priceScale' ? () => ps : (typeof t[n] === 'function' ? t[n].bind(t) : t[n])) }),
+        _model: new Proxy(mm, { get: (t, n) => (n === 'timeScale' ? () => ts : (typeof t[n] === 'function' ? t[n].bind(t) : t[n])) }),
+      })
+      P._updateImpl.call(fake)
+      return fake
+    }
+    let f1, f2
+    try { f1 = run(1); f2 = run(2) } catch (e) { return refused(`mk-look:update-threw: ${String((e && e.message) || e)}`) }
+    const BUCKETS = ['entryBuy', 'entrySell', 'exit']
+    const next = { entryBuy: 0, entrySell: 0, exit: 0 }
+    const markers = []
+    const dropped = []
+    const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+    for (let i = 0; i < orders.length; i++) {
+      const o = orders[i]
+      if (idx[i] < first || idx[i] > last) { dropped.push(i); continue }
+      // the order's item is the next unconsumed one of ITS bucket, on its bar at its fill price.
+      // ⭐ (2026-12-11, MK-LOOK-3) the bucket is the order's own identity: `e` (an entry command) and `b` (a buy)
+      // give entryBuy / entrySell, anything else (an exit, a close, a margin call's `e: null`) is exit; and the
+      // item's label must be the order's comment `c`. Matching by bar + price alone could not tell a sell exit from
+      // a sell entry filling at one bar and price (mk3 S10, s1q-q-s1d-close-and-enter) and refused the whole read.
+      // When the order's own bucket does not hold its item, the bar + price match across buckets is the fallback,
+      // and it still has to be unique.
+      const own = o.e === true ? (o.b === true ? 'entryBuy' : 'entrySell') : 'exit'
+      const at = (b) => {
+        const it = f1._items[b][next[b]]
+        return !!it && it.orderPoint.x === idx[i] && near(-it.pricePoint.y, o.p)
+          && (typeof it.label !== 'string' || typeof o.c !== 'string' || it.label === o.c)
+      }
+      const hits = at(own) ? [own] : BUCKETS.filter(at)
+      if (hits.length !== 1) return refused(`mk-look:unmatched: order ${i} (${own}) matched ${hits.length} buckets`)
+      const b = hits[0]
+      const it = f1._items[b][next[b]]
+      const it2 = f2._items[b][next[b]]
+      next[b] += 1
+      const tip = it.orderPoint.y - it2.orderPoint.y
+      const bar = bars.valueAt(idx[i]) || []
+      markers.push({
+        order: i, orderId: o.id, bucket: b, side: it.type, pos: it.pos,
+        time: num(bar[0]), barIndex: idx[i], fillPrice: o.p, tipPrice: tip,
+        tipAt: near(tip, bar[2]) ? 'high' : near(tip, bar[3]) ? 'low' : near(tip, o.p) ? 'fill' : 'other',
+        stackPx: it.orderPoint.y + tip, label: it.label, qty: it.qty,
+      })
+    }
+    const left = BUCKETS.filter((b) => next[b] !== f1._items[b].length)
+    if (left.length) return refused(`mk-look:extra-items: ${left.join(', ')} hold items no order claimed`)
+    let palette = null
+    try {
+      const look = (isExit) => {
+        const d = P._strategyOrdersRenderer.call(f1, [], isExit)._data || {}
+        return { buyColor: d.buyColor, sellColor: d.sellColor, exitColor: d.exitColor, labelColor: d.labelColor,
+          bgColor: d.bgColor, exitLineWidth: d.exitLineWidth, orderArrow: { ...d.orderArrow }, priceArrow: { ...d.priceArrow },
+          text: { ...d.text } }
+      }
+      palette = { entry: look(false), exit: look(true) }
+    } catch (e) { palette = { error: String((e && e.message) || e) } }
+    const lq = tryOr(() => P._labelAndQtyVisibility.call(pv, markers.length), null)
+    return {
+      schema: STRATEGY_MARKERS_SCHEMA, status: 'ok',
+      how: 'the orders pane view\'s own _updateImpl on a stand-in receiver (every loaded bar visible; y = -k*price at k = 1, 2)',
+      settings: objOrNull(state && state.strategy && state.strategy.orders),
+      palette,
+      // the live chart's own label/qty switch: [labels, qty]; both false when barSpacing < 10 and width < 20 * n
+      liveLabelQty: Array.isArray(lq) ? lq : null,
+      liveBarSpacing: num(tryOr(() => live.barSpacing(), null)),
+      liveWidth: num(tryOr(() => live.width(), null)),
+      bars: { first, last },
+      dropped,
+      markers,
+    }
+  }
+
   let staged = null
 
   function capture(opts) {
@@ -719,6 +830,10 @@
         if (g.variantOfSha256) provenance.gradeRange.variantOfSha256 = g.variantOfSha256
       }
       provenance.report = Array.isArray(o.reportPath) ? strategyReport({ reportPath: o.reportPath }) : { status: 'not-requested' }
+      // ⭐ MK-LOOK: TradingView's own trade markers, one per filled order (`readStrategyMarkers`)
+      try { provenance.markers = readStrategyMarkers(ds, series, mm, state) } catch (e) {
+        provenance.markers = { schema: STRATEGY_MARKERS_SCHEMA, status: 'refused', reason: `mk-look:threw: ${String((e && e.message) || e)}` }
+      }
     }
 
     const body = {
@@ -808,6 +923,9 @@
           entries: Array.isArray(body.objects.xIndex.indexes) ? body.objects.xIndex.indexes.length : null,
           reason: body.objects.xIndex.reason || null }
         : null,
+      ...(provenance && provenance.markers ? { markers: { status: provenance.markers.status,
+        count: Array.isArray(provenance.markers.markers) ? provenance.markers.markers.length : null,
+        reason: provenance.markers.reason || null } } : {}),
       newestBarIsForming: forming,
       newestBarIsFormingSource: formingSource,
       census: c.control,
@@ -833,6 +951,6 @@
     return { globalsLeft: window.__uctVH === undefined ? [] : ['__uctVH'] }
   }
 
-  window.__uctVH = { studies, capture, chunk, cleanup, _strategyKeys: strategyKeys, strategyReport, _fnv1a: fnv1a, _sha256Hex: sha256Hex, _newestBarState: newestBarState }
+  window.__uctVH = { studies, capture, chunk, cleanup, _strategyKeys: strategyKeys, strategyReport, _fnv1a: fnv1a, _sha256Hex: sha256Hex, _newestBarState: newestBarState, _readStrategyMarkers: readStrategyMarkers }
   return 'uct vendor harness ready: __uctVH.studies(), .capture({study, source, …}), .chunk(i), .cleanup()'
 })()

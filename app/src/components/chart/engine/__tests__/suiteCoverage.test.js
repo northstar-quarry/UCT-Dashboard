@@ -54,6 +54,8 @@ const ACKNOWLEDGED = [
   'src/components/chart/engine/__truth__',
   'src/components/chart/engine/ast',
   'src/components/chart/engine/ast/__tests__',
+  // The door's self-verify disclosures (2026-12-11, #4615). Run green (1 file) BEFORE this line was added; `test:engine` covers it.
+  'src/components/chart/engine/doorVerify/__tests__',
   'src/components/chart/engine/runtime/__tests__',
 ]
 
@@ -194,6 +196,9 @@ const ACKNOWLEDGED_CHART = [
   // T3 (2026-09-12) — the member-pane path. Run green (11/11) BEFORE this
   // line was added, which is the order this rail asks for.
   'src/components/chart/builder/memberPane',
+  // Picture door round 6 (2026-12-11): the door-verify bundle places a Pine script's drawings for the picture
+  // render. Run green (1 file / 3 tests) BEFORE this line was added; `test:builder` and `test:chart` cover it.
+  'src/components/chart/builder/doorVerify',
   // Studio R5 (2026-11-17): Inspect a bar. Run green (4 files / 50 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/inspect',
@@ -214,6 +219,8 @@ const ACKNOWLEDGED_CHART = [
   'src/components/chart/engine/__truth__',
   'src/components/chart/engine/ast',
   'src/components/chart/engine/ast/__tests__',
+  // The door's self-verify disclosures (2026-12-11, #4615). Run green (1 file) BEFORE this line was added; `test:engine` covers it.
+  'src/components/chart/engine/doorVerify/__tests__',
   'src/components/chart/engine/runtime/__tests__',
   'src/components/chart/legend',
   'src/components/chart/pane',

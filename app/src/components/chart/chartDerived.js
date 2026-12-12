@@ -314,9 +314,18 @@ export function volDataOf(bars, p, hvcSet, volExtremes, adjustTime, times = null
  */
 export function volExtremesOf(bars, entryDate, exitDate) {
   if (!bars?.length) return null
-  const inYear = b => (!entryDate || b.t >= entryDate) && (!exitDate || b.t <= exitDate)
+  return volExtremesFromHve(highestVolumeBar(bars), entryDate, exitDate)
+}
+/** The highest-volume bar of `bars` (the earliest of equal volumes), or null: volExtremesOf's walk (2026-12-12: shared with
+ *  the tick's tail derivation, tailDerive.hveTail). */
+export function highestVolumeBar(bars) {
   let hve = null
-  for (const b of bars) if (b.v != null && (!hve || b.v > hve.v)) hve = b
+  if (Array.isArray(bars)) for (const b of bars) if (b.v != null && (!hve || b.v > hve.v)) hve = b
+  return hve
+}
+/** volExtremesOf's answer from its highest-volume bar: null outside [entryDate, exitDate] (either bound absent = open). */
+export function volExtremesFromHve(hve, entryDate, exitDate) {
+  const inYear = b => (!entryDate || b.t >= entryDate) && (!exitDate || b.t <= exitDate)
   if (!hve || !inYear(hve)) return null
   return { goldTimes: new Set([hve.t]) }
 }

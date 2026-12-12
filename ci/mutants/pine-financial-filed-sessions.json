@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-11: each past earnings report's session from the company's Item 2.02 8-K (EDGAR acceptance instant), because the earnings calendar answers only its last month. Covers UCT_LAST_EARNINGS_SESSION:D and the anchor reads (a before-the-open report anchors on its own session). Each break must turn tests/test_pine_financial_filed_sessions.py red.",
+ "mutants": [
+  {
+   "id": "FS1",
+   "mutant": "the 8-K sessions are never merged into the calendar read (the production gap: a month of sessions)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if isinstance(more, dict) and more.get(\"filed\"):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS2",
+   "mutant": "the acceptance instant is read as New York time without converting from UTC",
+   "file": "api/services/pine_financial_more.py",
+   "from": "    t = t.astimezone(ET)\n    m = t.hour * 60 + t.minute",
+   "to": "    m = t.hour * 60 + t.minute",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS3",
+   "mutant": "an 8-K filed during the session is read as before the open (a report placed earlier than it was public)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "(\"bmo\" if m < 9 * 60 + 30 else",
+   "to": "(\"bmo\" if m < 16 * 60 - 1 else",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS4",
+   "mutant": "any 8-K is read as an earnings release, not only Item 2.02",
+   "file": "api/services/pine_financial_more.py",
+   "from": "            if form != \"8-K\" or \"2.02\" not in str(items or \"\"):",
+   "to": "            if form not in (\"8-K\", \"8-K/A\"):",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS5",
+   "mutant": "the 8-K session overrides the calendar's own",
+   "file": "api/services/pine_financial_more.py",
+   "from": "        if d in sessions and not str(hours.get(d) or \"\").strip():",
+   "to": "        if d in sessions:",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS6",
+   "mutant": "an 8-K on a day that is not a report date is added as a report",
+   "file": "api/services/pine_financial_more.py",
+   "from": "    for d in days:\n        if d in sessions",
+   "to": "    for d in set(days) | set(sessions):\n        if d in sessions",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS7",
+   "mutant": "the company's older submissions files are never read (recent filings only: a bank reaches two weeks)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "            for f in older:\n                blocks.append(",
+   "to": "            for f in older[:0]:\n                blocks.append(",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS8",
+   "mutant": "the held copy is never used (EDGAR is read on every refresh)",
+   "file": "api/services/pine_financial_more.py",
+   "from": "    if isinstance(held, dict) and held.get(\"cik\") and now - float(held.get(\"fetchedAt\") or 0) < FILED_TTL_S:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "FS9",
+   "mutant": "the earlier of two 8-Ks on one day is not kept",
+   "file": "api/services/pine_financial_more.py",
+   "from": "            if got and (got[0] not in seen or str(acc) < seen[got[0]][0]):",
+   "to": "            if got:",
+   "rail": "python -m pytest tests/test_pine_financial_filed_sessions.py -q -p no:cacheprovider"
+  }
+ ]
+}

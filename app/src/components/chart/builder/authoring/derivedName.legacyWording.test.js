@@ -62,7 +62,7 @@ describe('the legacy wording is the wording of 2026-11-20, word for word', () =>
   })
 
   it('`legacy` is a wording of its own beside the other two, and differs from `plain` only in the function words', () => {
-    expect(NAME_MODES).toEqual(['plain', 'formula', 'legacy'])
+    expect(NAME_MODES).toEqual(['plain', 'formula', 'legacy', 'tickers'])
     const tree = { type: 'op', name: '>', args: [call('percentrank', 100), { type: 'offset', value: 1, args: [call('ema', 21)] }] }
     expect(nameOfTree(tree)).toBe('Percent rank 100 above previous EMA 21')
     expect(nameOfTree(tree, 0, 'legacy')).toBe('PERCENTRANK 100 above previous EMA 21')     // the same sentence, the older word

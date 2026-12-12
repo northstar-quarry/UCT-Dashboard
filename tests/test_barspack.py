@@ -179,6 +179,92 @@ def test_build_encodes_every_ticker_and_decodes_identically(monkeypatch):
     assert total_bars == manifest["bar_count"]
 
 
+def _closes(values, day=1):
+    return [{"t": f"2026-08-{day + i:02d}", "o": 1.0, "h": 1.0, "l": 1.0, "c": c, "v": 1} for i, c in enumerate(values)]
+
+
+def test_spark_code_places_each_close_between_the_lowest_and_the_highest():
+    # (64 steps: 'A' is the lowest close, '_' the highest; the first character says which way it went)
+    assert barspack._spark_code(_closes([10, 20, 15, 10, 20])) == "+A_gA_"
+    assert barspack._spark_code(_closes([20, 10, 20, 15, 19.99])) == "-_A_g_"    # (one cent down still reads down)
+    assert barspack._spark_code(_closes([5, 5, 5, 5, 5])) == "+AAAAA"
+    assert barspack._spark_code(_closes([1, 2, 3, 4])) is None
+    assert barspack._spark_code(_closes([1, 2, float("nan"), 3, 4])) is None
+    assert barspack._spark_code(_closes([1, 2, None, 3, 4, 5])) == "+AQgv_"
+    assert len(barspack._spark_code(_closes(range(1, 29)) + _closes(range(1, 29)))) == 1 + barspack.SPARK_BARS
+
+
+def test_build_emits_one_sparkline_file(monkeypatch):
+    def bars(sym, tf, depth):
+        if sym == "T001":
+            return _closes([3, 2])                         # too short to draw
+        return _closes([1, 2, 3, 4, 5 if tf == "D" else 0])   # (a weekly or monthly row here would read '-')
+    monkeypatch.setattr(barspack, "_sanitized_bars", bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    built = barspack.build(num_shards=2, tickers=["T000", "T001", "T002"], date="2026-08-05")
+    assert "spark" not in built["manifest"]               # (publish names it, once it is uploaded)
+    assert not [k for k in built["shards"] if "spark" in k]
+    spark = built["spark"]["meta"]
+    assert spark["name"] == "barspack/2026-08-05/spark.json.gz"
+    raw = built["spark"]["body"]
+    assert spark["bytes"] == len(raw) and spark["tickers"] == 2
+    body = json.loads(gzip.decompress(raw))
+    assert body["asof"] == "2026-08-05"
+    assert body["tickers"] == {"T000": "+AQgv_", "T002": "+AQgv_"}
+
+
+def test_a_sparkline_that_fails_never_costs_the_pack_its_ticker(monkeypatch):
+    def boom(_bars):
+        raise ValueError("no")
+    monkeypatch.setattr(barspack, "_spark_code", boom)
+    monkeypatch.setattr(barspack, "_sanitized_bars", _synthetic_bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    built = barspack.build(num_shards=2, tickers=["T000", "T001"], date="2026-08-14")
+    assert built["manifest"]["ticker_count"] == 2
+    assert built["spark"] is None
+
+
+def test_a_sparkline_file_that_fails_never_costs_the_pack(monkeypatch):
+    monkeypatch.setattr(barspack, "_sanitized_bars", lambda sym, tf, depth: _closes([1, 2, 3, 4, 5]))
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    real = json.dumps
+
+    def dumps(obj, *a, **k):
+        if isinstance(obj, dict) and "asof" in obj:
+            raise ValueError("no")
+        return real(obj, *a, **k)
+    monkeypatch.setattr(barspack.json, "dumps", dumps)
+    built = barspack.build(num_shards=2, tickers=["T000"], date="2026-08-05")
+    assert built["spark"] is None and built["manifest"]["ticker_count"] == 1
+
+
+@pytest.mark.parametrize("fails", ["false", "raises", None])
+def test_publish_uploads_the_sparklines_apart_and_names_them_only_once_they_are_there(monkeypatch, fails):
+    from api.services import data_sync
+    put = {}
+
+    def put_bytes(key, body, _type):
+        if key.endswith("/spark.json.gz") and fails:
+            if fails == "raises":
+                raise OSError("no")
+            return False
+        put[key] = body
+        return True
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", put_bytes)
+    monkeypatch.setattr(barspack, "_prune", lambda *a: None)
+    meta = {"name": "barspack/2026-08-05/spark.json.gz", "bytes": 1, "tickers": 1}
+    barspack.publish({"manifest": {"version": "2026-08-05"}, "shards": {"barspack/2026-08-05/000.json.gz": b"x"},
+                      "spark": {"meta": meta, "body": b"s"}})
+    latest = json.loads(put["barspack/latest.json"])
+    assert latest["version"] == "2026-08-05"
+    assert latest.get("spark") == (None if fails else meta)
+    assert (meta["name"] in put) is (not fails)
+
+
 def test_build_emits_delta_tail(monkeypatch):
     monkeypatch.setattr(barspack, "_sanitized_bars", _synthetic_bars)
     monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
@@ -477,3 +563,22 @@ def test_a_reference_list_much_smaller_than_the_last_snapshot_is_refused(tmp_pat
     uni = barspack._universe()
     assert "S19499" in uni and "S19999" not in uni
     assert len(json.load(open(barspack._universe_snapshot_path()))) >= 19500
+
+
+def test_manifest_sample_is_sorted_and_names_only_built_daily_series(monkeypatch):
+    """(2026-12-12) a browser's presence probe asks for PRESENCE_SAMPLE `${sym}_D` keys by name: the manifest names
+    them, sorted (every browser asks the same keys), and only tickers the pack built a D series for."""
+    def bars(sym, tf, depth):
+        if sym.startswith("NOD") and tf == "D":
+            return []                                  # built W/M only: never a presence key
+        if sym.startswith("NONE"):
+            return []                                  # nothing built at all
+        return _synthetic_bars(sym, tf, 30)
+    monkeypatch.setattr(barspack, "_sanitized_bars", bars)
+    monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
+    monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    universe = [f"T{i:03d}" for i in range(99, -1, -1)] + ["NOD1", "NONE1", "A00"]   # out of order on purpose
+    m = barspack.build(depth=30, num_shards=8, tickers=universe, date="2026-08-14")["manifest"]
+    want = sorted([f"T{i:03d}" for i in range(100)] + ["A00"])[: barspack.PRESENCE_SAMPLE]
+    assert m["sample"] == want
+    assert "NOD1" not in m["sample"] and "NONE1" not in m["sample"]

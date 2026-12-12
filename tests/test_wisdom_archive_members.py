@@ -3,7 +3,8 @@
 SYNTHETIC data only — the repo is public.
 
 WHAT THIS FILE HAS TO BE ABLE TO SAY RED FOR
-1. a member read answering an unpaid member (must be 402) or anyone at all with the flag off (404);
+1. a member read answering an unpaid member (must be 402) or anyone at all with the flag off (404), or the
+   Archive PAGE's own reads (search / stats / trader) answering anyone but the owner (404, ruling 2026-12-05);
 2. the member routes not being require_paid, or not being mounted through the wisdom registry;
 3. the flag being admin/internal again (it is member-visible and declared so in the ledger);
 4. Ask AI carrying a TRADER ARCHIVE block while the flag is off, or touching wisdom.db to decide;
@@ -35,6 +36,9 @@ MEMBER_GETS = ("/api/wisdom/archive/ticker/ZZTA", "/api/wisdom/archive/setup/syn
                "/api/wisdom/archive/search?q=breakout", "/api/wisdom/archive/stats",
                "/api/wisdom/archive/trader/tsdr", "/api/wisdom/archive/playbooks",
                "/api/wisdom/archive/playbook/synthetic_setup", "/api/wisdom/archive/ticker/ZZTA/daily")
+#: (owner ruling 2026-12-05, 5256f11314) the Archive page's own reads: the owner's alone, a dark 404 to a paid member
+OWNER_GETS = tuple(p for p in MEMBER_GETS if p.split("/archive/")[1].split("?")[0].split("/")[0]
+                   in ("search", "stats", "trader"))
 
 
 @pytest.fixture
@@ -47,6 +51,13 @@ def wisdom_db(tmp_path, monkeypatch):
 def on(monkeypatch):
     monkeypatch.setenv("WISDOM_ARCHIVE_ENABLED", "1")
     monkeypatch.setenv("PUSH_SECRET", SECRET)
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    """ADMIN is the owner: the first address in ADMIN_EMAILS (`wisdom.core.owner`)."""
+    monkeypatch.setenv("ADMIN_EMAILS", ADMIN["email"])
+    return ADMIN
 
 
 def _app():
@@ -110,8 +121,9 @@ def _playbook(**over):
 
 # ── 1. the paid gate and the flag ────────────────────────────────────────────
 
-def test_an_unpaid_member_gets_402_and_a_paid_member_200(wisdom_db, on):
+def test_an_unpaid_member_gets_402_a_paid_member_200_and_the_page_reads_are_the_owners(wisdom_db, on, owner):
     _seed()
+    assert len(OWNER_GETS) == 3
     free = _client(FREE_MEMBER)
     for path in MEMBER_GETS:
         r = free.get(path)
@@ -119,8 +131,12 @@ def test_an_unpaid_member_gets_402_and_a_paid_member_200(wisdom_db, on):
         assert r.json()["detail"] == "The trader archive requires a paid plan"
     paid = _client(PAID_MEMBER)
     for path in MEMBER_GETS:
-        assert paid.get(path).status_code == 200, path                       # control
-    assert _client(ADMIN).get(MEMBER_GETS[0]).status_code == 200              # admins are paid too
+        assert paid.get(path).status_code == (404 if path in OWNER_GETS else 200), path
+    for path in MEMBER_GETS:
+        assert _client(owner).get(path).status_code == 200, path              # control: the owner reads them all
+    admin_not_owner = {**ADMIN, "email": "team@example.com"}
+    for path in OWNER_GETS:
+        assert _client(admin_not_owner).get(path).status_code == 404, path    # the admin role alone is not the owner
 
 
 def test_an_anonymous_caller_is_refused_never_served(wisdom_db, on):
@@ -139,19 +155,20 @@ def test_flag_off_is_404_for_a_paid_member_on_every_route(wisdom_db, on, monkeyp
     assert _client(FREE_MEMBER).get(MEMBER_GETS[0]).status_code == 402
 
 
-def test_payloads_carry_trader_names_summaries_and_outcomes(wisdom_db, on):
+def test_payloads_carry_trader_names_summaries_and_outcomes(wisdom_db, on, owner):
     _seed()
     paid = _client(PAID_MEMBER)
     t = paid.get("/api/wisdom/archive/ticker/zzta").json()
     assert t["ticker"] == "ZZTA" and t["n_calls"] == 1 and t["n_scored"] == 1
     assert abs(t["mean_r20"] - 0.10) < 1e-9
     assert t["records"][0]["trader"] and t["calls"][0]["outcome"]["r20"] == 0.10
-    tr = paid.get("/api/wisdom/archive/trader/tsdr").json()
+    page = _client(owner)
+    tr = page.get("/api/wisdom/archive/trader/tsdr").json()
     assert tr["author"] == "tsdr" and tr["n_records"] == 1 and tr["n_calls"] == 1 and tr["trader"]
     assert [r["record_id"] for r in tr["records"]] == ["t9101"]
-    stats = paid.get("/api/wisdom/archive/stats").json()
+    stats = page.get("/api/wisdom/archive/stats").json()
     assert set(stats["traders"]) == {"tsdr", "bracco"}
-    assert paid.get("/api/wisdom/archive/trader/not-a-trader").status_code == 422
+    assert page.get("/api/wisdom/archive/trader/not-a-trader").status_code == 422
 
 
 # ── 2. wiring ────────────────────────────────────────────────────────────────

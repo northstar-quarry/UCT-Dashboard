@@ -29,6 +29,7 @@ import PlanTradeSheet from '../PlanTradeSheet'
 import { AuthContext } from '../../context/AuthContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../../lib/priceAlert'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
 import { createNoteViaApi } from '../../pages/journal-2-0/lib/noteCreation'
 import { JournalToast } from '../../pages/journal-2-0/lib/useJournalToast'
@@ -380,7 +381,7 @@ export default function useChartHubSection({ tf, symbol, customTfs, onTf, onDraw
     if (price == null) { onToast(`No live price for ${symbol}`); return }
     const at = Number(price.toFixed(2))
     Promise.resolve(api.createAlert(symbol, at, 'above'))
-      .then(() => onToast(`Alert set on ${symbol} at ${at.toFixed(2)}`))
+      .then((r) => onToast(alertRefusal(r) || `Alert set on ${symbol} at ${at.toFixed(2)}`))
       .catch(() => onToast('Could not set the alert'))
   }, [symbol, onToast])
 

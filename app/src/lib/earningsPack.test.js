@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetEarningsPack, loadEarningsPack, newerEarnings, packedEarnings } from './earningsPack'
+import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, earningsFlash, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
 import fx from './__fixtures__/earningsPackShard.json'
 
 const MANIFEST = { version: 'e1', format: 1, shards: [{ idx: 0 }, { idx: 1 }] }
@@ -79,5 +79,65 @@ describe('which answer wins', () => {
     expect(newerEarnings(recent, old)).toBe(recent)
     expect(newerEarnings(undefined, old)).toBe(old)
     expect(newerEarnings(old, undefined)).toBe(old)
+  })
+})
+
+describe('a result that landed while the page was open', () => {
+  it('is heard once, and the next check asks only for what is newer', async () => {
+    const heard = vi.fn()
+    const stop = onEarningsChanged(heard)
+    replies['/api/earningspack/changed?since=0'] = { changed: { AAA: 50, BBB: 70 } }
+    replies['/api/earningspack/changed?since=70'] = { changed: {} }
+    await checkEarningsChanged()
+    expect(earningsChangedAt('aaa')).toBe(50)
+    expect(earningsChangedAt('CCC')).toBe(0)
+    expect(heard).toHaveBeenCalledTimes(1)
+    await checkEarningsChanged()
+    expect(fetch).toHaveBeenLastCalledWith('/api/earningspack/changed?since=70', expect.anything())
+    expect(heard).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('a failed check is asked again and changes nothing', async () => {
+    await expect(checkEarningsChanged()).resolves.toBeUndefined()
+    expect(earningsChangedAt('AAA')).toBe(0)
+  })
+})
+
+describe('a copy with more history', () => {
+  const qs = (n) => Array.from({ length: n }, (_, i) => ({ fiscal_year: 2026 - Math.floor(i / 4), fiscal_quarter: 4 - i % 4, n }))
+  const rec = (n, at) => ({ quarters: qs(n), meta: { retrieved_at: at } })
+
+  it('lends its older quarters to the newer one, and nothing else', () => {
+    const got = newerEarnings(rec(40, 1), rec(12, 2))
+    expect(got.quarters).toHaveLength(40)
+    expect(got.quarters.slice(0, 12).every(q => q.n === 12)).toBe(true)
+    expect(got.meta.retrieved_at).toBe(2)
+  })
+
+  it('changes nothing when the newer one already has it all', () => {
+    const b = rec(40, 2)
+    expect(newerEarnings(rec(12, 1), b)).toBe(b)
+  })
+})
+
+describe('a result only the newswire has', () => {
+  it('is told once, keeps one object while it stands, and goes when the server drops it', async () => {
+    const heard = vi.fn()
+    const stop = onEarningsChanged(heard)
+    const reply = flash => { globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ changed: {}, flash }) })) }
+    reply({ AAA: { label: 'FY2027 Q3' } })
+    await checkEarningsChanged()
+    const held = earningsFlash('aaa')
+    expect(held.label).toBe('FY2027 Q3')
+    reply({ AAA: { label: 'FY2027 Q3' } })
+    await checkEarningsChanged()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(earningsFlash('AAA')).toBe(held)
+    reply({})
+    await checkEarningsChanged()
+    expect(earningsFlash('AAA')).toBeUndefined()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
   })
 })

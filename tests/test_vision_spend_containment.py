@@ -320,9 +320,9 @@ def _request(svc, note=""):
                 tool_choice={"type": "tool", "name": svc.TOOL_NAME}, messages=svc.user_turn(b"", "image/png", note))
 
 
-def test_the_worst_case_is_about_34_cents_not_45(real):
+def test_the_worst_case_is_about_35_cents_not_47(real):
     from api.services.uct_agent import budget
-    assert real.svc.worst_case_usd() == pytest.approx(0.344, abs=0.001)
+    assert real.svc.worst_case_usd() == pytest.approx(0.349, abs=0.001)
     assert budget.worst_case_usd(_request(real.svc)) > 0.40           # what the byte bound charges for the same call
 
 
@@ -330,6 +330,13 @@ def test_the_pinned_prompt_covers_the_prompt_as_it_stands(real):
     """Fails when the prompt or schema grows: re-measure it, or a reservation stops being a bound."""
     from api.services.uct_agent import budget
     assert budget.request_bytes(_request(real.svc)) / 2 + budget.FRAMING_TOKENS <= real.svc.PROMPT_TOKENS_WORST
+
+
+def test_the_pin_leaves_the_members_and_the_lanes_allowance_as_they_were(real):
+    """(2026-12-12) re-pinned at 24,000 tokens: a dollar still holds two worst cases and the $4 lane eleven, as at 23,000,
+    and a member's longest note does not change either."""
+    for worst in (real.svc.worst_case_usd(), real.svc.worst_case_usd("n" * real.svc.NOTE_MAX)):
+        assert int(real.svc.MEMBER_VISION_USD / worst) == 2 and int(real.guard.interactive_limit_usd() / worst) == 11
 
 
 def test_this_call_asks_for_no_cache_so_plain_input_rates_are_the_ceiling(real):

@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Colour names (2026-12-11, gallery FTD: a teal marker called lime): a colour word the reply claims sits near a colour the build draws, in Lab; a mis-named word is rewritten; a quoted legend name is an output. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "CN-1",
+      "mutant": "the door's last step never reads colour words",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            colours = reply_claims.colour_claims(said, built) if lane in (\"pine\", \"js\") else []",
+      "to": "            colours = []",
+      "rail": "python -m pytest tests/test_reply_colours_dec11.py -q -p no:cacheprovider -k \"test_at_the_door\"",
+      "expectRed": "test_at_the_door"
+    },
+    {
+      "id": "CN-2",
+      "mutant": "every colour word stands whatever the build draws",
+      "file": "api/services/reply_claims.py",
+      "from": "                if min(_delta(best, r) for r in refs if r) > COLOUR_NEAR:",
+      "to": "                if False:",
+      "rail": "python -m pytest tests/test_reply_colours_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_teal_called_lime\"",
+      "expectRed": "test_THE_FINDING_teal_called_lime"
+    },
+    {
+      "id": "CN-3",
+      "mutant": "a fully transparent colour counts as drawn",
+      "file": "api/services/reply_claims.py",
+      "from": "        if len(h) == 8 and h[6:].lower() == \"00\":",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_colours_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_fully_transparent\"",
+      "expectRed": "test_CONTROL_a_fully_transparent"
+    },
+    {
+      "id": "CN-4",
+      "mutant": "a legend name no output carries stands",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            claims += reply_claims.legend_claims(said, lane, built)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_reply_colours_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_legend_name\"",
+      "expectRed": "test_at_the_door_s_last_step_a_legend_name"
+    },
+    {
+      "id": "CN-5",
+      "mutant": "a formula's palette colours are judged",
+      "file": "api/services/reply_claims.py",
+      "from": "        if isinstance(built, Mapping):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_colours_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_formula_is_not_judged\"",
+      "expectRed": "test_CONTROL_a_formula_is_not_judged"
+    }
+  ]
+}

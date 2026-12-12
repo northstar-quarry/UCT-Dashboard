@@ -1,0 +1,20 @@
+//@version=4
+study("UCTPROBE_VW_CANDLE_V4_COLOURS", overlay = false)
+// CANDLE-LEGACY (2026-12-11): the colour rules of a Pine v4 `plotcandle` / `plotbar`, which the member pane withholds
+// by name ("the colour rules of a v4 candle have no capture here"; memberPaneDefinition.js candleRule, v5+ only).
+// Ours, hand-written for the capture rig. One candle or bar per question; each is offset by a constant so the five
+// series can be told apart (the offset is in the values, never in the colour). Read: the capture's ohlcPlots, their
+// per-bar colour columns and palettes, and the plots' default colours.
+//   K1 plotcandle, no colour argument at all (TradingView's v4 defaults for body, wick and border)
+//   K2 plotcandle, constant body / wick / border colours
+//   K3 plotcandle, a per-bar body colour (green on an up bar, red on a down bar), wick and border not written
+//   K4 plotcandle, a colour with its own transparency (color.new(color.blue, 60)) and a `transp`-free call
+//   B1 plotbar, no colour argument
+//   B2 plotbar, a per-bar colour
+plot(bar_index, "A00_bar_index_CONTROL")
+plotcandle(open, high, low, close, title = "K1_default")
+plotcandle(open + 1000, high + 1000, low + 1000, close + 1000, title = "K2_constant", color = color.orange, wickcolor = color.purple, bordercolor = color.teal)
+plotcandle(open + 2000, high + 2000, low + 2000, close + 2000, title = "K3_series_body", color = close >= open ? color.green : color.red)
+plotcandle(open + 3000, high + 3000, low + 3000, close + 3000, title = "K4_own_alpha", color = color.new(color.blue, 60))
+plotbar(open + 4000, high + 4000, low + 4000, close + 4000, title = "B1_default")
+plotbar(open + 5000, high + 5000, low + 5000, close + 5000, title = "B2_series", color = close >= open ? color.green : color.red)

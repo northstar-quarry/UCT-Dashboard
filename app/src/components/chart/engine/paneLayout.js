@@ -76,6 +76,7 @@
 
 import { isInstanceTombstone } from '../chartDefaults'
 import { applyPaneSizes, applyPaneMins } from './paneSizes'
+import { tableRoomPx } from './objectTableLook.js'
 import { getDefinition, listAllDefinitions, registryGeneration } from './nativeRegistry'
 
 /**
@@ -270,8 +271,10 @@ function paneHeightFor(defId) {
  * is 64 px on a 450 px cell and on a 1,200 px monitor alike.
  */
 export function paneMinPxFor(defId) {
-  const m = getDefinition(defId)?.placement?.pane?.minPx
-  return (typeof m === 'number' && Number.isFinite(m) && m > 0) ? m : null
+  const def = getDefinition(defId)
+  const m = def?.placement?.pane?.minPx
+  // …or the room its own table needs, so the table stays with its indicator (`objectTableLook.js`)
+  return (typeof m === 'number' && Number.isFinite(m) && m > 0) ? m : tableRoomPx(def)
 }
 
 // ─── stack order ─────────────────────────────────────────────────────────────

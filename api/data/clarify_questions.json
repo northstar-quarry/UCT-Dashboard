@@ -311,6 +311,8 @@
         "On highs and lows (wicks)": "highs and lows"
       },
       "title": "What a divergence compares",
+      "standard": "On highs and lows (wicks)",
+      "standard_said": "The divergence compares {choice}, UCT's standard (swing highs and lows on price). Say otherwise to change it.",
       "previews": {
         "On closing prices": "Swing points read on closes: fewer, cleaner signals.",
         "On highs and lows (wicks)": "Swing points include the wicks: earlier, more signals."

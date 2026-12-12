@@ -438,7 +438,9 @@ export function screenModelOps(host, ops, text, capCtx = {}) {
   const otherCharts = new Set(out.filter(o => o && o.action !== 'indicator.add').map(o => String(asChartRef(o.target))).filter(t => onBoard.has(t)))
   // (AUDIT-2 B1) …and only when every add is identified by the words on its own: the plural never carries an add on a chart
   // the words do not name ("set both top charts to weekly" + an RSI on another chart is still asked)
-  const pluralIsOthers = otherCharts.size >= 2 && adds.every(o => !otherCharts.has(String(asChartRef(o.target)))) && !!addsIdentified(host, adds, words)
+  // V2 LAYOUT REFS (dark; planner v2 with the target check on — steps.js passes capCtx.f5Verifier): the adds are then the
+  // verifier's (a card when the words do not confirm them), so B1's words test is not this question's. Off: master's F5.
+  const pluralIsOthers = otherCharts.size >= 2 && adds.every(o => !otherCharts.has(String(asChartRef(o.target)))) && (capCtx.f5Verifier === true || !!addsIdentified(host, adds, words))
   if (adds.length && many && !onNewCharts && !pluralIsOthers) {
     const why = multiChartAmbiguity(host, adds, words)
     if (why) return { ops: [], notes, ask: { text: why, choices: [] } }

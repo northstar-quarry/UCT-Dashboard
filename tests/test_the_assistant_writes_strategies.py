@@ -17,7 +17,8 @@ W26 = ("Backtest a strategy that buys when the 20 EMA crosses above the 50 EMA a
        "with a 7% stop loss.")
 STRATEGY = ('//@version=5\nstrategy("EMA 20/50 cross", overlay=true)\nf = ta.ema(close, 20)\ns = ta.ema(close, 50)\n'
             'if ta.crossover(f, s)\n    strategy.entry("Long", strategy.long)\n'
-            'if ta.crossunder(f, s)\n    strategy.close("Long")\n')
+            'if ta.crossunder(f, s)\n    strategy.close("Long")\n'
+            'strategy.exit("Stop", "Long", stop=strategy.position_avg_price * (1 - 7 / 100))\n')   # the 7% stop W26 names
 
 
 def sent(call):
@@ -29,7 +30,12 @@ def test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first(co
     r = ask(conv, W26)
     assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME]           # no formula turn first
     assert "THIS IS A STRATEGY REQUEST" in sent(client.calls[0])
-    assert all(f"  - {rid}: " in sent(client.calls[0]) for rid in sa.pinned_rules())   # the brief, derived
+    broker = sa.pinned_rules() & set(sa.broker_rules())
+    assert len(broker) >= 20 and all(f"  - {rid}: " in sent(client.calls[0]) for rid in broker)   # the brief, derived
+    # (engine 105, 2026-12-11) the one pin that is not a BROKER rule: how the chart draws a trade marker
+    # (`brokerRules.js::PRESENTATION_RULES`). It changes no fill, so the brief does not list it; any other pin missing
+    # from the broker table is a rule the writer was never told about, and is red here
+    assert sa.pinned_rules() - broker == {"MK-LOOK"}
     assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == STRATEGY
     assert "doesn't write strategies" not in r["reply"] and "strategy tester" not in r["reply"]
 
@@ -38,7 +44,7 @@ def test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name(conv, clean_en
     # outdated expectation: since 64989d4d07 (2026-12-05) an unpinned rule is CONVERTED to the self-simulating
     # indicator in one call that names the rule, never refused with no call
     rule = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
-    client = model([writes()])
+    client = model([writes(pine=GOOD + 'plot(close * (1 - 7 / 100), "Stop")\n')])        # it holds the 7% stop W26 names
     r = ask(conv, W26, script_refusal={"pine": STRATEGY, "round": 1, "errors": [
         f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned by a matching capture"]})
     assert len(client.calls) == 1 and f"it needs {rule}" in str(client.calls[0]["messages"])

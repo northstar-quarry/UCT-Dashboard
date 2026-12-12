@@ -223,8 +223,48 @@ def _get_user_email(user_id: str) -> str | None:
         conn.close()
 
 
+def prev_close_of(info) -> float | None:
+    """The close of the session before, off one price row: a stock's `prev_close`, a breadth value less its change."""
+    if not isinstance(info, dict):
+        return None
+    try:
+        if info.get("breadth"):
+            return float(info["price"]) - float(info["change"])
+        v = float(info.get("prev_close") or 0)
+        return v if v > 0 else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+_DAY_SEC = 86400.0
+
+
+def _crossed_earlier(alert: dict, prev_close, now_sec: float) -> bool:
+    """Was the level already behind the price at the close of the session BEFORE this one, for an alert set before today?
+
+    ⚰️ (2026-12-12) While nobody's page polls a symbol and the scheduled check is off, a crossing goes unseen. The first check
+    that does look (the day `PRICE_ALERT_EVALUATOR_ENABLED` is switched on, or a member opening a page after a week) read every
+    one as "crossed above" NOW, one message each. A crossing of today, seen late today, is still today's: told as one.
+    An alert set today past its own level fires as it always has. Anything unreadable: not earlier."""
+    if prev_close is None:
+        return False
+    try:
+        from zoneinfo import ZoneInfo
+        et = ZoneInfo("America/New_York")
+        made = datetime.fromisoformat(str(alert.get("created_at")))
+        if made.tzinfo is None:
+            made = made.replace(tzinfo=timezone.utc)
+        if made.astimezone(et).date() >= datetime.fromtimestamp(now_sec, et).date():
+            return False
+    except (TypeError, ValueError):
+        return False
+    level = _alert_level_now(alert, now_sec - _DAY_SEC)          # (a sloped line stood elsewhere a day ago)
+    return prev_close >= level if alert["direction"] == "above" else prev_close <= level
+
+
 def check_alerts_against_prices(price_data: dict,
-                                reports: list | None = None) -> list[dict]:
+                                reports: list | None = None,
+                                prev_closes: dict | None = None) -> list[dict]:
     """Check all active alerts against current prices. Returns triggered alerts.
 
     ⭐ ``reports`` IS AN OUT-LIST, and it exists because "triggered" and
@@ -237,6 +277,9 @@ def check_alerts_against_prices(price_data: dict,
     records; a delivery-status key on them would be a second authority over the
     same fact, in the artifact rather than beside it. Same shape as
     `add_alert`'s `channels` out-dict, for the same reason.
+
+    ``prev_closes`` ({sym: the close of the session before}) lets a level that was passed in an EARLIER session say so: those
+    are gathered into ONE notice per member (`_deliver_earlier`), never a burst of "just crossed". Absent: as before.
     """
     conn = get_connection()
     try:
@@ -248,6 +291,7 @@ def check_alerts_against_prices(price_data: dict,
 
     now_sec = time.time()
     triggered = []
+    earlier: dict[str, list] = {}                    # member -> [(alert, price now, level)]
     # TERM-048: read ONCE per cycle so every fire in one cycle takes the same
     # route. Off (the default) never imports the S7 bridge at all.
     via_s7 = _s7_route_enabled()
@@ -270,6 +314,10 @@ def check_alerts_against_prices(price_data: dict,
         if fire:
             triggered_alert = _trigger_alert(alert["id"])
             if triggered_alert:
+                if _crossed_earlier(alert, (prev_closes or {}).get(sym), now_sec):
+                    triggered.append(triggered_alert)
+                    earlier.setdefault(str(alert["user_id"]), []).append((triggered_alert, current_price, target))
+                    continue
                 if via_s7:
                     report = _deliver_via_s7(triggered_alert, current_price,
                                              target, now_sec)
@@ -285,7 +333,104 @@ def check_alerts_against_prices(price_data: dict,
                 if reports is not None:
                     reports.append(report)
 
+    for user_id, items in earlier.items():
+        try:
+            report = _deliver_earlier(user_id, items, now_sec, via_s7)
+        except Exception as e:  # noqa: BLE001 - one member's notice never costs the next member theirs
+            _logger.warning("earlier-crossing notice failed (%s: %s)", type(e).__name__, e)
+            report = _delivery_report(True, {CHANNEL_IN_APP: CHANNEL_FAILED}, {CHANNEL_IN_APP: f"{type(e).__name__}: {e}"})
+        if reports is not None and report is not None:
+            reports.append(report)
+
     return triggered
+
+
+def _earlier_line(alert: dict, price: float, level: float) -> str:
+    return (f"{alert['sym']} was already {'above' if alert['direction'] == 'above' else 'below'} your ${level:.2f} level "
+            f"at the last close (now ${price:.2f})")
+
+
+def _deliver_earlier(user_id: str, items: list, now_sec: float, via_s7: bool) -> dict | None:
+    """ONE notice for every level of this member's that was passed in an earlier session, with today's prices. The alerts are
+    already off (`_trigger_alert`), exactly as one that fires. Same channels and the same S7 receipts as a single fire."""
+    opened: list = []
+    rule = None
+    if via_s7:
+        from api.services.alert_taxonomy import watchlist_price_alerts as _wpa
+        mine = []
+        for alert, price, level in items:
+            try:
+                fire_id = _wpa.open_fire(alert, price, level, now_sec)
+            except Exception as e:  # noqa: BLE001 - told without a receipt rather than not told (as `_deliver_via_s7`)
+                _logger.warning("S7 receipt unavailable for price alert %s (%s: %s)", alert.get("id"), type(e).__name__, e)
+                mine.append((alert, price, level))
+                continue
+            if fire_id is not None:
+                opened.append(fire_id)
+                mine.append((alert, price, level))
+        items = mine
+        if not items:
+            return None
+        rule = _routing_rule_for(user_id)
+    if rule is not None and rule.suspended:
+        report = {"claimed": True, "channels": {"routing": "suspended"}, "channels_ok": 0, "channels_failed": 0,
+                  "errors": {}, "suspended": True}
+    else:
+        n = len(items)
+        lines = [_earlier_line(*i) for i in items]
+        first = items[0][0]
+        title = (f"Alert: {first['sym']} passed your level earlier" if n == 1
+                 else f"{n} price alerts passed their levels earlier")
+        data = {"crossed_earlier": True, "symbols": [a["sym"] for a, _p, _l in items]}
+        if n == 1:
+            data.update({"symbol": first["sym"], "target_price": first["target_price"], "current_price": items[0][1],
+                         "direction": first["direction"], "research_url": f"/research/{first['sym'].upper()}"})
+        report = _deliver_notice(
+            user_id, title, "; ".join(lines) + (". This alert is now off." if n == 1 else ". These alerts are now off."),
+            data, lines, None if rule is None else rule.channels_allowed(), tag=f"price-earlier-{first.get('id')}")
+    for fire_id in opened:
+        try:
+            _wpa.close_fire(fire_id, report)
+        except Exception as e:  # noqa: BLE001
+            _logger.warning("S7 receipt %s: could not record delivery channels (%s: %s)", fire_id, type(e).__name__, e)
+    return report
+
+
+def _deliver_notice(user_id: str, title: str, message: str, data: dict, lines: list, channels_allowed, *, tag: str) -> dict:
+    """Bell, email and push for one notice, reported per channel in `_deliver_alert`'s own words."""
+    from html import escape
+    channels: dict[str, str] = {}
+    errors: dict[str, str] = {}
+    raised = False
+    try:
+        add_alert("price_alert", title, message, severity="warning", data=data, user_id=user_id, channels=channels)
+    except Exception as e:  # noqa: BLE001
+        raised = True
+        _logger.warning("AlertBell delivery failed: %s", e)
+        errors[CHANNEL_IN_APP] = f"{type(e).__name__}: {e}"
+    channels.setdefault(CHANNEL_IN_APP, CHANNEL_FAILED if raised else CHANNEL_OK)
+    channels.setdefault(CHANNEL_DISCORD, CHANNEL_SKIPPED)
+    try:
+        allowed = channels_allowed is None or "email" in channels_allowed
+        email = _get_user_email(user_id) if allowed else None
+        if not email:
+            channels[CHANNEL_EMAIL] = CHANNEL_SKIPPED
+        else:
+            rows = "".join(f'<p style="color:#e8e0d0;font-size:14px;margin:0 0 8px;">{escape(x)}</p>' for x in lines)
+            ok = send_email(email, f"UCT Alert: {title}", _wrap_html(
+                f'<h2 style="color:#c9a84c;font-size:16px;margin:0 0 16px;">{escape(title)}</h2>{rows}'
+                '<p style="color:#6b6a60;font-size:12px;margin:0;">Alerts listed here are now off. Set new ones from a '
+                'chart.</p>'))
+            channels[CHANNEL_EMAIL] = CHANNEL_OK if ok else CHANNEL_FAILED
+            if not ok:
+                errors[CHANNEL_EMAIL] = "send_email reported failure (see email log)"
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("Email delivery failed: %s", e)
+        channels[CHANNEL_EMAIL] = CHANNEL_FAILED
+        errors[CHANNEL_EMAIL] = f"{type(e).__name__}: {e}"
+    if channels_allowed is None or "push" in channels_allowed:
+        _push_channel(user_id, title, message, data.get("research_url") or "/charts", tag=tag)
+    return _delivery_report(True, channels, errors)
 
 
 def _s7_route_enabled() -> bool:
@@ -753,7 +898,8 @@ def _check_prices(price_data: dict) -> None:
     try:
         prices_flat = {sym: info["price"] if isinstance(info, dict) else info for sym, info in price_data.items()}
         reports: list[dict] = []
-        triggered = check_alerts_against_prices(prices_flat, reports=reports)
+        triggered = check_alerts_against_prices(prices_flat, reports=reports,
+                                                prev_closes={s: prev_close_of(i) for s, i in price_data.items()})
         if triggered:
             # 🔴 THE ONLY PLACE THIS LANE EVER SAYS ANYTHING, so it may not
             # say "triggered" and mean "delivered". A fire that reached

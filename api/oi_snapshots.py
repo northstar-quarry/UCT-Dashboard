@@ -340,6 +340,37 @@ def get_snapshot(contract_key: str, snap_date: str) -> Optional[Tuple[int, str]]
         return (row[0], row[1]) if row else None
 
 
+def get_snapshot_asof(contract_key: str, on_or_before: str) -> Optional[Tuple[int, str, str]]:
+    """Return (oi, source, snap_date) for the newest snapshot ON OR BEFORE a date.
+
+    ⛔ "ON OR BEFORE", NEVER `get_latest_oi_batch`, FOR A HISTORICAL SESSION.
+    That helper takes MAX(snap_date) over all time, which for a session three
+    days ago returns OI captured AFTER that session traded -- a number that
+    already contains the very flow the caller is trying to measure against it.
+    Asking for a bound is the whole point of this function existing beside it.
+
+    ⭐ WHY A DATE'S OWN SNAPSHOT IS THE *PRIOR* OI. The daily job runs at 5:30 AM
+    ET, before the open, so the row stamped with a session date holds the OI the
+    session STARTED with -- which is the figure the Discord card quotes and the
+    only one a volume-against-OI read means anything against.
+
+    ⚠️ RETURNS ITS OWN snap_date, AND THE CALLER MUST SHOW IT WHEN IT DRIFTS.
+    The 5:30 job covers contracts that had flow in the past 30 days, so a
+    dormant name alerting for the first time has no row for its own session and
+    falls back to an older capture. That is still useful and it is NOT the same
+    fact, so the date comes back with the number rather than being swallowed.
+    """
+    with _conn() as c:
+        cur = c.execute(
+            "SELECT oi, source, snap_date FROM contract_oi_snapshots "
+            "WHERE contract_key=? AND snap_date<=? "
+            "ORDER BY snap_date DESC LIMIT 1",
+            (contract_key, on_or_before),
+        )
+        row = cur.fetchone()
+        return (row[0], row[1], row[2]) if row else None
+
+
 def get_history(contract_key: str, days: int = 30) -> List[Dict]:
     """All snapshots for a contract over the past N days, oldest first."""
     cutoff = _to_iso(date.today() - timedelta(days=days))

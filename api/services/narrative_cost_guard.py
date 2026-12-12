@@ -84,7 +84,8 @@ _PRICES = {
 # Per-model departures from the family rule (cache read 0.1x, cache write 1.25x), from the published page
 # (2026-11-02): Sonnet 5.5 cache reads are $0.10/MTok = 0.05x; Haiku 5.5 prompts over 100K tokens bill at
 # $0.50 in / $2.50 out (the cache multipliers apply to that tier's input rate).
-_CACHE_READ_MULT = {"claude-sonnet-5-5": 0.05}
+# Opus 5.5: $0.20/MTok = 0.05x (2026-12-12, checked against billed calls; `catalyst/cost_guard.py` says how).
+_CACHE_READ_MULT = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
 _LONG_PROMPT_TIER = {"claude-haiku-5-5": (100_000, (0.50, 2.50))}
 
 # Server-side `web_search` tool: $10 per 1,000 searches. The result tokens are

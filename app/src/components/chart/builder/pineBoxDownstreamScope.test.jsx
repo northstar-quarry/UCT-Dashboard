@@ -95,7 +95,7 @@ describe('a declared Pine input reads back cleanly, wherever it lands in the for
   it('⭐⭐ CM Williams Vix Fix — both `hp`-gated columns resolve, no `sentence:name`', async () => {
     render(<PineBox onPick={vi.fn()} />)
     type(VIX_FIX)
-    await screen.findByText(/This script offers/i)
+    await screen.findByText(/^What it draws/i)
     const blocked = document.querySelectorAll('[data-guard="sentence:name"]')
     expect(blocked.length, [...blocked].map((b) => b.textContent).join('\n')).toBe(0)
     // ⭐ AND THE READ-BACK ACTUALLY SAYS THE INPUT'S NAME — not merely "no error".
@@ -116,7 +116,7 @@ describe('a declared Pine input reads back cleanly, wherever it lands in the for
     // real-import outputs, not zero.
     render(<PineBox onPick={vi.fn()} />)
     type(MINERVINI)
-    await screen.findByText(/This script offers/i)
+    await screen.findByText(/^What it draws/i)
     const blocked = document.querySelectorAll('[data-guard="sentence:name"]')
     expect(blocked.length, [...blocked].map((b) => b.textContent).join('\n')).toBe(0)
     const readbacks = [...document.querySelectorAll('[class*="outReadback"]')]

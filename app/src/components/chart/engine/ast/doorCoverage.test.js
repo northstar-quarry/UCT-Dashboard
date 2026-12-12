@@ -194,6 +194,8 @@ plot(${src})
     const builtinForms = new Map([
       ['vwapAnchor', 'plot(ta.vwap(hlc3, timeframe.change("D")))'],
       ['vwapAnchorDev', '[m, u, l] = ta.vwap(hlc3, timeframe.change("D"), 1)\nplot(u)'],
+      // (2026-12-12) `ta.cross` lands on `crossAny` (the `cross` entry of `PINE_CALL_SHAPES`); no script writes `ta.crossAny`
+      ['crossAny', 'plot(ta.cross(close, ta.sma(close, 10)) ? 1 : 0)'],
     ])
     for (const [target, src] of builtinForms) {
       const out = translatePine(`//@version=6\nindicator("t")\n${src}\n`, { strict: true })
@@ -204,7 +206,7 @@ plot(${src})
     // (`cummax`, `cummin`, `cumSince`): no Pine script spells them (Pine's `ta.max(source)` is chart-anchored and stays
     // its own question). Excused BY DERIVATION from the manifest's `extreme_dependent` roster plus `cumSince`, and paid
     // for the same way: each must be reachable from the NATIVE door.
-    const doorOwn = new Set([...((TABLE._requirement_tags.extreme_dependent || {}).calls || []), 'cumSince'])
+    const doorOwn = new Set([...((TABLE._requirement_tags.extreme_dependent || {}).calls || []), 'cumSince', 'cummaxSince', 'cumminSince'])
     for (const name of doorOwn) {
       const row = ROWS.find((r) => r.name === name)
       expect(row && row.native.status, `${name} must be reachable natively to be excused`).toBe('reachable')
@@ -301,6 +303,9 @@ plot(${n}(volume))
       // ⭐⭐ `refusedArm` (2026-11-22, e95 unit 2b) — written ONLY by the Pine door for a knob arm it refused
       // (`Resolver.refusedArmLeaf`), and refused by name when a script spells it (the test above).
       'refusedArm',
+      // ⭐⭐ `crossAny` (2026-12-12) — the same shape as `atrPine`: reachable ONLY through Pine's own `ta.cross` / v4
+      // `cross`, which lands on it. No Pine script writes `crossAny(...)`; the adapter-gap case above proves the landing.
+      'crossAny',
     ]
     // A SUPERSET check, so closing any one is green while a NEW name falling out
     // of every door is a named regression.

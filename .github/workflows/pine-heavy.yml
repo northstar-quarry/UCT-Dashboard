@@ -112,6 +112,8 @@ on:
       # (2026-12-03, #3833) the named library sizes a longer restart from the running-value rule (`restart_for`), and
       # census files (test_call_expansions_parity.py, test_converse_eval_runner.py, ...) import it
       - 'api/services/named_indicators.py'
+      # (2026-12-12) tests/test_house_gallery_builds.py, a census file, imports the door's self-check (#4909)
+      - 'api/services/door_self_verify.py'
       - 'api/routers/bars.py'
       - 'tools/pine_test_census.py'
       - 'app/src/components/chart/builder/memberPane/**'
@@ -217,6 +219,8 @@ jobs:
           - { leg: engine-tests-1,        filter: 'src/components/chart/engine/__tests__/',  shard: '1/2', exclude: 'src/components/chart/engine/__tests__/vendorHarness/**', history: full }
           - { leg: engine-tests-2,        filter: 'src/components/chart/engine/__tests__/',  shard: '2/2', exclude: 'src/components/chart/engine/__tests__/vendorHarness/**', history: full }
           - { leg: engine-top-and-truth,  filter: '@top',                                    shard: '1/1', history: full }
+          # (2026-12-11) engine/doorVerify/ (694221c539) was named by no leg: every engine PR's union went red
+          - { leg: engine-door-verify,    filter: 'src/components/chart/engine/doorVerify/', shard: '1/1' }
           - { leg: builder-1,             filter: 'src/components/chart/builder/',           shard: '1/2' }
           - { leg: builder-2,             filter: 'src/components/chart/builder/',           shard: '2/2' }
           # the vendor harness folder, PRODUCTION lane, over tests/fixtures/vendor (VENDOR_HARNESS_DIR unset)

@@ -2835,6 +2835,12 @@ export const STRATEGY_VERDICTS = Object.freeze(['MATCH', 'DIVERGE', 'INCONCLUSIV
 const inSpan = (t, span) => !span || ((span.from === undefined || t >= span.from) && (span.to === undefined || t < span.to))
 const sameTick = (a, b, tick) => Math.abs(a - b) < tick / 2
 const sameCurrency = (a, b) => Math.abs(a - b) <= REL_TOL * Math.abs(b) || Math.abs(a - b) <= ABS_FLOOR_UNKNOWN_SCALE
+/** ⭐ W9-K1 (2026-12-11, owner-delegated ruling; docs/pine/evidence/2026-12-10-s1q-remainders-and-options/EVIDENCE.md
+ *  finding 1) — TradingView's report STORES A TRADE'S PROFIT AS A float32: s1q-w9-k1-comm-reverse lists 331.0237 for
+ *  332.40 - 1.37628 = 331.02372 (= `float32(331.02372)` printed shortest) and 144.12907 for 144.12908. So a trade's
+ *  profit agrees when it is the same number, or the same float32 (`Math.fround` both sides); every other currency
+ *  value keeps `sameCurrency`. */
+const sameTradeProfit = (a, b) => sameCurrency(a, b) || (Number.isFinite(a) && Number.isFinite(b) && Math.fround(a) === Math.fround(b))
 
 function barsDiffer(refBars, ourBars, span, tick) {
   if (!Array.isArray(refBars) || !Array.isArray(ourBars)) return 'bars are missing on a side'
@@ -2904,7 +2910,7 @@ function compareTrades(refTrades, ourTrades, tick) {
         !sameTick(o.entryPrice, r.entryPrice, tick) && 'entryPrice',
         !sameTick(o.exitPrice, r.exitPrice, tick) && 'exitPrice',
         o.qty !== r.qty && 'qty',
-        !sameCurrency(o.profit, r.profit) && 'profit',
+        !sameTradeProfit(o.profit, r.profit) && 'profit',
       ].find(Boolean)
       if (bad) return { verdict: 'DIVERGE', reason: `${bad} differs at ${r.entryTime}`, first: { time: r.entryTime, rule: ruleOf(r) } }
     }
@@ -3022,7 +3028,7 @@ export function gradeStrategy(g) {
     // a slot paired by identity whose value is not a series compared here (a colour, an alert condition) is
     // LISTED with the call it serves, never dropped (2026-11-17: the paint grade grades colours)
     if (Array.isArray(valuesNow.notCompared) && valuesNow.notCompared.length) extra.ungradedValues = valuesNow.notCompared
-    const v = compareValueSeries(valuesNow.series, graded || span)
+    const v = compareValueSeries(valuesNow.series, graded || span, tick)
     if (v.verdict !== 'MATCH') return { ...v, step: 7, graded: covered, ...extra }
     covered.values = valuesNow.series.length
     done = { verdict: 'MATCH', step: 7, reason: `${done.reason}; every value series equal bar by bar`, first: null }
@@ -3044,14 +3050,17 @@ export function gradeStrategy(g) {
 }
 
 // ── step 7: the value series ──────────────────────────────────────────────────
-/** A value's tolerance: the corpus harness's (`REL_TOL`, the unknown-scale floor); `na` only equals `na`. */
-const VALUE_TOL = Object.freeze({ rel: REL_TOL, abs: ABS_FLOOR_UNKNOWN_SCALE })
+/** A value's tolerance: the indicator side's (`tolerancePolicy`: `REL_TOL`, or a millionth of the symbol's tick); `na` only equals `na`.
+ *  ⚰️ (2026-12-12) It had the floor for an UNKNOWN scale (1e-12) though the tick is known here: an open profit of nothing, which
+ *  TradingView's own arithmetic leaves at -1.57e-12 (s2-cross-pct-aapl-1d-2026-12-12, 123 of 123 trades equal), read as a difference. */
+const valueTol = (tick) => ({ rel: REL_TOL, abs: ABS_TICK_FRACTION * tick })
 /**
  * `series`: `[{ title, reference: [{time, value}], ours: [{time, value}], rule? }]`, one per plot of the
  * capture, ALREADY PAIRED by the caller (which refuses a pairing it cannot prove). Every bar of the
  * reference inside `span` must have a bar of ours at that time with an agreeing value.
  */
-function compareValueSeries(series, span) {
+function compareValueSeries(series, span, tick) {
+  const tol = valueTol(tick)
   for (const s of series) {
     const ref = (s.reference || []).filter((p) => inSpan(p.time, span))
     const our = new Map((s.ours || []).filter((p) => inSpan(p.time, span)).map((p) => [p.time, p.value]))
@@ -3060,7 +3069,7 @@ function compareValueSeries(series, span) {
       return { verdict: 'DIVERGE', reason: `value series ${s.title} has ${our.size} bars of ours against ${ref.length}`, first: { time: ref.length ? ref[0].time : null, rule } }
     }
     for (const p of ref) {
-      if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, VALUE_TOL)) {
+      if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, tol)) {
         const o = our.has(p.time) ? our.get(p.time) : undefined
         return { verdict: 'DIVERGE', reason: `value series ${s.title} differs at ${p.time} (reference ${isNa(p.value) ? 'na' : p.value}, ours ${o === undefined ? 'no bar' : isNa(o) ? 'na' : o})`, first: { time: p.time, rule } }
       }
@@ -3100,7 +3109,7 @@ export function strategyFirstDifference({ reference, ours, tick = 0.01, span, gr
       const our = new Map((s.ours || []).map((p) => [p.time, p.value]))
       for (const p of s.reference || []) {
         if (!inS(p.time) || (valueAt !== null && p.time >= valueAt)) continue
-        if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, VALUE_TOL)) valueAt = p.time
+        if (!our.has(p.time) || !valuesAgree(our.get(p.time), p.value, valueTol(tick))) valueAt = p.time
       }
     }
   }
@@ -3118,7 +3127,7 @@ export function strategyFirstDifference({ reference, ours, tick = 0.01, span, gr
   const closedBefore = (list) => (list || []).filter((t) => t.open !== true && t.exitTime !== null && t.exitTime !== undefined && inB(t.exitTime))
   const tradesExact = compareTrades(closedBefore(reference.trades), closedBefore(ours && ours.trades), tick).verdict === 'MATCH'
   const fillsExact = compareFills(refFills.filter((x) => inB(x.time)), ourFills.filter((x) => inB(x.time)), tick).verdict === 'MATCH'
-  const valuesExact = valuesOk && compareValueSeries(values.series, before).verdict === 'MATCH'
+  const valuesExact = valuesOk && compareValueSeries(values.series, before, tick).verdict === 'MATCH'
   const textsExact = textsGraded && (!textsOk || compareTexts(texts.reference, texts.ours, before).verdict === 'MATCH')
   return { bar, step, prefixExact: tradesExact && fillsExact && valuesExact && textsExact }
 }

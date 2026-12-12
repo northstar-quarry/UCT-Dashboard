@@ -79,14 +79,13 @@ const ENTER_SHORT = 'if bar_index == 1\n    strategy.entry("S", strategy.short)\
 const CLOSE3 = 'if bar_index == 3\n    strategy.close("L")\n'
 const close9 = (a, b) => expect(a).toBeCloseTo(b, 9)
 
-describe('the rules are named, each with its capture row; the ledger pins every one whose captures MATCH, except B-ROUND-MARK', () => {
-  const UNPINNED = new Set(['B-ROUND-MARK']) // no committed capture of ours reaches it (the AMEX:SPY bind refuses)
+describe('the rules are named, each with its capture row; the ledger pins every one', () => {
   it.each([
     ['B-ROUND', 'Q-S1l'], ['B-ROUND-MARK', 'W9-R1i'], ['B-TXT-CLOSE-ID', 'Q-S1p'], ['B-TXT-CLOSE-ALL-ID', 'Q-S1-core'],
     ['B-TXT-ENTRY-CLOSE-ID', 'Q-S1b'], ['B-TXT-NO-COMMENT', 'Q-S1k'],
   ])('%s -> %s', (rule, row) => {
     expect(BROKER_RULES[rule].capture).toBe(row)
-    expect(pinned(rule)).toBe(!UNPINNED.has(rule))
+    expect(pinned(rule)).toBe(true)
   })
   it('the exit ids the captures witness are the four kinds `witnessedExitIdOf` names, each behind its own rule', () => {
     // + the margin call's (2026-11-17): `Close position order`, behind B-MARGIN-CALL, the rule of the event itself
@@ -241,36 +240,54 @@ describe('[B-ROUND] a fill on a bar OPEN off the tick grid is that open rounded 
     expect(r.trades[0].entry.price).toBe(100)
   })
 
-  it('⛔ a LIMIT order the open gapped through at an off-grid open is NOT witnessed: refused by name (Q-S1l)', () => {
-    // a take-profit (a limit) at 101 on a long; bar 3 opens at 102.005, above it
-    const tp = unsettled(`${DECL()}${ENTER}    strategy.exit("x", "L", limit = 101.8)\nplot(strategy.position_size)\n`, 'Q-S1l',
+  it('[B-ROUND-LIMIT] a take-profit the open gapped through fills at that open on the grid; a limit ENTRY waits for its own capture', () => {
+    // a take-profit (a limit) at 101.8 on a long; bar 3 opens at 102.005, above it
+    const tp = served(`${DECL()}${ENTER}    strategy.exit("x", "L", limit = 101.8)\nplot(strategy.position_size)\n`,
       { bars: base(null, null, { b3: [102.005, 104, 101.9, 103.5] }) })
-    expect(tp.message).toMatch(/the take-profit of exit `x` fills on a bar's open of 102\.005, off the tick grid/)
-    // a limit ENTRY at 99 placed on bar 1; bar 2 opens at 98.005, below it
-    const le = unsettled(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`, 'Q-S1l',
+    expect(tp.trades[0].exit.price).toBe(102.01)
+    expect(tp.used).toContain('B-ROUND-LIMIT')
+    // a limit ENTRY at 99 placed on bar 1; bar 2 opens at 98.005, below it: its rule has no capture, so the ledger leaves it out
+    const le = served(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`,
       { bars: base([98.005, 99.5, 97.5, 98.5]) })
-    expect(le.message).toMatch(/the limit entry `L` fills on a bar's open of 98\.005/)
+    expect(le.used).toContain('B-LIMIT-ENTRY')
+    expect(pinned('B-LIMIT-ENTRY')).toBe(false)
     // controls: on the grid both fill, as before
     expect(served(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`,
       { bars: base([98, 99.5, 97.5, 98.5]) }).trades[0].entry.price).toBe(98)
   })
 
-  it('⛔ a LIMIT entry placed beyond the market, which fills on the next open ([B-IMMEDIATE]), is not witnessed off the grid either', () => {
+  it('⛔ a LIMIT entry placed beyond the market, which fills on the next open ([B-IMMEDIATE]), rests on the same unpinned rule off the grid', () => {
     // a buy limit at 105 with the market at 100 fills on the next tick: bar 2's open, 100.005
     const src = `${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 105)\nplot(strategy.position_size)\n`
-    const err = unsettled(src, 'Q-S1l', { bars: base([100.005, 101.5, 99.5, 101]) })
-    expect(err.message).toMatch(/the limit entry `L` fills on a bar's open of 100\.005/)
-    // control: on the grid it fills at the open, as before
+    expect(served(src, { bars: base([100.005, 101.5, 99.5, 101]) }).used).toContain('B-LIMIT-ENTRY')
+    // control: on the grid it fills at the open, and never asks that rule
     expect(served(src).trades[0].entry.price).toBe(100)
+    expect(served(src).used).not.toContain('B-LIMIT-ENTRY')
   })
 
-  it('⛔ a fill on the CLOSING tick (process_orders_on_close) at an off-grid close is not witnessed: refused by name (Q-S1l)', () => {
+  it('[B-TICK-PRICES] a fill on the CLOSING tick (process_orders_on_close) at an off-grid close is that close on the grid', () => {
     const poc = `${DECL('process_orders_on_close = true')}${ENTER}plot(strategy.position_size)\n`
     const bars = base().map((b, i) => (i === 1 ? { ...b, c: 100.005 } : b))
-    const err = unsettled(poc, 'Q-S1l', { bars })
-    expect(err.message).toMatch(/fills on the bar's closing tick at 100\.005, off the tick grid/)
+    const { trades, used } = served(poc, { bars })
+    expect(trades[0].entry.price).toBe(100.01)
+    expect(used).toContain('B-TICK-PRICES')
     // control: the on-grid close fills there
     expect(served(poc).trades[0].entry.price).toBe(100)
+  })
+})
+
+describe('[B-LEVEL-TICK] a level a rounding error leaves a hair off a tick is that tick', () => {
+  // 100 x 1.1 is 110.00000000000001: a take-profit there is reached by a bar whose high is 110 exactly
+  // (s2-exit-from-avg-aapl-1d-2026-12-12: 0.10 x 1.10 filled at 0.11 on a bar that touched 0.11)
+  const SRC = `${DECL()}${ENTER}if strategy.position_size > 0\n    strategy.exit("x", "L", limit = strategy.position_avg_price * 1.1)\nplot(strategy.position_size)\n`
+  it('the bar that touches 110 fills it at 110', () => {
+    const { trades, used } = served(SRC, { bars: base(null, null, { b3: [101, 110, 100.5, 103.5], rest: [104, 105, 103.5, 104.5] }) })
+    expect([trades[0].exit.price, trades[0].exit.time]).toEqual([110, at(3)])
+    expect(used).toContain('B-LEVEL-TICK')
+  })
+  it('control: a bar that stops a tick short does not', () => {
+    const { trades } = served(SRC, { bars: base(null, null, { b3: [101, 109.99, 100.5, 103.5], rest: [104, 105, 103.5, 104.5] }) })
+    expect(trades[0].exit).toBeFalsy()
   })
 })
 
@@ -439,40 +456,27 @@ describe('(W9-K1..K3) an open trade\'s paid entry fee: off strategy.netprofit at
   })
 })
 
-describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by name (the v4 default is not settled)', () => {
+describe('rulings D12 / D12b / D12c: the Pine v4 margin default', () => {
   const V4 = (decl) => `//@version=4\nstrategy("t"${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
 
-  it('no margin stated: runtime:strategy-unsettled naming the v4 default and Q-S1b, before any rule is asked', () => {
-    const r = attempt(V4(''))
-    expect(r.err && r.err.guard).toBe('runtime:strategy-unsettled')
-    expect(r.err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-    expect(r.err.message).toMatch(/Pine v4 strategy states no `margin_long` \/ `margin_short`/)
-    expect(r.err.message).toContain('Q-S1b')
-    // it is a refusal about a SETTING, raised before the first rule: nothing pinned or unpinned changes it
-    const none = attempt(V4(''), { pins: () => false })
-    expect(none.err.guard).toBe('runtime:strategy-unsettled')
-    expect(none.err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-  })
-
-  // ⭐⭐ RULING D12b (2026-11-17): EXACTLY the declaration shape both v4 captures have (a title and `overlay`, nothing
-  // else) runs at the margin TradingView read back for it, 0, behind B-V4-MARGIN0. Every other shape still stops.
-  it('D12b: `strategy("t", overlay = true)` (the witnessed shape, title by position) runs at margin 0 under B-V4-MARGIN0', () => {
+  // ⭐⭐ RULING D12c (2026-12-11, owner-delegated; docs/pine/W9-DECISIONS-2026-11-07.md D12c): "a Pine v4 strategy with
+  // no margin argument runs at margin 0" — 16 of 16 v4 declaration shapes captured read back 0 / 0. ⚰️ D12 stopped every
+  // such run at bind, and D12b served only the shapes in `V4_MARGIN0_SHAPES` (now the record of its first witnesses).
+  it('D12c: no margin stated runs at margin 0 under B-V4-MARGIN0, whatever else the declaration states', () => {
     const V4OV = (decl) => `//@version=4\nstrategy("t", overlay = true${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
-    const ok = served(V4OV(''))
-    expect(ok.cols[0][2]).toBe(1)
-    expect(ok.rec.rulesUsed).toContain('B-V4-MARGIN0')
+    for (const extra of ['', ', pyramiding = 1', ', initial_capital = 100000', ', shorttitle = "s", pyramiding = 1']) {
+      const ok = served(V4OV(extra))
+      expect(ok.cols[0][2], extra).toBe(1)
+      expect(ok.rec.rulesUsed, extra).toContain('B-V4-MARGIN0')
+    }
+    const bare = served(V4(''))
+    expect(bare.rec.rulesUsed).toContain('B-V4-MARGIN0')
+    // the rule is asked: unpinned, the run stops naming it
     const un = attempt(V4OV(''), { pins: (id) => id !== 'B-V4-MARGIN0' })
     expect(un.err && un.err.rule).toBe('B-V4-MARGIN0')
-    // one more argument is another shape: D12's bind refusal, unchanged (a `shorttitle` alone is the shape
-    // w9-q-s1b-v4-shape-a settles since 2026-11-19, below)
-    for (const extra of [', pyramiding = 1', ', initial_capital = 100000', ', shorttitle = "s", pyramiding = 1']) {
-      expect(attempt(V4OV(extra)).err.setting, extra).toBe(V4_MARGIN_DEFAULT_SETTING)
-    }
   })
 
-  // ⭐⭐ D12b point 4 (2026-11-19, the strategy unit): two more shapes, each settled by its own committed report capture
-  // reading back Margin Long 0 and Margin Short 0 and grading MATCH at it (`ast/strategyBroker.js` V4_MARGIN0_SHAPES)
-  it('D12b point 4: the shapes of w9-q-s1b-v4-shape-a (+ shorttitle) and -b (+ commission, size, capital) run at margin 0', () => {
+  it('D12b\'s witnessed shapes still run at margin 0 (shape a: + shorttitle; shape b: + commission, size, capital)', () => {
     const SH = (decl) => `//@version=4\nstrategy(${decl})\nstrategy.entry("L", true, when = bar_index == 1)\nplot(strategy.position_size)\n`
     for (const decl of ['title = "t", overlay = false, shorttitle = "s"', '"t", "s", overlay = true',
       'title = "t", overlay = false, commission_type = strategy.commission.cash_per_contract, commission_value = 0.00003, '
@@ -481,9 +485,6 @@ describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by
       expect(ok.rec.rulesUsed, decl).toContain('B-V4-MARGIN0')
       expect(ok.cols[0][2], decl).toBeGreaterThan(0)
     }
-    // the shape is the ARGUMENT SET: shape b without its capital is no witnessed shape
-    expect(attempt(SH('title = "t", overlay = false, commission_type = strategy.commission.cash_per_contract, '
-      + 'commission_value = 0.00003, default_qty_value = 2')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
   })
 
   it('RAIL: every witnessed v4 shape names captures `brokerPins.json` lists for B-V4-MARGIN0, and the ledger pins it', () => {
@@ -496,9 +497,14 @@ describe('ruling D12: a Pine v4 strategy that states no margin stops at bind, by
     expect(pinned('B-V4-MARGIN0')).toBe(true)
   })
 
-  it('ONE margin stated is still not both: it stops the same way', () => {
-    expect(attempt(V4(', margin_long = 100')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
-    expect(attempt(V4(', margin_short = 0')).err.setting).toBe(V4_MARGIN_DEFAULT_SETTING)
+  it('⛔ ONE margin stated alone stops at bind on the SETTING (D12c: not captured), naming Q-S1b', () => {
+    for (const d of [', margin_long = 100', ', margin_short = 0']) {
+      const r = attempt(V4(d))
+      expect(r.err && r.err.guard, d).toBe('runtime:strategy-unsettled')
+      expect(r.err.setting, d).toBe(V4_MARGIN_DEFAULT_SETTING)
+      expect(r.err.message, d).toMatch(/states only one of `margin_long` \/ `margin_short`/)
+      expect(r.err.message, d).toContain('Q-S1b')
+    }
   })
 
   it('CONTROL: both stated (100 / 100, or 0 / 0) runs; v5 and v6 with none stated are untouched', () => {

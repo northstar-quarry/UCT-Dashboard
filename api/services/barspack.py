@@ -50,11 +50,14 @@ except Exception:  # pragma: no cover
     _ET = None
 
 import logging
+import math
 
 log = logging.getLogger(__name__)
 
 # ── Config (env-overridable) ─────────────────────────────────────────────────
 _PREFIX = "barspack"                 # R2 key prefix
+#: The tickers the manifest names for a browser's presence probe (app barsPackClient PRESENCE_SAMPLE).
+PRESENCE_SAMPLE = 64
 PACK_FORMAT = 1                      # bump if the shard encoding changes
 _MARKER_FILE = ".last_barspack_day"  # legacy once-per-ET-day marker (kept for status)
 # Session marker = YYYYMMDD of the latest daily session the last PUBLISHED pack
@@ -108,6 +111,10 @@ _KEEP_VERSIONS = _int_env("BARSPACK_KEEP", 2)
 # ~1MB instead of re-downloading the full ~40MB pack. 7 covers a user up to ~a
 # week behind via mergeDelta; further-behind users re-pull the full pack.
 _DELTA_TAIL = _int_env("BARSPACK_DELTA_TAIL", 7)
+# (2026-12-10) The phone list's sparklines, for a browser the packs do not reach (app/src/lib/lightPacks.js): each
+# ticker's last SPARK_BARS closes as one character each, all of them in one file (~0.4 MB).
+SPARK_BARS = 30
+_SPARK_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 _SLEEP_SECONDS = _int_env("BARSPACK_LOOP_SECONDS", 1800)  # 30 min poll
 _BOOT_DELAY = _int_env("BARSPACK_BOOT_DELAY", 120)
 
@@ -415,10 +422,47 @@ def _build_hot_payload(depth: int) -> tuple[dict, int]:
     return payload, bars_total
 
 
+def _filled() -> dict:
+    """{ticker: the first day its daily was lately given that it lacked} (`bars_daily_holes.recent_fills`): a browser's
+    saved copy gets those bars with the daily update. Not a ticker with a split since: its new bars would land beside a
+    copy's old ones; none at all where the vendor's split list cannot be read."""
+    from datetime import date as _date
+    from api.services import bars_daily_holes, bars_night_fill
+    from api.services.massive import to_polygon_symbol
+    fills = bars_daily_holes.recent_fills()
+    if not fills:
+        return {}
+    split = bars_night_fill.split_names(_date.fromisoformat(min(fills.values())))
+    return {} if split is None else {s: d for s, d in fills.items() if s not in split and to_polygon_symbol(s).upper() not in split}
+
+
+def _delta_bars(bars: list, tf: str, since: "str | None") -> list:
+    """What the daily update carries of one series: its last _DELTA_TAIL bars, or, where the daily was given sessions it
+    lacked (`bars_daily_holes.recent_fills`), every bar from the first of them on: a saved copy is only ever added to."""
+    n = 0
+    if since:
+        first = int(since.replace("-", ""))
+        first = first // 100 * 100 + 1 if tf == "M" else first          # (a month's key is its 1st)
+        n = sum(1 for b in bars if _ymd_int(b.get("t")) >= first)
+    return bars[-max(n, _DELTA_TAIL):]
+
+
+def _spark_code(bars: list[dict]) -> str | None:
+    """A daily series' sparkline: '+' or '-' (its last close at or above its first, or below), then one character per
+    close, its place between the lowest and the highest in 64 steps. None when there are fewer than 5 closes (the
+    browser draws none then, components/mobile/RowSpark.jsx)."""
+    closes = [float(b["c"]) for b in bars[-SPARK_BARS:] if isinstance(b.get("c"), (int, float)) and math.isfinite(b["c"])]
+    if len(closes) < 5:
+        return None
+    lo, span = min(closes), max(closes) - min(closes)
+    at = [round((c - lo) / span * 63) if span else 0 for c in closes]
+    return ("+" if closes[-1] >= closes[0] else "-") + "".join(_SPARK_CHARS[i] for i in at)
+
+
 def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
-          tickers: list[str] | None = None, date: str | None = None) -> dict:
+          tickers: list[str] | None = None, date: str | None = None, filled: "dict | None" = None) -> dict:
     """Build the whole pack IN MEMORY (no network). Returns
-    {"manifest": {...}, "shards": {key: gz_bytes}}.
+    {"manifest": {...}, "shards": {key: gz_bytes}}. `filled`: `_filled()`.
 
     Raises BarsPackError if the result is below the size floor (so a bad build
     never gets published). Peak memory ~ one raw shard + all gzipped shards
@@ -436,7 +480,9 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     shards: dict[str, bytes] = {}
     manifest_shards: list[dict] = []
     delta_tickers: dict[str, dict] = {}   # last _DELTA_TAIL bars/series, all tickers
+    sparks: dict[str, str] = {}           # every ticker's sparkline (_spark_code)
     included: set = set()                 # exact ticker SET in the pack → seed
+    presence: set = set()                 # (2026-12-12) tickers carrying a D series: the browser's presence sample
     total_tickers = 0
     total_bars = 0
     newest_daily_ymd = 0                  # max daily bar date seen (freshness floor)
@@ -452,12 +498,20 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                 bars = _sanitized_bars(sym, tf, depth)
                 if bars:
                     entry[tf] = _columnar(bars)
-                    dentry[tf] = _columnar(bars[-_DELTA_TAIL:])
+                    dentry[tf] = _columnar(_delta_bars(bars, tf, (filled or {}).get(sym)))
                     shard_bars += len(bars)
                     if tf == "D":
                         newest_daily_ymd = max(newest_daily_ymd, _ymd_int(bars[-1].get("t")))
+                        try:
+                            code = _spark_code(bars)
+                        except Exception:  # a sparkline never costs the pack a ticker
+                            code = None
+                        if code:
+                            sparks[sym] = code
             if entry:
                 payload_tickers[sym] = entry
+                if "D" in entry:
+                    presence.add(sym)
             if dentry:
                 delta_tickers[sym] = dentry
         if not payload_tickers:
@@ -524,6 +578,21 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
         log.exception("[barspack] hot-shard build failed (non-fatal)")
         hot_meta = None
 
+    # The sparklines: one file, best-effort. NOT one of `shards`: a shard that will not upload stops the publish, and a
+    # sparkline never may (`publish` uploads it on its own and names it in the manifest only once it is there).
+    spark = None
+    try:
+        if sparks:
+            ymd = f"{newest_daily_ymd:08d}"
+            spark_gz = gzip.compress(json.dumps(
+                {"format": PACK_FORMAT, "asof": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}", "tickers": sparks},
+                separators=(",", ":")).encode("utf-8"), compresslevel=_GZIP_LEVEL)
+            spark_key = f"{_PREFIX}/{date}/spark.json.gz"
+            spark = {"body": spark_gz,
+                     "meta": {"name": spark_key, "bytes": len(spark_gz), "tickers": len(sparks)}}
+    except Exception:
+        log.exception("[barspack] sparkline file failed (non-fatal)")
+
     # Seed = a stable fingerprint of the exact ticker SET. When it changes (the
     # universe gained/lost names), the client forces a FULL re-ingest instead of
     # a delta — because the delta only maintains entries a browser already has and
@@ -541,12 +610,15 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
         "bar_count": total_bars,
         "newest_session": newest_daily_ymd,   # YYYYMMDD of the pack's latest daily bar
         "shards": manifest_shards,
+        # (2026-12-12) the tickers a browser's presence probe asks for by name (app barsPackClient._presenceSample):
+        # PRESENCE_SAMPLE of the ones this pack built a D series for, sorted, so every browser asks the same keys
+        "sample": sorted(presence)[:PRESENCE_SAMPLE],
         "delta": {"name": delta_key, "bytes": len(delta_gz),
                   "tail": _DELTA_TAIL, "tickers": len(delta_tickers)},
     }
     if hot_meta:
         manifest["hot"] = hot_meta
-    return {"manifest": manifest, "shards": shards}
+    return {"manifest": manifest, "shards": shards, "spark": spark}
 
 
 def publish(built: dict) -> dict:
@@ -566,6 +638,14 @@ def publish(built: dict) -> dict:
         if not data_sync.put_bytes(key, gz, "application/gzip"):
             raise BarsPackError(f"shard upload failed: {key}")
 
+    spark = built.get("spark")
+    if spark:
+        try:
+            if data_sync.put_bytes(spark["meta"]["name"], spark["body"], "application/gzip"):
+                manifest["spark"] = spark["meta"]
+        except Exception:
+            log.exception("[barspack] sparkline upload failed (non-fatal)")
+
     body = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
     if not data_sync.put_bytes(f"{_PREFIX}/latest.json", body, "application/json"):
         raise BarsPackError("manifest upload failed")
@@ -579,7 +659,7 @@ def publish(built: dict) -> dict:
 
 def build_and_upload(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                      tickers: list[str] | None = None) -> dict:
-    return publish(build(depth=depth, num_shards=num_shards, tickers=tickers))
+    return publish(build(depth=depth, num_shards=num_shards, tickers=tickers, filled=_filled()))
 
 
 def _is_date_folder(name: str) -> bool:

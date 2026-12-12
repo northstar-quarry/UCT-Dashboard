@@ -1,0 +1,30 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-11) A picture the door cannot read (the vision reader off, or the picture failing its gates) never refuses the turn: the words alone are built and the reply says the picture was not read. Every rule, broken once, must turn its rail red. (U4, the inner turn's own fallback, is not a mutant: `converse` clears an unread picture before that turn runs, so no rail can reach it.)",
+ "mutants": [
+  {
+   "id": "U1",
+   "mutant": "a picture the reader refuses refuses the turn again (outer door)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                image, carried_picture = None, None",
+   "to": "                image = None",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_a_picture_the_reader_cannot_take_is_built_from_the_words_and_said"
+  },
+  {
+   "id": "U2",
+   "mutant": "the unread picture is built in silence",
+   "file": "api/services/definition_conversation.py",
+   "from": "                result = _pp_unread.with_picture_unread(result)",
+   "to": "                result = result",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_with_the_picture_reader_switched_off_the_words_are_built_and_said"
+  },
+  {
+   "id": "U3",
+   "mutant": "the envelope's reply is not told the picture was unread",
+   "file": "api/services/picture_parts.py",
+   "from": "        said = f\"{said} {PICTURE_UNREAD_LINE}\".strip()\n        env = result.get(\"envelope\")\n        return {**result, \"reply\": said, **({\"envelope\": {**env, \"reply\": said}} if isinstance(env, Mapping) else {})}",
+   "to": "        said = f\"{said} {PICTURE_UNREAD_LINE}\".strip()\n        return {**result, \"reply\": said}",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_with_the_picture_reader_switched_off_the_words_are_built_and_said"
+  }
+ ]
+}

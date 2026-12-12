@@ -1,0 +1,54 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "1,200-idea eval set-A classes #13/#14/#15 and two slice classes (2026-12-11).",
+  "mutants": [
+    {
+      "id": "SA-1",
+      "mutant": "a divergence basis is asked again",
+      "file": "api/data/clarify_questions.json",
+      "from": "      \"standard\": \"On highs and lows (wicks)\",\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_clarify_registry.py"
+    },
+    {
+      "id": "SA-2",
+      "mutant": "an inflected word is corrected to a name",
+      "file": "api/services/named_indicators.py",
+      "from": "                if d >= 2 and n == 1 and _INFLECTED.search(wrote):",
+      "to": "                if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_typo_names.py"
+    },
+    {
+      "id": "SA-3",
+      "mutant": "each/every do not point at the script",
+      "file": "api/services/definition_conversation.py",
+      "from": "|this|that|each|every|both|all(?:",
+      "to": "|this|that|all(?:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_fc76b4b.py"
+    },
+    {
+      "id": "SA-4",
+      "mutant": "no both-way cross convention",
+      "file": "api/services/house_conventions.py",
+      "from": "    (\"cross_both\", re.compile(",
+      "to": "    (\"cross_both_off\", re.compile(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py"
+    },
+    {
+      "id": "SA-5",
+      "mutant": "a too-large turn is refused unshed",
+      "file": "api/services/definition_conversation.py",
+      "from": "        for kept, with_blocks in ((turns[-2:], True), (turns[-2:], False), ([], False)):",
+      "to": "        for kept, with_blocks in ():",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_turn_shed.py"
+    },
+    {
+      "id": "SA-6",
+      "mutant": "the outcome rule never reaches the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (OUTCOME_AFTER_EVENT_RULE,)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_stages_slice.py"
+    }
+  ]
+}

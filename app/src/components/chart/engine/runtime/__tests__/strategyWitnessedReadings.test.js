@@ -113,25 +113,26 @@ describe('[B-ROUND-LEVEL] a short\'s exit level off the tick grid fills at the f
     expect(r.used).not.toContain('B-ROUND-LEVEL')
   })
 
-  it('⛔ a LONG\'s exit (a sell level) is not witnessed: it keeps its raw, off-grid fill, never rounded, never the rule', () => {
+  it('[B-ROUND-LONG] a long\'s exit (a sell level) fills at the first tick past it, below (captured 2026-12-12)', () => {
     const r = served(`${FIXED}${AT1('strategy.entry("L", strategy.long)')}strategy.exit("x", "L", stop = 99.6789)\n${PLOTS}`)
-    expect(r.trades[0].exit.price).toBe(99.6789)
-    expect(r.trades[0].exact).toBe(false)
-    expect(r.used).not.toContain('B-ROUND-LEVEL')
+    expect(r.trades[0].exit.price).toBe(99.67)
+    expect(r.trades[0].exact).toBe(true)
+    expect(r.used).toContain('B-ROUND-LONG')
   })
 
-  it('⛔ an ENTRY\'s level is not witnessed either: a long stop entry at 101.2345 keeps its raw fill, and a read of it '
-    + 'refuses by name (Q-S1l), as before', () => {
+  it('[B-ROUND-ENTRY] a long stop entry at 101.2345 fills at 101.24, and every read of it serves (captured 2026-12-12)', () => {
     const entry = AT1('strategy.entry("L", strategy.long, stop = 101.2345)')
-    const r = served(`${FIXED}${entry}plot(strategy.position_size)\n`)
-    expect(r.trades[0].entry.price).toBe(101.2345)
-    expect(r.trades[0].exact).toBe(false)
-    expect(r.used).not.toContain('B-ROUND-LEVEL')
-    unsettled(`${FIXED}${entry}${PLOTS}`, 'Q-S1l')
+    const r = served(`${FIXED}${entry}${PLOTS}`)
+    expect(r.trades[0].entry.price).toBe(101.24)
+    expect(r.trades[0].exact).toBe(true)
+    expect(r.used).toContain('B-ROUND-ENTRY')
   })
 
-  it('⛔ a tick past the bar\'s own extreme is not witnessed: refused by name (Q-S1l)', () => {
-    unsettled(SHORT_EXIT('stop = 101.2341'), 'Q-S1l', { bars: base([100, 101.2345, 99.5, 101]) })
+  it('[B-TICK-PRICES] a level a tick past the bar\'s own extreme on the grid is not reached: a high of 101.2345 is 101.23', () => {
+    const r = served(SHORT_EXIT('stop = 101.2341'), { bars: base([100, 101.2345, 99.5, 101]) })
+    // bar 2 (the entry's own bar) does not reach it; a later bar does
+    expect(r.trades[0].exit.time).toBeGreaterThan(r.trades[0].entry.time)
+    expect(r.used).toContain('B-TICK-PRICES')
   })
 })
 
@@ -190,8 +191,10 @@ describe('[B-MARGIN-ZERO] at margins 0 an equity below zero is carried: no margi
   })
 })
 
-describe('⛔ a percent-of-equity STOP entry stays refused by name (w9-q-s1a-size-stop-v6 does not MATCH)', () => {
-  it('the v6 default size on a long stop entry: runtime:strategy-unsettled, Q-S1a, as before', () => {
-    unsettled(`//@version=6\nstrategy("t")\n${AT1('strategy.entry("L", strategy.long, stop = 101.2345)')}${PLOTS}`, 'Q-S1a')
+describe('[B-QTY-LEVEL] a percent-of-equity STOP entry is sized from its level on the tick (s2-breakout-stop, 267 of 267)', () => {
+  it('the v6 default size on a long stop entry: the equity / 101.24', () => {
+    const r = served(`//@version=6\nstrategy("t")\n${AT1('strategy.entry("L", strategy.long, stop = 101.2345)')}${PLOTS}`)
+    expect(r.trades[0].qty).toBe(Math.floor(100000 / 101.24)) // 987; the close would give another
+    expect(r.used).toContain('B-QTY-LEVEL')
   })
 })

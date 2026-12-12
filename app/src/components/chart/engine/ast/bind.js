@@ -242,6 +242,14 @@ export const classificationTable = (raw) => Object.freeze(Object.fromEntries(
 ))
 export const SYMBOL_CLASSIFICATION = classificationTable(SYMBOL_SCOPE && SYMBOL_SCOPE.classification)
 
+/** ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — `syminfo.type` BY INSTRUMENT CLASS, witnessed rows only.
+ *  `symbolScope.json::instrument_type.by_class`, keyed by our store's class (the symbol's `securityType`:
+ *  `Stock` / `ADR` / `ETF`). A row needs `value`, `witnesses`, `captures`, `captured` AND `how` (the
+ *  classification discipline); ⛔ there is NO our-string fallback and no default: a class with no row leaves
+ *  the field unsettled, refused by name. Mirrors `ast_bind.py::instrument_type_table`. */
+export const instrumentTypeTable = (raw) => classificationRows(raw && typeof raw === 'object' ? raw.by_class : null)
+export const SYMBOL_INSTRUMENT_TYPE = instrumentTypeTable(SYMBOL_SCOPE && SYMBOL_SCOPE.instrument_type)
+
 /** ⭐⭐ THE ONE FOLD FOR THE CLASSIFICATION FIELDS — values AND the substitution tag, together.
  *
  *  Per field: a witnessed class row, else a witnessed our-string row, serves TradingView's
@@ -327,7 +335,7 @@ const PENDING = Object.freeze((SYMBOL_SCOPE && SYMBOL_SCOPE.pending_measurement)
  *  ⚠️ `tickerid` IS ASSEMBLED, NOT STORED: Pine's is `EXCHANGE:SYMBOL`, so it is
  *  exactly as measured as the exchange half and is gated on the same witness. */
 export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = null, minContracts = null,
-  classification = null) {
+  classification = null, instrumentTypes = null) {
   const out = {}
   if (!symbol || typeof symbol !== 'object') return out
   const ticker = typeof symbol.ticker === 'string' ? symbol.ticker.trim() : ''
@@ -378,6 +386,12 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
   // exchange: TradingView's where a capture witnesses it, else ours (tagged by
   // `classificationWith`, read back through `symbolSubstitutions`), else unsettled.
   Object.assign(out, classificationWith(classification, symbol).values)
+  // ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — the instrument type, by the symbol's class, ONLY from a
+  // witnessed row (`SYMBOL_INSTRUMENT_TYPE`): never our own class string, never a default.
+  const cls = typeof symbol.securityType === 'string' ? symbol.securityType.trim() : ''
+  if (cls && instrumentTypes && Object.prototype.hasOwnProperty.call(instrumentTypes, cls)) {
+    out['syminfo.type'] = instrumentTypes[cls]
+  }
   return out
 }
 
@@ -390,7 +404,7 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
  *  nobody has ever seen run (`lesson_built_tested_green_and_unreachable`). */
 export const symbolConstants = (symbol) =>
   symbolConstantsWith(SYMBOL_EXCHANGE_CONFIRMED, symbol, SYMBOL_TICK_SIZE, SYMBOL_LISTING_FIELDS,
-    SYMBOL_MIN_CONTRACT, SYMBOL_CLASSIFICATION)
+    SYMBOL_MIN_CONTRACT, SYMBOL_CLASSIFICATION, SYMBOL_INSTRUMENT_TYPE)
 
 /** Thrown carrying the OPERAND that stopped the fold, never a generic message. */
 export class NotFoldable extends Error {

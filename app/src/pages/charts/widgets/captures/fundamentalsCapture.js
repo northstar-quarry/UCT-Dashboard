@@ -31,7 +31,7 @@ export function buildFundamentalsCapture({ symbol, data, company }, { view, sett
   }
 }
 
-/** What the widget fetches for a symbol: the earnings table (same endpoint, same query), the research
+/** What the widget fetches for a symbol: the earnings record, the research
  *  snapshot's company name, and the member's preferences. A paid-gated or empty table is a failure: the
  *  widget offers no Send then either. A missing company name is not. Never throws. */
 export async function fetchFundamentalsCaptureData({ symbol } = {}) {
@@ -39,11 +39,14 @@ export async function fetchFundamentalsCaptureData({ symbol } = {}) {
   const sym = String(symbol || '').toUpperCase()
   if (!sym) return { ok: false, reason: 'failed' }
   const [table, snap, prefs] = await Promise.all([
-    getJson(`/api/fundamentals/earnings-table?sym=${encodeURIComponent(sym)}`),
+    getJson(`/api/earnings-intel/${encodeURIComponent(sym)}`),
     getJson(`/api/research/snapshot/${sym}`),
     readPreferences(),
   ])
-  const data = table.ok && table.data && !table.data.paywalled ? table.data : null
+  // Loaded when a table is inserted, so it costs the Notebook's first open nothing.
+  const { earningsTable } = await import('../../../../lib/earningsTable').catch(() => ({}))
+  if (!earningsTable) return captureFailure()
+  const data = table.ok && table.data && !table.data.paywalled ? earningsTable(table.data) : null
   if (!data?.annual?.length && !data?.quarterly?.length) return captureFailure()
   return { ok: true, data: { symbol: sym, data, company: companyFromSnapshot(sym, snap.ok ? snap.data : null) }, prefs }
 }

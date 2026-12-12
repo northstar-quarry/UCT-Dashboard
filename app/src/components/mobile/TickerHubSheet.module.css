@@ -153,3 +153,12 @@
   font-weight: 700;
 }
 .tweet { font-size: var(--text-sm); color: var(--text); line-height: 1.5; margin: 0; }
+
+/* why an alert was not set, or can never be checked: the server's own sentence */
+.alertRefused {
+  color: var(--danger-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 8px;
+  overflow-wrap: anywhere;
+}

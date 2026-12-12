@@ -1,0 +1,30 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Named states are stages, and six rule classes from slice 9e23a7, in the block every lane reads (2026-12-11).",
+  "mutants": [
+    {
+      "id": "SS-1",
+      "mutant": "the seven rules never reach the block",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,\n          SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)",
+      "to": "RULES += ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_stages_slice.py"
+    },
+    {
+      "id": "SS-2",
+      "mutant": "named states read on their own",
+      "file": "api/services/door_build_rules.py",
+      "from": "enter each stage only from the one named before it",
+      "to": "enter each stage when its condition holds",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_stages_slice.py"
+    },
+    {
+      "id": "SS-3",
+      "mutant": "'ever' as a fixed lookback",
+      "file": "api/services/door_build_rules.py",
+      "from": "never a fixed lookback such as",
+      "to": "for example",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_rules_stages_slice.py"
+    }
+  ]
+}

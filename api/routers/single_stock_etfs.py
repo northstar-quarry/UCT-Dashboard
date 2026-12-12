@@ -70,7 +70,7 @@ def ssetf_follower(symbol: str, response: Response = None, user: dict = None):
     family = ss.read_family(symbol)
     if family is None:
         return route_lanes.HAND_OFF
-    reference_cache.allow(response, reference_cache.SINGLE_STOCK_ETFS_S)
+    reference_cache.allow(response, reference_cache.SINGLE_STOCK_ETFS_S, reference_cache.SINGLE_STOCK_ETFS_EDGE_STALE_S)
     return family
 
 
@@ -78,5 +78,5 @@ def ssetf_lookup(symbol: str, response: Response = None, user: dict = Depends(re
     if not ss._enabled():
         return dict(ss._EMPTY_FAMILY)   # switched off: not a fact about the symbol, never kept
     family = ss.lookup(symbol)
-    reference_cache.allow(response, reference_cache.SINGLE_STOCK_ETFS_S)
+    reference_cache.allow(response, reference_cache.SINGLE_STOCK_ETFS_S, reference_cache.SINGLE_STOCK_ETFS_EDGE_STALE_S)
     return family

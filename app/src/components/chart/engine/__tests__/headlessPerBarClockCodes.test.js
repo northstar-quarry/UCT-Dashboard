@@ -8,7 +8,7 @@
 //
 // Not reached by this audit's probes (a whole refusal there still): `time-anchor:period-open-missing`,
 // `time-anchor:utc-day-clock`, `request:htf-first-period-partial`, `request:htf-lookahead-first-period-partial`,
-// `var-origin:bars`, `stoch:flat-window`, `stoch:left-edge`, `rci:left-edge`, `pine:bool-na-unwitnessed`,
+// `stoch:flat-window`, `stoch:left-edge`, `rci:left-edge`, `pine:bool-na-unwitnessed`,
 // `pine:tie-unwitnessed`. ⛔ CONTROL: `var-origin:window`, a whole withholding, still refuses.
 import { describe, it, expect } from 'vitest'
 
@@ -39,10 +39,13 @@ const CASES = [
   ['request:htf-newest-unconfirmed', src('plot(request.security(syminfo.tickerid, "W", close))'), MID, 1],
   // ⭐⭐ e95 unit 2 (2026-11-22): an anchored VWAP's bars before the first anchor inside the loaded history
   ['vwap:before-first-anchor', src('plot(ta.vwap(hlc3, close > open * 1.01))'), LAST, LAST.findIndex((b) => b.c > b.o * 1.01)],
+  // ⭐⭐ (2026-12-12) a `var` an event resets: the bars before the first reset inside the loaded history (the first Friday)
+  ['var-origin:bars', src('var float x = na', 'x := dayofweek == dayofweek.friday ? high : math.max(x, high)', 'plot(x)'), LAST,
+    LAST.findIndex((b) => new Date(`${b.t}T00:00:00Z`).getUTCDay() === 5)],
 ]
 
 describe('the audit after (A): a code that withholds some bars computes the script, named per output', () => {
-  it('the list is the engine\'s own and holds these six beside history:before-chart', () => {
+  it('the list is the engine\'s own and holds these seven beside history:before-chart', () => {
     expect(CASES.every((c) => c[3] > 0), 'every case withholds at least one bar').toBe(true)
     expect([...PER_BAR_CLOCK_CODES].sort()).toEqual(['history:before-chart', ...CASES.map((c) => c[0])].sort())
   })

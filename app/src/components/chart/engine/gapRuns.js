@@ -38,6 +38,39 @@ export function isConnectedPool(poolKey) {
 const valued = (p) => !!p && Number.isFinite(p.value)
 
 /**
+ * Do a column's values stand in stretches, rather than alone? True when most valued bars have a value on the bar beside
+ * them: a stop that shows on one side at a time, a level that ends. False for points placed here and there with blanks
+ * between (a zigzag's pivots), whose line IS the joining. ⛔ "Most", not "any": two pivots can fall on neighbouring bars,
+ * and one stretch of one bar does not make a stop a zigzag.
+ */
+export function standsInStretches(column) {
+  const n = column ? column.length : 0
+  let values = 0; let beside = 0
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(column[i])) continue
+    values += 1
+    if ((i > 0 && Number.isFinite(column[i - 1])) || (i + 1 < n && Number.isFinite(column[i + 1]))) beside += 1
+  }
+  return beside * 2 > values
+}
+
+/**
+ * Is this plot's line BROKEN where it has no value? One answer, for the sync and for the points prepared ahead of it.
+ *  - point-in-time data: always (unknown must not look like known);
+ *  - `plots[].sparse`: what the definition says, true or, in a JavaScript indicator, false;
+ *  - ⭐ (2026-12-12) a JAVASCRIPT indicator that says nothing: where its values stand in stretches. ⚰️ The chart joined them,
+ *    so a stop that flips sides drew a long false diagonal across the side it was not on (round 300: 3 failed answers).
+ * Pine and the formula lane keep their own rule: `plot.style_line` joins, as TradingView draws it.
+ */
+export function breaksAtGaps(b, instances, column) {
+  if (!b || !isConnectedPool(b.poolKey)) return false
+  if (hasPitLineage(b.inst, instances)) return true
+  const says = b.plot ? b.plot.sparse : undefined
+  if (says === true) return true
+  return says !== false && !!b.def && !!b.def.compute && b.def.compute.kind === 'script' && standsInStretches(column)
+}
+
+/**
  * Does this instance's value descend from a `fund:` source -- directly, or
  * through any chain of `@<instanceId>::<plotKey>` sources (an MA of a
  * fundamental, an MA of that MA)?
@@ -114,6 +147,27 @@ export function splitGapRuns(points) {
   const primary = pts.map((p, i) => (i >= ls || !valued(p) ? p : { time: p.time }))
   const runs = bounds.slice(0, -1).map(([s, e]) => pts.slice(s, e + 1))
   return { primary, runs, count: bounds.length }
+}
+
+/** The runs that reach `from`, a bar time (`plotWindow.js`: the first row a line is drawn from; null or undefined is every
+ *  row). A run the window cuts through stays whole. Times that cannot be ordered against it are kept. */
+export function runsFrom(runs, from) {
+  if (from === null || from === undefined) return runs
+  return runs.filter((r) => !(r[r.length - 1].time < from))
+}
+
+/** Is run `b` the very points run `a` already drew? */
+export function sameRun(a, b) {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i]
+    const q = b[i]
+    if (p === q) continue
+    const keys = Object.keys(p)
+    if (keys.length !== Object.keys(q).length || keys.some((k) => !Object.is(p[k], q[k]))) return false
+  }
+  return true
 }
 
 /**

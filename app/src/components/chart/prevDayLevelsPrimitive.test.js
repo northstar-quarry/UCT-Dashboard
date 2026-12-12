@@ -90,3 +90,94 @@ describe('the primitive draws to the newest candle without copying the series', 
     expect(w.copies()).toBe(0)
   })
 })
+
+// ── ⚡ (2026-12-12, eight linked charts) THE PREVIOUS SESSION IS READ, NOT THE HISTORY ───────────────────────────────
+//   P1 the same levels as the walk over every bar (the reference below is computePrevDayLevels as it was, a92d034a0e), on
+//      seeded random intraday histories: both bar shapes, the 24-hour view's shift with overnight bars, equal highs and
+//      lows (the EARLIEST candle anchors), candles without a close at the session's end, a one-session history
+//   P2 on a 60-session 5m history it reads the newest two sessions' bars, not every bar (red before: it read all of them)
+function refComputePrevDayLevels(bars, dayShift = 0) {
+  if (!Array.isArray(bars) || bars.length < 2) return null
+  const timeOf = (b) => (b?.t ?? b?.time)
+  if (typeof timeOf(bars[0]) !== 'number') return null
+  const dayOf = (t) => Math.floor((t + dayShift) / 86400)
+  const overnight = dayShift ? (t) => ((((Math.floor(t) + dayShift) % 86400) + 86400) % 86400) < 8 * 3600 : () => false
+  const lastT = timeOf(bars[bars.length - 1])
+  const curDay = dayOf(lastT)
+  let prevDay = null
+  for (let i = bars.length - 1; i >= 0; i--) {
+    const d = dayOf(timeOf(bars[i]))
+    if (d < curDay) { prevDay = d; break }
+  }
+  if (prevDay == null) return null
+  let hi = -Infinity, lo = Infinity, hiT = null, loT = null, closeT = null, closeV = null
+  for (const b of bars) {
+    const t = timeOf(b)
+    if (dayOf(t) !== prevDay || overnight(t)) continue
+    const h = b.h ?? b.high, l = b.l ?? b.low, c = b.c ?? b.close
+    if (h != null && h > hi) { hi = h; hiT = t }
+    if (l != null && l < lo) { lo = l; loT = t }
+    if (c != null) { closeT = t; closeV = c }
+  }
+  if (!Number.isFinite(hi) || !Number.isFinite(lo) || closeV == null) return null
+  return { endTime: lastT, high: { price: hi, startTime: hiT }, low: { price: lo, startTime: loT }, close: { price: closeV, startTime: closeT } }
+}
+
+/** A seeded intraday history: `sessions` weekdays of `step`-second bars from `fromMin` to `toMin` minutes of the day,
+ *  prices on a coarse grid (so equal highs and lows are common), some closes missing. */
+function history(seed, { sessions = 8, step = 300, fromMin = 9.5 * 60, toMin = 16 * 60, lwc = false, gapsAtEnd = false } = {}) {
+  let s = seed
+  const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648)
+  const out = []
+  let day = 20000 + Math.floor(rnd() * 400)
+  for (let k = 0; k < sessions; k++) {
+    for (let m = fromMin * 60; m < toMin * 60; m += step) {
+      const t = day * 86400 + m
+      const base = 100 + Math.round(rnd() * 8)
+      const h = base + Math.round(rnd() * 3), l = base - Math.round(rnd() * 3)
+      const c = (gapsAtEnd && m >= toMin * 60 - 3 * step) || rnd() < 0.05 ? null : base
+      out.push(lwc ? { time: t, open: base, high: h, low: l, close: c } : { t, o: base, h, l, c })
+    }
+    day += 1 + (rnd() < 0.3 ? 2 : 0)
+  }
+  return out
+}
+
+describe('the previous session is read, not the history', () => {
+  it('P1 the same levels as the walk over every bar', () => {
+    const cases = []
+    for (let seed = 1; seed <= 40; seed++) {
+      cases.push([history(seed), 0])
+      cases.push([history(seed + 100, { lwc: true, step: 900 }), 0])
+      cases.push([history(seed + 200, { gapsAtEnd: true, step: 1800 }), 0])
+      // the 24-hour view: bars 04:00-20:00 and overnight, the day turning at 20:00 ET
+      cases.push([history(seed + 300, { fromMin: 0, toMin: 24 * 60, step: 3600 }), 4 * 3600])
+      cases.push([history(seed + 400, { sessions: 1 }), 0])
+    }
+    // every equal high / low case really is exercised (or this proves less than it says)
+    let ties = 0
+    for (const [bars, shift] of cases) {
+      const want = refComputePrevDayLevels(bars, shift)
+      expect(computePrevDayLevels(bars, shift)).toEqual(want)
+      if (want) {
+        const tf = (b) => b.t ?? b.time
+        const highs = bars.filter((b) => Math.floor((tf(b) + shift) / 86400) === Math.floor((want.high.startTime + shift) / 86400) && (b.h ?? b.high) === want.high.price)
+        if (highs.length > 1) ties++
+      }
+    }
+    expect(ties).toBeGreaterThan(20)
+  })
+
+  it('P2 a 60-session history: the newest two sessions are read, not every bar', () => {
+    const bars = history(7, { sessions: 60 })                    // 78 bars a session, 4,680 in all
+    const perDay = 78
+    let reads = 0
+    const counted = new Proxy(bars, { get(target, p, r) { if (typeof p === 'string' && /^\d+$/.test(p)) reads++; return Reflect.get(target, p, r) } })
+    const got = computePrevDayLevels(counted)
+    expect(got).toEqual(refComputePrevDayLevels(bars))
+    expect(got).not.toBe(null)
+    // the newest session, the one before it, and the bar that ends it (plus the first and last bars' reads)
+    expect(reads).toBeLessThan(2 * perDay + 10)
+    expect(reads).toBeGreaterThan(perDay)                        // control: the counter counts
+  })
+})

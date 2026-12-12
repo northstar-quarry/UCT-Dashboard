@@ -390,3 +390,10 @@ def test_P2_presentation_other_save_gates_keep_their_422_body_shape():
     `as_dict` is byte-identical to before."""
     assert ud.SaveRefused("repaint", "x", plot="value").as_dict() == {
         "gate": "repaint", "plot": "value", "mode": None, "guard": None}
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(monkeypatch):
+    """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

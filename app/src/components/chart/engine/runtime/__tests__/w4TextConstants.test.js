@@ -323,10 +323,12 @@ plot(r + x * 0)
 })
 
 describe('what stays refused BY NAME', () => {
-  it('another timezone', () => {
-    const r = refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s, "Asia/Tokyo"))\nplot(inS(timeframe.period, "0930-1000:23456") ? 1 : 0)\n`)
+  // ⚰️ (feat/time-session-iana-zone) was "Asia/Tokyo": a zone that keeps ONE offset 1970-2100 is that fixed offset now
+  // (`clockFns.js::constantZoneOffsetMin`, `ast/timeSessionZone.test.js`); a zone that keeps daylight saving stays refused
+  it('another timezone (one that keeps daylight saving)', () => {
+    const r = refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s, "Europe/London"))\nplot(inS(timeframe.period, "0930-1000:23456") ? 1 : 0)\n`)
     expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/Asia\/Tokyo/)
+    expect(r.message).toMatch(/Europe\/London/)
   })
   // ⚰️ (bt, Engine 66 (#1473)) was `HEAD4`: a v4 session with no day list is Monday to Friday (the v4
   // reference and the v4->v5 migration guide, `pine.js::sessionClockOf`); v1-v3 keep the refusal.

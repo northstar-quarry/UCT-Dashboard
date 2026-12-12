@@ -18,7 +18,8 @@ one, so the two can differ with neither wrong).
 WHEN. After the settle and the night fill, the leader only, from 20:00 to 04:00 ET, and the split check goes first: it
 stops at its next ticker for one that is due. MAX_CALLS vendor reads and MAX_ROWS bars a night, the settle's vendor pace,
 and after each ticker it rests REST times the processor time it took (that process serves members). BREAKER errors in a
-row stop it (asked again RETRY_S later, MAX_ATTEMPTS times). The tickers checked longest ago first, the charted universe before the rest.
+row stop it (asked again RETRY_S later, MAX_ATTEMPTS times). The tickers BARS_VENDOR_CHECK_FIRST names first, every night;
+then those checked longest ago, the charted universe before the rest.
 
 ONE SWITCH: BARS_VENDOR_CHECK = "dry" (default: logs each wrong bar, as it is and as it would be; writes nothing) | "1" |
 "0" (off).
@@ -358,11 +359,17 @@ def due(now: datetime) -> Optional[int]:
 
 
 def _order(st: dict, night: int, since: int) -> list:
-    """The tickers to check tonight: the longest unchecked first, the charted universe before the rest."""
+    """The tickers to check tonight: BARS_VENDOR_CHECK_FIRST's, then the longest unchecked, the charted universe before
+    the rest."""
     from api.services import bars_live_store as bls, bars_night_fill as fill
     last, charted = st["checked"][mode()], set(bls._universe())
-    todo = [s for s in fill.tickers(since) if last.get(s, 0) < night]
-    return sorted(todo, key=lambda s: (s not in charted, last.get(s, 0), s))
+    ahead = {s.upper().replace(".", "-") for s in os.environ.get("BARS_VENDOR_CHECK_FIRST", "").replace(",", " ").split()}
+    ours = fill.tickers(since)
+    none = sorted(ahead - {s.upper() for s in ours})
+    if none:
+        _log.warning("[vendor-check] BARS_VENDOR_CHECK_FIRST: no such ticker with bars here: %s", ", ".join(none))
+    todo = [s for s in ours if last.get(s, 0) < night]
+    return sorted(todo, key=lambda s: (s not in ahead, s not in charted, last.get(s, 0), s))
 
 
 def _note_odd(sym: str, odd: dict, end: int) -> None:

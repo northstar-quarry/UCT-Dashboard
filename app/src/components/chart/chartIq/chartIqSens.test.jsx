@@ -9,7 +9,7 @@ import {
   AREAS, AREAS_KEY, SENS_KEY, SENS_DEFAULT, BUDGET, defaultAreas, loadAreas, saveAreas, levelOf, sensOf, levelCap, globalCapAt,
   selectMarks, focusMarks, visibleIds,
 } from './chartIqPlan'
-import ChartIqPanel, { SensControl, LEVEL_WORDS } from './ChartIqPanel'
+import ChartIqPanel, { LEVEL_WORDS, LEVEL_OPTIONS, DETAIL, detailOf } from './ChartIqPanel'
 
 const clone = () => JSON.parse(JSON.stringify(FIX))
 const ids = (sel) => sel.map((x) => x.m.id)
@@ -111,30 +111,52 @@ describe('persistence and migration', () => {
 })
 
 describe('the level control', () => {
-  it('six buttons, Off and 1-5; the current one is checked; a click picks; arrows step', () => {
-    const picked = []
-    render(<SensControl id="sr" label="Support & resistance" level={3} onPick={(v) => picked.push(v)} />)
-    const radios = screen.getAllByRole('radio')
-    expect(radios.map((b) => b.textContent)).toEqual(LEVEL_WORDS)
+  it('Off and levels 1-5, as a dropdown (UCT Signature: no segmented control)', () => {
     expect(LEVEL_WORDS).toEqual(['Off', '1', '2', '3', '4', '5'])
-    expect(radios.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false'])
-    fireEvent.click(screen.getByRole('radio', { name: 'Support & resistance, level 5' }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Support & resistance, off' }))
-    fireEvent.keyDown(screen.getByRole('radiogroup'), { key: 'ArrowRight' })
-    fireEvent.keyDown(screen.getByRole('radiogroup'), { key: 'ArrowLeft' })
-    expect(picked).toEqual([5, 0, 4, 2])
+    expect(LEVEL_OPTIONS.map((o) => [o.value, o.label])).toEqual(
+      [[0, 'Off'], [1, 'Level 1'], [2, 'Level 2'], [3, 'Level 3'], [4, 'Level 4'], [5, 'Level 5']])
+  })
+  it('Detail names the shared level of the areas that are on, else Custom', () => {
+    expect(DETAIL.map(([w, v]) => [w, v])).toEqual([['Clean', 1], ['Standard', 3], ['Detailed', 4], ['Everything', 5]])
+    expect(detailOf(defaultAreas())).toBe(3)
+    expect(detailOf({ ...defaultAreas(), candle: 0 })).toBe(3)              // an area that is off does not count
+    expect(detailOf({ ...defaultAreas(), sr: 5 })).toBeNull()               // fine-tuned apart
+    expect(detailOf(Object.fromEntries(AREAS.map((a) => [a.id, 2])))).toBeNull()   // level 2 is no Detail word
+  })
+  it('in the panel: Detail moves every area that is on to one level, leaves the off ones off, and persists', () => {
+    const seen = []
+    render(<ChartIqPanel data={FIX} layers={{ ...defaultAreas(), gap: 0 }} onLayer={(id, v) => seen.push([id, v])} onClose={() => {}} />)
+    fireEvent.click(screen.getByTestId('chart-iq-strip'))
+    fireEvent.click(screen.getByRole('button', { name: 'Detail: Standard' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Everything' }))
+    expect(seen).toEqual(AREAS.filter((a) => a.id !== 'gap').map((a) => [a.id, 5]))
+    const saved = loadAreas()
+    expect(saved.gap).toBe(0)
+    expect(AREAS.filter((a) => a.id !== 'gap').every((a) => saved[a.id] === 5)).toBe(true)
+  })
+  it('in the panel: turning an area back on uses the Detail level', () => {
+    const seen = []
+    const layers = { ...Object.fromEntries(AREAS.map((a) => [a.id, 4])), candle: 0 }
+    render(<ChartIqPanel data={FIX} layers={layers} onLayer={(id, v) => seen.push([id, v])} onClose={() => {}} />)
+    fireEvent.click(screen.getByTestId('chart-iq-strip'))
+    expect(screen.getByRole('switch', { name: /Candlesticks/ }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('switch', { name: /Candlesticks/ }))
+    expect(seen).toEqual([['candle', 4]])
   })
   it('in the panel: a pick goes to the host as a level and persists; the marks on screen follow the level', () => {
     const seen = []
     const p = srLadder()
     const { rerender } = render(<ChartIqPanel data={p} layers={defaultAreas()} onLayer={(id, v) => seen.push([id, v])} onClose={() => {}} />)
     fireEvent.click(screen.getByTestId('chart-iq-strip'))
+    expect(screen.queryByTestId('chart-iq-levels-hint')).toBeNull()                 // Fine-tune is folded by default
+    fireEvent.click(screen.getByTestId('chart-iq-finetune'))
     expect(screen.getByTestId('chart-iq-levels-hint').textContent).toMatch(/1 shows only the strongest/)
-    fireEvent.click(screen.getByRole('radio', { name: 'Support & resistance, level 5' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Support & resistance: Level 3' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Level 5' }))
     expect(seen).toEqual([['sr', 5]])
     expect(loadAreas().sr).toBe(5)
     rerender(<ChartIqPanel data={p} layers={{ ...defaultAreas(), sr: 5 }} onLayer={() => {}} onClose={() => {}} />)
-    expect(screen.getByRole('radiogroup', { name: 'Support & resistance' }).getAttribute('data-level')).toBe('5')
+    expect(document.querySelector('[data-testid="chart-iq-area"][data-area="sr"]').getAttribute('data-level')).toBe('5')
     expect(visibleIds(p, { ...defaultAreas(), sr: 5 }).filter((id) => id.startsWith('sr:')).length)
       .toBeGreaterThan(visibleIds(p, defaultAreas()).filter((id) => id.startsWith('sr:')).length)
   })

@@ -30,19 +30,30 @@ export function computePrevDayLevels(bars, dayShift = 0) {
   const lastT = timeOf(bars[bars.length - 1])
   const curDay = dayOf(lastT)
   let prevDay = null
+  let prevEnd = -1
   for (let i = bars.length - 1; i >= 0; i--) {
     const d = dayOf(timeOf(bars[i]))
-    if (d < curDay) { prevDay = d; break }
+    if (d < curDay) { prevDay = d; prevEnd = i; break }
   }
   if (prevDay == null) return null
-  let hi = -Infinity, lo = Infinity, hiT = null, loT = null, closeT = null, closeV = null
-  for (const b of bars) {
+  // ⚡ (2026-12-12, eight linked charts) THE PREVIOUS SESSION IS READ, NOT THE HISTORY. This walked EVERY bar (a 60m chart
+  // holds up to 40,000) on every pass of an intraday chart, for the one session before the newest: 0.85 ms of each
+  // next-row press on a board of eight charts (traced). Bars are in ascending time (the library's own order, and the one
+  // the search above already reads them in), so that session is the run ending at `prevEnd`: walked from its last bar
+  // back to its first, it gives the same answer. Walking backwards an EQUAL high / low replaces the one found (`>=` /
+  // `<=`), so the EARLIEST candle of a tie anchors the line, as the forward walk's strict compare kept it; the close is
+  // the first candle met that has one: the session's last.
+  let hi = -Infinity, lo = Infinity, hiT = null, loT = null, closeT = null, closeV = null, closeSeen = false
+  for (let i = prevEnd; i >= 0; i--) {
+    const b = bars[i]
     const t = timeOf(b)
-    if (dayOf(t) !== prevDay || overnight(t)) continue
+    const d = dayOf(t)
+    if (d < prevDay) break
+    if (d !== prevDay || overnight(t)) continue
     const h = b.h ?? b.high, l = b.l ?? b.low, c = b.c ?? b.close
-    if (h != null && h > hi) { hi = h; hiT = t }
-    if (l != null && l < lo) { lo = l; loT = t }
-    if (c != null) { closeT = t; closeV = c }          // last candle of the day = close
+    if (h != null && h >= hi) { hi = h; hiT = t }
+    if (l != null && l <= lo) { lo = l; loT = t }
+    if (c != null && !closeSeen) { closeSeen = true; closeT = t; closeV = c }   // last candle of the day = close
   }
   if (!Number.isFinite(hi) || !Number.isFinite(lo) || closeV == null) return null
   return {

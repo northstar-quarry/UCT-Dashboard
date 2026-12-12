@@ -77,7 +77,7 @@ vi.mock('../context/AuthContext', () => ({
 }))
 vi.mock('../utils/barsIDB', () => ({
   idbGet: async () => null, idbPut: async () => {}, mergeDelta: (_a, b) => b,
-  idbDelete: async () => {}, idbDeleteIntraday: async () => {}, idbCountKeys: async () => 0,
+  idbDelete: async () => {}, idbDeleteIntraday: async () => {}, idbCountPresent: async () => 0,
   idbImportPack: async () => {}, idbApplyDelta: async () => {},
   _findRecentBarByT: () => null, _closeMismatch: () => false,
 }))

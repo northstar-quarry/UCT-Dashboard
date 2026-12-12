@@ -60,6 +60,8 @@ const filingWatchMock = vi.hoisted(() => ({
 vi.mock('../hooks/useFilingWatch', () => ({ default: () => filingWatchMock }))
 
 import TickerPopup from './TickerPopup'
+import { LIGHT_PACKS_KEY, __resetLightPacksForTests } from '../lib/lightPacks'
+import { FINGER_REST_MS } from './TickerActions'
 
 test('renders ticker text', () => {
   renderWithProviders(<TickerPopup sym="NVDA" />)
@@ -69,6 +71,64 @@ test('renders ticker text', () => {
 test('renders custom children', () => {
   renderWithProviders(<TickerPopup sym="NVDA">NVIDIA</TickerPopup>)
   expect(screen.getByText('NVIDIA')).toBeInTheDocument()
+})
+
+// (lib/lightPacks.js) a phone without the bar packs: the chart of the sheet is asked for while the finger is still down
+describe('a finger on a ticker', () => {
+  const ask = vi.fn()
+  const at = (x, y) => ({ pointerType: 'touch', clientX: x, clientY: y })
+  const finger = () => {
+    renderWithProviders(<TickerPopup sym="NVDA" />)
+    const el = screen.getByTestId('ticker-NVDA')
+    vi.useFakeTimers()
+    fireEvent.pointerDown(el, at(100, 100))
+    return el
+  }
+  const light = (key) => {
+    if (key) localStorage.setItem(LIGHT_PACKS_KEY, key); else localStorage.removeItem(LIGHT_PACKS_KEY)
+    __resetLightPacksForTests()
+  }
+  beforeEach(() => {
+    ask.mockReset()
+    globalThis.__uctStoreWarmers = { prefetchBarsToIDB: ask }
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+    light('1')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    delete globalThis.__uctStoreWarmers
+    Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true })
+    light(null)
+  })
+
+  test('that rests there asks once for the newest page of its daily bars, and no more', () => {
+    finger()
+    vi.advanceTimersByTime(FINGER_REST_MS - 1)
+    expect(ask).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(FINGER_REST_MS * 10)
+    expect(ask.mock.calls).toEqual([[['NVDA'], 'D', { edge: 'tail', own: true, warmers: false }]])
+  })
+  test('that starts a scroll asks nothing: it moved, or the browser took it', () => {
+    const el = finger()
+    fireEvent.pointerMove(el, at(100, 112))
+    vi.advanceTimersByTime(1000)
+    fireEvent.pointerDown(el, at(100, 100))
+    fireEvent.pointerCancel(el, at(100, 100))
+    vi.advanceTimersByTime(1000)
+    expect(ask).not.toHaveBeenCalled()
+  })
+  test('that trembles is still resting', () => {
+    const el = finger()
+    fireEvent.pointerMove(el, at(104, 106))
+    vi.advanceTimersByTime(FINGER_REST_MS)
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+  test('CONTROL: with the packs, it asks nothing', () => {
+    light(null)
+    finger()
+    vi.advanceTimersByTime(1000)
+    expect(ask).not.toHaveBeenCalled()
+  })
 })
 
 test('shows modal on click', () => {

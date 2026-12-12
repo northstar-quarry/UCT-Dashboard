@@ -223,10 +223,17 @@ export function keepRthBars(bars) {
  *  regular session. The switch and the chart both decide on this one count (review of the 12-09 miss ledger: the
  *  switch read a 0 as "a source that cannot count" and committed, the chart's view drew nothing, never painted). */
 export function rthRowCount(bars, developing = null, upTo = Infinity) {
+  return rthWalk(bars, developing, upTo).n
+}
+/** THE ONE WALK of rthRowCount: from the newest row back until the view draws `upTo` rows (or the rows run out). `n`: the
+ *  rows it draws (the developing one included); `raw`: the closed rows walked, the newest `raw` of `bars` (what the
+ *  neighbour trim keeps so the view draws `upTo`: data/barStore/prefetch `_rawRowsForView`). */
+export function rthWalk(bars, developing = null, upTo = Infinity) {
   let n = developing && drawnInRth(developing) ? 1 : 0
   const rows = Array.isArray(bars) ? bars : []
-  for (let i = rows.length - 1; i >= 0 && n < upTo; i--) if (drawnInRth(rows[i])) n++
-  return n
+  let i = rows.length - 1
+  for (; i >= 0 && n < upTo; i--) if (drawnInRth(rows[i])) n++
+  return { n, raw: rows.length - 1 - i }
 }
 
 /**

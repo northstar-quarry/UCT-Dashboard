@@ -269,7 +269,7 @@ const BASELINE = {
   // ladder's owed fits read it (it was neighborFrames.js's own listener; network.js and useRowLadder.js had added two more)
   'app/src/lib/pressClock.js': { orphan: 1 },
   'app/src/lib/todayPackClient.js': { orphan: 1 },
-  'app/src/pages/Admin.jsx': { literal: 2 },
+  'app/src/pages/Admin.jsx': { literal: 1 },
   'app/src/pages/Calendar.jsx': { literal: 1 },
   'app/src/pages/DarkPool.jsx': { literal: 1 },
   'app/src/pages/Landing.jsx': { literal: 1 },
@@ -373,7 +373,7 @@ const BASELINE = {
 }
 
 // ⛔ THE STATED CEILING. Sum of every bucket in BASELINE. Only ever edited DOWN.
-const CEILING = 149
+const CEILING = 148
 
 // This is the test that runs the whole-tree AST walk first (census() is lazy and shared), so the
 // walk's cost lands here: about 5 s alone, and it went past the default 15 s inside a 70-file run.

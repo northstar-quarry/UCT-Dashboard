@@ -175,7 +175,6 @@ describe('⭐⭐ R4 — every other conditional shape is never drawn off every b
     'a `ta.*` in a loop': 'for i = 0 to 2\n    y := ta.sma(close, 3)\nplot(y)\n',
     'a `ta.*` in a branch of a function body': 'f(x) =>\n    r = 0.0\n    if x > 0\n        r := ta.sma(close, 3)\n    r\ny := f(close - open)\nplot(y)\n',
     'a function with column history called conditionally': 'g() => ta.sma(close, 3)\nif close > open\n    y := g()\nplot(y)\n',
-    'a block local\'s `[1]`': 'if close > open\n    cx = close * 2\n    y := cx[1]\nplot(y)\n',
     'a block-bound series\' `[1]`': 'if close > open\n    m = ta.sma(close, 3)\n    y := m[1]\nplot(y)\n',
     'a `ta.*` in an arm of `?:` inside a block': 'if close > open\n    y := volume > 0 ? ta.sma(close, 3) : 0\nplot(y)\n',
     'a window over a variable that reads the bar ring (`ta.highest(v, n)`)': 'v = close * 2\nv := v + 1\nif close > open\n    y := ta.highest(v, 3)\nplot(y)\n',
@@ -189,6 +188,20 @@ describe('⭐⭐ R4 — every other conditional shape is never drawn off every b
 
 describe('✅ what was always right stays served', () => {
   const head = '//@version=6\nindicator("t")\nfloat y = na\n'
+  // ⭐ W3N-D1d (2026-12-12) — served now, per RUN of its block (captures W3N-D1d and Q-RT5a B01): the value the local had the
+  // previous time the block ran, never the bar before's
+  it('a block local\'s `[1]` is its value one RUN back, never one bar back', () => {
+    const [y] = run(head + 'if close > open\n    cx = close * 2\n    y := cx[1]\nplot(y)\n', RDDT)
+    let prev = NaN
+    let apart = 0
+    barsOf(RDDT).forEach((b, i, all) => {
+      const up = b.c > b.o
+      expect(Object.is(y[i], up ? prev : NaN) || y[i] === prev, `bar ${i}`).toBe(true)
+      if (up && i > 0 && Number.isFinite(prev) && prev !== all[i - 1].c * 2) apart += 1
+      if (up) prev = b.c * 2
+    })
+    expect(apart, 'CONTROL: the two readings differ here').toBeGreaterThan(50)
+  })
   it('a ROOT-level `ta.*` read inside a block is the every-bar series', () => {
     const [y] = run(head + 'ma = ta.sma(close, 3)\nif close > open\n    y := ma\nplot(y)\n', RDDT)
     const [e] = run('//@version=6\nindicator("t")\nplot(ta.sma(close, 3))\n', RDDT)

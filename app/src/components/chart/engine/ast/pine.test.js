@@ -631,8 +631,9 @@ describe('every unsupported construct refuses BY NAME, AT ITS OWN TOKEN', () => 
     // TradingView truncates `21 / 2` to 10 (`vw-int-div-assign` D03), a whole
     // window; from v6 the quotient keeps its fraction.
     ['a length that does not reduce to a whole number of bars',
-      '//@version=6\nindicator("t")\nplot(ta.sma(close, 21 / 2))\n',
-      'pine:window', 3, 20, '21'],
+      // (a captured division such as `21 / 2` is now cut to 10, as TradingView does: fracLength.test.js)
+      '//@version=6\nindicator("t")\nplot(ta.sma(close, 27.5))\n',
+      'pine:window', 3, 20, '27.5'],
     // ⚰️ THIS WAS `ta.sma(source = close, length = 20)` UNTIL `PINE_ARG_NAMES`
     // landed. `ta.sma(source, length)` is now a MEASURED mapping — the corpus
     // writes it and TradingView's reference states it — so that call translates,

@@ -93,6 +93,56 @@ export function resampleDailyToMonthly(daily) {
   return _aggregate(daily, t => `${t.slice(0, 7)}-01`, isDateT)
 }
 
+// ⭐ (2026-12-12, the chart-speed rig: a flip press on eight linked charts re-aggregated W and M from the WHOLE daily series,
+// ~3 ms a press, because a live tick gives the daily rows a new array) A TICK RE-AGGREGATES ONLY THE LAST BUCKET.
+// `resampleDailyIncremental(prevDaily, prevOut, daily, tf)` builds `daily`'s W/M from the previous aggregation of
+// `prevDaily`: every bucket before the one the previous newest row falls in is reused as it is, and the rows from that
+// bucket on are aggregated again. Byte-identical to `resample(daily, 'D', tf)` whenever it answers; null (the caller
+// aggregates everything, as before) whenever it cannot prove that:
+//   * `prevOut` was not built from ascending, valid rows (`prevClean`: the full build said so);
+//   * a row before the last bucket is not the SAME object in both arrays (a replaced row, a split or basis change that
+//     rewrote the history, older rows joined in front);
+//   * the rows from the last bucket on are not valid dates ascending above the reused rows, or start a bucket at or
+//     below the last reused bucket;
+//   * the series shrank, or grew by more than INCREMENTAL_MAX_NEW rows.
+export const INCREMENTAL_MAX_NEW = 31
+const _monthKey = (t) => `${t.slice(0, 7)}-01`
+/** The daily → `tf` (W or M) bucket key, as the full resample keys it. */
+export function dailyBucketKeyOf(tf) { return tf === 'W' ? isoFridayOf : tf === 'M' ? _monthKey : null }
+/** Are `rows` valid date rows in ascending order (the shape `_aggregate` builds without sorting or skipping)? */
+export function dailyRowsClean(rows) {
+  if (!Array.isArray(rows)) return false
+  for (let i = 0; i < rows.length; i++) {
+    const b = rows[i]
+    if (!(b && b.t != null && isDateT(b.t))) return false
+    if (i && !(b.t >= rows[i - 1].t)) return false
+  }
+  return true
+}
+export function resampleDailyIncremental(prevDaily, prevOut, daily, tf, prevClean = false) {
+  const keyOf = dailyBucketKeyOf(tf)
+  if (!keyOf || !prevClean || !Array.isArray(prevDaily) || !Array.isArray(prevOut) || !Array.isArray(daily)) return null
+  if (!prevOut.length || !prevDaily.length || daily.length < prevDaily.length || daily.length - prevDaily.length > INCREMENTAL_MAX_NEW) return null
+  const lastKey = prevOut[prevOut.length - 1].t
+  // the first row of the previous newest bucket (its rows are contiguous: the previous rows ascend)
+  let s = prevDaily.length
+  while (s > 0 && keyOf(prevDaily[s - 1].t) === lastKey) s--
+  if (s === prevDaily.length) return null
+  // ⛔ (review of #4876 / #4888, L1) ONLY ROWS PROVABLY FROZEN: the bar store's are (reducer freezeBar), the legacy cache's
+  // (the bar store off, uct.barStore) are not, and an unfrozen row edited in place would leave a reused bucket stale. The
+  // oldest row and the newest reused one are checked (rows of one source are frozen alike)
+  if (!Object.isFrozen(daily[0]) || (s > 0 && !Object.isFrozen(daily[s - 1]))) return null
+  // every row before it is the same object: its buckets are the ones already built
+  for (let i = 0; i < s; i++) if (daily[i] !== prevDaily[i]) return null
+  // the rows from it on: valid, ascending, above the reused rows, and starting after the last reused bucket
+  const tail = daily.slice(s)
+  if (!dailyRowsClean(tail)) return null
+  if (s > 0 && !(tail[0].t >= daily[s - 1].t)) return null
+  const reused = prevOut.length - 1
+  if (reused > 0 && !(keyOf(tail[0].t) > prevOut[reused - 1].t)) return null
+  return prevOut.slice(0, reused).concat(_aggregate(tail, keyOf, isDateT))
+}
+
 // Dispatcher. Returns the resampled bars, or null when the (fromTf, toTf) pair
 // isn't a supported client-side aggregation (caller then falls back to the
 // network). Only DOWN-sampling from a finer cached TF is possible; this pass

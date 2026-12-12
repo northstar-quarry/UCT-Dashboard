@@ -104,6 +104,7 @@ import { chartsLinkPath } from '../../lib/chartDeepLink'
 import { AuthContext } from '../../context/AuthContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../../lib/priceAlert'
 import { useJournalToast, JournalToast } from '../../pages/journal-2-0/lib/useJournalToast'
 
 /** The registry mode this section controls. */
@@ -703,8 +704,15 @@ export default function useScreenerHubSection({
 
   /** Stable indirection so the fan does not change identity when the bridge mounts. */
   const createAlert = useCallback(
-    (...args) => actionsRef.current.createAlert?.(...args),
-    [],
+    (sym, price, direction) => {
+      const create = actionsRef.current.createAlert
+      if (!create) return undefined
+      return Promise.resolve(create(sym, price, direction)).then((r) => {
+        setToastMsg(alertRefusal(r) || `Alert set on ${sym} at ${Number(price).toFixed(2)}`)
+        return r
+      })
+    },
+    [setToastMsg],
   )
 
   /**

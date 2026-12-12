@@ -61,6 +61,10 @@
 # JS lane's plotarrow, run in the sandbox).
 # 2026-12-05 (capability matrix, Set E spread stand-in): + ast/spreadEstimate.test.js, which reads
 # api/data/spread_estimate.json (the bid-ask spread estimate every lane is handed).
+# 2026-12-12 (#4933): + jsLaneLevelSetting.test.js, which reads tests/fixtures/js_drawings_parity.json (the bars it runs
+# a guide line at a setting over).
+# 2026-12-12 (#5074): + jsLaneStepColour.test.js, which reads tests/fixtures/js_drawings_parity.json (the bars it runs a
+# step line's colours over).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -129,9 +133,12 @@ src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
 src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
+src/components/chart/engine/jsLaneLevelSetting.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
+src/components/chart/engine/jsLaneParts.test.js
 src/components/chart/engine/jsLanePlotarrow.test.js
+src/components/chart/engine/jsLaneStepColour.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js
@@ -146,6 +153,7 @@ src/components/chart/engine/runtime/__tests__/runtimeWorkerReady.test.js
 src/components/chart/engine/runtime/__tests__/serverBundle.rail.test.js
 src/components/chart/engine/runtime/__tests__/strategyDeepStart.test.js
 src/components/chart/engine/runtime/__tests__/timeframeInputSetting.test.js
+src/components/chart/engine/runtime/__tests__/topLevelCallInBlock.test.js
 src/components/chart/engine/runtime/__tests__/w9T11Record.test.js
 src/components/chart/engine/runtime/__tests__/w9T1Broker.test.js
 src/components/chart/engine/runtime/__tests__/w9T4Sizing.test.js

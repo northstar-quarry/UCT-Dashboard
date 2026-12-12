@@ -214,7 +214,7 @@ test('a D/W/M chart starts the daily prepare ahead of Enter for the top name; an
   const v = render(<ChartPane sym="NVDA" tf="W" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
   chartSearch().onTypedCandidates(['AMZN', 'AMD'])
   expect(prepAhead).toHaveBeenCalledTimes(1)
-  expect(prepAhead).toHaveBeenCalledWith('AMZN', 'W', { cover: COVER_ROWS })
+  expect(prepAhead).toHaveBeenCalledWith('AMZN', 'W', { cover: COVER_ROWS, originGate: null })
   chartSearch().onTypedCandidates(['AMD', 'AMZN'])                       // the top name moved
   expect(prepAhead).toHaveBeenLastCalledWith('AMD', 'W', expect.objectContaining({ cover: COVER_ROWS }))
   v.rerender(<ChartPane sym="NVDA" tf="5" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
@@ -222,4 +222,21 @@ test('a D/W/M chart starts the daily prepare ahead of Enter for the top name; an
   chartSearch().onTypedCandidates(['CRM'])
   expect(storeWarm, 'NON-VACUITY: the intraday chart warmed the top name').toHaveBeenLastCalledWith('CRM', '5', expect.anything())
   expect(prepAhead).not.toHaveBeenCalled()
+})
+
+// (2026-12-11) THE TEXT'S ORIGIN GATE REACHES THE WARMS (SymbolSearch `{ originGate }`; prefetch warmTypedSymbol /
+// prepareTypedDaily ask the origin once it opens). The same top name for a NEW text (a new gate) is warmed again on that
+// gate; the same text told twice (one gate) is one intent.
+test('CP-G the gate goes to the typed warm and the daily prepare; a new gate re-warms the same name, the same gate does not', async () => {
+  const g1 = new Promise(() => {})
+  const g2 = new Promise(() => {})
+  render(<ChartPane sym="NVDA" tf="W" onTfChange={() => {}} onSymbolChange={vi.fn()} />)
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'], { originGate: g1 })
+  expect(storeWarm).toHaveBeenLastCalledWith('AMZN', 'W', expect.objectContaining({ originGate: g1 }))
+  expect(prepAhead).toHaveBeenLastCalledWith('AMZN', 'W', expect.objectContaining({ originGate: g1 }))
+  chartSearch().onTypedIntent('AMZN', { originGate: g1 })
+  expect(storeWarm, 'the same text, one gate: one intent').toHaveBeenCalledTimes(1)
+  chartSearch().onTypedCandidates(['AMZN', 'AMD'], { originGate: g2 })
+  expect(storeWarm).toHaveBeenCalledTimes(2)
+  expect(storeWarm).toHaveBeenLastCalledWith('AMZN', 'W', expect.objectContaining({ originGate: g2 }))
 })

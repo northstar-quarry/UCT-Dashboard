@@ -31,7 +31,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
 import { touchTodayPack } from '../lib/todayPackClient'
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
 import { MIN_BAR_SPACING } from './chart/zoomOutLimit'
 /** Apply a render-window decision (rows, or null for every bar) to a facade chart once. */
@@ -110,7 +110,7 @@ import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
 import SetupMoveOverlay from './chart/SetupMoveOverlay'
-import { applySessionCandle, computeSessionTagLines } from './chart/sessionPreview'
+import { applySessionCandle, computeSessionTagLines, extTagWord } from './chart/sessionPreview'
 import { etDayOf, snapSyncedBar } from './chart/crosshairSync'
 import useMarketOpen from '../hooks/useMarketOpen'
 import { useIsPhone } from '../hooks/useBreakpoint'
@@ -146,8 +146,11 @@ import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
+import { createScaleWatch } from './chart/priceScaleWatch.js'
+import { drawingMaps } from './chart/engine/objectPriceMap.js'
+import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { makeRoomForLabels } from './chart/labelRoom'
-import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
+import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
 // dead — it keeps its own suite in `engine/instances.test.js` — but StockChart's
@@ -210,6 +213,8 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // header, a row's `card` opens a three-line About page in the same popover,
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
+import { notifyColumnsLanded } from './chart/engine/serverCompute'
+import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -235,7 +240,7 @@ import IndicatorChip from './chart/legend/IndicatorChip'
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
 import LegendRow from './chart/legend/LegendRow'
-import { legendRows } from './chart/legend/legendRows'
+import { priceStackChips, legendRows } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
@@ -2056,7 +2061,8 @@ import { sourceCapabilityOf } from './chart/engine/sourceCapability'
 import { observationReadout, economicStatusLine } from './chart/economic/econUi'
 import { runtimePaneEnabled } from './chart/engine/runtimePaneGate'
 import { armRuntimeLaneWarm } from './chart/engine/runtimeLaneWarm'
-import { readSuccessBody } from '../lib/responseBody'
+import { alertRefusal, REFUSAL_MS } from '../lib/priceAlert'
+import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { archiveHref } from '../utils/traderArchive'
 import { createAdaptiveFrameLoop } from './chart/adaptiveFrameLoop'
 import ReadoutIsland from './chart/ReadoutIsland'
@@ -2064,7 +2070,7 @@ import { createReadoutStore, memoOnArg } from './chart/readoutStore'
 import { createChartMetaStore, NO_CHANNEL, memoLast } from './chart/chartMetaStore'
 import { onVisibleLogicalRange } from './chart/visibleRangeSubscription'
 import { useRenderBox } from './chart/latestCallback'
-import { markFirstChartPaint, afterFirstChartPaint } from '../lib/barsPackClient'
+import { markFirstChartPaint, afterFirstChartPaint } from '../lib/firstChartPaint'
 import { armSymbolResourceWarm, useSymbolResource } from '../lib/symbolResourceWarm'
 import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
@@ -2114,6 +2120,12 @@ const useChartBars = BARSTORE ? useBarSnapshotBars : useLegacyChartBars
 engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
   ? import('./chart/engine/runtime/runtimeAsync.js').then((m) => m.ensureRuntimeLane())
   : Promise.reject(new Error('the runtime pane is switched off'))))
+
+// ⭐⭐ (2026-12-12) HOW SUCH A DOCUMENT GETS THE FORM A CHART WITHOUT THE LISTING DRAWS (`engine/ordinaryForm.js`): the
+// member door's own build of its script, in the door's worker, asked only when a chart needs it.
+registerOrdinaryFormBuilder(
+  (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
+  () => notifyColumnsLanded('ordinary:form'))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
@@ -3120,7 +3132,7 @@ export function _developingBarISO(tf) {
   if (!(tf === 'D' || tf === 'W' || tf === 'M')) return null
   if (!tradingSessionTodayET()) return null
   try {
-    const iso = computeBarTime(tf, Date.now() / 1000)
+    const iso = computeBarTime(tf, serverNow() / 1000)
     return (typeof iso === 'string' && iso.length >= 10) ? iso : null
   } catch { return null }
 }
@@ -3163,7 +3175,7 @@ if (typeof window !== 'undefined') {
 // (rare tz edge case) just degrades to the short cache — never wrong data.
 function _etPeriodStartISO(tf) {
   try {
-    const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }))
+    const et = new Date(new Date(serverNow()).toLocaleString('en-US', { timeZone: 'America/New_York' }))
     if (tf === 'W') { const back = (et.getDay() + 6) % 7; et.setDate(et.getDate() - back) }
     else if (tf === 'M') { et.setDate(1) }
     const y = et.getFullYear(), m = String(et.getMonth() + 1).padStart(2, '0'), d = String(et.getDate()).padStart(2, '0')
@@ -7247,7 +7259,7 @@ function StockChartBody({
     // frozen at the RTH close, so keep the LEGEND on it too — don't fold the live
     // pre/post-market price into close/high/low (else the legend disagrees with the
     // frozen candle). D/W/M keys off sessionView; intraday off the EXT/RTH toggle.
-    const _nowExt = !isRthBar(Math.floor(Date.now() / 1000))
+    const _nowExt = !isRthBar(Math.floor(serverNow() / 1000))
     const _isDWMtf = ['D', 'W', 'M'].includes(resolvedTfRef.current)
     const _rthLock = _nowExt && (
       (_isDWMtf && sessionViewRef.current === 'regular')
@@ -9340,6 +9352,7 @@ function StockChartBody({
     getBars: useCallback(() => drawBarsRef.current || [], []),
   })
 
+  const chartToastRef = useRef(null)            // (showChartToast is declared further down)
   const handleSetDrawingAlert = useCallback(async (drawing, direction, opts) => {
     if (!sym || !drawing) return
     // ⭐ `opts.level` IS THE ONLY THING A FIB ALERT ADDS. The geometry call
@@ -9364,25 +9377,8 @@ function StockChartBody({
     const body = { sym, direction: dir, ...geom }
     if (opts?.bound !== false && drawing.id) body.drawing_id = boundIdFor(drawing.id, level ?? null)
     try {
-      const res = await fetch('/api/watchlist-alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      // TERM-033: the body of an already-SUCCESSFUL create, as a tagged outcome. An
-      // unreadable one skips the optimistic prepend; the revalidation below reads the truth.
-      const read = res.ok ? await readSuccessBody(res) : null
-      const created = read?.ok ? read.body : null
-      // Instant: prepend into the Alerts widget's SWR cache, then revalidate every
-      // watchlist-alerts cache so the new alert shows immediately (no 30s poll wait).
-      if (created?.id) {
-        globalMutate(
-          '/api/watchlist-alerts?active_only=false',
-          (cur) => (Array.isArray(cur) ? [created, ...cur] : cur),
-          { revalidate: true },
-        )
-      }
-      globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
+      const refused = alertRefusal(await createPriceAlert(body))
+      if (refused) chartToastRef.current?.(refused, REFUSAL_MS)
     } catch { /* non-fatal */ }
   }, [sym, resolvedTf])
 
@@ -9908,7 +9904,7 @@ function StockChartBody({
     [anchorWidth, anchorDate, replayCutoff, resolvedTf])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
-    bars, data, error, mutate, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data, error, retry: retryBars, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
@@ -10403,6 +10399,7 @@ function StockChartBody({
   const sessionExtPrice = (_sessionLive && _sessionLive.ext_session
     && Number.isFinite(_sessionLive.ext_price) && _sessionLive.ext_price > 0)
     ? _sessionLive.ext_price : null
+  const _extOvernight = !!(sessionExtPrice && _sessionLive.overnight)   // that print is an overnight one (20:00 to 04:00 ET)
   // Include-mode: synthesize/extend the D/W/M candle from extended-hours data.
   // replayCutoff (Custom-Period Sort replay) suppresses ALL live extended-hours session
   // preview — the candle, the freeze, and the Pre/Post right-axis tags — just like the
@@ -10424,6 +10421,11 @@ function StockChartBody({
   // toggle. Intraday has no synthetic session candle (that's D/W/M only); it just
   // gets the price-scale references, sourced straight from the live feed.
   const sessionTagsIntraday = sessionView != null && !_isDWM && _inExtWindow && !replayCutoff
+  // The word on the orange price tag. At night the extended quote is the overnight one, so D/W/M and regular-hours charts
+  // say so; an extended-hours chart's tag follows its own last candle instead, which is a post-market one (24H: `_ovLive`).
+  const _extTagWord = extTagWord({
+    session: marketSession, overnight: _ovLive || (_extOvernight && !(sessionTagsIntraday && showExtended)),
+  })
   // (sessionPreviewLastBar — the muted-white preview paint — is derived below, once
   // we know whether the session candle actually got applied to the bars.)
   // Writers A + D yield the D/W/M last bar to the memo-driven setData while owned.
@@ -11326,7 +11328,7 @@ function StockChartBody({
     // with its post-market prints, not spawn a new (empty) calendar-today bar.
     const _curSec = (marketSession === 'pre' || marketSession === 'post')
       ? anchorNoonSec(_extSess.anchorDate)
-      : Date.now() / 1000
+      : serverNow() / 1000
     const curTime = computeBarTime(resolvedTf, _curSec)
     return applySessionCandle(__heavy.filteredBars, { curTime, extAgg: sessionExtAgg, extPrice: sessionExtPrice, session: marketSession })
   }, [filteredBars, sessionCandleActive, resolvedTf, sessionExtAgg, sessionExtPrice, sessionExtReady, marketSession])
@@ -11473,12 +11475,12 @@ function StockChartBody({
     const effUp = boldCandles ? mbUp : modelBookLook ? BOLD_UP : cs.candles.upColor
     const effDown = boldCandles ? mbDown : modelBookLook ? BOLD_DOWN : cs.candles.downColor
     return computeSessionTagLines({
-      rthBars: __heavy.filteredBars, session: marketSession, extPrice,
+      rthBars: __heavy.filteredBars, extTitle: _extTagWord, extPrice,
       upColor: effUp, downColor: effDown, extColor: SESSION_EXT_COLOR,
     })
   }
   const sessionTagLines = useMemo(() => _sessionTagLinesFor(sessionExtPrice),
-    [sessionTagsActive, filteredBars, marketSession, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intraday (1m..1h) version of the Pre/Post tag. ONE tag only, by owner request:
   // during pre/post the price scale carries just the orange Pre/Post price — no
@@ -11507,11 +11509,11 @@ function StockChartBody({
     return [{
       price: extPx, color: SESSION_EXT_COLOR, lineWidth: 1, lineStyle: 0,
       axisLabelVisible: true, lineVisible: false,
-      title: _ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre', _sessionTag: 'ext',
+      title: _extTagWord, _sessionTag: 'ext',
     }]
   }
   const intradaySessionTagLines = useMemo(() => _intradaySessionTagLinesFor(sessionExtPrice),
-    [sessionTagsIntraday, sessionExtPrice, marketSession, _ovLive])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsIntraday, sessionExtPrice, _extTagWord])  // eslint-disable-line react-hooks/exhaustive-deps
   /** The session tags this chart shows for an ext price (daily OR intraday — mutually exclusive by timeframe). */
   const _activeSessionTagsFor = (extPrice) => {
     const d = _sessionTagLinesFor(extPrice)
@@ -14937,7 +14939,9 @@ function StockChartBody({
           const bs = engineRef.current?.binder?.bindings?.()
           if (!Array.isArray(bs)) return null
           const hit = bs.find((x) => x && x.instanceId === key && x.series)
-          return hit ? hit.series.getPane() : null
+          // …or the invisible one of an indicator that only draws (`engine/drawingAnchor.js`)
+          const only = hit ? hit.series : engineRef.current.binder.drawingAnchorOf(key)
+          return only ? only.getPane() : null
         } catch { return null }
       },
     }
@@ -15068,7 +15072,11 @@ function StockChartBody({
         // provide it draws no lines, labels or boxes and everything else — the
         // columns, the legend, the scan — is untouched. One canvas per INSTANCE,
         // because two copies of one indicator are two independent lifetimes.
-        createObjectLayer: (inst) => createObjectLayer({
+        createObjectLayer: (inst) => {
+          let layer = null
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() }, chart)
+          layer = createObjectLayer({
+          onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
@@ -15121,9 +15129,11 @@ function StockChartBody({
             // for its tables (a calculator's one-line pane).
             let pane = null
             let mainPane = null
+            let mineShown = []
             // ⭐ PIN TO SCALE — an instance on a scale of its own ("No scale", or a 3-07 own scale)
-            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'.
-            let priceHost = series
+            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'. One in a
+            // pane of its own places them there, by that pane's scale (`objectPriceMap.js`).
+            let maps = { own: { toY: (p) => series.priceToCoordinate(p), band: null }, over: null, follow: [series] }
             try {
               const rectOf = (lwPane) => {
                 const pel = lwPane?.getHTMLElement?.()
@@ -15134,22 +15144,48 @@ function StockChartBody({
               }
               const mine = (engineRef.current?.binder?.bindings?.() || [])
                 .filter((b) => b && b.instanceId === (inst && inst.instanceId) && b.series)
+              mineShown = mine.map((b) => b.series).filter((s) => s.options?.()?.visible !== false)
+              const anchor = mine.length ? null : engineRef.current?.binder?.drawingAnchorOf?.(inst && inst.instanceId)
+              if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
-              priceHost = objectPriceHost(mine, series)
-            } catch { pane = null; mainPane = null; priceHost = series }
+              maps = drawingMaps(mine, series, rectOf)
+            } catch { pane = null; mainPane = null }
+            // …and follows those scales: a paint is owed whenever one moves (`priceScaleWatch.js`)
+            scaleWatch.follow(...maps.follow)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
-              priceToY: (p) => priceHost.priceToCoordinate(p),
+              priceToY: maps.own.toY,
+              band: maps.own.band,
+              over: maps.over ? { priceToY: maps.over.toY, band: maps.over.band } : null,
               width: el ? el.clientWidth : 0,
               height: el ? el.clientHeight : 0,
               rightInset,
               pane,
               mainPane,
+              // ⭐ (2026-12-12) what a table nobody placed could hide: the bars in view of its pane, and this chart's
+              // own names and buttons (`objectTableCorner.js`). Asked only when a place is being chosen.
+              tableRoom: (own) => {
+                const box = own && pane ? pane : mainPane
+                const inOwn = own && pane && mainPane && pane.top !== mainPane.top
+                const cr = el.getBoundingClientRect()
+                const chrome = [legendRef.current, rangeBarRef.current, ...paneLegendRefs.current.values()].filter((n) => n && n.getBoundingClientRect)
+                // …and where this indicator's own name ends, in a pane of its own
+                const names = inOwn ? [...paneLegendRefs.current.values()].map((n) => n.getBoundingClientRect())
+                  .filter((r) => r.width > 0 && r.top - cr.top >= pane.top - 1 && r.bottom - cr.top <= pane.top + pane.height + 1) : []
+                return {
+                  beside: names.length ? Math.max(...names.map((r) => r.right - cr.left)) + 12 : null,
+                  marks: tableMarksOf(inOwn ? mineShown : [series], ts, box ? box.top : 0),
+                  avoid: chrome.map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+                    .map((r) => ({ left: r.left - cr.left, right: r.right - cr.left, top: r.top - cr.top, bottom: r.bottom - cr.top })),
+                }
+              },
             }
           },
-        }),
+          })
+          return layer
+        },
         plan: { noop: _noop, incr: _incr || _append, fresh: _freshChart },   // (an append writes update()s too: never spread)
         // ⭐⭐ (switch smoothness, 2026-11-20) a heavy pass may hand the indicator series it already drew their data
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the
@@ -18024,7 +18060,7 @@ function StockChartBody({
       // display shift; r.time is Unix seconds).
       if (typeof r.time !== 'number') return
       const barDay = Math.floor(adjustTime(r.time) / 86400)
-      const nowDay = Math.floor(adjustTime(Math.floor(Date.now() / 1000)) / 86400)
+      const nowDay = Math.floor(adjustTime(Math.floor(serverNow() / 1000)) / 86400)
       if (barDay !== nowDay) return
       publishChartReadout(symRef.current, {
         price: r.close,
@@ -18293,11 +18329,12 @@ function StockChartBody({
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
-  const showChartToast = useCallback((msg) => {
+  const showChartToast = useCallback((msg, ms = 1900) => {
     setChartToast(msg)
     clearTimeout(chartToastTimer.current)
-    chartToastTimer.current = setTimeout(() => setChartToast(null), 1900)
+    chartToastTimer.current = setTimeout(() => setChartToast(null), ms)
   }, [])
+  chartToastRef.current = showChartToast
 
   const openAddList = useCallback(async () => {
     setAddListOpen(true)
@@ -18323,13 +18360,10 @@ function StockChartBody({
     const last = arr.length ? arr[arr.length - 1]?.c : null
     const direction = (last != null && price < last) ? 'below' : 'above'
     try {
-      const r = await fetch('/api/watchlist-alerts', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }),
-      })
-      // Refresh every watchlist-alerts cache so the Alerts widget shows it instantly.
-      if (r.ok) globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
-      showChartToast(r.ok ? `Alert ${direction} ${price.toFixed(legendDigitsRef.current)}` : 'Alert failed')
+      const refused = alertRefusal(await createPriceAlert(
+        { sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }))
+      if (refused) showChartToast(refused, REFUSAL_MS)
+      else showChartToast(`Alert ${direction} ${price.toFixed(legendDigitsRef.current)}`)
     } catch { showChartToast('Alert failed') }
   }, [sym, showChartToast])
   altActionsRef.current = {
@@ -19384,7 +19418,7 @@ function StockChartBody({
       // key drew, so there is no pane to label; `undefined` = cannot tell, keep
       // the slot.
       let drawnAt = rendererPaneIndexOf(key,
-        engineRef.current && engineRef.current.binder ? engineRef.current.binder.bindings() : null,
+        engineRef.current && engineRef.current.binder ? engineRef.current.binder.paneBindings() : null,
         chipPaneHostRef.current)
       // ⭐ UCT RS 3-14 — nothing drew, but the arrangement reserved this key's band
       // (an empty placeholder pane at its slot): label the band, so the member
@@ -22546,7 +22580,7 @@ function StockChartBody({
       {showFatalError && (
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
         </div>
       )}
       {showNoData && (
@@ -22588,7 +22622,7 @@ function StockChartBody({
             Check the spelling. If it is a real ticker, it may be new or thinly traded;
             try again in a minute.
           </span>
-          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); mutate() }}>Retry</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => { setWarmingGaveUp(false); retryBars() }}>Retry</button>
         </div>
       )}
       {!loading && !showFatalError && selectedRangeEmpty && (
@@ -22650,7 +22684,7 @@ function StockChartBody({
             userSelect: 'none',
           }}
         >
-          {_ovLive ? 'Overnight' : marketSession === 'post' ? 'Post' : 'Pre'}
+          {_extTagWord}
         </div>
       )}
       {/* ── Dark Pool volume profile bars — uses series.priceToCoordinate() to
@@ -23149,7 +23183,8 @@ function StockChartBody({
         // so it reads with the scale's decimals ("EMA 9 0.000003512", not "0.00"). The resolved text travels on the
         // chip (`readout.chipValueText` prints a `valueText` first). A plot that declared its own unit or decimals
         // keeps them; a stock's chips are untouched (`legendDigits` is 2).
-        const priceChips = indChips.filter((c) => chipPaneHost(c) == null).map((c) => (
+        // ⭐ (2026-12-12) …and every indicator switched off, whichever pane it draws in (`priceStackChips`).
+        const priceChips = priceStackChips(indChips, chipPaneHost, (id) => findInstance(cs, id)?.hidden === true).map((c) => (
           legendDigits > 2 && c && typeof c.valueText !== 'string' && !c.format && c.compact !== true
             && c.valueHidden !== true && (c.decimals == null || c.decimals === 2)
             && typeof c.value === 'number' && Number.isFinite(c.value)
@@ -24321,6 +24356,7 @@ function StockChartBody({
           containerRef={containerRef}
           plan={chartIqPlan}
           candles={ohlcData}
+          canvas={canvasSample}
         />
       )}
       {/* Chart IQ is ON but this chart is not daily: say so (and offer the switch) instead of a switch that silently does nothing.

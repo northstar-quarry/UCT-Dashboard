@@ -15,7 +15,7 @@
 
 import { flushSync } from 'react-dom'
 import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
-import { noteServerDate, monoNow } from '../lib/serverClock'
+import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
 import { getQuotePush, whenQuotePush } from '../lib/quotePushGate'
 // lib/quotePush.js PUSH_HEALTHY_POLL_MS, restated here because the module is lazy (one number, railed by
 // lib/quotePush.lazy.test.js against the module's own export).
@@ -69,7 +69,7 @@ const _isMobile =
 export const CLOSED_INTERVAL_MS = 30000
 function _marketClosed() {
   try {
-    const s = sessionState(new Date())
+    const s = sessionState(new Date(serverNow()))
     return !(s.isOpen || s.isPremarket || s.isExtended)
   } catch {
     return false // an unreadable clock never slows a live market
@@ -84,7 +84,7 @@ function _marketClosed() {
 export const BOUNDARY_WINDOW_MS = 60000
 function _nearBoundary() {
   try {
-    const now = new Date()
+    const now = new Date(serverNow())
     const t = now.getTime()
     const s = sessionState(now)
     if (s.boundaryAt && t - s.boundaryAt.getTime() <= BOUNDARY_WINDOW_MS) return true

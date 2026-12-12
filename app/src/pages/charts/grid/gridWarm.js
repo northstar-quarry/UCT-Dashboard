@@ -12,6 +12,10 @@
 //
 // Modeled on peerFill.js: a pure factory, injected `warm`, fully unit-testable.
 
+/** How long the grid's tickers rest before every cell's every timeframe is warmed: the cell being worked in reads its own
+ *  first (useWorkedCellWarm, 300 ms after its ticker shows), and tickers typed one after another warm once. */
+export const GRID_WARM_REST_MS = 1500
+
 export function makeGridWarmer({ warm }) {
   let lastKey = null
   return {

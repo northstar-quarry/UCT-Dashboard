@@ -11,7 +11,7 @@
 // tree is evaluated twice, A as built and B with each such running value STARTED LATER (its argument `NaN` on the bars
 // the walk found unknown, each site `NaN` on its own: the engine's own "this series starts later", ruling 1), and a bar
 // where A and B are not bit-equal (ruling 2: `listingSame`, no tolerance) is withheld beside the walk's own bars, by the
-// walk's code. Over `MAX_RECURRENCE_STEPS` (`twoStartSteps`) B is not run and a running value is withheld from its first
+// walk's code. Over a bound (`twoStartSteps`; tests set one, none ships since 2026-12-12) B is not run and a running value is withheld from its first
 // unknown bar on (ruling 4's bound), never drawn.
 //
 // ⭐ THE ACCEPTANCE MEASURE IS IN THE RAIL: every case is computed on the cut chart AND on the same series with 200 earlier
@@ -195,9 +195,9 @@ describe('⭐ what moved, by name', () => {
   })
 })
 
-describe('⭐ ruling 4: bounded like MAX_RECURRENCE_STEPS, over it withheld from the first unknown bar on', () => {
-  it('the bound is the recurrence ceiling, and a small tree on 260 bars is far inside it', () => {
-    expect(twoStartSteps(call('ema', merge(HIGH), num(3)), BARS.length)).toBeLessThan(MAX_RECURRENCE_STEPS)
+describe('⭐ ruling 4: over a bound (none ships since 2026-12-12) withheld from the first unknown bar on', () => {
+  it('the count is nodes and warm-ups, per bar', () => {
+    expect(MAX_RECURRENCE_STEPS).toBeGreaterThan(0)
     expect(twoStartSteps(call('ema', merge(HIGH), num(3)), 10)).toBe(4 * 10)
   })
   it('over the bound a running value is withheld from its first unknown bar on, never drawn from a guessed start', () => {

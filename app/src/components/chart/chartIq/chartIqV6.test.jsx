@@ -235,13 +235,19 @@ describe('bowl curve', () => {
   })
 })
 
-describe('chartIqStyle.json is the v7 table', () => {
-  it('names the v7 colours (VISUAL.md; equal to common.STYLE, tests/test_chart_iq_v6_style.py)', () => {
-    expect(STYLE.sr.support).toBe('#3fb950'); expect(STYLE.sr.resistance).toBe('#f85149')
-    expect(STYLE.trend.color).toBe('#e6edf3'); expect(STYLE.pattern.color).toBe('#c792ea')
-    expect(STYLE.pattern.pivot).toBe('#ffcc4d'); expect(STYLE.gap.untagged.edge).toBe('#9aa0a6')
-    expect(STYLE.gap.tagged_up.edge).toBe('#00ff00'); expect(STYLE.gap.tagged_down.edge).toBe('#ff0000')
-    expect(STYLE.gap.today_up.edge).toBe('#00e5ff'); expect(STYLE.gap.today_down.edge).toBe('#b26bff')
+describe('chartIqStyle.json is the v8 table (UCT Signature, owner 12/10)', () => {
+  it('up / down are the Signature pair, reference lines grey, the event AVWAP steel-blue', () => {
+    expect(STYLE.sr.support).toBe('#3fbf9a'); expect(STYLE.sr.resistance).toBe('#e8665a')
+    expect(STYLE.gap.tagged_up.edge).toBe('#3fbf9a'); expect(STYLE.gap.tagged_down.edge).toBe('#e8665a')
+    expect(STYLE.trend.color).toBe('#a9a59b'); expect(STYLE.gap.untagged.edge).toBe('#93939a')
+    expect(STYLE.ref.avwap_event).toBe('#6ba3be'); expect(STYLE.theme.font).toBe('Instrument Sans')
+  })
+  it('gold (var(--ut-gold)) only on the key call: the pivot, its buy zone and the setup triangle; never on the rest', () => {
+    const gold = '#dcbb5e'
+    expect(STYLE.pattern.pivot).toBe(gold); expect(STYLE.pattern.setup).toBe(gold)
+    const all = JSON.stringify(STYLE).toLowerCase()
+    expect(all.split(gold).length - 1).toBe(2)
+    expect(all).not.toMatch(/#00ff00|#ff0000|#00e5ff|#b26bff|#f778ba|#c792ea/)   // the neon of v7 is gone
   })
 })
 
@@ -356,8 +362,9 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
   it('the panel control writes the view through onLayer and remembers it', () => {
     const seen = []
     render(<ChartIqViewToggle layers={defaultAreas()} onLayer={(id, v) => seen.push([id, v])} />)
-    expect(screen.getByRole('button', { name: 'Full' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Focus' }))
+    expect(screen.getByTestId('chart-iq-view').getAttribute('data-view')).toBe('full')
+    fireEvent.click(screen.getByRole('button', { name: 'View: Full' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Focus' }))
     expect(seen).toEqual([['view', 'focus']])
     expect(window.localStorage.getItem(VIEW_KEY)).toBe('focus')
     window.localStorage.removeItem(VIEW_KEY)
@@ -419,6 +426,16 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
     expect(container.querySelector('[data-testid="chart-iq-now-chip"]').textContent).toContain('Kell: ')
     expect(buildPlan({ ...FIX, plan: PLAN }, TIMES, defaultAreas(), { weekly: true }).plan).toBeNull()
     expect(container.querySelector('[data-testid="chart-iq-plan-card"]').textContent).not.toMatch(/odds|win rate|probab|target/i)
+  })
+  it('starts folded to its one-line header (owner 12/10: open, it covered a third of the chart); opening it sticks', () => {
+    window.localStorage.removeItem('uct.chartIq.planCardOpen')
+    render(<ChartIqPlanCard plan={PLAN} />)
+    expect(screen.getByTestId('chart-iq-plan-toggle').getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
+    expect(screen.getByTestId('chart-iq-plan-card').textContent).toMatch(/trigger/)
+    fireEvent.click(screen.getByTestId('chart-iq-plan-toggle'))
+    expect(window.localStorage.getItem('uct.chartIq.planCardOpen')).toBe('1')
+    window.localStorage.removeItem('uct.chartIq.planCardOpen')
   })
   it('without a trigger the card says so', () => {
     window.localStorage.setItem('uct.chartIq.planCardOpen', '1')

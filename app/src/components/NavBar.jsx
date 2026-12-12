@@ -12,6 +12,7 @@ import { TERMINAL_PATH } from '../pages/terminal/terminalGate'
 import styles from './NavBar.module.css'
 import uctLogo from './brand/assets/mark3d-still.webp'
 import { useMarkTurn, MarkTurn } from './brand/MarkTurn'
+import useSupportUnread from '../hooks/useSupportUnread'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -141,6 +142,8 @@ export default function NavBar({ onOpenPalette }) {
   // Pulse chat volume is deliberately NOT counted here (it would be permanent noise
   // during market hours); its aliveness shows inside /community via The Tape.
   const floorUnread = (communityUnread?.total || 0) + (communityStatus?.mentions_unseen || 0)
+  // A reply from support the member has not opened yet.
+  const supportUnread = useSupportUnread(Boolean(user))
 
   // One item's row — pulled out of the group loop below so grouping doesn't
   // duplicate the locked/badge logic per group.
@@ -186,6 +189,12 @@ export default function NavBar({ onOpenPalette }) {
         {item.to === '/community' && floorUnread > 0 && (
           <span className={styles.compassBadge} title={`${floorUnread} unread`}>
             {floorUnread > 9 ? '9+' : floorUnread}
+          </span>
+        )}
+        {item.to === '/support' && supportUnread > 0 && (
+          <span className={styles.compassBadge} data-support-unread=""
+                title={`${supportUnread} new ${supportUnread === 1 ? 'reply' : 'replies'} from support`}>
+            {supportUnread > 9 ? '9+' : supportUnread}
           </span>
         )}
       </NavLink>

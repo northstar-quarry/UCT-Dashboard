@@ -2381,15 +2381,15 @@ def building() -> bool:
     return _building.is_set()
 
 
-def nightly(asof: date, *, forced: bool = False) -> dict:
+def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     _building.set()
     try:
-        return _nightly(asof, forced=forced)
+        return _nightly(asof, forced=forced, **({"now": now} if now is not None else {}))
     finally:
         _building.clear()
 
 
-def _nightly(asof: date, *, forced: bool = False) -> dict:
+def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     """One session's build: the long-tail 1m pass, the intraday completion pass (5m / 15m fetched,
     30m / 60m derived: `ffseed_intraday`), the build and publish, the marker, then the 1m retention.
     Neither pass nor the retention can stop a publish: what the intraday pass did not prove complete is
@@ -2402,7 +2402,8 @@ def _nightly(asof: date, *, forced: bool = False) -> dict:
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
         try:
-            onemin.run_pass(asof)
+            # the build's own pass: never past FFSEED_1M_BUILD_BY_MIN on the as-of evening (ffseed_onemin.run_pass)
+            onemin.run_pass(asof, now=now, build=True)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m backfill failed (building with what the store has)")
     if intraday.enabled():
@@ -2478,7 +2479,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
         log.exception("[ffseed] the no_provider_data withdrawal failed (retried next tick)")
     forced = forced_rebuild_due(now)
     if forced is not None:
-        m = nightly(forced, forced=True)
+        m = nightly(forced, forced=True, now=now)
         _write_forced(force_token(os.environ.get("FFSEED_FORCE_ASOF", ""), forced))
         if m.get("refused"):
             from api.services import ffseed_intraday as intraday
@@ -2496,7 +2497,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
                         "date (%s); %s", forced, sorted(m["refused"]), _forced_path(), then)
         return m
     if should_build(now):
-        return nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN))
+        return nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN), now=now)
     retry = gated_retry_due(now)
     if retry is not None:
         return retry_gated(retry, now)
@@ -2506,9 +2507,27 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     due = onemin.pass_due(now)
     if due is not None:
         try:
-            onemin.run_pass(due)
+            onemin.run_pass(due, now=now)
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m pass failed (the build's own pass retries it)")
+        return None
+    # (2026-12-11) the post-market the 1m pass stored before it read past the regular close: once, after the night's work
+    catchup = onemin.catchup_due(now)
+    if catchup is not None:
+        try:
+            onemin.eth_catchup(catchup)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] 1m post-market catch-up failed (the next tick resumes it)")
+        return None
+    # (2026-12-11) the extended packs' 5m / 15m (30m / 60m) post-market over the packs' own window: once, after the
+    # session's extended packs are out (ffseed_intraday THE EXTENDED PACKS' POST-MARKET CATCH-UP)
+    from api.services import ffseed_intraday as intraday
+    eth_catchup = intraday.eth_catchup_due(now)
+    if eth_catchup is not None:
+        try:
+            intraday.eth_catchup(eth_catchup)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] extended packs' post-market catch-up failed (the next tick resumes it)")
     return None
 
 
@@ -2544,7 +2563,20 @@ def _loop() -> None:
         _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
+        share_steps()
         time.sleep(_SLEEP_SECONDS)
+
+
+def share_steps() -> None:
+    """(2026-12-11) bars-api's rows, once both packs are out (each never raises). ⛔ THE SETTLE'S FIRST, THE SPIKE
+    REPAIR'S LAST (review of #4806): a settled row is the vendor's bar, wick and all, written with its own check instant
+    (no late-wick rule), so in one pass it must never land AFTER the spike repair's high / low (settle_share also keeps
+    the worker's high / low on a repaired key). (2026-12-11) THE PACK RECONCILE FIRST: bars-api's stored rows where
+    the packs differ (PACK_RECONCILE); the settle's and the spike repair's own rows land after it."""
+    from api.services import pack_reconcile, settle_share, spike_share
+    pack_reconcile.run_due()    # bars-api's rows where the published packs differ from its store (PACK_RECONCILE)
+    settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
+    spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
 
 def _loop_once() -> None:

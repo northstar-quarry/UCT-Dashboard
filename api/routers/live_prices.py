@@ -1198,7 +1198,8 @@ def get_live_prices(
     # alerts against them would re-test targets the live session already settled.
     try:
         from api.services.watchlist_alert_service import run_alert_check
-        live_only = {k: v for k, v in result.items() if not v.get("market_closed")}
+        # (`stale`: a breadth value of an earlier session, `breadth_symbols.latest_quotes`)
+        live_only = {k: v for k, v in result.items() if not v.get("market_closed") and not v.get("stale")}
         if live_only:
             run_alert_check(live_only)
     except Exception:

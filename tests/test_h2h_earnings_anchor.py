@@ -102,5 +102,7 @@ def test_every_lane_is_told_the_last_earnings_is_one_anchor():
     from api.services import data_catalogue
     rule = data_catalogue.days_since_rule()
     assert "EV-FRL-D0" in rule and "ONE REPORT OR EACH" in rule and "never restarted at every report" in rule
+    # (2026-12-11, event_memory-024) a running value read bar by bar since the last report restarts at EACH report
+    assert "AS OF THAT BAR" in rule and "restarts at EACH report" in rule and "every-report days-since read" in rule
     assert rule in data_catalogue.index_text()
     assert cookbook.blocks_for("anchor a vwap to the last earnings print, with 1 and 2 sigma bands")[0]["id"] ==         "anchored_vwap"

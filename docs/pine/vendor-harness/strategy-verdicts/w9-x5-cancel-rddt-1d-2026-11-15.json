@@ -29,6 +29,7 @@
   "B-EXIT-LIFE",
   "B-FIFO",
   "B-FILL",
+  "B-LEVEL-TICK",
   "B-MARGIN",
   "B-MARKET",
   "B-ORDER",
@@ -36,6 +37,7 @@
   "B-QTY",
   "B-ROUND",
   "B-SIG",
+  "B-TICK-PRICES",
   "B-TXT-CLOSE-ALL-ID",
   "B-VAL"
  ],

@@ -58,6 +58,8 @@
 // answer to "which scale do the candles own", consumed here so that the
 // complete option set can name `priceScaleId` even when a caller supplies no
 // placement at all.
+import { guidesStyled, withDrawnColours } from './drawnColours'
+import { withLevelNumbers } from './numberSettings.js'
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
@@ -242,7 +244,8 @@ export function effectiveColourFor(def, key, value) {
   return withAlphaByte(value, Number(plot.opacity)) || value
 }
 
-export function resolvePlotForInstance(plot, inputs, { pickReplacesOpacity = false } = {}) {
+export function resolvePlotForInstance(rawPlot, inputs, { pickReplacesOpacity = false } = {}) {
+  const plot = withLevelNumbers(rawPlot, inputs)
   const refs = plot && plot.$refs
   if (!refs || !inputs) return plot
 
@@ -281,17 +284,19 @@ export function resolvePlotForInstance(plot, inputs, { pickReplacesOpacity = fal
     if (pickReplacesOpacity && field === 'color' && !storedOpacityApplies(plot, v)) delete out.opacity
   }
 
-  if (Array.isArray(refs.levels) && Array.isArray(plot.levels)) {
-    let levels = null
-    for (let i = 0; i < refs.levels.length; i++) {
-      const key = refs.levels[i]
+  // per ELEMENT: a guide's levels, and (2026-12-12, lane U) the colours of an N-way palette
+  for (const field of ['levels', 'colorPalette']) {
+    if (!Array.isArray(refs[field]) || !Array.isArray(plot[field])) continue
+    let list = null
+    for (let i = 0; i < refs[field].length; i++) {
+      const key = refs[field][i]
       if (!key) continue
       const v = inputs[key]
       if (v === undefined) continue
-      levels = levels || [...plot.levels]
-      levels[i] = v
+      list = list || [...plot[field]]
+      list[i] = v
     }
-    if (levels) { out = out || { ...plot }; out.levels = levels }
+    if (list) { out = out || { ...plot }; out[field] = list }
   }
 
   return out || plot
@@ -1046,8 +1051,11 @@ function packedOf(plot) {
   // repaints a column that holds the chart's theme colour
   const theme = p.theme && typeof p.theme === 'object' ? p.theme : null
   // (a plan with no theme keeps its old shape exactly: `{transparency, sig}`)
-  if (!theme) return { transparency, sig: `packed|${transparency}` }
-  return { transparency, theme, sig: `packed|${transparency}|${theme.fg || ''}/${theme.bg || ''}` }
+  // the member's own colours for this chart (`drawnColours.js`), and their signature
+  const own = typeof p.recolour === 'function' ? { recolour: p.recolour } : null
+  const ownSig = own && p.recolourSig ? `|${p.recolourSig}` : ''
+  if (!theme) return { transparency, ...own, sig: `packed|${transparency}${ownSig}` }
+  return { transparency, theme, ...own, sig: `packed|${transparency}|${theme.fg || ''}/${theme.bg || ''}${ownSig}` }
 }
 
 /** ⭐⭐ ENGINE 84 (CO-2) — a colour plan (a plot, a paint, a band's fill spec) whose per-bar colours
@@ -1077,6 +1085,7 @@ export function packedPointColour(packed, c) {
     if (typeof drawn !== 'string') return null
     hex = drawn
   }
+  if (packed.recolour) hex = packed.recolour(hex)
   if (packed.transparency === null || hex.length !== 7) return hex
   // ⛔ EXACT INTEGER ARITHMETIC, the vendor fold's own (`compare.mjs::
   // withStyleTransparency`: round((100 − t) / 100 × 255)). `withObjectTransparency`
@@ -1282,9 +1291,11 @@ export function planBindings(instances, registry, prevBindings, opts) {
     }
     // ⭐ e96 — a guide's colour may be a THEME REFERENCE (a Pine `hline` whose style is not reproduced is
     // drawn in the chart's neutral ink, `hlineLevels.js`), resolved against this chart as a plot's is.
-    const guides = guidePlots(def)
+    // ⭐ (2026-12-12) "Guide lines", per indicator: off takes every fixed level of it away
+    const guides = guidesStyled((inst.presentation && inst.presentation.guideLines === false ? [] : guidePlots(def))
       .filter(p => plotActiveFor(p, def, inst.inputs, declared) && !(plotHidden && plotHidden(p, def, inst.inputs)))
-      .map(p => withThemeColour(resolvePlotForInstance(p, inst.inputs), theme))
+      .map(p => resolvePlotForInstance(p, inst.inputs)), inst)
+      .map(p => withThemeColour(p, theme))
     const guideSig = guideSignature(guides)
     let first = true
 
@@ -1308,9 +1319,9 @@ export function planBindings(instances, registry, prevBindings, opts) {
       // cannot mean has to be clamped HERE too — otherwise the plan would create
       // a candlestick the binder then refuses to feed.
       const srcCap = sourceCapability ? sourceCapability(inst) : null
-      const plot = withLevelsInAutoscale(presentedPlot(withThemeColour(resolvePlotForInstance(
+      const plot = withLevelsInAutoscale(presentedPlot(withThemeColour(withDrawnColours(resolvePlotForInstance(
         plotLineStyle ? plotLineStyle(rawPlot, def, inst.inputs) : rawPlot, inst.inputs,
-        { pickReplacesOpacity: !!(def && def.meta && def.meta.recurrenceOrigin === 'pine') }), theme, houseDocument(def)), inst,
+        { pickReplacesOpacity: !!(def && def.meta && def.meta.recurrenceOrigin === 'pine') }), inst), theme, houseDocument(def)), inst,
         { ohlcCapable: !!(ohlcCapable && ohlcCapable(inst)),
           candles,
           // ⛔ THE SOURCE ANSWER REACHES THE PLAN, NOT ONLY THE MENU. `poolKey` picks

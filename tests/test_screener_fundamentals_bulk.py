@@ -701,7 +701,9 @@ def _source_key_sets(monkeypatch, tmp_path) -> dict:
     monkeypatch.setattr(sector_earnings, "held_copies", lambda syms: iter([("AAA", {"quarters": [
         {"reported": True, "report_date": "2026-11-05", "fiscal_year": 2026, "fiscal_quarter": 3,
          "eps_basis": "consensus_comparable", "eps_actual": 1.10, "eps_estimate": 1.00,
-         "eps_surprise_pct": 10.0, "eps_surprise_abs": 0.10}]})]))
+         "eps_surprise_pct": 10.0, "eps_surprise_abs": 0.10, "rev_surprise_pct": 2.0}],
+        "estimates": [{"fiscal_year": 2026, "fiscal_quarter": 4, "eps_estimate": 1.2, "eps_yoy_pct": 20.0,
+                       "rev_yoy_pct": 9.0, "guide_eps": [1.25, 1.3]}]})]))
     _held_days = [{"date": (_bif_session - _dt.timedelta(days=k)).isoformat(), "state": "complete"}
                   for k in range(40) if (_bif_session - _dt.timedelta(days=k)).weekday() < 5]
     monkeypatch.setattr(insider_clusters_sec, "held_purchases", lambda today=None: ({

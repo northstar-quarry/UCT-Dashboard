@@ -814,14 +814,18 @@ def get_user_activity(user_id: str, limit: int = 20) -> list[dict]:
         conn.close()
 
 
-def submit_feedback(user_id: str, email: str, page: str, message: str, rating: int = None) -> dict:
-    """Insert a feedback entry."""
+FEEDBACK_KINDS = ("idea", "bug", "praise", "other")
+
+
+def submit_feedback(user_id: str, email: str, page: str, message: str, rating: int = None, kind: str = None) -> dict:
+    """Insert a feedback entry. `kind` is what the member said it is (idea, bug, praise, other); unknown reads as None."""
     fb_id = str(uuid.uuid4())
+    kind = kind if kind in FEEDBACK_KINDS else None
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT INTO feedback (id, user_id, email, page, message, rating) VALUES (?, ?, ?, ?, ?, ?)",
-            (fb_id, user_id, email, page, message, rating),
+            "INSERT INTO feedback (id, user_id, email, page, message, rating, kind, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'new')",
+            (fb_id, user_id, email, page, message, rating, kind),
         )
         conn.commit()
         return {"id": fb_id, "ok": True}
@@ -834,11 +838,29 @@ def get_recent_feedback(limit: int = 50) -> list[dict]:
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, user_id, email, page, message, rating, created_at "
+            "SELECT id, user_id, email, page, message, rating, kind, COALESCE(status, 'new') AS status, ticket_id, created_at "
             "FROM feedback ORDER BY created_at DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_feedback(fb_id: str) -> dict | None:
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM feedback WHERE id = ?", (fb_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def mark_feedback_replied(fb_id: str, ticket_id: str) -> None:
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE feedback SET status = 'replied', ticket_id = ? WHERE id = ?", (ticket_id, fb_id))
+        conn.commit()
     finally:
         conn.close()
 
@@ -1434,10 +1456,14 @@ def get_user_tickets(user_id: str) -> list[dict]:
     conn = get_connection()
     try:
         rows = conn.execute(
+            # The team's internal notes (sender_role 'note') are never the member's to see: not counted, not previewed.
+            # `unread`: we wrote after the member last opened the thread (on any device: it is kept on the server).
             "SELECT t.*, "
-            "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
+            "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
+            "(SELECT message FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message, "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
+            "EXISTS (SELECT 1 FROM ticket_messages a WHERE a.ticket_id = t.id AND a.sender_role = 'admin' "
+            "        AND a.created_at > COALESCE(t.member_seen_at, '')) as unread "
             "FROM support_tickets t WHERE t.user_id = ? ORDER BY t.updated_at DESC",
             (user_id,),
         ).fetchall()
@@ -1447,7 +1473,8 @@ def get_user_tickets(user_id: str) -> list[dict]:
 
 
 def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
-    """Get a ticket with all messages. If user_id provided, verify ownership."""
+    """Get a ticket with all messages. If user_id provided, verify ownership, and leave out the team's internal notes
+    (a member's view never carries them)."""
     conn = get_connection()
     try:
         ticket = conn.execute(
@@ -1462,10 +1489,169 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
         messages = conn.execute(
             "SELECT tm.*, u.email, u.display_name FROM ticket_messages tm "
             "LEFT JOIN users u ON tm.sender_id = u.id "
-            "WHERE tm.ticket_id = ? ORDER BY tm.created_at ASC, tm.rowid ASC",
+            "WHERE tm.ticket_id = ? " + ("AND tm.sender_role != 'note' " if user_id else "") +
+            "ORDER BY tm.created_at ASC, tm.rowid ASC",
             (ticket_id,),
         ).fetchall()
         return {"ticket": dict(ticket), "messages": [dict(m) for m in messages]}
+    finally:
+        conn.close()
+
+
+def mark_ticket_seen(ticket_id: str, who: str) -> None:
+    """Stamp when the member (`who='member'`) or the team (`who='admin'`) last read a thread. Written only when there is
+    something newer than the last stamp, so a thread left open and polling does not write on every poll."""
+    col = {"member": "member_seen_at", "admin": "admin_seen_at"}[who]
+    conn = get_connection()
+    try:
+        conn.execute(
+            f"UPDATE support_tickets SET {col} = CURRENT_TIMESTAMP WHERE id = ? AND "
+            f"({col} IS NULL OR {col} <= (SELECT MAX(created_at) FROM ticket_messages WHERE ticket_id = ?) "
+            f" OR {col} <= updated_at)",
+            (ticket_id, ticket_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def count_unread_tickets(user_id: str) -> int:
+    """How many of a member's conversations have a reply from us they have not opened yet (the Support badge)."""
+    conn = get_connection()
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) FROM support_tickets t WHERE t.user_id = ? AND EXISTS ("
+            " SELECT 1 FROM ticket_messages a WHERE a.ticket_id = t.id AND a.sender_role = 'admin'"
+            " AND a.created_at > COALESCE(t.member_seen_at, ''))",
+            (user_id,),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+RATINGS = {1: "Not good", 2: "Okay", 3: "Great"}
+
+
+def rate_ticket(ticket_id: str, rating: int, comment: str = "") -> dict:
+    """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good)."""
+    if rating not in RATINGS:
+        raise ValueError("rating must be 1, 2 or 3")
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE support_tickets SET rating = ?, rating_comment = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (rating, (comment or "").strip()[:2000] or None, ticket_id),
+        )
+        conn.commit()
+        return {"ok": True, "rating": rating}
+    finally:
+        conn.close()
+
+
+def _parse_ts(v):
+    try:
+        d = datetime.fromisoformat(str(v).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
+    """Median time from a member writing in to our first reply, over conversations opened in the last `days` days that
+    we have answered. This is what a member is told to expect, so it is measured, never typed."""
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT t.created_at, (SELECT MIN(a.created_at) FROM ticket_messages a"
+            "  WHERE a.ticket_id = t.id AND a.sender_role = 'admin') AS first_reply "
+            "FROM support_tickets t WHERE t.created_at >= ?",
+            (since,),
+        ).fetchall()
+    finally:
+        conn.close()
+    waits = []
+    for r in rows:
+        a, b = _parse_ts(r["created_at"]), _parse_ts(r["first_reply"])
+        if a and b and b >= a:
+            waits.append((b - a).total_seconds() / 60)
+    waits.sort()
+    if not waits:
+        return {"median_minutes": None, "sample": 0}
+    mid = len(waits) // 2
+    median = waits[mid] if len(waits) % 2 else (waits[mid - 1] + waits[mid]) / 2
+    return {"median_minutes": round(median, 1), "sample": len(waits)}
+
+
+def satisfaction_summary(days: int = 90) -> dict:
+    """Ratings members gave resolved conversations in the last `days` days: how many, and the share rated Great."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        r = conn.execute(
+            "SELECT COUNT(*) AS n, SUM(rating = 3) AS great, SUM(rating = 1) AS bad FROM support_tickets "
+            "WHERE rating IS NOT NULL AND rated_at >= ?",
+            (since,),
+        ).fetchone()
+    finally:
+        conn.close()
+    n = r["n"] or 0
+    return {"rated": n, "great": r["great"] or 0, "not_good": r["bad"] or 0,
+            "great_pct": round(100 * (r["great"] or 0) / n) if n else None}
+
+
+def member_support_context(user_id: str, exclude_ticket: str | None = None) -> dict:
+    """Who the team is answering: plan, when they joined, and their other conversations."""
+    conn = get_connection()
+    try:
+        u = conn.execute("SELECT created_at, last_login_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        s = conn.execute(
+            "SELECT plan, status FROM subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", (user_id,)
+        ).fetchone()
+        others = conn.execute(
+            "SELECT id, subject, status, created_at, rating FROM support_tickets WHERE user_id = ? AND id != ? "
+            "ORDER BY created_at DESC LIMIT 10",
+            (user_id, exclude_ticket or ""),
+        ).fetchall()
+        return {
+            "joined_at": u["created_at"] if u else None,
+            "last_login_at": u["last_login_at"] if u else None,
+            "plan": s["plan"] if s else None,
+            "plan_status": s["status"] if s else None,
+            "other_tickets": [dict(o) for o in others],
+        }
+    finally:
+        conn.close()
+
+
+def list_saved_replies() -> list[dict]:
+    conn = get_connection()
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, title, body, created_at FROM support_saved_replies ORDER BY title COLLATE NOCASE").fetchall()]
+    finally:
+        conn.close()
+
+
+def create_saved_reply(title: str, body: str, created_by: str) -> dict:
+    rid = str(uuid.uuid4())
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO support_saved_replies (id, title, body, created_by) VALUES (?, ?, ?, ?)",
+                     (rid, title, body, created_by))
+        conn.commit()
+        return {"id": rid, "title": title, "body": body}
+    finally:
+        conn.close()
+
+
+def delete_saved_reply(reply_id: str) -> bool:
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM support_saved_replies WHERE id = ?", (reply_id,))
+        conn.commit()
+        return cur.rowcount > 0
     finally:
         conn.close()
 
@@ -1479,29 +1665,31 @@ def add_ticket_message(ticket_id: str, sender_id: str, message: str, sender_role
             "INSERT INTO ticket_messages (id, ticket_id, sender_id, sender_role, message) VALUES (?, ?, ?, ?, ?)",
             (msg_id, ticket_id, sender_id, sender_role, message),
         )
-        conn.execute(
-            "UPDATE support_tickets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (ticket_id,),
-        )
+        if sender_role != "note":   # an internal note is not news to the member: their "Updated" time stays put
+            conn.execute(
+                "UPDATE support_tickets SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (ticket_id,),
+            )
         conn.commit()
         return {"id": msg_id, "message": message, "sender_role": sender_role}
     finally:
         conn.close()
 
 
-def update_ticket_status(ticket_id: str, status: str, priority: str = None) -> dict:
-    """Admin: update ticket status and optionally priority."""
+def update_ticket_status(ticket_id: str, status: str, priority: str = None, resolved_by: str = "admin") -> dict:
+    """Update ticket status and optionally priority. `resolved_by` records who closed it ('admin' or 'member')."""
+    who = resolved_by if status == "resolved" else None
     conn = get_connection()
     try:
         if priority:
             conn.execute(
-                "UPDATE support_tickets SET status = ?, priority = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, priority, ticket_id),
+                "UPDATE support_tickets SET status = ?, priority = ?, resolved_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, priority, who, ticket_id),
             )
         else:
             conn.execute(
-                "UPDATE support_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, ticket_id),
+                "UPDATE support_tickets SET status = ?, resolved_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, who, ticket_id),
             )
         conn.commit()
         return {"ok": True}
@@ -1509,14 +1697,26 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None) -> d
         conn.close()
 
 
-def get_all_tickets(status_filter: str = None, limit: int = 50) -> list[dict]:
+_WAITING_SINCE_SQL = (
+    # When an unresolved ticket started waiting on us: the member's FIRST message after our last reply (or ever, if we
+    # never replied). NULL when we spoke last. A member who writes twice has not waited less. Internal notes are
+    # neither: they do not answer the member and are not the member writing.
+    "(SELECT MIN(m.created_at) FROM ticket_messages m"
+    "  WHERE m.ticket_id = t.id AND m.sender_role = 'user'"
+    "    AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
+    "                                 WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), ''))"
+)
+
+
+def get_all_tickets(status_filter: str = None, limit: int = 200) -> list[dict]:
     """Admin: get all tickets with user info."""
     conn = get_connection()
     try:
         query = (
             "SELECT t.*, u.email, u.display_name, "
-            "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id) as message_count, "
-            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender "
+            "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
+            "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
+            "CASE WHEN t.status != 'resolved' THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
@@ -1548,18 +1748,15 @@ def get_ticket_stats() -> dict:
         # "open" tickets cannot (an open ticket we answered an hour ago is not waiting on us).
         waiting, oldest = conn.execute(
             "SELECT COUNT(ws), MIN(ws) FROM ("
-            "  SELECT (SELECT MIN(m.created_at) FROM ticket_messages m"
-            "          WHERE m.ticket_id = t.id AND m.sender_role != 'admin'"
-            "            AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
-            "                                         WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), '')"
-            "         ) AS ws"
+            "  SELECT " + _WAITING_SINCE_SQL + " AS ws"
             "  FROM support_tickets t WHERE t.status != 'resolved'"
             ")"
         ).fetchone()
-        return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved,
-                "waiting": waiting or 0, "oldest_waiting_at": oldest}
     finally:
         conn.close()
+    return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved,
+            "waiting": waiting or 0, "oldest_waiting_at": oldest,
+            "first_reply": response_time_summary(), "satisfaction": satisfaction_summary()}
 
 
 # ── FAQ helpfulness votes ────────────────────────────────────────────────────

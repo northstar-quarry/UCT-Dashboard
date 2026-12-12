@@ -80,4 +80,27 @@ describe('prefetchPanel', () => {
     expect(() => prefetchPanel('MU', { fetcher: vi.fn() })).not.toThrow()
     await expect(takeNewsPrefetch(newsKey('MU'))).resolves.toBeNull()
   })
+
+  it('never sends a second copy of a request the open panel already has out', async () => {
+    global.fetch = vi.fn(() => Promise.resolve({ status: 200 }))
+    const { renderHook, waitFor } = await import('@testing-library/react')
+    const useSWR = (await import('swr')).default
+    const key = panelKeys('DUPE1')[2]
+    let release
+    const panel = vi.fn(() => new Promise((r) => { release = r }))
+    renderHook(() => useSWR(key, panel))
+    await waitFor(() => expect(panel).toHaveBeenCalledTimes(1))
+    const head = vi.fn(() => Promise.resolve({}))
+    prefetchPanel('DUPE1', { fetcher: head })
+    expect(head.mock.calls.map((c) => c[0])).not.toContain(key)
+    expect(head).toHaveBeenCalledTimes(panelKeys('DUPE1').length - 1)
+    release({ quarters: [] })
+  })
+
+  it('still gives a head start when nothing is asking yet', () => {
+    global.fetch = vi.fn(() => Promise.resolve({ status: 200 }))
+    const head = vi.fn(() => Promise.resolve({}))
+    prefetchPanel('FRESH1', { fetcher: head })
+    expect(head).toHaveBeenCalledTimes(panelKeys('FRESH1').length)
+  })
 })

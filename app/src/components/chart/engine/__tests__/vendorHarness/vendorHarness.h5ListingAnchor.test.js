@@ -70,8 +70,10 @@ describe('⭐ H5 — `ta.change(time("M"|"W"))` from the listing, on the host la
   it('⛔ CONTROL: NOT from the listing, the first 251 bars are still not served', () => {
     const p = item(graded({ startsAtBar0: false }).verdict, 'L03 highestSince month')
     expect(p.stats.matching).toBe(385)
-    expect(p.stats.naMismatches).toBe(251)
-    expect(p.stats.warmup.divergent).toBe(251)
+    // (2026-12-12) 6 of the 251 are the `var`'s own bars before its first reset: named per bar now (`var-origin:bars`), so
+    // they are graded withheld by name, not as a blank that differs
+    expect([p.stats.naMismatches, p.stats.withheldBars]).toEqual([245, 6])
+    expect(p.stats.warmup.divergent).toBe(245)
     expect(p.stats.steady.divergent).toBe(0)
   })
 })

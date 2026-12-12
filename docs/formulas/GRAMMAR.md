@@ -67,6 +67,7 @@ says which name and why — it never guesses a meaning.
 | `isconfirmed` | 1 on a bar whose period has finished, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state -- collapsing blank onto 1 would put a confident isconfirmed on a bar that may still be open |
 | `ishistory` | 1 on a bar this engine loaded as finished history, which for a fetched series is every bar whose period has ended, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state. This engine evaluates a static fetch, so ishistory is exactly isconfirmed -- a divergence from the vendor, recorded in `tests/fixtures/vendor/divergences.json::barstate-viewer-dependent-on-vendor` |
 | `islastconfirmedhistory` | 1 on the newest bar whose period has finished, otherwise 0; BLANK (NaN/None) when the caller did not supply the tri-state. This is a POINTER to the right edge of the confirmed region and moves as soon as the newest bar closes -- consumers must not treat it as a per-bar fact |
+| `isnew` | 1 on every bar before the newest (a fetched history bar runs once, and that run is its first); BLANK (NaN/None) on the newest bar, whose value on TradingView depends on whether the vendor still holds it realtime, and BLANK on every bar when the caller did not supply the tri-state. It moves when the next bar arrives (the newest blank becomes 1) |
 
 ## Operators
 
@@ -91,7 +92,7 @@ declare — how many operands they take and what they answer.
 | `!` | 1 | true or false |
 | `?:` | 3 | passthrough |
 
-## Functions (101)
+## Functions (104)
 
 `Needs` is how far back the function reads — the number the engine adds up to
 decide whether a formula can run at all.
@@ -122,12 +123,15 @@ decide whether a formula can run at all.
 | `ceil(source)` | a number | 0 bars | `source` rounded up to a whole number |
 | `change(source)` | a number | 1 bar | the bar-over-bar change in `source` |
 | `cos(source)` | a number | 0 bars | the cosine of `source` |
+| `crossAny(left, right)` | true or false | 1 bar | `left` crossing `right` in either direction |
 | `crossOver(left, right)` | true or false | 1 bar | `left` crossing above `right` |
 | `crossUnder(left, right)` | true or false | 1 bar | `left` crossing below `right` |
 | `cum(source)` | a number | series | the running total of `source` over every bar of the loaded history |
 | `cumFrom(source, anchor, windowPeriod)` | a number | whatever `windowPeriod` asks for | the running total of `source` from the first bar at or after epoch `anchor`, for at most `windowPeriod` bars |
 | `cummax(source)` | a number | series | the highest `source` so far, over every bar of the loaded history |
+| `cummaxSince(source, condition)` | a number | series | the highest `source` since the last bar where `condition` was true |
 | `cummin(source)` | a number | series | the lowest `source` so far, over every bar of the loaded history |
+| `cumminSince(source, condition)` | a number | series | the lowest `source` since the last bar where `condition` was true |
 | `cumSince(source, condition)` | a number | series | the running total of `source` since the last bar where `condition` was true |
 | `dev(source, period)` | a number | whatever `period` asks for | the mean absolute deviation of `source` over the last `period` bars |
 | `donchianLower(high, low, period)` | a number | whatever `period` asks for | the bottom of the `period`-bar Donchian channel over `high` and `low` |

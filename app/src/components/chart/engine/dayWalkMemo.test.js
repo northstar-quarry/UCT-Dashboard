@@ -12,9 +12,12 @@
  *   S2 the same span asked again parses no date (red before the change)
  *   S3 a NEW span over days already walked parses no date (red before the change: the day after a day is kept)
  *   S4 the same span asked again asks the calendar nothing (red without the kept span count)
+ *   S5 (2026-12-12, eight linked charts) a NEW span, its first AND last session both new, over days already counted asks
+ *      the calendar nothing and parses no date (red before: the walk asked isTradingDay of every day between them), and
+ *      answers as the walk; the same after the count grew to newer days and was rebuilt from older ones
  */
 import { describe, it, expect, vi } from 'vitest'
-import { sessionsSpanned } from './otherSymbols'
+import { sessionsSpanned, __resetSpanTableForTests } from './otherSymbols'
 import { isTradingDay } from '../../../lib/marketClock/sessionCalendar.js'
 
 // the reference: sessionsSpanned as it was (ed7605b405)
@@ -111,5 +114,33 @@ describe('the other-symbol day walks', () => {
     } finally { spy.mockRestore() }
     expect(again).toBe(first)
     expect(n).toBe(0)
+  })
+
+  it('S5 a new span over days already counted asks the calendar nothing (a running count)', () => {
+    __resetSpanTableForTests()                                   // (S1's spans counted 1999-2037 already)
+    const a = at('2003-01-02T14:30:00Z'), b = at('2012-12-31T19:00:00Z')
+    sessionsSpanned(a, b)                                        // counts every day 2003-01-02 .. 2012-12-31
+    const spans = [[a + 86400 * 40, b - 86400 * 17], [a + 86400 * 400.5, a + 86400 * 2000], [b - 86400 * 3, b - 86400]]
+    for (const [x, y] of spans) {
+      const re = vi.spyOn(RegExp.prototype, 'test')
+      const dp = vi.spyOn(Date, 'parse')
+      let n = -1, m = -1, got
+      try {
+        got = sessionsSpanned(x, y)
+        n = re.mock.calls.length                                 // read BEFORE mockRestore, which resets it
+        m = dp.mock.calls.length
+      } finally { re.mockRestore(); dp.mockRestore() }
+      expect(got).toBe(refSessionsSpanned(x, y))
+      expect([n, m]).toEqual([0, 0])
+    }
+    // control: the calendar IS asked when a span reaches days not counted yet (the spy sees the walk's questions)
+    const re = vi.spyOn(RegExp.prototype, 'test')
+    let n = -1
+    try { sessionsSpanned(at('2013-02-01T14:30:00Z'), at('2013-03-01T14:30:00Z')); n = re.mock.calls.length } finally { re.mockRestore() }
+    expect(n).toBeGreaterThan(20)
+    // grown to newer days, rebuilt from older ones: every span still answers as the walk
+    for (const [x, y] of [[at('1998-05-04T14:30:00Z'), at('2003-06-02T14:30:00Z')], [at('2000-01-03T14:30:00Z'), at('2013-02-15T14:30:00Z')], [at('2012-12-24T14:30:00Z'), at('2014-01-02T14:30:00Z')]]) {
+      expect(sessionsSpanned(x, y)).toBe(refSessionsSpanned(x, y))
+    }
   })
 })

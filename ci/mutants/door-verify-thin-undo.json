@@ -1,0 +1,62 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Thin evidence says nothing, the chart's own repairable refusal is a finding, a counted undo is an undo (2026-12-11).",
+  "mutants": [
+    {
+      "id": "TU-1",
+      "mutant": "a level is judged on a warm-up's tail",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if not cols or max(len(c) for c in cols) < MIN_RANGE_VALUES:\n",
+      "to": "        if not cols:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
+    },
+    {
+      "id": "TU-3",
+      "mutant": "a chart refusal stays a silent skip",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if (answer or {}).get(\"skip\") == \"pine-refused\" and guard.startswith(REPAIRABLE_REFUSALS):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
+    },
+    {
+      "id": "TU-4",
+      "mutant": "the bundle never says why the chart refused",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "  if (out && out.ok === false && out.skip === 'pine-refused' && req && req.lane === 'pine') return refusalOf(req, out)\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
+    },
+    {
+      "id": "TU-5",
+      "mutant": "the budget repair has no hint",
+      "file": "api/services/door_self_verify.py",
+      "from": "        hint += f\" {BUDGET_REPAIR_HINT}\"",
+      "to": "        hint += \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
+    },
+    {
+      "id": "TU-6",
+      "mutant": "the door sends a counted undo to the writer",
+      "file": "api/services/definition_conversation.py",
+      "from": "            and bool(_UNDO_ASK.match(message) or _UNDO_COUNTED.match(message)))",
+      "to": "            and bool(_UNDO_ASK.match(message)))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_thin_undo.py"
+    },
+    {
+      "id": "TU-7",
+      "mutant": "the window goes back one for any count",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "  if (steps === 1) {",
+      "to": "  if (steps >= 1) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoCounted.test.js"
+    },
+    {
+      "id": "TU-8",
+      "mutant": "a counted undo is no undo in the window",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "  const m = UNDO_COUNTED.exec(words)\n",
+      "to": "  const m = null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoCounted.test.js"
+    }
+  ]
+}

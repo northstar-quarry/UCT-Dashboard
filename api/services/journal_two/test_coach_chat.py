@@ -154,6 +154,31 @@ def test_rate_limit_check_counts_user_messages_today(db_conn):
     assert info["remaining"] == 200 - 5
 
 
+def test_the_daily_chat_count_is_the_new_york_day_not_the_utc_date(db_conn):
+    """Every other AI allowance resets at midnight ET; this one did at midnight UTC (7-8 pm Eastern)."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+
+    def at(stamp):
+        mid = coach_chat.append_message(user_id="u_chat", account_id=acc["id"], role="user", content="m", conn=db_conn)
+        db_conn.execute("UPDATE j2_chat_messages SET created_at = ? WHERE id = ?", (stamp, mid))
+        db_conn.commit()
+
+    at("2026-12-10T04:30:00+00:00")   # 23:30 ET on Dec 9: yesterday in New York, though the UTC date is the 10th
+    at("2026-12-10T05:30:00+00:00")   # 00:30 ET on Dec 10
+    at("2026-12-11T02:00:00+00:00")   # 21:00 ET on Dec 10: still today in New York, though the UTC date is the 11th
+    now = datetime(2026, 12, 11, 3, 0, tzinfo=timezone.utc)   # 22:00 ET on Dec 10
+    info = coach_chat.get_rate_limit_info(user_id="u_chat", account_id=acc["id"], conn=db_conn, now=now)
+    assert info["used"] == 2
+    # Summer (EDT, UTC-4): midnight ET is 04:00 UTC.
+    db_conn.execute("DELETE FROM j2_chat_messages")
+    at("2026-07-01T03:59:00+00:00")
+    at("2026-07-01T04:01:00+00:00")
+    info = coach_chat.get_rate_limit_info(user_id="u_chat", account_id=acc["id"], conn=db_conn,
+                                          now=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc))
+    assert info["used"] == 1
+
+
 def test_chat_status_reflects_env_kill_switch(db_conn, monkeypatch):
     from api.services.journal_two import coach_chat
     acc = _seed_account(db_conn)

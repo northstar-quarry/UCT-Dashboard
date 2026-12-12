@@ -1,0 +1,942 @@
+{
+ "cases": [
+  {
+   "case": "every place moves, the scan copy too",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:r#1=14": 21,
+    "n:a#0.1=14": 21
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 21
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 21
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 21
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "a threshold alone",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:a#1=70": 65.5
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 65.5
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "one place no longer reads it: nothing moves",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:r#1=14": 21,
+    "n:a#0.1=9": 21
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "an output that is gone: nothing moves",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:zz#1=14": 21
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "one tree stores no outputs",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     }
+    }
+   },
+   "numbers": {
+    "n:value#1=14": 9
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 9
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "a bars-back count",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "ast": {
+      "type": "offset",
+      "value": 5,
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    }
+   },
+   "numbers": {
+    "n:value#n=5": 3
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "ast": {
+      "type": "offset",
+      "value": 3,
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "not a number, or not an entry, is not read",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:r#1=14": "21",
+    "r#1": 3,
+    "n:r#1.=14": 4
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "a guide level is drawn, not computed",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   },
+   "numbers": {
+    "n:levels~0=70": 75
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "ast",
+     "scanPlot": "r",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     },
+     "trees": {
+      "r": {
+       "type": "call",
+       "name": "rsi",
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        },
+        {
+         "type": "num",
+         "value": 14
+        }
+       ]
+      },
+      "a": {
+       "type": "op",
+       "name": ">",
+       "args": [
+        {
+         "type": "call",
+         "name": "rsi",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 14
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 70
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "case": "a script is never written",
+   "def": {
+    "id": "u_1",
+    "compute": {
+     "kind": "script",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     }
+    }
+   },
+   "numbers": {
+    "n:r#1=14": 21
+   },
+   "out": {
+    "id": "u_1",
+    "compute": {
+     "kind": "script",
+     "ast": {
+      "type": "call",
+      "name": "rsi",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       },
+       {
+        "type": "num",
+        "value": 14
+       }
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "names": [
+  {
+   "name": "RSI 14",
+   "numbers": {
+    "n:r#1=14": 21
+   },
+   "out": "RSI 21"
+  },
+  {
+   "name": "EMA 9 · EMA 9 (MACD)",
+   "numbers": {
+    "n:a#1=9": 5,
+    "n:b#1=9": 7
+   },
+   "out": "EMA 9 · EMA 9 (MACD)"
+  },
+  {
+   "name": "ATR 1.14",
+   "numbers": {
+    "n:r#1=14": 21
+   },
+   "out": "ATR 1.14"
+  },
+  {
+   "name": "RSI 14",
+   "numbers": {},
+   "out": "RSI 14"
+  },
+  {
+   "name": "Gain over 2.5 ATR",
+   "numbers": {
+    "n:r#1=2.5": 3
+   },
+   "out": "Gain over 3 ATR"
+  }
+ ]
+}

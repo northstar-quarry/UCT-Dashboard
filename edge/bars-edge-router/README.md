@@ -125,9 +125,87 @@ the full `max-age` again on every hit, up to 2x).
 member's second `/api/delisted/LEH` shows `X-Ref-Edge: hit`; a comped or anonymous read shows `X-Ref-Edge: origin` and
 the origin's own 402/401. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it).
 
+**Bounded stale-while-revalidate (2026-12-11).** Measured 24 h to 2026-12-11 18:20Z: 67-74% of this cache's lookups found an
+EXPIRED copy (meta and the snapshot live 300 s). The origin now opts each route in with `stale-while-revalidate=S` in its
+Cache-Control (`reference_cache.allow(response, seconds, edge_stale)`); the copy is stored for its fresh time F plus
+min(S, the route's `staleCapS`), with its fill time (`x-ref-stored-at`) and F (`x-ref-fresh-s`). Within F: a hit, as above.
+Past F, inside F + S: served at once (`X-Ref-Edge: stale`) with `Cache-Control: private, max-age=0` (⛔ a stale copy NEVER
+gets a positive browser lifetime), while ONE background refresh per key per isolate (`waitUntil`) asks the origin with
+this entitled member's session and stores the new copy. Past F + S: a miss. Only a read that may meet the fresh copy
+(same entitlement, same gate class, same `/__ref-gate/paid/` key) may meet the stale one, and only it starts a refresh.
+The directive is for this edge only: it is removed from every answer the Worker hands a browser, including anything
+else under a reference prefix that is not a reference read (`referencePassThrough`). An encoded symbol
+(`NASDAQ%3ABGIN`, `%5EVIX`) is decoded before the route test and keyed ONCE, as `encodeURIComponent(symbol)` (review of
+#4850 M1). A refresh is aborted after 10 s (`REFRESH_TIMEOUT_MS`), so its key is always released (L3). A copy stored before
+this change (no `x-ref-fresh-s`) is a hit until the Cache API drops it, as before.
+
+| Route | Origin stale window (reference_cache `*_EDGE_STALE_S`) | Worker `staleCapS` |
+| --- | --- | --- |
+| `/api/ticker-meta/` | 300 | 600 |
+| `/api/research/snapshot/` | 300 | 600 |
+| `/api/single-stock-etfs/` | 600 | 900 |
+| `/api/chart/markers/` | 43200 | 43200 |
+| `/api/delisted/` | 86400 | 86400 |
+| `/api/ticker-ipo/` | 604800 | 604800 |
+
+**Turn-on (owner), order-independent:** the origin's opt-in rides only with `REFERENCE_EDGE_SWR=1` on web (default OFF:
+every header byte-identical to before), so merging changes nothing a browser sees whenever web promotes. (1) Merge.
+(2) `npx wrangler@4.166.0 deploy` from here, from master (no opt-in yet = every window 0 = nothing changes). (3) Verify:
+a member's `/api/ticker-meta/NVDA` still `hit`/`miss-stored`, `cache-control: private, max-age=<=300`. (4) Set
+`REFERENCE_EDGE_SWR=1` on web (Railway; applies on its next restart). (5) Verify: a member's read of
+`/api/ticker-meta/NVDA` more than 300 s after its last fill shows `X-Ref-Edge: stale` and `cache-control: private,
+max-age=0`; no browser-facing answer carries `stale-while-revalidate`. ⛔ Never set the flag while the Worker before this
+change is live: it passes the origin's Cache-Control through on a miss, so browsers would see the directive.
+**Undo (the real one, review of #4850 L1):** (1) set `REFERENCE_EDGE_SWR=0` (or unset) on web: new copies get no
+window, and the new Worker serves any copy still inside its window correctly (stale = `max-age=0`, refreshed). That alone
+is a complete undo; the Worker may stay. (2) Only if the Worker must ALSO go back: first wait out the longest window
+already stored, max(F + S) = 86400 + 604800 s (8 days, the IPO route) or purge those copies, THEN
+`npx wrangler@4.166.0 rollback <previous version id>`. Rolled back sooner, the previous Worker would keep serving a
+windowed copy as a plain `hit` (stale, never refreshed) until the Cache API drops it.
+
 **Rails:** `reference.test.mjs` (node --test; the routed-Worker case needs worker.js to load, which on a box
 without Vite-style extensionless resolution it skips and says so), `tests/test_edge_reference_reads.py`,
 `tests/test_chart_edge_token.py`.
+
+## Device-pack shards: `/api/barspack/*`, `/api/intradaypack/*`, `/api/earningspack/*` (packs.js, 2026-12-11)
+
+**Why.** Cloudflare, 24 h to 2026-12-11 18:20Z: the shards answer `immutable` for a year but were DYNAMIC (no Cache Rule,
+no route): 10.4 GB a day of barspack and 3.6 GB of intradaypack, 1.75-2.8 MB a shard at ~230-250 ms TTFB, every one read
+from R2 by web's leader. All three are PAID at the origin (`require_bars_access`; the intraday pack is MEMBER under the
+open-reads gate). ⛔⛔ NEVER a plain Cache Rule: that is the 2026-11-29 anonymous-HIT leak on `/api/bars-history`.
+
+**Now.** A shard path (`/api/barspack/<date>/<idx|delta|hot|spark>`, `/api/intradaypack/<date>/<idx|delta>`,
+`/api/earningspack/<version>/<idx>`, no query string) read by an ENTITLED request (valid member edge cookie or valid
+render/service header) is answered from THIS Worker's own copy (`X-Pack-Edge: hit`), kept in the Cache API under an
+internal host (`https://bars-pack.internal/<path>`): no client URL can name that key and no zone request can look it up, so
+removing the route leaves nothing reachable. On a miss the origin answers with the member's session and the copy is kept
+only when the origin marked the answer `immutable` with a positive max-age, 200, no Set-Cookie (`miss-stored`; `miss`
+otherwise), for at most a day (date-keyed packs) or 30 days (the content-keyed earnings pack). ⛔ The member's miss
+answer is the origin's, streamed UNTOUCHED (never teed or read: a tee buffered a whole decoded shard, est. 6-9 MB, per
+miss); the copy is filled AFTER it (`waitUntil`) from a second origin read piped straight into the Cache API, ONE fill per
+key per isolate (`X-Pack-Edge: miss-fill`, `miss-filling` while one runs), read with that member's own session (never the
+edge cookie or service header) and aborted after 10 s (`FILL_TIMEOUT_MS`), so its key is always released. The copy is decoded content served without
+Content-Encoding (Cloudflare compresses JSON for the browser); a hit's browser gets the origin's own Cache-Control. A
+Range read or a percent-escaped shard path is not a shard: the origin's, untouched, never kept. Anything else (anonymous, lapsed or forged token, non-GET) goes to the origin uncached (`X-Pack-Edge:
+origin`): its own gate answers. Manifests, `changed` and the admin boards pass through untouched. The earnings pack is
+`private` at the origin and needs no change: the Worker, not the zone, keeps the copy, and its bytes take no member input
+(`tests/test_edge_pack_reads.py`). The edge cookie gains three paths (`api/chart_edge_token.py PACK_COOKIE_PATHS`).
+
+**Turn-on (owner), order-independent.** Either half alone changes nothing: without the route the new cookie paths are
+ignored by the origin; without the cookie a member's read is not entitled at the edge and the origin answers (as today).
+(1) Merge (web promotes on its own schedule: members hold the cookie within one `/api/auth/me` re-mint, 15 min).
+(2) `npx wrangler@4.166.0 deploy` from here, from master (adds the three routes). Verify: a signed-in member's second read
+of a barspack shard shows `X-Pack-Edge: hit`; an anonymous `curl` shows `X-Pack-Edge: origin` and the origin's 401; a
+manifest has no `X-Pack-Edge`. **Undo:** `npx wrangler@4.166.0 rollback <previous version id>` (the routes go with it; the
+copies sit on an internal key nothing else reads). The cookie paths may stay.
+⛔ **A bad copy, and any same-date republish (review of #4861, L1/L2):** the copies live under `bars-pack.internal`, which
+no URL purge can name, so a wrong shard stays until its cap runs out (a day; 30 days for the earnings pack) unless the
+zone is purged with **Purge Everything**. A barspack or intradaypack REPUBLISHED under the same date (a repair after the
+morning build) must be followed by Purge Everything, or members keep the earlier shard for up to a day (their browsers
+already hold it a year: `immutable`). The earnings pack's version is a content hash, so a republish is a new URL.
+
+**Rails:** `packs.test.mjs` (the routed-Worker case needs `--import ./test-support/extensionless.mjs`),
+`tests/test_edge_pack_reads.py`, `tests/test_chart_edge_token.py`.
 
 ## Deep intraday history: `/api/hist/*` (history.js, not live until its route and bucket exist)
 

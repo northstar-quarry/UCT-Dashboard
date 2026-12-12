@@ -47,6 +47,8 @@
 // says why, rather than inventing a pane and a scale — a second source of truth
 // for placement is exactly the drift Task 6 exists to prevent.
 
+import { labelSpacingOn } from './objectLabelSpread.js'
+import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
   firstBindNeedsSetData,
@@ -74,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
@@ -89,6 +92,8 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
+import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
+import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -100,6 +105,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // are in the worker (with the pane's last picture re-aligned on bar time), and a worker that held a
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
+import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -117,7 +123,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -132,6 +138,8 @@ import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
+import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
+import { drawnHidden, drawnSig, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1018,8 +1026,8 @@ function guideSpecs(plot, LineStyle) {
  * so the guide lands in the same visual place either way.
  *
  * An instance whose every plot is hidden has no series left to hang a guide
- * on; its guides are dropped there, which is the same thing that already
- * happens to an instance that draws nothing at all — not a new failure mode.
+ * on: its guides are RETURNED, `instanceId -> guides`, for the series its drawings
+ * keep in their pane (`syncDrawingAnchors`); one that draws nothing has none.
  *
  * `bind` is `pool.js`'s own fresh array for this one pass — nobody else holds
  * a reference to its entries — so mutating `heir`'s two guide fields in place
@@ -1029,6 +1037,7 @@ function guideSpecs(plot, LineStyle) {
  * two ever looks at it again, so there is nothing left to clear.
  */
 function reassignOrphanedGuides(bind) {
+  const left = new Map()
   const byInstance = new Map()
   for (const b of bind) {
     const group = byInstance.get(b.instanceId)
@@ -1039,10 +1048,11 @@ function reassignOrphanedGuides(bind) {
     const carrier = group.find((b) => b.guides && b.guides.length)
     if (!carrier || !(carrier.plot && plotHiddenAt(carrier.plot, carrier.def, carrier.inst && carrier.inst.inputs))) continue
     const heir = group.find((b) => b !== carrier && !(b.plot && plotHiddenAt(b.plot, b.def, b.inst && b.inst.inputs)))
-    if (!heir) continue                       // nothing visible left to carry it
+    if (!heir) { left.set(carrier.instanceId, carrier.guides); continue }
     heir.guides = carrier.guides
     heir.guideSig = carrier.guideSig
   }
+  return left
 }
 
 /** Swallow a renderer throw for ONE call. The shipped code wraps every LWC call
@@ -1541,7 +1551,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     let any = false
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true || hide) continue
-      const def = registry && attempt(() => registry.getDefinition(inst.defId)).value
+      const def = registry && attempt(() => definitionOfInstance(registry, inst)).value
       const paints = def && Array.isArray(def.paints) ? def.paints : null
       if (!paints || !paints.length) continue
       any = true
@@ -1565,7 +1575,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // shows it, decided by the ONE reader every plot is (`knobBind.js::plotHiddenAt`); its layer then comes off
         // with every other paint this pass does not keep alive
         if (plotHiddenAt(p, def, inst.inputs)) return
-        const computed = paintColoursFor(withPackedTheme(p, chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
+        // switched off by the member on this chart (`drawnColours.js`)
+        if (drawnHidden(inst, `paint:${i}`)) return
+        const computed = paintColoursFor(withPackedTheme(withPaintColours(p, inst, i), chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
           { unknownNone: unknownColourRule(def) })
         if (!computed) return
         const colours = paintRenderColours(p, computed, n)
@@ -1733,7 +1745,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const markOutcomes = new Map()
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true) continue
-      const def = ctx.registry && attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const def = ctx.registry && attempt(() => definitionOfInstance(ctx.registry, inst)).value
       // ⭐⭐ HOST WORKER — AN INSTANCE WHOSE VALUES ARE IN THE WORKER, AND WHOSE DRAWINGS COME FROM THEM
       // (a run half, a runtime document's run, a strategy's trade markers), KEEPS ITS DRAWINGS AS THEY
       // STAND (stale-while-revalidate): its layer, notes and markers are left as the last sync drew
@@ -1803,10 +1815,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           objectLayers.set(inst.instanceId, rlayer)
         }
         const objPayload = runtimeObjectsOf(memo && memo.cols)
-        const payload = objPayload && !markLive.length ? objPayload
-          : objPayload ? { ...objPayload, live: objPayload.live.concat(markLive) }
-            : markLive.length ? { live: markLive, withheld: {}, reason: null, stats: { nextId: `mk${markLive.length}` }, pineVersion: null }
-              : null
+        // ⭐⭐ MK-LOOK — served markers are not the run's objects: they join the run's picture below
+        // (`joinMarkersToState`), drawn by the pinned look, never as labels
+        const payload = objPayload ? objPayload
+          : markLive.length ? { live: [], withheld: {}, reason: null, stats: { nextId: 'mk0' }, pineVersion: null }
+            : null
         if (!payload) {
           // ⭐ OZ r1 — a run that withheld its drawings whole (`WITHHELD`) says why
           const wr = runtimeObjectsWithheldOf(memo && memo.cols)
@@ -1814,9 +1827,21 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           publishDrops(inst.instanceId, null, { why: ws ? { [STOPPED_KEY]: ws } : null })
           attempt(() => rlayer.set(null, '')); continue
         }
-        const rstate = attempt(() => toRenderState(payload.live,
-          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion })).value
-        if (!rstate) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        const rstate0 = attempt(() => toRenderState(payload.live,
+          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText,
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null })).value
+        if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
+        if (labelSpacingOn(def, inst) && rstate0.labels.length) {
+          rstate0.labelSpacing = true
+          if (def.placement && def.placement.target === 'price') rstate0.labelBars = bars
+        }
+        let rstate = rstate0
+        let rIds = payload.live.map((o) => o.id)
+        let rBars = payload.live.map((o) => o.createdBar)
+        if (markLive.length) {
+          const joined = attempt(() => joinMarkersToState(rstate0, rIds, rBars, markLive, { bars, tf: ctx.tf, theme })).value
+          if (joined) { rstate = joined.state; rIds = joined.liveIds; rBars = joined.createdBars } else markersCleared()
+        }
         // ⭐ OZ — a family the RUN withheld whole draws none; its name reaches the
         // member's drawing note on this lane too (`runtimeWithheldWhy`).
         // ⭐ OZ r1 — and a run STOPPED on a step no capture settles (`OBJECT_UNWITNESSED`,
@@ -1833,11 +1858,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
-        const rsig = `rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
-          + markSig
-        const rset = attempt(() => rlayer.set(rstate, rsig, {
-          liveIds: payload.live.map((o) => o.id),
-          createdBars: payload.live.map((o) => o.createdBar),
+        const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
+          + markSig + tablesSig(inst) + drawnSig(inst)
+        noteTables(inst.instanceId, rstate)
+        const rset = attempt(() => rlayer.set(withObjectsStyled(withTablesPlaced(rstate, inst), inst), rsig, {
+          liveIds: rIds,
+          createdBars: rBars,
           lane: 'runtime',
           withheld: payload.withheld || {},
           reason: payload.reason || null,
@@ -1938,7 +1964,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // ⭐ C37 — and THIS chart's own colours, so `chart.fg_color` /
           // `chart.bg_color` draw as the chart they are on (`objectTheme.js`).
           // ⭐ C37 — and the program's Pine version, for the defaults that depend on it.
-          state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion }),
+          state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion,
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null }),
           form: reader.form,
           // ⛔⛔ THE NODES THE OBJECT LANE COULD NOT EVALUATE, CARRIED OUT OF THE
           // ATTEMPT INSTEAD OF DISCARDED. `objectReaderFor` has always answered
@@ -1983,7 +2010,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // bars can draw a different picture once that statement arrives.
       // ⭐ C37 — and the chart's own colours: a theme change repaints the objects
       // that wear them, with the bars and the program unchanged.
-      const sig = `${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${built.value.run.stats.nextId}${ctx.historyFromListing === true ? ':listing' : ''}${ctx.barIndexFromFirstBar === true ? ':bar0' : ''}:${theme.fg || ''}/${theme.bg || ''}`
+      const sig = `${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${built.value.run.stats.nextId}${ctx.historyFromListing === true ? ':listing' : ''}${ctx.barIndexFromFirstBar === true ? ':bar0' : ''}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
       // ⭐ THE LIFECYCLE FACTS TRAVEL WITH THE PICTURE. `liveIds` is the identity
       // evidence a live run can read off the DOM: ids are a creation counter, so
       // an engine that re-created rather than updated would show them climbing.
@@ -2029,7 +2056,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         familiesAll: (built.value.run.withheldBy || {})['objects:collector-all'] || null,
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
-      if (!attempt(() => layer.set(hstate, sig + markSig, meta)).ok) markersCleared()
+      noteTables(inst.instanceId, hstate)
+      if (!attempt(() => layer.set(withObjectsStyled(withTablesPlaced(hstate, inst), inst), sig + markSig + tablesSig(inst) + drawnSig(inst), meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue
@@ -2363,7 +2391,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     return bars
   }
 
-  function sync(ctx) {
+  function sync(asked) {
+    // ⭐⭐ (2026-12-12) ONE SAVED SCRIPT, THE LANE THIS CHART CAN DRAW: every lookup below reads this chart's registry
+    // (`ordinaryForm.js`), the page's own wherever the saved document draws
+    const ctx = asked && asked.registry ? { ...asked, registry: registryForChart(asked.registry, asked) } : asked
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
     // The renderer has had a frame with the last layout: did it keep it?
@@ -2426,7 +2457,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const adjustTime = typeof ctx.adjustTime === 'function' ? ctx.adjustTime : (t) => t
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
-    const instances = Array.isArray(ctx.instances) ? ctx.instances : []
+    const instances = (Array.isArray(ctx.instances) ? ctx.instances : []).map(withNumbers)   // `numberSettings.js`
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -2544,7 +2575,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // (see the runbook's "a diff confined to one scanline" note), but it was
       // wasted work either way.
       if (inst.hidden === true && !dependedOn.has(inst.instanceId)) continue
-      const def = registry.getDefinition(inst.defId)
+      const def = definitionOfInstance(registry, inst)
       if (!def) continue
       computedIds.add(inst.instanceId)
 
@@ -3086,7 +3117,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     // HAND-BACK (W1b.5, minor 4): reassign a hidden carrier's guides onto its
     // instance's first VISIBLE plot BEFORE the hidden-plot skip below ever
     // sees them — see `reassignOrphanedGuides`.
-    reassignOrphanedGuides(bind)
+    const guidesLeft = reassignOrphanedGuides(bind)
     if (nf) lastPlanBindings = bind
 
     // ── 3. Free first, so a create later in the pass can reuse the slot the
@@ -3256,7 +3287,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || rescalePriceFormat(b.def, b.inst, b.plot && b.plot.key, rescaleOf(b.def)
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
-          || (_onCandleAxis && ctx.mainPriceFormat) || null,
+          || (_onCandleAxis && ctx.mainPriceFormat)
+          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null),
         // ⭐ ONLY A CANDLE READS THESE, and resolving them HERE is what keeps the
         // chart's own palette the default: `cs.candles` is the member's candle
         // colour, so a secondary instrument wears it until they override it on
@@ -3559,8 +3591,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       if (isFillHost) {
         const kept = new Map()
-        for (const hp of ((b.def && b.def.plots) || [])) {
-          if (!hp || !plotHiddenAt(hp, b.def, b.inst && b.inst.inputs)) continue
+        for (const hp0 of ((b.def && b.def.plots) || [])) {
+          if (!hp0 || !plotHiddenAt(hp0, b.def, b.inst && b.inst.inputs) || drawnHidden(b.inst, hp0.key)) continue
+          const hp = withDrawnColours(hp0, b.inst)
           const hw = hp.fill && typeof hp.fill.with === 'string' && fillActiveFor(hp.fill, b) ? hp.fill.with : null
           if (!hw || hw === hp.key) continue
           const upper = displacedColumn(columns.get(bindingKey(b.instanceId, hp.key)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs))
@@ -3683,8 +3716,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ 2026-10-01 — …or a plot that is blank BY DESIGN (`plots[].sparse`,
       // SuperTrend's two halves): lightweight-charts bridges whitespace on a
       // connected line, so each valued run is drawn as its own series instead.
-      const gapBreak = isConnectedPool(b.poolKey)
-        && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
+      const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       const points = pointsFor(b, columns.get(b.key), gapBreak)
@@ -3742,18 +3775,29 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // a style, pane or visibility change can never leave an old run behind.
       const carried = (b.from && Array.isArray(b.from.runSeries)) ? b.from.runSeries : []
       const carriedData = (b.from && Array.isArray(b.from.runData)) ? b.from.runData : []
-      const wanted = holdPicture ? [] : (split ? split.runs : [])
+      // ⭐⭐ (2026-12-12) ONLY THE RUNS THE WINDOW SHOWS, AND ONLY THE ONES THAT CHANGED. An opening range is one run a day: 385 a
+      // plot on 30,000 5-minute bars, every one set again on every tick of the newest bar (seconds of a blocked page).
+      const wanted = holdPicture || !split ? [] : runsFrom(split.runs, ctx.plotWindowFrom)
       const runSeries = []
       const runData = []
+      const kept = new Set()
       if (holdPicture) {
         // ⭐ HOST WORKER — and its run series are carried as they are (see `holdPicture`)
         runSeries.push(...carried)
         runData.push(...carriedData)
       } else if (wanted.length) {
         const ropts = runSeriesOptions(p.options)
+        // a run is found again by the bar it starts on, whatever runs came or went before it; what no run claims is reused
+        const heldAt = new Map()
+        carriedData.forEach((d, k) => { if (d && d.length && carried[k]) heldAt.set(d[0].time, k) })
+        const claimed = wanted.map((w) => { const k = heldAt.get(w[0].time); return k === undefined ? -1 : k })
+        const taken = new Set(claimed)
+        const spare = carried.map((_s, k) => k).filter((k) => !taken.has(k))
         for (let k = 0; k < wanted.length; k++) {
-          let rs = carried[k] || null
-          const same = !!rs && carriedData[k] === wanted[k]
+          const from = claimed[k] >= 0 ? claimed[k] : (spare.length ? spare.shift() : -1)
+          let rs = from >= 0 ? carried[from] : null
+          if (rs) kept.add(rs)
+          const same = !!rs && sameRun(carriedData[from], wanted[k])
           if (rs) {
             if (b.from.paneIndex !== paneIndex) attempt(() => rs.moveToPane(paneIndex))
             if (!sameOptions(b.from.runOptions, ropts)) attempt(() => rs.applyOptions(ropts))
@@ -3767,7 +3811,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           runData.push(wanted[k])
         }
       }
-      if (!holdPicture) for (let k = wanted.length; k < carried.length; k++) attempt(() => chart.removeSeries(carried[k]))
+      if (!holdPicture) for (const rs of carried) if (!kept.has(rs)) attempt(() => chart.removeSeries(rs))
 
       next.push({
         markerLayer,
@@ -3790,6 +3834,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         guideSig: b.guideSig,
         paneIndex,
         scaleId,
+        // …its values are read in millions, in the legend as on the axis (`memberReadings.js`)
+        ...(p.options.priceFormat === MILLIONS_FORMAT ? { millions: true } : {}),
         // The crosshair legend's developing-bar fallback — see `lastPointValue`.
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other
@@ -3828,7 +3874,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (nf) lastDrawRows = ctx.plotWindowFrom == null || !(drawStartOf() > 0) ? null : bars.length - drawStartOf()
 
     held = next
-
+    attempt(() => syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft))
 
     // ── PASS THREE (FLIP C ONLY): the panes get their heights ──
     //
@@ -3900,7 +3946,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (was && was.host !== priceSeriesNow) for (const h of was.fills.values()) attempt(() => was.host.detachPrimitive(h.primitive))
       const kept = new Map()
       const shiftOf = (key) => drawShiftOf(((def && def.plots) || []).find((p) => p && p.key === key), def, inst.inputs)
-      for (const hp of hidden) {
+      for (const hp0 of hidden) {
+        if (drawnHidden(inst, hp0.key)) continue
+        const hp = withDrawnColours(hp0, inst)
         const upper = displacedColumn(columns.get(bindingKey(id, hp.key)), drawShiftOf(hp, def, inst.inputs))
         const lower = displacedColumn(columns.get(bindingKey(id, hp.fill.with)), shiftOf(hp.fill.with))
         if (!upper || !lower || !registry.hasAnyFinite(upper) || !registry.hasAnyFinite(lower)) continue
@@ -3960,6 +4008,71 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    */
   function bindings() { return held.slice() }
 
+  /** ⭐⭐ (2026-12-12) instanceId → the invisible series of an indicator that has drawings in a pane and no series there
+   *  (`drawingAnchor.js`): `{series, times, shown, guides, range}`. Kept apart from `bindings()`: it has no value for a legend,
+   *  an end label or a live writer to read. */
+  const drawingAnchors = new Map()
+  /** `bindings()` and these: for a reader that asks only WHICH PANE an indicator is in, never for a value. */
+  function paneBindings() { return [...held, ...[...drawingAnchors].map(([instanceId, a]) => ({ instanceId, plotKey: null, series: a.series }))] }
+  function drawingAnchorOf(instanceId) { const a = drawingAnchors.get(instanceId); return a ? a.series : null }
+  const dropAnchor = (id) => {
+    const a = drawingAnchors.get(id)
+    if (a) attempt(() => chart.removeSeries(a.series))
+    drawingAnchors.delete(id)
+  }
+  function syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft) {
+    const keep = new Set()
+    for (const inst of instances) {
+      const id = inst && inst.instanceId
+      const layer = objectLayers.get(id)
+      if (!layer || inst.hidden === true || typeof layer.state !== 'function' || held.some((b) => b.instanceId === id && b.series)) continue
+      const had = drawingAnchors.get(id)
+      // a run in the worker, or a symbol switch: the picture is on its way, and the pane stays as it is meanwhile
+      if (!needsScale(layer.state()) && !had) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
+      const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
+      if (!placed || placed.paneIndex === price) continue
+      let a = had
+      if (!a) {
+        a = { series: null, times: '', shown: true, guides: '', handles: [], range: '' }
+        const ts = chart.timeScale()
+        a.rangeOf = () => drawingsRange(layer.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width())
+        a.adjustTime = adjustTime
+        const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
+        if (!made.ok || !made.value) continue
+        a.series = made.value
+        drawingAnchors.set(id, a)
+      }
+      keep.add(id)
+      a.adjustTime = adjustTime
+      attempt(() => { if (a.series.getPane().paneIndex() !== placed.paneIndex) a.series.moveToPane(placed.paneIndex) })
+      if (placed.scaleOptions) attempt(() => a.series.priceScale().applyOptions({ scaleMargins: placed.scaleOptions.scaleMargins }))
+      // its data is the chart's own times (a live tick that opens no bar writes nothing)
+      const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
+      if (times !== a.times) {
+        a.times = times
+        applySeriesData(a.series, bars.map((b) => ({ time: adjustTime(b.t), value: 0 })), bars)
+      }
+      const shown = ctx.indicatorsHidden !== true
+      if (shown !== a.shown) { a.shown = shown; attempt(() => a.series.applyOptions({ visible: shown })) }
+      const guides = guidesLeft.get(id) || []
+      const sig = JSON.stringify(guides)
+      if (sig !== a.guides) {
+        a.guides = sig
+        for (const h of a.handles) attempt(() => a.series.removePriceLine(h))
+        a.handles = guides.flatMap((g) => guideSpecs(g, LWC.LineStyle)).map((s) => attempt(() => a.series.createPriceLine(s)).value).filter(Boolean)
+      }
+      // new drawings: the scale is fitted again, unless the member holds it
+      const range = JSON.stringify(a.rangeOf())
+      if (range !== a.range) {
+        a.range = range
+        attempt(() => { const s = a.series.priceScale(); if (s.options().autoScale) s.applyOptions({ autoScale: true }) })
+      }
+    }
+    for (const id of [...drawingAnchors.keys()]) if (!keep.has(id)) dropAnchor(id)
+  }
+
   /** The last sync's `columnErrors` for one instance: `{plotKey: {guard, message}}`,
    *  `null` when its compute failed outright, `undefined` when it was not computed. */
   function columnErrorsOf(instanceId) { return lastColumnErrors.get(instanceId) }
@@ -3988,7 +4101,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const tf = base.tf
     const forming = row.newestBarIsForming ?? null
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
-    const instances = Array.isArray(base.instances) ? base.instances : []
+    const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
     const lowerTf = base.lowerTf && typeof base.lowerTf.get === 'function' ? base.lowerTf : null
     const getDef = (id) => registry.getDefinition(id)
@@ -4087,7 +4200,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!raw || isOhlcPayload(raw)) continue
       const k = pointsInputsOf(b, raw, (key) => cols.get(key), base.cs)
       // a gap-split line splits every bar (`sync`'s `gapBreak`)
-      const whole = isConnectedPool(b.poolKey) && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      const whole = breaksAtGaps(b, instances, raw)
       const from0 = whole ? 0 : start
       const had = preparedPoints.get(k.column)
       if (k.ohlc || (samePointsKey(had, k.column, bars, adjustTime, k) && (had.from || 0) <= from0)) continue
@@ -4109,6 +4222,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** ⭐ P1 HARDENING — teardown also lets go of the chart's visible-range listener. */
   function teardown() {
+    for (const id of [...drawingAnchors.keys()]) dropAnchor(id)
     releaseAll()
     if (unsubscribeObjectRange) { unsubscribeObjectRange(); unsubscribeObjectRange = null }
   }
@@ -4132,6 +4246,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  pane rebuild. What it was handed is forgotten with the picture (`drawnFrom` / `drawnSym`, a queued set, the run
    *  data a reused run series is compared against), so that pass sets every series again, never `same`-skips one. */
   function blankSeries() {
+    for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)
@@ -4147,5 +4262,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
+  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
 }

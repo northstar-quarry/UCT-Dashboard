@@ -158,7 +158,9 @@ export function useOvernightBars({ sym, minutes, on, paused }) {
         publish(liveSeen || streaming())
         again(streaming() ? STREAM_POLL_MS : body.live ? Math.max(MIN_POLL_MS, (Number(body.poll_s) || 0) * 1000) : IDLE_RECHECK_MS)
       } catch {
-        again(IDLE_RECHECK_MS)               // the chart keeps what it has; the next read tries again
+        // the chart keeps what it has; the next read tries again. A chart with NOTHING yet asks again soon: one failed
+        // read left HOOD's 65m chart with no overnight candles for a minute (200 names live, 2026-12-10).
+        again(slot.rows.length ? IDLE_RECHECK_MS : MIN_POLL_MS)
       }
     }
     const paint = () => { paintTimer = null; if (!gone && shown()) publish(true) }

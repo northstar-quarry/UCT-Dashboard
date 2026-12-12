@@ -106,8 +106,8 @@ describe('L4d — every pair no capture shows keeps runtime:object-op', () => {
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')
   })
-  it('an ELSE label whose argument keeps state refuses runtime:conditional-history', () => {
-    expect(refusalOf(W('t = close > open ? na : label.new(bar_index, ta.sma(close, 5))'))).toBe('runtime:conditional-history')
+  it('an ELSE label whose argument keeps state is still refused, as a drawing made in an arm', () => {
+    expect(refusalOf(W('t = close > open ? na : label.new(bar_index, ta.sma(close, 5))'))).toBe('runtime:object-op')
   })
   it.each([
     ['an ELSE label', 't = close > open ? na : label.new(bar_index, high)'],

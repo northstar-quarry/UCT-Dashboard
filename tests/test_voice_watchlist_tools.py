@@ -210,3 +210,13 @@ def test_cancel_alert_no_match():
     uid = _user()
     out = vwt.cancel_alert(symbol="NVDA", user_id=uid)
     assert out["ok"] is False
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _symbols_are_listed(monkeypatch):
+    """(2026-12-12) The voice tool asks whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

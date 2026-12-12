@@ -56,13 +56,27 @@ forwards every path under `/api/flow` to the flow-worker by plain prefix match,
 so `/api/flow-alert/...` would be proxied away from the one pod that can answer
 it. Hence `/api/alert-receipt`.
 
-⚠️ WHAT THIS DELIBERATELY DOES NOT SHOW (deferred, not forgotten). The per-print
-BID/ASK SIDE (A/AA/B/BB) and the PRIOR OI both live in `flow.db`, which exists
-only on the flow-worker's volume, so showing them needs a route on that pod and
-therefore a hand-shipped flow-worker deploy. Everything here is served from the
-vendor's `/v3/trades` instead, so this change needs NO worker deploy to arm.
-Adding side is a follow-up that should ride the worker deploy the minting side
-needs anyway.
+⚰️ WHAT THIS SAID WAS DEFERRED, AND WHY BOTH HALVES WERE WRONG. This paragraph
+used to read: "the per-print BID/ASK SIDE (A/AA/B/BB) and the PRIOR OI both live
+in `flow.db`, which exists only on the flow-worker's volume, so showing them
+needs a route on that pod and therefore a hand-shipped flow-worker deploy."
+Neither is true, and each was wrong for its own reason:
+
+  * SIDE never needed flow.db at all. It ships from the vendor's
+    `/v3/quotes/{occ}?timestamp.lte=` CONSOLIDATED NBBO, which is a BETTER
+    source than the card's own per-exchange sided quote -- so the receipt
+    arbitrates the card rather than echoing it. Bounded by `SIDE_LOOKUP_CAP`
+    and spent on the biggest prints by premium.
+  * PRIOR OI did live in flow.db, and stopped before this module was written.
+    The 2026-07-17 lock-contention fix moved `contract_oi_snapshots` out into
+    its own `/data/oi_snapshots.db`, which is a WEB file -- the same pod this
+    router runs on. See `prior_oi` below. It costs one local SQLite read.
+
+⭐ So NOTHING here is deferred to the flow-worker any more, and nothing in this
+file has ever needed a worker deploy to arm. ⛔ The lesson worth keeping is the
+one that cost the time: "it lives in flow.db" was true when it was written and
+quietly stopped being true, and it was re-read as a constraint for months after
+the file had moved. Check the path, do not inherit the sentence.
 """
 from __future__ import annotations
 
@@ -70,7 +84,7 @@ import hmac
 import html
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -259,6 +273,143 @@ def _order_prints(rows: list, order: str) -> list:
     return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
 
 
+# ⛔ THE WORKER OWNS THE OI FILE. web's copy froze at the P5 cutover (see
+# `prior_oi`), so this is the private-network base `flow_proxy` already uses to
+# forward every other flow.db-backed read: http://<worker>.railway.internal:PORT
+WORKER_INTERNAL_URL = os.environ.get("WORKER_INTERNAL_URL", "").rstrip("/")
+
+# ⚠️ A GARNISH MAY NOT HOLD THE PAGE. The receipt renders synchronously, so a
+# worker that is slow or down would stall the whole response behind this. Two
+# seconds, then the cells are simply dropped.
+OI_HTTP_TIMEOUT = 2.0
+
+# The oldest capture still worth calling "the session's open", in days.
+MAX_OI_AGE_DAYS = 10
+
+
+def _oi_from_worker(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from the pod that writes the file, or None.
+
+    Never raises: every failure here -- no URL configured, connection refused,
+    timeout, non-200, malformed body, found:false -- means the band drops the
+    cells, exactly as a missing snapshot does.
+    """
+    if not WORKER_INTERNAL_URL:
+        return None
+    try:
+        import httpx
+        r = httpx.get(
+            WORKER_INTERNAL_URL + "/api/oi-snapshot/lookup-asof",
+            params={"sym": s, "cp": cp, "strike": k,
+                    "exp": mdy_from_iso(x), "on_or_before": d},
+            timeout=OI_HTTP_TIMEOUT,
+        )
+        if r.status_code != 200:
+            logger.warning("prior OI worker call -> HTTP %s for %s", r.status_code, s)
+            return None
+        j = r.json()
+        if not j.get("found"):
+            return None
+        return (j.get("oi"), j.get("source"), j.get("snap_date"))
+    except Exception:  # noqa: BLE001 - OI is a garnish; the receipt is the page
+        logger.warning("prior OI worker call failed for %s %s", s, d, exc_info=True)
+        return None
+
+
+def _oi_from_local_file(s: str, cp: str, k: str, x: str, d: str):
+    """(oi, source, snap_date) from THIS pod's own oi_snapshots.db, or None.
+
+    ⚠️ ON WEB THIS READS A FOSSIL and is kept only so the receipt still works
+    when it runs somewhere that owns the file (the worker itself, a dev box).
+    The age ceiling in `prior_oi` is what stops the fossil reaching the page.
+    """
+    try:
+        from api import oi_snapshots as _oi
+    except Exception:  # noqa: BLE001
+        return None
+    # ⚠️ EXISTENCE CHECK BEFORE CONNECT. `sqlite3.connect` CREATES a missing
+    # file, so without this a web pod with no OI volume -- and every unit test
+    # on this box -- would quietly author an empty /data/oi_snapshots.db and
+    # then read confident zeros out of it.
+    try:
+        if not os.path.exists(_oi.DB_PATH):
+            return None
+        return _oi.get_snapshot_asof(_oi.make_key(s, cp, k, mdy_from_iso(x)), d)
+    except Exception:  # noqa: BLE001
+        logger.warning("prior OI local lookup failed for %s %s", s, d, exc_info=True)
+        return None
+
+
+def prior_oi(s: str, cp: str, k: str, x: str, d: str) -> Optional[dict]:
+    """Open interest the session STARTED with, or None. Never raises.
+
+    ⚰️⚰️ I SHIPPED THIS READING WEB'S OWN FILE ON 2026-12-11 AND THE HERO CAME
+    OUT EMPTY ON EVERY ALERT. The docstring here used to say prior OI "lives in
+    flow.db, which exists only on the flow-worker's volume", so it needed a route
+    on that pod. I overrode that: the 2026-07-17 contention fix did move
+    `contract_oi_snapshots` out of flow.db into `/data/oi_snapshots.db`, and web
+    does have that file, so I called it one local read and deleted the deferral.
+    MEASURED ON THE POD THE NEXT DAY: web's copy is a FOSSIL -- 136 MB, 793,490
+    rows, `snap_date` spanning 2026-05-31..2026-07-15 and nothing since. The P5
+    cutover gated the 5:30 ET cron behind `MASSIVE_WS_ENABLED`, set on
+    flow-worker and not on web, so web's copy froze the week it was created.
+    flow-worker's is 1.4 GB / 7.5M rows and reaches the current session.
+
+    ⛔ THE LESSON, AND IT IS NOT THE ONE I WROTE LAST TIME: "check the path" is
+    not "check that the file exists". I verified the file and the table were on
+    web and never asked whether anything still WROTE there. A populated-looking
+    database can be a fossil. CHECK THE WRITER, NOT THE FILE.
+
+    So the original sentence was RIGHT and this now goes to the worker over
+    `WORKER_INTERNAL_URL` -- the same private-network idiom `flow_proxy` already
+    uses for every other flow.db-backed read. (Volume never needed any of this:
+    it is the tape's own `size`.)
+
+    ⛔ THE SNAPSHOT'S DATE IS CHECKED, NOT ASSUMED. The 5:30 ET job only covers
+    contracts with flow in the past 30 days, so a dormant name alerting for the
+    first time has no row for its own session, and `get_snapshot_asof` answers
+    with an older capture. Returning its date lets the band say "as of Dec 9"
+    instead of quoting a stale number as though it were this session's open.
+
+    ⛔ AND IT FAILS TO None, NEVER TO ZERO. "No snapshot" and "open interest is
+    zero" are opposite facts: 0 with volume above it is the strongest possible
+    opening-position tell, so inventing one would manufacture a signal. The
+    band drops the cells instead.
+    """
+    # ⛔ THE OUTER GUARD IS NOT REDUNDANT WITH THE HELPERS' OWN. Both of them
+    # catch their own failures, but "never raises" must hold STRUCTURALLY, not
+    # by the goodwill of two functions somebody may edit later: an OI garnish is
+    # never worth a 500 on a receipt the member paid to read.
+    try:
+        hit = _oi_from_worker(s, cp, k, x, d)
+        if hit is None:
+            hit = _oi_from_local_file(s, cp, k, x, d)
+    except Exception:  # noqa: BLE001 - a garnish may never 500 the receipt
+        logger.warning("prior OI lookup failed for %s %s", s, d, exc_info=True)
+        return None
+    if not hit:
+        return None
+    try:
+        oi = int(hit[0])
+    except (TypeError, ValueError):
+        return None
+    if oi < 0:
+        return None
+    snap_date = hit[2]
+    # ⛔ A CAPTURE OLDER THAN THIS IS NOT "THE OPEN", IT IS ARCHAEOLOGY. Without
+    # a ceiling, web's July fossil would have rendered "Open interest, as of
+    # Jul 14" on a December session -- dated, technically honest, and useless,
+    # which is worse than the blank the page shows now, because it looks fine.
+    try:
+        age = (date.fromisoformat(d) - date.fromisoformat(snap_date)).days
+    except Exception:  # noqa: BLE001
+        return None
+    if age < 0 or age > MAX_OI_AGE_DAYS:
+        logger.info("prior OI for %s is %sd stale (%s), dropping", s, age, snap_date)
+        return None
+    return {"oi": oi, "source": hit[1], "snap_date": snap_date, "stale": snap_date != d}
+
+
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,
                   paid: bool) -> dict:
     """The receipt body for an ALREADY VERIFIED scope.
@@ -293,14 +444,11 @@ def build_receipt(s: str, cp: str, k: str, x: str, d: str,
 
     out["available"] = True
     out["summary"] = summary
-    # ⭐ AGGREGATE, SO IT IS NOT BEHIND THE PAYWALL. The owner's tier rule is
-    # summary free, per-print rows paid; a premium-per-quarter-hour curve names
-    # no print, no size and no price, so it sits on the free page with the band.
-    # It costs nothing extra -- `prints` is already fetched above.
-    # ⚠️ Additive key on `/api/alert-receipt`. The warning below is about
-    # REORDERING `prints`, which would change what an existing caller reads; a
-    # new key beside it cannot.
-    out["buckets"] = _cond.bucket_premium(prints)
+    # ⭐ AGGREGATE, SO IT IS NOT BEHIND THE PAYWALL. Open interest is a
+    # once-daily OCC figure about the contract, not about anybody's tape: it
+    # names no print and belongs on the free band beside the session's own
+    # volume, which is what gives that volume a scale to be read against.
+    out["prior_oi"] = prior_oi(s, cp, k, x, d)
     if paid:
         # ⭐ Type is FREE: every tag it reads is already on the print from the
         # tape fetch. Side costs one consolidated-NBBO lookup per distinct
@@ -320,11 +468,30 @@ def build_receipt(s: str, cp: str, k: str, x: str, d: str,
         # `_order_prints` on its own copy.
         out["prints"] = rows
     else:
+        rows = prints
         # ⛔ The KEY IS PRESENT AND NULL on purpose, with the reason beside it, so
         # the page renders a teaser rather than an empty table and a reader can
         # tell "locked" from "no prints".
         out["prints"] = None
         out["locked"] = "Sign in with a paid plan to see the individual prints."
+
+    # ⭐ AGGREGATE, SO IT IS NOT BEHIND THE PAYWALL. A premium-per-quarter-hour
+    # curve names no print, no size and no price, so it sits on the free page
+    # with the band. It costs nothing extra: `prints` is already fetched above.
+    # ⚠️ Additive key on `/api/alert-receipt`. The warning above is about
+    # REORDERING `prints`, which would change what an existing caller reads; a
+    # new key beside it cannot.
+    #
+    # ⛔⛔ BUCKETED AFTER THE TIER BRANCH, AND THAT IS THE WHOLE REASON IT MOVED.
+    # It used to run on the raw `prints` before the branch, which was correct
+    # while the bars were one measure. Now that a bar is coloured by the lean of
+    # its own sided premium, it has to see the ANNOTATED copy -- `annotate`
+    # returns a new list and does not touch the original, so bucketing the
+    # pre-branch value would have produced an all-grey chart on the paid tier
+    # and looked like "this session has no direction" rather than a wiring bug.
+    # On the free tier `rows` IS `prints`, carries no side, and the bars stay
+    # grey on purpose.
+    out["buckets"] = _cond.bucket_premium(rows)
     return out
 
 
@@ -369,6 +536,19 @@ def _fmt_money(v) -> str:
     return f"${v:,.0f}"
 
 
+def _fmt_day(iso) -> str:
+    """"2026-12-09" -> "Dec 9". Falls back to whatever it was handed.
+
+    ⚠️ NOT `%-d`, for the same reason `_contract_label` avoids it: that is a
+    glibc extension and this repo's tests run on Windows.
+    """
+    try:
+        dt = datetime.strptime(str(iso), "%Y-%m-%d")
+        return f"{dt.strftime('%b')} {dt.day}"
+    except (ValueError, TypeError):
+        return str(iso or "")
+
+
 def _esc(v) -> str:
     """⛔ EVERY interpolated value goes through this.
 
@@ -388,17 +568,62 @@ def _esc(v) -> str:
     return html.escape(str(v if v is not None else ""), quote=True)
 
 
+#: ⛔⛔ THE COLOURS HERE ARE A COPY, AND `app/src/styles/tokens.css` IS THE
+#: ORIGINAL. This page is server-rendered standalone HTML -- it is read with no
+#: JS bundle and no stylesheet of the SPA's -- so it cannot reference
+#: `var(--signature-panel)` and has to carry the literal. That makes it the
+#: second authority over a value, which is the defect this repo keeps recording,
+#: so it is pinned rather than trusted: `test_the_receipt_wears_the_house_palette`
+#: PARSES tokens.css and fails if any pair below drifts from it. Re-point a
+#: colour in tokens.css and that rail tells you to come here; invent one here
+#: and it tells you it is not the house's.
+#:
+#: ⚠️ `_SIDE_INK` IS DELIBERATELY NOT IN THAT SET. The five side inks are tuned
+#: for colour-vision deficiency against each other (see their own note) and are
+#: this page's alone; the house green and red are a different decision.
 _CSS = """
 *{box-sizing:border-box}
-body{margin:0;background:#0b0c0e;color:#ededed;
+body{margin:0;background:#0f1012;color:#ededed;
   font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:30px 20px 64px}
+.wrap{max-width:760px;margin:0 auto;padding:22px 16px 40px}
+/* ⭐ ONE CARD, not a scrolling document (owner's call, 2026-12-11). The page
+   had grown into a stack of free-standing sections that read as a report; the
+   border and a single padding box are what make it land as one receipt. The
+   section rhythm below is tightened to match -- the card is the reason the
+   numbers can sit closer together without running into each other. */
+.card{background:#111214;border:1px solid #2a2c31;border-radius:14px;
+  padding:24px 26px 20px}
 .num{font-variant-numeric:tabular-nums}
 .eyebrow{font-size:11.5px;color:#93939a}
-h1{font-size:28px;margin:.22em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-weight:700}
-.sub{color:#a9a59b;font-size:14px}
+h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-weight:700}
+/* ⚰️ `.sub` stood here until 2026-12-12 and is deleted, not left mounted: its
+   one caller was the masthead line the owner struck. See `_render_head`. */
+/* ⭐ THE CALL/PUT CHIP (owner's call, 2026-12-12). Green call, red put.
+   ⛔⛔ IT WEARS THE BRAND PAIR, NOT THE SIDE PALETTE, AND THE DIFFERENCE IS THE
+   WHOLE POINT. `--ut-green-bright` / `--ut-red-bright` are what the site paints
+   up and down with everywhere else. The chart below spends a DIFFERENT green
+   and red (`.b.up` / `.b.down`, from `_SIDE_INK`) on a bucket's AA-versus-BB
+   lean, and those two are CVD-tuned and must not be borrowed up here: if the
+   chip wore them, a red pill on a SOLD put would be claiming the same thing the
+   chart's red claims, which is the opposite of what that trade is. Two roles,
+   two inks, on purpose. Re-pointing either at the other re-opens that.
+   ⛔ THE WORD STAYS INSIDE THE PILL for the same reason -- the hue restates
+   CALL or PUT rather than asserting a direction. Do not shorten it to "C"/"P".
+   ⚠️ The FILL is a grouping surface, not an identifier, so its own contrast is
+   low by design; the TEXT carries the meaning and clears 4.5:1 (8.04:1 call,
+   4.75:1 put on these fills, measured not eyeballed). */
+.cp{display:inline-block;font-size:14px;font-weight:700;padding:3px 9px;
+  border-radius:7px;vertical-align:4px;margin-left:9px;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums}
+.cp-c{background:#14251e;color:#34d17c}
+.cp-p{background:#281819;color:#f24b42}
+/* The contract's dates, trailing the chip ON the heading line. `nowrap` keeps
+   the expiry and its DTE together when the heading wraps on a phone. */
+.when{font-size:13.5px;font-weight:400;color:#93939a;margin-left:10px;
+  white-space:nowrap;letter-spacing:0;font-variant-numeric:tabular-nums}
+.when .exp{color:#f8f7f3;font-weight:600}
 .hero{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;
-  margin:20px 0 0;padding-bottom:18px;border-bottom:1px solid #26282c}
+  margin:16px 0 0;padding-bottom:15px;border-bottom:1px solid #26282c}
 .hero .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#f8f7f3;
   font-variant-numeric:tabular-nums}
 .hero .cap{font-size:12px;color:#93939a;margin-top:5px}
@@ -406,35 +631,38 @@ h1{font-size:28px;margin:.22em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
 .stats .n{font-size:16px;font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
 .stats .l{font-size:11px;color:#93939a;margin-top:2px}
 .stats .hl .n{color:#dcbb5e}
-.note{color:#93939a;font-size:12.5px;margin:15px 0 0;line-height:1.55}
-.sec{margin:22px 0 0}
-.sec h2{font-size:13px;margin:0 0 4px;font-weight:600;color:#f8f7f3}
-.sec p.lead{margin:0 0 12px;font-size:11.5px;color:#93939a;line-height:1.55}
-/* the session chart: one measure, premium, so the bars carry no hue */
+.note{color:#93939a;font-size:12px;margin:11px 0 0;line-height:1.5}
+.sec{margin:18px 0 0}
+.sec h2{font-size:13px;margin:0 0 3px;font-weight:600;color:#f8f7f3}
+.sec p.lead{margin:0 0 10px;font-size:11.5px;color:#93939a;line-height:1.5}
+/* the session chart: a premium scale on the left, bars leaning by side */
+.plot{display:flex;gap:9px;align-items:stretch}
+/* ⭐ The scale's height is pinned to the chart's, NOT to its own content, so
+   the top rung sits on the peak bar's cap and the bottom one on the baseline.
+   Both numbers move together in the phone block at the end of this sheet. */
+.scale{display:flex;flex-direction:column;justify-content:space-between;
+  height:132px;flex:none;text-align:right;font-size:10px;color:#6f7076;
+  font-variant-numeric:tabular-nums}
+.col{flex:1 1 auto;min-width:0}
 .chart{display:flex;align-items:flex-end;gap:2px;height:132px}
 .chart .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column;
   justify-content:flex-end;height:100%}
-.chart .b i{display:block;background:#3a3c42;border-radius:3px 3px 0 0}
+.chart .b i{display:block;background:#383b41;border-radius:3px 3px 0 0}
 .chart .b.pk i{background:#c9c6be}
+/* ⛔ THE LEAN RULES COME AFTER `.pk` ON PURPOSE. Same specificity, so the last
+   one wins: a peak bar that leans is coloured by its lean, and the peak keeps
+   its own cue -- the printed figure above it -- rather than spending the one
+   place on this chart where colour now means a direction. Reorder these and the
+   busiest quarter hour of the session silently loses its side.
+   ⛔ These are the ladder's OUTER rungs, AA and BB, and must stay that pair:
+   `_bucket_lean` counts nothing else, so borrowing the inner greens here would
+   paint a bar a colour whose legend entry it does not belong to. */
+.chart .b.up i{background:#74ead0}
+.chart .b.down i{background:#ff8b78}
 .chart .b em{font-style:normal;font-size:9.5px;color:#f8f7f3;text-align:center;
   white-space:nowrap;height:13px;line-height:13px;font-variant-numeric:tabular-nums}
 .axis{display:flex;justify-content:space-between;border-top:1px solid #26282c;
   padding-top:5px;font-size:10.5px;color:#6f7076;font-variant-numeric:tabular-nums}
-/* the ladder: one stacked bar plus a labelled legend, never colour alone */
-/* ⛔ SEPARATORS ARE CARVED OUT OF EACH SEGMENT, NEVER ADDED BETWEEN THEM.
-   `gap:2px` on five segments whose widths already sum to 100% makes the row
-   108% wide, and `overflow:hidden` then clips the LAST rung -- which is the
-   smallest one, so the bar silently drops the rung most in need of showing. A
-   right border inside the box takes its 2px from the segment itself. */
-.stack{display:flex;height:10px;border-radius:5px;overflow:hidden}
-.stack i{display:block;border-right:2px solid #0b0c0e}
-.stack i:last-child{border-right:0}
-/* a grid, so five rungs form tidy columns instead of wrapping one orphan */
-.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));
-  gap:7px 14px;margin-top:10px}
-.legend span{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#a9a59b}
-.legend i{width:8px;height:8px;border-radius:2px;flex:none}
-.legend b{font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
 /* one row per order. A table, because it is tabular data. */
 /* ⚠️ A SCROLL BOX, NOT A PROMISE THAT IT FITS. Four columns at 390px is
    close, and a row carrying a mixed-side split is wider still; without
@@ -446,14 +674,14 @@ table{width:100%;border-collapse:collapse;margin-top:2px;font-variant-numeric:ta
 th{text-align:left;font-size:11px;font-weight:500;color:#93939a;padding:0 10px 7px;
   border-bottom:1px solid #26282c}
 th.r,td.r{text-align:right}
-td{padding:9px 10px;border-bottom:1px solid #1c1d21;font-size:13px;vertical-align:middle}
+td{padding:9px 10px;border-bottom:1px solid #26282c;font-size:13px;vertical-align:middle}
 /* STRIPING IN CSS, NEVER A CLASS PER ROW: a class on every other row also
    halves the row count the cap rails measure, so the markup stays uniform
    and the stylesheet does the work. Keep row-tag literals OUT of this
    stylesheet -- it is inlined into the page, so anything written here is
    counted by those same rails. */
-tbody tr:nth-child(even) td{background:#121316}
-td.when{border-left:3px solid #3a3c42;white-space:nowrap}
+tbody tr:nth-child(even) td{background:#17181b}
+td.when{border-left:3px solid #383b41;white-space:nowrap}
 .fills{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
 .sd{display:flex;align-items:center;gap:6px}
 .sd i{width:8px;height:8px;border-radius:2px;flex:none}
@@ -464,7 +692,7 @@ td.when{border-left:3px solid #3a3c42;white-space:nowrap}
 .prem{font-size:16px;font-weight:700;color:#f8f7f3;letter-spacing:-.02em;white-space:nowrap}
 .tag{display:inline-block;font-size:10px;padding:1.5px 5px;border-radius:4px;margin-left:5px;
   vertical-align:1px}
-.eh{background:#2b2318;color:#e0b878}
+.eh{background:#2b281e;color:#dcbb5e}
 .ord{font-size:11.5px;color:#93939a;margin:13px 0 0;line-height:1.6}
 .ord a{color:#c9c6be}
 .lock{border:1px solid #26282c;border-radius:9px;padding:20px;margin-top:22px;background:#1a1b1f}
@@ -472,17 +700,21 @@ td.when{border-left:3px solid #3a3c42;white-space:nowrap}
 .lock p{color:#a9a59b;font-size:13px;margin:0 0 14px}
 .btn{display:inline-block;background:#f8f7f3;color:#15161a;text-decoration:none;
   font-weight:600;font-size:13.5px;padding:10px 17px;border-radius:7px}
-.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #1c1d21;padding-top:14px}
+.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #26282c;padding-top:14px}
 .bad{border:1px solid #3a2026;background:#160f12;border-radius:9px;padding:22px}
 .bad h1{font-size:19px;margin:0 0 8px}
 .bad p{color:#a9a59b;font-size:13.5px;margin:0}
 @media (max-width:560px){
-  h1{font-size:23px}
+  h1{font-size:22px}
+  .wrap{padding:14px 10px 30px}
+  .card{padding:18px 15px 16px;border-radius:12px}
   .hero{gap:16px}
   .hero .big{font-size:31px}
   td,th{padding-left:7px;padding-right:7px}
   .prem{font-size:14.5px}
-  .chart{height:104px}
+  /* ⛔ BOTH, ALWAYS. The scale is a sibling of the chart, not a child, so a
+     height set on one and not the other detaches the rungs from the bars. */
+  .chart,.scale{height:104px}
 }
 """
 
@@ -496,7 +728,7 @@ def _page(title: str, body: str) -> str:
         "<meta name='robots' content='noindex,nofollow'>"
         "<meta name='referrer' content='no-referrer'>"
         f"<title>{_esc(title)}</title><style>{_CSS}</style></head>"
-        f"<body><div class='wrap'>{body}</div></body></html>"
+        f"<body><div class='wrap'><div class='card'>{body}</div></div></body></html>"
     )
 
 
@@ -510,6 +742,100 @@ def _contract_label(s: str, cp: str, k: str, x: str) -> str:
         exp = x
     side = "Call" if str(cp).upper().startswith("C") else "Put"
     return f"{s} ${k} {side} - {exp}"
+
+
+def _is_call(cp: str) -> bool:
+    """⛔ ONE READING OF `cp`, SHARED BY THE WORD AND THE COLOUR.
+
+    `_contract_label` already decided Call-vs-Put with `startswith("C")`. A chip
+    that re-derived it with its own expression could disagree with the title on
+    the same page -- a green pill reading PUT is worse than no pill at all, and
+    it would take a malformed `cp` to show it, which is exactly the case nobody
+    looks at. Both callers come here instead.
+    """
+    return str(cp).upper().startswith("C")
+
+
+def _days_to_expiry(x: str, d: str) -> Optional[int]:
+    """Calendar days from the SESSION to expiry, or None if either date is junk.
+
+    ⛔ FROM THE SESSION, NOT FROM TODAY. A receipt is a record of one past day
+    and the link lives for a fortnight, so a DTE counted from `date.today()`
+    would shrink every time the member re-opened the same page and would read
+    "expired" on a contract that was 3 days out when the alert fired.
+
+    ⚠️ NEGATIVE IS NOT RETURNED. An expiry before its own session is not a
+    reportable "-2 days", it is a contradiction in the scope the token signed;
+    the caller drops the clause rather than printing nonsense beside real
+    numbers.
+    """
+    try:
+        dte = (date.fromisoformat(str(x)) - date.fromisoformat(str(d))).days
+    except (ValueError, TypeError):
+        return None
+    return dte if dte >= 0 else None
+
+
+def _render_head(s: str, cp: str, k: str, x: str, d: str) -> str:
+    """The page's masthead: ticker, a CALL/PUT chip, then the contract's facts.
+
+    ⭐ THE SHAPE IS THE OWNER'S, 2026-12-12: "NVDA $210 CALL, Jan 15 2027, 36
+    DTE", all on the title line. The symbol carries the eye, the chip carries
+    the instrument, and the contract's dates trail them in a smaller ink. The
+    old `<h1>` ran "AMD $330 Put - Jun 17 2027" as one flat sentence where the
+    word a reader scans for was the fifth thing in it.
+
+    ⚠️ "Expires" IS NOT PRINTED, AND THE DATE IS STILL UNAMBIGUOUS. Two dates
+    sit in this masthead -- the session in the eyebrow above, the expiry here.
+    What separates them is position and company: this one follows CALL/PUT, the
+    way every options chain in the industry writes a contract, and the DTE
+    beside it can only be a distance to an expiry. The eyebrow names its own.
+
+    ⛔ `_contract_label` IS STILL THE `<title>`. That string goes in the browser
+    tab and in the no-data page, where there is no stylesheet to carry a chip --
+    so the two must not be merged, and the plain one must stay plain.
+    """
+    def _long_day(iso):
+        # ⚠️ The YEAR is kept here where `_fmt_day` drops it. That helper labels a
+        # capture against the session already on the page, so "Dec 9" is
+        # unambiguous there; these two dates are the page's own anchors and one
+        # of them is an expiry up to three years out.
+        try:
+            dt = datetime.strptime(str(iso), "%Y-%m-%d")
+            return f"{dt.strftime('%b')} {dt.day}, {dt.year}"
+        except (ValueError, TypeError):
+            return str(iso or "")
+
+    exp = _long_day(x)
+    call = _is_call(cp)
+    chip = (f"<span class='cp {'cp-c' if call else 'cp-p'}'>"
+            f"${_esc(k)} {'CALL' if call else 'PUT'}</span>")
+    # ⭐ THE EXPIRY IS LIFTED OUT OF THE SENTENCE (owner's call, 2026-12-12).
+    # "Expires" and the day-count are context; the DATE is the fact a reader
+    # came for, and in a flat grey line it was the same weight as both. It wears
+    # the page's brightest text ink rather than an accent colour: gold already
+    # means "the session traded more than the whole prior position" one row
+    # below (`.stats .hl`), and green and red mean a side everywhere else on
+    # this page, so any of the three would be a second meaning for one cue.
+    meta = [f"<b class='exp'>{_esc(exp)}</b>"]
+    dte = _days_to_expiry(x, d)
+    if dte is not None:
+        meta.append(f"{dte:,} DTE")
+    # ⚰️ A `.sub` line stood here until 2026-12-12: "Every print the tape
+    # recorded for this contract on this session, cancellations removed." The
+    # owner struck it. It explained the page to a reader who has already tapped
+    # through from an alert and can see a table of prints below it, and it cost
+    # the masthead a third line. The claim it made is not lost -- `_render_prints`
+    # and the order note still say what the rows are.
+    # ⛔ INSIDE THE `<h1>`, NOT A SIBLING LINE UNDER IT. The owner asked for one
+    # line, and the heading is what makes it one: a `<div>` after the heading
+    # always starts a new block however it is styled. ⚠️ The `.when` span is the
+    # unit that wraps on a phone -- it carries `white-space:nowrap` so the
+    # expiry and its DTE break together, never "Jan 15," on one line and "2027"
+    # on the next.
+    return (f"<div class='eyebrow'>Alert receipt &middot; {_esc(_long_day(d))}</div>"
+            f"<h1>{_esc(s)}{chip}"
+            f"<span class='when'>{' &middot; '.join(meta)}</span></h1>")
 
 
 #: Ask side green, bid side red, neutral between -- owner's call, 2026-12-06.
@@ -582,7 +908,7 @@ def _render_prints(clusters: list) -> str:
         else:
             size_extra = ""
 
-        ink = _SIDE_INK.get(side, "#3a3c42")
+        ink = _SIDE_INK.get(side, "#383b41")
         rows.append(
             "<tr>"
             f"<td class='when' style='border-left-color:{ink}'>"
@@ -600,87 +926,129 @@ def _render_prints(clusters: list) -> str:
             "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
 
 
-def _render_ladder(sides: dict) -> str:
-    """Where the priced premium hit the quote.
-
-    ⛔ AA AND BB ARE THE ONLY RUNGS THAT MEAN A DIRECTION, and the footnote says
-    so rather than leaving a reader to assume at-the-bid is a sell. The measured
-    NVDA session is the argument for saying it out loud: 48% of the priced
-    premium went off AT the ask and 39% between the quotes, so a page that
-    folded A into "bullish" would report a conviction the tape does not support.
-
-    ⛔ IDENTITY IS NEVER COLOUR ALONE. Every rung carries its code and its
-    amount in the legend, which is also what makes the deep shades legal: they
-    clear 3:1 as a swatch, and the words do the work for anyone who cannot
-    separate the two greens.
-    """
-    by = (sides or {}).get("by_side") or {}
-    sided = float((sides or {}).get("sided_premium") or 0.0)
-    if sided <= 0:
-        return ""
-    segs, legend = [], []
-    for code in _cond.SIDE_CODES:
-        amt = float(by.get(code) or 0.0)
-        # ⚠️ The stacked widths are the EXACT shares so they sum to 100. Using
-        # the rounded percentages the legend prints overflowed the bar by 1%.
-        # ⛔ A rung of ZERO draws nothing -- a minimum-width sliver would put a
-        # mark on the bar for premium that does not exist. A rung that is merely
-        # TINY keeps a 4px floor: BB is 0.35% of this session, which is 2px, and
-        # at 2px it reads as a rendering artefact rather than a real rung.
-        if amt > 0:
-            segs.append(f"<i style='width:{amt / sided * 100:.2f}%;"
-                        f"min-width:4px;background:{_SIDE_INK[code]}'></i>")
-        # ⛔ CODE *AND* WORD. The rows name a side in words; without the word
-        # here, nothing on the page maps "AA" to "above the ask".
-        legend.append(f"<span><i style='background:{_SIDE_INK[code]}'></i>"
-                      f"{code} {_esc(_SIDE_WORD[code])} "
-                      f"<b>{_esc(_fmt_money(amt))}</b></span>")
-    amb = float((sides or {}).get("ambiguous_premium") or 0.0)
-    return ("<div class='sec'><h2>Where the premium hit the quote</h2>"
-            "<p class='lead'>Read from the consolidated NBBO at each print. "
-            "Green is the ask side, red the bid side, and the brighter shade is "
-            "the outer rung.</p>"
-            f"<div class='stack'>{''.join(segs)}</div>"
-            f"<div class='legend'>{''.join(legend)}</div>"
-            "<p class='note'>Read as direction, only <b>AA</b> (above the ask) "
-            "and <b>BB</b> (below the bid) count: a print at the bid is not "
-            "automatically a sell, and one at the ask is not automatically a "
-            f"buy, so {amb / sided * 100:.0f}% of this premium stays ambiguous "
-            "rather than being counted as a lean.</p></div>")
+# ⚰️ `_render_ladder` STOOD HERE UNTIL 2026-12-11, and it is DELETED rather than
+# left unmounted. It drew the session's priced premium as one stacked bar across
+# the five rungs AA/A/MID/B/BB, with a labelled legend and a footnote naming the
+# ambiguous share.
+#
+# ⛔ THE OWNER'S REASON WAS "we do not need both", AND IT IS THE RIGHT CALL. On
+# the same page the session chart now leans each bucket by that very AA-versus-BB
+# comparison, so the ladder restated the one fact the chart had just made, in a
+# second visual grammar, directly under it.
+#
+# ⭐ WHAT SURVIVED IT, SO NOBODY RE-ADDS IT TO RECOVER THESE. The rung-to-words
+# mapping is `_SIDE_WORD`, which the Side COLUMN still renders; how much of the
+# tape carries a side at all is the coverage sentence in `_render_order_note`;
+# and the "only AA and BB mean a direction" caveat is in the session chart's own
+# footnote. `side_summary` is untouched and `/api/alert-receipt` still answers
+# with `sides`, so a caller that wants the five-rung split still has it -- this
+# was a PAGE decision, not a data one.
+#
+# ⛔ DELETED, NOT KEPT AS DEAD CODE, on this repo's own standing rule: a renderer
+# that reaches no page is the most convincing wrong precedent in the tree (see
+# the "DOCUMENTED BUT UNREACHABLE" table in CLAUDE.md). git history is the
+# rollback. Its `.stack` / `.legend` rules went with it out of `_CSS` -- the
+# stylesheet is inlined into every page, so dead selectors there are bytes on
+# the wire, and nothing else on the page used either rule.
 
 
-def _render_band(sm: dict, orders: int = 0) -> str:
-    """Premium as the headline, the rest as a quiet stat row.
+def _render_band(sm: dict, oi: Optional[dict] = None) -> str:
+    """Premium as the headline, then volume against open interest.
 
-    ⛔ "Spread-leg premium" KEEPS ITS WORDING AND ITS PLACE ON THE FREE PAGE.
-    It is the one number on this band that changes a read -- premium that was
-    hedged or paired rather than an outright bet -- and it is quoted BY PREMIUM,
-    never by count: on the vendor's own unusual-activity feed multi-leg was 20%
-    of prints but 90% of premium, so a count understates it fourfold.
+    ⚰️ WHAT THIS ROW USED TO BE, AND WHY IT IS NOT THAT ANY MORE (owner's call,
+    2026-12-11). It carried Contracts, Orders, Prints, Spread-leg premium and
+    ISO sweeps -- five counts about the TAPE, with nothing to read any of them
+    against. The owner struck the lot and asked for OI and volume, which is the
+    pair that actually sets a scale: 33,961 contracts is a number, and 33,961
+    against a prior OI of 10,381 is a position being built.
+
+    ⛔ THE SPREAD-LEG CELL IS GONE DELIBERATELY, AND SO IS THE PARAGRAPH THAT
+    USED TO SIT UNDER THIS BAND. The previous ruling in this docstring said it
+    "KEEPS ITS WORDING AND ITS PLACE ON THE FREE PAGE"; the owner reversed that
+    on 2026-12-11 and asked for it off the page entirely, chip and all. It is
+    still computed, still in `summarize`, and still answered on
+    `/api/alert-receipt` as `ml_premium_pct` -- this is a PAGE decision, not a
+    data one, so a caller that wants it still has it.
+
+    ⛔ Vol/OI HERE WILL NOT MATCH THE DISCORD CARD, AND NEITHER NUMBER IS WRONG.
+    The card divides ASK-SIDE volume by OI (17,275 / 10,381 = 1.66x on the WULF
+    example); this divides the session's WHOLE volume (33,961 / 10,381 = 3.27x)
+    because the receipt's job is to account for every print on the tape, not to
+    restate the card's lean. The label says "session volume" for that reason --
+    if it ever reads a bare "Volume" again, this difference becomes a bug
+    report about one of the two surfaces being broken.
+
+    ⚠️ NO OI MEANS NO OI CELLS, not a zero and not a dash-filled row. See
+    `prior_oi` for why a fabricated 0 would be the worst of the three.
     """
     def stat(n, label, hl=False):
         return (f"<div class='{'hl' if hl else ''}'><div class='n'>{n}</div>"
-                f"<div class='l'>{label}</div></div>")
+                f"<div class='l'>{_esc(label)}</div></div>")
 
-    ml_pct = sm.get("ml_premium_pct") or 0.0
-    cells = [stat(f"{sm.get('size') or 0:,}", "Contracts")]
-    # ⚠️ Orders only where there are orders to count: clustering happens on the
-    # paid branch, so a 0 here would state a false fact on the free page.
-    if orders:
-        cells.append(stat(f"{orders:,}", "Orders"))
-    cells += [
-        stat(f"{sm.get('prints') or 0:,}", "Prints"),
-        stat(f"{ml_pct:.0f}%", "Spread-leg premium", hl=ml_pct >= 50),
-        stat(f"{sm.get('iso_prints') or 0:,}", "ISO sweeps"),
-    ]
+    size = int(sm.get("size") or 0)
+    cells = [stat(f"{size:,}", "Session volume")]
+    if oi and oi.get("oi"):
+        n = int(oi["oi"])
+        # ⚠️ The date rides in the LABEL, not as a separate cell, so a stale
+        # capture cannot be read as this session's open at a glance.
+        label = "Open interest"
+        if oi.get("stale"):
+            label = f"Open interest, as of {_fmt_day(oi.get('snap_date'))}"
+        cells.append(stat(f"{n:,}", label))
+        # ⛔ GOLD ONLY WHEN THE SESSION TRADED MORE THAN THE WHOLE PRIOR
+        # POSITION. 1.0x is the line where volume stops being churn inside an
+        # existing position and starts being a position that did not exist
+        # yesterday; highlighting anything lower spends the one accent on the
+        # band for a fact that is not yet a fact.
+        cells.append(stat(f"{size / n:.2f}x", "Volume / OI", hl=size >= n))
+    # ⭐ WHAT THE SESSION PAID, PER CONTRACT. Premium is the headline and volume
+    # is beside it, so the price that connects them is already implied -- naming
+    # it saves the reader the division and is the one number on this band they
+    # can check against their own fill.
+    # ⛔ THE 100 IS THE CONTRACT MULTIPLIER, NOT A PERCENTAGE. `premium` is
+    # dollars and `size` is contracts, so premium / size alone is the cost of a
+    # whole contract (100x the quoted price) and would print $3,106.00 where the
+    # tape read $31.06. Verified against the vendor's own card for AMD 330P on
+    # 2026-12-10: $15,980,009 / (5,145 x 100) = $31.06, their AVG exactly.
+    # ⚠️ NO SIZE MEANS NO CELL. A zero-volume session is already rendered as a
+    # zero above; dividing by it here would be the only way this band can raise.
+    if size > 0:
+        avg = float(sm.get("premium") or 0.0) / (size * 100.0)
+        cells.append(stat(f"${avg:,.2f}", "Average fill"))
     return ("<div class='hero'><div>"
             f"<div class='big'>{_esc(_fmt_money(sm.get('premium')))}</div>"
             "<div class='cap'>traded on this contract</div></div>"
             f"<div class='stats'>{''.join(cells)}</div></div>")
 
 
+def _bucket_lean(b: dict) -> str:
+    """"up" / "down" / "" for one bucket, from its own sided premium.
+
+    ⛔ AA AND BB ONLY, THE SAME ARITHMETIC AS THE LADDER. A print at the ask is
+    not automatically a buy and one at the bid is not automatically a sell, so A,
+    B and MID premium is counted into NEITHER direction -- a bucket that is all
+    at-the-ask leans nothing and draws grey. Folding A in would make almost every
+    bar green and the colour would stop meaning anything.
+
+    ⛔ AND A TIE IS GREY, NOT A COIN FLIP. Equal AA and BB in a quarter hour is
+    two-sided trade, which is a real and reportable state; picking one of them
+    because the float comparison fell that way would invent a lean.
+    """
+    by = b.get("by_side") or {}
+    try:
+        up = float(by.get("AA") or 0.0)
+        down = float(by.get("BB") or 0.0)
+    except (TypeError, ValueError):
+        return ""
+    if up > down:
+        return "up"
+    if down > up:
+        return "down"
+    return ""
+
+
 def _render_session_chart(buckets: list) -> str:
-    """Premium per quarter hour, across the whole session.
+    """Premium per quarter hour, across the whole session, leaning by side.
 
     ⛔⛔ THIS IS THE ONE THING THE TABLE CANNOT SAY. On the measured 4 Dec 2026
     NVDA $150C session, $30.90M of the $51.35M -- 60.2% -- landed in the single
@@ -688,12 +1056,24 @@ def _render_session_chart(buckets: list) -> str:
     reader given only the top orders sees a busy session; the truth is one burst
     and a quiet day either side of it, and that changes what the alert means.
 
-    ⛔ ONE MEASURE, SO NO HUE. The bars are neutral and only the peak is
-    brightened. Painting them by side would invite reading a bar as a direction,
-    which is exactly the inference the ladder's own footnote refuses to support.
+    ⚰️ THE BARS USED TO CARRY NO HUE AT ALL, on the argument that painting one
+    invites reading a time bucket as a direction. The owner overruled that on
+    2026-12-11 and asked for the lean, so the rule became narrower rather than
+    absent: a bar is coloured ONLY by AA-versus-BB premium inside that bucket
+    (`_bucket_lean`), which is the same pair the ladder is willing to call a
+    direction, and a bar with no sided premium of its own stays grey.
 
-    ⚠️ The peak's value is the only direct label. A number on every bar is
-    unreadable at 35 bars wide and buries the one that matters.
+    ⛔⛔ SO MOST BARS ARE GREY ON MOST SESSIONS, AND THAT IS CORRECT, NOT A GAP.
+    A print carries a side only after a consolidated-NBBO lookup, those cost a
+    vendor call each, and `SIDE_LOOKUP_CAP` spends 120 of them on the biggest
+    prints by premium -- which cluster in the busy buckets by construction. On
+    the FREE tier nothing is sided at all and the whole chart is grey. The
+    footnote says how much of the premium is actually coloured; without it a
+    reader would take a grey bar for "balanced" when it means "not priced".
+
+    ⚠️ The peak's value is the only direct label, and the scale beside the chart
+    is what gives every other bar a number. A figure on each of 35 bars is
+    unreadable and buries the one that matters.
     """
     rows = [b for b in (buckets or []) if b is not None]
     if len(rows) < 2:
@@ -709,26 +1089,50 @@ def _render_session_chart(buckets: list) -> str:
         # A floor of 2px: a bucket that traded something must not render as
         # nothing, or a quiet hour and a dead one look identical.
         px = max(2, round(v / peak * 117)) if v > 0 else 1
-        klass = "b pk" if hit else "b"
+        lean = _bucket_lean(b)
+        # ⛔ THE LEAN IS A CLASS, NEVER AN INLINE COLOUR. The stylesheet owns
+        # every bar ink, which is what lets one rail read `_CSS` and know what
+        # the chart can possibly paint -- a `style='background:…'` here would be
+        # invisible to it. Only the HEIGHT is inline, because it is per-bucket data.
+        klass = " ".join(x for x in ("b", "pk" if hit else "", lean) if x)
         money = _esc(_fmt_money(v))
         label = _esc(b.get("label"))
+        word = {"up": " above the ask", "down": " below the bid"}.get(lean, "")
         bars.append(
-            f"<span class='{klass}' title='{label} {money}'>"
+            f"<span class='{klass}' title='{label} {money}{word}'>"
             f"<em>{money if hit else ''}</em>"
             f"<i style='height:{px}px'></i></span>")
     marks = [rows[0], rows[len(rows) // 2], rows[-1]]
     axis = "".join(f"<span>{_esc(m.get('label'))}</span>" for m in marks)
+    # ⭐ THE SCALE THE CHART WAS MISSING. Three rungs, not a full gridline set:
+    # the question a reader asks of a bar is "roughly how big", and top / half /
+    # zero answers it in the width a 132px chart can spare.
+    scale = "".join(f"<span>{_esc(_fmt_money(peak * f))}</span>"
+                    for f in (1.0, 0.5, 0.0))
     share = ""
     total = sum(float(b.get("premium") or 0.0) for b in rows)
     if total > 0:
         top = max(rows, key=lambda b: float(b.get("premium") or 0.0))
         share = (f" The busiest quarter hour, {_esc(top.get('label'))}, carries "
                  f"{peak / total * 100:.0f}% of the session's premium on its own.")
+    sided = sum(float(v or 0.0)
+                for b in rows for v in (b.get("by_side") or {}).values())
+    if sided > 0 and total > 0:
+        note = (f"<p class='note'>Green leans above the ask, red below the bid, "
+                f"counted per bucket. Grey is premium with no side: "
+                f"{(total - sided) / total * 100:.0f}% of this session, either "
+                f"because the print was not priced against the quote or because "
+                f"it landed at the quote, which is not a direction.</p>")
+    else:
+        note = ("<p class='note'>The bars carry no side here. Pricing a print "
+                "against the consolidated quote is a paid read, so an unsigned "
+                "session shows size only.</p>")
     return ("<div class='sec'><h2>When the money traded</h2>"
             "<p class='lead'>Premium per 15 minutes, in ET."
             f"{share}</p>"
-            f"<div class='chart'>{''.join(bars)}</div>"
-            f"<div class='axis'>{axis}</div></div>")
+            f"<div class='plot'><div class='scale'>{scale}</div>"
+            f"<div class='col'><div class='chart'>{''.join(bars)}</div>"
+            f"<div class='axis'>{axis}</div></div></div>{note}</div>")
 
 
 def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
@@ -827,10 +1231,7 @@ def alert_receipt_page(request: Request,
     r = build_receipt(s, cp1, k, x, d, paid)
     label = _contract_label(s, cp1, k, x)
 
-    head = (f"<div class='eyebrow'>Alert receipt &middot; {_esc(d)}</div>"
-            f"<h1>{_esc(label)}</h1>"
-            "<div class='sub'>Every print the tape recorded for this contract on "
-            "this session, cancellations removed.</div>")
+    head = _render_head(s, cp1, k, x, d)
 
     if not r.get("available"):
         body = head + f"<div class='bad'><p>{_esc(r.get('reason'))}</p></div>"
@@ -845,19 +1246,9 @@ def alert_receipt_page(request: Request,
     # an unpaid caller because `prints` is None, which is what keeps "Orders"
     # off the free page instead of showing it as 0.
     clusters = _cond.cluster_prints(r.get("prints") or []) or []
-    parts = [head, _render_band(sm, orders=len(clusters))]
-
-    # ⭐ The one line that answers the question the alert provokes. Spread-leg
-    # share is quoted BY PREMIUM, not by count: on the vendor's own
-    # unusual-activity feed multi-leg was 20% of prints but 90% of premium, so a
-    # count understates it fourfold (measured in flow_print_conditions.summarize).
-    if (sm.get("prints") or 0) > 0:
-        parts.append(
-            f"<p class='note'>{sm['prints']:,} print(s) made up this alert. "
-            f"{_fmt_money(sm.get('ml_premium'))} of the "
-            f"{_fmt_money(sm.get('premium'))} total "
-            f"({(sm.get('ml_premium_pct') or 0):.0f}%) printed as a spread leg, "
-            "which is premium that was hedged or paired rather than an outright bet.</p>")
+    # ⚰️ The spread-leg paragraph stood here until 2026-12-11. See
+    # `_render_band` for the owner's ruling and for where the number still is.
+    parts = [head, _render_band(sm, r.get("prior_oi"))]
 
     # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
     parts.append(_render_session_chart(r.get("buckets") or []))
@@ -865,7 +1256,6 @@ def alert_receipt_page(request: Request,
     if paid:
         ranked = _order_prints(clusters, order)
         shown = ranked if limit is None else ranked[:limit]
-        parts.append(_render_ladder(r.get("sides") or {}))
         head_n = (f"The {len(shown):,} biggest orders"
                   if limit is not None and len(ranked) > len(shown)
                   else f"All {len(ranked):,} orders")

@@ -197,6 +197,9 @@ export default defineConfig({
   } : {}),
   worker: {
     plugins: () => [memberDoorWorkerPure()],
+    // ⭐ (2026-12-12) a worker is built as ONE file, and Rollup refuses to build one that holds an `import()`: QuickJS's own
+    // package has them, in the JavaScript lane's worker (`engine/jsLane/jsWorker.js`). Inlined here; no other worker has one
+    rollupOptions: { output: { inlineDynamicImports: true } },
   },
   // ⛔⛔ ONE `build` KEY. There were TWO top-level `build` keys from 2026-09-12 (`d261d0731`
   // added the engine floor below as a second `build: { target }` block) until 2026-09-20,

@@ -128,6 +128,11 @@ export const PLAIN_COLUMN_LABELS = {
   // Beats, insiders & funds (2026-11-23): from held stores, once a night.
   eps_surprise_last: 'EPS surprise, last report',
   eps_beat_streak: 'Quarters in a row beating EPS estimates',
+  sales_surprise_last: 'Sales surprise, last report',
+  sales_beat_streak: 'Quarters in a row beating sales estimates',
+  eps_growth_next_q: 'EPS growth expected, next quarter',
+  sales_growth_next_q: 'Sales growth expected, next quarter',
+  guide_eps_vs_est: 'Company EPS guidance vs estimates',
   insider_buys_30d: 'Insider buy filings, last 30 days',
   insider_buy_value_30d: 'Insider buying in dollars, last 30 days',
   fund_net_adds: 'Funds adding minus funds cutting',

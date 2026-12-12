@@ -1319,7 +1319,12 @@ export default function ChartDrawingOverlay({
 
     // ⭐ ONE SPACING ESTIMATE PER FRAME, shared by every measurement on the
     // chart. Only used to extrapolate anchors that sit in empty future space.
-    const barSeconds = inferBarSeconds(__heavy.committed.bars)
+    // ⚡ (2026-12-12, eight linked charts) ...AND ONLY IN A FRAME THAT HAS A MEASUREMENT: asked at the first one, kept for
+    // the rest of the frame. Every frame of every chart estimated it, measurements or none (up to 400 bar times read
+    // each): 1.0 ms of each next-row press on a board of eight charts, traced, with no drawing on any of them. The same
+    // bars within one frame, so the same answer, whenever it is asked.
+    let _barSeconds
+    const barSecondsNow = () => (_barSeconds === undefined ? (_barSeconds = inferBarSeconds(__heavy.committed.bars)) : _barSeconds)
     // The label boxes this frame paints, keyed by drawing id and rebuilt from
     // scratch: a drawing deleted or scrolled away must not leave a hitbox behind.
     // (Distinct from `labelBoxes` below, which is the anti-overlap reservation
@@ -1506,7 +1511,7 @@ export default function ChartDrawingOverlay({
         // any of the sixteen combinations instead of the one its type implied.
         case 'measure':
         case 'priceRange': {
-          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
           // Model Book's index pane asks for the percentage alone — a SURFACE
           // override, so it wins over whatever the drawing itself says.
           const shown = measurePctOnly
@@ -1516,7 +1521,7 @@ export default function ChartDrawingOverlay({
           break
         }
         case 'dateRange': {
-          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
           renderBarsTime(ctx, pts, d, { lines: measureLines(d, m, priceText), bounds: rect })
           break
         }
@@ -1680,7 +1685,7 @@ export default function ChartDrawingOverlay({
             const shown = measurePctOnly
               ? { ...proto, showDollar: false, showPercent: true, showBars: false, showTime: false }
               : proto
-            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
+            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
             renderMeasure(ctx, previewPts, proto, { lines: measureLines(shown, m, priceText), bounds: previewRect })
             break
           }
@@ -1688,7 +1693,7 @@ export default function ChartDrawingOverlay({
             const proto = { type: 'dateRange', ...(newDrawingProps('dateRange', toolDefaults) || {}) }
             const flat = constrainPoints('dateRange', [...pendingPoints, mouseCoords])
             const flatPx = resolvePixels(flat, previewRect)
-            const m = measurementFor(flat, flatPx, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
+            const m = measurementFor(flat, flatPx, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })
             renderBarsTime(ctx, flatPx, proto, { lines: measureLines(proto, m, priceText), bounds: previewRect })
             break
           }

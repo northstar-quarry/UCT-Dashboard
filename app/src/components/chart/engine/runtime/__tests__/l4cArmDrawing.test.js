@@ -195,7 +195,8 @@ describe('controls — every other drawing in an arm still refuses runtime:objec
     expect(refusalOf(W(body))).toBe('runtime:object-op')
   })
   it('an argument that keeps state (`ta.sma` would step only on the taken bars): history in an arm, by name', () => {
-    expect(refusalOf(W('t = close > open ? label.new(bar_index, ta.sma(close, 5)) : na'))).toBe('runtime:conditional-history')
+    // (2026-12-12, feat/own-functions-in-a-branch) still refused by name, now by the drawing-in-an-arm sentence (`refuseObject`), which runs first
+    expect(refusalOf(W('t = close > open ? label.new(bar_index, ta.sma(close, 5)) : na'))).toBe('runtime:object-op')
   })
   it('CONTROL (admitted): the same `ta.sma` bound on its own line runs every bar and builds', () => {
     expect(refusalOf(W('m = ta.sma(close, 5)', 't = close > open ? label.new(bar_index, m) : na'))).toBe(null)

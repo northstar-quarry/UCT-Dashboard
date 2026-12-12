@@ -236,7 +236,7 @@ class TestAnnualActualsChain:
         monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
         yahoo = []
         monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: yahoo.append(t) or {})
-        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
         now = _dt.datetime(2026, 6, 1, tzinfo=_dt.timezone.utc).timestamp()
         out = af.get_annual_financials("ABC", years_back=8, now=now)
         assert [r["year"] for r in out] == list(range(2018, 2026))
@@ -250,7 +250,7 @@ class TestAnnualActualsChain:
         monkeypatch.setattr(es, "snapshot", lambda t, wait_s=0.0: {"state": "pending"})
         monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {})
         monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {2025: {"eps": 2.0, "sales": 9.0}})
-        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None: [])
+        monkeypatch.setattr(af, "_forward_estimates", lambda t, now, last_actual_year=None, yahoo=True: [])
         monkeypatch.setattr(af, "_annual_rollup_from_quarters", lambda t, years: {})
         now = _dt.datetime(2026, 6, 1, tzinfo=_dt.timezone.utc).timestamp()
         out = af.get_annual_financials("ABC", years_back=8, now=now)

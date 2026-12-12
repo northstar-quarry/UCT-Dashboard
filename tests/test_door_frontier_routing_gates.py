@@ -320,8 +320,6 @@ def test_B2_THE_FINDING_a_label_that_follows_the_new_type_is_not_an_unrequested_
 
 
 @pytest.mark.parametrize("ops", [
-    # the words changed beyond the type: a name nobody gave
-    [{"op": "set_output_tree", "output": "hull", "tree": ALMA}, {"op": "rename_output", "output": "hull", "label": "Fast Line 21"}],
     # the label names a new type the line was not given
     [{"op": "rename_output", "output": "hull", "label": "ALMA 21"}],
     # the line was given a new tree of the SAME function: no type changed, so another word for it is a rename
@@ -333,6 +331,13 @@ def test_B2_CONTROL_any_other_rename_is_still_refused(ops):
 
 
 # ═══ B3. the door's own note within the schema's limit ═══════════════════════════════════════════════════════════════
+
+def test_B2_a_line_given_another_formula_may_take_another_name():
+    """(2026-12-12, coordinator's ruling) this was refused until today: a false label is worse than a reworded one, so a
+    line whose formula is really replaced may be renamed, unless the member named it (`_formulas_replaced`)."""
+    swap = {"op": "set_output_tree", "output": "hull", "tree": ALMA}
+    assert _rename_problem([swap, {"op": "rename_output", "output": "hull", "label": "Fast Line 21"}]) is None
+
 
 def test_B3_THE_FINDING_a_door_note_over_the_limit_is_cut_at_a_sentence_never_refused():
     first = "A first sentence the member needs to read about this line. " * 4
@@ -415,7 +420,12 @@ def _whole_turn(conv, model, monkeypatch):
     """The length of the turn carrying the WHOLE big view, measured on a warm door (the second of two identical turns:
     a first turn may carry notes a later one does not), with nothing compacted."""
     _no_examples(monkeypatch)
-    warm = model([emits(env(1, [])), emits(env(1, []))])
+    # (2026-12-10) "make the line gold" is a build ask (`build_ask`: a build verb and an indicator object), so since
+    # d7df78986f an answer in words is sent back once to be built (`envelope:build-answered-in-words`) and the second
+    # attempt ships: each warm turn is TWO calls. Armed for one, the second turn found no answer, was charged as an
+    # unreported call at the output limit and spent the member's cap, so the measured turn was refused `cost:user`.
+    # The repair call carries the same first message, so the last call still measures the whole turn.
+    warm = model([emits(env(1, [])) for _ in range(4)])
     for _ in range(2):
         conv.converse("make the line gold", user_id="u1", view=_big_view(BULK), chart=CHART)
     return len(warm.calls[-1]["messages"][0]["content"])

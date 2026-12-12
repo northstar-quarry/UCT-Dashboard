@@ -1,0 +1,50 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "N1",
+      "mutant": "a bar whose value is right is counted short",
+      "file": "app/src/components/chart/engine/resetWindows.js",
+      "from": "if (Number.isFinite(drawn[i]) && differs(value[i], since[i])) barsShort",
+      "to": "if (Number.isFinite(drawn[i])) barsShort",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
+      "expectRed": "is silent for a high that is right"
+    },
+    {
+      "id": "N3",
+      "mutant": "a Pine translation is judged",
+      "file": "app/src/components/chart/engine/astColumns.js",
+      "from": "    if (def.meta && def.meta.recurrenceOrigin === PINE_RECURRENCE_ORIGIN) return\n    // ⛔ a note",
+      "to": "    // ⛔ a note",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
+      "expectRed": "is silent for a Pine translation"
+    },
+    {
+      "id": "N4",
+      "mutant": "no note where the event is not on the chart",
+      "file": "app/src/components/chart/engine/resetWindows.js",
+      "from": "    if (restarts > 0 && barsShort === 0) continue",
+      "to": "    if (barsShort === 0) continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
+      "expectRed": "says the event is not on the chart"
+    },
+    {
+      "id": "N5",
+      "mutant": "the comparison counts from the first bar, not the last restart",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "        if (pick(test[j], 1, 2) === arm) started = true\n",
+      "to": "        started = true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
+      "expectRed": "before the first restart are not judged"
+    },
+    {
+      "id": "N6",
+      "mutant": "a since value says it is a VWAP",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  if (sinceFrom !== null && !otherAnchored && opts &&",
+      "to": "  if (false && opts &&",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
+      "expectRed": "the day it first counts from"
+    }
+  ]
+}

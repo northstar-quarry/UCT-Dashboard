@@ -54,6 +54,23 @@ GUARD_TIMEFRAME = "script:timeframe"
 GUARD_READS_UNDECLARED = "script:reads-undeclared"
 
 
+#: ⭐⭐ (2026-12-12, lane V) what an alert says of a script whose answer depends on where the history starts: the chart runs it
+#: over every bar it loads (up to 12,500 daily bars), an alert over the newest ``MAX_BARS``
+STARTS_NOTE = ("this indicator's value depends on how far back the history goes (a running total, or a first or highest bar "
+               "ever): the alert runs it over the newest 5,000 bars, so on a chart holding more its number can differ")
+
+
+def depends_on_start(full: Mapping[str, Any], later: Mapping[str, Any], last: int = 20) -> bool:
+    """Do two runs of one script that end on the same bar, the second starting later, disagree on their newest ``last``
+    bars? (An average that only still carries a trace of its first bars agrees to 1 part in 10,000.)"""
+    for key, col in (full.get("columns") or {}).items():
+        other = (later.get("columns") or {}).get(key) or []
+        for a, b in zip(col[-last:], other[-last:]):
+            if (a is None) != (b is None) or (a is not None and abs(a - b) > 1e-4 * max(1e-9, abs(a), abs(b))):
+                return True
+    return False
+
+
 class ScriptRefused(Exception):
     def __init__(self, guard: str, sentence: str):
         super().__init__(f"{guard}: {sentence}")
@@ -197,8 +214,42 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
                  "__uctNeed.push(k); return '{}'; }")
 
 
+#: the chart's own default body of a label or box a script gave none (``objectDefaults.js``: Pine's blue)
+_DEFAULT_LABEL_BODY, _DEFAULT_BOX_BODY = "#2962FF", "#2962FF33"
+
+
+def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
+    """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
+    ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
+    with no colour is left out: the chart picks one that reads (``objectTextContrast.js``). One row per distinct
+    (kind, colour, under)."""
+    out: Dict[Any, Dict[str, Any]] = {}
+
+    def add(kind: str, text: Any, color: Any, under: List[Any]) -> None:
+        if not isinstance(text, str) or not text.strip() or not isinstance(color, str) or len(out) >= limit:
+            return
+        layers = [c for c in under if isinstance(c, str) and c]
+        out.setdefault((kind, color, *layers), {"kind": kind, "text": text[:40], "color": color, "under": layers})
+
+    for d in drawings if isinstance(drawings, list) else []:
+        if not isinstance(d, Mapping):
+            continue
+        p = d.get("props") if isinstance(d.get("props"), Mapping) else {}
+        if d.get("kind") == "table":
+            for c in d.get("cells") or []:
+                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+                add("cell", q.get("text"), q.get("text_color"), [p.get("bgcolor"), q.get("bgcolor")])
+        elif d.get("kind") == "label":
+            add("label", p.get("text"), p.get("textcolor"),
+                [] if p.get("style") == "none" else [p.get("color") or _DEFAULT_LABEL_BODY])
+        elif d.get("kind") == "box":
+            add("box", p.get("text"), p.get("text_color"), [p.get("bgcolor") or _DEFAULT_BOX_BODY])
+    return list(out.values())
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
-        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
+        raw_drawings: bool = False) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -291,7 +342,10 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
-                         "note": DRAWINGS_NOTE if drawings else None}}
+                         "texts": drawn_texts(drawings),
+                         "note": DRAWINGS_NOTE if drawings else None},
+            # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
+            **({"drawings_raw": drawings} if raw_drawings else {})}
 
 
 #: ⛔⛔ (2026-11-30) the bar store keys a DATE bar (D/W/M) by its ``YYYYMMDD`` integer (``bars_sqlite``) and an intraday

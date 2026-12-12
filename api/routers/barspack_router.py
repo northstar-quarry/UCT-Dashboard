@@ -94,6 +94,18 @@ def hot(date: str, _access: dict = Depends(require_bars_access)):
     return Response(content=body, media_type="application/json", headers=_SHARD_HEADERS)
 
 
+@router.get("/{date}/spark")
+def spark(date: str, _access: dict = Depends(require_bars_access)):
+    """Every ticker's sparkline in one file (barspack.py `_spark_code`) — immutable, gzipped. Declared before
+    /{date}/{idx}, like the two above."""
+    if not _valid_date(date):
+        return Response(status_code=404, headers=_NO_CACHE)
+    body = data_sync.get_bytes(f"{_PREFIX}/{date}/spark.json.gz")
+    if not body:
+        return Response(status_code=404, headers=_NO_CACHE)
+    return Response(content=body, media_type="application/json", headers=_SHARD_HEADERS)
+
+
 @router.get("/{date}/{idx}")
 def shard(date: str, idx: str, _access: dict = Depends(require_bars_access)):
     """One immutable gzipped shard. Validates the path so it can only ever

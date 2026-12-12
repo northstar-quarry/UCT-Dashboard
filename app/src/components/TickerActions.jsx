@@ -7,6 +7,7 @@ import useSWR from 'swr'
 import { useFlagged } from '../hooks/useFlagged'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
+import { alertRefusal } from '../lib/priceAlert'
 import useTagColors from '../hooks/useTagColors'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from './mobile/Sheet'
@@ -61,6 +62,9 @@ export function tickerChartCapture(sym, nowMs = Date.now()) {
   return { symbol: sym, tf: TICKER_CAPTURE_TF, to: Math.floor(nowMs / 1000) }
 }
 
+/** How long a finger stays on a ticker before it reads as a press and not a scroll (`longPressProps` onRest). */
+export const FINGER_REST_MS = 80
+
 export function useTickerActions() {
   const [menu, setMenu] = useState(null) // { sym, x, y }
   const [alertForm, setAlertForm] = useState(null) // { sym }
@@ -72,7 +76,11 @@ export function useTickerActions() {
   const lpTimer = useRef(null)
   const lpStart = useRef({ x: 0, y: 0 })
   const lpFiredAt = useRef(0)
-  const clearLp = () => { if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null } }
+  const restTimer = useRef(null)   // (longPressProps `onRest`; it ends wherever the long press does)
+  const clearLp = () => {
+    if (restTimer.current) { clearTimeout(restTimer.current); restTimer.current = null }
+    if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null }
+  }
 
   function openMenu(e, sym) {
     e.preventDefault?.()
@@ -86,13 +94,15 @@ export function useTickerActions() {
 
   // Spread onto any ticker element to get touch long-press + desktop right-click.
   //   <span {...longPressProps(sym)} onContextMenu={e => openMenu(e, sym)}>…
-  function longPressProps(sym) {
+  // `onRest`: called once a finger has stayed put for FINGER_REST_MS (a tap under way, not the start of a scroll).
+  function longPressProps(sym, onRest = null) {
     return {
       onContextMenu: (e) => openMenu(e, sym),
       onPointerDown: (e) => {
         if (e.pointerType === 'mouse') return
         lpStart.current = { x: e.clientX, y: e.clientY }
         clearLp()
+        if (onRest) restTimer.current = setTimeout(() => { restTimer.current = null; onRest() }, FINGER_REST_MS)
         lpTimer.current = setTimeout(() => {
           try { navigator.vibrate?.(10) } catch { /* noop */ }
           lpFiredAt.current = e.timeStamp || performance.now()
@@ -128,6 +138,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const { createAlert, deleteAlert, getAlertsForSym, hasAlert } = useWatchlistAlerts()
   const isTouch = useIsTouch()
   const [showAlert, setShowAlert] = useState(false)
+  const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
   const [showAddList, setShowAddList] = useState(false)
@@ -416,9 +427,15 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
               <button
                 className={styles.alertSet}
                 disabled={!alertPrice || parseFloat(alertPrice) <= 0}
-                onClick={() => { createAlert(sym, parseFloat(alertPrice), alertDir); setAlertPrice(''); setShowAlert(false); onClose() }}
+                onClick={async () => {
+                  const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
+                  setAlertRefused(refused)
+                  if (refused) return
+                  setAlertPrice(''); setShowAlert(false); onClose()
+                }}
               >Set</button>
             </div>
+            {alertRefused && <div role="alert" className={styles.alertRefused}>{alertRefused}</div>}
             {getAlertsForSym(sym).map(a => (
               <div key={a.id} className={styles.alertItem}>
                 <span>{a.direction} ${a.target_price.toFixed(2)}</span>

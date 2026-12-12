@@ -70,6 +70,8 @@ PR_ONLY = {
         "master by two codes on 2026-11-23 because only an advisory job checked it; the gate does not run it",
     "This job mirrors the gate's static steps":
         "this file",
+    "Run the checks below side by side":
+        "it runs the steps below four at a time and checks nothing itself; each step prints its own log and result",
 }
 
 
@@ -142,6 +144,18 @@ def test_the_mirror_is_not_vacuous_and_holds_the_checks_that_went_red():
         assert needle in pr.get(name, ""), f"the PR job no longer runs {needle} as {name!r}"
 
 
+def test_only_the_steps_that_must_run_alone_are_not_run_ahead():
+    """2026-12-12: a step runs ahead when its shell is the side-by-side tool. A new step that lacks it still runs, in its turn."""
+    spec = importlib.util.spec_from_file_location("ci_side_by_side_for_the_mirror", ROOT / "tools" / "ci_side_by_side.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    ahead = [n for n, _ in tool.marked_steps(_doc(PR), PR_JOB)]
+    alone = sorted(set(commands(_steps(PR, PR_JOB))) - set(ahead))
+    assert alone == ["Install the gate's dependencies", "Memory observer file-cache probe (Linux)", "Run the checks below side by side"]
+    names = [s.get("name") for s in _steps(PR, PR_JOB)]
+    assert names.index("Run the checks below side by side") < min(names.index(n) for n in ahead)
+
+
 def test_the_pr_workflow_never_runs_on_a_push_and_never_gates_promotion():
     doc = _doc(PR)
     on = doc.get("on", doc.get(True))
@@ -207,7 +221,9 @@ def test_a_failure_note_is_not_a_check_and_a_nameless_command_is_refused():
 # drift from the gate's, "green in the queue" stops meaning "green in the gate", which is the whole point.
 QUEUE, QUEUE_PR, QUEUE_CHECK = "gate-rails-queue.yml", "gate-rails-queue-pr.yml", "merge queue gate rails"
 #: queue job -> the gate job it must equal in every key below
-QUEUE_MIRRORS = {"engine": "whole-app-engine-rails", "bars": "bars-rails"}
+QUEUE_MIRRORS = {"engine": "whole-app-engine-rails", "bars": "bars-rails",
+                 # 2026-12-10: the door rails (tools/door_gate_rails.py), run when a commit changes a door path
+                 "door": "door-rails"}
 QUEUE_SAME_KEYS = ("runs-on", "timeout-minutes", "env", "steps")
 
 
@@ -275,6 +291,7 @@ def test_the_queue_runs_the_gates_engine_and_bars_jobs_exactly_and_one_verdict_n
     q = _doc(QUEUE)["jobs"]
     assert "tools/ci_whole_app_rails.py --print-list" in str(q["engine"]["steps"])
     assert "tools/bars_gate_rails.py" in str(q["bars"]["steps"])
+    assert "tools/door_gate_rails.py --changed" in str(q["door"]["steps"])
 
 
 def test_the_queue_judge_names_each_kind_of_drift():

@@ -608,6 +608,7 @@ describe('5. the worker computes the main thread\'s function on the main thread\
       __otherSymbols: { served: ['SPY'], refused: [{ ticker: 'QQQ', code: 'c', reason: 'y' }] },
       __withheldBars: { a: { 'pine:tie-unwitnessed': new Float64Array([0, 1, 0]) } },
       __chartClock: { withheld: [{ code: 'k', reason: 'z', plots: ['a'] }] },
+      __resetWindows: [{ output: 'a', window: 900, barsShort: 2, barsShown: 3, restarts: 1, event: null }],
     })
     expect(Object.keys(astSideRecordsOf(out)).sort()).toEqual(Object.keys(AST_SIDE_RECORDS).sort())
     const back = withAstSideRecords({ a: out.a }, structuredClone(astSideRecordsOf(out)))

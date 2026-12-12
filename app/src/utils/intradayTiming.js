@@ -15,6 +15,7 @@
 // measures what the member experiences end to end, which is the only number an
 // acceptance run can be written against.
 
+import { serverNow } from '../lib/serverClock'
 import { expectedLatestCompletedBar, expectedBarsBehind, isCurrentEnoughForPaint } from './marketSession'
 
 const KEY = 'uct.chartTiming'
@@ -63,7 +64,7 @@ export function timingMark(id, phase, extra = {}) {
 }
 
 /** The number that makes the latency honest. Seconds the newest bar is behind. */
-export function freshnessLag(tailUnixSec, tf, nowMs = Date.now()) {
+export function freshnessLag(tailUnixSec, tf, nowMs = serverNow()) {
   const expected = expectedLatestCompletedBar(tf, nowMs)
   if (expected == null) return null                       // market shut → no expectation
   if (typeof tailUnixSec !== 'number' || !Number.isFinite(tailUnixSec)) return null
@@ -88,7 +89,7 @@ export function timingMarkPaint(id, lastTUnixSec, { session = 'rth' } = {}) {
   if (!id) return
   const L = _loads.get(id)
   if (!L) return
-  const behind = expectedBarsBehind(lastTUnixSec, L.tf, Date.now(), { session })
+  const behind = expectedBarsBehind(lastTUnixSec, L.tf, serverNow(), { session })
   const ok = isCurrentEnoughForPaint(lastTUnixSec, L.tf, { session })
   // FIRST paint wins for `paint`; the first CURRENT-ENOUGH one wins for TC. A
   // stale first paint therefore leaves paint < TC, and the gap between them is

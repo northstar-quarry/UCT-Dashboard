@@ -21,8 +21,10 @@ import MobileTfSheet from './MobileTfSheet'
 import useChartHubSection from '../../../hub/sections/chartSection'
 import MobileChartTypeSheet, { selectedTypeKey, chartTypePatch } from './MobileChartTypeSheet'
 import MobileIndicatorSheet from './MobileIndicatorSheet'
+import { isMadeIndicator } from './madeIndicator'
 import MobileAlertSheet from './MobileAlertSheet'
 import MobileMoreSheet from './MobileMoreSheet'
+import MobileCompanySheet from './MobileCompanySheet'
 import { chartJournalCapture } from '../widgets/chartJournalCapture'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import MobileLayoutsSheet from './MobileLayoutsSheet'
@@ -112,11 +114,23 @@ export default function MobileChartsApp({
     sheetOpenerRef.current = el && typeof el.focus === 'function' ? el : null
     setSheet(name)
   }, [])
+  const paneRef = useRef(null)
+  // ⭐ (2026-12-12) AN INDICATOR A MEMBER MADE HAS ONE SETTINGS PANEL, the chart's own (one row per thing it draws, its
+  // formula's numbers, its colours), on a phone too: this sheet's study editor knows declared inputs only, so it showed
+  // such an indicator with almost nothing to change. A built-in keeps the sheet.
+  const editMadeIndicator = useCallback((instanceId) => {
+    const door = sheetOpenerRef.current
+    paneRef.current?.openSettings(`ind:${instanceId}`, door && door.isConnected ? door : null)
+  }, [])
   const legendStudyTap = useCallback((target) => {
     sheetOpenerRef.current = null
+    if (target && target.kind === 'study' && target.instanceId && isMadeIndicator(target.defId) && paneRef.current) {
+      editMadeIndicator(target.instanceId)
+      return
+    }
     setSheetEditing(target)
     setSheet('indicators')
-  }, [])
+  }, [editMadeIndicator])
   // A non-chart widget opened as a full-screen page. Stored WITH the chart's
   // symbol at open time ({id, symAtOpen}) so the tap-to-chart loop below can
   // tell "this page retargeted the chart" from "nothing happened". Keyed by id,
@@ -127,7 +141,6 @@ export default function MobileChartsApp({
   // async through the layout save path, so the id isn't knowable at tap time).
   const [pendingWatchlistOpen, setPendingWatchlistOpen] = useState(false)
 
-  const paneRef = useRef(null)
   // ⭐ Decision B3 — the floating buttons (voice orb, feedback "?", the joystick
   // hub and its pill) tuck away while a finger is on the CHART and come back a
   // short idle after it lifts. The listener sits on the chart's own wrapper, not
@@ -663,6 +676,7 @@ export default function MobileChartsApp({
         onCreateIndicator={createIndicator}
         onOpenSearch={openSearch}
         onOpenSettings={openSettings}
+        onEditMadeIndicator={editMadeIndicator}
         className={sheetTheme}
         initialEditing={sheetEditing}
       />
@@ -703,6 +717,14 @@ export default function MobileChartsApp({
         onEnterMultiChart={onEnterMultiChart}
         onOpenCompare={chartWidget && chartApiById ? () => setCompareOpen(true) : undefined}
         onOpenVersionHistory={versionHistoryAvailable ? onOpenVersionHistory : undefined}
+        onOpenCompany={() => setSheet('company')}
+        className={sheetTheme}
+      />
+      <MobileCompanySheet
+        open={sheet === 'company'}
+        onClose={closeSheet}
+        sym={sym}
+        onPickSymbol={(t) => { setGroupSym(color, t) }}
         className={sheetTheme}
       />
       {compareOpen && (

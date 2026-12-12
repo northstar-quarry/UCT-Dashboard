@@ -118,6 +118,12 @@ beforeEach(stubFetch)
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('EvidenceTab — the retro study', () => {
+  it('says it runs the default settings, not a chart\'s changes', () => {
+    mount()
+    expect(screen.getByTestId('evidence-default-settings').textContent)
+      .toBe("This study uses the indicator's default settings, not changes you made on a chart.")
+  })
+
   it('asks for the study by def_id, in the background, with the four horizons', async () => {
     mount()
     await waitFor(() => expect(H.post).toHaveLength(1))

@@ -76,11 +76,11 @@ describe('C27 / C41 — which requests are lower-timeframe, which are served, an
   })
 
   it('⛔ a code or a chart period no capture shows stays `lower-tf:unwitnessed`', () => {
-    // the store could build 1 and 30, but no committed capture reads them below a chart
-    expect(LOWER_TF_CODE_WITNESS['1']).toBe(null)
-    expect(LOWER_TF_CODE_WITNESS['30']).toBe(null)
-    expect(lowerTfRefusal({ code: '1', base: 'D' }).code).toBe(R.UNWITNESSED)
-    expect(lowerTfRefusal({ code: '30', base: 'D' }).code).toBe(R.UNWITNESSED)
+    // ⭐ 1 and 30 are now witnessed below a daily chart (vw-lower-tf-1-30-spy-1d-2026-10-02): they name it
+    expect(LOWER_TF_CODE_WITNESS['1']).toMatch(/^vw-lower-tf-1-30-spy-1d-2026-10-02/)
+    expect(LOWER_TF_CODE_WITNESS['30']).toMatch(/^vw-lower-tf-1-30-spy-1d-2026-10-02/)
+    expect((lowerTfRefusal({ code: '1', base: 'D' }) || {}).code).not.toBe(R.UNWITNESSED)
+    expect((lowerTfRefusal({ code: '30', base: 'D' }) || {}).code).not.toBe(R.UNWITNESSED)
     // a monthly chart: no capture
     expect(LOWER_TF_CHART_WITNESS.M).toBe(null)
     expect(lowerTfRefusal({ code: '60', base: 'M' }).code).toBe(R.UNWITNESSED)

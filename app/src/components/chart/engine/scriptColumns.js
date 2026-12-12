@@ -27,6 +27,9 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
+import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
+import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS } from './jsLane/scriptLimits.js'
+import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -36,7 +39,10 @@ let _sandbox = null             // the loaded QuickJS module, once it is
 // ⛔ THE SANDBOX IS INSTALLED, NEVER IMPORTED (2026-11-29): this module is in the registry's graph, which a worker built as
 // one file also imports, and the sandbox's own `import()` cannot be split there. The main thread installs it
 // (`jsLane/install.js`); in a host that never did, a script document is refused by name.
-let _install = null             // {load} -> a promise of {Q, run, ScriptLaneError}
+let _install = null             // {load} -> a promise of {Q, run, ScriptLaneError}; {client, pack} the background worker
+/** ⭐⭐ (2026-12-12) the background worker, where the host installed one and it still starts: a run then reads every bar the
+ *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
+const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
 
 function hashText(s) {
@@ -173,6 +179,27 @@ export function readSupply(def, bars, ctx, computeFor) {
   return { sig, supply: { symbols, timeframes, read } }
 }
 
+// ⭐⭐ (2026-12-12) THE LAST PICTURE STAYS WHILE A NEW RUN COMPUTES, as the formula lane's does (`hostLaneAsync.js`): the same
+// pane (document, settings, symbol, timeframe), its columns put on the new bars by their time, its drawings left as drawn
+// (`binder.js`, the held instances). A symbol or timeframe switch is another pane: never another symbol's values.
+const PICTURES_MAX = 32
+const pictures = new Map()
+const paneOf = (def, inputs, ctx) => JSON.stringify([ctx && ctx.hostPane, def.id, hashText(def.compute.source), inputs || {}, ctx && ctx.sym, ctx && ctx.tf])
+function rememberPicture(pane, bars, columns) {
+  pictures.delete(pane)
+  pictures.set(pane, { bars, columns })
+  if (pictures.size > PICTURES_MAX) pictures.delete(pictures.keys().next().value)
+}
+function pendingPicture(pane, bars) {
+  const p = pictures.get(pane)
+  if (!p) return {}
+  if (p.heldFor !== bars) {
+    p.held = Object.defineProperty(realignOnTime(p.columns, p.bars, bars), HOST_PENDING_KEY, { value: { stale: true }, enumerable: false })
+    p.heldFor = bars
+  }
+  return p.held
+}
+
 function errorColumns(def, code, message) {
   const errs = {}
   for (const k of scriptColumnKeysOf(def)) errs[k] = { guard: code, message }
@@ -184,6 +211,16 @@ function errorColumns(def, code, message) {
  * by name. `computeFor` is the registry's (passed in: this module must not import the registry it serves).
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
+  const all = Array.isArray(bars) ? bars : []
+  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)
+  if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
+  // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
+  // are computed on those bars too, which no longer start at the symbol's first bar.
+  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor)
+  return onChartBars(cols, win, all)
+}
+
+function windowColumns(def, bars, inputs, ctx, computeFor) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   const list = Array.isArray(bars) ? bars : []
   const dataSupply = dataColumns(def, list, ctx, computeFor)
@@ -199,7 +236,7 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
-  if (hit) return {}
+  if (hit) return pendingPicture(paneOf(def, inputs, ctx), list)
   const entry = { state: 'pending' }
   memo.set(key, entry)
   if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value)
@@ -208,27 +245,46 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
     entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
     return errorColumns(def, entry.error.code, entry.error.message)
   }
+  const client = workerClient()
+  if (client) {
+    const pane = paneOf(def, inputs, ctx)
+    // ⛔ a waiting run gives way only to a newer one of the SAME chart picture (a new bar, a moved setting), never to the
+    // same instance on another symbol or timeframe: the binder prepares neighbours under the instance's own pane
+    // (`binder.js`, `prepare`), and one of those must not take the visible chart's place in the queue
+    const slot = JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])
+    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
+      reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
+      read: reads.supply ? reads.supply.read : null }).then((a) => {
+      // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
+      if (a.superseded || a.unavailable) memo.delete(key)
+      else { entry.state = 'done'; if (a.error) entry.error = a.error; else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
+      if (!a.superseded) notifyColumnsLanded()
+    })
+    return pendingPicture(pane, list)
+  }
   const finish = (S) => {
     try {
-      const r = S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) })
-      // ⚰️ (gap #2) this read `def.outputs`, a field only the tests' documents carry: a STORED script document (whose
-      // outputs are its `plots`) kept none of its columns. The keys are the plots that hold a column (`scriptColumnKeysOf`).
-      const want = scriptColumnKeysOf(def)
-      const columns = {}
-      for (const k of want) if (r.columns[k]) columns[k] = r.columns[k]
-      const missing = want.filter((k) => !r.columns[k])
-      entry.columns = missing.length
-        ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
-          message: `the script does not return an output named \`${k}\`` }])))
-        : columns
-      // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
-      const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
-      if (drawn) withRuntimeObjects(entry.columns, drawn)
+      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
       entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
     }
     entry.state = 'done'
+  }
+  function landed(r) {
+    // ⚰️ (gap #2) this read `def.outputs`, a field only the tests' documents carry: a STORED script document (whose
+    // outputs are its `plots`) kept none of its columns. The keys are the plots that hold a column (`scriptColumnKeysOf`).
+    const want = scriptColumnKeysOf(def)
+    const columns = {}
+    for (const k of want) if (r.columns[k]) columns[k] = r.columns[k]
+    const missing = want.filter((k) => !r.columns[k])
+    entry.columns = missing.length
+      ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
+        message: `the script does not return an output named \`${k}\`` }])))
+      : columns
+    // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
+    const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
+    if (drawn) withRuntimeObjects(entry.columns, drawn)
   }
   if (_sandbox) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
@@ -246,11 +302,13 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
 export function scriptRunPendingOf(def, cols) {
   if (!def || !def.compute || def.compute.kind !== 'script' || !cols) return null
   if (Object.keys(cols).length !== 0) return null
+  // ⛔ (2026-12-12) a refused run has no column either: it is over, and says why (`jsLane/scriptStops.js`)
+  if (Object.keys(columnErrors(cols)).length) return null
   return { what: 'values', sentence: SCRIPT_COMPUTING_SENTENCE }
 }
 
 /** For tests: forget every memoised run (the loaded sandbox is kept). */
-export function resetScriptColumns() { memo.clear() }
+export function resetScriptColumns() { memo.clear(); pictures.clear() }
 /** For tests and the warm path: load the sandbox now, so the next ask runs synchronously. */
 export async function warmScriptLane() {
   if (!_install) throw new Error('the script sandbox is not installed (jsLane/install.js)')

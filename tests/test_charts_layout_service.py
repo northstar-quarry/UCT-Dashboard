@@ -191,3 +191,21 @@ def test_create_inserts_a_new_layout_and_never_replaces_one():
     assert svc.create("user", str(uuid.uuid4()), "Momentum", {"widgets": []}, None, "T") is not None
     svc.upsert("user", UUID_USER, "Momentum", {"widgets": [], "cols": 24}, None, "T")
     assert svc.list_for_user(UUID_USER)["mine"][0]["layout"]["widgets"] == []
+
+
+def test_chart_widget_opts_round_trip_exactly_absent_keys_stay_absent():
+    """T-001: what the Charts autosave stores comes back byte-for-byte: a chart that never stored a timeframe / settings /
+    watermark has none after save → reload, and an explicit tf 'D' / null stays explicit. An Agent Undo relies on this to put
+    the layout back exactly as the member left it."""
+    import json
+    widgets = [
+        {"id": "w0", "type": "chart", "color": "A", "x": 0, "y": 0, "w": 12, "h": 20, "opts": {}},
+        {"id": "w1", "type": "chart", "color": "B", "x": 12, "y": 0, "w": 12, "h": 20,
+         "opts": {"tf": "D", "settings": None, "watermarkPos": None}},
+    ]
+    sent = {"widgets": widgets, "cols": 24}
+    svc.upsert("user", UUID_USER, "L", json.loads(json.dumps(sent)), {"A": "SPY"}, "T")
+    back = svc.list_for_user(UUID_USER)["mine"][0]["layout"]
+    assert json.dumps(back, sort_keys=True) == json.dumps(sent, sort_keys=True)
+    assert back["widgets"][0]["opts"] == {}
+    assert back["widgets"][1]["opts"] == {"tf": "D", "settings": None, "watermarkPos": None}

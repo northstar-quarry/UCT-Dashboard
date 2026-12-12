@@ -63,13 +63,44 @@ describe('H1 — a held (parameter-specialised) function in an arm', () => {
 })
 
 describe('H2 — a function whose state is a `var`, in an arm', () => {
-  it('a counter and an accumulator are refused in `?:` and on the right of v6 `and`', () => {
+  // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) a counter and an accumulator in a `?:` arm count the RUNS of that call, as TradingView does
+  // (`vw-cond-own-function-v5` / `-v6` row A5, `count(x)`; graded in ownFunctionInABranch.test.js): served there now.
+  it('a counter and an accumulator in a `?:` arm are served (captured), and refused on the right of v6 `and` (not captured)', () => {
     for (const src of [
       'f() =>\n    var float c = 0.0\n    c += 1\n    c\ny = close > open ? f() : 0.0\nplot(y)\n',
       'g(x) =>\n    var float s = 0.0\n    s := s + x\n    s\nplot(close > open ? g(close) : 0.0)\n',
-      'f() =>\n    var float c = 0.0\n    c += 1\n    c > 3\nplot(close > open and f() ? 1 : 0)\n',
     ]) {
-      expect(guardOf(v6(src)), src).toBe(R4)
+      expect(guardOf(v6(src)), src).toBeNull()
+    }
+    const and = 'f() =>\n    var float c = 0.0\n    c += 1\n    c > 3\nplot(close > open and f() ? 1 : 0)\n'
+    expect(guardOf(v6(and)), and).toBe(R4)
+  })
+  // (2026-12-12, feat/own-functions-in-a-branch) only what a capture graded through a function is served in an arm
+  it('an own function whose one line is an uncaptured built-in (barssince, valuewhen) is refused in an arm', () => {
+    for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)', 'f(x) => ta.crossover(x, open) ? 1.0 : 0.0']) {
+      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+    }
+  })
+  it('an own function with a branch inside its body is refused in an arm (no capture shows one)', () => {
+    for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := ta.sma(x, 3)\n    r', 'f(x) =>\n    var float n = 0.0\n    if x > open\n        n += 1\n    n']) {
+      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+    }
+  })
+  // ⛔ (2026-12-12, engine 113) and in an `if` BLOCK, exactly as in the arm: master served these there with no capture
+  const inBlock = (body) => v6(`${body}\nfloat b = na\nif close > open\n    b := f(close)\nplot(b)\n`)
+  it('in an if block too: an own function of one uncaptured built-in (barssince, valuewhen) is refused', () => {
+    for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)']) {
+      expect(guardOf(inBlock(body)), body).toBe(R4)
+    }
+  })
+  it('in an if block too: an own function that branches inside and keeps history is refused', () => {
+    for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := ta.sma(x, 3)\n    r', 'f(x) =>\n    var float n = 0.0\n    if x > open\n        n += 1\n    n']) {
+      expect(guardOf(inBlock(body)), body).toBe(R4)
+    }
+  })
+  it('CONTROL: in an if block, a branch with no history, and the captured shapes, are still served', () => {
+    for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := x * 2\n    r', 'f(x) => ta.sma(x, 4)', 'f(x) => x[1]']) {
+      expect(guardOf(inBlock(body)), body).toBeNull()
     }
   })
   it('CONTROL: a pure function in an arm is served', () => {

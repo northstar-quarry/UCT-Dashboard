@@ -102,6 +102,12 @@ def env(revision, ops=(), **extra):
     return e
 
 
+def without_reply(envelope):
+    """(2026-12-11) an envelope compared without its reply: a first build's reply also names its settings
+    (`reply_voice_shape`), read off the build after the door wrote it."""
+    return {k: v for k, v in envelope.items() if k != "reply"} if isinstance(envelope, dict) else envelope
+
+
 def door_replied(envelope):
     """(round 6, T042) A member is never shown a change with no reply: an envelope scripted without one comes back
     with the reply the door writes from its ops (`definition_conversation.mend_empty_reply`)."""
@@ -310,7 +316,8 @@ def test_4_default_RSI_is_applied_with_its_assumptions_DISCLOSED(conv, model):
     client = model([emits(e)])
     r = conv.converse("RSI overbought", user_id="u1", view=empty_view(0))
     assert r["ok"] is True and r["turn"] == "patch"
-    assert r["envelope"] == door_replied(e) and r["envelope"]["reply"].startswith("Built")
+    assert without_reply(r["envelope"]) == without_reply(door_replied(e))
+    assert r["envelope"]["reply"].startswith(door_replied(e)["reply"])
     assert r["envelope"]["assumptions"] == assumptions
     # the conventions the model was told are UCT's (pinned to their files below),
     # and the firm's "overbought" -- whose vocabulary form reads the NIGHTLY rsi14 --
@@ -802,7 +809,8 @@ def test_36_SCENARIO_eight_turns_through_the_endpoint_each_envelope_validates(co
         assert r.status_code == 200, (i, r.text)
         body = r.json()
         assert body["ok"] is True, (i, body)
-        assert body["envelope"] == door_replied(scripted), i
+        assert without_reply(body["envelope"]) == without_reply(door_replied(scripted)), i
+        assert body["envelope"]["reply"].startswith(door_replied(scripted)["reply"]), i
         assert schema_ok(conv, body["envelope"]) == [], i
         assert body["envelope"]["baseRevision"] == v["revision"]
         assert v == before                       # the request view is untouched

@@ -274,17 +274,18 @@ def test_no_catalogue_name_is_one_the_door_already_knows(conv):
             assert not r.get("named"), (row["id"], spelling)
             checked += 1
     # (lane L1, 2026-12-01: fifteen rows joined the checked library; 2026-12-07 built-in parity: the Klinger's two
-    # spellings and "percentage volume oscillator" are the library's now, by #4220, so they are no longer unknown)
-    assert checked >= 129
+    # spellings and "percentage volume oscillator" are the library's now, by #4220, so they are no longer unknown; 2026-12-12: the WaveTrend's two, by #4839)
+    assert checked >= 127
 
 
 def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
     assert names.names_in("Add the MESA Adaptive Moving Average") == ["mesa_adaptive_moving_average"]
     assert names.names_in("a MESA adaptive, please") == ["mesa_adaptive_moving_average"]
-    assert names.names_in("a wavetrend, a WAVE TREND OSCILLATOR") == ["wave_trend_oscillator"]   # one row, read once
+    assert names.names_in("a zigzag, a ZIG ZAG") == ["zig_zag"]   # one row, read once
     assert names.names_in("macaroons and a necktrix") == []                         # never inside a word
     assert names.names_in("the half-trend") == ["half_trend"]                       # punctuation is spacing
     # a spelling the LIBRARY answers is not unknown; one it does not answer still is
+    assert names.names_in("a wavetrend, a WAVE TREND OSCILLATOR") == []             # the library's since #4839
     assert names.names_in("the on-balance volume") == [] and names.names_in("an aroon up line") == []
     assert names.names_in("add pvo") == ["percentage_volume_oscillator"]        # an acronym nothing admits: counted
     assert names.names_in("add dmi") == []                                   # letters that mean two indicators are no row's spelling
@@ -294,7 +295,7 @@ def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
     assert len(names.names_in(many)) == names.MAX_PER_TURN
     for got in names.names_in(many) + names.names_in("Add the MESA Adaptive Moving Average"):
         assert got in names.ids()
-    assert names.lookup("Wave Trend Oscillator") == "wave_trend_oscillator" and names.lookup("wave trend oscillator please") is None
+    assert names.lookup("Zig Zag") == "zig_zag" and names.lookup("zig zag please") is None
     # a name that has since joined the checked library is not an unknown name any more
     assert names.names_in("a fisher transform") == [] and names.now_in_library().get("fisher_transform") == "fisher_transform"
     assert names.name_of("gann_fan") == "Gann Fan" and names.name_of("nope") is None
@@ -356,11 +357,11 @@ def test_names_asked_for_are_ranked_by_distinct_members_and_each_is_split_by_wha
         turn(u, unknown_name="mesa_adaptive_moving_average")
     turn("m1", unknown_name="mesa_adaptive_moving_average")                    # one member asking twice is one member
     for u in ("m1", "m2", "m3"):
-        turn(u, unknown_name="wave_trend_oscillator", built=u != "m3")
+        turn(u, unknown_name="zig_zag", built=u != "m3")
     turn("m1", unknown_name="half_trend,other")
     r = tel.weekly_report(7)
     asked = r["names"]["asked_for"]
-    assert [n["id"] for n in asked] == ["mesa_adaptive_moving_average", "wave_trend_oscillator", "half_trend"]   # `other` is no row
+    assert [n["id"] for n in asked] == ["mesa_adaptive_moving_average", "zig_zag", "half_trend"]   # `other` is no row
     assert asked[0] == {"id": "mesa_adaptive_moving_average", "name": "MESA Adaptive Moving Average", "members": 4, "turns": 5,
                         "refused": 5, "built_unchecked": 0, "built_from_library": 0, "builders_turns": 0,
                         "in_library": None, "in_library_since": None}
@@ -500,7 +501,7 @@ def test_the_report_in_plain_words_says_what_the_report_says(store):
     for u in ("m1", "m2", "m3", "m4"):
         turn(u, unknown_name="mesa_adaptive_moving_average")
     for u in ("m1", "m2", "m3"):
-        turn(u, unknown_name="wave_trend_oscillator", built=u != "m3")
+        turn(u, unknown_name="zig_zag", built=u != "m3")
         turn(u, named_held="ttm_squeeze")
         turn(u, named_built="mcginley_dynamic", built=True)
     turn("m1", unknown_name="half_trend,other")
@@ -520,7 +521,7 @@ def test_the_report_in_plain_words_says_what_the_report_says(store):
         "  Built using a remembered choice: 1 of 6",
         "  Asked 2 times: Which kind of moving average?",
         "  MESA Adaptive Moving Average: 4 members, 4 requests; 4 refused",
-        "  Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection",
+        "  Zig Zag: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection",
         "  Half Trend: fewer than 3 members; 1 by the builders' own accounts",
         "  Names in no list: fewer than 3 members",
         "  TTM Squeeze: 3 members, 3 requests",

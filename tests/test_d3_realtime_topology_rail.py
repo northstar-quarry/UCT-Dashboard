@@ -28,8 +28,8 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-#: ⛔ THREE VENDOR SOCKETS, THREE OWNERS. This is the topology D3 ratifies. A
-#: fourth appearing, or one of these changing vendor, must fail here BY NAME —
+#: ⛔ FOUR VENDOR SOCKETS, FOUR OWNERS: the three D3 ratified, and CoinGecko's, which the owner
+#: approved on 2026-12-12. Another one appearing, or one of these changing vendor, must fail here BY NAME —
 #: "which vendor is on which socket" is exactly the fact CLAUDE.md got wrong.
 TOPOLOGY = {
     "api/services/realtime_stream.py": {
@@ -46,6 +46,13 @@ TOPOLOGY = {
         "vendor": "massive",
         "url_fragment": "wss://socket.massive.com/options",
         "carries": "the OPRA options tape, on flow-worker",
+    },
+    # owner-approved 2026-12-12, with its daily credit ceiling as it is (`PLAN_BUDGETS`,
+    # whose rows tests/test_crypto_quality.py pins)
+    "api/services/coingecko.py": {
+        "vendor": "coingecko",
+        "url_fragment": "wss://stream.coingecko.com/v1",
+        "carries": "live crypto pair prices",
     },
 }
 
@@ -94,7 +101,7 @@ def test_the_CONTROL_a_url_that_appears_only_in_PROSE_does_not_count():
         "passing on a comment")
 
 
-def test_there_is_no_FOURTH_vendor_socket_anywhere_under_api():
+def test_there_is_no_UNNAMED_vendor_socket_anywhere_under_api():
     """⛔ A new socket is a D3 decision, not an implementation detail."""
     found = {}
     for p in sorted((ROOT / "api").rglob("*.py")):

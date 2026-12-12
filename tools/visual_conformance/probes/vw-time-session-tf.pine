@@ -1,0 +1,31 @@
+//@version=6
+indicator("UCTPROBE_VW_TIME_SESSION_TF", overlay = false)
+
+// PROVENANCE: written 2026-12-12. QUESTION: what does `time(tf, session, zone)` answer when `tf` is not the chart's own,
+// and when the zone keeps daylight saving of its own (London changes on other dates than New York)?
+// The chart's-own-timeframe rows are the control: served today. CAPTURE: AMEX:SPY 5 and AMEX:SPY 60, extended hours on.
+// Plotted relative to `time` so a small number is read exactly; na stays na.
+
+plot(time(timeframe.period, "0930-1600", "America/New_York") - time, title = "T01")
+plot(time(timeframe.period, "0300-1200", "America/New_York") - time, title = "T02")
+plot(time(timeframe.period, "0930-1600", "Europe/London") - time, title = "T03")
+plot(time(timeframe.period, "0930-1600", "UTC") - time, title = "T04")
+plot(time("1", "0930-1600", "America/New_York") - time, title = "T05")
+plot(time("1", "0300-1200", "America/New_York") - time, title = "T06")
+plot(time("1", "0930-1600", "Europe/London") - time, title = "T07")
+plot(time("1", "0930-1600", "UTC") - time, title = "T08")
+plot(time("60", "0930-1600", "America/New_York") - time, title = "T09")
+plot(time("60", "0300-1200", "America/New_York") - time, title = "T10")
+plot(time("60", "0930-1600", "Europe/London") - time, title = "T11")
+plot(time("60", "0930-1600", "UTC") - time, title = "T12")
+plot(time("1440", "0930-1600", "America/New_York") - time, title = "T13")
+plot(time("1440", "0300-1200", "America/New_York") - time, title = "T14")
+plot(time("1440", "0930-1600", "Europe/London") - time, title = "T15")
+plot(time("1440", "0930-1600", "UTC") - time, title = "T16")
+plot(time("D", "0930-1600", "America/New_York") - time, title = "T17")
+plot(time("D", "0300-1200", "America/New_York") - time, title = "T18")
+plot(time("D", "0930-1600", "Europe/London") - time, title = "T19")
+plot(time("D", "0930-1600", "UTC") - time, title = "T20")
+plot(time(timeframe.period, "0930-1600") - time, title = "T21")
+plot(time("1", "0930-1600") - time, title = "T22")
+plot(time("1440", "0930-1600") - time, title = "T23")

@@ -3,9 +3,9 @@
  "mutants": [
   {
    "id": "D1",
-   "mutant": "D12b off: the witnessed v4 shape is not given the read-back margin 0 (D12's bind refusal again; both v4 captures stop)",
+   "mutant": "D12c off: a v4 strategy stating neither margin is not given the read-back margin 0 (D12's bind refusal again; the v4 captures stop)",
    "file": "app/src/components/chart/engine/ast/strategyBroker.js",
-   "from": "  cfg.v4MarginReadBack = v === 4 && v4Margin0ShapeOf(named) !== null",
+   "from": "  cfg.v4MarginReadBack = v === 4 && !named.has('margin_long') && !named.has('margin_short')",
    "to": "  cfg.v4MarginReadBack = false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t \"w9-q-s1a-size-v4\"",
    "expectRed": "w9-q-s1a-size-v4"
@@ -21,10 +21,10 @@
   },
   {
    "id": "D3",
-   "mutant": "the read-back margin is served for ANY v4 declaration that states no margin (not only the witnessed shape)",
+   "mutant": "D12c over-served: ONE margin stated alone also runs at margin 0 (not captured: it must stay refused)",
    "file": "app/src/components/chart/engine/ast/strategyBroker.js",
-   "from": "  cfg.v4MarginReadBack = v === 4 && v4Margin0ShapeOf(named) !== null",
-   "to": "  cfg.v4MarginReadBack = v === 4 && !named.has('margin_long') && !named.has('margin_short')",
+   "from": "  cfg.v4MarginReadBack = v === 4 && !named.has('margin_long') && !named.has('margin_short')",
+   "to": "  cfg.v4MarginReadBack = v === 4 && !(named.has('margin_long') && named.has('margin_short'))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
   },
   {

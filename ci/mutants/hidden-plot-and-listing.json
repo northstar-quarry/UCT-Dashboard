@@ -1,0 +1,59 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "B1",
+      "mutant": "the self-check says every chart starts at the listing",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "const chartReachesListing = (tf) => tf === 'D'\n",
+      "to": "const chartReachesListing = () => true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "the chart refuses it"
+    },
+    {
+      "id": "B2",
+      "mutant": "no chart does, so a daily script is called refused",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "const chartReachesListing = (tf) => tf === 'D'\n",
+      "to": "const chartReachesListing = () => false\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "is checked on a daily chart"
+    },
+    {
+      "id": "B3",
+      "mutant": "a hidden plot takes the drawings with it",
+      "file": "app/src/components/chart/engine/ast/paneGate.js",
+      "from": "    if (opts.allowObjectsOnly === true && r && r.guard === 'pine:hidden-only' && outputsAuthorHidden(t)) {\n",
+      "to": "    if (false) {\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "boxes beside"
+    },
+    {
+      "id": "B4",
+      "mutant": "a hidden plot takes the background with it",
+      "file": "app/src/components/chart/engine/ast/paneGate.js",
+      "from": "      if (carriesPaint(t) && attempted === 0) return { ok: true, reason: null, guard: null }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "a background beside"
+    },
+    {
+      "id": "B5",
+      "mutant": "an intraday chart's withheld boxes are called not checked",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "to": "host.run.live.length ? null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "on an intraday chart none is drawn"
+    },
+    {
+      "id": "B6",
+      "mutant": "a daily chart's unknown boxes are called not drawn",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "to": "true ? null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
+      "expectRed": "not checked"
+    }
+  ]
+}

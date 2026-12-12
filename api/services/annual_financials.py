@@ -180,6 +180,12 @@ def _annual_rollup_from_quarters(ticker: str, years: list[int]) -> dict[int, dic
     return out
 
 
+#: The range behind each consensus figure: our name, FMP's.
+_RANGE = (("eps_low", "epsLow"), ("eps_high", "epsHigh"), ("eps_analysts", "numAnalystsEps"),
+          ("revenue_low", "revenueLow"), ("revenue_high", "revenueHigh"),
+          ("revenue_analysts", "numAnalystsRevenue"))
+
+
 # ── Forward estimates (mockable) ─────────────────────────────────────────────
 def _forward_estimates_fmp(ticker: str, now: float, last_actual_year: int | None = None) -> list[dict]:
     """Up to `_FWD_YEARS` forward fiscal-year estimates (mean EPS + revenue) from
@@ -218,7 +224,9 @@ def _forward_estimates_fmp(ticker: str, now: float, last_actual_year: int | None
         if eps is None and sales is None:
             continue
         seen.add(fy)
-        fut.append((fy, {"fiscal_year": fy, "eps": eps, "sales": sales}))
+        detail = {ours: _num(row.get(theirs)) for ours, theirs in _RANGE}
+        fut.append((fy, {"fiscal_year": fy, "eps": eps, "sales": sales,
+                         **{k: v for k, v in detail.items() if v is not None}}))
     fut.sort(key=lambda r: r[0])
     return [v for _, v in fut[:_FWD_YEARS]]
 
@@ -260,14 +268,14 @@ def _forward_estimates_yf(ticker: str, now: float, last_actual_year: int | None 
     return out
 
 
-def _forward_estimates(ticker: str, now: float, last_actual_year: int | None = None) -> list[dict]:
+def _forward_estimates(ticker: str, now: float, last_actual_year: int | None = None, yahoo: bool = True) -> list[dict]:
     """Forward annual estimates, depth-maximizing: FMP analyst-estimates
     (~5 yrs, real consensus, FMP Ultimate) → yfinance (2 near FYs). First
     non-empty wins. Chronological order. FMP rows carry `fiscal_year` (the
     caller labels by it); yfinance rows omit it and the caller assigns
     last_actual+1, +2, … so non-December filers stay correct and no estimate
     collides with a reported actual."""
-    for src in (_forward_estimates_fmp, _forward_estimates_yf):
+    for src in (_forward_estimates_fmp, _forward_estimates_yf) if yahoo else (_forward_estimates_fmp,):
         try:
             rows = src(ticker, now, last_actual_year)
         except Exception:
@@ -307,7 +315,8 @@ def _contiguous_recent(actuals: dict[int, dict], years_back: int) -> list[int]:
     return sorted(run)[-years_back:]
 
 
-def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None) -> list[dict]:
+def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = None, yahoo: bool = True) -> list[dict]:
+    """`yahoo=False`: FMP and SEC EDGAR only (the earnings record, `earnings_intel`: register T-73)."""
     now = time.time() if now is None else now
     ticker = (ticker or "").upper().strip()
     if not ticker:
@@ -339,7 +348,7 @@ def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = 
         still_short = not (len(recent) >= years_back and recent[-1] >= cur_y - 1)
         still_blank = any(actuals.get(y, {}).get("eps") is None or actuals.get(y, {}).get("sales") is None
                           for y in recent)
-        if still_short or still_blank:
+        if (still_short or still_blank) and yahoo:
             _fill_actuals(actuals, _annual_actuals_from_yf(ticker))
             if actuals and source is None:
                 source = "yfinance"
@@ -366,7 +375,7 @@ def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = 
     #    fiscal anchor and get sequential years (last_actual+1 / +2), which keeps
     #    non-December filers correct and never collides with an actual year.
     last_actual_year = actual_years[-1] if actual_years else None
-    fwd_vals = _forward_estimates(ticker, now, last_actual_year)
+    fwd_vals = _forward_estimates(ticker, now, last_actual_year, yahoo)
 
     if not actual_years and not fwd_vals:
         return []
@@ -406,6 +415,7 @@ def get_annual_financials(ticker: str, years_back: int = 8, now: float | None = 
             "eps_revision": rev.get("eps"), "sales_revision": rev.get("sales"),
             "_source": "estimate",
         }
+        row.update({k: est[k] for k, _ in _RANGE if est.get(k) is not None})
         rows.append(row)
         prev = est
 

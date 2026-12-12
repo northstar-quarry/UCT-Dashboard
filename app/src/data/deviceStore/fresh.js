@@ -17,7 +17,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
+import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -44,6 +44,27 @@ export function inRegularSession(nowMs) {
   const today = etDateLabel(nowSec)
   const mod = etMinuteOfDay(nowSec)
   return !!sessionISO(today) && mod >= RTH_OPEN_MIN && mod < closeMinuteOf(today)
+}
+
+/**
+ * ⭐ (2026-12-10) IS A LOCAL W / M COPY (no server answer yet) TOO OLD TO BE A CHART'S FIRST FRAME? `savedAtMs` is when it was
+ * written (a device copy's: its `through`). ONE rule for the chart (useBarSnapshotBars `_wmBehind`), the switch
+ * (prefetch.dailyCopyRefused) and the device read (persist `_savedWm`). The newest week or month lacks trading it must hold:
+ *   * in the regular session: written longer ago than the daily's own bound (DAILY_TODAY_MAX_AGE_MS)
+ *   * outside it: written before the last session's close (+ DAILY_CLOSE_SETTLE_MS, the daily's own settle: before it the
+ *     close may still change). ⛔ NEVER deviceCopyFresh's "the whole day" (midnight UTC): nothing saved between the close and
+ *     19:00 ET passed, and Friday's 17:00 copy was refused all weekend.
+ * A copy with no saved time, or no clock: too old (the server's answer is waited for).
+ */
+export function savedWmBehind(savedAtMs, nowMs) {
+  if (typeof savedAtMs !== 'number' || !Number.isFinite(savedAtMs)) return true
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return true
+  if (inRegularSession(nowMs)) return nowMs - savedAtMs > DAILY_TODAY_MAX_AGE_MS
+  const nowSec = Math.floor(nowMs / 1000)
+  const today = etDateLabel(nowSec)
+  const last = sessionISO(today) && etMinuteOfDay(nowSec) >= closeMinuteOf(today) ? today : prevSessionISO(today)
+  if (!last) return true
+  return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + DAILY_CLOSE_SETTLE_MS
 }
 
 /**

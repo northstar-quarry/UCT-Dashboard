@@ -143,6 +143,23 @@ BIG_ALLOWLIST = {
     # and the vector provenance rail; it stays byte-identical to its promoted packet (a capture cannot be trimmed
     # after the fact: its receipt binds every bar). Same corpus and same reason as the S9 / S12 / BTCUSD lines above.
     "tests/fixtures/vendor/harness/vw-fcmp-builtins-v2-spy-1d-2026-11-18.json",
+    # 2026-12-11, #4733 (time-session / sar captures): three of our own vw-time-session-* probes (nothing
+    # licence-held) are 5.8-6.0 MB: BITSTAMP:BTCUSD 60m (24/7 history) and AMEX:SPY 5m/60m regular session from
+    # the listing window. Read by the DST-zone and other-timeframe time() rails. Same corpus and same reason as the
+    # S9 / S12 / BTCUSD lines above: a capture cannot be trimmed after the fact (its receipt binds every bar).
+    "tests/fixtures/vendor/harness/vw-time-session-dst-zones-btcusd-60-2026-12-10.json",
+    "tests/fixtures/vendor/harness/vw-time-session-other-tf-spy-5-rth-2026-12-10.json",
+    "tests/fixtures/vendor/harness/vw-time-session-other-tf-spy-60-rth-2026-12-10.json",
+
+    # 2026-12-12: five strategy report captures of ordinary strategies on NASDAQ:AAPL 1D from its first bar (1980, 11,587
+    # bars, 6.8-7.9 MB each: the history IS the case, a stock whose older prices fall between ticks). Read by
+    # strategyGrading.test.js / strategyOffGrid.test.js and the pin ledger (evidence_engine.py pins); the other seven of
+    # the session were left out of git for size (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl/EVIDENCE.md).
+    "tests/fixtures/vendor/harness/s2-breakout-stop-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-exit-with-entry-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-on-close-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-pyramid-aapl-1d-2026-12-12.json",
+    "tests/fixtures/vendor/harness/s2-slippage-aapl-1d-2026-12-12.json",
 }
 #: Source files read as text by a person and a parser: a control byte in one is an accident (FOURTH CHECK).
 CONTROL_BYTE_SUFFIXES = (".py", ".js", ".json", ".jsx", ".mjs", ".ts", ".tsx")

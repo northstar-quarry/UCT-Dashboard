@@ -54,7 +54,7 @@ def test_a_bare_answer_records_no_wrapper(conv, model):
 @pytest.mark.parametrize("disposition,payload", [
     ("answer", {"reply": "It reads the 14-bar RSI."}),
     ("clarify", {"questions": [{"id": "q1", "text": "Which length?"}]}),
-    ("unsupported", {"reply": "Tables are not drawable yet."}),
+    ("unsupported", {"reply": "I could not build that one."}),
 ])
 def test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates(conv, model, disposition, payload):
     inner = {"contract": "uct.authoring.patch/1", "baseRevision": 2, "ops": [],

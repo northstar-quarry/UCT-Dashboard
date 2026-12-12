@@ -63,7 +63,7 @@ STATES = (True, False, None)
 #: are identical under all three states, which the recorder asserts rather than
 #: assumes.
 BARSTATE_COLUMNS = ("islast", "isfirst", "lastbarindex", "isrealtime", "isconfirmed",
-                    "ishistory", "islastconfirmedhistory")
+                    "ishistory", "islastconfirmedhistory", "isnew")
 
 #: The C8 columns (`time_close`, `time_close("D")`, `timeframe.change("W"/"M")`)
 #: plus `time` and `sessionfirst`, so each `close_cases` row names the instant it

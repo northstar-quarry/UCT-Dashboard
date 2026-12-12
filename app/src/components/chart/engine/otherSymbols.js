@@ -65,7 +65,7 @@ import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_W
 import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal, eventSpellingReason, eventLabel,
   eventTimeframeCode, placeEvents, markEventSeries, EARNINGS_WINDOW_FROM, EVENT_DATE_KEY } from './pineEvents.js'
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
-import { FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
+import { LATEST_ONLY_SERIES, FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
   reportLagField, deriveReportField, deriveDaysSince,
   markFinancialSeries, financialKeyOf } from './pineFinancial.js'
 
@@ -350,7 +350,19 @@ function witnessRowsOf(rows) {
   }
   return Object.freeze(out)
 }
+/** ⭐⭐ (2026-12-12) OTHER SPELLINGS OF THE SAME SERIES: a row's `aliases` names the spellings TradingView serves the same bars
+ *  under, each with the capture that shows it (`vw-index-names`, `vw-index-names-own-tf`). `spelling → row`, the row's own
+ *  object, so a script mixing two spellings reads one series. ⛔ `TVC:DJI` is another series and `INDEX:ADVN` / `INDEX:DECN`
+ *  another count (same captures): neither is an alias, and both refuse. */
+function witnessAliasesOf(byRow) {
+  const out = {}
+  for (const row of Object.values(byRow)) {
+    for (const [k, how] of Object.entries(row.aliases || {})) if (typeof how === 'string' && how.trim()) out[k.trim().toUpperCase()] = row
+  }
+  return Object.freeze(out)
+}
 let _witnessRows = witnessRowsOf(REQUEST_WITNESSES && REQUEST_WITNESSES.rows)
+let _witnessAliases = witnessAliasesOf(_witnessRows)
 
 /** ⭐⭐ T4 E2 — the `event` rows, by family (`earnings` / `dividends` / `splits`): the timeframes E0's captures
  *  witness the placement on, and the capture. ⛔ Read only for a read the parse rewrite made (`EVENT_VENUE`). */
@@ -382,6 +394,7 @@ export function requestWitnessRows() { return _witnessRows }
  *  witnessed row exactly as the landed capture's one data edit writes it. */
 export function setRequestWitnessRows(rows) {
   _witnessRows = witnessRowsOf(rows || (REQUEST_WITNESSES && REQUEST_WITNESSES.rows))
+  _witnessAliases = witnessAliasesOf(_witnessRows)
   _eventRows = eventRowsOf(rows || (REQUEST_WITNESSES && REQUEST_WITNESSES.rows))
 }
 
@@ -390,7 +403,7 @@ export function witnessRowOf(venue, ticker) {
   const v = String(venue == null ? '' : venue).trim().toUpperCase()
   const t = String(ticker || '').trim().toUpperCase()
   if (!v || v === '?' || v.startsWith('@') || !t) return null
-  return _witnessRows[`${v}:${t}`] || null
+  return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || null
 }
 
 /** ⭐ RS RATING L6b — a Pine seed's spelling, `SEED_<SOURCE>:<SYMBOL>`. */
@@ -549,6 +562,56 @@ export function heldDepthOf(barCount, chartTf = 'W', heldSessions = 0) {
 
 const SPANNED_CACHE_MAX = 512
 const _spannedMemo = new Map()
+/** The day walk counts at most this many calendar days from the first session (about 109 years). */
+const SPAN_WALK_MAX = 40000
+/**
+ * ⚡ (2026-12-12, eight linked charts) A RUNNING COUNT OF TRADING DAYS, so a NEW span costs two lookups, not a walk. The
+ * kept answer above serves only the very same first and last session, and a symbol switch asks a new span on every
+ * intraday chart (each symbol's history starts on its own day): the walk asked `isTradingDay` of every calendar day
+ * between them (a 60m chart's ~7,000), 0.67 ms of each next-row press on a board of eight charts (traced). The table
+ * holds consecutive calendar days, built by the walk's own steps (`nextDayOf`) and asked of the walk's own `isTradingDay`
+ * once each; `_spanCum[i]` is the trading days among its first `i` days. A span inside it is the difference of two
+ * counts, over exactly the days the walk visits. It grows to the right as spans reach newer days and is rebuilt from an
+ * older first day; a table that would pass SPAN_TABLE_MAX days (the walk's own cap, so the cap never cuts a span the
+ * table answers) is not built, and the walk answers as before.
+ */
+const SPAN_TABLE_MAX = SPAN_WALK_MAX
+let _spanDays = []          // consecutive calendar days, ISO, oldest first
+let _spanAt = new Map()     // ISO day -> its index in _spanDays
+let _spanCum = [0]          // _spanCum[i]: the trading days among _spanDays[0 .. i-1]
+function _spanTableHolds(a, b) {
+  if (_spanAt.has(a) && _spanAt.has(b)) return true
+  const first = _spanDays.length ? _spanDays[0] : null
+  const last = _spanDays.length ? _spanDays[_spanDays.length - 1] : null
+  const oldest = first === null || a < first ? a : first
+  const newest = last !== null && last > b ? last : b
+  // (a table it could not hold is never started: the days it would span, from the two days' own dates)
+  const want = (Date.parse(`${newest}T12:00:00Z`) - Date.parse(`${oldest}T12:00:00Z`)) / 86400000 + 1
+  if (!(want <= SPAN_TABLE_MAX)) return false
+  if (first === null || a < first) {
+    // (re)built from `a` to the newer of `b` and the table's own newest day; kept only when complete
+    const days = [], at = new Map(), cum = [0]
+    for (let d = a; d <= newest; d = nextDayOf(d)) {
+      if (days.length >= SPAN_TABLE_MAX) return false
+      at.set(d, days.length)
+      days.push(d)
+      cum.push(cum[cum.length - 1] + (isTradingDay(d) ? 1 : 0))
+    }
+    _spanDays = days; _spanAt = at; _spanCum = cum
+  } else {
+    // grown to the right, a day at a time (each day added is complete: its count is in)
+    for (let d = nextDayOf(_spanDays[_spanDays.length - 1]); d <= b; d = nextDayOf(d)) {
+      if (_spanDays.length >= SPAN_TABLE_MAX) return false
+      const c = _spanCum[_spanCum.length - 1] + (isTradingDay(d) ? 1 : 0)
+      _spanAt.set(d, _spanDays.length)
+      _spanDays.push(d)
+      _spanCum.push(c)
+    }
+  }
+  return _spanAt.has(a) && _spanAt.has(b)
+}
+/** Tests: forget the running count. */
+export function __resetSpanTableForTests() { _spanDays = []; _spanAt = new Map(); _spanCum = [0]; _spannedMemo.clear() }
 /** ⭐⭐ (e91) THE TRADING SESSIONS an intraday chart's bars span, from its first bar's session to its newest bar's, counted
  *  on the exchange calendar (`isTradingDay`), never estimated from its row count. Pure: two bar times (unix seconds), no
  *  wall clock (this module is in the run's host-neutral closure). 0 for anything else (a daily chart's ISO dates). */
@@ -563,7 +626,13 @@ export function sessionsSpanned(firstT, lastT) {
   const kept = _spannedMemo.get(key)
   if (kept !== undefined) return kept
   let count = 0
-  for (let d = a, k = 0; d <= b && k < 40000; d = nextDayOf(d), k += 1) if (isTradingDay(d)) count += 1
+  if (_spanTableHolds(a, b)) {
+    // (the walk below, read off the running count: the table never holds more days than the walk's cap, so the walk
+    // over a span inside it always reaches `b`)
+    count = _spanCum[_spanAt.get(b) + 1] - _spanCum[_spanAt.get(a)]
+  } else {
+    for (let d = a, k = 0; d <= b && k < SPAN_WALK_MAX; d = nextDayOf(d), k += 1) if (isTradingDay(d)) count += 1
+  }
   if (_spannedMemo.size >= SPANNED_CACHE_MAX) _spannedMemo.clear()
   _spannedMemo.set(key, count)
   return count
@@ -580,6 +649,29 @@ export function heldSessionsRung(sessions) {
  *  (`interpret.js::isoDay` reads unix seconds, a `YYYYMMDD` int or an ISO day — an index's
  *  daily bars carry unix seconds at the session's UTC midnight, a stock's an ISO date), then
  *  placed by the row's `alignment`. A bar whose day cannot be read is dropped, never guessed. */
+/** ⭐ (2026-12-12) `scale` — A SERIES OUR STORE HOLDS DIVIDED: the Dow (`DJ:DJI`) is held as DJX, the Dow over 100, every digit
+ *  kept (`api/index_bars.py` divides the quote and never rounds). Its read is multiplied back to the index's own quote, in
+ *  cents. ⛔ Only the read of that spelling: the DJX chart, its alerts and every other reader keep the store's bars. One
+ *  array per held array, so a reader that keeps its answer on the array still does. */
+const _scaled = new WeakMap()
+function scaledBarsOf(row, bars) {
+  if (!bars || !(row.scale > 0)) return bars
+  let out = _scaled.get(bars)
+  if (!out) {
+    const x = (v) => (typeof v === 'number' ? Math.round(v * row.scale * 100) / 100 : v)
+    out = bars.map((b) => (b ? { ...b, o: x(b.o), h: x(b.h), l: x(b.l), c: x(b.c) } : b))
+    _scaled.set(bars, out)
+  }
+  return out
+}
+/** Is there a weekday strictly between two ISO days (a market holiday between two sessions)? */
+function weekdayBetween(a, b) {
+  for (let d = nextDayOf(a), k = 0; d < b && k < 15; d = nextDayOf(d), k += 1) {
+    const w = new Date(`${d}T00:00:00Z`).getUTCDay()
+    if (w !== 0 && w !== 6) return true
+  }
+  return false
+}
 export function witnessedBarsOf(row, bars, own = null) {
   const keyed = []
   for (const b of bars) {
@@ -593,7 +685,12 @@ export function witnessedBarsOf(row, bars, own = null) {
   if (row.alignment !== WITNESS_ALIGNMENTS.PREVIOUS_SESSION) return keyed
   // each bar is read on the NEXT session; the newest has none yet, so nothing reads it
   const out = []
-  for (let j = 0; j + 1 < keyed.length; j += 1) out.push({ ...keyed[j], t: keyed[j + 1].t })
+  for (let j = 0; j + 1 < keyed.length; j += 1) {
+    // ⛔ (2026-12-12) `holidaySessionsSince`: the series trades on market holidays (VIX, since 2022) and our store holds no
+    // such bar, so the session after one reads a value we do not have: no row there, and the read is withheld on that bar
+    if (row.holidaySessionsSince && keyed[j + 1].t >= row.holidaySessionsSince && weekdayBetween(keyed[j].t, keyed[j + 1].t)) continue
+    out.push({ ...keyed[j], t: keyed[j + 1].t })
+  }
   // ⭐⭐ RS RATING L11 PR 2 — EXCEPT ON THE CHART'S NEWEST BAR (`newestOwnPeriodOf`): there the newest
   // held row is read by the bar of its OWN session, in place of the previous session's row
   const newest = keyed[keyed.length - 1]
@@ -1213,6 +1310,12 @@ export function staticallyUnservable(ticker, venue) {
  *  goes to `staticallyUnservable` (punctuation, a bare index / pair / foreign spelling).
  *  ONE helper for the host translator (a spelling it cannot even turn into a listing)
  *  and the runtime lane (which would otherwise take any string), so both refuse by name. */
+/** ⛔ Names that LOOK like a series we hold and are not (`vw-index-names`, 8,526 daily bars, 2026-12-12). */
+const LOOKALIKE_NAMES = Object.freeze({
+  'TVC:DJI': 'is not the Dow Jones average\'s official close on TradingView: it differs on nearly every day',
+  'INDEX:ADVN': 'counts other stocks than the NYSE advancing issues we hold: it differs on every day',
+  'INDEX:DECN': 'counts other stocks than the NYSE declining issues we hold: it differs on every day',
+})
 export function spellingUnservable(raw) {
   const s = String(raw == null ? '' : raw).trim().toUpperCase()
   if (!s) return null
@@ -1245,6 +1348,10 @@ export function spellingUnservable(raw) {
   // ⭐⭐ T4 B2 — a `USI:` spelling with no row: refused by its own name, never as a foreign exchange
   const usi = m && venue === BREADTH_VENUE ? breadthStaticRefusal(ticker, OTHER_SYMBOL_REFUSAL) : null
   if (usi) return { ticker: s, ...usi }
+  if (Object.hasOwn(LOOKALIKE_NAMES, s)) {
+    return { ticker: s, code: OTHER_SYMBOL_REFUSAL.VENUE_FOREIGN, reason: `\`${s}\` ${LOOKALIKE_NAMES[s]}, so what this indicator `
+      + 'draws from it is not computed.' }
+  }
   if (m && !US_EQUITY_VENUES.has(venue)) {
     const notYet = BREADTH_SHAPE.test(ticker)
       ? ' It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet.'
@@ -1468,6 +1575,17 @@ function vouchedDataDoc(def, reads) {
     otherSymbols: reads.map((t) => ({ ticker: t, spellings: [formulaDataReadOf(t).venue] })) } }
 }
 
+/** The Pine lane's decision on the vouched reads, and on them ALONE. ⚰️ (2026-12-12, "earnings markers ... relative strength
+ *  against SPY") the document still names its other symbols, so that lane also decided `SPY`, which carries no Pine
+ *  spelling here, and refused it (`other-symbol:unspelled`): an indicator reading an earnings figure and another symbol
+ *  drew nothing. Its other symbols are the caller's to decide. */
+function resolveVouched(def, reads, ctx) {
+  const r = resolveOtherSymbols(vouchedDataDoc(def, reads), ctx)
+  const own = new Set(reads)
+  return { symbols: Object.fromEntries(Object.entries(r.symbols).filter(([t]) => own.has(t))),
+    served: r.served.filter((t) => own.has(t)), refused: r.refused.filter((x) => own.has(x.ticker)) }
+}
+
 // ─── ⭐⭐ E107 (2026-11-30) — UCT DATA ON A CHART BELOW A DAY: THE LAST FINISHED DAY (U-DAILY) ─────────────────────────
 //
 // A data read (financial, corporate events, `USI:` breadth) is dated by SESSION, so on a chart below a day it is read the
@@ -1518,7 +1636,7 @@ export function dataReadsOnDailyBars(def, tickers, ctx, dailyBars) {
   if (!reads.length) return { symbols: {}, refused: [], pending: false, sig: '' }
   const doc = vouchedDataDoc(def, reads)
   const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
-  const r = resolveOtherSymbols(doc, { secondary, exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol,
+  const r = resolveVouched(def, reads, { secondary, exchangeOf: ctx && ctx.exchangeOf, symbol: ctx && ctx.symbol,
     framed: false, tf: 'D', chartBars: dailyBars })
   return { symbols: r.symbols, refused: r.refused, pending: r.refused.some((x) => x.pending === true),
     sig: otherSymbolsSignature(doc, secondary, 'D') }
@@ -1680,7 +1798,7 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     served.push(ticker)
   }
   if (vouched.length) {
-    const r = resolveOtherSymbols(vouchedDataDoc(def, vouched), ctx)
+    const r = resolveVouched(def, vouched, ctx)
     Object.assign(symbols, r.symbols)
     served.push(...r.served)
     refused.push(...r.refused)
@@ -1695,7 +1813,10 @@ export function resolveFormulaSymbols(def, ctx = {}) {
  *  decided (and named) by `resolveOtherSymbols`; this only saves the request. */
 export function fetchableOtherSymbols(def) {
   // ⭐ P0 — a formula document reads our store's tickers: every one is fetched.
-  if (def && !isPineOriginDoc(def)) {
+  // ⭐⭐ (2026-12-10) a RUNTIME document (`meta.lane === 'runtime'`) is a Pine script too: its `meta.otherSymbols` is the
+  // host translation's spelling table, read below like a Pine host document's
+  const runtimeDoc = !!(def && def.meta && def.meta.lane === 'runtime')
+  if (def && !isPineOriginDoc(def) && !runtimeDoc) {
     const vouched = formulaDataReadsOf(def)
     if (!vouched.length) return formulaOtherSymbols(def)
     return [...new Set([...formulaOtherSymbols(def), ...fetchableOtherSymbols(vouchedDataDoc(def, vouched))])].sort()
@@ -2033,7 +2154,8 @@ export function financialDecision(ticker, ctx = {}) {
   const lagged = !read.lag ? derived : read.reportLag ? reportLagField(derived, read.lag)
     : lagFinancialField(derived, read.lag, read.lagMonths || 3)
   // ⭐⭐ E106 — the lag form reads the figure k quarters before the latest one, point in time (`lagFinancialField`)
-  const placed = placeFinancial(read.gaps, lagged, bars, tfCode)
+  // ⭐⭐ a latest-only read places the bars before its one point as KNOWN `na` (`placeFinancial`, `opts.latestOnly`)
+  const placed = placeFinancial(read.gaps, lagged, bars, tfCode, { latestOnly: read.series === LATEST_ONLY_SERIES })
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   // ⭐⭐ E107 — the days since a report: each bar's own day less the report date carried there
   if (read.derive === 'daysSince') deriveDaysSince(placed.series)
@@ -2142,7 +2264,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
         no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || ''))
         continue
       }
-      const held = entry && Array.isArray(entry.bars) ? entry.bars : null
+      const held = scaledBarsOf(row, entry && Array.isArray(entry.bars) ? entry.bars : null)
       if (!held || !held.length) {
         no(ticker, OTHER_SYMBOL_REFUSAL.NO_BARS, `\`${row.spelling}\`'s bars for this timeframe are not in hand`
           + (entry && entry.status ? ` (${entry.status})` : ''))
@@ -2156,7 +2278,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       let also = null
       if (read.alsoKey) {
         const second = secondary ? secondary.get(read.alsoKey) : null
-        const rowsD = second && Array.isArray(second.bars) ? second.bars : null
+        const rowsD = scaledBarsOf(row, second && Array.isArray(second.bars) ? second.bars : null)
         if (!rowsD || !rowsD.length) {
           no(ticker, OTHER_SYMBOL_REFUSAL.NO_BARS, `\`${row.spelling}\`'s daily rows (its official closes, read on this `
             + 'chart\'s extended-hours bars) are not in hand' + (second && second.status ? ` (${second.status})` : ''))

@@ -29,14 +29,18 @@ function bgFor(sym) {
 // its image one animation frame after it mounts, out of the commit that mounts the board: setting `src` on ~40 row images
 // at once was 6.9 ms of a board switch's click task. Nothing on screen changes: the monogram is what every new row shows
 // until its image loads, and an off-screen row shows nothing. A row that comes on screen asks at once (the prop drops).
-export default function CompanyLogo({ sym, size = 38, round = false, tile = false, name = null, alt = null, brandMark = false, loading = 'eager', deferSrc = false }) {
+// ⚡ `holdSrc` (2026-12-11, typed-switch requests on live production: ~71 logo requests per typed ticker, the search
+// dropdown's rows re-listed at every keystroke): while true the logo asks for NO image (the monogram shows); released, it
+// asks as `deferSrc` says. Once a logo has asked for its image the ask is never taken back (held again, it keeps it).
+export default function CompanyLogo({ sym, size = 38, round = false, tile = false, name = null, alt = null, brandMark = false, loading = 'eager', deferSrc = false, holdSrc = false }) {
   const s = (sym || '').toUpperCase()
   const [retry, setRetry] = useState(0)
   const [loaded, setLoaded] = useState(false)   // a REAL logo (naturalWidth > 2) has loaded
   const [prevSym, setPrevSym] = useState(s)
   const timerRef = useRef(null)
-  const [srcOn, setSrcOn] = useState(!deferSrc)
+  const [srcOn, setSrcOn] = useState(!deferSrc && !holdSrc)
   useEffect(() => {
+    if (holdSrc) return undefined
     // ⛔ once a logo has asked for its image the ask is never taken back (review of #2847): a row that came on screen
     // (deferSrc false) and then slid back into the overscan keeps its src, never a dropped image and a re-request
     if (!deferSrc) { if (!srcOn) setSrcOn(true); return undefined }
@@ -45,8 +49,8 @@ export default function CompanyLogo({ sym, size = 38, round = false, tile = fals
     const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout
     const id = raf(() => setSrcOn(true))
     return () => caf(id)
-  }, [deferSrc, srcOn])
-  const wantSrc = srcOn || !deferSrc
+  }, [deferSrc, srcOn, holdSrc])
+  const wantSrc = srcOn || (!deferSrc && !holdSrc)
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
   // New symbol → start the retry budget over + hide any prior logo. React's

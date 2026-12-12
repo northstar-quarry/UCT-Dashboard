@@ -77,7 +77,7 @@
   {
    "id": "JR9",
    "mutant": "the host answers a read the script did not declare",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "          if (!allowed.has(key) || calls > allowed.size) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "to": "          if (false) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
@@ -86,7 +86,7 @@
   {
    "id": "JR10",
    "mutant": "a refused read the script caught is drawn around",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "    if (readRefusal !== null) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
    "to": "    if (false) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
@@ -195,8 +195,8 @@
    "id": "PR6",
    "mutant": "the server reads another symbol at no timeframe (never the alert's own)",
    "file": "api/services/alert_user_series.py",
-   "from": "        col = f.column(bars, {}, tf)",
-   "to": "        col = f.column(bars, {}, None)",
+   "from": "        col = call_series(f.column, bars, {}, tf=tf, sym=sym)",
+   "to": "        col = call_series(f.column, bars, {}, tf=None, sym=sym)",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "equals_the_formula_lane"
   }

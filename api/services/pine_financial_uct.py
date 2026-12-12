@@ -568,6 +568,14 @@ def read_all(sym: str) -> dict:
         except Exception:  # noqa: BLE001 -- the field says so by name
             log.exception("pine_financial %s read failed for %s", key, sym)
             out[key] = None
+    # (2026-12-11) each reported quarter the calendar gives no session for takes its earnings 8-K's (the calendar
+    # answers only about its last month): the session read and the anchor reads cover the reports, not a month
+    more = out.get("more")
+    if isinstance(more, dict) and more.get("filed"):
+        try:
+            more["timing"] = _more().with_filed_sessions(more.get("timing"), more.get("filed"), out.get("earnings"))
+        except Exception:  # noqa: BLE001 -- the calendar's own read stands
+            log.exception("pine_financial filed sessions merge failed for %s", sym)
     return out
 
 

@@ -706,6 +706,164 @@ def flatten_colour_choices(script: Any) -> Any:
     return "\n".join(lines)
 
 
+#: ⭐⭐ (2026-12-12, lane V, dev set A strategy-012) A TABLE CELL THAT NAMES NO TEXT COLOUR IS DRAWN IN PINE'S NEAR-BLACK
+#: (`color.black`, #363A45, TradingView's own default in v4, v5 and v6: `objectDefaults.js`), unreadable on a dark chart or
+#: panel. A member's pasted script keeps that; a script the ASSISTANT writes names a colour that reads, put here.
+_CELL_CALL = re.compile(r"(?<![\w.])(?P<obj>[A-Za-z_]\w*)\.cell\(")
+_NAMED_ARG = re.compile(r"^([A-Za-z_]\w*)[ \t]*=(?!=)\s*(.*)$", re.S)
+_INKS = ("#D1D4DC", "#131722", "#FFFFFF")
+_CELL_ARGS = ("table_id", "column", "row", "text", "width", "height", "text_color", "text_halign", "text_valign",
+              "text_size", "bgcolor")
+_TABLE_ARGS = ("position", "columns", "rows", "bgcolor")
+
+
+def _comments_blanked(blanked: str) -> str:
+    """Code whose strings are already blanked, with its comments blanked too, the same length."""
+    return re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), blanked)
+
+
+def _by_name(args: List[str], names: Tuple[str, ...]) -> Dict[str, str]:
+    """A call's arguments by parameter name, positional ones first."""
+    out: Dict[str, str] = {}
+    for k, a in enumerate(args):
+        m = _NAMED_ARG.match(a)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+        elif k < len(names):
+            out[names[k]] = a.strip()
+    return out
+
+
+def _colours_of(expr: Optional[str], code: str, depth: int = 0) -> Optional[List[str]]:
+    """Every colour an expression can be, `#RRGGBBAA` (``na`` is fully clear), or None when one cannot be read here."""
+    from api.services.reply_claims import PINE_COLOURS
+    expr = _unwrap(expr or "na")
+    if depth > 4:
+        return None
+    t = _ternary(expr)
+    if t is not None:
+        a, b = _colours_of(t[1], code, depth + 1), _colours_of(t[2], code, depth + 1)
+        return None if a is None or b is None else a + b
+    if expr == "na" or "chart.bg_color" in expr:        # (the chart's own background reads as the chart)
+        return ["#00000000"]
+    if re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", expr):
+        return [expr if len(expr) == 9 else expr + "FF"]
+    m = re.fullmatch(r"color\.(\w+)", expr)
+    if m:
+        return [PINE_COLOURS[m.group(1)] + "FF"] if m.group(1) in PINE_COLOURS else None
+    m = re.match(r"(color\.new|color\.rgb|input\.color|input)\(", expr)
+    got = _call_args(expr, m.end()) if m else None
+    if got and got[1] == len(expr):
+        args = list(_by_name(got[0], ("a", "b", "c", "d")).values())
+        if m.group(1).startswith("input"):
+            return _colours_of(args[0], code, depth + 1) if args else None
+        nums = [float(a) if re.fullmatch(r"\d+(?:\.\d+)?", a) else None for a in args]
+        if m.group(1) == "color.new" and len(args) == 2 and nums[1] is not None:
+            base = _colours_of(args[0], code, depth + 1)
+            alpha = f"{round((1 - min(nums[1], 100) / 100) * 255):02X}"
+            return None if base is None else [c[:7] + alpha for c in base]
+        if m.group(1) == "color.rgb" and len(args) in (3, 4) and None not in nums:
+            alpha = round((1 - min(nums[3] if len(nums) == 4 else 0, 100) / 100) * 255)
+            return ["#" + "".join(f"{min(255, round(n)):02X}" for n in nums[:3]) + f"{alpha:02X}"]
+        return None
+    if re.fullmatch(r"[A-Za-z_]\w*", expr):
+        said = re.findall(rf"(?m)^[ \t]*(?:var[ \t]+)?(?:color[ \t]+)?{expr}[ \t]*:?=(?!=)[ \t]*(.+?)[ \t]*$", code)
+        return _colours_of(said[0], code, depth + 1) if len(said) == 1 else None
+    return None
+
+
+def _ink_for(cell: Optional[str], table: Optional[str], code: str) -> Optional[str]:
+    """The text colour that reads on a cell: the chart's own (`chart.fg_color`, light or dark theme) when the chart shows
+    through, else the house ink that reads best on every colour the panel can be. None when none is known to."""
+    from api.services import door_self_verify as dsv
+    cells, tables = _colours_of(cell, code), _colours_of(table, code)
+    if cells is None or (tables is None and any(int(c[7:], 16) < 255 for c in cells)):
+        return None
+    stacks = [[t, c] for c in cells for t in (tables or ["#00000000"])]
+    if all(all(int(x[7:], 16) < 128 for x in s) for s in stacks):
+        return "chart.fg_color"
+    if any(all(int(x[7:], 16) < 128 for x in s) for s in stacks):
+        return None                                      # a solid panel on some bars, the chart on others
+    reads = {ink: min(dsv.contrast(ink, dsv.backdrop(s)) for s in stacks) for ink in _INKS}
+    best = next((ink for ink in _INKS if reads[ink] >= 4.5), max(_INKS, key=reads.get))     # 4.5:1: body text, WCAG AA
+    return best if reads[best] >= dsv.TEXT_CONTRAST_MIN else None
+
+
+#: ⭐⭐ (2026-12-12, lane V, A2m canary pine_edit-010) the panel a table the ASSISTANT writes sits on when it names none: the
+#: chart's own background, nearly solid, in any theme. Pine's own default is clear, so its text lay over the candles
+TABLE_PANEL = "color.new(chart.bg_color, 10)"
+#: and its edge, where it draws no lines of its own: a panel with none read as candles cut off
+TABLE_EDGE = "frame_color = color.new(color.gray, 50), frame_width = 1"
+#: a table this long or wide covers the newest bars at Pine's normal text size
+_LONG_ROWS, _WIDE_CELLS = 8, 24
+
+
+def name_table_panels(script: Any, prior: Any = None) -> Any:
+    """Every ``table.new`` the assistant wrote with no ``bgcolor``, given ``TABLE_PANEL``, and the cells of a long table
+    that name no ``text_size`` written small. A table the member's own script (``prior``) already made is left alone,
+    cells and all: pasted Pine keeps TradingView's look."""
+    if not isinstance(script, str) or "table.new(" not in script:
+        return script
+    code = _comments_blanked(_strings_blanked(script))
+    held = re.sub(r"\s+", "", prior) if isinstance(prior, str) else ""
+    edits, small = [], set()
+    for m in re.finditer(r"(?:(?P<name>\w+)[ \t]*:?=[ \t]*)?(?<![\w.])table\.new\(", code):
+        got = _call_args(code, m.end())
+        if not got or (held and re.sub(r"\s+", "", script[m.end() - len("table.new("):got[1]]) in held):
+            continue
+        args = _by_name(got[0], _TABLE_ARGS)
+        words = "" if "bgcolor" in args else f", bgcolor = {TABLE_PANEL}"
+        if not {"frame_color", "frame_width", "border_color", "border_width"} & set(args):
+            words += f", {TABLE_EDGE}"
+        if words:
+            edits.append((got[1] - 1, words))
+        size = [int(args[k]) if re.fullmatch(r"\d+", args.get(k, "")) else 0 for k in ("rows", "columns")]
+        if m.group("name") and (size[0] >= _LONG_ROWS or size[0] * size[1] >= _WIDE_CELLS):
+            small.add(m.group("name"))
+    for m in _CELL_CALL.finditer(code) if small else []:
+        got = _call_args(code, m.end())
+        method = m.group("obj") != "table"
+        args = _by_name(got[0], _CELL_ARGS[1:] if method else _CELL_ARGS) if got else {}
+        if got and (m.group("obj") if method else args.get("table_id")) in small and "text_size" not in args:
+            edits.append((got[1] - 1, ", text_size = size.small"))
+    for at, words in sorted(edits, reverse=True):
+        script = script[:at] + words + script[at:]
+    return script
+
+
+def name_cell_text_colours(script: Any, prior: Any = None) -> Any:
+    """Every table cell the assistant wrote with a text and no ``text_color``, given one that reads on its background. A
+    cell already in ``prior`` (the member's script, on an edit) is left as it was, and so is one whose background cannot
+    be read here (the self-check runs the script and looks: `door_self_verify.check_text_contrast`)."""
+    if not isinstance(script, str) or ".cell(" not in script:
+        return script
+    code = _comments_blanked(_strings_blanked(script))
+    held = re.sub(r"\s+", "", prior) if isinstance(prior, str) else ""
+    tables: Dict[str, List[str]] = {}
+    for m in re.finditer(r"(?m)^[ \t]*(?:var[ \t]+)?(?:table[ \t]+)?(\w+)[ \t]*:?=[ \t]*table\.new\(", code):
+        got = _call_args(code, m.end())
+        tables.setdefault(m.group(1), []).append(_by_name(got[0], _TABLE_ARGS).get("bgcolor", "na") if got else "?")
+    edits = []
+    for m in _CELL_CALL.finditer(code):
+        got = _call_args(code, m.end())
+        if not got or (m.group("obj") != "table" and m.group("obj") not in tables):
+            continue
+        method = m.group("obj") != "table"
+        args = _by_name(got[0], _CELL_ARGS[1:] if method else _CELL_ARGS)
+        shown = args.get("text")
+        if not shown or shown in ('""', "''") or "text_color" in args:
+            continue
+        if held and re.sub(r"\s+", "", script[m.start():got[1]]) in held:
+            continue
+        panels = tables.get(m.group("obj") if method else args.get("table_id", ""), [])
+        ink = _ink_for(args.get("bgcolor"), panels[0] if len(panels) == 1 else "?", code)
+        if ink:
+            edits.append((got[1] - 1, f", text_color = {ink}"))
+    for at, words in reversed(edits):
+        script = script[:at] + words + script[at:]
+    return script
+
+
 #: (rule 16) a read that stops the script on an empty array: function form `array.first(a` and method form `a.first(`
 #: (``get`` only at index 0: any other index can be out of range whatever the size, and a size test does not mend it)
 _ARRAY_READ = re.compile(r"\barray\.(?:first|last|pop|shift)\([ \t]*(?P<f>[A-Za-z_]\w*)\b"
@@ -729,18 +887,43 @@ def _possibly_empty(script: str) -> set:
     return names
 
 
-def _size_guarded(lines: List[str], at: int) -> bool:
+_LOOP = re.compile(r"[ \t]*(?:while|for)\b")
+
+
+def _loop_shrinks(lines: List[str], head: int, name: str) -> bool:
+    """Whether the loop opened on line ``head`` shrinks ``name`` in its block (pop / shift / remove / clear)."""
+    width = len(_indent(lines[head]))
+    shrink = re.compile(rf"\barray\.(?:pop|shift|remove|clear)\([ \t]*{re.escape(name)}\b"
+                        rf"|(?<![\w.]){re.escape(name)}\.(?:pop|shift|remove|clear)\(")
+    for line in lines[head + 1:]:
+        if not line.strip() or line.lstrip().startswith("//"):
+            continue
+        if len(_indent(line)) <= width:
+            return False
+        if shrink.search(line.split("//", 1)[0]):
+            return True
+    return False
+
+
+def _size_guarded(lines: List[str], at: int, name: str = "") -> bool:
     """Whether a block enclosing line ``at`` is an `if` / `while` / `for` that tests an array's size (its own, or a list
-    kept beside it and pushed together: the author has thought about the empty case there)."""
+    kept beside it and pushed together: the author has thought about the empty case there).
+    ⭐ (2026-12-10, house gallery vcp-contraction-boxes) a test OUTSIDE a loop that shrinks the array holds on the
+    loop's first pass only: the `while` header (or the body after the shrink) reads the array again, maybe empty. So a
+    read in, or inside, such a loop is guarded only by a test at or inside that loop."""
     width = len(_indent(lines[at]))
-    for line in reversed(lines[:at]):
+    crossed = bool(name) and bool(_LOOP.match(lines[at])) and _loop_shrinks(lines, at, name)
+    for j in range(at - 1, -1, -1):
+        line = lines[j]
         if not line.strip() or line.lstrip().startswith("//"):
             continue
         w = len(_indent(line))
         if w < width:
             width = w
-            if re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
+            if not crossed and re.match(r"[ \t]*(?:if|else[ \t]+if|while|for)\b", line) and re.search(r"\.size\(", line):
                 return True
+            if name and _LOOP.match(line) and _loop_shrinks(lines, j, name):
+                crossed = True
             if w == 0:
                 return False
     return False
@@ -774,6 +957,48 @@ def _call_end(code: str, start: int) -> Optional[int]:
     return None
 
 
+_VAR_DECL = re.compile(r"^(?P<ind>[ \t]*)var[ \t]+(?:(?P<type>float|int)[ \t]+)?(?P<n>[A-Za-z_]\w*)[ \t]*=[ \t]*"
+                       r"(?P<e>[^/\n]+?)[ \t]*(?://.*)?$")
+#: a value that is na while it warms up: a `ta.*` read or another symbol's / timeframe's
+_WARMUP_CALL = re.compile(r"\b(?:ta\.\w+|request\.security)\(")
+
+
+def seed_var_after_warmup(script: Any) -> Any:
+    """(2026-12-10, house gallery atr-trailing-stop) A `float` / `int` `var` whose seed reads a name assigned from a
+    warm-up series (`a = ta.atr(len)` ... `var float stp = close - m * a`) is seeded again on each bar it is still na
+    (``if na(stp)`` / ``stp := <seed>``, right after the declaration): the seed of bar 0, where the series is na, no
+    longer leaves it na for good. Left alone: a seed that cannot be na, a seed that CALLS `ta.*` itself (the call would
+    move inside an `if`), a `var` the script itself sets to na (a deliberate reset), a `bool` / drawing `var`, an
+    already-reseeded one. Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or "var " not in script:
+        return script
+    lines = script.split("\n")
+    warm = set()
+    for line in lines:
+        m = re.match(r"^[ \t]*(?:float[ \t]+|int[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=)[ \t]*(.+)$", line.split("//", 1)[0])
+        if m and not line.lstrip().startswith("var") and _WARMUP_CALL.search(m.group(2)):
+            warm.add(m.group(1))
+    if not warm:
+        return script
+    out = []
+    for k, line in enumerate(lines):
+        out.append(line)
+        d = _VAR_DECL.match(line)
+        if not d or d.group("type") is None:
+            continue
+        name, seed = d.group("n"), d.group("e")
+        if _WARMUP_CALL.search(seed) or not any(re.search(rf"(?<![\w.]){re.escape(w)}(?![\w(])", seed) for w in warm):
+            continue
+        if re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*:=[ \t]*na[ \t]*(?://.*)?$", script):
+            continue
+        nxt = lines[k + 1] if k + 1 < len(lines) else ""
+        if re.match(rf"[ \t]*if[ \t]+na\({re.escape(name)}\)", nxt):
+            continue
+        ind = d.group("ind")
+        out += [f"{ind}if na({name})", f"{ind}    {name} := {seed}"]
+    return "\n".join(out)
+
+
 def guard_empty_array_reads(script: Any) -> Any:
     """(rule 16) A read of a possibly-empty array (``array.first/last/get/pop/shift``, function or method form) that no
     enclosing `if` / `while` on its size guards is put under one. Pine v5's `and` evaluates BOTH sides, so
@@ -797,7 +1022,7 @@ def guard_empty_array_reads(script: Any) -> Any:
                 name = m.group("f") or m.group("g") or m.group("m")
                 if name not in names or _size_tested(code, name, m.start(), script):
                     continue
-                if _size_guarded(lines, i):
+                if _size_guarded(lines, i, name):
                     continue
                 hit = (i, name, m.start())
                 break
@@ -891,7 +1116,7 @@ THE RULES
 3. UCT's engine checks the script after you write it, and the member is shown the ENGINE's verdict, not yours. Do not claim it runs. In `reply`, say what it draws (each colour and meaning), the numbers you chose, and ONE closing offer. When the script builds only PART of the request (a delivery, a data source or a capability this engine does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute. {every_condition}
 4. Every number a member might want to change is an `input.*` with a title. Every `plot` has a title. {plot_title} {guide_line} {flat_colour}
 5. A drawing that shows only the newest state (a summary table, a set of levels, a range box) is made ONCE, kept in a `var` handle, and UPDATED ON EVERY BAR with its setters (`table.cell`, `label.set_xy`, `label.set_text`, `line.set_xy1`, `line.set_xy2`, `box.set_lefttop`, `box.set_rightbottom`). Do not delete and remake it on every bar.{last_bar}
-6. Stay inside the limits listed below. A script is at most a few hundred lines.
+6. Stay inside the limits listed below. A script is at most a few hundred lines. {var_seed}
 7. If you are sent an engine refusal for a script you wrote, fix exactly what it names and return the whole corrected script. Do not change what the member asked for to make the refusal go away; if the engine cannot do it, say so.
 8. When the request comes with RECIPES, start from the closest one: each is a whole script this engine runs as written and whose numbers were checked. Keep its structure, change what the request needs (the numbers, the condition, the colours, the title), and never import a habit from another platform that the recipe does not use.
 9. Say what the script MEANS by a term that has more than one reading (which pivot rule, which window, which average) in `reply`, in plain words. {latest_event} {from_high} {divergence}
@@ -1001,6 +1226,14 @@ EVERY_CONDITION_RULE = (
     "`reply` names EVERY condition the script applies, including any you added that the member did not ask for (a "
     "gap that must also clear the prior high, `low > high[1]`; a minimum price; a trend filter). A condition in the "
     "code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.")
+#: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A `var` SEEDED ON BAR 0 FROM A WARM-UP SERIES IS na FOR GOOD:
+#: `var float stp = close - m * a` with `a = ta.atr(len)` (na until it has its bars), then `math.max(stp, ...)` kept it na,
+#: and the stop drew on 0 of 1,499 bars under a reply that described a working stop. `seed_var_after_warmup` repairs it.
+VAR_SEED_RULE = (
+    "A `var` seeded from a series that is na while it warms up (`ta.atr`, `ta.ema`, `ta.sma`, a value N bars back) is "
+    "seeded on the first bar that series has a value: `var float stp = na` then `if na(stp)` / `stp := close - m * a`, "
+    "never only in the `var` line (that runs on bar 0, where the series is na, and `math.max`/`math.min` with na stays "
+    "na for good).")
 FLAT_COLOUR_RULE = (
     "A colour chosen among several states is ONE flat chain, `a ? x : b ? y : z` (`h >= 0 and up ? strong : h >= 0 ? "
     "pale : not up ? strongRed : paleRed`), never a `?:` inside the arm of another `?:`: the chart does not read a "
@@ -1266,7 +1499,8 @@ def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
             .replace("{financial_period}", FINANCIAL_PERIOD_RULE).replace("{empty_array_loop}", EMPTY_ARRAY_LOOP_RULE)
             .replace("{latest_event}", LATEST_EVENT_RULE).replace("{from_high}", FROM_HIGH_RULE)
             .replace("{plot_title}", PLOT_TITLE_RULE).replace("{guide_line}", GUIDE_LINE_RULE).replace("{divergence}", DIVERGENCE_RULE)
-            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE))
+            .replace("{every_condition}", EVERY_CONDITION_RULE).replace("{flat_colour}", FLAT_COLOUR_RULE)
+            .replace("{var_seed}", VAR_SEED_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:
@@ -1386,6 +1620,34 @@ def _pine_calls(code: str) -> List[str]:
     return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
 
 
+_FUNCTION_HEAD = re.compile(r"^(?:method\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*$")
+_DECLARED = re.compile(r"^(?:var\s+|varip\s+)?(?:[A-Za-z_][\w.]*(?:\[\])?(?:<[^>]*>)?\s+)?([A-Za-z_]\w*)\s*=(?!=)")
+_REASSIGN = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=")
+
+
+def _function_global_assignments(code: str) -> Optional[Tuple[str, List[str]]]:
+    """``(function, [names])`` for the first top-level function whose body reassigns (`:=`) a variable declared at the
+    top level and not in the body itself; None when none does. (2026-12-10, slice drawing_set-002.)"""
+    lines = code.split("\n")
+    top = {m.group(1) for ln in lines if ln and not ln[0].isspace() for m in [_DECLARED.match(ln)] if m}
+    i = 0
+    while i < len(lines):
+        head = _FUNCTION_HEAD.match(lines[i]) if lines[i] and not lines[i][0].isspace() else None
+        i += 1
+        if not head:
+            continue
+        body = []
+        while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+            body.append(lines[i])
+            i += 1
+        own = {m.group(1) for ln in body for m in [_DECLARED.match(ln.strip())] if m}
+        params = set(re.findall(r"([A-Za-z_]\w*)\s*(?:[,)=])", head.group(0).split("(", 1)[1]))
+        hit = [n for ln in body for n in _REASSIGN.findall(ln) if n in top and n not in own and n not in params]
+        if hit:
+            return head.group(1), list(dict.fromkeys(hit))
+    return None
+
+
 def compile_problem(pine: Any) -> Optional[str]:
     """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
     repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
@@ -1419,6 +1681,13 @@ def compile_problem(pine: Any) -> Optional[str]:
         names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
         return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
                 f"compile. Define it, or use the built-in that does this")
+    reassigned = _function_global_assignments(code)
+    if reassigned:
+        fn, names = reassigned
+        said = ", ".join(f"`{n}`" for n in names)
+        return (f"function `{fn}` reassigns {said}, declared outside it: Pine does not compile that (a function may "
+                f"only change its own variables). Do the reassignment inline in the `if` block that calls it, or "
+                f"return the new values from the function and assign them where it is called")
     if not _PINE_OUTPUTS.search(code):
         return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
                 "with what it draws")
@@ -1672,8 +1941,7 @@ def recipes_for(message: Any, limit: int = RECIPES_MAX, doc: Optional[Mapping[st
 # "check it" (over-told), never an unchecked one that does not.
 RECIPE_BACKED_SHARE = 0.85
 #: ⭐⭐ (2026-12-09, communication audit D4) in the first person, and said on the turn that CREATES the script only
-UNCHECKED_LINE = ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
-                  "its marks against the chart before trading on it.")
+UNCHECKED_LINE = "Check a few of its marks against the chart before you trade on it."
 _CODE_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[^\sA-Za-z0-9_]")
 
 

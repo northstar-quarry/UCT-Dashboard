@@ -28,12 +28,49 @@ import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet } from './boardVisibility'
+import { isDesktopApp } from '../../lib/desktopBridge'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
 export const TOUCH_TIER_QUERY = '(max-width: 1024px), (pointer: coarse)'
 /** The most shadows a board holds (each one a second chart's canvases, ~25-40 MB at DPR 2). */
 export const MAX_SHADOWS = 2
+/**
+ * ⭐ (2026-12-11) ...UNLESS THE BOARD HAS MORE CHARTS, UP TO BOARD_SHADOWS_MAX: a board of 3 or 4 charts gives each its own
+ * (`boardShadowCap`). With 2 on a board of four linked charts, a press flipped two and switched the other two the normal
+ * way, in the press. Measured (rig, production build, the same 48 tickers each way, each arm first once, PC load ~40%):
+ * 37 of 48 presses within 60 ms with 4 against 11 of 48 with 2, the same ticker 12-16 ms faster at the median. The cost
+ * is the extra hidden charts' canvases: +33-35 MB each in Chrome after garbage collection (8-chart blocks, 2 -> 8).
+ * A board of 5 or more charts keeps MAX_SHADOWS, and so does a device that reports BOARD_SHADOWS_MIN_DEVICE_GB of memory
+ * or less (navigator.deviceMemory; one that reports none is not limited by it).
+ */
+export const BOARD_SHADOWS_MAX = 4
+export const BOARD_SHADOWS_MIN_DEVICE_GB = 4
+/**
+ * ⭐ (2026-12-11, owner's lead ruling: "the +222 MB is worth it, speed is the goal") ...AND A BOARD OF 5 TO 8 CHARTS GIVES EACH
+ * ITS OWN TOO (BIG_BOARD_SHADOWS_MAX), ON A DEVICE THAT REPORTS BIG_BOARD_MIN_DEVICE_GB OF MEMORY OR MORE (navigator.deviceMemory,
+ * which the desktop app reports as Chrome does; isDesktopApp decides only where no memory is reported). Measured on eight
+ * linked charts (rig, 2026-12-11): with 2 shadows 34 of 160 charts flipped (median paint 126 ms) and 120 switched the normal
+ * way (median 250 ms). The cost, per board of 8 charts (2 -> 8 shadows; untraced ABBA, 2026-12-12, 4 arms each, after a forced
+ * garbage collection): +327 MB across all Chrome processes, +304 MB renderer, +143 MB JS heap. (The ruling above was made on
+ * an earlier single reading, +222 MB total / +175 MB renderer.) The board's shadows are kept while the member is on another
+ * page (board keep-alive), so the cost stays for as long as the board does. A board of more than 8 charts keeps MAX_SHADOWS
+ * (unmeasured).
+ */
+export const BIG_BOARD_SHADOWS_MAX = 8
+export const BIG_BOARD_MIN_DEVICE_GB = 8
+/** The shadows a board of `charts` charts may hold (the measurement key above, when set, wins). `desktop`: the desktop app. */
+export function boardShadowCap(charts, nav = globalThis.navigator, { desktop } = {}) {
+  const cap = shadowCap()
+  if (cap !== MAX_SHADOWS) return cap
+  if (!Number.isInteger(charts) || charts <= MAX_SHADOWS) return MAX_SHADOWS
+  const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
+  if (charts <= BOARD_SHADOWS_MAX) return gb != null && gb <= BOARD_SHADOWS_MIN_DEVICE_GB ? MAX_SHADOWS : charts
+  if (charts > BIG_BOARD_SHADOWS_MAX) return MAX_SHADOWS
+  let app = desktop
+  if (app === undefined) { try { app = isDesktopApp() } catch { app = false } }
+  return (gb != null ? gb >= BIG_BOARD_MIN_DEVICE_GB : !!app) ? charts : MAX_SHADOWS
+}
 // ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
 // browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
 // it (or with anything else in it) the cap is MAX_SHADOWS. Read once per page load.
@@ -72,13 +109,14 @@ export function __setDoubleBufferForTests(v) { _flag = v === null || v === undef
 // ─── the board's shadow budget ─────────────────────────────────────────────────────────────────────────────────
 const _held = new WeakMap()   // scope (an object: the board's group store) -> Set of owners holding a shadow
 const _NO_SCOPE = {}
-/** Take one of the board's MAX_SHADOWS shadows for `owner`. Returns the release, or null when the board has none
- *  left (that chart stays single-buffered). Taking it again for the same owner returns a release too. */
-export function acquireShadow(scope, owner) {
+/** Take one of the board's shadows for `owner` (`charts`: the charts the board holds now, `boardShadowCap`). Returns the
+ *  release, or null when the board has none left (that chart stays single-buffered). Taking it again for the same owner
+ *  returns a release too. A board that grows past the cap keeps the shadows already taken; a new one is refused. */
+export function acquireShadow(scope, owner, { charts = null } = {}) {
   const s = scope && typeof scope === 'object' ? scope : _NO_SCOPE
   let set = _held.get(s)
   if (!set) { set = new Set(); _held.set(s, set) }
-  if (!set.has(owner) && set.size >= shadowCap()) return null
+  if (!set.has(owner) && set.size >= boardShadowCap(charts)) return null
   set.add(owner)
   return () => { set.delete(owner) }
 }

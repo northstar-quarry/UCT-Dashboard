@@ -96,6 +96,13 @@ const CASES = [
       'UCT_SHORT_VOLUME_RATIO:D': field('UCT_SHORT_VOLUME_RATIO', DAYS.slice(0, 23).map((d, i) => [d, i === 6 ? null : 0.4 + (i % 4) / 20,
         i >= 20 ? '2026-12-30' : DAYS[i + 3]])),
     }) },
+  // ⭐ (2026-12-12) a UCT series and a symbol's financial document in ONE formula: the chart draws it (#5074), so the server
+  // reads it too (it was refused on both, `data-read:mixed-venues`), held here to the chart's column
+  { id: 'a UCT series less a financial read (options IV): the two venues in one formula', family: 'mixed_venues',
+    tree: op('-', sym('UCTA50'), sym('EV-FIV-D0')),
+    bars: { UCTA50: { bars: rows((i) => 40 + i), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') } },
+    financial: finDoc({ 'UCT_ATM_IV:D': field('UCT_ATM_IV', [['2026-11-03', 31, '2026-11-08'], ['2026-11-04', null],
+      ['2026-11-05', 29, '2026-11-10'], ['2026-11-16', 33, '2026-12-30']]) }) },
   { id: 'two families in one tree: UCT breadth less Cboe VVIX, one of them late', family: 'mixed',
     tree: op('-', sym('UCTA50'), sym('CBOE:VVIX')),
     bars: { UCTA50: { bars: rows((i) => 40 + i), freshness: daily('2026-11-24', '2026-11-27', '2026-11-25') },
@@ -144,15 +151,6 @@ describe('the chart\'s columns for the server families (the parity fixture)', ()
       expect(values.some((v) => v !== null), c.id).toBe(true)
       expect(values.some((v) => v === null), c.id).toBe(true)
     }
-  })
-  it('⛔ a UCT series and a financial-door read in ONE formula is refused on the chart (the server refuses it too)', () => {
-    // `alert_user_series.data_read_refusal` (`data-read:mixed-venues`) mirrors THIS answer: when the chart learns to
-    // draw the combination, this fails and the server's refusal is lifted with it
-    const { values, errors } = chartColumn({ tree: op('-', sym('UCTA50'), sym('EV-FIV-D0')),
-      bars: { UCTA50: { bars: rows((i) => 40 + i) } },
-      financial: finDoc({ 'UCT_ATM_IV:D': field('UCT_ATM_IV', [['2026-11-03', 31, '2026-12-30']]) }) })
-    expect(values).toEqual([])
-    expect(errors.map((e) => e.guard)).toEqual(['other-symbol:unspelled'])
   })
   it('the committed fixture IS the chart\'s answer (regenerate with WRITE_UNIT8_PARITY=1)', () => {
     const doc = derived()

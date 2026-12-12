@@ -32,7 +32,7 @@
   {
    "id": "MFR-5",
    "mutant": "a page that is not status OK still counts",
-   "file": "api/services/minute_frame_publisher.py",
+   "file": "api/services/vendor_minutes.py",
    "from": "        if not isinstance(data, dict) or data.get(\"status\") != \"OK\":\n",
    "to": "        if not isinstance(data, dict):\n",
    "rail": "python -m pytest tests/test_minute_frames_repair.py -q -p no:cacheprovider -k test_r2",

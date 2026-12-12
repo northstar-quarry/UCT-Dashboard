@@ -165,7 +165,7 @@ describe('⭐⭐ `var` rolls back on every tick; `varip` keeps each update', () 
   })
 })
 
-describe('⭐ `barstate.isnew` — the producer and the ledger (the name stays refused: an owner ruling)', () => {
+describe('⭐ `barstate.isnew` — the producer and the ledger (the name reads the clock column: RULING-ISNEW-CLOSED)', () => {
   it('isNewByBar: every bar new until it has run; a ledger time is not', () => {
     const rows = mk(5)
     expect(Array.from(isNewByBar(rows, null))).toEqual([1, 1, 1, 1, 1])
@@ -183,8 +183,14 @@ describe('⭐ `barstate.isnew` — the producer and the ledger (the name stays r
     const o = runtimeRealtimeOf(run(COUNTERS, rows)).isNew
     expect([o[29], o[30]], 'the close of 29 is not new; 30\'s first update is').toEqual([0, 1])
   })
-  it('⛔ `barstate.isnew` is still refused by name on this lane (`closedTable.json::_barstate.refused`)', () => {
-    expect(() => run(doc('plot(barstate.isnew ? 1 : 0)\nplot(close)\n'), mk(10))).toThrow(/isnew|per-tick/)
+  it('⭐ `barstate.isnew` reads the clock column on this lane: 1 on history, BLANK on the newest bar (RULING-ISNEW-CLOSED)', () => {
+    // ⛔ NOT the ledger's per-tick answer: the newest bar stays withheld (RULING-0927's reason),
+    // so a forming bar's ticks and a closed newest bar both read blank.
+    for (const ctx of [LIVE, CLOSED]) {
+      const out = run(doc('plot(barstate.isnew ? 1 : 0)\nplot(close)\n'), mk(10), ctx)
+      expect(Array.from(out.a.slice(0, 9)), JSON.stringify(ctx)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1])
+      expect(Number.isNaN(out.a[9]), 'the newest bar was answered').toBe(true)
+    }
   })
 })
 

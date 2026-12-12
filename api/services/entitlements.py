@@ -168,9 +168,8 @@ class ToolkitLimitExceeded(ValueError):
         self.limits = limits
         self.count = count
         super().__init__(
-            f"definition count exceeds {limits.max_definitions} per user on the "
-            f"{limits.toolkit!r} toolkit (you have {count}) — delete one before "
-            "creating another")
+            f"You have {count} saved indicators, and your plan keeps at most "
+            f"{limits.max_definitions}. Delete one under Your indicators, then save again.")
 
 
 # ─── the shape ───────────────────────────────────────────────────────────────

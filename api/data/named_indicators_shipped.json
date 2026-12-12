@@ -259,6 +259,9 @@
   "vortex_indicator": {
    "1": "sha256:c0b7229f3ed3f9b37a55ef9d0b9506c64817bb1e8b8fa0ce148a77244d7225de"
   },
+  "wavetrend_oscillator": {
+   "1": "sha256:6f4ea1ed259e2224f133196afd3f9b68f47ae726173f387f2a04025282c65e49"
+  },
   "williams_alligator": {
    "1": "sha256:9bbd1d5c4a4c46b9fd5fc4c26efad428eeda063bcc96845df32fbecaa0b3f01f"
   },

@@ -335,7 +335,9 @@ def test_AT_THE_DOOR_THE_FINDING_the_alert_lands_and_the_reply_says_the_text_and
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, (r.get("gate"),
                                                                                         r.get("diagnostic"))
     assert any(o.get("op") == "request_alert" for o in r["envelope"]["ops"])
-    assert r["reply"].startswith("Alerts you when price closes above the 20 EMA. " + TEXT_LINE), r["reply"]
+    # (2026-12-11) a first build also names its settings, after its own words (`reply_voice_shape`)
+    assert r["reply"].startswith("Alerts you when price closes above the 20 EMA. "), r["reply"]
+    assert TEXT_LINE in r["reply"], r["reply"]
     assert "read your profile or contact details" in r["reply"] and "no phone number" in r["reply"]
     assert r["envelope"]["reply"] == r["reply"]
 
@@ -357,7 +359,8 @@ def test_AT_THE_DOOR_the_script_lane_build_says_it_too(conv, clean_env, model, m
     assert sc.wants_script(words)
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["script", "note.by"])
     assert r["ok"] is True and r["turn"] == "script", json.dumps({k: r.get(k) for k in ("gate", "reason")})
-    assert r["reply"].startswith(SCRIPT_BUILT["reply"] + " " + TEXT_LINE), r["reply"]
+    # (2026-12-11) a code word is said in a trader's words (`reply_voice_shape`): "an alert condition"
+    assert r["reply"].startswith("Wrote it with an alert condition. " + TEXT_LINE), r["reply"]
 
 
 # ── (door follow-ups 2026-12-03) the ONE "Not included:" line, however the lane laid it out ───────────────────────

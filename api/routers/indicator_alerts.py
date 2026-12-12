@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from api.middleware.auth_middleware import get_current_user
+from api.services import alert_checkability
 from api.services import alert_trigger_policy
 from api.services import alert_user_series
 from api.services import indicator_alert_service as ias
@@ -331,6 +332,12 @@ def create_alert(body: AlertCreate, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=400, detail=refusal)
         # …and stored in ONE spelling (`"200"` → `200`) where the column declares one.
         params = indicator_alert_evaluator.normalize_params(raw, body.params)
+    # ⛔ A SYMBOL THIS LANE HOLDS NO BARS FOR (2026-12-12), refused after the alert's own shape: that sentence is about the
+    # alert, this one about the symbol. The Create Indicator door arms through this same route (`conversationSave.js`).
+    try:
+        alert_checkability.require(body.sym, alert_checkability.BARS, body.tf)
+    except alert_checkability.NotCheckable as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     try:
         alert_id = ias.create(
             user_id=user["id"],

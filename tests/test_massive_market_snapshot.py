@@ -100,4 +100,6 @@ def test_every_consumer_of_this_parse_gets_the_same_key_set(monkeypatch):
     assert set(out) == {"last_price", "prev_close", "today_vol", "prev_vol",
                         "day_open", "day_high", "day_low", "last_trade_ns",
                         # 2026-10-17: the screener's closing pass + extended-hours sweep
-                        "day_close", "min_close", "min_t_ms"}
+                        "day_close", "min_close", "min_t_ms",
+                        # 2026-12-11: the 1m post-market pass (ffseed_onemin.quiet_from)
+                        "min_v"}

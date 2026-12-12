@@ -63,15 +63,18 @@ def _fmp_row(sym, name, shares, price, day=None, kind="P-Purchase", ad="A"):
             "price": price, "reportingName": name, "typeOfOwner": "director", "transactionDate": day, "filingDate": day}
 
 
-FMP_PAGE = [_fmp_row("QZAA", "Made-up Person One", 1000, 12.5), _fmp_row("QZBB", "Made-up Person Two", 400, None),
-            _fmp_row("QZCC", "Made-up Person Three", 5000, 3.0), _fmp_row("QZDD", "Made-up Seller", 900, 9.0, ad="D")]
+def _fmp_page(day):
+    """The vendor page, dated `day`. Built per test, never at import: a page built at collection and a day read at assert
+    time straddle midnight on a run that crosses it (CI 12-11 00:05Z)."""
+    return [_fmp_row("QZAA", "Made-up Person One", 1000, 12.5, day), _fmp_row("QZBB", "Made-up Person Two", 400, None, day),
+            _fmp_row("QZCC", "Made-up Person Three", 5000, 3.0, day), _fmp_row("QZDD", "Made-up Seller", 900, 9.0, day, ad="D")]
 
 
-def _hold_feed(mp, rows=None):
+def _hold_feed(mp, rows=None, day=None):
     from api.services import fmp_client
     pages = []
     mp.setattr(fmp_client, "search_insider_purchases",
-               lambda page, limit=100, timeout=None: pages.append(page) or types.SimpleNamespace(value=list(FMP_PAGE if rows is None else rows), degraded=None))
+               lambda page, limit=100, timeout=None: pages.append(page) or types.SimpleNamespace(value=list(_fmp_page(day or _recent()) if rows is None else rows), degraded=None))
     INS.get_market_insider_buys()
     assert insider_feed_held.held_market_buys()[1] == "held"
     return pages
@@ -369,8 +372,9 @@ def test_the_bounds_fields_and_words_are_the_services_own():
 
 # ── insider.market (INS, INS CLUSTER) ─────────────────────────────────────────────────────────────────────────────
 def test_insider_reads_both_held_parts_no_price_is_no_amount_never_0_and_each_cut_from_its_own_end(world, work, monkeypatch):
+    day = _recent()                                                                # ONE clock read: the rows and every assertion
     _unavailable(_read(imr.KIND), imr.KIND, imr.NOTE_NOT_HELD)
-    _hold_feed(monkeypatch)
+    _hold_feed(monkeypatch, day=day)
     _hold_clusters()
     work["threads"].clear()
     out = _read(imr.KIND, {"rows": 2})
@@ -378,10 +382,10 @@ def test_insider_reads_both_held_parts_no_price_is_no_amount_never_0_and_each_cu
     d = _plain(out["data"])
     assert out["status"] == "ok" and out["as_of"] is None
     buys = d["purchases"]
-    assert buys["state"] == "held" and buys["total"] == 3 and buys["unpriced"] == 1 and buys["newest_filing"] == _recent()
+    assert buys["state"] == "held" and buys["total"] == 3 and buys["unpriced"] == 1 and buys["newest_filing"] == day
     assert [b["symbol"] for b in buys["rows"]] == ["QZCC", "QZAA"]                 # the route's order: largest amount first
     assert buys["rows"][1] == {"symbol": "QZAA", "name": "Made-up Person One", "title": "director", "shares": 1000, "price": 12.5,
-                               "amount": 12500.0, "date": _recent(), "filing_date": _recent()}
+                               "amount": 12500.0, "date": day, "filing_date": day}
     full = _plain(_read(imr.KIND)["data"])["purchases"]["rows"]
     unpriced = next(b for b in full if b["symbol"] == "QZBB")
     assert unpriced["price"] is None and unpriced["amount"] is None                # the vendor's 0 is no price, never $0
@@ -394,6 +398,27 @@ def test_insider_reads_both_held_parts_no_price_is_no_amount_never_0_and_each_cu
     assert imr.NOTE_CUT.format(part="purchases", total=3, shown=2, end="SMALLEST") in out["notes"]
     _note(out, imr.NOTE_RULE)
     assert work["threads"] == []
+
+
+def test_the_insider_read_survives_midnight_between_building_its_rows_and_asserting_them(world, work, monkeypatch):
+    """CI 12-11 00:05Z (#4549, runs 48676866367/48676868770): the rows' day and the asserted day were read at different
+    times, and the date rolled over in between. Here the clock moves one day after its FIRST read: the rows and every
+    assertion must use that one read."""
+    real = dt.date.today()
+    reads = []
+
+    class _Date(dt.date):
+        @classmethod
+        def today(cls):
+            reads.append(1)
+            d = real if len(reads) == 1 else real + dt.timedelta(days=1)
+            return cls(d.year, d.month, d.day)
+
+    # only this module's clock moves (its `dt` name); the services keep the real one
+    monkeypatch.setitem(globals(), "dt", types.SimpleNamespace(date=_Date, datetime=dt.datetime, timedelta=dt.timedelta,
+                                                               timezone=dt.timezone))
+    test_insider_reads_both_held_parts_no_price_is_no_amount_never_0_and_each_cut_from_its_own_end(world, work, monkeypatch)
+    assert reads                                                                   # the rolled-over clock was read
 
 
 def test_insider_one_part_not_held_an_empty_list_an_incomplete_read_and_a_failure_are_each_said(world, monkeypatch):

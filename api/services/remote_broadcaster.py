@@ -395,7 +395,10 @@ class RemoteBroadcaster:
                 frames = fp.relay_bars(batch.bars, self.legacy, self.revs, int(self._clock_ms()))
                 _ext = getattr(batch, "ext", None)
                 ingest_ms = _ext.get("ts") if isinstance(_ext, dict) and isinstance(_ext.get("ts"), int) else None
+                rpc = fp.rpc_marks(_ext)
                 for f in frames:
+                    if rpc and (f.sym, f.key, f.msg["bar"].get("t")) in rpc:
+                        f.msg["bar"]["rest_post_close"] = True     # (fp.rpc_marks: the chart keeps a final it holds)
                     if ingest_ms is not None:
                         f.msg["ingest_ms"] = ingest_ms   # ingest's send time (objective 2 instruments)
                     self.counters["bars_in"] += 1

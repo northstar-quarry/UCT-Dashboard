@@ -18,6 +18,7 @@ No paid calls: every model call is the scripted stub of ``test_p2_truth_server``
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -178,7 +179,9 @@ def test_a_moving_average_with_no_kind_named_is_built_simple_and_says_so(conv, c
 
 @pytest.mark.parametrize("message, kind", KIND_NAMED)
 def test_a_named_kind_builds_without_asking(conv, clean_env, model, message, kind):
-    tree = call(kind if kind in ("sma", "ema", "wma", "hma") else "ema", S("close"), num(50))
+    # the stand-in uses the length the request names (50 when it names none): #4890 sends back a build without it
+    asked = re.search(r"\b(\d+)[ -](?:day|bar|week)", message)
+    tree = call(kind if kind in ("sma", "ema", "wma", "hma") else "ema", S("close"), num(int(asked.group(1)) if asked else 50))
     if kind == "kaufman_adaptive_moving_average":
         from api.services import named_indicators as ni
         tree = ni.entry(kind)["outputs"][0]["tree"]

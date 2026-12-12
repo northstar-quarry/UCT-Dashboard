@@ -210,11 +210,11 @@ def _run_one_flush(monkeypatch):
     import asyncio
     import httpx
     posts, threads = [], []
-    sleeps = {"n": 0}
+    turns = {"n": 0}
 
-    async def fake_sleep(_s):
-        sleeps["n"] += 1
-        if sleeps["n"] > 1:
+    async def fake_turn(_last_end, _backoff):
+        turns["n"] += 1
+        if turns["n"] > 1:
             raise asyncio.CancelledError()      # end the loop after one flush
 
     real_to_thread = asyncio.to_thread
@@ -245,7 +245,7 @@ def _run_one_flush(monkeypatch):
             return FakeResp()
 
     monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars-api.test:8080")
-    monkeypatch.setattr(ing.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(ing, "_wait_turn", fake_turn)
     monkeypatch.setattr(ing.asyncio, "to_thread", spy_to_thread)
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
     with pytest.raises(asyncio.CancelledError):
