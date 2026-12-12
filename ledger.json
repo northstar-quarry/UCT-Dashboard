@@ -45427,6 +45427,56 @@
     "WMK",
     "EVTL"
    ]
+  },
+  {
+   "id": "cloud/48964766945-1/COV-def-dd-arrows",
+   "at": "2026-12-12T10:44:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GABC",
+    "NVGS",
+    "ALKT",
+    "ICON",
+    "INVX",
+    "HOFT",
+    "TRNS",
+    "FUSB",
+    "PLBY",
+    "ARIS",
+    "STRT",
+    "CNI",
+    "CLB"
+   ],
+   "reused": [
+    "GABC",
+    "NVGS",
+    "ALKT",
+    "ICON",
+    "INVX",
+    "HOFT",
+    "TRNS",
+    "FUSB",
+    "PLBY",
+    "ARIS",
+    "STRT",
+    "CNI",
+    "CLB"
+   ]
+  },
+  {
+   "id": "cloud/48964766945-1/COV-def-tabs",
+   "at": "2026-12-12T10:44:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DLX",
+    "GNSS",
+    "IDYA"
+   ],
+   "reused": [
+    "DLX",
+    "GNSS",
+    "IDYA"
+   ]
   }
  ]
 }
