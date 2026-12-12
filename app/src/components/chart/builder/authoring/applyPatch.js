@@ -35,7 +35,7 @@ import { BUILDER_INPUTS, chromeInputsFor } from '../builderInputs'
 import { CHART_DEFAULTS } from '../../chartDefaults'
 import {
   INTENTS, intentReadback, markerRequestProblem, presentationVerdict, signalPaintsFor, NO_PAINT,
-  SIGNAL_MARKER_DEFAULT,
+  SIGNAL_MARKER_DEFAULT, ownAlphaOf,
 } from '../authoringIntent'
 import { printFormula } from '../../engine/ast/pine'
 import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/parse'
@@ -1009,7 +1009,10 @@ const OPS = {
     // Pine script (`color.red` IS opaque there) and so is not changed in the renderer. The words door chooses the
     // look for the member, so it gives the colour-changing cloud the static band's opacity, ONE constant for both.
     // ⛔ An opacity the member names, or the one an existing band already has, is kept: only an unset one is filled.
-    if (conditional && row.fillOpacity === undefined) row.fillOpacity = FILL_DEFAULT_OPACITY
+    // ⭐⭐ (2026-12-11, lane U) …and only over OPAQUE colours: a cloud whose two colours already carry their own alpha
+    // ("#26a69a40") is drawn as they say (`authoringIntent.ownAlphaOf`), never dimmed twice
+    if (conditional && row.fillOpacity === undefined
+      && !(ownAlphaOf(op.colorAbove) !== null && ownAlphaOf(op.colorBelow) !== null)) row.fillOpacity = FILL_DEFAULT_OPACITY
     if (conditional) {
       let key = op.when
       if (key === undefined) {
