@@ -37,6 +37,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import conftest  # noqa: E402,F401 -- every *_DB_PATH -> a sandbox before any api.* import (reads production over HTTP only)
 
 BASE = "https://uctintelligence.com"
 SET = {
