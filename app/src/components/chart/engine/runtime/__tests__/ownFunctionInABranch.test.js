@@ -90,6 +90,9 @@ describe('a built-in through a function of one line', () => {
     const arm = (body, v = 6) => draw(`${v === 6 ? HEAD : HEAD.replace('=6', `=${v}`)}own(x) => ${body}\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
     for (const body of ['(x * 2)[1]', 'x[bar_index % 3]', 'bar_index[1]']) expect(typeof arm(body), body).toBe('string')
     expect(Array.isArray(arm('x[1]'))).toBe(true)
+    // an offset fixed before the first bar but not written as a number (an input) was not captured
+    const fromInput = draw(`${HEAD}k = input.int(3)\nown(x) => x[k]\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
+    expect(typeof fromInput, 'x[k], k an input').toBe('string')
     const loop = `${HEAD}own(x) => x[1]\nfloat s = 0.0\nfor i = 0 to 2\n    s += own(close)\nplot(s)\n`
     expect(typeof draw(loop, bars, { objectsInRun: true })).toBe('string')
   })

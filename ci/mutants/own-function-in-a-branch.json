@@ -9,7 +9,7 @@
    "from": "ownMarkOf(fn).proven && !fn.rt5History && ",
    "to": "!fn.rt5History && ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
-   "expectRed": "never a wrong value"
+   "expectRed": "neither is the history of an expression"
   },
   {
    "id": "OF2",
@@ -36,7 +36,7 @@
    "from": "!(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']'))",
    "to": "false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
-   "expectRed": "the history of an expression"
+   "expectRed": "neither is the history of an expression"
   },
   {
    "id": "OF5",
