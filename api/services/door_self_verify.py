@@ -301,6 +301,20 @@ COMPUTE_THREW = ("compute-threw", "runtime:compute-threw")
 #: engine's own sentence) and the lane's one repair. Gates about WHO may draw it (the runtime lists, admission) are
 #: not a rewrite's to fix and stay a skip.
 REPAIRABLE_REFUSALS = ("budget:", "pine:")
+#: ⭐⭐ (2026-12-12, coordinator's ruling) the builder's own refusals of a formula patch that are NOT the build's fault: the view
+#: moved on, or the member's own definition holds something the builder cannot reproduce. Every other one is a real fault of the
+#: build, and is sent back here, while a repair is still possible, instead of costing the member the build in the browser.
+NOT_THE_BUILDS_FAULT = ("patch:stale", "patch:empty", "authoring:", "definition:none", "engine:error")
+_PATCH_ERROR = re.compile(r'"code":"([^"]+)"(?:,"message":"((?:[^"\\]|\\.)*))?')
+
+
+def builder_refusal(why: Any) -> Optional[Tuple[str, str]]:
+    """``(code, message)`` of the builder's refusal of a formula patch (`doorVerifyEntry.formulaDefinition`, its errors as JSON,
+    possibly cut), or None when it names nothing the build did wrong."""
+    for code, message in _PATCH_ERROR.findall(why if isinstance(why, str) else ""):
+        if not code.startswith(NOT_THE_BUILDS_FAULT):
+            return code, message.replace('\\"', '"')
+    return None
 #: what a budget repair is told (`ALL_HISTORY_RULE`, the lanes' build rule, in the repair's words)
 BUDGET_REPAIR_HINT = (
     "A value over all history (\"ever\", \"all-time\", \"since listing\") is a running value kept from the first bar "
@@ -342,9 +356,20 @@ REFUSED_SAYS = {
 }
 
 
+def whole_sentences(text: Any, limit: int) -> str:
+    """``text`` within ``limit`` characters, ended at a whole sentence, else at a whole word. ("Nothing is drawn rat": 24 saved
+    replies of 2026-12-12 quoted an engine reason chopped inside "rather than a guess".)"""
+    t = " ".join(str(text or "").split())
+    if len(t) <= limit:
+        return t
+    head = t[:limit + 1]
+    end = max(head.rfind(". "), head.rfind("; "))
+    return head[:end + 1].rstrip(";") if end > 0 else head[:limit].rsplit(" ", 1)[0]
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
-    why = str(why or "").strip().rstrip(".")[:240]
+    why = whole_sentences(why, 240).rstrip(".")
     v.findings = [Finding("chart-refuses", guard, REFUSED_SAYS.get(guard) or "the chart refuses to draw it"
                           + (f": {why}" if why else f" ({guard})"))]
     v.ran = True
@@ -376,7 +401,7 @@ def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
-    why = str(why or "").strip()[:200]
+    why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -1173,17 +1198,71 @@ def verified_line(facts: Mapping[str, Any], drawings: Any = None) -> str:
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
+#: ⭐⭐ (2026-12-11, set A g07 pine_edit-009 / drawing_set-014) THE MEMBER'S WORDS FOR A REFUSAL. The chart door's own
+#: refusal text (`_refused`: the engine's reason, written for the repair call, "TO UNBLOCK: an unbounded ...") went to
+#: the member cut at 240 characters. The repair keeps the engine's words; the member is told what it means for them.
+REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
+
+
+#: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
+#: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant
+#: should do about it lives in `repair_note` alone. Every code a check can raise is listed here, with the member's words for
+#: the ones whose sentence carries an engine's reason (None: the sentence as found). A code that is not listed is a red test
+#: (`tests/test_member_facts_dec12.py`), never a surprise in a reply.
+MEMBER_FACTS: Dict[str, Any] = {
+    # the plain reason where one is written for members (`REFUSED_SAYS`), else the general one: never the engine's own text
+    "chart-refuses": lambda f: REFUSED_SAYS.get(f.key) or REFUSED_SAID,
+    "runtime-error": "it stops with an error on these bars, so some or all of it may not draw",
+    "part-offered": lambda f: f"the {f.key} you asked for is offered above as a next step and is not built yet",
+    "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],
+    "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
+    **{code: None for code in (
+        "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
+        # advice: the look the member may choose to change
+        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", TEXT_UNREADABLE)},
+}
+#: said in place of a fact that still reads like a note to the assistant
+NOT_AS_EXPECTED = "one part of it did not come out as expected"
+#: ⛔ what no member text may hold: a field of the assistant's answer, a patch op, a refusal's code, an engine read's name, the
+#: member spoken of as someone else, or an order
+NOT_FOR_MEMBERS = re.compile(
+    r"`(?:reply|not_built|outputs?|ops?|envelope|symbols|inputs?)`|\b(?:set|add|remove|rename)_[a-z]+\b|"
+    r"\b(?:pine|js|runtime|budget|envelope|formula|objects?|script|lane)[a-z-]*:[a-z]|\bEV-[A-Z]|\bUCT_[A-Z]|TO UNBLOCK|"
+    r"\bthe member\b|\b(?:draw only|leave it out|say so|fix exactly|make it an input|never offer|return the)\b", re.I)
+
+
+def member_safe(text: Any) -> bool:
+    """Is this text fit for a member: words, and none of `NOT_FOR_MEMBERS`?"""
+    return isinstance(text, str) and bool(text.strip()) and not NOT_FOR_MEMBERS.search(text)
+
+
+def member_sentence(f: Finding) -> str:
+    """⛔ THE ONLY WAY a finding's words reach a member: the plain fact (`MEMBER_FACTS`), never an instruction. A text that
+    still reads like a note to the assistant is replaced by `NOT_AS_EXPECTED` and counted by its code. Never raises."""
+    try:
+        said = MEMBER_FACTS.get(f.code)
+        text = said(f) if callable(said) else said or f.sentence
+    except Exception:                                  # noqa: BLE001
+        text = ""
+    if member_safe(text):
+        return text
+    logger.warning("[self-verify] a finding's words were not for a member: %s", f.code)
+    return NOT_AS_EXPECTED
+
+
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
     ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
     plain = [f for f in findings if f.code not in DRAWING_CODES]
     drawn = [f for f in findings if f.code in DRAWING_CODES]
-    parts = [f"UCT's check on {_where(facts)}: {plain[0].sentence}."] if plain else []
+    parts = [f"UCT's check on {_where(facts)}: {member_sentence(plain[0])}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
         # (2026-12-12) an absence looked for in some sessions only says nothing of the rest of the chart
         so = "" if drawn[0].sessions else ", so any such drawing described here is not shown on the chart"
-        parts.append(f"{lead}: {drawn[0].sentence}{so}.")
+        parts.append(f"{lead}: {member_sentence(drawn[0])}{so}.")
     return " ".join(parts)
 
 
@@ -1256,7 +1335,7 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     notes: List[str] = []
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
-        if note and note not in notes:
+        if note and note not in notes and member_safe(note):
             notes.append(note)
     if not notes:
         return None
@@ -1271,7 +1350,7 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
     """(2026-12-11, lane V) the ONE offer a clean run makes about the look (`Verdict.advice`), or None."""
     if verdict is None or not verdict.ran or not verdict.advice:
         return None
-    return f"A choice for you: {verdict.advice[0].sentence}."
+    return f"A choice for you: {member_sentence(verdict.advice[0])}."
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
@@ -1613,6 +1692,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
             return _threw(v, answer.get("why"), started)
         guard = str((answer or {}).get("guard") or "")
+        if lane == "formula" and (answer or {}).get("skip") == "patch-refused":
+            hit = builder_refusal(answer.get("why"))
+            if hit:
+                return _refused(v, hit[0], hit[1], started)
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
         if lane == "pine" and runtime_refusal((answer or {}).get("skip")):

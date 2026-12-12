@@ -42,7 +42,7 @@
       "id": "LS-5",
       "mutant": "pushed off the plot",
       "file": "app/src/components/chart/engine/objectLabelSpread.js",
-      "from": " || now.y0 < 0 || now.y1 > height",
+      "from": " || now.y0 < top || now.y1 > height",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
       "expectRed": "nor off the plot"
