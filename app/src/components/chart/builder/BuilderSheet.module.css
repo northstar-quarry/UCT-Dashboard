@@ -448,7 +448,7 @@
   justify-content: flex-end;
 }
 
-.copyCode { float: right; }
+.copyCode { align-self: flex-end; }
 /* the reason a grey button is grey stands in front of where the script would land, never beside it */
 .footWhy:not(:empty) + span { display: none; }
 

@@ -9,7 +9,13 @@ const FOR_US = /\s*(?:⭐\s*)?(?:TO UNBLOCK\b|This table declares (?=\w+, )|This
 
 export function refusalWords(message) {
   const said = withoutGuardIds(String(message == null ? '' : message)).replace(FOR_US, '')
-    .replace(/this Pine function maps to nothing the engine grammar declares\s*[—:-]\s*/i, 'UCT doesn’t have this Pine function yet: ')
+    .replace(/this Pine function maps to nothing the engine grammar declares\s*[—:-]\s*/i, 'UCT doesn’t have this Pine function: ')
     .replace(/\bthe bounded accumulator\b/gi, 'a single formula').trim()
   return said || 'UCT can’t read this part of the script yet.'
+}
+
+/** The reason in one line, for beside a grey button: its first sentence, or where to find it when that is long. */
+export function refusedBecause(message) {
+  const first = (refusalWords(message).match(/^[\s\S]*?[.!?](?=\s|$)/) || [refusalWords(message)])[0].replace(/`/g, '').trim()
+  return first.length <= 150 ? `Can’t be drawn yet: ${first}` : 'UCT can’t draw this script yet. The reason is under the code.'
 }
