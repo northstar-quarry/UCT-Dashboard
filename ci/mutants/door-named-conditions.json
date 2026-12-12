@@ -1,0 +1,46 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "every named condition must appear (2026-12-11, gallery bo5c s3).",
+  "mutants": [
+    {
+      "id": "NC-1",
+      "mutant": "the formula lane never checks the conditions",
+      "file": "api/services/door_self_verify.py",
+      "from": "               + missing_conditions(envelope.get(\"ops\") if isinstance(envelope, Mapping) else None, message))",
+      "to": "               + [])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    },
+    {
+      "id": "NC-2",
+      "mutant": "a percent is only its literal number",
+      "file": "api/services/door_self_verify.py",
+      "from": "        out |= {fmt(value / 100), fmt(1 + value / 100), fmt(1 - value / 100)}",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    },
+    {
+      "id": "NC-3",
+      "mutant": "an old value is required too",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if _OLD_VALUE.search(words[max(0, m.start() - 16):m.start()]):\n                continue\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    },
+    {
+      "id": "NC-4",
+      "mutant": "a dropped volume average is not found",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if _VOLUME_AVG_ASK.search(words) and not (_VOLUME_AVG_BUILT.search(text) or _volume_alias_averaged(text)):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    },
+    {
+      "id": "NC-5",
+      "mutant": "a volume series stored with bar.set is not followed",
+      "file": "api/services/door_self_verify.py",
+      "from": "            names.add(key)\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_named_conditions.py"
+    }
+  ]
+}
