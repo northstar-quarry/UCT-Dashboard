@@ -1260,7 +1260,7 @@ def _diagnose_user(alert: dict, bars: Optional[list]) -> Optional[tuple[bool, Op
     closed = ev.eval_mode() == "closed" or aus.runtime_window_for_alert(alert) is not None
     try:
         fn = ev._user_value_function(alert, bars)
-        why = fn.withheld(bars, params, tf)
+        why = fn.withheld(bars, params, tf, alert.get("sym"))
         if why:
             return True, aus.withheld_alert_detail(why)
         index = len(bars) - 1

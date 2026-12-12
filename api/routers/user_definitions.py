@@ -407,7 +407,8 @@ def _scan_verdict_uncached(definition: Any) -> tuple:
     try:
         scan_definition.assert_scannable(definition or {})
     except scan_definition.ScanRefused as exc:
-        return (False, {"gate": exc.gate, "detail": exc.detail}), True
+        # a reason that can end by itself (a series not served right now) is asked again, never cached
+        return (False, {"gate": exc.gate, "detail": exc.detail}), not exc.passing
     except Exception as exc:  # noqa: BLE001
         # ⛔ NEVER let one bad row take the list down, and never call an
         # unclassifiable row scannable -- offering it is the failure this

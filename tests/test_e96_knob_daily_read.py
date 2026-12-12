@@ -107,10 +107,10 @@ class TestTheScanDoor:
 
 
 class TestTheAlertLane:
-    def test_admitted_at_a_default_that_does_not_pick_the_day(self):
-        aus._make_value_fn("u_knob_daily", "p", _defn())        # raises AdmissionRefused when the saved tree decides
+    def test_a_setting_that_does_not_pick_the_day_needs_no_daily_bars(self):
+        fn = aus._make_value_fn("u_knob_daily", "p", _defn())
+        assert fn.daily_why(CHART, {}, "D", "AAPL") is None and fn.daily_why(CHART, {}, "5", "AAPL") is None
 
-    def test_CONTROL_a_default_that_picks_the_day_is_refused_by_name(self):
-        with pytest.raises(aus.AdmissionRefused) as exc:
-            aus._make_value_fn("u_knob_daily_d", "p", _defn(default="Day"))
-        assert aus.UNSUPPLIED_DAILY_READ in str(exc.value)
+    def test_CONTROL_a_default_that_picks_the_day_is_refused_on_daily_bars_by_name(self):
+        fn = aus._make_value_fn("u_knob_daily_d", "p", _defn(default="Day"))
+        assert fn.daily_why(CHART, {}, "D", "AAPL")[0] == aus.DAILY_READ_ON_DAYS

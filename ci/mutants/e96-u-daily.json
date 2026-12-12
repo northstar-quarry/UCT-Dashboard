@@ -166,12 +166,12 @@
   },
   {
    "id": "UP5",
-   "mutant": "the alert lane arms a daily read it holds no daily bars for",
-   "file": "api/services/alert_user_series.py",
-   "from": "    if _lane.tree_reads_daily(tree) and not (isinstance(frames, Mapping) and frames.get(_lane.DAILY_READ)):",
-   "to": "    if False:",
-   "rail": "python -B -m pytest tests/test_ast_daily_read.py -q -p no:cacheprovider",
-   "expectRed": "test_the_alert_lane_names_the_daily_bars_it_is_not_handed"
+   "mutant": "an alert takes a stored day nobody confirmed had finished for the prior day",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "(asked is None or asked <= newest):",
+   "to": "False:",
+   "rail": "python -B -m pytest tests/test_alert_daily_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_a_day_stored_before_it_ended_is_never_taken_for_a_finished_one"
   },
   {
    "id": "UP6",
