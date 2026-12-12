@@ -142,7 +142,7 @@ describe('a timeframe press writes its own device-diag record (tester only)', ()
     recs = pressRecs()
     expect(recs).toHaveLength(1)
     expect(recs[0].outcome).toBe('shown')
-    expect(recs[0].hold).toMatch(/^empty:.*behind/)                 // the press's empty hold kept the 15m frame: rows behind the clock
+    expect(recs[0].hold).toMatch(/^empty:.*\+behind\+/)               // the press's empty hold kept the 15m frame: rows behind the clock
     expect(['server', 'rest']).toContain(recs[0].painted)              // the answer's rows
   })
 
