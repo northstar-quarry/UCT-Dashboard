@@ -254,7 +254,7 @@ export function createObjectLayer(host) {
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
     const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
     const [own, over] = map.over ? splitOverlay(state) : [state, null]
-    stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band })
+    stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band, ownPane: !!map.over })
     // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
     if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
     // ⭐ (owner ruling 2026-11-24, "room for labels") a label at the newest bar that runs under the price scale: the
