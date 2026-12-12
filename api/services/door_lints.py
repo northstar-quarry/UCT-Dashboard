@@ -151,6 +151,8 @@ def inert_settings(lane: str, source: Any) -> List[str]:
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
             if re.search(r"\bbar\s*\.\s*input\s*\[\s*[^'\"\s]", rest):
                 return []                              # read by a computed key: cannot tell, nothing said
+            # (2026-12-11, lane U) a guide line drawn AT a setting (`price: 'hi'` on an hline) reads it: the chart moves it
+            unpacked |= set(re.findall(r"\bprice\s*:\s*['\"](\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
             return [n for n in names if n not in unpacked and not re.search(
                 rf"\b(?:{own})\s*(?:\.\s*{n}\b|\[\s*['\"]{n}['\"]\s*\])", rest)]
