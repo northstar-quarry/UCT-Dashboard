@@ -41,7 +41,7 @@ const TABLE_MARGIN_TOTAL = 16
 function sumOfPaints(a, b) {
   const add = (x, y) => Object.fromEntries([...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].map((k) => [k, ((x || {})[k] || 0) + ((y || {})[k] || 0)]))
   const box = a.bbox && b.bbox ? { x0: Math.min(a.bbox.x0, b.bbox.x0), y0: Math.min(a.bbox.y0, b.bbox.y0), x1: Math.max(a.bbox.x1, b.bbox.x1), y1: Math.max(a.bbox.y1, b.bbox.y1) } : a.bbox || b.bbox
-  return { ...a, drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
+  return { ...a, inPane: add(a.inPane, b.inPane), drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
     ...(a.labelOverflowRight || b.labelOverflowRight ? { labelOverflowRight: Math.max(a.labelOverflowRight || 0, b.labelOverflowRight || 0) } : {}) }
 }
 
@@ -269,6 +269,8 @@ export function createObjectLayer(host) {
       canvas.setAttribute('data-uct-objects-skipped',
         `${sum(stats.skipped)}:${JSON.stringify(stats.skipped)}`)
       canvas.setAttribute('data-uct-objects-tables', String(tables.length))
+      // ⭐ `<in the pane>/<with their time in view>`: 0 of several is a picture with none of its drawings on it
+      canvas.setAttribute('data-uct-objects-in-pane', stats.inPane ? `${stats.inPane.pane}/${stats.inPane.time}` : '')
       canvas.setAttribute('data-uct-objects-bbox', JSON.stringify(stats.bbox || null))
       canvas.setAttribute('data-uct-objects-label-overflow', String(stats.labelOverflowRight || 0))
       canvas.setAttribute('data-uct-objects-pane', `${w}x${h}@${dpr}`)

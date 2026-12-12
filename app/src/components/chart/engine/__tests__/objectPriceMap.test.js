@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { drawingHost, drawingMaps, splitOverlay } from '../objectPriceMap.js'
+import { paintObjects } from '../objectCanvas.js'
 import { toRenderState } from '../objectRenderState.js'
 import { buildRuntimeIr } from '../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../runtime/lowerIr.js'
@@ -71,5 +72,37 @@ describe('what asked for the price chart goes there', () => {
     const at = (x) => `if barstate.islast\n    label.new(bar_index, low, "L"${x})\n    box.new(bar_index - 1, high, bar_index, low${x})\n`
     expect(run(at(', force_overlay = true'))).toEqual([true, true]); expect(run(at(', force_overlay = false'))).toEqual([undefined, undefined])
     expect(run('if barstate.islast\n    line.new(bar_index - 1, low, bar_index, high, xloc.bar_index, extend.none, color.red, line.style_solid, 1, true)\n')).toEqual([true])
+  })
+})
+
+describe('what cannot reach the pane is not painted, and the count says what does', () => {
+  const band = { top: 100, height: 50 }
+  const paint = (state, b = band) => {
+    const calls = []; const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: 6 * t.length }) : (...a) => calls.push([k, ...a])), set: () => true })
+    const r = paintObjects(ctx, { boxes: [], lines: [], labels: [], fills: [], tables: [], ...state }, { timeToX: (t) => t, priceToY: (p) => p, width: 400, height: 300, rightInset: 50, ...(b ? { band: b } : {}) })
+    return { r, n: (k) => calls.filter((c) => c[0] === k), calls }
+  }
+  const line = (id, x1, y1, x2, y2, more) => ({ id, x1, y1, x2, y2, color: '#fff', width: 1, ...more })
+  it('a line in the pane is painted, one above it or left of the plot is not, and all three are drawn', () => {
+    const { r, n } = paint({ lines: [line(1, 10, 120, 90, 130), line(2, 10, 5, 90, 8), line(3, -900, 120, -800, 130), line(4, 10, -400, 90, 900)] })
+    expect(n('moveTo')).toHaveLength(2); expect(r.drawn.line).toBe(4); expect(r.inPane).toEqual({ time: 3, pane: 2 })
+  })
+  it('a label whose body reaches in from outside is painted', () => {
+    const label = (id, x, y) => ({ id, x, y, yloc: 'price', text: 'a long enough word', style: 'label_left', color: '#123456', size: 'normal' })
+    const { r, n } = paint({ labels: [label(1, -30, 120), label(2, -3000, 120), label(3, 50, 120), label(4, 50, 4000)] })
+    expect(n('fillText')).toHaveLength(2); expect(r.drawn.label).toBe(4); expect(r.inPane).toEqual({ time: 2, pane: 1 })
+  })
+  it('a box over the whole pane is painted though no corner is in it; one under it is not', () => {
+    const box = (id, top, bottom) => ({ id, left: 10, right: 60, top, bottom, bgcolor: '#123456', border_color: '#fff', border_width: 1 })
+    const { r, n } = paint({ boxes: [box(1, 0, 300), box(2, 200, 290)] })
+    expect(n('fillRect')).toHaveLength(1); expect(r.inPane).toEqual({ time: 2, pane: 1 })
+  })
+  it('everything is clipped to the pane, and a label with no price sits inside it', () => {
+    const { n } = paint({ labels: [{ id: 1, x: 20, y: null, yloc: 'abovebar', text: 'x', style: 'none', size: 'small' }] })
+    expect(n('rect')[0]).toEqual(['rect', 0, 100, 350, 50]); const y = n('fillText')[0][3]; expect(y).toBeGreaterThan(80); expect(y).toBeLessThan(115)
+  })
+  it('a host that names no pane is painted whole, with no count', () => {
+    const { r, n } = paint({ lines: [line(1, 10, 5, 90, 8), line(2, -900, 120, -800, 130)] }, null)
+    expect(n('moveTo')).toHaveLength(2); expect(r.inPane).toBeUndefined()
   })
 })

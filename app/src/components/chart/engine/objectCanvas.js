@@ -426,6 +426,18 @@ export function paintObjects(ctx, state, m) {
     else ctx.rect(0, 0, plotRight, height)
     ctx.clip()
   }
+  /** ⭐ (2026-12-12) IS ANY OF IT IN THE PANE? Asked of each box, line and label where the host names the pane (`m.band`).
+   *  Two uses: one that cannot reach the pane is not painted (a script keeps 500 of each and a chart shows a few), and the
+   *  count says whether the drawings whose TIME is in view are in the pane at all. `drawn` never did: it counted 69 labels
+   *  standing 43 million pixels off the plot. `mx` / `my`: how far its paint can run past the corners given. */
+  const inPane = { time: 0, pane: 0 }
+  const reaches = (x0, x1, y0, y1, mx, my) => {
+    if (!m.band) return true
+    const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
+    const [top, end] = [m.band.top, m.band.top + m.band.height]
+    if (r >= 0 && l <= plotRight) { inPane.time += 1; if (b >= top && t <= end) inPane.pane += 1 }
+    return r + mx >= 0 && l - mx <= plotRight && b + my >= top && t - my <= end
+  }
   /** How far right an `extend`ed edge runs — the pane, never a guess. */
   const RIGHT = width
   const LEFT = 0
@@ -443,6 +455,8 @@ export function paintObjects(ctx, state, m) {
     let x2 = c.x
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+    const reach = 20 + 40 * String(b.text || '').length
+    if (!reaches(x1, x2, a.y, c.y, reach, reach)) { seen(x1, a.y); seen(x2, c.y); drawn.box += 1; continue }
     ctx.save()
     if (b.bgcolor) {
       ctx.fillStyle = b.bgcolor
@@ -499,6 +513,8 @@ export function paintObjects(ctx, state, m) {
       if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
       x1 = LEFT
     }
+    const reach = 10 + 4 * Math.max(1, l.width || 1)
+    if (!reaches(x1, x2, y1, y2, reach, reach)) { lineById.set(l.id, { x1, y1, x2, y2 }); seen(x1, y1); seen(x2, y2); drawn.line += 1; continue }
     ctx.save()
     ctx.strokeStyle = l.color
     ctx.lineWidth = Math.max(1, l.width || 1)
@@ -589,6 +605,9 @@ export function paintObjects(ctx, state, m) {
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
     const g = LABEL_GEOMETRY[word]
+    // a character is never wider than twice its size, and its body is a few sizes more
+    const reach = 60 + 2 * px * (1 + String(lb.text || '').length)
+    if (!reaches(p.x, p.x, y, y, reach, reach)) { seen(p.x, y); drawn.label += 1; continue }
     ctx.save()
     ctx.font = `${fontStyleOf(lb.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
     // ⭐ text is placed by its TOP, as TradingView places it (every measured offset is a top)
@@ -734,6 +753,7 @@ export function paintObjects(ctx, state, m) {
     skipped,
     // ⛔ only when a label overflows: the painter's report is pinned by golden (labelSingleLine.golden.json)
     ...(labelOverflowRight > 0 ? { labelOverflowRight: Math.ceil(labelOverflowRight) } : {}),
+    ...(m.band ? { inPane } : {}),
     bbox: Number.isFinite(bbox.x0)
       ? { x0: Math.round(bbox.x0), y0: Math.round(bbox.y0), x1: Math.round(bbox.x1), y1: Math.round(bbox.y1) }
       : null,
