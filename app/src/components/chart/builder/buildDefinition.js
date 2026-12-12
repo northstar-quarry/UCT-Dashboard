@@ -15,6 +15,7 @@ import { astHash } from '../engine/ast/parse'
 // this form built without it would be refused at its own save door.
 import { freshnessFor } from '../engine/ast/freshness'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from './builderInputs'
+import { hasPaletteInputs, storedRuleColours } from './paletteInputs'
 import { treesHash, worstRepaint, stalestFreshness } from '../engine/ast/trees'
 import { chipName } from '../engine/labelText'
 import { NEW_LINE_FLAG, rowIsNewLine } from '../engine/lineIdentity'
@@ -226,8 +227,10 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // unreachable divergence is still two authorities over one fact.
       label: r.label || (i === 0 ? DEFAULT_PLOT1_LABEL(short) : r.key),
       style: r.style || 'line',
-      color: `$${keys.color}`,
-      width: `$${keys.width}`,
+      // (lane U, `paletteInputs.js`) a colour or width that is not a setting is written as itself
+      color: r.settingless === true || (hasPaletteInputs(r) && r.paletteInputs.full)
+        ? (r.color || BUILDER_INPUTS[0].default) : `$${keys.color}`,
+      width: r.settingless === true ? (Number.isFinite(r.width) ? r.width : BUILDER_INPUTS[1].default) : `$${keys.width}`,
       role: i === 0 ? 'primary' : 'secondary',
       // ⛔⛔ EVERY DATA PLOT GETS A LEGEND BLOCK — see `legacyDefinition`. A plot
       // with none gets no chip, and no chip means no name, no hide, no settings
@@ -250,13 +253,13 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // colours (a mode with nothing to alternate between draws one flat colour
       // while registering happily), so a half-set row must not reach it.
       ...(r.colorMode && r.colorUp && r.colorDown
-        ? { colorMode: r.colorMode, colorUp: r.colorUp, colorDown: r.colorDown }
+        ? { colorMode: r.colorMode, ...(hasPaletteInputs(r) ? storedRuleColours(r, i) : { colorUp: r.colorUp, colorDown: r.colorDown }) }
         : {}),
       // ⭐⭐ …or a PALETTE: the named column holds which entry each bar uses (an
       // N-way Pine colour chain). Same all-or-none rule: mode and palette travel
       // together or neither does.
       ...(r.colorMode && !r.colorUp && Array.isArray(r.colorPalette) && r.colorPalette.length >= 2
-        ? { colorMode: r.colorMode, colorPalette: r.colorPalette.slice() }
+        ? { colorMode: r.colorMode, ...storedRuleColours(r, i) }
         : {}),
       // ⭐⭐ C37 — …or a GRADIENT: the named column holds the bar's position
       // between two static colours. Mode and endpoints travel together or
