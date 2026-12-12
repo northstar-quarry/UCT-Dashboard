@@ -113,6 +113,22 @@ refused by name, never cut short silently.
 A drawing last changed on the chart's newest bar while that bar is still forming can move or disappear when it closes;
 the chart says so beside it. Alerts and scans read outputs (lines, values, and colours as numbers), never drawings.
 
+## Ready-made helpers (use them; never rewrite them)
+
+- `bar.day`: the regular session so far, `{ open, high, low, close, prevOpen, prevHigh, prevLow, prevClose, date, tag }`
+  (`null` where unknown). The high or low of day is ALWAYS `bar.day.high` / `bar.day.low`, never a loop over bars:
+  `const pdh = bar.day.prevHigh`. `tag` names the day when it is not today: `'LOD ' + bar.day.low + bar.day.tag`.
+- `bar.ta.support(n)` / `bar.ta.resistance(n)`: the nearest swing level (n bars each side) not yet closed through, or
+  `null`: `const sup = bar.ta.support(5)`.
+- `bar.ta.pivothigh(left, right)` / `bar.ta.pivotlow(left, right)`: Pine's pivots, the value `right` bars back on the
+  bar it is confirmed, else `null`: `const ph = bar.ta.pivothigh(5, 5)`.
+- `bar.size({ account, riskPct, stop, entry, side })`: whole shares risking `riskPct`% at the stop (`entry` defaults to
+  the close, `side` to `'long'`): `bar.size({ account: 50000, riskPct: 1, stop: bar.day.low })`.
+- `bar.pct(part, whole)`: `part / whole * 100`, `null` when it cannot be worked out.
+- `bar.rows(id, position, rows, { bg, size })`: a two-column table drawn once, after the last bar; each row is
+  `[label, value, format]`, format one of `'price'`, `'pct'`, `'signedPct'`, `'shares'`, `'big'`; a missing value
+  shows "n/a": `bar.rows('t', 'top_right', [['ADR', adr, 'pct'], ['Shares', bar.size({ account: 50000, riskPct: 1, stop }), 'shares']])`.
+
 ## The `bar` object
 
 - `bar.open`, `bar.high`, `bar.low`, `bar.close`, `bar.volume`, `bar.time` (ms since 1970, UTC), `bar.index` (0 is the
