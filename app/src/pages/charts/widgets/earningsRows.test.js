@@ -798,3 +798,14 @@ describe('a twice-a-year reporter', () => {
     expect(tableExport(intel).csv.split('\n')[0].startsWith('Half,')).toBe(true)
   })
 })
+
+describe('sales the SEC files under another definition', () => {
+  it('flag the cell with the filed figure and never replace it', () => {
+    const rows = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6, sales_filed: 23192e6 })], estimates: [] }, 'quarterly')
+    const r = rows.find(x => x.kind === 'row')
+    expect(r.sales).toBe('$22.30B')
+    expect(r.salesFlag).toBe("The SEC filing's revenue line is $23.192B: a different definition of sales")
+    const plain = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6 })], estimates: [] }, 'quarterly').find(x => x.kind === 'row')
+    expect(plain.salesFlag).toBeNull()
+  })
+})

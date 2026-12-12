@@ -350,3 +350,16 @@ def test_a_year_missing_a_quarter_says_nothing():
     qs = _fdx()[:3]
     es.rounded_from_year(qs, [{"fiscal_year": 2026, "revenue": 91661e6}])
     assert qs[0]["revenue_actual"] == 25000e6
+
+
+@pytest.mark.parametrize("filed, flag", [
+    ([23192e6], 23192e6),            # PGR: revenues beside the feed's premiums: flagged with the filed figure
+    ([22301e6], None),               # agrees: checked, no flag
+    ([99e12], None),                 # far off (units): nothing to flag beside
+])
+def test_sales_no_filed_line_agrees_with_are_flagged_never_replaced(filed, flag):
+    store.put(es._KIND, "PGR", {"2026-09-30": filed}, 9e6)
+    qs = [{"revenue_actual": 22301e6, "period_end": "2026-09-30"}]
+    es.mark("PGR", qs)
+    assert qs[0]["revenue_actual"] == 22301e6
+    assert qs[0].get("sales_filed") == flag
