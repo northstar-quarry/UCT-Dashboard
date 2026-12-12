@@ -61,7 +61,7 @@ import time
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from jsonschema import Draft202012Validator
 
@@ -16015,6 +16015,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # undrawn thing, no setting the build lacks, on every lane (`reply_voice_truth`)
         result = reply_voice_truth.truthful(result, message, view=view, working=working, script=script, trace=trace,
                                             picture=image is not None)
+    result = without_dead_alert_offer(result, working)                 # ⭐⭐ (2026-12-12) never an alert that cannot be armed
     result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     result = door_spec.finish_turn(spec_handle, result, message=message, chart=chart, view=view,   # ⭐⭐ (2026-12-10)
                                    working=working, admin=admin, trace=trace)                   # DOOR_SPEC only
@@ -17258,6 +17259,67 @@ def js_in_pine(words: str, prior: Mapping[str, Any]) -> str:
     and that indicator's source. (It was answered by the JavaScript lane, which writes no Pine.)"""
     return (f"{words}\n\nThe member's indicator is this UCT JavaScript program. Write the same indicator, with the same settings "
             f"and what the member asks above, as a Pine script:\n{prior.get('source') or ''}")
+
+
+_ALERT_OFFER = re.compile(r"^\s*(?:want|would|do|shall|should|like|need)\b[^?]*\b(?:alerts?|notif\w*)\b[^?]*\?\s*$", re.I)
+
+
+def _built_trees(result: Mapping[str, Any], working: Any) -> List[Any]:
+    """The formula trees a result leaves on the chart: its patch's, or the working indicator's when the patch has none."""
+    env = result.get("envelope")
+    ops = env.get("ops") if isinstance(env, Mapping) else None
+    trees = [t for o in ops or [] if isinstance(o, Mapping)
+             for t in [o.get("tree")] + [x.get("tree") for x in o.get("outputs") or [] if isinstance(x, Mapping)] if isinstance(t, Mapping)]
+    compute = working.get("compute") if isinstance(working, Mapping) else None
+    held = compute.get("trees") if isinstance(compute, Mapping) else None
+    return trees or ([t for t in held.values() if isinstance(t, Mapping)] if isinstance(held, Mapping) else [])
+
+
+def alert_cannot_arm(result: Mapping[str, Any], working: Any = None) -> bool:
+    """⭐⭐ (2026-12-12, coordinator ruling) Would the server refuse to arm an alert on this build because it holds no daily bars for
+    an intraday chart? Asked of the arming lane itself (`alert_user_series`), so the answer changes the day that lane is given
+    them. Only that refusal counts: anything else the lane says is said where the alert is armed. Never raises (False)."""
+    from api.services import alert_user_series as aus
+    from api.services import script_js_conversation as sjs
+
+    def refused(ask: Callable[[], Any]) -> bool:
+        try:
+            ask()
+        except aus.AdmissionRefused as exc:
+            return aus.UNSUPPLIED_DAILY_READ in str(exc)
+        except Exception:                          # noqa: BLE001 -- a question about an offer never breaks a turn
+            return False
+        return False
+
+    def formula(tree: Any) -> Callable[[], Any]:
+        return lambda: aus._make_value_fn("offer", "v", {"id": "offer", "name": "offer", "version": 1, "meta": {"semantics": 2},
+                                          "plots": [{"key": "v", "style": "line"}], "inputs": [],
+                                          "compute": {"kind": "ast", "fn": "offer", "source": "offer", "ast": tree}})
+    script = result.get("script")
+    source = script.get("source") if isinstance(script, Mapping) else None
+    if isinstance(source, str):
+        try:
+            compute = {"symbols": sjs.declared_symbols(source), "timeframes": sjs.declared_timeframes(source)}
+        except Exception:                          # noqa: BLE001
+            return False
+        return "D" in (compute["timeframes"] or []) and refused(lambda: aus._script_read_fns("offer", {"compute": compute}))
+    return any(refused(formula(t)) for t in _built_trees(result, working) if ast_interpret.tree_reads_daily(t))
+
+
+def without_dead_alert_offer(result: Any, working: Any = None) -> Any:
+    """A reply's offer of an alert the server would refuse to arm is taken out ("Want an alert when price crosses the prior
+    day's high?" on a 5-minute chart). Nothing else of the reply changes."""
+    if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("reply"), str):
+        return result
+    reply = result["reply"]
+    offers = [x for x in reply_voice.sentences(reply) if _ALERT_OFFER.match(x)]
+    if not offers or not alert_cannot_arm(result, working):
+        return result
+    for x in offers:
+        reply = re.sub(r"\s*" + re.escape(x.strip()), "", reply, count=1)
+    reply = reply.strip()
+    env = result.get("envelope")
+    return {**result, "reply": reply, **({"envelope": {**env, "reply": reply}} if isinstance(env, Mapping) else {})}
 
 
 def bench_in_named_pine(script: Any, words: str, view: Any, *, js_open: bool) -> Optional[Dict[str, Any]]:

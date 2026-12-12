@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) Pine for the member who wants it, and no offer of an alert that cannot be armed.",
+ "mutants": [
+  {
+   "id": "JP-1",
+   "mutant": "the handover does not say how to get Pine",
+   "file": "api/services/definition_conversation.py",
+   "from": "                return with_pine_offer(written)\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "to": "                return written\n        # ⭐⭐ (2026-12-04, capability matrix A0272",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_THE_HANDOVER\"",
+   "expectRed": "test_THE_HANDOVER"
+  },
+  {
+   "id": "JP-2",
+   "mutant": "\"write it in Pine\" is answered in JavaScript",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if js_prior is not None and asks_for_pine(words):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_js_to_pine.py -q -p no:cacheprovider -k \"test_WRITE_IT\"",
+   "expectRed": "test_WRITE_IT"
+  },
+  {
+   "id": "AO-1",
+   "mutant": "a dead alert is offered",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not offers or not alert_cannot_arm(result, working):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_THE_DEAD\"",
+   "expectRed": "test_THE_DEAD"
+  },
+  {
+   "id": "AO-2",
+   "mutant": "every alert offer is taken out",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not offers or not alert_cannot_arm(result, working):",
+   "to": "    if not offers:",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_CONTROL_an_alert\"",
+   "expectRed": "test_CONTROL_an_alert"
+  },
+  {
+   "id": "AO-3",
+   "mutant": "an edit's working indicator is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return trees or ([t for t in held.values()",
+   "to": "    return trees or ([t for t in {}.values()",
+   "rail": "python -m pytest tests/test_door_dead_alert_offer.py -q -p no:cacheprovider -k \"test_AN_EDIT\"",
+   "expectRed": "test_AN_EDIT"
+  }
+ ]
+}
