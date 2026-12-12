@@ -9,6 +9,9 @@ it. Synthetic wording, stubs only, no paid calls.
 """
 from __future__ import annotations
 
+import json
+import pathlib
+
 import pytest
 
 from api.services import capability_registry as reg
@@ -91,14 +94,14 @@ def test_THE_LANE_is_decided_before_a_formula_is_worked_out():
     ask and ran past the turn: the rule says to decide from the list first, and answer in one sentence."""
     rule = dc.NEEDS_SCRIPT_RULE
     assert rule.startswith("DECIDE THE LANE FIRST") and rule.index("DECIDE") < rule.index("`event_table`")
-    assert "one short sentence" in rule and "the same date in each prior year" in rule and "`holiday_sessions`" in rule
+    assert "one short sentence" in rule and "the same date in each prior year" in rule and "`scheduled_sessions`" in rule
 
 
 # ── a need only Pine holds ───────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("on_bench", [False, True])
 @pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sc.TOOL_NAME),
                                        ("Needs a script: shifted_back: the lagging span", sc.TOOL_NAME),
-                                       ("Needs a script: holiday_sessions: shade them", sc.TOOL_NAME),
+                                       ("Needs a script: scheduled_sessions: shade them", sc.TOOL_NAME),
                                        ("Needs a script: kept_list: a median", sjs.TOOL_NAME)])       # CONTROL
 def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, model, lane, note, want, on_bench):
     client = model([declines(note, revision=1 if on_bench else 0),
@@ -108,9 +111,21 @@ def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, m
     assert r["ok"] is True and r["turn"] == ("script" if want == sc.TOOL_NAME else "js")
 
 
+def test_THE_RAIL_the_saved_browser_turn_about_the_markets_schedule_reaches_pine(conv, clean_env, model, lane):
+    """(canary session_seasonal-023) the plain ask went to JavaScript, which only guesses a half day once it is over. The
+    lane is picked by the declared need, never by a word of the ask: the same ask with another need goes elsewhere."""
+    q = json.loads((pathlib.Path(__file__).parent / "fixtures/door/scheduled_sessions_browser_turn.json")
+                   .read_text(encoding="utf-8"))["request"]
+    for need, want, writes in (("scheduled_sessions", sc.TOOL_NAME, pine_writes), ("kept_list", sjs.TOOL_NAME, js_writes)):
+        client = model([declines(f"Needs a script: {need}: shade them"), writes(), writes()])
+        r = conv.converse(q["message"], user_id="u1", admin=True, **{k: v for k, v in q.items() if k != "message"})
+        assert tools_called(client)[:2] == [dc.TOOL_NAME, want], (need, r.get("gate"), r.get("reason"))
+        assert f"need:{need}" in r["usage"]["routes"]
+
+
 def test_the_pine_only_needs_are_the_registrys():
     assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {
-        "named_choices", "shifted_back", "holiday_sessions"}
+        "named_choices", "shifted_back", "scheduled_sessions"}
 
 
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────
