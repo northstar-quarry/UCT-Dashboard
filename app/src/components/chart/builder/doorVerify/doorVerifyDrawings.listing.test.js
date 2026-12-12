@@ -18,7 +18,7 @@ const bars = (step, t0 = Date.UTC(2025, 0, 6, 15) / 1000) => Array.from({ length
 })
 const HEAD = ['//@version=6', 'indicator("t", overlay=true, max_boxes_count=100)']
 // state kept in an array from bar to bar: only a run from the first bar knows it
-const CARRIES = [...HEAD, 'var a = array.new<float>(0)', 'array.push(a, high)', 'if array.size(a) > 20', '    array.shift(a)',
+const CARRIES = [...HEAD, 'var a = array.new<float>(0)', 'array.push(a, high)',
   'if ta.crossover(close, 100)', '    box.new(bar_index - 3, array.max(a), bar_index, low)', 'plot(array.max(a), "Top")'].join('\n')
 const BOXES = [...HEAD, 'if ta.crossover(close, 100)', '    box.new(bar_index - 3, high, bar_index, low)']
 const ask = (source, tf, step) => answer({ lane: 'pine', source, bars: bars(step), sym: 'SPY', tf, chartExchange: 'AMEX', cut: 0, runtimePermitted: true })
@@ -37,6 +37,14 @@ describe('a script the chart runs bar by bar', () => {
     expect(a.ok).toBe(false)
     expect(a.skip).toMatch(/^runtime:runtime:/)
     expect(a.why).toMatch(/first bar/)
+  })
+  it('a list of the last 20 is known from the 21st bar whatever the chart starts at: the check reads it as drawn', () => {
+    const last20 = CARRIES.replace('array.push(a, high)', ['array.push(a, high)', 'if array.size(a) > 20', '    array.shift(a)'].join('\n'))
+    const a = ask(last20, '5', 300)
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    const top = Object.values(a.columns)[0]
+    expect(top.findIndex((v) => Number.isFinite(v))).toBeGreaterThanOrEqual(19)
+    expect(top.filter((v) => Number.isFinite(v)).length).toBeGreaterThan(150)
   })
   it('the rule is the chart\'s own: only a daily chart can start at the listing', () => {
     for (const [tf, t] of [['D', '2025-01-06'], ['5', 1736175600], ['60', 1736175600], ['W', '2025-01-06'], ['M', '2025-01-01']]) {
