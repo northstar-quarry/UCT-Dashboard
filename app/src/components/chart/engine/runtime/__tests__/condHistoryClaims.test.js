@@ -16,7 +16,7 @@ import { execute } from '../vm.js'
 import CLAIMS from '../../ast/condHistoryClaims.json'
 
 // (the version line is kept: without it a script is judged under v1's rules, where a `?:` runs both arms)
-const DIR = process.env.COND_CLAIMS_CAPTURES || path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/cond-history')
 const SYMBOLS = ['rddt', 'spy']
 const T = 240000
 const nn = (y) => (y == null || Number.isNaN(y) ? null : y)
@@ -141,11 +141,19 @@ describe('condHistoryClaims.json — every served call and offset is shown by th
       }
     }
   })
-  it('the offset between two captured ones is still refused: x[4] is not a claim', () => {
+  it('a length no claim lists is never drawn at a site that skips bars: refused by name', () => {
+    const cap = capture('vw-block-local-deep', 'rddt')
+    const src = (call) => ['//@version=6', 'indicator("t", overlay = true)', 'float p = na', 'if close > open', `    p := ${call}`, 'plot(p)'].join('\n')
+    for (const call of ['ta.change(close, 11)', 'ta.mom(close, 3)', 'ta.roc(close, 3)']) {
+      expect(runColumns(src(call), cap, true).refused, call).toContain('runtime:conditional-history')
+    }
+    expect(runColumns(src('ta.change(close, 12)'), cap, true).refused).toBeUndefined()
+  })
+  it('an offset no capture shows is refused: x[11] is not a claim, x[12] is', () => {
     const cap = capture('vw-block-local-deep', 'rddt')
     const src = (k) => ['//@version=6', 'indicator("t", overlay = true)', 'float p = na', 'if close > open', '    x = close * 2',
       `    p := x[${k}]`, 'plot(p)'].join('\n')
-    expect(runColumns(src(4), cap, true).refused).toContain('runtime:conditional-history')
-    expect(runColumns(src(5), cap, true).refused).toBeUndefined()
+    expect(runColumns(src(11), cap, true).refused).toContain('runtime:conditional-history')
+    expect(runColumns(src(12), cap, true).refused).toBeUndefined()
   })
 })

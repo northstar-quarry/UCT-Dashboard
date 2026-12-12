@@ -519,6 +519,13 @@
  *  `vendorHarness/mkLookMarkers.test.js`. RULING D12c: a Pine v4 strategy that states neither margin runs at margin 0
  *  (16 of 16 shapes read back 0 / 0; s1b-v4-margin-g1/g3/g4/g5 and w9-q-s1b-v4-shape-d now MATCH); one margin stated alone
  *  stays refused. W9-K1: a trade's report profit is compared at float32 precision (TradingView stores it so). */
+/** NUMBER PENDING = (feat/conditional-history-carry) HISTORY IN CODE THAT DOES NOT RUN ON EVERY BAR, FROM CAPTURES ONLY, on the
+ *  runtime lane: in an `if` block or one arm of a `?:` (Pine v5 and v6), `ta.stdev`, `ta.median`, `math.sum`, `ta.vwma`,
+ *  `ta.atr`, `ta.cum`, `ta.crossover`, `ta.crossunder`, `ta.barssince`, `ta.valuewhen(.., 1)` count their own runs, and a block
+ *  local's `x[k]`, `ta.change(x, k)`, `ta.mom` and `ta.roc` read k BARS back, a skipped bar carrying the last run's value, at
+ *  the captured lengths only (`ast/condHistoryClaims.json`, the served set; `runtime/condHistory.js`, the kernel). The drawing
+ *  build serves what the plot build does, reads a ROOT statement's value inside a block, and `and` / `or` before v6 run both
+ *  sides. Rails: runtime/__tests__/condHistoryClaims.test.js (every claim, every bar, RDDT and SPY), condHistoryRootReads.test.js. */
 export const SCRIPT_ENGINE_VERSION = 105
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

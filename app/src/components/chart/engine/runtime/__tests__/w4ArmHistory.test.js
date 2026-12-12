@@ -247,8 +247,8 @@ describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at 
     expect(refusalOf(v6('plot(ta.valuewhen(close > close[1], close, 0))'))).toBeNull()
     expect(colourOf('plot(close, color = close > open ? color.red : color.blue)').refused).toBeUndefined()
   })
-  it('`ta.change(x, 4)` and `ta.wma` in an `if` block stay refused: no capture shows them there', () => {
-    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.change(close, 4)', 'plot(y)'))).toBe(R4)
+  it('`ta.change(x, 11)` and `ta.wma` in an `if` block stay refused: no capture shows them there', () => {
+    expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.change(close, 11)', 'plot(y)'))).toBe(R4)
     expect(guardOf(v6('float y = na', 'if close > open', '    y := ta.wma(close, 5)', 'plot(y)'))).toBe(R4)
   })
   it('v4 (Q-PT3), and a v5 call no capture shows, are never drawn per run; v4 `iff` (H10) is EAGER and drawn (HIST-S1)', () => {

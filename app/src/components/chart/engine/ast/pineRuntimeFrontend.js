@@ -4441,7 +4441,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** The claims that name this call in this script's Pine version (`condHistoryClaims.json`). */
   const condClaimsOf = (name) => (Object.hasOwn(COND_CLAIMS.calls, name) && !definedNames.has(name)
     ? COND_CLAIMS.calls[name].filter((c) => c.versions.includes(Number(pineVersion))) : [])
-  const armClaimed = (name) => condClaimsOf(name).some((c) => c.in.arm)
+  /** The claim that names THIS call at this place: its argument count, and where the claim lists lengths, its length. */
+  const condClaimFor = (node, place, scope) => {
+    const args = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
+    return condClaimsOf(String(node.name || '')).find((c) => {
+      if (!c.in[place] || !c.args.includes(args.length)) return false
+      if (!Array.isArray(c.lengths)) return true
+      const n = c.state === 'run-when' ? args[2] : args.length === 2 ? args[1] : null
+      return c.lengths.includes(n === null ? 1 : (constValueOf(n, scope) || {}).value)
+    }) || null
+  }
   const armServedName = (bare) => Object.prototype.hasOwnProperty.call(SERVED_COND, bare)
     || Object.prototype.hasOwnProperty.call(ARM_ONLY_SERVED_COND, bare)
   /** `?:` nodes cleared for the jump form (`case 'ternary'` lowers them lazily). */
@@ -4462,10 +4471,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const everyBarArmBindings = new WeakSet()
   let everyBarArmMarks = 0
   const everyBarArmContext = () => !objectsInRun && !atObjectDoor && loopDepth === 0 && !inRequestValue
-  const armServable = (n, d = 0) => {
+  const armServable = (n, scope, d = 0) => {
     if (!n || typeof n !== 'object') return true
     if (d > 64) return false
-    if (Array.isArray(n)) return n.every((x) => armServable(x, d + 1))
+    if (Array.isArray(n)) return n.every((x) => armServable(x, scope, d + 1))
     if (n.type === 'ternary' && (lexArmHistory(n.yes) || lexArmHistory(n.no))) return false
     if (n.type === 'binary' && SHORT_CIRCUIT.has(n.op) && lexArmHistory(n.right)) return false
     if (n.type === 'call') {
@@ -4473,7 +4482,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
       if (fnByName.has(name)) {
         if (fnArmHistory(name)) return false
-      } else if (armClaimed(name) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
+      } else if (condClaimFor(n, 'arm', scope) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
         return !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))
       } else if (name.startsWith('ta.') || name === 'fixnan' || callHeadStateful(n)) return false
     }
@@ -4481,7 +4490,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const k of Object.keys(n)) {
       if (k === 'tok') continue
       const v = n[k]
-      if (v && typeof v === 'object' && !armServable(v, d + 1)) return false
+      if (v && typeof v === 'object' && !armServable(v, scope, d + 1)) return false
     }
     return true
   }
@@ -4575,7 +4584,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (inv) return false
       // ⭐⭐⭐ W4 T4 — the witnessed half is SERVED: lowered as a jump (`case 'ternary'`)
       if (node.type === 'ternary' && !opaque && lazyArmContext(node) && !holdsColour(node, scope)
-          && armServable(node.yes) && armServable(node.no)) {
+          && armServable(node.yes, scope) && armServable(node.no, scope)) {
         lazyArmNodes.add(node)
         return true
       }
@@ -4785,7 +4794,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const name = String(node.name || '')
     const args = node.args || []
     const place = lazyArmRegion !== null && r4Region === lazyArmRegion ? 'arm' : 'block'
-    const claim = condClaimsOf(name).find((c) => c.in[place] && c.args.includes(args.length))
+    const claim = condClaimFor(node, place, scope)
     if (!claim) return null
     if (args.some((a) => a && a.name)) return null
     const given = args.map((a) => (a && a.value !== undefined ? a.value : a))
@@ -4830,19 +4839,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       case 'run-since': return stepped({ fn: 'barssincePine', n: 1 }, lowerExpr(given[0], scope))
       case 'run-when': {
         const k = foldConstNode(given[2], at, `the occurrence of \`${name}\` is only known while the bar is running`, scope)
-        if (!claim.lengths.includes(k)) return null
         return carried2Call(pushCarried2({ fn: 'valuewhen', n: k, name: site }), lowerExpr(given[0], scope), lowerExpr(given[1], scope))
       }
       case 'run-cross':
         return carried2Call(pushCarried2({ fn: claim.fn, n: 0, name: site }), lowerExpr(given[0], scope), lowerExpr(given[1], scope))
       case 'carry-change': {
         const n = given.length === 2 ? whole(given[1]) : 1
-        if (n === null || !claim.lengths.includes(n)) return null
+        if (n === null) return null
         return binary('-', lowerExpr(given[0], scope), carryBackOf(lowerExpr(given[0], scope), n, site, node.tok))
       }
       case 'carry-roc': {
         const n = whole(given[1])
-        if (n === null || !claim.lengths.includes(n)) return null
+        if (n === null) return null
         const back = carryBackOf(lowerExpr(given[0], scope), n, site, node.tok)
         return binary('/', binary('*', num(100), binary('-', lowerExpr(given[0], scope), back)), carryBackOf(lowerExpr(given[0], scope), n, site, node.tok))
       }
@@ -11371,11 +11379,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (r4Level() > 0 && !inRequestValue && !atObjectDoor) {
           const claimed = owner === null && loopDepth === 0 ? claimedCondCall(node, scope) : null
           if (claimed) return claimed
-          // ⛔ an arm is cleared by the call's NAME (`armClaimed`), a claim also names its lengths: `ta.valuewhen(…, 0)` in
-          // an arm cleared for occurrence 1 fell through to the every-run twin, a number no capture shows
-          if (lazyArmRegion !== null && r4Region === lazyArmRegion && armClaimed(String(node.name || ''))) {
-            refuseLazyArm(node, `(\`${node.name}\` at a length no capture shows there)`)
-          }
         }
         // ⭐⭐ DRAW-1 — `box(na)` is `na` (the reference: "Casts na to box"); its type
         // reaches the slot through `initialiserTy` and the handle record (`noteHandle`).

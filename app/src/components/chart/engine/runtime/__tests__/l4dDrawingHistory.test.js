@@ -129,7 +129,7 @@ describe('L4d — only the witnessed kinds, and only in an `if` block of the mai
   it.each([
     ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
     ['ta.wma', ['if close > open', '    label.new(bar_index, ta.wma(close, 3), "x")']],
-    ['ta.change at a length no capture shows', ['if close > open', '    label.new(bar_index, ta.change(close, 4), "x")']],
+    ['ta.change at a length no capture shows', ['if close > open', '    label.new(bar_index, ta.change(close, 11), "x")']],
     ['ta.wma in a `?:` arm', ['label.new(bar_index, close > open ? ta.wma(close, 3) : na, "x")']],
   ])('%s refuses runtime:conditional-history', (_n, body) => {
     expect(refusal(...body)).toBe(R4)

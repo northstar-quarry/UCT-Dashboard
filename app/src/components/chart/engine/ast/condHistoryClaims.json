@@ -29,6 +29,48 @@
     "P03",
     "P05"
    ]
+  },
+  {
+   "form": "a number bound in a block of the main body, read in that block",
+   "rule": "k bars back, a skipped bar carries the last value",
+   "versions": [
+    6
+   ],
+   "k": [
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    14,
+    15,
+    20,
+    21,
+    30,
+    50,
+    100
+   ],
+   "capture": {
+    "6": "vw-block-local-deeper"
+   },
+   "columns": [
+    "X04",
+    "X06",
+    "X07",
+    "X08",
+    "X09",
+    "X10",
+    "X12",
+    "X14",
+    "X15",
+    "X20",
+    "X21",
+    "X30",
+    "X50",
+    "X100"
+   ]
   }
  ],
  "calls": {
@@ -460,6 +502,52 @@
     },
     "capture": {
      "6": "vw-w4-arm-runs"
+    }
+   },
+   {
+    "state": "carry-change",
+    "args": [
+     2
+    ],
+    "versions": [
+     6
+    ],
+    "lengths": [
+     4,
+     6,
+     7,
+     8,
+     9,
+     10,
+     12,
+     14,
+     15,
+     20,
+     21,
+     30,
+     50,
+     100
+    ],
+    "in": {
+     "block": [
+      "G04",
+      "G06",
+      "G07",
+      "G08",
+      "G09",
+      "G10",
+      "G12",
+      "G14",
+      "G15",
+      "G20",
+      "G21",
+      "G30",
+      "G50",
+      "G100"
+     ]
+    },
+    "capture": {
+     "6": "vw-block-local-deeper"
     }
    }
   ]

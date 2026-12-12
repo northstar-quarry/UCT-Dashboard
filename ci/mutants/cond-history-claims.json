@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "History in code that does not run on every bar, served from `condHistoryClaims.json` only. Each gate broken once must turn a rail red.",
+  "mutants": [
+    {
+      "id": "C1",
+      "mutant": "the reach back counts runs, not bars (#4949's defect)",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "    if (st[at] <= bar - n) return st[at + 1]",
+      "to": "    if (j === n) return st[at + 1]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "equals TradingView"
+    },
+    {
+      "id": "C2",
+      "mutant": "the reach is one bar short",
+      "file": "app/src/components/chart/engine/runtime/condHistory.js",
+      "from": "    if (st[at] <= bar - n) return st[at + 1]",
+      "to": "    if (st[at] <= bar - n + 1) return st[at + 1]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "equals TradingView"
+    },
+    {
+      "id": "C3",
+      "mutant": "an offset no capture shows is served",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!BLOCK_LOCAL_OFFSETS.has(k)) return null\n",
+      "to": "    if (!(k >= 1)) return null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "x[11] is not a claim"
+    },
+    {
+      "id": "C4",
+      "mutant": "an unclaimed length is served in an arm or block",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      return c.lengths.includes(n === null ? 1 : (constValueOf(n, scope) || {}).value)",
+      "to": "      return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "a length no claim lists"
+    },
+    {
+      "id": "C5",
+      "mutant": "`and` before v6 is lazy again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(versionAt(n.tok, pineVersion) ?? 0) >= 6 && lexCondHistory(n.right))",
+      "to": "lexCondHistory(n.right))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "evaluates both sides"
+    },
+    {
+      "id": "C6",
+      "mutant": "the drawing build refuses a root average read in a block again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        everyBarRead = drawingHistory && !condHistory && loopDepth === 0",
+      "to": "        everyBarRead = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "an average made under a SETTING"
+    },
+    {
+      "id": "C7",
+      "mutant": "a claim names a length its column does not show",
+      "file": "app/src/components/chart/engine/ast/condHistoryClaims.json",
+      "from": "\"lengths\": [\n     2\n    ],",
+      "to": "\"lengths\": [\n     2,\n     40\n    ],",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
+      "expectRed": "claims exactly the lengths"
+    }
+  ]
+}

@@ -73,8 +73,8 @@ describe('W3N-D1d — only the shape witnessed; every other keeps its refusal by
   const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
   const refusal = (...lines) => run(SRC(...lines), bars, true).refused || null
   // ⛔ TradingView reads k BARS back (a skipped bar carries the last run's value). Served at the captured offsets only
-  // (1, 2, 3, 5: `condHistoryClaims.json`, graded by condHistoryClaims.test.js); any other is refused by name
-  it.each([4, 6, 64])('x[%i] is refused by name in the drawing build, and never answered with the k-th run back in the plot build', (k) => {
+  // (`condHistoryClaims.json`, graded by condHistoryClaims.test.js); any other is refused by name
+  it.each([11, 13, 64])('x[%i] is refused by name in the drawing build, and never answered with the k-th run back in the plot build', (k) => {
     const body = ['float p = na', 'if close > open', '    x = close * 2', `    p := x[${k}]`, 'plot(p)']
     expect(refusal(...body)).toBe(R4)
     let out

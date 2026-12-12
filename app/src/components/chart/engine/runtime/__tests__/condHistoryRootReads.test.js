@@ -32,6 +32,14 @@ describe('a root average read inside a block that skips bars', () => {
     expectSame(run(v, ['avgRange = ta.sma(close, 10)', 'float sl = na', 'if close > open', '    sl := close - avgRange * 2', 'plot(sl)'], draws),
       C.map((c, i) => (UP[i] ? c - avg[i] * 2 : NaN)))
   })
+  it.each([false, true])('an average made under a SETTING (it runs on every bar, or never) and read in an inner block (drawing build %s)', (draws) => {
+    const avg = sma(C, 10)
+    const src = (on) => [`show = input.bool(${on}, "s")`, 'var float sl = na', 'if show', '    float avgRange = ta.sma(close, 10)', '    if close > open',
+      '        sl := close - avgRange * 2', 'plot(sl)']
+    let held = NaN
+    expectSame(run(6, src(true), draws), C.map((c, i) => { if (UP[i]) held = c - avg[i] * 2; return held }))
+    expectSame(run(6, src(false), draws), C.map(() => NaN))
+  })
   it('CONTROL: an average made IN the block is its runs\', never the root\'s', () => {
     const runs = []
     const want = C.map((c, i) => { if (!UP[i]) return NaN; runs.push(c); return runs.length < 10 ? NaN : runs.slice(-10).reduce((a, b) => a + b, 0) / 10 })
