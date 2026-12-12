@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) `close[2 * n]` is read whole, as `close[n * 2]` is (ast/pine.js::parseOffsetIndex).",
+ "mutants": [
+  {
+   "id": "O1",
+   "mutant": "a leading number is the whole index again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "!!cur.toks[cur.i + 1] && !isPunct(cur.toks[cur.i + 1], ']')",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.window.test.js",
+   "expectRed": "a WRITTEN arithmetic index folds too"
+  }
+ ]
+}

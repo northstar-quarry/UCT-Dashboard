@@ -44,7 +44,7 @@ PIC_SAID = "Two stepped levels: a swing needs 25 bars on each side. Want an aler
 def test_THE_FINDING_numbers_read_from_a_picture_are_said_to_be_readings():
     item = rd.picture_numbers(PIC_SAID, "Recreate this indicator", "formula", FORMULA)
     assert item == ("the number 25 is read from your picture, or assumed where it does not show it: check against it "
-                    "(each can be changed in the settings)")
+                    "(each can be changed in Create Indicator, in this indicator's settings)")
 
 
 @pytest.mark.parametrize("reply,message", [

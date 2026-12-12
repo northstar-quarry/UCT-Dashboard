@@ -15,7 +15,7 @@
       "id": "ST-2",
       "mutant": "the formula-to-script hand-off does not ask whether the call fits",
       "file": "api/services/definition_conversation.py",
-      "from": "    if not another_call_fits():\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
+      "from": "    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
       "to": "    if False:\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
       "expectRed": "no_room_the_formula_answer_is_said"

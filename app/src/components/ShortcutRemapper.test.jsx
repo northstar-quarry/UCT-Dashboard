@@ -60,8 +60,9 @@ describe('ShortcutRemapGate', () => {
   })
   it('the gate imports nothing from the chart (it sits in the entry bundle)', async () => {
     const fs = await import('node:fs')
-    const src = fs.readFileSync(new URL('./ShortcutRemapGate.jsx', import.meta.url), 'utf8')
+    const src = fs.readFileSync(`${process.cwd()}/src/components/ShortcutRemapGate.jsx`, 'utf8')
     const staticImports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
+    expect(staticImports.length, 'the gate file was read').toBeGreaterThan(0)
     expect(staticImports.filter((p) => /chart|shortcutOverrides|ShortcutRemapper/.test(p))).toEqual([])
   })
 })

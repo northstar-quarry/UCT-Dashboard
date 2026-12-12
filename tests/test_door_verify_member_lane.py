@@ -53,7 +53,9 @@ def test_THE_FINDING_the_runtime_lanes_refusal_is_chart_refuses(stub):
     v = dsv.verify_pine(SCRIPT, "plot close", CHART, runtime_permitted=True)
     assert v.ran and [dsv.finding_tag(f) for f in v.findings] == ["chart-refuses:runtime:interpret:steps"]
     assert "step limit" in v.findings[0].sentence
-    assert dsv.line_for(v) and "refuses" in dsv.line_for(v)
+    # (2026-12-12) the member reads it in plain words; the engine's reason is the repair call's alone
+    assert dsv.REFUSED_SAID in dsv.line_for(v) and "step limit" not in dsv.line_for(v)
+    assert "step limit" in dsv.repair_note(v.facts, v.findings, lane="pine")
 
 
 def test_CONTROL_a_supply_gap_or_the_checks_own_failure_stays_a_skip(stub):

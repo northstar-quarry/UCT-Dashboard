@@ -33,8 +33,8 @@
       "id": "SP-3b",
       "mutant": "the formula lane's timeout is not followed by the core-only call",
       "file": "api/services/definition_conversation.py",
-      "from": "    if out_of_time(result):\n        return core_retry(result)\n",
-      "to": "    if out_of_time(result):\n        return result\n",
+      "from": "    elif out_of_time(result):\n        return core_retry(result)\n",
+      "to": "    elif out_of_time(result):\n        return result\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "formula-first"
     },

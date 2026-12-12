@@ -436,7 +436,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     for (let i = 0; i < props.length; i += 1) {
       const prop = props[i]
       if (values[i] === undefined) continue      // not passed — the default stands
-      if (prop === 'force_overlay') continue
+      if (prop === 'force_overlay') { if (values[i] === true || values[i] === 1) out[prop] = true; continue }
       const v = propValue(name, prop, values[i], fam)
       if (v === undefined) { delete out[prop]; continue }
       out[prop] = v

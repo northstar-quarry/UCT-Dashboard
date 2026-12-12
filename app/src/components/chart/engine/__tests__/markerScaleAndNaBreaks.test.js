@@ -359,9 +359,11 @@ describe('row 42 — the conversation can ask for breaks, and the default it wri
     const d2 = applied(applyPatch(d1, env(0, [{ op: 'set_style', output: 'gapLow', breaks: false }]), GATE))
     expect(plotOf(d2).sparse).toBeUndefined()
   })
-  it('a histogram has no line to break: breaks on one is refused by name', () => {
+  it('a histogram has no line to break: breaks on one is dropped and counted, never the whole build (ruling 2026-12-12)', () => {
     const r = applyPatch(null, env(0, [create, { op: 'set_style', output: 'gapLow', style: 'histogram', breaks: true }]), GATE)
-    expect(r.status).toBe('refused')
-    expect(r.errors.map((e) => e.code)).toContain('style:breaks-inert')
+    expect(r.status).toBe('applied')
+    expect(plotOf(r.definition)).toMatchObject({ style: 'histogram' })
+    expect(plotOf(r.definition).sparse).toBeUndefined()
+    expect(r.mended).toEqual(['style:breaks-inert'])
   })
 })

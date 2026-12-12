@@ -6,12 +6,12 @@
   "out3",
   "value"
  ],
- "digest": "28e1099ccc45ce40fc61a825230f670883cf80e797f3cc322075f7987bc82b04",
+ "digest": "08d8018a27a3a2a2aed58e7fdc436aa844155dd9a731f0e681d27072660ac727",
  "identity": {
   "runtime_frontend": 1,
   "runtime_ir": 1,
   "runtime_language": "pine",
-  "script_engine": 105
+  "script_engine": 106
  },
  "series": {
   "n": 1500,

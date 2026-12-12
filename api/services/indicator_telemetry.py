@@ -266,6 +266,8 @@ STUDIO_ACTIONS = frozenset({
     "undone",
     # Design A3: a door flip naming a number no built node holds was dropped from the chips.
     "flip_without_site",
+    # (2026-12-12) a note's dangling pointer, or a look that draws nothing, dropped instead of refusing the build
+    "mended_note", "mended_style",
 })
 #: Output/presentation kinds a saved conversation's definition carries (shape).
 _KINDS = frozenset({

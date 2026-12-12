@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the previous day's levels on an intraday chart change at the regular open, as TradingView shows them (runtime/requestSupply.js::aboveChartRead).",
+ "mutants": [
+  {
+   "id": "P1",
+   "mutant": "the previous-day idiom changes at the first bar of the day (the shipped fault)",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "      if (lookaheadOn && beforeRegularOpen(rows[i].t)) {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/priorDaySwitch.test.js",
+   "expectRed": "every bar as TradingView shows it"
+  },
+  {
+   "id": "P2",
+   "mutant": "the regular open is 10:00",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "const REGULAR_OPEN_MINUTE = 570",
+   "to": "const REGULAR_OPEN_MINUTE = 600",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/priorDaySwitch.test.js",
+   "expectRed": "every bar as TradingView shows it"
+  },
+  {
+   "id": "P3",
+   "mutant": "the regular open is 09:00 (a 60-minute bar that holds 09:30 is the new day)",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "const REGULAR_OPEN_MINUTE = 570",
+   "to": "const REGULAR_OPEN_MINUTE = 540",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/priorDaySwitch.test.js",
+   "expectRed": "every bar as TradingView shows it"
+  },
+  {
+   "id": "P5",
+   "mutant": "the clock is read in hours only",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "(c.h * 60) + c.min < REGULAR",
+   "to": "(c.h * 60) < REGULAR",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/priorDaySwitch.test.js",
+   "expectRed": "every bar as TradingView shows it"
+  }
+ ]
+}

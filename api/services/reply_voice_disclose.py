@@ -88,7 +88,8 @@ def picture_numbers(reply: Any, message: Any, lane: Optional[str], built: Any, w
         if not said:
             return None
         words = ", ".join(f"{n:g}" for n in said[:5])
-        tail = " (each can be changed in the settings)" if lane == "formula" or art.editable else ""
+        tail = (" (each can be changed in Create Indicator, in this indicator's settings)" if lane == "formula"
+                else " (each can be changed in the settings)" if art.editable else "")
         noun = "the number" if len(said[:5]) == 1 else "the numbers"
         one = noun == "the number"
         return (f"{noun} {words} {'is' if one else 'are'} read from your picture, or assumed where it does not show "

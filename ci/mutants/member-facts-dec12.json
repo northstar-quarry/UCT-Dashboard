@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, canary multi_part-008) one door from a check to a member: plain facts only, never the assistant's instructions.",
+ "mutants": [
+  {
+   "id": "MF-1",
+   "mutant": "the finding carries the repair instruction again",
+   "file": "api/services/door_self_verify.py",
+   "from": "f\"looks nearly flat\")]",
+   "to": "f\"looks nearly flat. {sjs.MIXED_SCALE_REPAIR}\")]",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction"
+  },
+  {
+   "id": "MF-2",
+   "mutant": "nothing stops an instruction",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if member_safe(text):",
+   "to": "    if text:",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"carry_an_instruction\"",
+   "expectRed": "test_no_code_can_carry_an_instruction_to_a_member"
+  },
+  {
+   "id": "MF-3",
+   "mutant": "a drawing loss is told around the door",
+   "file": "api/services/door_self_verify.py",
+   "from": "{member_sentence(drawn[0])}{so}.",
+   "to": "{drawn[0].sentence}{so}.",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"one_place\"",
+   "expectRed": "test_a_findings_words_are_read_in_one_place_for_members_and_one_for_the_assistant"
+  },
+  {
+   "id": "MF-4",
+   "mutant": "the assistant is never told what to do",
+   "file": "api/services/door_self_verify.py",
+   "from": "{hint}{_scale_hint(findings)}",
+   "to": "{hint}",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction"
+  },
+  {
+   "id": "MF-5",
+   "mutant": "a check's code is not registered",
+   "file": "api/services/door_self_verify.py",
+   "from": "        \"mixed-scale\", \"state-stuck\", \"lookahead\"",
+   "to": "        \"mixed-scale\", \"state-stuck\"",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"registered_with\"",
+   "expectRed": "test_every_code_a_check_can_raise_is_registered_with_its_member_words"
+  },
+  {
+   "id": "MF-6",
+   "mutant": "an engine's error text reaches the member",
+   "file": "api/services/door_self_verify.py",
+   "from": "    \"runtime-error\": \"it stops with an error on these bars, so some or all of it may not draw\",",
+   "to": "    \"runtime-error\": None,",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"engines_reasons\"",
+   "expectRed": "test_a_drawing_loss_and_an_engine_error_lose_the_engines_reasons"
+  },
+  {
+   "id": "MF-7",
+   "mutant": "a reason is cut inside a word again",
+   "file": "api/services/door_self_verify.py",
+   "from": "    end = max(head.rfind(\". \"), head.rfind(\"; \"))",
+   "to": "    return t[:limit]\n    end = 0",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"whole_sentence\"",
+   "expectRed": "test_an_engine_reason_ends_at_a_whole_sentence"
+  },
+  {
+   "id": "MF-8",
+   "mutant": "a written plain reason is hidden behind the general one",
+   "file": "api/services/door_self_verify.py",
+   "from": "lambda f: REFUSED_SAYS.get(f.key) or REFUSED_SAID",
+   "to": "lambda f: REFUSED_SAID",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"plain_reason\"",
+   "expectRed": "test_a_refusal_with_a_plain_reason_says_it_and_any_other_says_the_general_one"
+  }
+ ]
+}

@@ -45,9 +45,15 @@ describe('the 2026-10-28 request, in the browser engine', () => {
 })
 
 describe('canonical validation is unchanged', () => {
+  it.each([   // (2026-12-12, coordinator's ruling: a note never costs the build; both were refused whole until then)
+    ['an assumption naming no output', [{ output: 'pct_diff', text: 'x' }], { text: 'x', source: 'model' }],
+    ['a guessed slot id', [{ slot: 'diff#9', text: 'x' }], { output: 'diff', text: 'x', source: 'model' }],
+  ])('%s keeps its words and loses its pointer', (_label, notes, want) => {
+    const { result } = turn(env([create([{ key: 'diff', tree: PCT }])], notes))
+    expect(result.status).toBe('applied')
+    expect(result.assumptions[0]).toEqual(want)
+  })
   it.each([
-    ['an assumption naming no output', env([create([{ key: 'diff', tree: PCT }])], [{ output: 'pct_diff', text: 'x' }]), 'assumption:unknown-output'],
-    ['a guessed slot id', env([create([{ key: 'diff', tree: PCT }])], [{ slot: 'diff#9', text: 'x' }]), 'assumption:unknown-slot'],
     ['an unkeyed second output', env([create([{ key: 'a', tree: E9 }, { tree: PCT }])]), 'create:key-required'],
     ['a placement outside the enum', env([create([{ key: 'diff', tree: PCT }], { placement: 'separate' })]), 'schema:enum'],
   ])('%s is still refused whole', (_label, patch, code) => {

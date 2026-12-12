@@ -550,9 +550,9 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
 MIXED_SCALE_RATIO = 10.0
 
 
-def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
-    """The hint for an own-pane program whose visible series sit on scales at least ``MIXED_SCALE_RATIO`` apart (by each
-    series' largest absolute value on UCT's check), or None."""
+def mixed_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[Tuple[str, float, str, float]]:
+    """``(the larger series, its largest value, the smaller, its largest value)`` of an own-pane program whose visible
+    series sit on scales at least ``MIXED_SCALE_RATIO`` apart, or None."""
     sizes: List[Tuple[float, str]] = []
     for key, spec in (meta.get("outputs") or {}).items():
         if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "histogram", "area") or spec.get("hidden"):
@@ -566,10 +566,22 @@ def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Opt
     (small, s_key), (big, b_key) = sizes[0], sizes[-1]
     if big / small < MIXED_SCALE_RATIO:
         return None
+    return b_key, big, s_key, small
+
+
+#: what the assistant is told to do about it; ⛔ never part of a finding's sentence, which a member may read
+MIXED_SCALE_REPAIR = ("Draw only the series on one scale in the pane and show the other as a number (a table cell or a "
+                      "label on the last bar), or leave it out and say so in `reply` and `not_built`.")
+
+
+def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
+    """The repair hint for `mixed_scale`, or None. For the assistant only."""
+    hit = mixed_scale(meta, columns)
+    if hit is None:
+        return None
+    b_key, big, s_key, small = hit
     return (f"the outputs `{b_key}` (up to {big:.4g}) and `{s_key}` (up to {small:.4g}) share one pane at scales "
-            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line: draw only the series on one scale in the "
-            f"pane and show the other as a number (a table cell or a label on the last bar), or leave it out and say so "
-            f"in `reply` and `not_built`")
+            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line. {MIXED_SCALE_REPAIR}")
 
 
 #: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes

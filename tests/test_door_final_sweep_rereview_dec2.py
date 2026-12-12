@@ -210,7 +210,7 @@ def test_AT_THE_DOOR_a_first_claim_on_both_attempts_is_built_with_the_claim_take
     assert r["ok"] is True and len(client.calls) == 2, r
     assert r["usage"]["repair_gate"] == "envelope:first-claim" and r["softened"] == ["envelope:first-claim"]
     # (2026-12-11) a first build also names its settings (`reply_voice_shape`), after the reply's own words
-    assert r["reply"].split(" You can change these in the indicator's settings:")[0] == "Built the cross marker."
+    assert r["reply"].split(" You can change these in Create Indicator, in this indicator's settings:")[0] == "Built the cross marker."
     assert "not only the first" not in r["reply"]
 
 

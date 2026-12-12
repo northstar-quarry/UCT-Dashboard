@@ -45,6 +45,9 @@ const REPLIES = {
   [`${STEM}. The lowest low of the last 20 bars`]: uarReply(20),
   'schaff trend cycle': { ok: false, gate: 'named:formula', notUnderstood: [], unavailable: [],
     reason: "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed -- Schaff Trend Cycle" },
+  'mark divergences': { ok: true, turn: 'question', disposition: 'clarify', reply: 'Two readings fit.', notUnderstood: [], unavailable: [], choice_cards: [{ label: 'On closing prices', preview: 'Swing points read on closes: fewer, cleaner signals.' }, { label: 'On highs and lows (wicks)', preview: '' }],
+    envelope: { contract: 'uct.authoring.patch/1', baseRevision: 0, disposition: 'clarify', ops: [], assumptions: [], reply: 'Two readings fit.',
+      questions: [{ id: 'basis', text: 'Closing prices or highs and lows?', choices: ['On closing prices', 'On highs and lows (wicks)'] }] } },
   'minervini trend template all 8 criteria, light up when all true': { ok: false, gate: 'envelope:schema', notUnderstood: [], unavailable: [],
     reason: "the assistant's change did not follow the change format, so nothing was offered to apply" },
   'my trades': { ok: true, disposition: 'answer', turn: 'patch', notUnderstood: [], unavailable: [],
@@ -159,13 +162,23 @@ describe('refusals and failed builds always offer a next step', () => {
     await act(async () => { fireEvent.click(steps[0]) })
     expect(sent.at(-1)).toBe('MACD 23 50 with a 10 signal line')
   })
-  it('a build that failed says what to change and offers 2 or 3 rephrasings', async () => {
+  it("a question's choices carry the door's short line, and no empty one", async () => {
     mount()
+    await say('mark divergences')
+    const buttons = [...screen.getByTestId('create-indicator-choices').querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['On closing pricesSwing points read on closes: fewer, cleaner signals.', 'On highs and lows (wicks)'])
+    expect(screen.getAllByTestId('create-indicator-choice-hint')).toHaveLength(1)
+  })
+  it('a build that failed can be sent again in one press, and offers the first parts of the request', async () => {
+    const { sent } = mount()
     await say('minervini trend template all 8 criteria, light up when all true')
-    expect(screen.getByTestId('create-indicator-refusal').textContent).toMatch(/one part at a time/)
     const steps = screen.getAllByTestId('create-indicator-next-step')
-    expect(steps.length).toBeGreaterThanOrEqual(2)
-    expect(steps.length).toBeLessThanOrEqual(3)
+    expect(steps[0].textContent).toBe('Try again')
+    expect(steps.length).toBeGreaterThanOrEqual(3)
+    await act(async () => { fireEvent.click(steps.at(-1)) })
+    expect(screen.getByTestId('create-indicator-input').value).toBe('minervini trend template all 8 criteria, light up when all true')
+    await act(async () => { fireEvent.click(steps[0]) })
+    expect(sent.at(-1)).toBe('minervini trend template all 8 criteria, light up when all true')
   })
 })
 

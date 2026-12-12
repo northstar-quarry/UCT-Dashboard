@@ -8,9 +8,9 @@ const SRC = readFileSync(path.join(process.cwd(), 'src/components/StockChart.jsx
 
 describe('StockChart wires the price-scale watcher', () => {
   it('follows the host the drawings are placed by, repaints in the same frame, and lets go on clear', () => {
-    const mapping = SRC.slice(SRC.indexOf('priceHost = objectPriceHost('), SRC.indexOf('priceToY: (p) => priceHost'))
-    expect(mapping).toMatch(/\n\s+scaleWatch\.follow\(priceHost\)\n/)
-    expect(SRC).toMatch(/createScaleWatch\(\(\) => \{ if \(layer\) layer\.repaint\(\) \}\)/)
+    const mapping = SRC.slice(SRC.indexOf('maps = drawingMaps(mine, series, rectOf)'), SRC.indexOf('priceToY: maps.own.toY'))
+    expect(mapping).toMatch(/\n\s+scaleWatch\.follow\(\.\.\.maps\.follow\)\n/)
+    expect(SRC).toMatch(/createScaleWatch\(\(\) => \{ if \(layer\) layer\.repaint\(\) \}, chart\)/)
     expect(SRC).toMatch(/onClear: scaleWatch\.stop,/)
   })
 })

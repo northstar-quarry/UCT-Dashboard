@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a note or a look that draws nothing never costs the build; a real fault is sent back by the server.",
+ "mutants": [
+  {
+   "id": "DN-1",
+   "mutant": "a dangling note refuses the build again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "        mended.push('assumption:unknown-slot')\n",
+   "to": "        throw err('assumption:unknown-slot', 'x')\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "THE FINDING: the recorded pointer is followed to the number it meant"
+  },
+  {
+   "id": "DN-2",
+   "mutant": "a pointer that names two numbers is guessed at",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "        if (meant.length === 1) [s] = meant",
+   "to": "        if (meant.length >= 0) [s] = meant.length ? meant : all",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "one that names no certain number keeps its words; one that names no line keeps them too"
+  },
+  {
+   "id": "DN-3",
+   "mutant": "a note on no line refuses the build again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "      if (!keys.has(a.output)) mended.push('assumption:unknown-output')",
+   "to": "      if (!keys.has(a.output)) throw err('assumption:unknown-output', 'x')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "one that names no certain number keeps its words; one that names no line keeps them too"
+  },
+  {
+   "id": "DN-4",
+   "mutant": "a break on a histogram refuses the build again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "        st.mended.push('style:breaks-inert') ",
+   "to": "        throw err('style:breaks-inert', 'x') ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "breaks on a histogram is dropped, the rest of the op stands"
+  },
+  {
+   "id": "DN-5",
+   "mutant": "the builder's refusal is thrown away",
+   "file": "api/services/door_self_verify.py",
+   "from": "            hit = builder_refusal(answer.get(\"why\"))",
+   "to": "            hit = None",
+   "rail": "python -m pytest tests/test_builder_refusal_is_repaired_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "test_THE_FINDING_the_builders_refusal_is_sent_back_with_its_reason"
+  },
+  {
+   "id": "DN-6",
+   "mutant": "a moved-on view is called the build's fault",
+   "file": "api/services/door_self_verify.py",
+   "from": "NOT_THE_BUILDS_FAULT = (\"patch:stale\", ",
+   "to": "NOT_THE_BUILDS_FAULT = (",
+   "rail": "python -m pytest tests/test_builder_refusal_is_repaired_dec12.py -q -p no:cacheprovider -k \"CONTROL\"",
+   "expectRed": "test_CONTROL_a_refusal_that_is_not_the_builds_fault_is_said_to_no_one"
+  },
+  {
+   "id": "DN-7",
+   "mutant": "a level at zero is taken for a yes/no again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": " && row.ast.type !== 'num'\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "a strip on the zero line may be coloured by state (state_machine-013, refused 6 of 6)"
+  }
+ ]
+}

@@ -25,14 +25,20 @@ describe('internal:error in member words', () => {
   })
 
   it('a turn that passed its ceiling is said by name (ruling 2026-11-18), whatever the server sent', () => {
-    // (2026-12-09, communication audit D10) first person, with the way forward: a smaller ask, never a bare retry
-    expect(memberRefusal('internal:timeout', 'anything')).toBe("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll build that, then add the rest.")
-    expect(TOOK_TOO_LONG).not.toMatch(/Try again\.$/)
+    // (2026-12-12, coordinator's ruling over audit D10) first person, with the way forward: the same ask again
+    expect(memberRefusal('internal:timeout', 'anything')).toBe('I ran out of time building that, so nothing changed. Try it again: a second try can get through.')
+    expect(TOOK_TOO_LONG).not.toMatch(/main part/)
     expect(memberRefusal('internal:timeout')).toBe(TOOK_TOO_LONG)
     expect(TOOK_TOO_LONG).not.toBe(INTERNAL)
     expect(TOOK_TOO_LONG).not.toMatch(/rephras/i)
   })
 
+  it('a script that was written and refused says so, and an outage stays an outage (2026-12-12)', () => {
+    const own = 'I wrote a script for this, but it did not pass my checks, so nothing changed. Ask again: a second try can get it right.'
+    for (const gate of ['model:js-shape', 'script:shape', 'script:rounds', 'converse:js-rounds', 'envelope:named-read-substituted']) expect(memberRefusal(gate, own), gate).toBe(own)
+    for (const gate of ['model:transport', 'model:unavailable']) expect(memberRefusal(gate, own)).toMatch(/briefly unavailable/)
+    expect(memberRefusal('model:js-shape', 'compute(): ReferenceError x')).not.toMatch(/ReferenceError/)
+  })
   it('a refused build whose server sentence is already first person is said as it is (audit D10)', () => {
     const own = "I looked back one bar more than the number of bars you asked for, so I changed nothing. Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
     expect(memberRefusal('envelope:within-off-by-one', own)).toBe(own)

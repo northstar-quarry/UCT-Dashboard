@@ -6685,7 +6685,10 @@ function parseOffsetIndex(cur, openTok) {
   const negative = isPunct(cur.peek(), '-')
   if (negative) cur.next()
   const tok = cur.peek()
-  if (!tok || tok.kind !== 'number' || !Number.isInteger(tok.value)) {
+  // (2026-12-12) a number is the whole index only where `]` follows it. ⚰️ `close[2 * n]` was read as `close[2` and refused, while
+  // `close[n * 2]` was read whole: the order of a product decided whether a script drew
+  const more = !!tok && tok.kind === 'number' && !!cur.toks[cur.i + 1] && !isPunct(cur.toks[cur.i + 1], ']')
+  if (!tok || tok.kind !== 'number' || !Number.isInteger(tok.value) || more) {
     // ⭐⭐ AN INPUT IS ALREADY A CONSTANT EVERYWHERE ELSE, AND THIS WAS THE ONE
     // PLACE IT WAS NOT. `ta.sma(close, n)` with `n = input.int(10)` folds to
     // `sma(close, 10)` — the window arm RESOLVES its argument and then requires a
@@ -29511,6 +29514,14 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       for (const [k, node] of Object.entries(raw)) {
         if (!OBJECT_FAMILY_PROPS[op.family] || !OBJECT_FAMILY_PROPS[op.family].includes(k)) {
           unsupportedProp(op.family, k, node)
+          continue
+        }
+        // ⭐ (2026-12-12) Pine takes only a constant here. `true` is carried, `false` is the default, and anything else is
+        // named, never guessed: a drawing in the wrong pane stands at another scale's prices.
+        if (k === 'force_overlay') {
+          const word = node && node.tok && node.tok.value   // the parser folds both words to a number
+          if (word === 'true') props[k] = { v: 'const', value: true }
+          else if (word !== 'false') unsupportedProp(op.family, k, node)
           continue
         }
         if (op.family === 'linefill' && (k === 'line1' || k === 'line2')) {

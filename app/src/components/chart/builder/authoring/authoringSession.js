@@ -38,6 +38,7 @@ import { outputNamer, slotWords } from './readback'
 import { soleCueName, memberCueNames, derivedRowName } from './derivedName'
 import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
+import PATCH_SCHEMA from './patchSchema.json'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
 import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
@@ -548,13 +549,20 @@ export function stackFlipOn(next, prev) {
   return Object.freeze({ ...next, history: [...prev.history, snapshot].slice(-HISTORY_MAX) })
 }
 
-/** The longest description of its own work the dock shows from the assistant. */
-export const SAID_MAX = 400
+/** ⭐⭐ (2026-12-12, canary BASE + BATCH: 122 of 148 formula replies were shown cut mid-sentence) THE MEMBER READS THE WHOLE
+ *  REPLY. The limit was 400 characters (2026-11-16, when replies were one sentence); a formula's reply is 500 to 600 now, so
+ *  its end (what can be changed, the next step, UCT's own check) was never seen, while a script's reply was shown whole. The
+ *  limit is the contract's own, which the door already keeps: nothing it sends is cut here. */
+export const SAID_MAX = PATCH_SCHEMA.properties.reply.maxLength
 
 /** The assistant's description of a change, as plain bounded text; '' when there is none. */
 export function saidOf(reply) {
-  const t = typeof reply === 'string' ? reply.replace(/\s+/g, ' ').trim() : ''
-  return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
+  // the line breaks stay: a short list reads as one (2026-12-12)
+  const t = typeof reply === 'string' ? reply.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : ''
+  if (t.length <= SAID_MAX) return t
+  const head = t.slice(0, SAID_MAX)
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('? '), head.lastIndexOf('! '))
+  return end > 0 ? head.slice(0, end + 1) : `${head.slice(0, SAID_MAX - 1).trimEnd()}…`       // at a sentence, never inside one
 }
 
 /**
@@ -860,9 +868,13 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   if (result.status === 'question') {
     return { ok: true, state: out.state, changed: false, outcome: turn.outcome,
       entries: [{ role: 'uct', kind: 'question', questions: out.state.questions, reply: turn.reply || '',
+        // the door's short line about each choice (`choice_cards`): it helps a member decide, and only the older window drew it
+        ...(Array.isArray(res && res.choice_cards) && res.choice_cards.length ? { cards: res.choice_cards } : {}),
         lines: [...(turn.reply ? [turn.reply] : []), ...gaps, ...out.state.questions.map((q) => q.text)] }] }
   }
   logStudioAction(out.state.lineage, 'preview', { surface: 'studio' })
+  // a detail dropped so that it never cost the build: counted, by its kind only
+  for (const k of new Set((result.mended || []).map((c) => (c.startsWith('assumption:') ? 'mended_note' : 'mended_style')))) logStudioAction(out.state.lineage, k, { surface: 'studio' })
   // ⭐⭐ (2026-12-03, review of #3851) A SECOND INDICATOR BESIDE THE CHANGE: the part of the request that draws in the other
   // place, written by the door as a Pine script of its own (`converseClient.secondIndicatorOf`). Checked and repaired
   // on THIS chart like any script answer, after the change is applied, and offered on its own entry ("Draw it on my
@@ -926,6 +938,50 @@ export function unavailableLines(res) {
   return out
 }
 
+/** Everything about one line of a definition that an undo can bring back: its plot, its formula and the settings it names. */
+function lineFacts(def) {
+  const compute = (def && def.compute) || {}
+  const inputs = new Map(((def && def.inputs) || []).map((x) => [x && x.key, x]))
+  return new Map(((def && def.plots) || []).map((p, i) => {
+    // (a first line with no label of its own wears the indicator's name: that is the name's change, not the line's)
+    const look = JSON.stringify(i === 0 ? { ...p, label: undefined } : p)
+    const read = (look.match(/\$[A-Za-z_]\w*/g) || []).map((r) => inputs.get(r.slice(1)))
+    return [p.key, JSON.stringify([look, (compute.trees && compute.trees[p.key]) || (i === 0 ? compute.ast : null) || null, read])]
+  }))
+}
+
+const UNDO_NAMES_MAX = 4
+const listed = (names) => {
+  const shown = names.slice(0, UNDO_NAMES_MAX)
+  if (names.length > shown.length) return `${shown.join(', ')} and ${names.length - shown.length} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]
+}
+
+/**
+ * ⭐⭐ (2026-12-12, canary edit_followup-001: "a run-on machine description of each output") AN UNDO SAYS IN ONE SENTENCE WHAT
+ * CAME BACK: the lines that differ between the two versions, by name. Read off the two definitions, so it is exact.
+ * @param {string} head  "Undid the last change" / "Went back 3 changes"
+ * @param {object} was  the state undone, @param {object} now  the state restored (it has a build)
+ */
+export function undoneSentence(head, was, now, gateCtx = {}) {
+  const [a, b] = [lineFacts(was && was.working), lineFacts(now.working)]
+  const named = (state, keys) => {
+    const hidden = new Set((state.working.plots || []).filter((p) => p.hidden === true).map((p) => p.key))
+    const outs = (readback(state.working, state, gateCtx).outputs || []).filter((o) => !hidden.has(o.key))
+    return outs.filter((o) => keys.has(o.key)).map((o) => o.name || o.label).filter(Boolean)
+  }
+  const back = named(now, new Set([...b.keys()].filter((k) => a.get(k) !== b.get(k))))
+  const gone = was && was.working ? named(was, new Set([...a.keys()].filter((k) => !b.has(k)))) : []
+  const name = (s) => (s && s.working && s.working.meta && s.working.meta.name) || null
+  const renamed = name(was) && name(now) && name(was) !== name(now)
+  const said = [
+    ...(back.length ? [`${listed(back)} ${back.length > 1 ? 'are back as they were, colours and settings included' : 'is back as it was, colour and settings included'}`] : []),
+    ...(gone.length ? [`${listed(gone)} ${gone.length > 1 ? 'are' : 'is'} gone again`] : []),
+    ...(renamed && !back.length && !gone.length ? [`the name “${name(now)}” is back`] : []),
+  ]
+  return said.length ? `${head}: ${said.join(', and ')}.` : `${head}: the indicator is back as it was before.`
+}
+
 /** Undo the last applied change. @returns null (nothing to undo) | `{state, entry}`. */
 export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (!cur.history.length) return null
@@ -939,9 +995,8 @@ export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (keepFirstBuild && cur.working && !next.working) {
     return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
   }
-  const after = readback(next.working, next, gateCtx)
   return { state: next, entry: { role: 'uct', kind: 'undo', lines: next.working
-    ? ['Undid the last change.', ...(after.outputs || []).map((o) => (o.phrase ? `${o.name || o.label} — ${o.phrase}` : o.sentence)).filter(Boolean)]
+    ? [undoneSentence('Undid the last change', cur, next, gateCtx)]
     : ['Undid the last change. The chart preview is cleared.'] } }
 }
 
@@ -970,11 +1025,10 @@ export function goBackToTurn(cur, index, gateCtx = {}) {
   if (!cur || !Number.isInteger(index) || index < 0 || index >= cur.history.length) return null
   const steps = cur.history.length - index
   const next = undoToState(cur, index)
-  const after = readback(next.working, next, gateCtx)
-  const head = steps === 1 ? 'Undid the last change.' : `Went back ${steps} changes.`
+  const head = steps === 1 ? 'Undid the last change' : `Went back ${steps} changes`
   return { state: next, steps, entry: { role: 'uct', kind: 'undo', lines: next.working
-    ? [head, ...outputLinesOf(after)]
-    : [`${head} The chart preview is cleared.`] } }
+    ? [undoneSentence(head, cur, next, gateCtx)]
+    : [`${head}. The chart preview is cleared.`] } }
 }
 
 /**

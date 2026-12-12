@@ -395,10 +395,16 @@ describe('C9 — the BAR-OFFSET door folds exactly as the window door does', () 
       .toBe('pine:arity')
   })
 
-  it('⛔ a WRITTEN arithmetic index keeps its parse-time refusal (unchanged)', () => {
-    // `close[20 / 2]` never reaches the fold: the parser reads a literal first
-    // and names the offset rule (`pine.offset.test.js`, `close[1 + 1]`).
-    // Recorded so a later change to that door is deliberate.
-    expect(refusal('plot(close[20 / 2])').guard).toBe('pine:offset-literal')
+  it('⭐ a WRITTEN arithmetic index folds too, whichever way round it is written (2026-12-12)', () => {
+    // ⚰️ the parser took a leading number for the whole index: `close[2 * n]` was refused and `close[n * 2]` drawn
+    expect(formula('plot(close[20 / 2])')).toBe('close[10]')
+    expect(formula('plot(close[1 + 1])')).toBe('close[2]')
+    expect(formula('n = input.int(63)\nplot(close[2 * n])')).toBe('close[126]')
+    expect(formula('n = input.int(63)\nplot(close[2 * n])')).toBe(formula('n = input.int(63)\nplot(close[n * 2])'))
+    expect(formula('n = input.int(63)\nf(s) => s / s[3 * n]\nplot(f(close))')).toBe('close / close[189]')
+    // ⛔ and nothing else: one that runs forwards, one that moves, two numbers side by side
+    expect(refusal('n = input.int(63)\nplot(close[2 - n])').guard).toBe('pine:offset-negative')
+    expect(refusal('plot(close[2 * ta.sma(close, 3)])').guard).toBe('pine:offset-literal')
+    expect(refusal('plot(close[2 3])').guard).toBe('pine:offset-literal')
   })
 })
