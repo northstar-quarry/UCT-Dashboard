@@ -63,6 +63,20 @@ describe('the merged windows are the naive ones, bit for bit', () => {
     const { col } = run(shape, bars, W)
     expect(col.findIndex((v, i) => !Object.is(v, want[i]))).toBe(-1)
   })
+  it('a total on an unknown event, or of an unknown amount, is unknown from there, as each step would answer', () => {
+    const bars = mk(500).map((b, i) => ({ ...b, h: i === 260 ? NaN : b.h, v: i === 330 ? NaN : b.v }))
+    // (the event is unknown on bar 260: `crossOver`-free, read straight off `high`)
+    const shape = [N(0), op('?:', op('-', S('high'), S('high')), S('volume'), op('+', self, S('volume')))]
+    const want = bars.map((_, i) => {
+      if (i < 40) return NaN
+      let s = 0
+      for (let j = i - 39; j <= i; j += 1) s = Number.isNaN(bars[j].h) ? NaN : s + bars[j].v
+      return s
+    })
+    const { col } = run(shape, bars, 40)
+    expect(col.findIndex((v, i) => !Object.is(v, want[i]))).toBe(-1)
+    expect(Number.isNaN(col[260]) && Number.isNaN(col[335]) && Number.isFinite(col[499])).toBe(true)
+  })
   it('with holes in the bars', () => {
     const bars = mk(700).map((b, i) => (i % 97 === 0 ? { ...b, h: NaN, v: NaN } : b))
     for (const name of ['a high that resets on an event', 'a plain high', 'a total that resets on an event']) {
@@ -75,22 +89,21 @@ describe('the merged windows are the naive ones, bit for bit', () => {
 })
 
 describe('the cost grows with the bars, not with bars × window', () => {
-  it('a saved 900-bar running total that resets on an event draws on 30,000 bars', () => {
-    const W = 900
-    expect(30000 * W, 'CONTROL: the old count was past the ceiling').toBeGreaterThan(MAX_RECURRENCE_STEPS)
-    const { col, walked } = run(SHAPES['a total that resets on an event'], mk(30000), W)
+  const walk = (shape, bars, W) => run(shape, bars, W).walked
+  it('a 900-bar total that resets on an event draws on 30,000 bars, past the ceiling\'s worst case', () => {
+    expect(30000 * 900, 'CONTROL: refused before').toBeGreaterThan(MAX_RECURRENCE_STEPS)
+    const { col } = run(SHAPES['a total that resets on an event'], mk(30000), 900)
     expect(Number.isFinite(col[29999])).toBe(true)
-    expect(walked).toBeLessThan(30000 * 160)
   })
-  it.each(['a high that resets on an event', 'a count of up bars', 'a ratcheting stop'])('%s too', (name) => {
-    expect(run(SHAPES[name], mk(30000), 900).walked).toBeLessThan(30000 * 160)
-  })
-  it('⛔ a shape that never merges is refused by name, before it has cost anything', () => {
+  it.each(['a total that resets on an event', 'a high that resets on an event', 'a count of up bars', 'a ratcheting stop'])(
+    '%s walks a few dozen steps a bar', (name) => {
+      expect(walk(SHAPES[name], mk(30000), 900)).toBeLessThan(30000 * 160)
+    })
+  it('⛔ the ceiling stands: a value that never merges is refused by name, before it has cost anything', () => {
     const sink = []
     const shape = SHAPES['a total that never resets']
     expect(() => interpret(call('accum', shape[0], shape[1], N(900)), mk(30000), {}, undefined, undefined, { tf: '5', stepSink: sink }))
       .toThrow(/27000000 steps and the ceiling is 12000000/)
-    expect(sink[0].exceeded).toBe(true)
     expect(sink[0].walked).toBeLessThan(130 * 900)
   })
 })

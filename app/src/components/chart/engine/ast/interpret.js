@@ -11565,6 +11565,32 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // re-dispatched on the node's shape at every step: the shape is fixed for
     // the whole loop. A shared node remembers the step it last answered for
     // (`stepNo`), which is the one-step memo without a map per step.
+    /** ⭐⭐ (2026-12-12) ONE SPINE NODE'S STEP, its operator looked up ONCE: the very function `applyOpStep` / `POINTWISE` would
+     *  call, over its children, with no array made per step. Null for an arity or a name those two refuse, which then
+     *  refuse it as before, on the step. */
+    const columnOfKid = (x) => { const v = columns.get(sk(x)); return isColumn(v) ? v : null }
+    const directStep = (x, kids, isOp, pointwise) => {
+      const [a, b, c] = kids
+      if (isOp && x.name === '?:' && kids.length === 3) {
+        const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+        return (j, h) => pick(a(j, h), b(j, h), c(j, h))
+      }
+      if (isOp && own(UNARY, x.name)) { const f = UNARY[x.name]; return kids.length === 1 ? (j, h) => f(a(j, h)) : null }
+      if (isOp && own(BINARY, x.name) && kids.length === 2) {
+        // (the four arithmetic entries are the bare operators in every table `binary` can be: written out, they inline)
+        if (x.name === '+') return (j, h) => a(j, h) + b(j, h)
+        if (x.name === '-') return (j, h) => a(j, h) - b(j, h)
+        if (x.name === '*') return (j, h) => a(j, h) * b(j, h)
+        if (x.name === '/') return (j, h) => a(j, h) / b(j, h)
+        const f = binary[x.name]
+        return (j, h) => f(a(j, h), b(j, h))
+      }
+      if (isOp) return null
+      if (kids.length === 1) return (j, h) => pointwise(a(j, h))
+      if (kids.length === 2) return (j, h) => pointwise(a(j, h), b(j, h))
+      if (kids.length === 3) return (j, h) => pointwise(a(j, h), b(j, h), c(j, h))
+      return null
+    }
     let stepNo = 0
     const compiled = new Map()
     const compile = (x) => {
@@ -11587,11 +11613,11 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const n = kids.length
         const isOp = x.type === 'op'
         const pointwise = isOp ? null : POINTWISE[x.name]
-        const raw = (j, history) => {
+        const raw = directStep(x, kids, isOp, pointwise) || ((j, history) => {
           const values = new Array(n)
           for (let a = 0; a < n; a += 1) values[a] = kids[a](j, history)
           return isOp ? applyOpStep(x, values) : pointwise(...values)
-        }
+        })
         if (refs.get(k) > 1) {
           let at = -1
           let held
@@ -12001,9 +12027,76 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       for (let k = 0; k <= maxSelfLag; k++) if (!Object.is(history[k], held[j - k])) return false
       return true
     }
+    /** The same walk where the body reads only its previous value (no lag): one number is carried, not a list of them. */
+    const one = [NaN]
+    /** ⭐⭐ A RUNNING TOTAL, the one common shape whose windows need never merge, so the one worth a loop of its own:
+     *  `self + column`, or that under one `?:` whose test and other arm read no running value (it starts again on an event).
+     *  `{add, fresh, isFresh}` per bar: `fresh[j]` where `isFresh[j]`, else the value so far + `add[j]`. The `?:` is asked
+     *  once per bar, through the very function a step would call, which picks an arm or answers `na` and never blends. */
+    const total = (() => {
+      const addend = (x) => (x && x.type === 'op' && x.name === '+' && x.args.length === 2 && isBind(x.args[0]) ? columnOfKid(x.args[1]) : null)
+      const bare = addend(body)
+      if (bare) return { add: bare, fresh: null, isFresh: null }
+      if (!body || body.type !== 'op' || body.name !== '?:' || body.args.length !== 3) return null
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      const add = addend(body.args[2])
+      const test = columnOfKid(body.args[0])
+      const start = columnOfKid(body.args[1])
+      if (!add || !test || !start) return null
+      const fresh = new Float64Array(length)
+      const isFresh = new Float64Array(length)
+      for (let j = 0; j < length; j++) {
+        const carries = pick(test[j], 0, 1) === 1
+        isFresh[j] = carries ? 0 : 1
+        if (!carries) fresh[j] = pick(test[j], start[j], 0)
+      }
+      return { add, fresh, isFresh }
+    })()
+    const lastValueWindowAt = (i) => {
+      const from = i - warmup
+      let v = seed[from]
+      cand[from] = v
+      let j = from + 1
+      if (total) {
+        const { add, fresh, isFresh } = total
+        const till = Math.min(i, heldTo)
+        for (; j <= till; j++) {
+          v = isFresh !== null && isFresh[j] === 1 ? fresh[j] : v + add[j]
+          cand[j] = v
+          if (v === held[j] ? v !== 0 || Object.is(v, held[j]) : v !== v && held[j] !== held[j]) break
+        }
+      }
+      const metInTotal = total !== null && j <= Math.min(i, heldTo)
+      for (; !metInTotal && j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        cand[j] = v
+        if (j <= heldTo && Object.is(v, held[j])) break
+      }
+      if (j > i) {                       // never merged: this window is the trajectory held now
+        walked += warmup
+        const t = held
+        held = cand
+        cand = t
+        heldTo = i
+        return v
+      }
+      walked += j - from
+      for (j = heldTo + 1, v = held[heldTo]; j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        held[j] = v
+        walked += 1
+      }
+      if (heldTo < i) heldTo = i
+      return held[i]
+    }
     const windowAt = switched ? (i) => switched[i] : (i) => {
       if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
       priceWindow()
+      if (maxSelfLag === 0) return lastValueWindowAt(i)
       // ⭐ THE SEED FILLS EVERY LAG. Before a single step has run there is no "two
       // bars ago" to read, and the seed is the only defined value in scope — the
       // same initial condition Pine states by hand as `nz(x[1], x)`. ⛔ NOT zero: a
