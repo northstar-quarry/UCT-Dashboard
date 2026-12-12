@@ -327,6 +327,49 @@ def script_changes(before: Any, after: Any, lane: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: a drawing taken back off the chart, in the two languages
+_TAKES_BACK = re.compile(r"\bbar\.remove \(|\b(?:label|line|box|table)\.delete \(|\w\.delete \( \)")
+#: the number a list of kept drawings is held to: `ids.length > bar.input.maxLab`, `array.size(ids) > keep`
+_KEPT_COUNT = re.compile(r"(?:\.length|\barray\.size \( [\w$.]+ \)|\w\.size \( \)) >=? ([\w$.]+)")
+
+
+def _kept_counts(parts: Parts) -> set:
+    """What each program that takes old drawings back holds their number to."""
+    if not any(_TAKES_BACK.search(p["text"]) for p in parts.values()):
+        return set()
+    return {m for p in parts.values() for m in _KEPT_COUNT.findall(p["text"])}
+
+
+#: an output that marks an event bar by bar, so nothing takes an old one back
+_PER_BAR_MARK = {"js": re.compile(r"\btype : ['\"]marker['\"]"), "pine": re.compile(r"^plot(?:shape|char|arrow) \(")}
+
+
+def marks_past_the_cap(before: Any, after: Any, lane: str) -> List[str]:
+    """⭐⭐ (2026-12-12, canary multi_part-027, both reps: "only show the last 4 earnings" capped the labels, and every
+    older earnings bar kept its diamond) THE EDIT CHANGED HOW MANY DRAWINGS ARE KEPT, AND A MARK THE BUILD ALSO DRAWS
+    IS NOT IN THAT COUNT: the names of the per-bar marks an edit to the drawings' own limit leaves as they were.
+    Read off the two programs; [] when the limit did not change or nothing else marks. Never raises."""
+    try:
+        a, b = parts_of(before, lane), parts_of(after, lane)
+        changed = {c["part"] for c in script_changes(before, after, lane) if c["kind"] == LOGIC}
+        was, now = _kept_counts(a), _kept_counts(b)
+        if not was or not now or not (was != now or any(n.split(".")[-1] in changed for n in now)):
+            return []
+        return [n for n, p in b.items() if p["role"] == "drawn" and n in a and n not in changed
+                and _PER_BAR_MARK[lane].search(p["text"])]
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def cap_repair_text(marks: List[str], message: Any) -> str:
+    """What the one repair call is told of `marks_past_the_cap`."""
+    names = ", ".join(f"`{m}`" for m in marks[:4])
+    return (f"[edit:scope] The member asked: {str(message)[:200]!r}. This edit changes how many drawings are kept, but "
+            f"{names} still marks every one of them back through history: a per-bar output cannot be taken back. If it "
+            "marks the same thing, limit it too: draw it with the drawings that are kept and removed together, in the "
+            "same look, and take the per-bar output out. If it marks something else, leave it exactly as it is.")
+
+
 #: what each formula op changes of the part it names
 OP_KIND = {
     "add_clause": LOGIC, "remove_clause": LOGIC, "set_output_tree": LOGIC, "set_slot": LOGIC,

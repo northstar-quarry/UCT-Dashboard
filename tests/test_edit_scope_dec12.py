@@ -108,6 +108,55 @@ def test_a_change_a_check_required_may_say_so_only_after_a_check_sent_it_back():
     assert es.findings(changes, d, ASK, repaired=True) == [] and len(es.findings(changes, d, ASK)) == 1
 
 
+#: canary A0 multi_part-027, cut to what matters: the label list is capped, the marker is a per-bar output
+CAPPED = """indicator({
+  name: 'Earnings gap', pane: 'price', inputs: { maxLab: { type: 'int', default: 40, label: 'Max labels' } },
+  outputs: { gap: { type: 'value', label: 'Gap' }, er: { type: 'marker', label: 'Earnings bar', color: '#f0b90b' } },
+  compute(bar) {
+    const isEr = bar.data('EV-FRD-D0') === 0
+    if (isEr) {
+      const st = bar.state
+      st.ids = st.ids || []
+      bar.label('er' + bar.index, bar.index, bar.high, 'Gap')
+      st.ids.push('er' + bar.index)
+      while (st.ids.length > bar.input.maxLab) bar.remove(st.ids.shift())
+    }
+    return { gap: isEr ? 1 : null, er: isEr }
+  },
+})"""
+CAPPED_PINE = """//@version=5
+indicator("Earnings", overlay=true, max_labels_count=500)
+keep = input.int(40, "Labels kept")
+isEr = close > open
+var label[] ids = array.new_label()
+if isEr
+    array.push(ids, label.new(bar_index, high, "Gap"))
+    if array.size(ids) > keep
+        label.delete(array.shift(ids))
+plotshape(isEr, "Earnings bar", style=shape.diamond)
+"""
+
+
+@pytest.mark.parametrize("lane_,src,old,new,mark", [("js", CAPPED, "default: 40", "default: 4", "er"),
+                                                    ("pine", CAPPED_PINE, "40, ", "4, ", "Earnings bar")])
+def test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found(lane_, src, old, new, mark):
+    from api.services import script_conversation as sc
+    after = src.replace(old, new)
+    assert es.marks_past_the_cap(src, after, lane_) == [mark]
+    declared = {"changed": [_d("maxLab" if lane_ == "js" else "keep", "logic", "the last 4")]}
+    note = sc.rewrite_note(src, after, "js" if lane_ == "js" else "script", declared, "only show the last 4 earnings")
+    assert f"`{mark}` still marks every one" in note
+    # CONTROL: an edit to anything but the limit, and a build with no marks, say nothing
+    assert es.marks_past_the_cap(src, src.replace("'Gap'", "'Jump'").replace('"Gap"', '"Jump"'), lane_) == []
+    assert es.marks_past_the_cap(after, after, lane_) == []
+
+
+def test_CONTROL_a_limit_edit_with_the_marks_in_it_says_nothing():
+    drop = ", er: { type: 'marker', label: 'Earnings bar', color: '#f0b90b' }"
+    after = CAPPED.replace(drop, "").replace(", er: isEr }", " }").replace("default: 40", "default: 4")
+    assert drop in CAPPED and es.marks_past_the_cap(CAPPED, after, "js") == []
+
+
 def test_CONTROL_no_declaration_is_not_judged():
     assert es.findings(es.script_changes(PINE, PINE.replace("off = not on", "off = on"), "pine"), None, ASK) == []
 

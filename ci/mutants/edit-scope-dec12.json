@@ -100,6 +100,24 @@
    "to": "(_plain(d[\"asked\"]) == _plain(CHECK_ASKED))",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"check_required\"",
    "expectRed": "test_a_change_a_check_required_may_say_so_only_after_a_check_sent_it_back"
+  },
+  {
+   "id": "SD-12",
+   "mutant": "a last-N edit that leaves the marks is never sent back",
+   "file": "api/services/script_conversation.py",
+   "from": "    if marks:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_N_edit\"",
+   "expectRed": "test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found"
+  },
+  {
+   "id": "SD-13",
+   "mutant": "any edit to a program that caps drawings is read as one to the cap",
+   "file": "api/services/edit_scope.py",
+   "from": "        if not was or not now or not (was != now or any(n.split(\".\")[-1] in changed for n in now)):",
+   "to": "        if not was or not now:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"last_N_edit\"",
+   "expectRed": "test_THE_FINDING_a_last_N_edit_that_leaves_the_marks_is_found"
   }
  ]
 }

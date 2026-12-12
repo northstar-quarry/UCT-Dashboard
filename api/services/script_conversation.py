@@ -697,6 +697,10 @@ def rewrite_note(prior: Any, new: Any, label: str, answer: Any = None, message: 
     past = scope_findings(prior, new, "js" if label == "js" else "pine", answer, message, repaired)
     if past:
         return edit_scope.repair_text(past, message)
+    # (2026-12-12) a "last N" edit reaches every output of the thing it limits, its marks as well as its labels
+    marks = edit_scope.marks_past_the_cap(prior, new, "js" if label == "js" else "pine") if message is not None else []
+    if marks:
+        return edit_scope.cap_repair_text(marks, message)
     kept, total = kept_lines(prior, new)
     if total < REWRITE_MIN_LINES or kept >= total * REWRITE_KEPT_SHARE:
         return None
