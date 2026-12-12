@@ -61,7 +61,7 @@ More output types, each drawn by the chart:
   series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
   Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`). A GRADIENT FILL is
   this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
-- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
+- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
