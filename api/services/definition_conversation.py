@@ -17394,6 +17394,64 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         return result
 
 
+def parts_review(result: Any, redo: Any, *, trace: Dict[str, Any],
+                 cancelled: Optional[threading.Event] = None) -> Any:
+    """⭐⭐ (2026-12-11, fix lane G, 600 set A "missing part": multi_part-005, house_gallery-004, strategy-012,
+    session_seasonal-003) EVERY PART THE MEMBER ASKED FOR IS BUILT. A script lane lists the asked parts and whether it
+    draws each (`picture_parts.PARTS_FIELD`, every build now). A part it says it draws whose kind the source never draws,
+    or one it leaves undrawn with no limit (or a limit the capability registry proves false), costs ONE repair while a
+    call fits: ``redo(note, prior)`` edits the script just written. The repair is kept only when it is a built script that
+    leaves fewer asked parts unbuilt; a part still unbuilt after it is named in the reply. A true limit is named, never
+    repaired. Anything that is not a built script is returned as it is. Never raises."""
+    from api.services import picture_parts as pp
+    try:
+        script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
+        if not isinstance(script, Mapping):
+            return result
+        lane = "js" if result.get("turn") == "js" else "pine"
+        source = script.get("source") if lane == "js" else script.get("pine")
+        parts = result.get("parts") or []
+        unbuilt = pp.unbuilt_asked(parts, source, lane)
+        if not unbuilt:
+            return result
+        trace["parts_unbuilt"] = {"unbuilt": len(unbuilt), "parts": len(parts)}
+        if another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+            again = redo(pp.unbuilt_note(unbuilt),
+                         {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
+                          "name": script.get("name") or ""})
+            again_script = again.get("script") if isinstance(again, Mapping) and again.get("ok") else None
+            if isinstance(again_script, Mapping):
+                again_source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                again_parts = again.get("parts") or parts
+                still = pp.unbuilt_asked(again_parts, again_source, lane)
+                if len(still) < len(unbuilt):
+                    trace["parts_unbuilt"]["kept"] = True
+                    result, unbuilt = {**again, "parts": again_parts}, still
+                else:
+                    trace["parts_unbuilt"]["kept"] = False
+        if not unbuilt:
+            return result
+        said = str(result.get("reply") or "")
+        named = [p["part"] for p in unbuilt if str(p.get("part") or "").lower() not in said.lower()]
+        if not named:
+            return result
+        from api.services import pine_authoring, reply_voice
+        head = reply_voice.NOT_INCLUDED_LINE.split("{")[0]
+        at = said.find(head)
+        if at >= 0:                                    # one "Not included" line: the parts join the lane's own
+            end = said.find(".", at)
+            end = len(said) if end < 0 else end
+            said = f"{said[:end]}; {'; '.join(named)}{said[end:]}"
+        else:
+            said = reply_voice.with_line(said, reply_voice.NOT_INCLUDED_LINE.format(what="; ".join(named)),
+                                         pine_authoring.REPLY_MAX_CHARS)
+        env = result.get("envelope")
+        return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the build stands as it was
+        logger.exception("[converse] parts review failed")
+        return result
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -17539,6 +17597,27 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
                                   trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
                                   look=look)
+
+    else:
+        # ⭐⭐ (2026-12-11, fix lane G) EVERY ASKED PART IS BUILT: a new build from words is checked against its own parts
+        # ledger (`parts_review`), as a picture build is against the picture's
+        worded_script, worded_js = script, js
+
+        def script(refused=None, keep=None, built_in=None):
+            out = worded_script(refused, keep, built_in)
+            if refused is not None or pine_prior is not None:
+                return out
+            return parts_review(out, lambda note, prior: sc.script_turn(
+                note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior),
+                trace=trace, cancelled=cancelled)
+
+        def js(refused_js=None, keep=None, words=words, prior=js_prior):
+            out = worded_js(refused_js, keep, words, prior)
+            if refused_js is not None or prior is not None:
+                return out
+            return parts_review(out, lambda note, carried_prior: worded_js(None, None, note, carried_prior),
+                                trace=trace, cancelled=cancelled)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
