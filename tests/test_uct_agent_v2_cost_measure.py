@@ -55,7 +55,14 @@ def _one(case_id: str, layout: str, model: str, manifest: list[dict] | None = No
 #: RAISING THIS CONSTANT IS A DELIBERATE ACT: it needs AUDIT review in the PR that raises it. A master change that
 #: legitimately grows the system prompt or Screener section turns this test red ON PURPOSE (not a flake). A PR that moves
 #: both this constant and the $ figures below is AUDIT T2, not T1. The $ assertion stays the gate.
+#: 12-09 (agent/pl/v2-model-facing): the owner's short v2 conversation_memory rule (turn_v2.V2_MEMORY_RULE) is sent only under
+#: UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (with V2_TARGETS_RULE), so flag OFF is master's 19_666 B again (measured). Flag ON is pinned
+#: separately below (NON_INDEX_BUDGET_BYTES_TARGETING).
 NON_INDEX_BUDGET_BYTES = 19_666 + 128
+#: UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (MODEL-FACING-1209 (a); NEEDS AUDIT REVIEW, T2): 20_578 B measured = 19_666 + 912 (the
+#: MEMORY 519 B + TARGETS 365 B paragraphs and their separators, in the system text, + JSON escaping). The flagship $ stays the
+#: gate: measured $0.3730 against FLAGSHIP_BASELINE_USD + FLAGSHIP_GROWTH_USD = $0.3754 (flag off: $0.3662).
+NON_INDEX_BUDGET_BYTES_TARGETING = 20_578 + 128
 
 
 def _line_bound(cap: dict) -> int:
@@ -115,6 +122,26 @@ def test_the_flagship_worst_case_is_over_the_cap_and_may_not_grow_while_v2_is_of
                       "v2 cannot be enabled until an owner decision", stacklevel=1)
     assert v2.DEFAULT_TURN_USD == 0.25                                # the owner's kept cap: this test never moves it
     assert r["worst_turn_usd"] <= FLAGSHIP_BASELINE_USD + FLAGSHIP_GROWTH_USD      # the SUM of every round's reservation
+
+
+def test_the_TARGETING_RULE_flag_on_stays_inside_the_flagship_pin_and_its_own_byte_bound(monkeypatch, record_property):
+    """MODEL-FACING-1209 (a): the MEMORY + TARGETS paragraphs ride every round of a v2 turn when the flag is on; the flagship's
+    summed reservation must still fit the owner's growth room, and the non-index base moves by exactly the paragraphs."""
+    off = _round1_bound(_manifest())["base"]
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    r = _one("FLAGSHIP", "index", "claude-haiku-4-5")
+    b = _round1_bound(_manifest())
+    record_property("flagship_worst_usd_targeting", r["worst_turn_usd"])
+    record_property("round1_bound_targeting", b)
+    assert r["completed"] and r["steps_sent"] == r["steps"] == 9
+    assert b["base"] <= NON_INDEX_BUDGET_BYTES_TARGETING, b
+    assert b["base"] - off == len(json_escaped(v2.V2_MEMORY_RULE + "\n\n" + v2.V2_TARGETS_RULE + "\n\n")), (b["base"], off)
+    assert r["worst_turn_usd"] <= FLAGSHIP_BASELINE_USD + FLAGSHIP_GROWTH_USD
+
+
+def json_escaped(text: str) -> bytes:
+    import json
+    return json.dumps(text, ensure_ascii=False)[1:-1].encode("utf-8")
 
 
 def test_the_wave_1_search_layout_is_refused_before_its_first_call_on_haiku_4_5():

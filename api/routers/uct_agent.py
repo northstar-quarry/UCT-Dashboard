@@ -294,7 +294,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"v2_layout_refs": True} if turn_v2.layout_refs_enabled() and user.get("role") == "admin" else {}),
             # v2 fast-path yield (UCT_AGENT_V2_FASTPATH_YIELD_ENABLED exactly "1", default off; planner v2 only): ABSENT otherwise, so this body
             # is master's whenever it is off or the planner is v1
-            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {})}
+            **({"v2_fastpath": "yield"} if turn_v2.planner() == "v2" and turn_v2.fastpath_mode() == "yield" and turn_v2.ask_enabled() else {}),
+            # MODEL-FACING-1209 (UCT_AGENT_V2_TARGETING_RULE_ENABLED, default OFF; turn_v2.targeting_rule_enabled): the browser then
+            # names the expected target kind in a v2 wrong-kind refusal (steps.js kindHint); ABSENT while off
+            **({"v2_targeting_rule": True} if turn_v2.targeting_rule_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

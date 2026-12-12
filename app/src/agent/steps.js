@@ -29,6 +29,7 @@ import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepP
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
 import { notDoneLines } from './notDone'
+import { refTargetsOf } from './executor'
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -222,6 +223,24 @@ export function addedIndicators(host, ops, before, refMap) {
   }
   return out
 }
+/** 12-09 (MODEL-FACING-1209 (c), planner v2 only): a refused step whose target is a context ref the action's target KIND
+ *  does not accept ("doesn't apply to that" / "not on the workspace" for an indicator change aimed at a chart ref) says the
+ *  kind it needs and the refs that are of it, so the model can retarget. Structural (the kind's own adapter list,
+ *  executor.refTargetsOf), the error path only: '' when the kind is right, the target is no context ref (an alias, an
+ *  unknown ref the server already answers), the action declares no kind, or an adapter cannot be read. */
+export const MAX_KIND_REFS = 8
+export function kindHint(op, refMap, host) {
+  try {
+    const kind = getCapability(op?.action)?.target
+    const t = op?.target
+    if (!kind || typeof t !== 'string' || !refMap || !Object.prototype.hasOwnProperty.call(refMap, t)) return ''
+    const acc = refTargetsOf(refMap, [kind], host)
+    if (!acc || (acc[t] || []).includes(kind)) return ''
+    const refs = Object.keys(acc).filter(r => (acc[r] || []).includes(kind)).slice(0, MAX_KIND_REFS)
+    return ` ${op.action} takes a \`${kind}\` target; ${t} is not one${refs.length ? ` (\`${kind}\` refs here: ${refs.join(', ')})` : ''}.`
+  } catch { return '' }
+}
+
 export function argRefProblem(op, refMap) {
   const decl = getCapability(op?.action)?.argRefs
   if (!decl || !op?.args || typeof op.args !== 'object') return null
@@ -546,7 +565,12 @@ export function createStepRunner() {
     // the server (with ask_member offered) ends the turn there — never a second question from the model in the same turn.
     // ⛔ AUDIT B1 (#4368): ONLY while the served config says the ask is on (`v2_ask`) — off, the body is master's, no `asked` key
     const asked = serverV2Ask() && (bodiesSeen || []).some(b => /^clarify/.test(String(b?.outcomeData?.kind || '')))
-    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id), ...(asked ? { asked: true } : {}) })
+    for (const ev of evs) {
+      const o = out.get(ev.id)
+      // dark (UCT_AGENT_V2_TARGETING_RULE_ENABLED -> deps.kindHints): off, the refusal is master's byte for byte
+      const hint = o?.status === 'refused' && deps.kindHints?.() === true ? kindHint({ action: ev.action, target: ev.target }, active.refMap, host) : ''
+      await agentStepResult({ turnId: ev.turnId, id: ev.id, ...o, ...(hint ? { refusal: `${o.refusal || 'UCT did not run that step'}${hint}` } : {}), ...(asked ? { asked: true } : {}) })
+    }
   }
 
   function onEvent(deps) {

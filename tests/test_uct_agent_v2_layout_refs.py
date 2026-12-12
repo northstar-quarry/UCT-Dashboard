@@ -280,3 +280,39 @@ def test_flag_off_an_anchor_never_rides(monkeypatch):
     events = []
     _turn(monkeypatch, CTX_GRID, {"ref": "c1", "side": "below"}, events)
     assert all("anchor" not in e for e in events)
+
+
+# ── COMBINED ON (#4458 AUDIT-2): the targeting rule (#4458) and layout refs (#4549) both on, an admin, layout in the context ───
+@pytest.mark.parametrize("mode", ["index", "search"])
+@pytest.mark.parametrize("ask", ["0", "1"])
+def test_combined_on_targeting_rule_once_layout_rule_once_tools_carry_layout(monkeypatch, mode, ask):
+    monkeypatch.setenv(v2.TOOLS_ENV, mode)
+    monkeypatch.setenv(v2.ASK_ENV, ask)
+    monkeypatch.setenv(v2.LAYOUT_REFS_ENV, "1")
+    monkeypatch.delenv(v2.TARGETING_RULE_ENV, raising=False)
+    lay = v2._start(MSG, CTX_GRID, [], GOLDEN, None, None, None, None, "tok", layout_admin=True)     # layout refs only
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    both = v2._start(MSG, CTX_GRID, [], GOLDEN, None, None, None, None, "tok", layout_admin=True)
+    assert both.get("layout") is True
+    s = both["system"][0]["text"]
+    # the targeting rule (both paragraphs) EXACTLY ONCE, before HOW TO WORK; the layout text exactly once, last
+    assert s.count(v2.V2_TARGETS_RULE) == 1 and s.count(v2.V2_MEMORY_RULE) == 1
+    assert s.index(v2.V2_TARGETS_RULE) < s.index("HOW TO WORK")
+    assert s.count(v2.V2_LAYOUT_RULE) == 1 and s.endswith("\n\n" + v2.V2_LAYOUT_RULE)
+    # nothing else moves: the combined text is the layout-only text with the two paragraphs inserted before HOW TO WORK. In the
+    # index layout the <action_index> block is #4458's own deduplicated stubs (index_stubs, same flag), so it is compared apart
+    def cut(t):
+        if "<action_index>" not in t:
+            return t, "", ""
+        i, j = t.index("<action_index>"), t.index("</action_index>") + len("</action_index>")
+        return t[:i], t[i:j], t[j:]
+    pb, ib, qb = cut(s)
+    pl, il, ql = cut(lay["system"][0]["text"])
+    assert pb == v2.with_targeting_rule(pl) and qb == ql
+    assert (ib == "") == (mode == "search") and (il == "") == (mode == "search")
+    # the tools carry the layout refs, exactly as with layout refs alone (the targeting rule never touches the tools)
+    assert both["tools"] == lay["tools"]
+    if mode == "search":
+        chart = [t for t in both["tools"] if "anchor" in t.get("input_schema", {}).get("properties", {})]
+        assert chart and all(t["input_schema"]["properties"]["anchor"] == v2.ANCHOR_SCHEMA for t in chart)
+    assert both["messages"] == lay["messages"]

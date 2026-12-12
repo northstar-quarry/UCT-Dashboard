@@ -50,6 +50,10 @@ export function carryoverOn() {
 export function targetRolesOn() {
   try { return typeof agentClient.serverTargetRoles === 'function' && agentClient.serverTargetRoles() === true } catch { return false }
 }
+/** UCT_AGENT_V2_TARGETING_RULE_ENABLED (config `v2_targeting_rule`): true only when the server said exactly true (steps.js kindHint) */
+export function v2TargetingRuleOn() {
+  try { return typeof agentClient.serverV2TargetingRule === 'function' && agentClient.serverV2TargetingRule() === true } catch { return false }
+}
 /** UCT_AGENT_V2_TARGET_CHECK_ENABLED (config `v2_target_check`): null (off) | 'apply' | 'card' — exactly those strings, else off */
 export function v2TargetCheckMode() {
   try {
