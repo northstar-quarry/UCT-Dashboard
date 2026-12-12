@@ -768,10 +768,6 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant changed a part of the indicator that was left out of what it could read, to fit the turn, so "
         "nothing was offered to apply"),
     # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
-    # ⭐⭐ (2026-12-06, Deepvue fault "mixed-scale series in one pane") `check_mixed_scale` (a WORDING-class gate: soft)
-    "envelope:mixed-scale": (
-        "the assistant put lines of very different sizes in one pane, so the smaller one would read as flat, and "
-        "nothing was offered to apply"),
     # ⭐⭐ (2026-12-07, self-verification) `check_self_verify`: a new build run on the chart's own bars that does not do what
     # was asked (a WORDING-class gate: soft, its last attempt ships with UCT's line)
     "envelope:self-verify": (
@@ -6488,89 +6484,6 @@ def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     raise ttm_refused
 
 
-#: ⭐⭐ (2026-12-06, Deepvue h2h fault "mixed-scale series in one pane"; the JS lane's `mixed_scale_hint` twin) Two
-#: visible lines of one new pane whose largest sizes on UCT's probe bars are this many times apart are on different
-#: scales: the smaller reads as a flat line. Only trees that read the chart's own bars are run (a read of other data
-#: has nothing to run on here).
-MIXED_SCALE_RATIO = 10.0
-_PROBE_NODE_TYPES = frozenset({"series", "num", "op", "call", "offset"})
-
-
-def _scale_probe_bars(n: int = 300) -> List[Dict[str, Any]]:
-    import datetime as _dt
-    import math as _math
-    out, price, day = [], 100.0, _dt.date(2024, 1, 1)
-    while len(out) < n:
-        if day.weekday() < 5:
-            i = len(out)
-            c = price * (1 + 0.012 * _math.sin(i / 7.0) + 0.004 * _math.cos(i / 3.0))
-            out.append({"t": day.isoformat(), "o": price, "h": max(price, c) * 1.004, "l": min(price, c) * 0.996,
-                        "c": c, "v": 1_000_000.0 + 1000 * i})
-            price = c
-        day += _dt.timedelta(days=1)
-    return out
-
-
-def _bars_only(tree: Any) -> bool:
-    if isinstance(tree, Mapping):
-        if tree.get("type") not in _PROBE_NODE_TYPES:
-            return False
-        return all(_bars_only(a) for a in tree.get("args") or [])
-    return not isinstance(tree, list) or all(_bars_only(a) for a in tree)
-
-
-def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, float]]:
-    """``(bigger key, its largest size, smaller key, its largest size)`` of a new pane's visible lines on scales at least
-    ``MIXED_SCALE_RATIO`` apart on UCT's probe bars, or None."""
-    from api.services import ast_interpret                          # noqa: PLC0415
-    # (2026-12-07) only LINES are sized: an output drawn as markers (`set_marker`) or a yes/no condition is no line on
-    # the pane's scale (house-distribution-day-count: a 0..25 count beside its 0/1 marker source read as "mixed")
-    marked = {str(o.get("output")) for o in envelope.get("ops") or []
-              if isinstance(o, Mapping) and o.get("op") == "set_marker" and isinstance(o.get("output"), str)}
-    for op in envelope.get("ops") or []:
-        if not isinstance(op, Mapping) or op.get("op") != "create" or op.get("placement") in (None, "price"):
-            continue
-        sizes: List[Tuple[float, str]] = []
-        for o in op.get("outputs") or []:
-            if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
-                continue
-            if str(o.get("key")) in marked or _is_condition_tree(o.get("tree")):
-                continue
-            try:
-                vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _scale_probe_bars())
-            except Exception:                                           # noqa: BLE001 -- a probe never blocks a turn
-                continue
-            sizes_of = [abs(v) for v in vals if isinstance(v, (int, float)) and v == v and abs(v) != float("inf")]
-            if len(sizes_of) >= 10 and max(sizes_of) > 0:
-                sizes.append((max(sizes_of), str(o.get("key"))))
-        if len(sizes) >= 2:
-            sizes.sort()
-            (small, sk), (big, bk) = sizes[0], sizes[-1]
-            if big / small >= MIXED_SCALE_RATIO:
-                return bk, big, sk, small
-    return None
-
-
-MIXED_SCALE_NOTE = "Two of its lines share one pane at very different sizes, so the smaller one reads close to flat there."
-
-
-def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
-    """A new pane whose visible lines sit on scales ten or more times apart is sent back for a repair; on the last attempt
-    (`fail_soft`) it ships with ``MIXED_SCALE_NOTE`` after the reply."""
-    hit = mixed_scale(envelope)
-    if hit is None:
-        return
-    bk, big, sk, small = hit
-    refused = _Refused("envelope:mixed-scale",
-                       f"the outputs `{bk}` (up to {big:.4g}) and `{sk}` (up to {small:.4g}) share one pane at scales "
-                       f"{big / small:.0f} times apart, so `{sk}` reads as a flat line. Keep the lines on one scale in "
-                       f"the pane and show the other as an info value, or leave it out and say so in `reply`",
-                       soft={"note": MIXED_SCALE_NOTE})
-    if _soft_refusal(refused):
-        return
-    raise refused
-
-
 #: ⭐⭐ (2026-12-07, self-verification) a NEW formula build, applied and computed by the browser's own code on the chart's
 #: own bars (`door_self_verify.verify_formula`), that does not do what was asked: ONE repair, then it ships with UCT's
 #: honest line after the reply (a wording gate: `fail_soft`)
@@ -6918,7 +6831,7 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
                                                "house-rule-added",
-                                               "reply-disowns", "no-data-build", "ttm-quarter", "mixed-scale",
+                                               "reply-disowns", "no-data-build", "ttm-quarter",
                                                # (2026-12-07) a new build that does not do what was asked on real bars
                                                "self-verify",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
@@ -19683,10 +19596,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
-            scale_softened: List[str] = []                      # (2026-12-06) lines of one pane on scales 10x apart
-            envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)
-            if scale_softened:
-                trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
             envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
                                  final=soft_final or verify_repaired, softened=verify_softened)
