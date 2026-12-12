@@ -2,7 +2,8 @@
 //
 // ─── `ta.sar` IS TRADINGVIEW'S OWN PINE FUNCTION, BAR BY BAR (`ast/pineBuiltinSources.js`) ───
 //
-// Graded on our probe `vw-ta-sar` (Pine v6; NYSE:RDDT 684 and AMEX:SPY 8,525 daily bars from the listing) at four settings.
+// Graded on our probes `vw-ta-sar` (Pine v6) and `vw-ta-sar-v1` / `-v3` / `-v4` / `-v5`, NYSE:RDDT and AMEX:SPY daily from the
+// listing, at four settings.
 // ⛔ `vw-ta-sar-spy-15` is not graded here: it does not start at the listing, where this lane draws nothing.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -12,7 +13,8 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
-const head = (v) => `//@version=${v}\n${v > 4 ? 'indicator' : 'study'}("t")\n`
+// Pine v1 is a script with no version line
+const head = (v) => `${v === 1 ? '' : `//@version=${v}\n`}${v > 4 ? 'indicator' : 'study'}("t")\n`
 const build = (source, bars = [], more = { objectTrees: [] }) => buildRuntimeIr(source, { bars, inputs: {}, tf: 'D', basePeriod: 'D', ...more })
 const run = (source, bars, more) => {
   const b = build(source, bars, more)
@@ -43,7 +45,34 @@ describe('ta.sar equals TradingView on every bar', () => {
   }, 240000)
 })
 
-describe('⛔ where no capture says what it answers, it refuses by name', () => {
+describe('and in the older versions', () => {
+  const OLD = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/ta-sar')
+  const files = fs.readdirSync(OLD).filter((f) => f.endsWith('.json')).sort()
+  it('the captures are all here: v1, v3, v4 and v5, two symbols', () => { expect(files.length).toBe(8) })
+  it.each(files)('%s', (file) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(OLD, file), 'utf8'))
+    const v = Number(file.match(/-v(\d)-/)[1])
+    const bars = cap.bars.rows.map(([t, o, h, l, c, vol]) => ({ t, o, h, l, c, v: vol == null ? 0 : vol }))
+    const at = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const call = (a) => `${v > 4 ? 'ta.' : ''}sar(${a})`
+    // before v4 both arms of a `?:` run, so the arm row is served there and graded too
+    const arm = v < 4 ? [`plot(close > open ? ${call(SETTINGS[0])} : na)`] : []
+    const out = run(head(v) + [...SETTINGS.map((a) => `plot(${call(a)})`), ...arm].join('\n'), bars)
+    const titles = ['P01_sar', 'P02_sar', 'P03_sar', 'P04_sar', ...arm.map(() => 'Q01_in_an_arm')]
+    expect(out.length).toBe(titles.length)
+    titles.forEach((title, i) => {
+      const k = cap.plotValues.fields.indexOf(title)
+      expect(k).toBeGreaterThan(0)
+      const bad = bars.filter((b, j) => {
+        const w = (at.get(b.t) || [])[k]
+        return w == null || Number.isNaN(w) ? !Number.isNaN(out[i][j]) : !(Math.abs(out[i][j] - w) <= 1e-9 * Math.abs(w))
+      })
+      expect(bad.length, title).toBe(0)
+    })
+  }, 240000)
+})
+
+describe('⛔ where no capture says what it answers, or the answer is neither simple rule, it refuses by name', () => {
   const guard = (v, body) => { const b = build(head(v) + body); return b.ok ? 'ok' : b.refusal.guard }
   const S = 'ta.sar(0.02, 0.02, 0.2)'
   it.each([
@@ -52,7 +81,13 @@ describe('⛔ where no capture says what it answers, it refuses by name', () => 
     ['after an and', `c = close > open and ${S} > close\nplot(c ? 1 : 0)`],
     ['one such call leaves the others too', `plot(${S})\nplot(close > open ? ${S} : na)`],
   ])('%s', (_, body) => { expect(guard(6, body)).toBe('pine:function') })
-  it.each([3, 4, 5])('Pine v%i', (v) => { expect(guard(v, `plot(${v > 4 ? S : S.slice(3)})`)).toBe('pine:function') })
+  it('Pine v2, which was not captured', () => { expect(guard(2, `plot(${S.slice(3)})`)).toBe('pine:function') })
+  it.each([4, 5])('Pine v%i in an arm and in an if', (v) => {
+    const c = v > 4 ? S : S.slice(3)
+    expect(guard(v, `plot(close > open ? ${c} : na)`)).toBe('pine:function')
+    expect(guard(v, `float x = na\nif close > open\n    x := ${c}\nplot(x)`)).toBe('pine:function')
+  })
+  it.each([1, 3])('Pine v%i after an and', (v) => { expect(guard(v, `c = close > open and ${S.slice(3)} > close\nplot(c ? 1 : 0)`)).toBe('pine:function') })
   it.each([
     ['named arguments', 'plot(ta.sar(start = 0.02, inc = 0.02, max = 0.2))'], ['inputs', `s = input.float(0.02)\nplot(ta.sar(s, s, 0.2))`],
     ['an if reads its value', `p = ${S}\nif p > close\n    label.new(bar_index, p, "x")\nplot(p)`],
