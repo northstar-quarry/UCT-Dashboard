@@ -999,6 +999,15 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
+ *  one arm does not either. `reads(node)` says whether a subtree reads it. */
+export function resettingArm(body, reads) {
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const [test, a, b] = body.args
+  if (reads(test) || reads(a) === reads(b)) return null
+  return reads(a) ? 2 : 1
+}
+
 /** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
  *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
 const STEP_SAMPLE = 128
@@ -8392,6 +8401,20 @@ function firstAnchorBar(anchor, n, from = 0) {
 /** Table functions that carry state with no end (a value read once moves every later answer):
  *  a withheld bar under one withholds every later bar, whatever the declared lookback. */
 const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'adx', 'plusDI', 'minusDI', 'macd'])
+/** ⭐⭐ (2026-12-12) The values counted from the last time an event happened (`cumSince`, and its highest / lowest twins). */
+const SINCE_CALLS = new Set(ANCHOR_RESET_CALLS.filter((name) => /Since$/.test(name)))
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Why a "since" value is blank, in the member's words: `day` is the ISO date it first counts from on this chart, null when
+ *  its event does not happen on the loaded bars at all. */
+function sinceWaitSentence(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(day || ''))
+  return m
+    ? 'A value here counts from the last time its event happened. On this chart that first happens on '
+      + `${MONTH_WORDS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}, so nothing is drawn before then.`
+    : "A value here counts from the last time its event happened, and that hasn't happened on the bars this chart has "
+      + 'loaded, so there is nothing to draw. A chart that goes back further, such as a daily one, can show it.'
+}
+
 /** ⭐⭐ ENGINE 57 — THE BARS WHERE A PINE `ta.stoch` OR A `ta.rci` READS A WINDOW NO CAPTURE
  *  PINS, as a 0/1 column (1 = withheld), or null when no bar is.
  *
@@ -8456,6 +8479,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
+  let sinceFrom = null      // the first bar every "since" value here has counted from, or null when none waits
+  let otherAnchored = false // an anchored VWAP waits here too, or a read whose reason is not the wait: the table's sentence stands
   for (const { node, nested, unbounded, forever, hard, resets } of found) {
     const args = node.args || []
     let carried = forever
@@ -8485,6 +8510,8 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         carried = false
       }
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
+      if (first > 0 && SINCE_CALLS.has(node.name) && !nested && !readsRecurrenceBinding(node)) sinceFrom = Math.max(sinceFrom ?? 0, first)
+      else if (first > 0) otherAnchored = true
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
       // ⛔ never reached: a window over a recurrence's own value is refused by the interpreter
@@ -8531,6 +8558,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   }
   if (!any) return null
   nameChartClock(opts, [...codes].sort(), opts && opts.tf)
+  // ⭐⭐ (2026-12-12) …in the words of what is drawn: a "since" value is not a VWAP, and its member is owed what it waits for
+  if (sinceFrom !== null && !otherAnchored && opts && opts.chartClockSink && typeof opts.chartClockSink.set === 'function') {
+    opts.chartClockSink.set(VWAP_BEFORE_FIRST_ANCHOR, sinceWaitSentence(sinceFrom < n ? barDays(bars)[sinceFrom] : null))
+  }
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars in the per-bar channel (`PER_BAR_CLOCK_CODES`): the headless lane
   // computes the script and the vendor harness grades them "not compared"
   if (vwapBars && vwapBars.some((v) => v === 1)) sinkPerBar(opts, VWAP_BEFORE_FIRST_ANCHOR, vwapBars)
@@ -12138,6 +12169,28 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       }
       if (heldTo < i) heldTo = i
       return held[i]
+    }
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) NEVER AN ANSWER, A COMPARISON: `opts.sinceReset` asks what this value would
+    // be counted from its LAST restart, however far back, for a body `event ? fresh start : carry on`; `NaN` before the
+    // first restart on these bars. One forward pass. `resetWindows.js` alone asks it, to say on which bars the bounded
+    // window above did not reach that restart; no lane that draws passes it.
+    if (opts && opts.sinceReset === true) {
+      const col = nan(length)
+      const arm = resettingArm(body, reads)
+      const test = arm ? columnOfKid(body.args[0]) : null
+      if (!test || maxSelfLag !== 0) return col
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      let started = false
+      let v = NaN
+      for (let j = 0; j < length; j++) {
+        stepNo += 1
+        if (pick(test[j], 1, 2) === arm) started = true
+        if (!started) continue
+        one[0] = v
+        v = stepBody(j, one)
+        col[j] = v
+      }
+      return col
     }
     const windowAt = switched ? (i) => switched[i] : (i) => {
       if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
