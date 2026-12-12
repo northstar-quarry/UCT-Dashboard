@@ -31,6 +31,10 @@ describe('W6-U1 — a script method beside a built-in member, and an int receive
   it('U04: the user `get` on an array<int> receiver', () => {
     expect(out0(`${GET}ai = array.from(1, 2)\nplot(ai.get(0))\n`)).toEqual(all(99))
   })
+  it('U08: `pick(array<float>)` beside `pick(array<string>)`, on a typed array<int>, runs the array<float> one', () => {
+    const PICK = 'method pick(array<float> a) => array.size(a) * 0 + 1.0\nmethod pick(array<string> a) => array.size(a) * 0 + 2.0\n'
+    expect(out0(`${PICK}array<int> ai = array.from(1, 2)\nplot(ai.pick())\n`)).toEqual(all(1))
+  })
   it('🔴 CONTROL: an array<string> receiver is not the user method\'s: the built-in `get` runs', () => {
     expect(out0(`${GET}as = array.from("abc")\nplot(str.length(as.get(0)))\n`)).toEqual(all(3))
   })
