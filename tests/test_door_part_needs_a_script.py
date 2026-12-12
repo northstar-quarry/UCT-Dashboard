@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as sjs
-from tests.test_ai_edit_script_indicators import lane  # noqa: F401 -- `lane` is a fixture by name
+from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 -- `lane` is a fixture by name
 from tests.test_bench_edit_only_a_script_holds import js_writes as js_rewrites
 from tests.test_door_pine_decline_to_js import ACCEPTS_JS, AAPL, js_writes, tools_called
 from tests.test_p2_truth_server import RSI14, _B, conv, emits, empty_view, env, model, out, view  # noqa: F401 -- fixtures by name
@@ -36,6 +36,8 @@ NOTE = dc.NEEDS_SCRIPT_NOTE + " a label naming which anchor was used"
 #: the stand-in build holds the number ASK names (63 bars): a build without it is owed the named-condition repair first
 #: (`door_self_verify.missing_conditions`, #4890), which is another rule's call
 BUILT = {"type": "call", "name": "sma", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 63}]}
+BUILT_JS = RANGE_JS.replace("default: 14", "default: 63")
+assert BUILT_JS != RANGE_JS
 
 
 def built(note=NOTE, revision=0):
@@ -56,7 +58,7 @@ def test_THE_RULE_is_in_the_prompt_and_reads_structure():
 
 def test_THE_CASE_an_empty_bench_build_with_a_declared_part_is_written_whole_by_javascript(conv, clean_env, model,
                                                                                            lane):
-    client = model([built(), js_writes()])
+    client = model([built(), js_writes(BUILT_JS)])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
     assert r["ok"] is True and r["turn"] == "js"
