@@ -187,7 +187,7 @@ _RULE_WORDS = re.compile(r"\b(?:when|whenever|if|until|while|unless|first|each\s
 #: parts on, the turn starts with the JavaScript writer, which is told to build the parts that matter most and to name the
 #: rest (`later`); the door says which are missing and offers them as one press (`next_parts`). (idea: #4478, plan D2)
 BIG_ASK_PARTS = 9
-BIG_ASK_BUILT_NOW = 8
+BIG_ASK_BUILT_NOW = 7
 LATER_MAX = 12
 LATER_FIELD = {
     "type": "array", "maxItems": LATER_MAX, "items": {"type": "string", "maxLength": 80},
@@ -196,9 +196,9 @@ LATER_FIELD = {
                     "offers them as one button. Never a part that cannot be built here (that is `not_built`). Empty or left out "
                     "when everything asked was built.")}
 BIG_ASK_NOTE = (
-    "THIS ASK NAMES ABOUT {parts} PARTS, more than one answer can hold in the time it has. Build the {now} or so that matter most "
-    "to what the member is after, complete and working together, and put EVERY other part in `later`, in the member's own short "
-    "words. If all of them really fit in a compact program, build all and leave `later` empty. Do not list the missing parts in the "
+    "THIS ASK NAMES ABOUT {parts} PARTS, more than one answer can hold in the time it has. Build AT MOST {now} of them: the ones that "
+    "matter most to what the member is after and belong together in ONE pane, complete and working. Put EVERY other part in "
+    "`later`, in the member's own short words: the next turn adds them. Decide quickly which; do not plan the later ones. Do not list the missing parts in the "
     "reply: UCT says them and offers them. Say in the reply what is drawn and how to read it.")
 LATER_LINE = "Not added yet: {parts}."
 NEXT_PARTS_LABEL = "Add the rest"
