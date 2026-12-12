@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) UCT's standard choices are never added to the words of a picture turn.",
+ "mutants": [
+  {
+   "id": "NP-1",
+   "mutant": "UCT's 50 is added to the member's words on a picture turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not picture:                                # (the picture answers it)",
+   "to": "    if True:",
+   "rail": "python -m pytest -q tests/test_no_standard_on_a_picture_dec12.py",
+   "expectRed": "no_number_of_ucts"
+  }
+ ]
+}
