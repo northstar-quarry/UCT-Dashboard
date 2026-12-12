@@ -214,6 +214,8 @@ class Verdict:
     #: model, which then rewrote the SIGNAL on edits that never asked (multi_timeframe-013: 117 fires to 9;
     #: edit_followup-005 "Squeeze off": 217 to 4). A style check never changes what a signal means.
     advice: List[Finding] = field(default_factory=list)
+    #: (2026-12-12, live check LC03) the outputs a table shows that are blank outside regular hours (`off_hours_cells`)
+    off_hours: List[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -1193,6 +1195,40 @@ def check_cells(cells: Any, columns: Mapping[str, Any]) -> List[Finding]:
     return out
 
 
+#: how many of the newest bars are looked at for `off_hours_cells`: a few sessions of any intraday chart with extended hours
+OFF_HOURS_BARS = 2000
+
+
+def off_hours_cells(cells: Any, columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], tf: str) -> List[str]:
+    """⭐⭐ (2026-12-12, live check LC03 on TSLA 5-minute) The outputs a table shows that have a value on the last regular-hours bar
+    of a day and none on a later bar before the next open: a relative volume that counts regular hours only divides 0 by 0 once the
+    bars behind the newest one are all after hours, so the cell stands empty from the evening to the next morning. Read off the
+    run, whatever the hour it is made at. [] on a daily chart. Never raises."""
+    try:
+        if tf in ("D", "W", "M") or not isinstance(cells, list):
+            return []
+        first = max(0, len(bars) - OFF_HOURS_BARS)
+        regular = []
+        for b in bars[first:]:
+            at = _dt.datetime.fromtimestamp(b["t"] / 1000.0 if b["t"] > 1e11 else b["t"], tz=_ET)
+            regular.append(at.weekday() < 5 and 570 <= at.hour * 60 + at.minute < 960)
+        out = []
+        for key in dict.fromkeys(c.get("key") for c in cells if isinstance(c, Mapping)):
+            col = columns.get(key)
+            if not isinstance(col, list) or len(col) != len(bars):
+                continue
+            known = False                          # did the last regular-hours bar have a value?
+            for on, value in zip(regular, col[first:]):
+                if on:
+                    known = value is not None
+                elif known and value is None:
+                    out.append(key)
+                    break
+        return out
+    except Exception:                                  # noqa: BLE001 -- nothing is held
+        return []
+
+
 def _cell_facts(facts: Dict[str, Any], cells: Any, columns: Mapping[str, Any]) -> Dict[str, Any]:
     """``facts`` with how many table values were checked and which are blank on the newest bar; unchanged with no table."""
     if not isinstance(cells, list) or not cells:
@@ -1245,7 +1281,9 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
-                   + f" in the table {'is' if len(cells) == 1 else 'are'} blank.")
+                   + f" in the table {'is' if len(cells) == 1 else 'are'} blank"
+                   + (", outside regular hours: values that count regular hours only come back at the next open."
+                      if facts.get("blank_why") == cells else "."))
     return " ".join(out) or None
 
 
@@ -1890,6 +1928,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         cells = answer.get("cells")
         v.findings += check_cells(cells, cols)
         v.facts = _cell_facts(_facts(sym, tf, rows, meta, cols, prefix is not None), cells, cols)
+        v.off_hours = off_hours_cells(cells, cols, rows, tf)
+        if v.off_hours and v.facts.get("blank"):   # (a cell that could not be held says why it is empty)
+            v.facts["blank_why"] = [_cell_name(c) for c in blank_cells(cells, cols) if c.get("key") in v.off_hours]
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
