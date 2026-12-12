@@ -16,6 +16,7 @@
 // ⛔ ONE ADDITION, INERT ON THE CHART: `ctx.workSink` reaches every `interpret` here as
 // `opts.workSink`, where the evaluator counts its node evaluations (`interpret.js::evalNode`).
 // No chart sets it, so the chart's `interpret` options are the ones they were.
+import { specializeNumbers } from './numberSettings.js'
 import { documentBudget } from './ast/budget'   // ⭐⭐ E1b: a document's trees run under its class
 import { interpret, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
 import { ENGINE_ERROR, isRefusal } from './ast/parse'
@@ -883,6 +884,7 @@ export function astLanePlan(def, bars, inputs, ctx) {
     return { done: withColumnErrors({}, Object.fromEntries(astPlotKey(def).map((k) => [k, { guard: SYMBOL_SETTING_GUARD, message: symbols.message }]))) }
   }
   def = symbols.def
+  def = specializeNumbers(def, inputs)               // the numbers inside a formula this instance changed
   const special = specializeParams(def, inputs)
   if (special && special.refused) {
     const message = `${special.refused}: the chart does not compute a setting the indicator's own bounds refuse`

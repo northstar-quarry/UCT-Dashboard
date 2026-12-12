@@ -399,6 +399,9 @@ export default function IndicatorAlertPopover({
     // which one it was armed on, rather than inheriting whatever the compute
     // default happens to be on the day it fires.
     if (inputKeys.length) payload.params = params
+    // ⭐ (2026-12-12) the numbers this chart changed inside the formula: the alert is judged on the line the chart draws
+    const changed = (addressInstances.find((i) => i.instanceId === instanceId) || {}).numbers
+    if (changed && Object.keys(changed).length) payload.params = { ...(payload.params || {}), ...changed }
     // ⚠️ ONLY WHEN THERE IS ONE TO NAME. An absent `instance_id` is what every
     // legacy row has and it is never reported as orphaned, so an unnamed alert
     // behaves exactly as it did before this producer existed. `params_json` is
