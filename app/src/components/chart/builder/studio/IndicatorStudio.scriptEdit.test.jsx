@@ -26,7 +26,8 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
   return { ...real, settleJs: vi.fn(async (res) => {
     const definition = real.definitionFromScript({ source: res.script.source, name: res.script.name, reply: res.reply }, JS_META)
     return { definition, entry: { role: 'uct', kind: 'script-js', said: res.reply, lines: ['Runs on this chart.'],
-      jsScript: { source: res.script.source, name: res.script.name, runs: true, definition } } }
+      jsScript: { source: res.script.source, name: res.script.name, runs: true, definition,
+        ...(res.script.companion ? { companion: true } : {}) } } }
   }) }
 })
 
@@ -189,5 +190,53 @@ describe('the script lane closed to this account is said up front (L11)', () => 
     await act(async () => {})
     expect(screen.queryByTestId('create-indicator-script-lane-closed')).toBeNull()
     expect(fetchFn).not.toHaveBeenCalledWith(SCRIPT_LANE_PATH, expect.anything())
+  })
+})
+
+describe('(2026-12-12, canary multi_part-008) an indicator written beside the one being built', () => {
+  const PATCH = 'uct.authoring.patch/1'
+  const sma = (n) => ({ type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, { type: 'num', value: n }] })
+  const answer = (rev, ops, reply, more = {}) => ({ ok: true, disposition: 'change', turn: 'patch', reply, notUnderstood: [], unavailable: [],
+    envelope: { contract: PATCH, baseRevision: rev, disposition: 'change', ops, reply }, ...more })
+  const built = answer(0, [{ op: 'create', name: 'Two lines', placement: 'pane', primary: 'a',
+    outputs: [{ key: 'a', label: 'Fast', tree: sma(5) }, { key: 'b', label: 'Slow', tree: sma(20) }] }], 'Two averages.')
+  const moved = (companion) => answer(1, [{ op: 'remove_output', output: 'b' }], 'I took "Slow" out.', { secondIndicator: {
+    ok: true, turn: 'js', disposition: 'answer', reply: 'Slow, on its own scale.',
+    script: { source: jsSource(3), name: 'Stop line', ...(companion ? { companion: true } : {}) } } })
+  const send = async (words) => {
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: words } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    await act(async () => {})
+  }
+
+  it('can be added while the bench stays open, once, and the next turn still carries it', async () => {
+    store.calls.length = 0
+    const onClose = vi.fn()
+    const onChange = vi.fn()
+    const converse = vi.fn().mockResolvedValueOnce(built).mockResolvedValueOnce(moved(true))
+      .mockResolvedValue({ ok: true, disposition: 'answer', turn: 'noop', reply: 'Nothing changed.', notUnderstood: [], unavailable: [] })
+    mount({ converse, onClose, onChange })
+    await send('two averages')
+    await send('put the slow one on its own scale')
+    const add = await screen.findByTestId('create-indicator-beside-add')
+    await act(async () => { fireEvent.click(add) })
+    await act(async () => {})
+    expect(store.calls).toHaveLength(1)
+    expect(store.calls[0].doc).toMatchObject({ compute: { kind: 'script', source: jsSource(3) } })
+    expect(onChange).toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()                                   // the draft and the chat stay
+    expect(screen.queryByTestId('create-indicator-beside-add')).toBeNull()   // never added twice
+    expect(screen.getByTestId('create-indicator-standin').textContent).toContain('It is on your chart now')
+    await send('make the slow line red')
+    expect(converse.mock.calls[2][0].script).toMatchObject({ lane: 'js', source: jsSource(3), companion: true })
+  })
+
+  it('CONTROL: a script that is no companion is not offered beside the bench', async () => {
+    const converse = vi.fn().mockResolvedValueOnce(built).mockResolvedValueOnce(moved(false))
+    mount({ converse })
+    await send('two averages')
+    await send('put the slow one on its own scale')
+    expect(await screen.findByTestId('create-indicator-standin')).toBeTruthy()
+    expect(screen.queryByTestId('create-indicator-beside-add')).toBeNull()
   })
 })

@@ -17194,13 +17194,27 @@ def _bench_output_words(view: Any) -> set:
 
 
 def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
-    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's, or
+    one of its lines or settings more fully than any line of the bench?
+
+    ⭐⭐ (2026-12-12) "make the histogram slope line orange", for a slope drawn beside a MACD: "histogram" is also a line of
+    the bench, and "slope" may still be in the bench's NAME, so the words reached the formula, which has no such line.
+    The title the words say most of is the one meant; a tie stays with the bench."""
     if not isinstance(message, str):
         return False
     said = _vocab_words(message)
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
-    return bool((said & names) - bench) and not (said & bench)
+    if (said & names) - bench and not (said & bench):
+        return True
+    _titles, captions = _script_strings(str(prior.get("source") or ""))
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    lines = [o.get("label") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping) and not o.get("role")]
+
+    def most(labels: List[Any]) -> int:
+        plain = [x.get("untrusted_text") if isinstance(x, Mapping) else x for x in labels]
+        return max((len(said & {w for w in _vocab_words(str(x or "")) if w not in _NAME_STOP}) for x in plain), default=0)
+    return most(captions) > most(lines)
 
 
 def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:
