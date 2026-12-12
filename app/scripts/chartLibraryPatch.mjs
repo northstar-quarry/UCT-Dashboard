@@ -19,8 +19,8 @@
 //      including when the index had not moved. A row is always created with its point's current
 //      index and only this function changes either, so an unmoved point needs no write.
 //   3. `businessDayConverter` parsed each 'YYYY-MM-DD' string through `Date` twice for every point
-//      of every series. The answer for a string never changes, so it is remembered; every call
-//      still returns its own fresh objects.
+//      of every series. The answer for a string never changes, so it is remembered, as ONE frozen
+//      answer every call for that string is handed (the library only reads it).
 //
 // PROOF. `src/__tests__/chartLibraryPatch.test.js` runs the shipped and the patched build side by
 // side through a long seeded sequence of data operations and compares what the public API reports
@@ -49,7 +49,16 @@ export const PATCHES = [
   {
     name: 'businessDayConverter remembers each date string',
     find: 'function ln(t){let i=t;if(m(t)&&(i=_n(t)),!Ki(i))throw new Error("time must be of type BusinessDay");const n=new Date(Date.UTC(i.year,i.month-1,i.day,0,0,0,0));return{Sf:Math.round(n.getTime()/1e3),xf:i}}',
-    replace: 'const uctDayMemo=new Map;function ln(t){const s="string"==typeof t;if(s){const c=uctDayMemo.get(t);if(void 0!==c)return{Sf:c.Sf,xf:{day:c.day,month:c.month,year:c.year}}}let i=t;if(m(t)&&(i=_n(t)),!Ki(i))throw new Error("time must be of type BusinessDay");const n=new Date(Date.UTC(i.year,i.month-1,i.day,0,0,0,0)),r=Math.round(n.getTime()/1e3);return s&&uctDayMemo.size<5e4&&uctDayMemo.set(t,{Sf:r,day:i.day,month:i.month,year:i.year}),{Sf:r,xf:i}}',
+    // ⚡ (2026-12-12, linked boards: the per-chart setData of a symbol switch) THE REMEMBERED ANSWER IS ONE FROZEN
+    // OBJECT, handed to every call for that string. Each call used to copy it into two fresh objects, and that was the
+    // largest single item of a daily chart's setData: in a CPU profile of 8 series x 1,200 daily points on the patched
+    // build, this function was 28% of the library's own time. The library only READS an internal time (`Sf`, and
+    // `xf.year/month/day` in its cache key and its date formatter); frozen, any write would throw in the library's
+    // strict code instead of moving another series' time. Measured on a GitHub runner, interleaved, 80 flips each:
+    // 8 series x 1,200 daily points 3.92 -> 3.39 ms per flip, x 3,000 10.29 -> 8.65 ms; intraday (numeric times, which
+    // never reach this function) 2.85 / 2.92, unchanged. (Rejected in the same run: remembering the conversion per
+    // frozen input POINT in a WeakMap: 19-51% SLOWER on points already seen, 50-95% on new ones.)
+    replace: 'const uctDayMemo=new Map;function ln(t){const s="string"==typeof t;if(s){const c=uctDayMemo.get(t);if(void 0!==c)return c}let i=t;if(m(t)&&(i=_n(t)),!Ki(i))throw new Error("time must be of type BusinessDay");const n=new Date(Date.UTC(i.year,i.month-1,i.day,0,0,0,0)),r=Math.round(n.getTime()/1e3);if(s&&uctDayMemo.size<5e4){const c=Object.freeze({Sf:r,xf:Object.freeze({day:i.day,month:i.month,year:i.year})});return uctDayMemo.set(t,c),c}return{Sf:r,xf:i}}',
     introduces: ['uctDayMemo'],
   },
   // ⭐ THE SERIES MARKERS PLUGIN COPIED THE WHOLE SERIES (2026-11-19). `createSeriesMarkers` (the

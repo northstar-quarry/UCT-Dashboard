@@ -231,6 +231,16 @@ function runtimeLane(def, rows, opts) {
     const code = (err && err.guard) || ENGINE_ERROR
     return refused(lane, code, (err && err.message) || err, err && err.limit ? { limit: err.limit } : {})
   }
+  // ⭐⭐ (2026-12-11, lane G strategy-002) A PLOT THE RUN WITHHELD BY NAME IS REFUSED BY THAT NAME, as the host lane's
+  // (`hostRefusalOf`): a strategy whose broker refused stands in without it and withholds every output a broker value
+  // reaches (`runtimeColumns.js` `withheldByTaint`, a column error), and that was read here as a column the run never
+  // computed, an `engine-error`. ⛔ Still the whole definition's refusal (NEVER A PARTIAL RESULT, above).
+  const errors = columnErrors(out)
+  const withheldWhole = Object.keys((def.compute && def.compute.outputs) || {}).filter((k) => errors[k])
+  if (withheldWhole.length) {
+    const first = errors[withheldWhole[0]]
+    return refused(lane, first.guard || first.status || ENGINE_ERROR, String(first.message || ''), { plots: withheldWhole })
+  }
   // every mapped plot computed, or the run is refused by name: a missing column is never a quiet gap
   const missing = Object.keys((def.compute && def.compute.outputs) || {}).filter((k) => !(out[k] && typeof out[k].length === 'number'))
   if (missing.length) {
