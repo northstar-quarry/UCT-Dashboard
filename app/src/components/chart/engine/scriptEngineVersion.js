@@ -524,7 +524,11 @@
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
  *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
  *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
-export const SCRIPT_ENGINE_VERSION = 106
+/** 107 = (fix/prior-day-at-the-open) THE PREVIOUS DAY'S LEVELS CHANGE AT 09:30 NEW YORK, as TradingView shows them. On an
+ *  intraday chart with extended hours, `request.security(own, "D", high[1], lookahead = barmerge.lookahead_on)` read the new
+ *  day from its first bar (04:00); every pre-market bar now shows the day before's until the first bar that starts at the
+ *  regular open. A plain daily read was right and is untouched. Rail: engine/priorDaySwitch.test.js. */
+export const SCRIPT_ENGINE_VERSION = 107
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
