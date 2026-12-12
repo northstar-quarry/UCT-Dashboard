@@ -1,0 +1,66 @@
+// app/src/components/chart/engine/runtime/__tests__/taSar.test.js
+//
+// ─── `ta.sar` IS TRADINGVIEW'S OWN PINE FUNCTION, BAR BY BAR (`ast/pineBuiltinSources.js`) ───
+//
+// Graded on our probe `vw-ta-sar` (Pine v6; NYSE:RDDT 684 and AMEX:SPY 8,525 daily bars from the listing) at four settings.
+// ⛔ `vw-ta-sar-spy-15` is not graded here: it does not start at the listing, where this lane draws nothing.
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
+import { lowerIrProgram } from '../lowerIr.js'
+import { execute } from '../vm.js'
+
+const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+const head = (v) => `//@version=${v}\n${v > 4 ? 'indicator' : 'study'}("t")\n`
+const build = (source, bars = [], more = { objectTrees: [] }) => buildRuntimeIr(source, { bars, inputs: {}, tf: 'D', basePeriod: 'D', ...more })
+const run = (source, bars, more) => {
+  const b = build(source, bars, more)
+  if (!b.ok) throw new Error(`${b.refusal.guard}: ${b.refusal.message} (line ${b.refusal.line})`)
+  const p = lowerIrProgram(b.ir, { historyFromListing: true })
+  const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((x) => x[k])))
+  return execute(p, { bars: bars.length, series, columns: p.columns, confirmed: true, barTimes: bars.map((x) => x.t) }).outputs.map((o) => Array.from(o))
+}
+const SETTINGS = ['0.02, 0.02, 0.2', '0.01, 0.02, 0.2', '0.02, 0.01, 0.1', '0.1, 0.1, 0.5']
+
+describe('ta.sar equals TradingView on every bar', () => {
+  it.each(['rddt', 'spy'])('Pine v6, %s daily: four settings, in the plot build and the drawing build', (sym) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(DIR, `vw-ta-sar-${sym}-1d-2026-12-10.json`), 'utf8'))
+    const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
+    const at = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const source = head(6) + SETTINGS.map((s) => `plot(ta.sar(${s}))`).join('\n')
+    for (const more of [{ objectTrees: [] }, { objectsInRun: true }]) {
+      const out = run(source, bars, more)
+      SETTINGS.forEach((s, i) => {
+        const bad = bars.filter((b, j) => {
+          const w = (at.get(b.t) || [])[i + 2]
+          return w == null || Number.isNaN(w) ? !Number.isNaN(out[i][j]) : !(Math.abs(out[i][j] - w) <= 1e-9 * Math.abs(w))
+        })
+        expect(bad.length, s).toBe(0)
+      })
+      expect(out[0].filter((x) => !Number.isNaN(x)).length).toBe(bars.length - 1)
+    }
+  }, 240000)
+})
+
+describe('⛔ where no capture says what it answers, it refuses by name', () => {
+  const guard = (v, body) => { const b = build(head(v) + body); return b.ok ? 'ok' : b.refusal.guard }
+  const S = 'ta.sar(0.02, 0.02, 0.2)'
+  it.each([
+    ['in an if', `x = 0.0\nif close > open\n    x := ${S}\nplot(x)`], ['in an arm', `plot(close > open ? ${S} : na)`],
+    ['in a function', `f() =>\n    ${S}\nplot(f())`], ['in a one-line function', `f() => ${S}\nplot(f())`],
+    ['after an and', `c = close > open and ${S} > close\nplot(c ? 1 : 0)`],
+    ['one such call leaves the others too', `plot(${S})\nplot(close > open ? ${S} : na)`],
+  ])('%s', (_, body) => { expect(guard(6, body)).toBe('pine:function') })
+  it.each([3, 4, 5])('Pine v%i', (v) => { expect(guard(v, `plot(${v > 4 ? S : S.slice(3)})`)).toBe('pine:function') })
+  it.each([
+    ['named arguments', 'plot(ta.sar(start = 0.02, inc = 0.02, max = 0.2))'], ['inputs', `s = input.float(0.02)\nplot(ta.sar(s, s, 0.2))`],
+    ['an if reads its value', `p = ${S}\nif p > close\n    label.new(bar_index, p, "x")\nplot(p)`],
+    ['beside another argument\'s ?:', `plot(${S}, color = close > open ? color.red : color.green)`],
+    ['in an if\'s own test', `if ${S} > close\n    label.new(bar_index, high, "x")\nplot(close)`],
+  ])('CONTROL: %s is served', (_, body) => { expect(guard(6, body)).toBe('ok') })
+  it('a script with a function of its own by that name keeps it', () => {
+    const bars = Array.from({ length: 5 }, (_, i) => ({ t: 1700006400 + i * 86400, o: 1, h: 2, l: 0, c: i, v: 1 }))
+    expect(run(`${head(4)}sar(a, b, c) => a + b + c\nplot(sar(1, 2, 3))`, bars)[0]).toEqual([6, 6, 6, 6, 6])
+  })
+})
