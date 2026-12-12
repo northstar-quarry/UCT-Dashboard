@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "UCT's own two reply lines say what the member sees (2026-12-12, canary BASE): a build with no line is told by what it draws, and a two-line script's edit is no rewrite. (OL-1, OL-2, OL-5 deleted 2026-12-12: the sentence they guarded is gone; a build that works is not reported on, see closing-line-dec12.json.)",
+ "mutants": [
+  {
+   "id": "OL-3",
+   "mutant": "a two-line script's edit is called a rewrite",
+   "file": "api/services/script_conversation.py",
+   "from": "    rewrote = total >= REWRITE_MIN_LINES and kept",
+   "to": "    rewrote = kept",
+   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"two_changed_lines\"",
+   "expectRed": "test_THE_FINDING_two_changed_lines_of_a_two_line_script_are_no_rewrite"
+  },
+  {
+   "id": "OL-4",
+   "mutant": "no rewrite is ever said",
+   "file": "api/services/script_conversation.py",
+   "from": "    rewrote = total >= REWRITE_MIN_LINES and kept",
+   "to": "    rewrote = False and kept",
+   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"longer_script\"",
+   "expectRed": "test_CONTROL_most_of_a_longer_script_rewritten_is_still_said"
+  },
+  {
+   "id": "OL-6",
+   "mutant": "a formula's table is never reported",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    if (req.lane === 'formula') return { ...out, ...formulaDrawings(req, bars, where) }",
+   "to": "    if (req.lane === 'formula') return out",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.formula.test.js",
+   "expectRed": "a table is counted as it is for a Pine script"
+  },
+  {
+   "id": "OL-7",
+   "mutant": "a formula's table over another symbol is not reported",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "      : formulaDrawings(req, bars, where).drawings",
+   "to": "      : undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.formula.test.js",
+   "expectRed": "a table over another symbol is counted once that symbol is supplied"
+  }
+ ]
+}

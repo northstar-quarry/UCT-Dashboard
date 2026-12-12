@@ -19,7 +19,9 @@ WANTED_IDS = {"divergence", "session_range", "anchored_vwap", "pivots_swings", "
               "volume_profile_slice", "mtf_read", "state_machine", "last_n_events", "gap_detection", "cross_confirmed",
               # (2026-12-09, plan D3) the cookbook grows: setups and studies members ask for by name
               "trend_template", "rs_line_new_high", "contraction_pullbacks", "fair_value_gap", "market_state_ftd",
-              "forward_returns_table", "pocket_pivot", "opening_range"}
+              "forward_returns_table", "pocket_pivot", "opening_range",
+              # (2026-12-12, canary session_seasonal-023, failed on every arm)
+              "half_days_holidays"}
 
 
 def test_every_asked_for_block_is_in_the_cookbook_and_whole():
@@ -129,6 +131,9 @@ def test_every_lane_carries_the_blocks_in_the_request_never_the_cached_system_bl
      "label pivot highs"),
     ("opening_range", ["opening range breakout on a 5 minute chart", "alert on a break of the opening range"],
      "the 30 minute opening range"),
+    ("half_days_holidays", ["Shade the half-days and holidays-adjacent sessions differently so I can ignore their volume",
+                            "mark early closes", "shade the day before a market holiday"],
+     "the first half of the day in a holiday rally"),
 ])
 def test_a_new_block_is_named_by_how_traders_say_it_and_not_by_a_near_miss(want, asks, near_miss):
     for ask in asks:

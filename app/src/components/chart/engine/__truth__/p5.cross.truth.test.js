@@ -26,6 +26,7 @@ import { crossSymbolAlertCode, STATUS } from '../evaluability'
 import { BARE_AMBIGUOUS } from '../otherSymbols'
 import * as registry from '../nativeRegistry'
 import CROSS from '../../builder/authoring/crossContext.json'
+import { withRuleColours } from '../../builder/paletteInputs'
 
 const FX = JSON.parse(fs.readFileSync(path.resolve(globalThis.process.cwd(), '..', 'tests/fixtures/ast/p5_cross_context_parity.json'), 'utf8'))
 
@@ -207,7 +208,8 @@ describe('P5 expressive outputs — colour rules and clouds, derived, synced, ed
     const v = compactView(imported, { revision: 0 }, GATE)
     expect(v.definition.outputs.find((o) => o.key === 'value').presentation.colorRule).toEqual({ rule: 'condition', when: 'value_c', up: '#00ff00', down: '#ff0000' })
     const r = ok(apply(imported, [{ op: 'set_color_rule', output: 'value', rule: 'condition', when: 'value_c', up: '#089981', down: '#F23645' }]))
-    expect(plotOf(r.definition, 'value')).toMatchObject({ colorMode: 'column:value_c', colorUp: '#089981', colorDown: '#F23645' })
+    // (2026-12-12) a rule the conversation sets stores its colours as settings; read through them, they are what was asked
+    expect(withRuleColours(plotOf(r.definition, 'value'), r.definition.inputs)).toMatchObject({ colorMode: 'column:value_c', colorUp: '#089981', colorDown: '#F23645' })
     const palette = { ...base, plots: base.plots.map((p) => (p.key === 'value' ? { ...p, colorMode: 'column:value_c', colorPalette: ['#00ff00', '#ff0000'] } : p)) }
     expect(apply(palette, [{ op: 'set_color_rule', output: 'value', rule: 'sign', up: '#089981', down: '#F23645' }]).errors[0].code).toBe('color:foreign')
   })

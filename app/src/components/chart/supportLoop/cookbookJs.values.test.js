@@ -20,6 +20,7 @@ import { resetScriptColumns, warmScriptLane } from '../engine/scriptColumns'
 import { readTree, readDefinition } from '../engine/jsLane/scriptReads.js'
 import { parseFormula } from '../engine/ast/parse'
 import { recipeBars } from './assistantRecipes'
+import { AFTER, BARS as HOLIDAY_BARS, daysOf } from '../../../testing/createIndicator/cookbookHolidays.testkit.js'
 import '../engine/jsLane/install.js'
 
 const ROOT = path.resolve(globalThis.process.cwd(), '..')
@@ -543,6 +544,10 @@ var failed = pc !== null && bar.close < pc * 0.98`,
       hand[12].v = 300
       expect(run('pocket_pivot', this, hand).pocketPivot[12]).toBe(0)
     },
+  },
+  half_days_holidays: {
+    returns: ['afterHoliday'],
+    check() { expect(daysOf(run('half_days_holidays', this, HOLIDAY_BARS).afterHoliday)).toEqual([AFTER, []]) },
   },
   opening_range: {
     inputs: { minutes: 30 },

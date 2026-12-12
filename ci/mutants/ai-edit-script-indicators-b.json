@@ -212,19 +212,19 @@
   },
   {
    "id": "AE-54",
-   "mutant": "R2-1(b): a build verb over words nothing recognises builds a new indicator from the words alone",
+   "mutant": "a short count after a script (\"show 10\") is a new indicator",
    "file": "api/services/definition_conversation.py",
-   "from": "            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK",
-   "to": "            return CARRIED_NEW",
+   "from": "            return CARRIED_EDIT if count_only and not _names_another",
+   "to": "            return CARRIED_EDIT if False and not _names_another",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
-   "expectRed": "nothing_recognises_is_asked_about"
+   "expectRed": "changes_something_is_never_asked"
   },
   {
    "id": "AE-55",
    "mutant": "R2-1(b): a build verb over a recognised indicator is asked about instead of built",
    "file": "api/services/definition_conversation.py",
-   "from": "            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK",
-   "to": "            return CARRIED_ASK",
+   "from": "_names_another_indicator(words, chart, can_add) else CARRIED_NEW\n",
+   "to": "_names_another_indicator(words, chart, can_add) else CARRIED_ASK\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "recognised_indicator_stays_a_new_one"
   },
@@ -257,9 +257,9 @@
   },
   {
    "id": "AE-59",
-   "mutant": "R3-2: a shared word alone that also names another indicator is an edit, not asked",
+   "mutant": "a shared word beside a named other indicator rewrites the script on screen",
    "file": "api/services/definition_conversation.py",
-   "from": "                return CARRIED_ASK\n            refers = True",
+   "from": "                return CARRIED_NEW\n            refers = True",
    "to": "                pass\n            refers = True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "shared_word_alone"
@@ -272,6 +272,114 @@
    "to": "        names_it = False",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "own_name_point_at_it"
+  },
+  {
+   "id": "AE-FU1",
+   "mutant": "a whole request typed after a script rewrites that script",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if _RECREATES.match(words) or _whole_request(words, said, its_names) or ",
+   "to": "        if _RECREATES.match(words) or ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "whole_request_after_a_script"
+  },
+  {
+   "id": "AE-FU2",
+   "mutant": "a long follow-up that goes on from the last one is a new indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "<= SHORT_EDIT_WORDS or _GOES_ON.search(words) or",
+   "to": "<= SHORT_EDIT_WORDS or",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "changes_something_is_never_asked"
+  },
+  {
+   "id": "AE-FU3",
+   "mutant": "a long request with a part of the script as its object is a new indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "_OPENS_ON_IT.match(words) \\\n",
+   "to": "False \\\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "changes_something_is_never_asked"
+  },
+  {
+   "id": "AE-FU4",
+   "mutant": "a short change the door recognises nothing in is asked about again",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):",
+   "to": "            if _names_another_indicator(words, chart, can_add):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "changes_something_is_never_asked"
+  },
+  {
+   "id": "AE-FU5",
+   "mutant": "a picture to recreate rewrites the script on screen",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if _RECREATES.match(words) or ",
+   "to": "        if ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "another_indicator_shown"
+  },
+  {
+   "id": "AE-FU6",
+   "mutant": "a correction in a long sentence is a new indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "            or _CORRECTS.search(words):",
+   "to": "            or False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "changes_something_is_never_asked"
+  },
+  {
+   "id": "AE-FU7",
+   "mutant": "every change offers a separate indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "intent == CARRIED_EDIT and stand_in is not None and could_mean_new(message):",
+   "to": "intent == CARRIED_EDIT and stand_in is not None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "could_be_new_and_only_then"
+  },
+  {
+   "id": "AE-FU8",
+   "mutant": "the pressed words are built as a formula, which takes the old script's place",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if trace.get(\"as_new\"):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "as_new_in_javascript"
+  },
+  {
+   "id": "AE-FU9",
+   "mutant": "the separate indicator is not marked to stand beside",
+   "file": "api/services/definition_conversation.py",
+   "from": "            result = as_companion(result)",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "as_new"
+  },
+  {
+   "id": "AE-FU10",
+   "mutant": "a named indicator the script does not hold rewrites it",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not names_it and _asks_for_its_own(words, prior):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "another_indicator_shown"
+  },
+  {
+   "id": "AE-FU11",
+   "mutant": "a table the script already draws is asked for as a new one",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return re.search(r\"\\btable\\b\", source, re.I) is None",
+   "to": "        return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "CONTROL_a_name_or_a_table"
+  },
+  {
+   "id": "AE-FU12",
+   "mutant": "\"remove the labels\" offers a separate indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if _CLEAR_EDIT.search(said) and",
+   "to": "        if False and",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "only_words_that_could"
   }
  ]
 }

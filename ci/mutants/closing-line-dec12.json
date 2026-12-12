@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the sentences UCT adds to a reply: what helps, or nothing, and always known as UCT's own.",
+ "mutants": [
+  {
+   "id": "CL-1",
+   "mutant": "nothing to report is reported",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return \" \".join(out) or None\n",
+   "to": "    return \" \".join(out) or \"Checked.\"\n",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "says_what_helps_or_nothing"
+  },
+  {
+   "id": "CL-2",
+   "mutant": "a state is said to have fired",
+   "file": "api/services/door_self_verify.py",
+   "from": "STATE_SHARE = 0.2",
+   "to": "STATE_SHARE = 9.0",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "says_what_helps_or_nothing"
+  },
+  {
+   "id": "CL-3",
+   "mutant": "a date of another year is said without it",
+   "file": "api/services/door_self_verify.py",
+   "from": "on.year != newest.year",
+   "to": "on.year > newest.year",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "of_another_year"
+  },
+  {
+   "id": "CL-4",
+   "mutant": "UCT's own lines are judged as the assistant's",
+   "file": "api/services/reply_claims.py",
+   "from": "r\"On\\s+the\\s+(?:last\\s+\\d+\\s+\\S+\\s+bars|newest\\s+bar),|",
+   "to": "r\"",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "known_as_ucts_own"
+  },
+  {
+   "id": "CL-5",
+   "mutant": "a long record is announced too",
+   "file": "api/services/door_self_verify.py",
+   "from": "SHORT_SERIES_DAYS = 730",
+   "to": "SHORT_SERIES_DAYS = 99999",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "where_a_short_series_starts"
+  },
+  {
+   "id": "CL-6",
+   "mutant": "UCT sends the member to the settings after the reply said to ask",
+   "file": "api/services/reply_voice_shape.py",
+   "from": " or _ASKS_TO_BE_TOLD.search(said):",
+   "to": ":",
+   "rail": "python -m pytest -q tests/test_reply_shape_dec11.py",
+   "expectRed": "after_the_reply_said_to_ask"
+  }
+ ]
+}

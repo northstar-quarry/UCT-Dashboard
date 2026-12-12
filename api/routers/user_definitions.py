@@ -407,7 +407,8 @@ def _scan_verdict_uncached(definition: Any) -> tuple:
     try:
         scan_definition.assert_scannable(definition or {})
     except scan_definition.ScanRefused as exc:
-        return (False, {"gate": exc.gate, "detail": exc.detail}), True
+        # a reason that can end by itself (a series not served right now) is asked again, never cached
+        return (False, {"gate": exc.gate, "detail": exc.detail}), not exc.passing
     except Exception as exc:  # noqa: BLE001
         # ⛔ NEVER let one bad row take the list down, and never call an
         # unclassifiable row scannable -- offering it is the failure this
@@ -705,6 +706,8 @@ class ConverseIn(BaseModel):
     #: request: ``{pine, errors, round}``, the script and the engine's own words. Untrusted and
     #: optional; `script_conversation.script_refusal` decides whether it is used.
     script_refusal: Optional[Any] = None
+    #: (2026-12-12) "Make this a separate indicator instead": the same words again, settled as a new indicator
+    as_new: bool = False
     #: ⭐⭐ G1 (2026-11-29) -- a picture of a chart sent with this turn: ``{media_type, data}`` (base64). Untrusted and
     #: optional; `definition_conversation.picture_of` checks it against the picture reader's own switch and file rules,
     #: and refuses a bad one by name, never a 422.
@@ -789,7 +792,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
-        readings=body.readings, script=body.script, working=body.working,
+        readings=body.readings, script=body.script, working=body.working, as_new=body.as_new,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks

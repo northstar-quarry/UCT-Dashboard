@@ -33,8 +33,9 @@ DECLARED = {
     "api/services/setup_history_calc.py": ("native", 1),
     # (2026-12-02 variety set) the door's shape probe (`holds_on_two_bars_in_a_row`): the model's member-typed condition
     # on seeded probe bars, to tell an event from a state, never a Pine document
-    # (2026-12-06, mixed-scale gate) +1: a new pane's model-built output trees on probe bars, to compare sizes
-    "api/services/definition_conversation.py": ("native", 2),
+    "api/services/definition_conversation.py": ("native", 1),
+    # (2026-12-12) a JavaScript scan's UCT data reads (`ScanData`): a bare read tree, never a Pine document
+    "api/services/screener/scan_script.py": ("native", 2),
     # (2026-12-12, fix lane G) the door's self-check: a JavaScript indicator's own `bar.tf('D')` read (a bare bar field on the daily
     # bars, `script_server_lane.read_tree`), never a Pine document
     "api/services/door_self_verify.py": ("native", 1),

@@ -40,3 +40,40 @@ def test_a_refused_program_in_a_turn_leaves_the_line(door, monkeypatch, caplog):
         r = sjs.js_turn("plot zones", user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0, contract_id="uct.authoring.patch/1")
     assert r["ok"] is True and "[converse:js] a script answer was refused: no-indicator-call | came back" in caplog.text
     assert "source:9" in caplog.text and "var x" not in caplog.text
+
+
+def refusal_sentences():
+    """Every sentence the script checks can turn a program down with, read from their source, its filled-in parts as X."""
+    import ast
+    import inspect
+    from api.services import pine_authoring, script_conversation
+    funcs = [sjs.shape_problem, sjs.reads_problem, sjs._past_value_problem, sjs._breakout_problem, sjs.timeframe_problem,
+             sjs.program_check, sjs.output_problem, pine_authoring.compile_problem, pine_authoring.script_problem]
+
+    def text(node):
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else ""
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) else "X" for v in node.values)
+        if isinstance(node, ast.BinOp):
+            return text(node.left) + text(node.right)
+        return ""
+    said = {}
+    for fn in funcs:
+        for node in ast.walk(ast.parse(inspect.getsource(fn).lstrip())):
+            if isinstance(node, ast.Return) and node.value is not None:
+                first = node.value.elts[0] if isinstance(node.value, ast.Tuple) else node.value
+                for part in ([first.body, first.orelse] if isinstance(first, ast.IfExp) else [first]):
+                    if len(text(part)) > 12:
+                        said[text(part)] = fn.__name__
+    said[script_conversation.CUT_LINE.format(tokens="9,000", what="program")] = "cut_problem"
+    said[sjs.FUND_FINANCIAL_WHY.format(sym="SPY", ids="X")] = "fund_financial_problem"
+    return said
+
+
+def test_every_check_that_can_turn_a_script_down_has_its_own_code():
+    said = refusal_sentences()
+    assert len(said) >= 28, len(said)                                        # the reader still finds them
+    assert {fn: s for s, fn in said.items() if door_repair_log.problem_code(s) == "other"} == {}
+    assert door_repair_log.problem_code("the program stops with an error when UCT runs it: SECRET") == "throws"
+    assert door_repair_log.problem_code("a sentence nobody wrote") == "other"

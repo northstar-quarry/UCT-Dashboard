@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from api.services import door_self_verify as dsv
-from tests.test_js_mixed_scale import META, PF
 
+META = {"outputs": {"pf": {"type": "line"}, "trades": {"type": "line"}}}
+PF = [1.0 + 0.02 * i for i in range(30)]
 SRC = Path(dsv.__file__).resolve().parent
 FACTS = {"bars": 260, "sym": "AAPL", "tf": "D"}
 INSTRUCTIONS = ["leave it out and say so in `reply` and `not_built`", "draw only the series on one scale", "use set_levels",
@@ -33,13 +34,13 @@ def _codes(name):
     return out
 
 
-def test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction():
-    found = dsv.check_scale(META, {"pf": PF, "trades": [float(i) for i in range(30)]}, [])
+def test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_never_as_an_instruction():
+    """Advice only (`check_one_scale`): on the canary every repair of it hid or rescaled a line the member asked for."""
+    found = dsv.check_one_scale(META, {"pf": PF, "trades": [float(i) for i in range(30)]})
     assert [f.code for f in found] == ["mixed-scale"]
-    said = dsv.off_line(FACTS, found)
-    assert "in the same pane, so the smaller one looks nearly flat." in said and dsv.member_safe(said)
+    said = dsv.advice_line(dsv.Verdict(ran=True, advice=found))
+    assert "shares a pane with" in said and "looks almost flat there" in said and dsv.member_safe(said)
     assert dsv.NOT_AS_EXPECTED not in said and "not_built" not in said
-    assert "Draw only the series on one scale" in dsv.repair_note(FACTS, found) and "`not_built`" in dsv.repair_note(FACTS, found)
 
 
 def test_every_code_a_check_can_raise_is_registered_with_its_member_words():

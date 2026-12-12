@@ -456,6 +456,19 @@ def _typed_in(meta: Any, bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+#: a drawing the program may make when its event comes
+_DRAWS_RX = re.compile(r"\bbar\s*\.\s*(?:label|line|box|table)\s*\(")
+
+
+def blank_on_probe(problem: Any, source: Any) -> bool:
+    """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
+    state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
+    was refused, the turn ended with nothing and the member read "I ran out of time". A program with no output and no drawing
+    call at all is still a problem: nothing in it can ever draw."""
+    said = str(problem or "")
+    return "no number on any of UCT's" in said or ("draws nothing when UCT runs" in said and bool(_DRAWS_RX.search(str(source or ""))))
+
+
 def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[str]:
     """⭐⭐ (2026-12-10, picture round 5) A PROGRAM THAT RUNS BUT DRAWS NOTHING: no output and no drawing, or a
     line / histogram / area / step output with no number on any probe bar (NaN, or nothing, everywhere). The
@@ -525,7 +538,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     if empty:
         return empty, None
     if meta.get("pane") != "price":
-        return None, mixed_scale_hint(meta, result.get("columns") or {})
+        # (2026-12-12) lines of far apart sizes in one pane are the self-check's advice, never sent back (`check_one_scale`)
+        return None, None
     low = min(b["l"] for b in bars)
     high = max(b["h"] for b in bars)
     for key, spec in (meta.get("outputs") or {}).items():
@@ -542,46 +556,6 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
                           f"keep the price part on 'price', leave that series out and say in `reply` and `not_built` "
                           f"that it is an indicator of its own; when it draws nothing at price, set pane: 'own'")
     return None, None
-
-
-#: ⭐⭐ (2026-12-06, Deepvue h2h fault "mixed-scale series in one pane") Deepvue IM177 drew the trade count (tens) in the
-#: same pane as the profit factor (about 1): the factor read as a flat line on the floor. Two visible series of one pane
-#: whose largest sizes are this many times apart are on different scales; the program is sent back once with the hint.
-MIXED_SCALE_RATIO = 10.0
-
-
-def mixed_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[Tuple[str, float, str, float]]:
-    """``(the larger series, its largest value, the smaller, its largest value)`` of an own-pane program whose visible
-    series sit on scales at least ``MIXED_SCALE_RATIO`` apart, or None."""
-    sizes: List[Tuple[float, str]] = []
-    for key, spec in (meta.get("outputs") or {}).items():
-        if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "histogram", "area") or spec.get("hidden"):
-            continue
-        values = [abs(v) for v in columns.get(key) or [] if isinstance(v, (int, float)) and v == v]
-        if len(values) >= 10 and max(values) > 0:
-            sizes.append((max(values), key))
-    if len(sizes) < 2:
-        return None
-    sizes.sort()
-    (small, s_key), (big, b_key) = sizes[0], sizes[-1]
-    if big / small < MIXED_SCALE_RATIO:
-        return None
-    return b_key, big, s_key, small
-
-
-#: what the assistant is told to do about it; ⛔ never part of a finding's sentence, which a member may read
-MIXED_SCALE_REPAIR = ("Draw only the series on one scale in the pane and show the other as a number (a table cell or a "
-                      "label on the last bar), or leave it out and say so in `reply` and `not_built`.")
-
-
-def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
-    """The repair hint for `mixed_scale`, or None. For the assistant only."""
-    hit = mixed_scale(meta, columns)
-    if hit is None:
-        return None
-    b_key, big, s_key, small = hit
-    return (f"the outputs `{b_key}` (up to {big:.4g}) and `{s_key}` (up to {small:.4g}) share one pane at scales "
-            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line. {MIXED_SCALE_REPAIR}")
 
 
 #: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes
@@ -1387,6 +1361,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    from api.services.script_conversation import first_draft_noted
+    messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
@@ -1613,8 +1589,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             checked = door_self_verify.line_for(verdict)
-            if checked and checked not in said:
-                said = f"{said} {checked}".strip()
+            for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
+                if note and note not in said:
+                    said = f"{said} {note}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -1688,16 +1665,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
             # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
-            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace and
-            # gets its repair while a call is left, told what the registry holds and to build it
+            # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace
+            # (2026-12-12: only there; `definition_conversation.claimed_limits` says why it is no longer a repair)
             from api.services import capability_registry
             limits = capability_registry.false_limits(" ".join([reply] + _not_built_texts(answer)), "js")
             if limits:
                 trace["js"]["false_limit"] = capability_registry.trace_entry(limits)
-                if extra_state["attempts"] < MAX_CALLS:
-                    messages = _with_repair(messages, tool_use_id, answer,
-                                            "[js:false-limit] " + capability_registry.repair_note(limits, "js"))
-                    continue
             # ⭐⭐ (2026-12-05, capability matrix sealed half) a read the member named by its catalogue name is the read
             # built, never another economic series in its place (`definition_conversation.named_read_substitute`): a
             # VALUE gate, hard. The repair while a call is left; on the last call the program is refused, never shipped
@@ -1757,6 +1730,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             scale = None
             if problem is None and not answered:
                 problem, scale = program_check(source)
+                if blank_on_probe(problem, source):
+                    # the chart's OWN bars decide (`verified`, below): blank there too, the program is sent back once and, if
+                    # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested
+                    trace["js"]["blank_on_probe"] = True
+                    problem = None
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
             # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS

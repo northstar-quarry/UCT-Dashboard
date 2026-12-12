@@ -141,8 +141,8 @@
       "id": "RS-6",
       "mutant": "a reply that names its settings gets a second settings line",
       "file": "api/services/reply_voice_shape.py",
-      "from": "    if not isinstance(said, str) or not said.strip() or _SETTINGS.search(said):",
-      "to": "    if not isinstance(said, str) or not said.strip():",
+      "from": "not said.strip() or _SETTINGS.search(said) or _ASKS_TO_BE_TOLD.search(said):",
+      "to": "not said.strip() or _ASKS_TO_BE_TOLD.search(said):",
       "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reply_that_already_names_its_settings\"",
       "expectRed": "test_CONTROL_a_reply_that_already_names_its_settings"
     },

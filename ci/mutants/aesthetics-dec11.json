@@ -69,8 +69,8 @@
       "id": "CK-2",
       "mutant": "the reply never offers the thinning",
       "file": "api/services/door_self_verify.py",
-      "from": "    offer = advice_line(verdict)",
-      "to": "    offer = None",
+      "from": "(verified_line(verdict.facts), advice_line(verdict))",
+      "to": "(verified_line(verdict.facts), None)",
       "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_REGRESSION\"",
       "expectRed": "test_THE_REGRESSION"
     },
