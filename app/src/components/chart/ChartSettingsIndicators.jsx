@@ -247,7 +247,8 @@ import {
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
 import { labelSpacingOn } from './engine/objectLabelSpread.js'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { drawsHouseTable, tablePanelOn, tablePositionOf, TABLE_PLACES } from './engine/objectTableLook.js'
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTablePanel, setInstanceTablePosition, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3581,6 +3582,42 @@ export default function ChartSettingsIndicators({
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ (2026-12-12) the panel behind a table that names no background (`engine/objectTableLook.js`), on by default. A
+    // JavaScript indicator's drawings are known only once it runs, so the row is offered where its source draws a table
+    if (drawsHouseTable(def) && (def.compute.kind === 'script' ? /\.table\s*\(/.test(def.compute.source || '')
+      : (def.objects && Array.isArray(def.objects.ops) && def.objects.ops.some((o) => o && o.family === 'table')))) {
+      const panel = tablePanelOn(def, inst)
+      rows.push(
+        <div className={styles.insField} data-field="__tablePanel__" data-measure="compact" key="table-panel">
+          <span className={styles.insFieldLabel}>Table background</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={panel} aria-label={`${row.label} table background`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceTablePanel(settings, row.instanceId, !panel)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+        <div className={styles.insField} data-field="__tablePosition__" data-measure="medium" key="table-position">
+          <span className={styles.insFieldLabel}>Table position</span>
+          <span className={styles.insFieldCtl}>
+            <select
+              className={styles.indSelect} value={tablePositionOf(def, inst) || ''} aria-label={`${row.label} table position`}
+              onChange={(e) => {
+                const next = setInstanceTablePosition(settings, row.instanceId, e.target.value || null)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            >
+              <option value="">As built</option>
+              {TABLE_PLACES.map(([k, words]) => <option key={k} value={k}>{words}</option>)}
+            </select>
           </span>
         </div>,
       )

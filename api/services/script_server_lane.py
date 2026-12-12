@@ -197,6 +197,39 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
                  "__uctNeed.push(k); return '{}'; }")
 
 
+#: the chart's own default body of a label or box a script gave none (``objectDefaults.js``: Pine's blue)
+_DEFAULT_LABEL_BODY, _DEFAULT_BOX_BODY = "#2962FF", "#2962FF33"
+
+
+def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
+    """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
+    ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
+    with no colour is left out: the chart picks one that reads (``objectTextContrast.js``). One row per distinct
+    (kind, colour, under)."""
+    out: Dict[Any, Dict[str, Any]] = {}
+
+    def add(kind: str, text: Any, color: Any, under: List[Any]) -> None:
+        if not isinstance(text, str) or not text.strip() or not isinstance(color, str) or len(out) >= limit:
+            return
+        layers = [c for c in under if isinstance(c, str) and c]
+        out.setdefault((kind, color, *layers), {"kind": kind, "text": text[:40], "color": color, "under": layers})
+
+    for d in drawings if isinstance(drawings, list) else []:
+        if not isinstance(d, Mapping):
+            continue
+        p = d.get("props") if isinstance(d.get("props"), Mapping) else {}
+        if d.get("kind") == "table":
+            for c in d.get("cells") or []:
+                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+                add("cell", q.get("text"), q.get("text_color"), [p.get("bgcolor"), q.get("bgcolor")])
+        elif d.get("kind") == "label":
+            add("label", p.get("text"), p.get("textcolor"),
+                [] if p.get("style") == "none" else [p.get("color") or _DEFAULT_LABEL_BODY])
+        elif d.get("kind") == "box":
+            add("box", p.get("text"), p.get("text_color"), [p.get("bgcolor") or _DEFAULT_BOX_BODY])
+    return list(out.values())
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
         raw_drawings: bool = False) -> Dict[str, Any]:
@@ -292,6 +325,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
+                         "texts": drawn_texts(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

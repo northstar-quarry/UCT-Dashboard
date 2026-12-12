@@ -1000,6 +1000,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
             verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
                                                           runtime_permitted=_rd.pane_permitted(None, user_id))
+            if prior:
+                # (2026-12-12) an edit never recolours the member's own script: how it already reads is not this turn's
+                verdicts[pine].advice = [f for f in verdicts[pine].advice
+                                         if f.code != door_self_verify.TEXT_UNREADABLE]
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
         # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)
@@ -1250,6 +1254,14 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if read_guarded != pine:
             trace["script"]["empty_array_reads"] = True
             pine = read_guarded
+        # ⭐⭐ (2026-12-12, lane V, dev set A) and a table cell with no text colour, which Pine draws near-black, is given
+        # one that reads on its background, with no call; a cell the member's own script already held is never touched
+        # (and, 2026-12-12, a table with no background is given a panel to sit on)
+        inked = pine_authoring.name_table_panels(pine, (prior or {}).get("source"))
+        inked = pine_authoring.name_cell_text_colours(inked, (prior or {}).get("source"))
+        if inked != pine:
+            trace["script"]["cell_text_colour"] = True
+            pine = inked
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)

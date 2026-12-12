@@ -22,8 +22,9 @@
 // C3A's markers: the container, the two coordinate functions and the frame
 // scheduler. A host that cannot provide them gets no drawings and no error —
 // the columns, the legend and the scan are untouched.
-import { paintObjects, layoutTables, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
-import { renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
+import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
+import { AUTO_POSITION, BESIDE, cornerFor } from './objectTableCorner.js'
+import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
 
@@ -140,6 +141,33 @@ export function createObjectLayer(host) {
   let tableStats = { tables: 0, cells: 0, skipped: 0 }
   let lastRightInset = null
 
+  // ⭐⭐ (2026-12-12) A TABLE NOBODY PLACED TAKES THE CORNER THAT HIDES LEAST (`objectTableCorner.js`): chosen when it is first
+  // drawn and again once a pan or zoom has settled, never on the frames in between.
+  let lastFit = null
+  let corner = null
+  let besideX = null
+  const placeStyle = (p) => (p === BESIDE ? { ...anchorStyle(TABLE_ANCHORS.top_left), left: `${Math.round(besideX || 0)}px` } : anchorStyle(TABLE_ANCHORS[p]))
+  let settle = 0
+  const placeAuto = (map, pane, w, h) => {
+    if (typeof map.tableRoom !== 'function') return
+    const el = typeof tableRoot.querySelectorAll === 'function' ? tableRoot.querySelector('[data-uct-table-auto]') : null
+    const size = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
+    if (!size || !size.w || !size.h) return
+    const top = pane ? Math.max(pane.top, Number(ins.top) || 0) : Number(ins.top) || 0
+    const area = { left: 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
+    let next = corner
+    let room = null
+    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, ...room }) } catch { return }
+    if (next === corner && next !== BESIDE) return
+    corner = next
+    besideX = room.beside
+    for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) {
+      for (const k of ['left', 'right', 'top', 'bottom', 'transform']) t.style[k] = ''
+      Object.assign(t.style, placeStyle(corner))
+      t.setAttribute('data-uct-table-position', corner)
+    }
+  }
+
   const draw = () => {
     frame = 0
     if (dead || !state) return
@@ -181,6 +209,17 @@ export function createObjectLayer(host) {
     // short for this layer's tallest corner stack falls back to the PRICE pane
     // (`map.mainPane`), then to the whole container, exactly as before.
     const okRect = (r) => !!r && Number.isFinite(r.top) && Number.isFinite(r.height) && r.height > 0
+    // ⭐⭐ (2026-12-12) OUR OWN TABLE STAYS WITH ITS INDICATOR: in a pane too short for it, it first gives up the room inside
+    // its edge, then its text size; only then does it move, and then it says whose it is. Worked out once per size of pane.
+    const fitKey = okRect(map.pane) && okRect(map.mainPane) && map.pane.top !== map.mainPane.top ? `${Math.round(map.pane.height)}` : ''
+    if (tables.some((t) => t.name) && fitKey !== lastFit && typeof tableRoot.querySelectorAll === 'function') {
+      lastFit = fitKey
+      const mine = [...tableRoot.querySelectorAll('[data-uct-object-table]')]
+      const stays = () => fitKey === '' || ownStackHeight() + 2 * TABLE_MARGIN_EDGE <= map.pane.height
+      const tighten = (level) => mine.forEach((el) => tightenTable(el, level))
+      mine.forEach((el) => nameTable(el, false))
+      if (![0, 1, 2].some((level) => { tighten(level); return stays() })) { tighten(0); mine.forEach((el) => nameTable(el, true)) }
+    }
     const need = ownStackHeight()
     const fits = (r) => okRect(r) && (need === 0 || need + 2 * TABLE_MARGIN_EDGE <= r.height)
     const pane = fits(map.pane) ? map.pane : fits(map.mainPane) ? map.mainPane : null
@@ -226,6 +265,13 @@ export function createObjectLayer(host) {
       tableRoot.setAttribute('data-uct-tables-fit',
         fit.scaled ? `${fit.factor.toFixed(3)}${fit.wrap ? ':wrap' : ''}` : 'none')
       setPaneScaled(String((host.instanceId) || '1'), !!fit.scaled)
+    }
+    if (tables.some((t) => t.auto)) {
+      if (corner === null) placeAuto(map, pane, w, h)
+      else {
+        clearTimeout(settle)
+        settle = setTimeout(() => { if (!dead) { placeAuto(mapping() || map, pane, w, h); restackTables(container) } }, 400)
+      }
     }
     if (tables.length) restackTables(container)
     const ctx = canvas.getContext ? canvas.getContext('2d') : null
@@ -280,12 +326,15 @@ export function createObjectLayer(host) {
       const changed = next !== state || signature !== lastSig
       state = next || null
       lastSig = signature
-      tables = state ? layoutTables(state) : []
+      tables = (state ? layoutTables(state) : []).map((t) => (t.position !== AUTO_POSITION ? t
+        : { ...t, auto: true, position: corner || 'top_right', anchor: TABLE_ANCHORS[corner === BESIDE ? 'top_left' : corner || 'top_right'] }))
       // ⛔ REBUILT ON STATE, AND ONLY ON STATE — including the state going away,
       // which is what takes a switched-off indicator's dashboard off the pane.
       // A layer that stopped updating but left its last table there reads as
       // "the indicator is still on", the ghost-state defect `clear()` exists for.
       tableStats = renderTables(tableRoot, tables, doc)
+      if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
+      lastFit = null
       restackTables(container)
       if (tableRoot.setAttribute) {
         tableRoot.setAttribute('data-uct-tables-drawn', JSON.stringify(tableStats))
@@ -330,6 +379,7 @@ export function createObjectLayer(host) {
     tableStats: () => tableStats,
     clear() {
       dead = true
+      clearTimeout(settle)
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []

@@ -1239,7 +1239,7 @@ const OPS = {
     if (m.objects && !was) {
       throw err('table:foreign', 'This indicator already draws imported chart objects; a table is not added over them here.')
     }
-    const spec = { position: op.position || (was && was.position) || 'top_right', cells: op.cells.map((c) => ({ ...c })) }
+    const spec = { position: op.position || (was && was.position) || 'auto', cells: op.cells.map((c) => ({ ...c })) }
     const problem = tableSpecProblem(spec, outputTypes(m))
     if (problem) throw err('table:invalid', problem)
     writeTable(st, spec)

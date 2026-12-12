@@ -706,6 +706,164 @@ def flatten_colour_choices(script: Any) -> Any:
     return "\n".join(lines)
 
 
+#: ⭐⭐ (2026-12-12, lane V, dev set A strategy-012) A TABLE CELL THAT NAMES NO TEXT COLOUR IS DRAWN IN PINE'S NEAR-BLACK
+#: (`color.black`, #363A45, TradingView's own default in v4, v5 and v6: `objectDefaults.js`), unreadable on a dark chart or
+#: panel. A member's pasted script keeps that; a script the ASSISTANT writes names a colour that reads, put here.
+_CELL_CALL = re.compile(r"(?<![\w.])(?P<obj>[A-Za-z_]\w*)\.cell\(")
+_NAMED_ARG = re.compile(r"^([A-Za-z_]\w*)[ \t]*=(?!=)\s*(.*)$", re.S)
+_INKS = ("#D1D4DC", "#131722", "#FFFFFF")
+_CELL_ARGS = ("table_id", "column", "row", "text", "width", "height", "text_color", "text_halign", "text_valign",
+              "text_size", "bgcolor")
+_TABLE_ARGS = ("position", "columns", "rows", "bgcolor")
+
+
+def _comments_blanked(blanked: str) -> str:
+    """Code whose strings are already blanked, with its comments blanked too, the same length."""
+    return re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), blanked)
+
+
+def _by_name(args: List[str], names: Tuple[str, ...]) -> Dict[str, str]:
+    """A call's arguments by parameter name, positional ones first."""
+    out: Dict[str, str] = {}
+    for k, a in enumerate(args):
+        m = _NAMED_ARG.match(a)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+        elif k < len(names):
+            out[names[k]] = a.strip()
+    return out
+
+
+def _colours_of(expr: Optional[str], code: str, depth: int = 0) -> Optional[List[str]]:
+    """Every colour an expression can be, `#RRGGBBAA` (``na`` is fully clear), or None when one cannot be read here."""
+    from api.services.reply_claims import PINE_COLOURS
+    expr = _unwrap(expr or "na")
+    if depth > 4:
+        return None
+    t = _ternary(expr)
+    if t is not None:
+        a, b = _colours_of(t[1], code, depth + 1), _colours_of(t[2], code, depth + 1)
+        return None if a is None or b is None else a + b
+    if expr == "na" or "chart.bg_color" in expr:        # (the chart's own background reads as the chart)
+        return ["#00000000"]
+    if re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", expr):
+        return [expr if len(expr) == 9 else expr + "FF"]
+    m = re.fullmatch(r"color\.(\w+)", expr)
+    if m:
+        return [PINE_COLOURS[m.group(1)] + "FF"] if m.group(1) in PINE_COLOURS else None
+    m = re.match(r"(color\.new|color\.rgb|input\.color|input)\(", expr)
+    got = _call_args(expr, m.end()) if m else None
+    if got and got[1] == len(expr):
+        args = list(_by_name(got[0], ("a", "b", "c", "d")).values())
+        if m.group(1).startswith("input"):
+            return _colours_of(args[0], code, depth + 1) if args else None
+        nums = [float(a) if re.fullmatch(r"\d+(?:\.\d+)?", a) else None for a in args]
+        if m.group(1) == "color.new" and len(args) == 2 and nums[1] is not None:
+            base = _colours_of(args[0], code, depth + 1)
+            alpha = f"{round((1 - min(nums[1], 100) / 100) * 255):02X}"
+            return None if base is None else [c[:7] + alpha for c in base]
+        if m.group(1) == "color.rgb" and len(args) in (3, 4) and None not in nums:
+            alpha = round((1 - min(nums[3] if len(nums) == 4 else 0, 100) / 100) * 255)
+            return ["#" + "".join(f"{min(255, round(n)):02X}" for n in nums[:3]) + f"{alpha:02X}"]
+        return None
+    if re.fullmatch(r"[A-Za-z_]\w*", expr):
+        said = re.findall(rf"(?m)^[ \t]*(?:var[ \t]+)?(?:color[ \t]+)?{expr}[ \t]*:?=(?!=)[ \t]*(.+?)[ \t]*$", code)
+        return _colours_of(said[0], code, depth + 1) if len(said) == 1 else None
+    return None
+
+
+def _ink_for(cell: Optional[str], table: Optional[str], code: str) -> Optional[str]:
+    """The text colour that reads on a cell: the chart's own (`chart.fg_color`, light or dark theme) when the chart shows
+    through, else the house ink that reads best on every colour the panel can be. None when none is known to."""
+    from api.services import door_self_verify as dsv
+    cells, tables = _colours_of(cell, code), _colours_of(table, code)
+    if cells is None or (tables is None and any(int(c[7:], 16) < 255 for c in cells)):
+        return None
+    stacks = [[t, c] for c in cells for t in (tables or ["#00000000"])]
+    if all(all(int(x[7:], 16) < 128 for x in s) for s in stacks):
+        return "chart.fg_color"
+    if any(all(int(x[7:], 16) < 128 for x in s) for s in stacks):
+        return None                                      # a solid panel on some bars, the chart on others
+    reads = {ink: min(dsv.contrast(ink, dsv.backdrop(s)) for s in stacks) for ink in _INKS}
+    best = next((ink for ink in _INKS if reads[ink] >= 4.5), max(_INKS, key=reads.get))     # 4.5:1: body text, WCAG AA
+    return best if reads[best] >= dsv.TEXT_CONTRAST_MIN else None
+
+
+#: ⭐⭐ (2026-12-12, lane V, A2m canary pine_edit-010) the panel a table the ASSISTANT writes sits on when it names none: the
+#: chart's own background, nearly solid, in any theme. Pine's own default is clear, so its text lay over the candles
+TABLE_PANEL = "color.new(chart.bg_color, 10)"
+#: and its edge, where it draws no lines of its own: a panel with none read as candles cut off
+TABLE_EDGE = "frame_color = color.new(color.gray, 50), frame_width = 1"
+#: a table this long or wide covers the newest bars at Pine's normal text size
+_LONG_ROWS, _WIDE_CELLS = 8, 24
+
+
+def name_table_panels(script: Any, prior: Any = None) -> Any:
+    """Every ``table.new`` the assistant wrote with no ``bgcolor``, given ``TABLE_PANEL``, and the cells of a long table
+    that name no ``text_size`` written small. A table the member's own script (``prior``) already made is left alone,
+    cells and all: pasted Pine keeps TradingView's look."""
+    if not isinstance(script, str) or "table.new(" not in script:
+        return script
+    code = _comments_blanked(_strings_blanked(script))
+    held = re.sub(r"\s+", "", prior) if isinstance(prior, str) else ""
+    edits, small = [], set()
+    for m in re.finditer(r"(?:(?P<name>\w+)[ \t]*:?=[ \t]*)?(?<![\w.])table\.new\(", code):
+        got = _call_args(code, m.end())
+        if not got or (held and re.sub(r"\s+", "", script[m.end() - len("table.new("):got[1]]) in held):
+            continue
+        args = _by_name(got[0], _TABLE_ARGS)
+        words = "" if "bgcolor" in args else f", bgcolor = {TABLE_PANEL}"
+        if not {"frame_color", "frame_width", "border_color", "border_width"} & set(args):
+            words += f", {TABLE_EDGE}"
+        if words:
+            edits.append((got[1] - 1, words))
+        size = [int(args[k]) if re.fullmatch(r"\d+", args.get(k, "")) else 0 for k in ("rows", "columns")]
+        if m.group("name") and (size[0] >= _LONG_ROWS or size[0] * size[1] >= _WIDE_CELLS):
+            small.add(m.group("name"))
+    for m in _CELL_CALL.finditer(code) if small else []:
+        got = _call_args(code, m.end())
+        method = m.group("obj") != "table"
+        args = _by_name(got[0], _CELL_ARGS[1:] if method else _CELL_ARGS) if got else {}
+        if got and (m.group("obj") if method else args.get("table_id")) in small and "text_size" not in args:
+            edits.append((got[1] - 1, ", text_size = size.small"))
+    for at, words in sorted(edits, reverse=True):
+        script = script[:at] + words + script[at:]
+    return script
+
+
+def name_cell_text_colours(script: Any, prior: Any = None) -> Any:
+    """Every table cell the assistant wrote with a text and no ``text_color``, given one that reads on its background. A
+    cell already in ``prior`` (the member's script, on an edit) is left as it was, and so is one whose background cannot
+    be read here (the self-check runs the script and looks: `door_self_verify.check_text_contrast`)."""
+    if not isinstance(script, str) or ".cell(" not in script:
+        return script
+    code = _comments_blanked(_strings_blanked(script))
+    held = re.sub(r"\s+", "", prior) if isinstance(prior, str) else ""
+    tables: Dict[str, List[str]] = {}
+    for m in re.finditer(r"(?m)^[ \t]*(?:var[ \t]+)?(?:table[ \t]+)?(\w+)[ \t]*:?=[ \t]*table\.new\(", code):
+        got = _call_args(code, m.end())
+        tables.setdefault(m.group(1), []).append(_by_name(got[0], _TABLE_ARGS).get("bgcolor", "na") if got else "?")
+    edits = []
+    for m in _CELL_CALL.finditer(code):
+        got = _call_args(code, m.end())
+        if not got or (m.group("obj") != "table" and m.group("obj") not in tables):
+            continue
+        method = m.group("obj") != "table"
+        args = _by_name(got[0], _CELL_ARGS[1:] if method else _CELL_ARGS)
+        shown = args.get("text")
+        if not shown or shown in ('""', "''") or "text_color" in args:
+            continue
+        if held and re.sub(r"\s+", "", script[m.start():got[1]]) in held:
+            continue
+        panels = tables.get(m.group("obj") if method else args.get("table_id", ""), [])
+        ink = _ink_for(args.get("bgcolor"), panels[0] if len(panels) == 1 else "?", code)
+        if ink:
+            edits.append((got[1] - 1, f", text_color = {ink}"))
+    for at, words in reversed(edits):
+        script = script[:at] + words + script[at:]
+    return script
+
+
 #: (rule 16) a read that stops the script on an empty array: function form `array.first(a` and method form `a.first(`
 #: (``get`` only at index 0: any other index can be out of range whatever the size, and a size test does not mend it)
 _ARRAY_READ = re.compile(r"\barray\.(?:first|last|pop|shift)\([ \t]*(?P<f>[A-Za-z_]\w*)\b"
