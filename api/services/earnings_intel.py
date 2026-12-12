@@ -95,7 +95,7 @@ _log = logging.getLogger(__name__)
 # period (they landed one quarter early: MMC, BK, SNDK, COST printed one quarter twice);
 # a feed that reports in another currency than its estimates (TSM: USD history, TWD
 # consensus) is scaled; growth never crosses EPS bases; four forward quarters.
-_KIND = "earnings_intel_v17"
+_KIND = "earnings_intel_v18"
 _STALE_MAX = 45 * 86400
 # A build that came back without its quarterly series is held only this
 # long, and never written to disk, so a transient provider failure costs
