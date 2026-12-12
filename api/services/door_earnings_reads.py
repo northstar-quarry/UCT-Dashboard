@@ -1,0 +1,111 @@
+"""A COMPANY'S EARNINGS READS, FOR THE DOOR'S OWN CHECK OF A SCRIPT.
+
+The chart places ``EV-FRD-D0`` (days since a report), ``EV-FRL-D0`` (since the latest one), ``EV-FRG-D0`` (the gap after
+it) and the reported / expected EPS from the financial document the server sends it. The alert lane does not read them
+(``ast_data_supply.SERVER_FINANCIAL_STORES``), so a script that declares one was never run on the member's own bars before
+it was shown (22 of 29 skipped checks in the rig logs of 2026-12-12). This module answers those reads from the same
+document, placed by the same rules, for that check only: alerts, scans and backtests keep theirs.
+
+Read-only and without a wait: the held copy or nothing. A read it cannot answer raises ``NotSupplied`` and the check is
+skipped by name, as before. The rules are ports of ``pineFinancial.js`` (``deriveReportField``, ``deriveDaysSince``);
+``tests/test_door_earnings_reads.py`` runs both on the same bars.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+from datetime import date, timedelta
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+STORE = "earnings_reports"
+#: Calendar days a hole is looked for across (``deriveReportField``'s bound).
+_GAP_DAYS = 15
+
+
+class NotSupplied(Exception):
+    """A declared read this server cannot answer right now: the check is skipped, nothing is said."""
+
+
+def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
+    """``{field, gaps, derive}`` of an earnings read on the chart's OWN symbol, else None (another symbol's, a report
+    back, and every other family stay the alert lane's to answer or refuse)."""
+    from api.services import ast_data_supply as ads
+    from api.services import pine_data_catalog as cat
+    t = str(ticker or "").strip().upper()
+    r = ads.read_of(t)
+    if not r or r.get("family") != "financial" or not (t.endswith("-D0") or t.endswith("-D1")):
+        return None
+    spec = (cat.families(None)["financial"].get("fields") or {}).get(r.get("field"))
+    if not isinstance(spec, Mapping) or spec.get("store") != STORE:
+        return None
+    return {"field": r["field"], "gaps": t.endswith("1"), "derive": spec.get("derive")}
+
+
+def _gap_points(points: Sequence[Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], days: List[str]) -> List[dict]:
+    """Each report's move: the percent from the last close before its date to the first open after it; None when those
+    two bars are not in hand or a session between them is missing."""
+    from api.services.rth_calendar import is_trading_day
+    held = set(days)
+    out = []
+    for p in points:
+        d, v = p.get("periodEnd"), None
+        if isinstance(d, str) and len(d) == 10:
+            after, before = bisect.bisect_right(days, d), bisect.bisect_left(days, d) - 1
+            if before >= 0 and after < len(days) and after - before <= 2:
+                x, whole = date.fromisoformat(days[before]) + timedelta(days=1), True
+                for _ in range(_GAP_DAYS - 1):
+                    iso = x.isoformat()
+                    if iso >= days[after]:
+                        break
+                    if iso != d and is_trading_day(x) and iso not in held:
+                        whole = False
+                    x += timedelta(days=1)
+                c, o = bars[before].get("c"), bars[after].get("o")
+                if whole and _number(c) and c > 0 and _number(o):
+                    v = (o / c - 1) * 100
+        out.append({**p, "v": v})
+    return out
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any, symbol: str) -> List[Optional[float]]:
+    """One value or None per bar of a DAILY chart."""
+    from api.services import ast_data_supply as ads
+    if not isinstance(doc, Mapping) or doc.get("state") != "ready" or doc.get("familyState") in ("refused", "none"):
+        raise NotSupplied("the figures are not in hand")
+    if str(doc.get("symbol") or symbol).strip().upper() != str(symbol).strip().upper():
+        raise NotSupplied("another symbol's figures")
+    field = (doc.get("fields") or {}).get(f"{read['field']}:D")
+    if not isinstance(field, Mapping) or field.get("state") != "ok" or not isinstance(field.get("points"), list):
+        raise NotSupplied("the field is not held")
+    days = ads.bar_days(bars)
+    if not days:
+        raise NotSupplied("a bar's date cannot be read")
+    if read["derive"] == "gap":
+        field = {**field, "points": _gap_points(field["points"], bars, days)}
+    placed = ads.place_financial(field, bars, read["gaps"], days)
+    if "why" in placed:
+        raise NotSupplied(placed["why"])
+    by_t = {row["t"]: row["c"] for row in placed["series"]}
+    out: List[Optional[float]] = []
+    for b, day in zip(bars, days):
+        v = by_t.get(b["t"])
+        if not _number(v):
+            out.append(None)
+        elif read["derive"] == "daysSince":          # the point carries its report date's day number
+            out.append(float(round((date.fromisoformat(day) - date(1970, 1, 1)).days - v)))
+        else:
+            out.append(float(v))
+    return out
+
+
+def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], symbol: str) -> Dict[str, list]:
+    """``{id: one value or None per bar}`` for ``reads`` (``{id: read_of(id)}``), or ``NotSupplied``."""
+    if not bars:
+        return {did: [] for did in reads}
+    from api.services import ast_data_supply as ads
+    doc = ads.financial_document(symbol)
+    return {did: column(read, bars, doc, symbol) for did, read in reads.items()}
