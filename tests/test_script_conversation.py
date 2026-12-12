@@ -264,7 +264,7 @@ def test_a_request_is_repaired_a_bounded_number_of_times(conv, clean_env, model,
 
 @pytest.mark.parametrize("raw", [
     None, "refused", {}, {"pine": GOOD}, {"pine": GOOD, "errors": []}, {"pine": GOOD, "errors": "line 3"},
-    {"pine": GOOD, "errors": [7, None, "  "]}, {"pine": WRONG_VERSION, "errors": ["x"]},
+    {"pine": GOOD, "errors": [7, None, "  "]}, {"pine": GOOD.replace("version=5", "version=4"), "errors": ["x"]},   # (2026-12-12: v6 is a version a refusal may carry)
     {"pine": "x" * (pine_authoring.SCRIPT_MAX_CHARS + 1), "errors": ["x"]},
 ])
 def test_a_refusal_that_is_not_usable_is_no_refusal(raw):

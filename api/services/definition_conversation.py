@@ -17454,7 +17454,7 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     if raw.get("companion") is True:
         out["companion"] = True
     if lane == CARRIED_PINE:
-        problem = pine_authoring.script_problem(source, strategy=True)
+        problem = pine_authoring.script_problem(source, strategy=True, versions=pine_authoring.MEMBER_VERSIONS)
         out["strategy"] = bool(re.search(r"(?m)^[ \t]*strategy[ \t]*\(", source))
     else:
         problem = sjs.shape_problem(source)
