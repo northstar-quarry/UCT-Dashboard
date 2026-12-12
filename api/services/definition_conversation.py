@@ -17708,6 +17708,29 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # lane, which reads it: its answer stands when it builds, and its own decline otherwise (never a type-in script)
         if cancelled is not None and cancelled.is_set():
             return scripted
+        # ⭐⭐ (2026-12-11, house gallery market-direction-ftd; 600 set A strategy-002, event_memory-005, house_gallery-004,
+        # drawing_set-006) A NEW PINE BUILD THE MEMBER'S CHART CANNOT DRAW IS THE JAVASCRIPT LANE'S, ON EVERY SCRIPT
+        # ROUTE. The door's own check of the script AS SHIPPED (after its one repair) said the chart refuses it, loses
+        # its drawings or withholds a part (`door_self_verify.chart_cannot_draw`), and the member got that script with
+        # an honest line over an empty pane: the hand-off ran on the method route only, so a strategy ask, a named
+        # built-in's variation or a picture-free drawing ask shipped it anyway. The JavaScript lane holds state, draws
+        # boxes, labels and backgrounds, and simulates a strategy's trades as an indicator; its build stands, and when
+        # it does not build the Pine answer stands with its honest line, exactly as before.
+        # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the member
+        # asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with its honest
+        # line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
+        withheld = (js_open and scripted.get("ok") and isinstance(scripted.get("script"), Mapping)
+                    and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings")))
+        if withheld and asks_for_pine(words):
+            trace["named_pine_kept"] = True
+            said = sc.said_with_line(scripted.get("reply"), NAMED_LANE_OFFER)
+            env = scripted.get("envelope")
+            return {**scripted, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        if withheld and another_call_fits():
+            trace["withheld_to_js"] = True
+            written = js()
+            if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                return written
         # ⭐⭐ (2026-12-04, capability matrix A0272 / A0600, local rig) A PINE DECLINE IS NOT THE DOOR'S LAST WORD WHEN THE
         # JAVASCRIPT LANE IS OPEN. "label each change in <a UCT series> with its new value" went to the Pine lane (a
         # label word), which cannot read UCT's series and declined, saying a JavaScript indicator could build it; the
@@ -17811,29 +17834,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            scripted = handed_on(script())
-            # ⭐⭐ (2026-12-11, house gallery market-direction-ftd) A PINE BUILD WHOSE PAINT THE CHART WITHHOLDS IS THE
-            # JAVASCRIPT LANE'S: a background coloured by a carried `var` state (a market-state machine) is not drawn by
-            # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
-            # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
-            # background; its build stands, and when it does not build the Pine answer stands with its honest line.
-            # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the
-            # member asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with
-            # its honest line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
-            withheld = door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
-            if js_open and scripted.get("ok") and withheld and asks_for_pine(words):
-                trace["named_pine_kept"] = True
-                said = sc.said_with_line(scripted.get("reply"), NAMED_LANE_OFFER)
-                env = scripted.get("envelope")
-                scripted = {**scripted, "reply": said,
-                            **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
-            elif (js_open and scripted.get("ok") and withheld
-                    and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
-                trace["withheld_to_js"] = True
-                written = js()
-                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                    return written
-            return core_retry(scripted)
+            # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
+            return core_retry(handed_on(script()))
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
