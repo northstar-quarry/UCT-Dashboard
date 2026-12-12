@@ -27,12 +27,14 @@ finding. ⛔ NEVER RAISES. Kill switch ``DOOR_SELF_VERIFY=0`` (read per call); o
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as _dt
 import json
 import logging
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -54,7 +56,7 @@ CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
 SUPPLY_MAX_KEYS = 8
 #: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
-LINT_ON_SKIPS = ("declares-reads", "supply-missing")
+LINT_ON_SKIPS = ("declares-reads", "supply-missing", "ceiling")
 SUPPLY_LEAD = 60
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
@@ -198,7 +200,7 @@ class Verdict:
 
 
 #: ⭐⭐ (2026-12-10) every skip, by reason, since this process started (`skips()`). A reason is a short code: `off`,
-#: `no-chart`, `no-engine`, `few-bars`, `declares-reads`, `edit-unsent`, `engine:<the engine's own skip>`, `error`.
+#: `no-chart`, `no-engine`, `few-bars`, `declares-reads`, `edit-unsent`, `ceiling`, `engine:<the engine's own skip>`, `error`.
 SKIPS: Dict[str, int] = {}
 
 
@@ -208,6 +210,33 @@ def _skip(v: Verdict, reason: str, detail: str = "") -> Verdict:
     SKIPS[reason] = SKIPS.get(reason, 0) + 1
     logger.info("[self-verify] skipped: %s%s", reason, f" ({detail})" if detail else "")
     return v
+
+
+#: ⭐⭐ (2026-12-11, canary A0 breadth-004, lane L) THE LONGEST A CHECK MAY HOLD A TURN. The check reads the series a build
+#: declares (`js_supply`), and a read whose source does not answer retries for as long as its client likes: a script
+#: written 22 s into the turn was lost to the 120 s ceiling while its check waited. Past this the build ships unchecked.
+CHECK_CEILING_S = 15.0
+#: checks left behind at the ceiling that have not ended yet; at this many, the next check is not started
+ABANDONED_MAX = 4
+_ABANDONED: List[threading.Thread] = []
+
+
+def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
+    """``check(*args)`` answered within `CHECK_CEILING_S`, else a `ceiling` skip. Its thread is left to end by itself."""
+    _ABANDONED[:] = [t for t in _ABANDONED if t.is_alive()]
+    if len(_ABANDONED) >= ABANDONED_MAX:
+        return _skip(Verdict(), "ceiling", "earlier checks have not ended")
+    got: List[Verdict] = []
+    worker = threading.Thread(target=contextvars.copy_context().run, name="door-self-verify", daemon=True,
+                              args=(lambda: got.append(check(*args, **kw)),))
+    worker.start()
+    worker.join(CHECK_CEILING_S)
+    if got:
+        return got[0]
+    if worker.is_alive():
+        _ABANDONED.append(worker)
+        return _skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s")
+    return _skip(Verdict(), "error")
 
 
 def skips() -> Dict[str, int]:
@@ -1148,7 +1177,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
 
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
-    return with_lints(_verify_js(source, message, chart, bars), "js", source, message)
+    return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
@@ -1398,7 +1427,7 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
-    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    v = with_lints(_bounded(_verify_formula, envelope, message, chart, view, **kw), "formula", envelope, message)
     offered = (offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
                + missing_conditions(envelope.get("ops") if isinstance(envelope, Mapping) else None, message,
                                     (chart_of(chart) or (None, None))[1]))
@@ -1626,7 +1655,7 @@ def answer_admission(source: str) -> Optional[Dict[str, Any]]:
 def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                 runtime_permitted: bool = False) -> Verdict:
     """`_verify_pine`, with the script's lint findings (`with_lints`)."""
-    return with_lints(_verify_pine(source, message, chart, bars, runtime_permitted), "pine", source, message)
+    return with_lints(_bounded(_verify_pine, source, message, chart, bars, runtime_permitted), "pine", source, message)
 
 
 def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
