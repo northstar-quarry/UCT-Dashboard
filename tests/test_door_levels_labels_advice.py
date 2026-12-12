@@ -30,7 +30,8 @@ def test_THE_ADVICE_a_level_above_the_bars_in_view():
 
 def test_THE_SPLIT_a_level_at_price_size_is_never_a_repair():
     meta = _price(orh={"type": "line", "label": "IPO day OR high"}, lvl={"type": "hline", "label": "Pivot", "price": 790.0})
-    cols = {"orh": [752.0] * 100 + [757.51] * 100}                  # a level that stepped once (never "flat")
+    # a level that stepped once (never "flat"), off the price band on every bar: the old rule called it off-price-scale
+    cols = {"orh": [760.0] * 100 + [765.5] * 100}
     assert v.check_scale(meta, cols, BARS) == []
     assert v.check_levels(meta, cols, BARS) == []
     assert v.run_checks(meta, cols, BARS, v.Intent()) == []
@@ -57,7 +58,7 @@ def test_CONTROL_a_varying_line_off_the_band_stays_a_finding():
 
 
 def test_CONTROL_a_level_in_view_is_quiet():
-    meta = _price(m={"type": "line", "label": "Pivot"})
+    meta = _price(m={"type": "line", "label": "Pivot"}, h={"type": "hline", "label": "Mid", "price": 734.0})
     assert v.check_level_view(meta, {"m": [735.0] * 200}, BARS) == []
     assert v.check_level_view({**meta, "pane": "pane"}, {"m": [757.0] * 200}, BARS) == []
 
@@ -82,9 +83,11 @@ def test_CONTROL_labels_apart_or_without_text_or_on_two_sides():
     for i in (150, 160, 170):
         col[i] = 1
     assert v.check_labels_overlap(_marks("HO"), {"hs": col}) == []
-    near = [0] * 200
-    near[150] = near[151] = 1
-    assert v.check_labels_overlap(_marks(""), {"hs": near}) == []
+    bare = {"pane": "price", "outputs": {"a": {"type": "marker", "label": "A", "text": ""},
+                                         "b": {"type": "marker", "label": "B"}}}
+    same = [0] * 200
+    same[150] = 1
+    assert v.check_labels_overlap(bare, {"a": same, "b": list(same)}) == []      # marks with no text are not labels
     meta = {"pane": "price", "outputs": {"a": {"type": "marker", "label": "A", "text": "HO", "position": "aboveBar"},
                                          "b": {"type": "marker", "label": "B", "text": "HO", "position": "belowBar"}}}
     one, two = [0] * 200, [0] * 200
