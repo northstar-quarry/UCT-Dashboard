@@ -82,7 +82,7 @@ def test_a_schema_strict_cannot_take_is_sent_not_strict(auto, schema):
     assert "strict" not in sent["tools"][0] and sent["tools"][0]["input_schema"] is schema
 
 
-def test_the_door_tools_strict_where_they_can_be():
+def test_the_door_tools_strict_where_they_can_be(auto):
     """The formula and patch tools are recursive: never strict (a 400 on every call). ⛔ The script tools' PROGRAM is an optional
     field, and strict output may end before an optional field: never strict either (2026-12-12, the owner's live table)."""
     from api.services import definition_concierge as dc, definition_conversation as dconv
@@ -93,7 +93,46 @@ def test_the_door_tools_strict_where_they_can_be():
         assert program in tool["input_schema"]["properties"] and program not in tool["input_schema"]["required"]
         assert shape.strict_schema(tool["input_schema"]) is None
         sent = shape.prepare(dict(request(), tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}))["tools"][0]
-        assert "strict" not in sent and sent["input_schema"] is tool["input_schema"]      # exactly what the rig measured
+        assert "strict" not in sent and sent["input_schema"] == as_the_rig_measured(tool["input_schema"])
+        assert program in sent["input_schema"]["properties"]
+
+
+_KEPT_FROM_THE_MODEL = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
+                        "maxItems", "uniqueItems", "minProperties", "maxProperties", "patternProperties", "$schema"}
+
+
+def as_the_rig_measured(schema):
+    """The schema every door tool was written to the model as from #4969 to #5055 (read here, never from `door_call_shape`):
+    the constraint keywords strict cannot take left out, every object closed."""
+    if isinstance(schema, list):
+        return [as_the_rig_measured(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for k, v in schema.items():
+        if k in _KEPT_FROM_THE_MODEL:
+            continue
+        if k == "properties":
+            out[k] = {pk: as_the_rig_measured(pv) for pk, pv in v.items()}
+        elif k in ("items", "anyOf", "$defs", "definitions"):
+            out[k] = {n: as_the_rig_measured(d) for n, d in v.items()} if k in ("$defs", "definitions") else as_the_rig_measured(v)
+        else:
+            out[k] = v
+    if schema.get("type") == "object" or "properties" in schema:
+        out["additionalProperties"] = False
+    return out
+
+
+def test_THE_BISECT_a_not_strict_tool_reads_to_the_model_as_it_did_before_5055(auto):
+    """(2026-12-12, blind bisect on 100 fresh ideas) #5055 alone turned 6 passes into fails: it stopped sending strict (right)
+    AND put the tool's `maxLength`/`maxItems`/`minLength` words back in front of the model (the harm). Every door tool that
+    was strict before #5055 must read to the model exactly as it did then, `strict` or not."""
+    for module, tool in door_tools().items():
+        if module in ("definition_concierge", "definition_conversation"):
+            continue                                                         # recursive: never shaped, sent as written
+        sent = shape.prepare(dict(request(), tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}))["tools"][0]
+        assert sent["input_schema"] == as_the_rig_measured(tool["input_schema"]), module
+        assert "maxLength" not in json.dumps(sent["input_schema"]), module
 
 
 @pytest.mark.parametrize("schema", [
@@ -137,8 +176,9 @@ def test_THE_PAYLOAD_no_tool_goes_out_strict_with_a_field_the_model_may_leave_ou
     for module, tool in door_tools().items():
         sent = shape.prepare(dict(request(), tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}))["tools"][0]
         assert not sent.get("strict") or left_out(sent["input_schema"]) == [], module
-        if not sent.get("strict"):
-            assert sent == tool, module                                     # not strict = the tool as written, nothing taken out
+        if not sent.get("strict"):                                          # not strict = the tool's words as the rig measured
+            assert sent == dict(tool, input_schema=shape.model_schema(tool["input_schema"])), module
+            assert set(sent["input_schema"].get("required") or []) == set(tool["input_schema"].get("required") or []), module
 
 
 def test_the_payload_rail_reads_every_module_that_sends_a_door_call():
