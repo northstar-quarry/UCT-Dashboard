@@ -81,6 +81,7 @@ from api.services import (ast_bind, ast_freshness, ast_lint, ast_table,
                           concept_vocabulary, scan_definition, user_definitions)
 from api.services.ast_budget import BudgetExceeded, check_budget
 from api.services.ast_interpret import TF_RESAMPLABLE, TableRefusal, interpret
+from api.services import capped_call
 from api.services.catalyst import cost_guard
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,20 @@ _ET = ZoneInfo("America/New_York")
 #: at the priciest known rate -- never $0, because a $0 estimate makes every cap
 #: unenforceable. Both readings keep the cap enforced; the named one keeps it
 #: honest.
-MODEL: str = os.environ.get("CONCIERGE_MODEL", "claude-opus-5")
+#: ⭐⭐ (2026-12-12) OPUS 5.5 ON THE AUTO CALL SHAPE, measured on 39 canary ideas x 2 runs, blind: strict PASS 52.6 -> 75.6
+#: against the forced Opus 5 door (95% interval +5 to +41), at a lower price per turn; a typical turn is about 6 s slower.
+#: ⛔ Opus 5.5 REJECTS a forced call, so the kill switch (`DOOR_CALL_SHAPE=forced`) brings back the model it ran with too:
+#: a switch that kept Opus 5.5 would refuse every turn. `CONCIERGE_MODEL`, when set, wins over both.
+DEFAULT_MODEL = "claude-opus-5-5"
+FORCED_DEFAULT_MODEL = "claude-opus-5"
+
+
+def _configured_model() -> str:
+    from api.services import door_call_shape
+    return os.environ.get("CONCIERGE_MODEL") or (DEFAULT_MODEL if door_call_shape.is_auto() else FORCED_DEFAULT_MODEL)
+
+
+MODEL: str = _configured_model()
 
 #: ⭐ 2026-11-23 -- THE GATE OF A MODEL THAT REJECTS THE FORCED TOOL CALL every assistant turn makes
 #: (`forced_tool_choice`: the table, its source, and why there is never a fall back to `tool_choice: auto`). The turn is
@@ -3907,7 +3921,8 @@ def propose(prompt: str, *, user_id: Any, bars: Optional[List[dict]] = None,
             _record_spend(user_id, market_date, spent)
         cost_usd += spent
 
-        tool_input = _tool_input(msg)
+        cut = capped_call.is_cut(msg)             # (2026-12-12) a fragment is not an answer, whatever it holds
+        tool_input = None if cut else _tool_input(msg)
         tree = (tool_input or {}).get("ast")
         # ⭐⛔ THE MODEL'S OWN REQUIRED SELF-REPORT, CHECKED BEFORE THE TREE IS
         # EVEN VALIDATED. Track E Golden Journey #4 live findings, 2026-09-05:
@@ -3926,6 +3941,9 @@ def propose(prompt: str, *, user_id: Any, bars: Optional[List[dict]] = None,
                     "not_understood": not_understood,
                     "unavailable": understanding["unavailable"]}
         try:
+            if cut:
+                raise _Refused("model:no-tool", "the answer stopped at the output limit before it was complete: write "
+                                                "the whole formula again, much shorter")
             if tool_input is None or tree is None:
                 raise _Refused("model:no-tool", "no formula tree in the answer")
             ast_obj, repaint = _validate(tree, bars, kind)

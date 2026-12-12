@@ -230,3 +230,43 @@ def test_a_cross_with_no_direction_is_both_directions_in_every_lane():
     for lane in ("formula", "script", "js"):
         assert "A CROSS WITH NO DIRECTION IS BOTH" in rules.text(lane)
     assert "unless their words or the setup imply one side" in rules.DIRECTION_RULE
+
+
+# -- a reply cut at its cap is not an answer (thinking counts against max_tokens)
+
+def cut_msg(content=(), out=8192):
+    return NS(content=list(content), stop_reason="max_tokens",
+              usage=NS(input_tokens=5, output_tokens=out, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+
+def test_a_small_cap_gets_room_for_thinking_and_a_writers_cap_is_kept(auto, monkeypatch):
+    assert shape.prepare(dict(request(), max_tokens=600))["max_tokens"] == 600 + shape.THINKING_ROOM
+    assert shape.prepare(dict(request(), max_tokens=8192))["max_tokens"] == 8192
+    monkeypatch.setenv(shape.SHAPE_ENV, "forced")                         # a forced call does not think
+    assert shape.prepare(dict(request(), max_tokens=600))["max_tokens"] == 600
+
+
+def test_a_cut_reply_is_asked_again_from_the_original_request_never_nudged(auto):
+    half = NS(type="tool_use", id="tu_cut", name="emit_x", input={})       # half a tool call is not an answer
+    for first in (cut_msg([NS(type="thinking", thinking="...", signature="s")]), cut_msg([half])):
+        sent, replies = [], iter([first, tool_msg()])
+        m = shape.create(lambda **r: sent.append(r) or next(replies),
+                         dict(request(), output_config={"effort": "high"}), lambda: 60.0)
+        assert len(sent) == 2 and m.content[-1].id == "tu_1"
+        assert sent[1]["messages"] == sent[0]["messages"]                  # no cut block goes back
+        assert sent[1]["output_config"] == {"effort": "low"} and sent[1]["max_tokens"] == 2 * sent[0]["max_tokens"]
+        assert m.usage.output_tokens == 8192 + 20                          # both calls are charged
+    assert "tu_cut" not in shape._REPLAY
+
+
+def test_a_reply_cut_twice_is_returned_cut_and_never_nudged(auto):
+    sent = []
+    m = shape.create(lambda **r: sent.append(r) or cut_msg(), dict(request(), output_config={"effort": "high"}), lambda: 60.0)
+    assert len(sent) == 2 and m.stop_reason == "max_tokens" and shape.STATS["cut"] == 1 and shape.STATS["retries"] == 0
+
+
+def test_no_second_ask_for_a_cut_reply_without_time(auto):
+    sent = []
+    shape.create(lambda **r: sent.append(r) or cut_msg(), dict(request(), output_config={"effort": "high"}),
+                 lambda: shape.CUT_MIN_LEFT_S - 1)
+    assert len(sent) == 1

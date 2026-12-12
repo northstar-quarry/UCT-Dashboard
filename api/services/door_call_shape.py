@@ -36,6 +36,8 @@ import os
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
+from api.services import capped_call
+
 logger = logging.getLogger(__name__)
 
 SHAPE_ENV = "DOOR_CALL_SHAPE"
@@ -53,7 +55,24 @@ THINKING = {"type": "adaptive"}
 
 #: counters (process lifetime)
 STATS: Dict[str, int] = {"auto_calls": 0, "no_tool_first": 0, "retries": 0, "no_tool_after_retry": 0, "strict": 0,
-                         "replayed": 0, "deadline_fallbacks": 0}
+                         "replayed": 0, "deadline_fallbacks": 0, "cut": 0}
+
+#: ⭐ (2026-12-12) `max_tokens` COVERS THE THINKING TOO. Opus 5.5 always thinks, so a call capped for its answer alone
+#: (the picture plan's 700, the compare's 600) can end inside its thinking with no answer. A cap below the writers' own
+#: gets this much room on top; a cap is a ceiling, never a price. The figure is a judgement: no canary idea makes these calls.
+THINKING_ROOM = 4000
+WRITER_CAP = 8192
+#: a cut reply (`capped_call.is_cut`) is asked for again only with this much of the turn left
+CUT_MIN_LEFT_S = 20.0
+
+
+class ForcedCallRejected(ValueError):
+    """A forced tool call to a model that rejects one (`forced_tool_choice.REJECTED_BY`): never sent."""
+
+
+def output_cap(cap: int) -> int:
+    """The ``max_tokens`` a door call is sent with: room for its thinking under ``auto``, its own cap when forced."""
+    return cap + THINKING_ROOM if is_auto() and cap < WRITER_CAP else cap
 
 #: ⭐ (2026-12-11) THE PER-CALL DEADLINE: a thinking call may take at most this share of the turn's ceiling; cut there,
 #: ONE re-ask at effort `low` gets the rest of the turn (the turn's 120 s / 90 s budget itself is unchanged). The prompt is
@@ -255,6 +274,8 @@ def prepare(request: Dict[str, Any]) -> Dict[str, Any]:
     r["tool_choice"] = {"type": "auto"}
     r["tools"] = [_strict_tool(t) if isinstance(t, dict) else t for t in request["tools"]]
     r["thinking"] = dict(THINKING)
+    if isinstance(r.get("max_tokens"), int):
+        r["max_tokens"] = output_cap(r["max_tokens"])
     msgs = replay(request.get("messages") or [])
     if name:
         msgs = _append_text(msgs, INSTRUCTION.format(name=name))
@@ -296,13 +317,26 @@ def add_usage(into: Any, extra: Any) -> None:
 def create(call: Callable[..., Any], request: Dict[str, Any],
            seconds_left: Optional[Callable[[], Optional[float]]] = None) -> Any:
     """ONE door model call in the configured shape; `call(**request)` makes the HTTP call (bounded by its caller).
-    Under `auto`: a reply with no tool call is re-asked once when the turn has `RETRY_MIN_LEFT_S` left."""
+    Under `auto`: a reply with no tool call is re-asked once when the turn has `RETRY_MIN_LEFT_S` left. ⛔ A reply CUT at
+    its cap is not an answer, a tool call in it included: the original request is asked once more at effort low (and, for
+    a small call, twice the room), never with the cut reply in it; still cut, it is returned as it is and the lane
+    refuses it by `stop_reason`."""
     if not is_auto() or not request.get("tools"):
+        if (request.get("tool_choice") or {}).get("type") in ("tool", "any"):
+            from api.services import forced_tool_choice
+            if forced_tool_choice.rejects(request.get("model")):      # the door refuses this by name first; never sent
+                raise ForcedCallRejected(f"{request.get('model')} rejects a forced tool call")
         return call(**request)
     sent = prepare(request)
     name = _tool_name(request)
     STATS["auto_calls"] += 1
-    msg = call(**sent)
+    cap = sent.get("max_tokens")
+    msg = capped_call.call(call, sent, seconds_left, min_left_s=CUT_MIN_LEFT_S,
+                           cap=2 * cap if isinstance(cap, int) and cap < WRITER_CAP else None,
+                           effort=FALLBACK_EFFORT if sent.get("output_config") else None)
+    if capped_call.is_cut(msg):
+        STATS["cut"] += 1
+        return msg
     if called(msg, name):
         remember(msg)
         return msg
@@ -315,7 +349,9 @@ def create(call: Callable[..., Any], request: Dict[str, Any],
     STATS["retries"] += 1
     again = call(**retry_request(sent, msg))
     add_usage(again, msg)
-    if called(again, name):
+    if capped_call.is_cut(again):
+        STATS["cut"] += 1
+    elif called(again, name):
         remember(again)
     else:
         STATS["no_tool_after_retry"] += 1

@@ -60,6 +60,11 @@ _PRICING = {
     "claude-haiku-4-5":  {"input": 1.0,  "output": 5.0},
 }
 
+#: Cache reads bill at 0.1x input, except where the vendor prices them lower. Opus 5.5's $0.20 per 1M (0.05x) was checked
+#: on 2026-12-12 against 1,500 billed calls (to $0.00001); Sonnet 5.5's is `narrative_cost_guard`'s. The door re-reads
+#: about 70,000 cached tokens a call, so the family rule would have tripped a member's daily limit early.
+_CACHE_READ_MULT = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
+
 # Server-side web_search tool: $10 per 1,000 searches. Result tokens are
 # billed as normal input tokens and already flow through estimate_cost().
 _WEB_SEARCH_USD_EACH = 0.01
@@ -86,8 +91,9 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int,
         logger.warning("[cost_guard] unknown model pricing: %s — using priciest "
                        "known rate ($%.0f/$%.0f) so caps stay enforced",
                        model, rates["input"], rates["output"])
+    read = _CACHE_READ_MULT.get(model, _CACHE_READ_MULT.get(base, 0.1))
     return (input_tokens * rates["input"] / 1_000_000.0
-            + (cache_read_tokens or 0) * rates["input"] * 0.1 / 1_000_000.0
+            + (cache_read_tokens or 0) * rates["input"] * read / 1_000_000.0
             + (cache_creation_tokens or 0) * rates["input"] * 1.25 / 1_000_000.0
             + output_tokens * rates["output"] / 1_000_000.0)
 

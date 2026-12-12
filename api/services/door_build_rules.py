@@ -648,7 +648,8 @@ EDIT_SCOPE_RULE = (
     "`if barstate.islast` of theirs stays). NEVER CHANGE WHAT A SIGNAL MEANS TO TIDY THE CHART: the first-bar and "
     "readability rules apply only to a mark the member asks for in this message, and every other mark, label and drawing "
     "fires on exactly the same bars as before. If one looks crowded, keep it as it is and say in the reply that it can "
-    "mark only the first bar of each run if the member wants that. Add nothing they did not ask for, a hidden plot, a setting or a label "
+    "mark only the first bar of each run if the member wants that. An ask about when, or how many of, something shows "
+    "covers every output that shows it, its markers as well as its labels. Add nothing they did not ask for, a hidden plot, a setting or a label "
     "included, even where a rule would have built it differently; a better way goes in the reply as an offer. The one "
     "exception: UCT's check refused the build without it. Then make the smallest change that passes and say so.")
 
