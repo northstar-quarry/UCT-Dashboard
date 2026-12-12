@@ -105,6 +105,19 @@ def test_THE_LINT_a_setting_the_code_never_reads():
     assert door_lints.inert_settings("pine", pine) == ["lvl"]
 
 
+JS_LEVEL = ("indicator({ name: 'Chop', pane: 'own', inputs: {\n    hi: { type: 'float', default: 61.8, label: 'Choppy level' },\n  },\n"
+            "  outputs: { chop: { type: 'line' }, up: { type: 'hline', price: 61.8 } },\n"
+            "  compute(bar) { return { chop: bar.close } } })")
+
+
+def test_THE_LINT_a_guide_drawn_at_a_setting_reads_it():
+    """(2026-12-11, lane U: volatility_regime-005) an hline whose price NAMES the input moves with it, so the input is
+    read; a literal guide at the same number is not"""
+    assert door_lints.inert_settings("js", JS_LEVEL) == ["hi"]
+    assert door_lints.inert_settings("js", JS_LEVEL.replace("price: 61.8", "price: 'hi'")) == []
+    assert door_lints.inert_settings("js", JS_LEVEL.replace("price: 61.8", 'price: "hi"')) == []
+
+
 JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['EV-FRL-D0'], symbols: ['SPY'], timeframes: [],\n"
             "  outputs: { x: { type: 'line' } }, compute(bar) { return { x: bar.symbol('SPY', 'close') } } })")
 
