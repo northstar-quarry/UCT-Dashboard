@@ -198,7 +198,8 @@ def test_the_worker_reads_the_index_and_a_day_only_when_its_digest_moved(env, r2
 def _spike_object(sq, high, at):
     """bars-api's spike repair of the 15:45 5m bar, in the spike share's own object (#4768): after its settle (`at`)."""
     r = _row(sq, "SPY", "5", T)
-    return {"v": 2, "ymd": YMD, "digest": "spike1", "tickers": {"SPY": {
+    from api.services import spike_share
+    return {"v": spike_share.VERSION, "ymd": YMD, "digest": "spike1", "tickers": {"SPY": {
         "at": at, "keys": {"5": [T]}, "rows": {"5": [[T, r[1], high, r[3], r[4], r[5]]]}}}}
 
 
