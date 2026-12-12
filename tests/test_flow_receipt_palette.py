@@ -80,11 +80,42 @@ def test_the_SIDE_INK_palette_is_EXEMPT_and_must_not_be_re_pointed():
     so the chip's ink must NOT be a side ink, or a red pill on a sold put would
     be making the chart's claim about direction.
     """
-    chip_inks = set(re.findall(r"\.cp-[cp]\{background:#[0-9a-f]{6};color:(#[0-9a-f]{6})\}",
-                               far._CSS))
-    assert len(chip_inks) == 2, f"expected two chip inks, got {chip_inks}"
+    # ⚰️ This read the hex straight out of `.cp-c{background:…;color:#…}` until
+    # 2026-12-12, when the headline premium started wearing the same two inks
+    # and they moved into `:root` so neither rule could hold its own copy. The
+    # rail follows the declaration rather than pinning the old rule's shape.
+    chip_inks = {m.group(1).lower() for m in
+                 re.finditer(r"--(?:call|put):\s*(#[0-9a-fA-F]{6})", far._CSS)}
+    assert len(chip_inks) == 2, f"expected two instrument inks, got {chip_inks}"
     assert not (chip_inks & {v.lower() for v in far._SIDE_INK.values()}), (
         "the CALL/PUT chip is wearing a SIDE ink")
     # And the side palette is still what the chart paints a lean with.
     assert far._SIDE_INK["AA"].lower() in far._CSS.lower()
     assert far._SIDE_INK["BB"].lower() in far._CSS.lower()
+
+
+def test_the_CHIP_and_the_HEADLINE_PREMIUM_cannot_hold_different_inks():
+    """⛔⛔ ONE CUE READ TWICE. The masthead chip and the premium beneath it both
+    carry the instrument's colour (owner's call, 2026-12-12). If a later edit
+    gave either its own literal, a page could show a green CALL pill over a red
+    headline and neither would mean anything.
+
+    ⭐ The rail is structural, not a hex comparison: it asserts BOTH rules
+    resolve through the SAME custom property, which is what makes a divergence
+    impossible rather than merely currently-absent.
+    """
+    css = far._CSS
+    for prop, chip_rule, hero_rule in (
+            ("--call", ".cp-c{", ".hero .big.call{"),
+            ("--put",  ".cp-p{", ".hero .big.put{")):
+        assert f"{prop}:" in css, f"{prop} is not declared"
+        for rule in (chip_rule, hero_rule):
+            i = css.index(rule)
+            body = css[i:css.index("}", i)]
+            assert f"var({prop})" in body, (
+                f"{rule}…}} does not resolve its colour through var({prop}): {body!r}")
+    # ⛔ And the headline must not borrow the CHIP's rule, which carries a fill:
+    # a $3.37M premium inside a green box is not what was asked for.
+    hero = css[css.index(".hero .big.call{"):]
+    hero = hero[:hero.index("}")]
+    assert "background" not in hero, "the headline premium grew a chip's fill"

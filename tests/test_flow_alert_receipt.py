@@ -1358,3 +1358,40 @@ def test_a_ZERO_VOLUME_session_renders_NO_average_and_does_not_raise():
     band = far._render_band({"premium": 0.0, "size": 0})
     assert "Average fill" not in band
     assert "Session volume" in band
+
+
+# ── 15. The headline premium carries the instrument's colour ───────────────
+
+def test_the_HEADLINE_PREMIUM_is_GREEN_on_a_call_and_RED_on_a_put(client, tape,
+                                                                  monkeypatch):
+    """⭐ Owner's call, 2026-12-12: the premium wears the contract's colour, the
+    same cue as the chip above it. ⛔ Both directions in one test, for the same
+    reason the chip rail checks both -- a hard-coded "call" passes a one-sided
+    test and this page is reached from alerts of either kind."""
+    _paid(monkeypatch, False)
+    call = client.get("/flow/alert", params=_qs()).text
+    assert "class='big call'" in call and "class='big put'" not in call
+
+    put = client.get("/flow/alert", params=_qs(cp="P", t=_token(cp="P"))).text
+    assert "class='big put'" in put and "class='big call'" not in put
+
+
+def test_NO_CONTRACT_means_a_NEUTRAL_headline_and_never_a_green_one():
+    """⚠️ `_render_band` is called directly, by tests and by any future caller
+    holding a summary but no contract. A missing instrument must render the
+    plain headline it always did -- defaulting to the call colour would paint
+    every such page green and assert something nobody measured."""
+    band = far._render_band({"premium": 1_000.0, "size": 10})
+    assert "class='big'" in band
+    assert "call" not in band and "put" not in band
+
+
+def test_the_headline_tone_reads_cp_THE_SAME_WAY_the_chip_does():
+    """⛔ One reading of `cp` for both, so the pill and the number beneath it
+    cannot disagree on a malformed value -- the case nobody looks at."""
+    for cp in ("C", "c", "P", "p", "", "?", "X"):
+        chip_is_call = "cp-c" in far._render_head("NVDA", cp, "950",
+                                                  "2027-06-18", "2026-12-02")
+        band_is_call = "class='big call'" in far._render_band(
+            {"premium": 1.0, "size": 1}, None, cp)
+        assert chip_is_call == band_is_call, f"cp={cp!r}: chip and headline disagree"
