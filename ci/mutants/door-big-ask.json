@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) an ask too big for one turn: the main part first, the rest one press away.",
+ "mutants": [
+  {
+   "id": "BA-1",
+   "mutant": "the alerts asked are dropped from the press",
+   "file": "api/services/output_budget.py",
+   "from": "tail = NEXT_PARTS_ALERTS if isinstance(asked, str) and _ASKS_ALERTS.search(asked) else \"\"",
+   "to": "tail = \"\"",
+   "rail": "python -m pytest tests/test_door_big_ask.py -q -p no:cacheprovider -k \"test_an_ask_for_alerts\"",
+   "expectRed": "test_an_ask_for_alerts"
+  },
+  {
+   "id": "BA-2",
+   "mutant": "the lane never hands the ask to the press",
+   "file": "api/services/script_js_conversation.py",
+   "from": "_sc.said_with_line(reply, line, REPLY_MAX_CHARS), message)",
+   "to": "_sc.said_with_line(reply, line, REPLY_MAX_CHARS))",
+   "rail": "python -m pytest tests/test_door_big_ask.py -q -p no:cacheprovider -k \"test_THE_LANE\"",
+   "expectRed": "test_THE_LANE"
+  },
+  {
+   "id": "BA-3",
+   "mutant": "a big ask goes the usual route",
+   "file": "api/services/definition_conversation.py",
+   "from": "and _big.big_ask(words)",
+   "to": "and False",
+   "rail": "python -m pytest tests/test_door_big_ask.py -q -p no:cacheprovider -k \"test_a_very_big_ask_starts\"",
+   "expectRed": "test_a_very_big_ask_starts"
+  }
+ ]
+}
