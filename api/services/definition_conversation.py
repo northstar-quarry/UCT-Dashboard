@@ -1040,6 +1040,30 @@ _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_
 #: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
 _CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
 _CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
+#: ⭐⭐ (2026-12-12) THE FORMULA CALL'S TIME BOX, `DOOR_FORMULA_BOX_S` seconds (30 unless set; 0 = off). On an ask a formula
+#: cannot hold, the formula call thinks for 60-75 s and the turn ends with nothing; a script writes the same ask in about
+#: 30 s. A NEW indicator's first formula call that has no answer after this long is stopped and the script lane builds it
+#: with the rest of the turn (`_with_script_lane`). Of 184 first formula calls in two eval arms, 11 of the 128 that built
+#: ran past 30 s, and 16 of the 56 that did not.
+FORMULA_BOX_ENV = "DOOR_FORMULA_BOX_S"
+FORMULA_BOX_DEFAULT_S = 30.0
+FORMULA_BOX_MIN_S, FORMULA_BOX_MAX_S = 15.0, 60.0
+#: the least of the turn a boxed call must leave for the script call, or the call is not boxed at all
+BOXED_SCRIPT_MIN_S = 40.0
+_FORMULA_BOX: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_formula_box", default=None)
+
+
+def formula_box_s() -> Optional[float]:
+    """The seconds this turn's first formula call may take before a script lane takes over, or None: switched off, not a
+    number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script. Never raises."""
+    try:
+        box = float((os.environ.get(FORMULA_BOX_ENV) or "").strip() or FORMULA_BOX_DEFAULT_S)
+    except ValueError:
+        return None
+    left = turn_seconds_left()
+    if not FORMULA_BOX_MIN_S <= box <= FORMULA_BOX_MAX_S or left is None:
+        return None
+    return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None
 
 
 def turn_ceiling_s() -> float:
@@ -1231,6 +1255,14 @@ def door_create(shared: Any, **request: Any) -> Any:
     `auto` prototype, which re-asks once when no tool was called). See `_door_create_once`."""
     from api.services import door_call_shape
     once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
+    box = _FORMULA_BOX.get()
+    if box is not None:                                      # the first formula call only: its repair is not boxed
+        _FORMULA_BOX.set(None)
+        boxed = _CALL_CAP_S.set(box)
+        try:
+            return door_call_shape.create(once, request, turn_seconds_left)
+        finally:
+            _CALL_CAP_S.reset(boxed)
     share = door_call_shape.deadline_share() if door_call_shape.is_auto() else 0.0
     if not share or turn_seconds_left() is None:
         return door_call_shape.create(once, request, turn_seconds_left)
@@ -17985,10 +18017,22 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
             # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
-    result = formula_turn()
+    # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.
+    # Never for the member's own data or a formula asked for by name, which only the formula lane answers.
+    box = formula_box_s() if js_open and not own and not asks_for_formula(words) else None
+    token = _FORMULA_BOX.set(box)
+    try:
+        _CALL_CAP_FIRED.set(False)
+        result = formula_turn()
+    finally:
+        _FORMULA_BOX.reset(token)
     if cancelled is not None and cancelled.is_set():
         return result
-    if out_of_time(result):
+    boxed_out = box is not None and out_of_time(result) and _CALL_CAP_FIRED.get()
+    if boxed_out:
+        trace["formula_boxed"] = box
+        logger.info("[converse] the formula call had no answer after %.0f s: the script lane takes the turn", box)
+    elif out_of_time(result):
         return core_retry(result)
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
@@ -18001,7 +18045,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
             paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
         return paired
-    if picture and js_open and _view_is_empty(view):
+    if picture and js_open and _view_is_empty(view) and not boxed_out:
         # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
         # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
         # picture review); the formula build stands when that does not build
@@ -18053,7 +18097,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                   else result if stand_in else without_lane_limit(result))
         if result.get("ok") and result.get("disposition") == "change":
             kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
-    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
+    if (result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit
+            and not boxed_out):
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
     # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
@@ -18064,7 +18109,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
     written = None
-    if not another_call_fits():
+    if boxed_out and asks_for_pine(words):             # the lane the member named, never JavaScript in its place
+        trace["handed_off"] = True
+        in_pine = script(keep=keep)
+        return in_pine if in_pine.get("ok") or said_why(in_pine) else result
+    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
