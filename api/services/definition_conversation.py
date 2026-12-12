@@ -83,6 +83,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import reply_proof
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -15852,12 +15853,17 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                                        snippets=snippets, working=working, authoring=authoring)
             result = carried_picture if carried_picture is not None else _bounded_turn(door_spec.bound(
                 spec_handle,
-                lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
+                # ⭐⭐ (2026-12-12) ...and its reply proofread against the finished build, inside the turn's own ceiling
+                # (`reply_proof`, behind DOOR_REPLY_PROOF)
+                lambda: reply_proof.proofread(_with_script_lane(
+                                          formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                           snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                           admin=admin, accepts=accepts, script_refusal=script_refusal,
                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                           carried=script, kept=refused_patch_rule(browser_refusal),
-                                          picture=picture)),
+                                          picture=picture),
+                    message, view=view, working=working, script=script, user_id=user_id, cap_usd=cap_usd, calls=calls,
+                    trace=trace, cancelled=cancelled)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)

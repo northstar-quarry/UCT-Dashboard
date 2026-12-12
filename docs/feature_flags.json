@@ -72,6 +72,16 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "DOOR_REPLY_PROOF": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/reply_proof.py::enabled (exactly '1' is on, read per call)",
+      "kind": "config",
+      "status": "pending",
+      "where": [],
+      "since": "2026-12-12",
+      "default": "unset (off)",
+      "note": "One short paid call after each built /converse turn that checks the reply against the finished build and replaces untrue sentences. It adds cost and latency to every build, so it stays off until a paired canary arm shows what it buys. Rollback: unset. Rails: tests/test_reply_proof.py."
+    },
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",

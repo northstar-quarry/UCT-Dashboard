@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The reply is proofread against the finished build (2026-12-12): a correction replaces one whole sentence and only with evidence that is in the build's facts.",
+ "mutants": [
+  {
+   "id": "RP-1",
+   "mutant": "a correction needs no evidence in the facts",
+   "file": "api/services/reply_proof.py",
+   "from": " or len(proof) < EVIDENCE_MIN or proof not in have:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"evidence_not_in_the_facts\"",
+   "expectRed": "test_CONTROL_evidence_not_in_the_facts_changes_nothing"
+  },
+  {
+   "id": "RP-2",
+   "mutant": "a correction may name text that is no sentence of the reply",
+   "file": "api/services/reply_proof.py",
+   "from": "        if said not in sentences or reply_claims",
+   "to": "        if said not in reply or reply_claims",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"only_a_whole_sentence\"",
+   "expectRed": "test_CONTROL_only_a_whole_sentence_of_the_reply_moves"
+  },
+  {
+   "id": "RP-3",
+   "mutant": "UCT's own lines can be rewritten",
+   "file": "api/services/reply_proof.py",
+   "from": " or reply_claims.DOOR_LINE.search(said)",
+   "to": "",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"ucts_own_line\"",
+   "expectRed": "test_CONTROL_ucts_own_line_is_never_rewritten"
+  },
+  {
+   "id": "RP-4",
+   "mutant": "the check runs with the flag unset",
+   "file": "api/services/reply_proof.py",
+   "from": "    return os.environ.get(FLAG_ENV, \"\").strip() == \"1\"",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"flag_is_unset\"",
+   "expectRed": "test_CONTROL_no_call_is_made_while_the_flag_is_unset"
+  },
+  {
+   "id": "RP-5",
+   "mutant": "the facts leave out what the run drew",
+   "file": "api/services/reply_proof.py",
+   "from": "    if isinstance(record, Mapping) and record:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"facts_hold\"",
+   "expectRed": "test_the_facts_hold_the_program_the_run_and_the_revision_diff"
+  },
+  {
+   "id": "RP-6",
+   "mutant": "the door never proofreads",
+   "file": "api/services/reply_proof.py",
+   "from": "        if not made or not said.strip():\n            return result",
+   "to": "        return result",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"at_the_door\"",
+   "expectRed": "test_THE_FINDING_at_the_door_a_colour_the_build_does_not_draw_is_made_true"
+  }
+ ]
+}
