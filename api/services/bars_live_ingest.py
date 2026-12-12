@@ -204,17 +204,22 @@ def on_am(sym: str, bar: dict) -> None:
     if s is None:
         _stats["skipped_marked"] += 1
         return
+    # (review of #4948) the wake is sent only AFTER the bar is recorded: a flush woken first could look, find nothing
+    # unsent, and go back to sleep on a wake already spent
+    wake = False
     if t_ms > _watermark_ms:
         _watermark_ms = t_ms
         _wake["minute_mono"] = time.monotonic()   # a new minute's bars are arriving: the flush goes (FLUSH_SETTLE_S)
-        _signal_flush()
+        wake = True
     elif _wake["armed"]:
-        _signal_flush()
+        wake = True
     _stats["events"] += 1
     if bucket < _first_full_bucket_s:
         if bucket == _b0_bucket_s:
             _b0_minutes.setdefault(s, {})[t_ms] = row
             _b0_dirty.add(s)
+            if wake:
+                _signal_flush()
         return
     per = _minutes.setdefault(s, {})
     if bucket not in per and bucket <= _evicted_floor.get(s, -1):
@@ -224,6 +229,8 @@ def on_am(sym: str, bar: dict) -> None:
     else:
         per.setdefault(bucket, {})[t_ms] = row  # a repeated minute replaces itself
     _dirty.add((s, bucket))
+    if wake:
+        _signal_flush()
     if len(per) > KEEP_BUCKETS:
         # Only buckets the tier has acknowledged may go; an unflushed one is kept.
         for old in sorted(per)[:-KEEP_BUCKETS]:
@@ -547,30 +554,33 @@ async def _wait_turn(last_end: float, backoff: bool) -> None:
         await asyncio.sleep(FLUSH_S)
         return
     ev = _wake["event"]
-    while True:
-        now = time.monotonic()
-        m = _wake["minute_mono"]
-        follow = m is not None and now - m < FLUSH_FOLLOW_S
-        if follow and _has_unsent():
-            wait = max(0.0, m + FLUSH_SETTLE_S - now, last_end + FLUSH_GAP_S - now)
-            if wait > 0:
-                await asyncio.sleep(wait)
-            return
-        beat = last_end + FLUSH_S - now
-        if beat <= 0:
-            return
-        if ev is None:
-            await asyncio.sleep(beat)
-            return
-        timeout = min(beat, m + FLUSH_FOLLOW_S - now) if follow else beat
-        ev.clear()
-        _wake["armed"] = follow
-        try:
-            await asyncio.wait_for(ev.wait(), timeout)
-        except asyncio.TimeoutError:
-            pass
-        finally:
-            _wake["armed"] = False
+    try:
+        while True:
+            now = time.monotonic()
+            m = _wake["minute_mono"]
+            follow = m is not None and now - m < FLUSH_FOLLOW_S
+            # (review of #4948) armed and cleared BEFORE the look: a bar recorded after the look sets the wake again
+            _wake["armed"] = follow
+            if ev is not None:
+                ev.clear()
+            if follow and _has_unsent():
+                wait = max(0.0, m + FLUSH_SETTLE_S - now, last_end + FLUSH_GAP_S - now)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                return
+            beat = last_end + FLUSH_S - now
+            if beat <= 0:
+                return
+            if ev is None:
+                await asyncio.sleep(beat)
+                return
+            timeout = min(beat, m + FLUSH_FOLLOW_S - now) if follow else beat
+            try:
+                await asyncio.wait_for(ev.wait(), timeout)
+            except asyncio.TimeoutError:
+                pass
+    finally:
+        _wake["armed"] = False
 
 
 async def _flush_loop() -> None:

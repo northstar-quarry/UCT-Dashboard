@@ -10,6 +10,10 @@ but the flush slept a FIXED 3 s after every POST, adding 0-3 s before the server
   W5 a straggler outside the minute's window does not wake it (it rides the heartbeat, as before)
   W6 a bar handed over from ANOTHER thread wakes it too (call_soon_threadsafe)
   W7 the loop: a failed push, an `in_progress` answer and a capped push back off; an acknowledged one does not
+  W8 (review of #4948) the wake is sent only once the bar is recorded (a woken flush finds it unsent)
+  W9 (review of #4948) a bar recorded just after the flush looked still wakes it (cleared before the look, not after)
+Timing bounds are one-sided where a mutation makes the wait SHORTER (a sleep never ends early on a loaded runner) and,
+where it makes it longer, the bound sits far below what the mutation would take (the heartbeat is set to 3-4 s).
 """
 import asyncio
 import threading
@@ -52,15 +56,16 @@ async def _timed_turn(last_end, backoff, during=None, at=0.02):
     return time.monotonic() - t0
 
 
-def test_W1_a_new_minutes_first_bar_wakes_the_flush_settle_after_it():
+def test_W1_a_new_minutes_first_bar_wakes_the_flush_settle_after_it(monkeypatch):
+    monkeypatch.setattr(ing, "FLUSH_S", 3.0)
     async def go():
         _am("AAA", T0)                                      # the minute before: the window has passed
         ing.take_payload()
         ing._wake["minute_mono"] = time.monotonic() - 10
-        return await _timed_turn(time.monotonic() - 0.5, False, during=lambda: _am("AAA", T0 + 60))
+        return await _timed_turn(time.monotonic(), False, during=lambda: _am("AAA", T0 + 60))
     took = asyncio.run(go())
-    # posted ~FLUSH_SETTLE_S after the bar (0.02 + 0.05), not at the heartbeat (0.8 - 0.5 = 0.3 s later at the earliest)
-    assert took < 0.2, took
+    # posted ~FLUSH_SETTLE_S after the bar (0.02 + 0.05 s), not at the 3 s heartbeat
+    assert took < 1.5, took
 
 
 def test_W2_control_no_bar_waits_for_the_heartbeat():
@@ -70,12 +75,16 @@ def test_W2_control_no_bar_waits_for_the_heartbeat():
     assert ing.FLUSH_S - 0.05 <= took < ing.FLUSH_S + 0.5, took
 
 
-def test_W3_inside_the_minutes_window_a_push_waits_the_gap_after_the_previous_answer():
+def test_W3_inside_the_minutes_window_a_push_waits_the_gap_after_the_previous_answer(monkeypatch):
+    monkeypatch.setattr(ing, "FLUSH_S", 4.0)
+    monkeypatch.setattr(ing, "FLUSH_FOLLOW_S", 4.0)
+    monkeypatch.setattr(ing, "FLUSH_GAP_S", 1.0)
     async def go():
         _am("AAA", T0)                                      # a new minute: its bars are waiting
         return await _timed_turn(time.monotonic(), False)  # the previous answer landed just now
     took = asyncio.run(go())
-    assert ing.FLUSH_GAP_S - 0.05 <= took < ing.FLUSH_S - 0.1, took
+    assert took >= ing.FLUSH_GAP_S - 0.02, took             # (one-sided: without the gap it returns at SETTLE, 0.05 s)
+    assert took < 3.0, took
 
 
 def test_W4_after_a_failure_the_next_try_waits_the_full_flush_interval():
@@ -96,7 +105,8 @@ def test_W5_a_straggler_outside_the_minutes_window_rides_the_heartbeat():
     assert took >= ing.FLUSH_S - 0.05, took
 
 
-def test_W6_a_bar_from_another_thread_wakes_the_flush():
+def test_W6_a_bar_from_another_thread_wakes_the_flush(monkeypatch):
+    monkeypatch.setattr(ing, "FLUSH_S", 3.0)
     async def go():
         _am("AAA", T0)
         ing.take_payload()
@@ -106,9 +116,9 @@ def test_W6_a_bar_from_another_thread_wakes_the_flush():
             th = threading.Thread(target=_am, args=("AAA", T0 + 60))
             th.start()
             th.join()
-        return await _timed_turn(time.monotonic() - 0.5, False, during=other)
+        return await _timed_turn(time.monotonic(), False, during=other)
     took = asyncio.run(go())
-    assert took < 0.2, took
+    assert took < 1.5, took                                 # (without the wake: the 3 s heartbeat)
 
 
 class _Resp:
@@ -174,3 +184,36 @@ def test_W7_the_loop_backs_off_after_a_failure_an_in_progress_answer_and_a_cappe
     ing._reset_for_tests()
     ing.mark_connected(now_ms=(T0 - 10) * 1000)
     assert _loop_backoffs(monkeypatch, [({"accepted": 1}, False)], cap=1) == [True]
+
+
+def test_W8_the_wake_is_sent_only_once_the_bar_is_recorded(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ing, "_signal_flush", lambda: seen.append(ing._has_unsent()))
+    ing.mark_connected(now_ms=(T0 + 30) * 1000)            # boundary bucket T0, first full T0+300
+    _am("AAA", T0 + 60)                                     # a boundary-bucket minute (a new minute)
+    ing.take_payload()
+    _am("AAA", T0 + 300)                                    # a full bucket's minute (a new minute)
+    assert seen == [True, True]
+
+
+def test_W9_a_bar_recorded_just_after_the_look_still_wakes_the_flush(monkeypatch):
+    monkeypatch.setattr(ing, "FLUSH_S", 4.0)
+    monkeypatch.setattr(ing, "FLUSH_FOLLOW_S", 4.0)
+    real = ing._has_unsent
+    calls = {"n": 0}
+
+    def look():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            _am("BBB", T0)          # lands right after the flush looked (same minute: wakes only an armed flush)
+            return False
+        return real()
+    monkeypatch.setattr(ing, "_has_unsent", look)
+
+    async def go():
+        _am("AAA", T0)
+        ing.take_payload()
+        ing._wake["minute_mono"] = time.monotonic()         # inside the minute's window
+        return await _timed_turn(time.monotonic() - 1.0, False)
+    took = asyncio.run(go())
+    assert calls["n"] >= 2 and took < 1.5, (calls, took)    # (a lost wake: ~3 s, the heartbeat)
