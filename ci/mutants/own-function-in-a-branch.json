@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script's own function called in an if or a ?: keeps the history of its own runs, only where captured.",
+ "mutants": [
+  {
+   "id": "OF1",
+   "mutant": "any body is taken as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "ownMarkOf(fn).proven && !fn.rt5History && ",
+   "to": "!fn.rt5History && ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "never a wrong value"
+  },
+  {
+   "id": "OF2",
+   "mutant": "a pivot in a function called in an if is drawn from the runs (the live fault)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fn.condUnsafeCalls || ownMarkOf(fn).wrong",
+   "to": "fn.condUnsafeCalls",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "never a wrong value"
+  },
+  {
+   "id": "OF3",
+   "mutant": "the drawing build still refuses every such function",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(",
+   "to": "conditionalHistoryGuard(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "vw-cond-own-function"
+  },
+  {
+   "id": "OF4",
+   "mutant": "a running offset counts as written",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']'))",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "the history of an expression"
+  },
+  {
+   "id": "OF5",
+   "mutant": "an average over the chart's own close in the body is taken as the runs'",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "ownMarkOf(fn).proven && !fn.rt5History && ",
+   "to": "ownMarkOf(fn).proven && ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
+   "expectRed": "never a wrong value"
+  }
+ ]
+}

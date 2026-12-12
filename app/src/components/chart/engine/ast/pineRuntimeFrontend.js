@@ -4145,8 +4145,55 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // a call to such a function. Body-local `[k]` (held per site, vendor-pinned
   // `skipped-callsite-history-spy-1d-2026-09-08`) and carried state (stepped
   // per invocation) are the call site's already.
-  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls
+  // ⛔ (2026-12-12) and one that calls a built-in captured answering otherwise there (`OWN_FN_WRONG`): ⚰️ a script's own
+  // `f(x) => ta.pivothigh(x, 2, 2)` called in an `if` drew a wrong value on 745 of 8,526 SPY bars.
+  //  (the marks stand beside the functions, never in them: the program a saved script is compared by does not change)
+  const ownMarks = new WeakMap()
+  const NO_MARK = Object.freeze({ wrong: false, proven: false, stateOnly: false })
+  const ownMarkOf = (fn) => { const m = fn && ownMarks.get(fn); return !m ? NO_MARK : m.effects === fn.effects ? m : { ...NO_MARK, wrong: m.wrong } }
+  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls || ownMarkOf(fn).wrong
     || (fn.windowLocals || []).some((w) => FINITE_WINDOW[w.fn] && FINITE_WINDOW[w.fn].na !== 'skip')))
+  /** ⭐⭐ (2026-12-12) A SCRIPT'S OWN FUNCTION CALLED WHERE IT DOES NOT RUN ON EVERY BAR, as TradingView answers it: its `var`s and
+   *  its `ta.*` count the runs of that call, its `x[k]` is k bars back with a skipped bar holding the last run's value, and a
+   *  global's history (`close[1]`) is the chart's. That is what one state per call site, stepped when the call runs, computes.
+   *  Captured: `vw-cond-own-function-v5` / `-v6`, nine functions in an `if` and in a `?:`, RDDT and SPY daily, 0 misses.
+   *  ⛔ Not one whose body holds history read from every bar (`fnCondUnsafe`), not one that does more than keep its own
+   *  state, and never in a loop (several runs a bar: not captured). */
+  //  ⛔ And only a body made of what was captured: these built-ins, pointwise maths, `x[k]` at a written k, its own `var`s.
+  const OWN_FN_PROVEN = new Set(['ta.sma', 'ta.ema', 'ta.rma', 'ta.stdev', 'ta.median', 'math.sum', 'ta.cum', 'ta.barssince',
+    'ta.valuewhen', 'ta.crossover', 'ta.crossunder'])
+  const OWN_FN_WRONG = new Set(['ta.pivothigh', 'ta.pivotlow', 'ta.stoch', 'ta.cross'])
+  /** What a function's own text calls: `{wrong, proven}` (`OWN_FN_WRONG` called anywhere; nothing but what was captured). */
+  const ownBodyVerdict = (st, toks, arrow) => {
+    const all = [...toks.slice(arrow + 1)]
+    const collect = (list) => { for (const x of list || []) { all.push(...(x.header || [])); collect(x.sub) } }
+    collect(st && st.sub)
+    let wrong = false
+    let proven = true
+    for (let k = 0; k < all.length; k += 1) {
+      const t = all[k]
+      if (isPunct(t, '[')) {
+        const prev = all[k - 1]
+        const tuple = !prev || (prev.kind === 'punct' && !isPunct(prev, ')') && !isPunct(prev, ']'))
+        // ⛔ the history of an expression, a running offset, and a call's own `bar_index[k]` were not captured
+        if (!tuple && (isPunct(prev, ')') || String(prev.value) === 'bar_index' || !(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']')))) proven = false
+        continue
+      }
+      if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) continue
+      const v = String(t.value)
+      if (HELD_WORDS.has(v)) continue
+      if (OWN_FN_WRONG.has(v)) wrong = true
+      if (fnByName.has(v)) { const f = functions[fnByName.get(v)]; if (!f || f.rt5History || !ownMarkOf(f).proven) proven = false } else if (!OWN_FN_PROVEN.has(v) && !heldCallPure(v, all, k)) proven = false
+    }
+    return { wrong, proven }
+  }
+  const ownFunctionRuns = (name) => {
+    if (Number(pineVersion) < 5 || pineVersion === null || loopDepth > 0 || atObjectDoor || deferredFnRefusals.has(name)) return false
+    const fn = functions[fnByName.get(name)]
+    // ⛔ `rt5History`: a `ta.*` over the chart's own series written in the body is every bar's here, not the runs'
+    return !!(fn && !fn.compiling && ownMarkOf(fn).stateOnly && ownMarkOf(fn).proven && !fn.rt5History && !fnCondUnsafe(fn)
+      && !(fn.returns > 1) && !fn.tupleResult && !fn.valueless)
+  }
   // Any per-site state at all: in a LOOP every one of them runs several times a
   // bar, which no capture has witnessed.
   const fnAnyHistory = (fn) => !!(fn && (fn.rt5Lex || fn.rt5History || fn.anyHistoryCalls
@@ -4173,7 +4220,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // its CALL SITES (`rt5Lex`) wherever in the body it is read
       if (b.owner !== null && b.owner !== undefined && lexCondHistory(b.node, depth + 1)) {
         if (r4Level() === 0) return true
-        if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
+        if (owner !== null) functions[owner].rt5Lex = true
       }
       return false
     }
@@ -4195,7 +4242,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (ab.r4 > 0) return true
         if (ab.owner !== null && ab.owner !== undefined) {
           if (r4Level() === 0) return true
-          if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
+          if (owner !== null) functions[owner].rt5Lex = true
         }
       }
       // a call-owned `bar_index[k]` (C48 H05: the previous RUN's index)
@@ -4478,7 +4525,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const name = String(n.name || '')
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
       if (fnByName.has(name)) {
-        if (fnArmHistory(name)) return false
+        if (fnArmHistory(name) && !(ownFunctionRuns(name)
+          && !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a)))) return false
       } else if (condClaimFor(n, 'arm', scope) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
         return !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))
       } else if (name.startsWith('ta.') || name === 'fixnan' || callHeadStateful(n)) return false
@@ -11338,7 +11386,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (owner !== null && node.arg && node.arg.type === 'name' && node.arg.name === 'bar_index') {
             functions[owner].rt5History = true
             // WS-C / R4: a call-owned `bar_index[k]` is the call site's (C48 H05).
-            if (!objectsInRun) functions[owner].rt5Lex = true
+            functions[owner].rt5Lex = true
             r4Guard('a call-owned `bar_index[…]`', offAt)
           }
           const hd = mbbDyn(histDyn(column(columnOf(node.arg, offAt)), lowerExpr(offExpr, scope)))
@@ -11787,7 +11835,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (fn.rt5History || (fn.historyLocals || []).length || (fn.windowLocals || []).length
             || (fn.carriedLocals || []).length || (fn.carried2Locals || []).length) {
-            conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
+            if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.
@@ -12224,7 +12272,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
             if (len && Number.isInteger(len.value) && len.value >= 1) {
               // WS-C / R4: an every-bar column, so it is the call site's history.
-              if (!objectsInRun && owner !== null) functions[owner].rt5Lex = true
+              if (owner !== null) functions[owner].rt5Lex = true
               r4Guard(`\`${node.name}\``, at)
               // ⛔⛔ FTD — a source reading another symbol is declined by `columnOf` (no supply on this lane): it falls
               // through to the per-bar window below, over the run's request values
@@ -17706,6 +17754,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const callsImpure = callSites.slice(sitesBefore)
         .some((cs) => !(functions[cs.fn].effects && functions[cs.fn].effects.pure))
       record.effects = { pure: record.persistCount === 0 && !callsImpure }
+      // ⭐ (2026-12-12) `stateOnly`: all it keeps or changes is its own (`var`s, history), here and in every function it
+      // calls. The statements that draw, alert or write a global replace `effects` below, so `effects` is kept to compare.
+      const callsOut = callSites.slice(sitesBefore).some((cs) => !ownMarkOf(functions[cs.fn]).stateOnly)
+      ownMarks.set(record, { ...ownBodyVerdict(st, toks, arrow), stateOnly: !callsOut, effects: record.effects })
       // WS-C / R4: what a conditional (or looped) call of THIS function reads
       // through the functions it calls, propagated the same way.
       const called = callSites.slice(sitesBefore).map((cs) => functions[cs.fn])
