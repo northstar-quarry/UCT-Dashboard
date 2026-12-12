@@ -10552,14 +10552,37 @@ def reads_a_benchmark(envelope: Mapping[str, Any]) -> bool:
     return False
 
 
+#: The registry questions whose choice is a LENGTH ("50", "252 (about 52 weeks)"): said only where the build holds that number.
+LENGTH_QUESTIONS = frozenset({"average_length", "breakout_window"})
+
+
+def _holds_number(envelope: Mapping[str, Any], number: float) -> bool:
+    """Does any formula, input or level of this change hold ``number``?"""
+    def walk(n: Any) -> bool:
+        if isinstance(n, Mapping):
+            return any((k in ("value", "default") and isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) == number)
+                       or walk(v) for k, v in n.items())
+        return isinstance(n, (list, tuple)) and any(walk(v) for v in n)
+    return walk(envelope.get("ops"))
+
+
 def choices_read(used: Any, envelope: Mapping[str, Any]) -> List[Tuple[str, ...]]:
     """The filled-in choices this change USES: a benchmark only when a formula compares with a symbol (T072: a table of
     the RS Rating, EPS growth and days to cover said "Comparing with SPY" and offered other benchmarks, and none of its
-    formulas compared with anything). A change that brings no formula in keeps them all (nothing to judge by)."""
+    formulas compared with anything); a length only when the build holds it ((2026-12-12, volume-007) "Using 50 bars, UCT's
+    standard length" under a volume-weighted MACD of 12, 26 and 9). A change that brings no formula in keeps them all
+    (nothing to judge by)."""
     used = list(used or ())
-    if not _patch_outputs(envelope) or reads_a_benchmark(envelope):
+    if not _patch_outputs(envelope):
         return used
-    return [u for u in used if u[0] not in BENCHMARK_QUESTIONS]
+    if not reads_a_benchmark(envelope):
+        used = [u for u in used if u[0] not in BENCHMARK_QUESTIONS]
+    out = []
+    for u in used:
+        number = re.match(r"\d+(?:\.\d+)?", str(u[1])) if u[0] in LENGTH_QUESTIONS else None
+        if number is None or _holds_number(envelope, float(number.group(0))):
+            out.append(u)
+    return out
 
 
 #: "because you named SPY", "you asked for QQQ", "the IWM you chose": a claim that the member named a symbol.
