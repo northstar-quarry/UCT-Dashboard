@@ -119,3 +119,83 @@ def test_C6_control_without_the_saver_a_push_saves_inline(live, monkeypatch):
     monkeypatch.setattr(live, "save_checkpoint", lambda force=False: calls.append(force) or True)
     _push(1, NB + 60)
     assert calls == [False]
+
+
+# ── (review of #4948) a saved body never predates a coverage removal it could outlive ──────────────────────────────────
+#   C7 a push uncovers while a save waits for the store's write lock: the committed body does not re-cover the ticker
+#   C8 a removal makes the next save due at once (no CKPT_EVERY_S, no quiet window)
+#   C9 saves run one at a time (the saver, the inline one, the repair passes' forced ones)
+
+def test_C7_an_uncover_while_a_save_waits_for_the_write_lock_is_not_overwritten(live, monkeypatch):
+    import json
+    monkeypatch.setenv("BARS_LIVE_1M_ENABLED", "1")
+    _push(1, NB + 60)
+    live._covered1.add("XXX")
+    took = threading.Event()
+    real_body = live._checkpoint_body_locked
+
+    def body():
+        b = real_body()
+        took.set()
+        return b
+    monkeypatch.setattr(live, "_checkpoint_body_locked", body)
+    lock = bars_sqlite._WRITE_LOCK
+    assert lock.acquire(timeout=5)
+    th = threading.Thread(target=lambda: live.save_checkpoint(force=True))
+    try:
+        th.start()
+        assert took.wait(3), "the save never took its body"
+        with live._lock:
+            live._uncover1_locked()                         # a push lost its minutes meanwhile (feed_lost)
+    finally:
+        lock.release()
+    th.join(5)
+    row = bars_sqlite._conn().execute("SELECT body FROM live_cov_ckpt WHERE id = 1").fetchone()
+    assert row is not None
+    assert "XXX" not in (json.loads(row[0]).get("covered1") or []), "the older body was committed"
+
+
+def test_C8_a_removal_makes_the_next_save_due_at_once(live, monkeypatch):
+    _push(1, NB + 60)
+    live._ckpt["last_mono"] = None
+    assert live.save_checkpoint(force=True) is True
+    saves = live._ckpt["saves"]
+    m = 1_800_000_000.0 - (1_800_000_000 % 60)
+    now = live._ckpt["last_mono"]
+    assert live._ckpt_due_in(now_mono=now + 1, now_wall=m + 20) > 0       # (non-vacuity: throttled)
+    assert live.save_checkpoint() is False
+    with live._lock:
+        live._uncover1_locked()
+    assert live._ckpt_due_in(now_mono=now + 1, now_wall=m + 2) == 0       # inside the throttle AND the busy minute
+    assert live.save_checkpoint() is True and live._ckpt["saves"] == saves + 1
+
+
+def test_C9_saves_run_one_at_a_time(live, monkeypatch):
+    """The first save holds its body and waits on the store's write lock (the 11 s commit): a second save must not take
+    a body of its own meanwhile (two bodies racing to commit = the older one may land last)."""
+    _push(1, NB + 60)
+    entered = []
+    real_body = live._checkpoint_body_locked
+
+    def body():
+        entered.append(threading.current_thread().name)
+        return real_body()
+    monkeypatch.setattr(live, "_checkpoint_body_locked", body)
+    lock = bars_sqlite._WRITE_LOCK
+    assert lock.acquire(timeout=5)
+    a = threading.Thread(target=lambda: live.save_checkpoint(force=True), name="first")
+    b = threading.Thread(target=lambda: live.save_checkpoint(force=True), name="second")
+    try:
+        a.start()
+        deadline = time.monotonic() + 3
+        while not entered and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert entered == ["first"], "(non-vacuity) the first save never took its body"
+        b.start()
+        b.join(0.5)
+        assert entered == ["first"], "a second save took a body while the first waited to commit"
+    finally:
+        lock.release()
+        a.join(5)
+        b.join(5)
+    assert entered == ["first", "second"]
