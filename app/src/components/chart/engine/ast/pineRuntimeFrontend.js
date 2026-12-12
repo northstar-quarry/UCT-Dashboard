@@ -36,7 +36,7 @@ import {
   constantTestValue, STRATEGY_ORDER_CALLS, PINE_SHORT_FORM, positionaliseSecurityArgs, strippedForScan, settledRequestFunctionOf,
   OUTPUT_CALLS as PINE_OUTPUT_CALLS, BAR_SERIES_DEFAULTS, paramDefaultShapeOk,
   declarationWordsOf, pineConstIntValue, constIntWritesOf, pineTupleBuiltinCallParts, pineNamespacedName,
-  legacyBarsSignUnstated, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
+  legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
   TEXT_FORMAT_FLAGS, canonicalTextFormat,
   selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree,
@@ -9600,10 +9600,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // negated shape. Asking the tree with the bare name answered the positive table entry: the
     // right magnitude and the wrong sign, for every v4 `highestbars` / `lowestbars` in this lane.
     // ⛔⛔ HONESTY-SWEEP item 2 — v1-v3 bare `highestbars`/`lowestbars`: no stated sign (pine.js).
-    if (legacyBarsSignUnstated(name, pineVersion)) {
+    // ⭐⭐ #4860's runtime half (coordinator ruling 2026-12-11) — the bars rules are asked at `barsSignVersion`,
+    // pine.js's answer: a versionless source that declares itself Pine (`pineV1`) is v1 for these two names (Q-HS2,
+    // `vw-hs2-v1-highestbars-spy-1d-2026-12-11`); UCT's formula box is never v1.
+    const barsVersion = barsSignVersion(name, pineVersion, pineV1)
+    if (legacyBarsSignUnstated(name, barsVersion)) {
       throw new RuntimeRefusal('runtime:statement', `\`${name}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, null)
     }
-    const nsName = pineNamespacedName(name, pineVersion)
+    const nsName = pineNamespacedName(name, barsVersion)
     const ns = nsName === null ? undefined : namespacedWindowShape(nsName)
     if (ns !== undefined) return ns
     let bare = name
@@ -13162,6 +13166,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!wantColours) return
     for (const [field, param] of [['colour', 'color'], ['wick', 'wickcolor'], ['border', 'bordercolor']]) {
       if (given.has(param)) emitColourField(given.get(param), scope, out, close, field, true)
+      else {
+        // ⭐⭐ (2026-12-11) a colour the call does not write is TradingView's default where a capture names it:
+        // v4 (`pine.js::candleDefaultColourOf`, `vw-candle-v4-colours-*`), the same table the host lane reads
+        const dflt = candleDefaultColourOf(pineVersion, param)
+        if (dflt !== null && (callName === 'plotcandle' || param === 'color')) {
+          emitColourField({ type: 'colour', value: dflt, tok: call && call.tok }, scope, out, close, field)
+        }
+      }
     }
   }
 
