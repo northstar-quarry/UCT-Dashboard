@@ -638,7 +638,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant read a UCT data series as something other than its value, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D1) a read UCT does not serve right now (`formula_data_reads_uct.unserved_now`)
     "envelope:data-read-unserved": (
-        "the assistant read UCT data that is not served right now, so nothing was offered to apply"),
+        "the assistant read UCT data that is not being served right now, so nothing was offered to apply. Asking again will "
+        "not help until it is served"),
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
@@ -647,8 +648,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant read another series in place of the one you named, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
     "envelope:data-read-breadth": (
-        "this needs a breadth series UCT is not serving right now, so nothing changed. Asking again will not help until "
-        "it is served; I can build it on UCT's own universe instead"),
+        "the assistant read a breadth series UCT is not serving right now, so nothing was offered to apply. Asking again "
+        "will not help until it is served; a count of UCT's own universe can be built instead"),
     # ⭐⭐ (2026-11-30) a data read of another symbol UCT does not serve that way (`EV-FRG-D0@NVDA`)
     "envelope:data-read-symbol": (
         "the assistant read UCT data of another symbol that UCT serves for the chart's own symbol only, so nothing was "
@@ -707,12 +708,8 @@ GUARD_AUDIT: Mapping[str, str] = {
         "the assistant asked its question a second time instead of building with its first choice, so nothing was "
         "offered to apply"),
     # ⭐⭐ (2026-12-10, capability registry) `check_capability_claims`: a limit the registry proves false
-    "envelope:column-cap": (
-        "this needs more lines and colour rules than one formula indicator can hold, so nothing was offered to apply"),
-    "unsupported:running-memory": (
-        "this has to remember further back than a formula can, so nothing was offered to apply"),
     "envelope:undeclared-limit": (
-        "the assistant turned down a change without naming what stops it, so nothing was offered to apply"),
+        "the assistant turned down a change without naming what prevents it, so nothing was offered to apply"),
     "envelope:false-limit": (
         "the assistant said something cannot be done here that UCT does, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
@@ -868,6 +865,11 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
         "the indicator view sent with this turn is not one the assistant can read"),
     # ⭐⭐ (2026-12-03 regression re-check, T177) said as what happened, never the plumbing's word for it: the member read
     # "did not follow the change format" for an answer refused at its last attempt
+    # ⭐⭐ (2026-12-11, lane L) the two limits a script lane takes over (`SCRIPT_LANE_GATES`): no repair, so no guard
+    "envelope:column-cap": (
+        "this needs more lines and colour rules than one formula indicator can hold, so nothing was offered to apply"),
+    "unsupported:running-memory": (
+        "this has to remember further back than a formula can, so nothing was offered to apply"),
     "envelope:schema": (
         "the UCT Agent's answer was not in a form the chart can read, so nothing was changed. Asking again, or "
         "in other words, usually works"),
@@ -7379,12 +7381,14 @@ def check_running_memory(envelope: Mapping[str, Any], chart: Any = None, view: A
                         f"{where}: this accum resets each {period}, which holds up to {bars} bars here, and its warmup is "
                         f"{int(warmup)}: past that it is a rolling sum. Set warmup to {bars}.",
                         member=f"its running total was given too few bars to reach back to the start of the {period}")
-                raise _Refused(
-                    RUNNING_MEMORY_GATE if _SCRIPT_LANES.get() else RUNNING_VALUE_GATE,
+                too_far = (
                     f"{where}: this accum resets each {period}, which holds up to {bars} bars here, and a running value "
                     f"reaches back at most {RUNNING_VALUE_WINDOW_CAP}. Calculate the indicator on daily bars "
-                    "(set_calculation_timeframe D) when that is what was asked, or answer `unsupported`.",
-                    member=f"its running total has to reach back to the start of the {period}, further than a formula can")
+                    "(set_calculation_timeframe D) when that is what was asked, or answer `unsupported`.")
+                member = f"its running total has to reach back to the start of the {period}, further than a formula can"
+                if _SCRIPT_LANES.get():
+                    raise _Refused(RUNNING_MEMORY_GATE, too_far, member=member)      # a script lane holds it
+                raise _Refused(RUNNING_VALUE_GATE, too_far, member=member)
 
 
 def needs_pine_only(result: Any) -> bool:
@@ -14368,14 +14372,16 @@ def _check_references(envelope: Mapping[str, Any], view: Any) -> None:
     extra = sorted(t for t in wanted if t not in owned and (t.startswith("fill:") or t in keys
                                                            or t in ("candles", "background")))
     if len(keys) + len(extra) > MAX_OUTPUTS:
-        raise _Refused(
-            COLUMN_CAP_GATE if _SCRIPT_LANES.get() else "envelope:reference",
+        too_many = (
             f"this answer needs {len(keys) + len(extra)} columns and an indicator holds {MAX_OUTPUTS}: "
             f"{len(keys)} outputs, plus one hidden column for each output colored by state or by "
             f"rising/falling and each conditional fill ({len(extra)} here). For several lines that "
             "share ONE state, color the candles or the background once (set_color_states with "
             "`channel`) and leave the lines one color, or color fewer lines; and do not add an output "
             "that only repeats a `when` tree.")
+        if _SCRIPT_LANES.get():
+            raise _Refused(COLUMN_CAP_GATE, too_many)      # a script lane holds it: never a smaller build first
+        raise _Refused("envelope:reference", too_many)
 
     if tables:
         settings = declared_inputs(envelope, view)
@@ -19260,7 +19266,7 @@ def unserved_family_notes() -> Dict[str, Any]:
 
 
 #: the gates that refuse a read because UCT is not serving it right now: no lane reads it, so none is asked to
-UNSERVED_READ_GATES = frozenset({"envelope:data-read-breadth", "envelope:data-read-unserved"})
+UNSERVED_READ_GATES = frozenset(g for g in GUARD_REFUSALS if g.split(":")[-1] in ("data-read-breadth", "data-read-unserved"))
 
 
 def names_a_family_down(text: Any) -> bool:
