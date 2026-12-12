@@ -1061,14 +1061,15 @@ _CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_c
 FORMULA_BOX_ENV = "DOOR_FORMULA_BOX_S"
 FORMULA_BOX_DEFAULT_S = 30.0
 FORMULA_BOX_MIN_S, FORMULA_BOX_MAX_S = 15.0, 60.0
-#: the least of the turn a boxed call must leave for the script call, or the call is not boxed at all
-BOXED_SCRIPT_MIN_S = 40.0
+#: `_FORMULA_BOX` after the first call: a further formula call of the turn is boxed too, while nothing is built
+_BOX_AGAIN = -1.0
 _FORMULA_BOX: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_formula_box", default=None)
 
 
 def formula_box_s() -> Optional[float]:
-    """The seconds this turn's first formula call may take before a script lane takes over, or None: switched off, not a
-    number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script. Never raises."""
+    """The seconds this turn's next formula call may take before a script lane takes over, or None: switched off, not a
+    number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script (`call_seconds`:
+    the box is shortened to leave it, down to `FORMULA_BOX_MIN_S`). Never raises."""
     try:
         box = float((os.environ.get(FORMULA_BOX_ENV) or "").strip() or FORMULA_BOX_DEFAULT_S)
     except ValueError:
@@ -1076,7 +1077,8 @@ def formula_box_s() -> Optional[float]:
     left = turn_seconds_left()
     if not FORMULA_BOX_MIN_S <= box <= FORMULA_BOX_MAX_S or left is None:
         return None
-    return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None
+    box = min(box, left - STREAM_RESERVE_S - call_seconds("js", held=False))
+    return box if box >= FORMULA_BOX_MIN_S else None
 
 
 def turn_ceiling_s() -> float:
@@ -1102,41 +1104,57 @@ PICTURE_FORMULA_MIN_S = 20.0
 #: indicator on the bench, "new" otherwise; "" when no script lane is open (then a limit is repaired, as before).
 _SCRIPT_LANES: "contextvars.ContextVar[str]" = contextvars.ContextVar("door_script_lanes", default="")
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
-#: the least a second call is expected to take when the calls so far were quick
-EXPECTED_SECOND_CALL_MIN_S = 20.0
-#: ⭐⭐ (2026-12-07 local rig, own asks) a second call runs LONGER than the first: a 36.5 s formula call's repair ran past
-#: its 53 s share and the turn took 91 s. A further call is expected to take this many times the longest so far.
-EXPECTED_SECOND_CALL_FACTOR = 1.5
+#: ⭐⭐ (2026-12-12, coordinator ruling) HOW LONG EACH KIND OF CALL TAKES, MEASURED: {kind: ((text p50, p75), (picture p50, p75))},
+#: seconds of Opus 5.5 with thinking on the local rig, a call that was cut counted as "at least this long" (2,100 calls;
+#: `call_times.py` beside the canary). ⚰️ The door used to expect 1.5 x the call BEFORE: a formula that thought for 39 s
+#: was taken to mean a 58 s script, so with 43 s left no script was started and the member got nothing (5 of 15 empty
+#: picture turns; 10 of 25 empty text turns before the repair's share of it was fixed). Few calls were measured for a
+#: picture's Pine (18) and a picture's repairs (19 and 29; half the JavaScript ones cut: its p75 is an estimate).
+CALL_SECONDS: Mapping[str, Tuple[Tuple[float, float], Tuple[float, float]]] = {
+    "formula": ((11.0, 23.0), (21.0, 33.0)), "formula_repair": ((10.0, 16.0), (18.0, 23.0)),
+    "js": ((17.0, 25.0), (38.0, 54.0)), "js_repair": ((15.0, 22.0), (26.0, 40.0)),
+    "pine": ((12.0, 18.0), (13.0, 18.0)), "pine_repair": ((21.0, 25.0), (21.0, 25.0)),
+    "compare": ((4.0, 5.0), (4.0, 5.0)),
+}
+#: is this turn building from a picture (`_with_script_lane`)? Its calls run longer.
+_PICTURE_TURN: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_turn", default=False)
+
+
+def call_seconds(kind: str, held: Optional[bool] = None) -> float:
+    """The seconds a call of this ``kind`` must be left: its median while the turn has no finished build (refusing it leaves
+    the member with nothing, so an even chance is worth the wait), its 75th percentile once one is ``held`` (`kept_build`:
+    that build ships anyway)."""
+    row = CALL_SECONDS[kind][1 if _PICTURE_TURN.get() else 0]
+    return row[1 if (kept_build.held() if held is None else held) else 0]
+
+
+def call_fits(*kinds: str, held: Optional[bool] = None) -> bool:
+    """Is there room in this turn for these calls, one after the other (`call_seconds`)? A call is cut
+    `STREAM_RESERVE_S` before the turn's end, so that much must remain. True outside a bounded turn."""
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    return left >= CALL_MIN_SECONDS and left - max(TURN_MARGIN_S, STREAM_RESERVE_S) >= sum(call_seconds(k, held) for k in kinds)
 
 
 def note_call_seconds(seconds: Any) -> None:
-    """Record how long a model call of this bounded turn took (the longest is kept). Never raises."""
+    """Record how long a model call of this bounded turn took (the longest is kept). Never raises. ⛔ A record only
+    (2026-12-12): no rule reads it, because one call's length says little about the next one's (`CALL_SECONDS`)."""
     try:
         _TURN_LAST_CALL_S.set(max(_TURN_LAST_CALL_S.get(), float(seconds)))
     except Exception:                              # noqa: BLE001
         pass
 
 
-def another_call_fits() -> bool:
-    """Is there room in this turn for one more model call (a repair, a transport retry, a hand-off to another lane)?
+def another_call_fits(*kinds: str, held: Optional[bool] = None) -> bool:
+    """Is there room in this turn for one more model call: a script lane's unless other ``kinds`` are named?
 
-    ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL. Three turns ran past the 90 s ceiling: a patch
-    call handed to the JS writer, a script call re-asked after a long write, a browser-refused patch repaired, each a
-    second call as long as the first started with the first's length or less left. A further call now starts only when
-    the turn so far plus the call EXPECTED (1.5 x the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
-    ends inside the ceiling with `TURN_MARGIN_S` to spare. Otherwise the lane answers deterministically."""
-    left = turn_seconds_left()
-    if left is None:
-        return True
-    expected = max(EXPECTED_SECOND_CALL_MIN_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get())
-    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
+    ⭐⭐ (2026-12-07 diag 262168a) no call is stacked that cannot end inside the ceiling; ⭐⭐ (2026-12-12) judged by what THAT
+    call takes (`call_fits`), never by the call before it. Otherwise the lane answers deterministically."""
+    return call_fits(*(kinds or ("js",)), held=held)
 
 
-#: ⭐⭐ (2026-12-07 diag a8476a4) A SCHEMA REPAIR IS SMALLER THAN THE FIRST CALL: it re-sends the same answer with the
-#: failed fields fixed, so it is expected to take at most the longest call so far (1.0x, not 1.5x), and it is started
-#: when it ends inside the ceiling with this many seconds to spare. Two schema-invalid turns with 53-54 s left after a
-#: 36 s call were answered unrepaired although the repair would have ended near 72 s.
-SCHEMA_REPAIR_MARGIN_S = 5.0
+#: (2026-12-07 diag a8476a4) a schema repair: started by the same measured rule as every repair (`refused_repair_fits`)
 SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
 #: ⭐⭐ (2026-12-10, house gallery rig 1531d7) A SCHEMA FAILURE ON THE LAST ALLOWED CALL GETS THIS MANY MORE, with the failing
 #: fields fed back, while `schema_repair_fits`; only then is it refused. pocket-pivot-marker's first call hit a repairable
@@ -1144,31 +1162,14 @@ SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
 SCHEMA_EXTRA_CALLS = 1
 
 
-def schema_repair_fits() -> bool:
-    """Is there room for a SCHEMA repair: the longest call so far (at least `EXPECTED_SECOND_CALL_MIN_S`) ends inside
-    the ceiling with `SCHEMA_REPAIR_MARGIN_S` to spare? Never past the ceiling (no stacked call past 90 s)."""
-    left = turn_seconds_left()
-    if left is None:
-        return True
-    expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
-    return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected
+def schema_repair_fits(kind: str = "formula_repair") -> bool:
+    """Is there room for a SCHEMA or SHAPE repair, in the lane that wrote the answer (`call_fits`)?"""
+    return call_fits(kind)
 
 
-#: ⭐⭐ (2026-12-12) A REPAIR OF A REFUSED ANSWER IS SHORTER THAN A LONG FIRST CALL. `another_call_fits` expects 1.5 x the
-#: first call, so after a 37 s call it declined a repair with 55 s of the turn left and the member got nothing. Measured on
-#: the thinking door: after a first call of 25 s or more, 16 JavaScript repairs took 14-26 s and every formula repair that
-#: answered took 4-23 s. Without the repair the turn builds nothing, so a repair that runs out its time costs no build.
-REPAIR_EXPECTED_MAX_S = 30.0
-
-
-def refused_repair_fits() -> bool:
-    """Is there room to repair an answer that is otherwise REFUSED, in the lane that wrote it? Like `another_call_fits`,
-    with the expected length held to `REPAIR_EXPECTED_MAX_S`. Never for a hint, or for a hand-off to another lane."""
-    left = turn_seconds_left()
-    if left is None:
-        return True
-    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))
-    return left - TURN_MARGIN_S >= expected and left >= CALL_MIN_SECONDS
+def refused_repair_fits(kind: str = "formula_repair") -> bool:
+    """Is there room to repair an answer that is otherwise REFUSED, in the lane that wrote it (`call_fits`)?"""
+    return call_fits(kind)
 
 
 def schema_fields(detail: Any) -> str:
@@ -1192,19 +1193,15 @@ def schema_fields(detail: Any) -> str:
 SOFT_REPAIR_BUDGET_S = 45.0
 
 
-def soft_repair_fits(last_call_s: Any) -> bool:
-    """Is there room for a HINT repair (`SOFT_REPAIR_BUDGET_S`): the turn so far plus one more call as long as the last
-    one ends inside the budget, and another call fits the turn at all? True outside a bounded turn (a test stub)."""
-    if not another_call_fits():
+def soft_repair_fits(kind: str = "formula_repair") -> bool:
+    """Is there room for a HINT repair (`SOFT_REPAIR_BUDGET_S`): the turn so far plus a repair's own median ends inside the
+    budget, and that repair fits the turn with a build in hand? True outside a bounded turn (a test stub)."""
+    if not another_call_fits(kind):
         return False
     left = turn_seconds_left()
     if left is None:
         return True
-    try:
-        last = max(0.0, float(last_call_s))
-    except (TypeError, ValueError):
-        last = 0.0
-    return (TURN_CEILING_S - left) + last <= SOFT_REPAIR_BUDGET_S
+    return call_fits(kind, held=True) and (TURN_CEILING_S - left) + call_seconds(kind, held=False) <= SOFT_REPAIR_BUDGET_S
 
 
 def _call_timeout(client: Any) -> Any:
@@ -1272,8 +1269,11 @@ def door_create(shared: Any, **request: Any) -> Any:
     from api.services import door_call_shape
     once = lambda **r: _door_create_once(shared, **r)        # noqa: E731
     box = _FORMULA_BOX.get()
-    if box is not None:                                      # the first formula call only: its repair is not boxed
-        _FORMULA_BOX.set(None)
+    if box == _BOX_AGAIN:                                    # a formula call after the first: as long as nothing is built
+        box = None if kept_build.held() else formula_box_s()
+    elif box is not None:
+        _FORMULA_BOX.set(_BOX_AGAIN)
+    if box is not None:
         boxed = _CALL_CAP_S.set(box)
         try:
             return door_call_shape.create(once, request, turn_seconds_left)
@@ -1429,6 +1429,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
+        _PICTURE_TURN.set(False)
         kept_build.open_turn(kept)
         try:
             box["result"] = run()
@@ -15648,7 +15649,7 @@ def _call_model_retrying(messages: List[dict], cancelled: Optional[threading.Eve
     try:
         return _call_model(messages)
     except Exception as exc:                       # noqa: BLE001 -- re-raised unless it is the one retry's case
-        if not dc.transport_retryable(exc) or not another_call_fits() or (
+        if not dc.transport_retryable(exc) or not another_call_fits("formula") or (
                 cancelled is not None and cancelled.is_set()):
             raise
         logger.warning("[converse] model call failed before any token (%s): one retry", type(exc).__name__)
@@ -18148,11 +18149,13 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
     from api.services import picture_compare as pc
     try:
         if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
-                or not callable(compare) or not another_call_fits()
+                or not callable(compare) or not another_call_fits("compare", "js", held=False)
                 or (cancelled is not None and cancelled.is_set())):
             return result
         diff = compare(result)
-        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
+        # ⭐ (2026-12-12, picture R16: 3 of 3) a formula the compare scores low is no build to protect: an even chance of the
+        # rebuild is worth the wait. Held to the 75th percentile, three rebuilds the judges liked (70-72) would not have started
+        if not pc.low(diff) or not another_call_fits("js", held=False) or (cancelled is not None and cancelled.is_set()):
             return result
         trace["picture_formula_to_js"] = {"score": diff.get("score")}
         written = js()
@@ -18202,11 +18205,11 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         agreed = not missing and not findings and pp.plan_settled_by_presence(plan)
         if agreed and callable(compare):
             trace["picture_compare_skipped"] = "agreed"
-        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits()
+        diff = (compare(result) if callable(compare) and not agreed and not stopped and another_call_fits("compare", lane + "_repair")
                 else None)
         compared = pc.findings(diff) if (missing or findings or pc.low(diff)) else []
         findings += compared
-        if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+        if (missing or findings) and another_call_fits(lane + "_repair") and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
                                        "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
             # ⭐⭐ (2026-12-12) until the choice below is made, a turn cut short answers with THIS build (its parts not drawn
@@ -18325,6 +18328,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # indicator the formula turn hands on, written below as one of its own)
     on_bench = not bounded_view.get("empty")
     revision = bounded_view["revision"]
+    _PICTURE_TURN.set(bool(picture))                  # its calls take longer (`CALL_SECONDS`)
     pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None
     js_prior = prior if prior is not None and prior["lane"] == CARRIED_JS else None
     if prior is not None:
@@ -18470,7 +18474,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["bench_undo"] = True
             return undo_answer(revision, BENCH_UNDO_REPLY)
         named_pine = asks_for_pine(words)
-        if (named_pine and _bench_lines(bounded_view) and another_call_fits()
+        if (named_pine and _bench_lines(bounded_view) and another_call_fits("pine")
                 and not (cancelled is not None and cancelled.is_set())):
             trace["bench_to_pine"] = True
             in_pine = bench_in_named_pine(script, words, bounded_view, js_open=js_open)
@@ -18757,7 +18761,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if stopped_by_unserved(result, trace):
         trace["unserved_stands"] = True              # (2026-12-11) no lane reads what UCT is not serving right now
         return result
-    boxed_out = box is not None and out_of_time(result) and _CALL_CAP_FIRED.get()
+    # (a boxed REPAIR that was cut answers with the gate it was repairing, `_converse_turn`; a build that ships stands)
+    boxed_out = box is not None and not result.get("ok") and _CALL_CAP_FIRED.get()
     if boxed_out:
         trace["formula_boxed"] = box
         logger.info("[converse] the formula call had no answer after %.0f s: the script lane takes the turn", box)
@@ -18842,7 +18847,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         trace["handed_off"] = True
         in_pine = script(keep=keep)
         return in_pine if in_pine.get("ok") or said_why(in_pine) else result
-    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)
+    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `formula_box_s`)
         # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
@@ -18876,7 +18881,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # (diag class D) a BUILT formula answer stands, its false sentence dropped; one that built nothing does not
             # hide the timeout (2026-12-11: since #4528 the registry names more lane limits, e.g. "a streak of labels")
             return result if lane_limit and result.get("disposition") == "change" else written
-    if written is not None and not another_call_fits():
+    if written is not None and not another_call_fits("pine"):
         trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
         return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
     scripted = script(keep=keep)
@@ -20517,7 +20522,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # AFTER `mend` (review of 2026-12-02, L3): the reply says what the answer as mended builds (T237)
         # (T042 / T149) an empty reply is sent back while a call is left; on the last call the door writes it
         candidate, replied = mend_empty_reply(
-            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits())
+            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits("formula_repair"))
         candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
         if reprimaried:
             mended = list(mended) + [MEND_CONSTANT_PRIMARY]
@@ -20564,11 +20569,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # ⭐⭐ (2026-12-03 regression re-check, T199) THE LAST ATTEMPT is the last call allowed, or one with no room left
         # in the turn for a repair (`another_call_fits`): a wording gate then ships with its disclosure, any other gate
         # answers with its own reason, and no repair is started that would end in "took too long"
-        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)
+        final = attempts >= MAX_MODEL_CALLS or not another_call_fits("formula_repair")      # (a replay is always the last call's)
         # ⭐⭐ (2026-12-07 diag 262168a, local rig) A WORDING GATE'S REPAIR IS A HINT: its first attempt ships softened
         # anyway, so it is not repaired when the repair would end the turn past `SOFT_REPAIR_BUDGET_S` (a 32 s first
         # call's first-claim repair ran out the turn at 93 s). Hard gates still repair while `another_call_fits`.
-        soft_final = final or not soft_repair_fits(_TURN_LAST_CALL_S.get())
+        soft_final = final or not soft_repair_fits("formula_repair")
         try:
             # (review of #3886) in a repair of the app's refusal, the very patch the model already sent on an earlier
             # attempt of this turn is a replay too, whatever gate refused it then (checked first: its own gate would
@@ -20879,7 +20884,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             trace["spec_repair"] = "original"
             return {**spec_kept[0], "tokens": tokens, "cost_usd": round(cost_usd, 6), "attempts": attempts}
         if (spec_kept is not None and turn == "patch" and not own_run.findings and not final
-                and attempts < MAX_MODEL_CALLS and another_call_fits()):
+                and attempts < MAX_MODEL_CALLS and another_call_fits("formula_repair")):
             found = door_check.spec_findings("formula", envelope, working, door_check.record_of(own_run))
             if found:
                 spec_kept.extend([result, own_run])

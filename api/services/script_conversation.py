@@ -1347,7 +1347,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if answered and repaint_unanswered(message, reply):
             # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left, else said
             from api.services import definition_conversation as _dcv
-            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits():
+            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits("pine_repair"):
                 trace["script"]["repaint_repaired"] = True
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
@@ -1370,7 +1370,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             from api.services import definition_conversation as _dcp
             if (not strategy and not named_pine_repaired and tool_use_id and attempts < MAX_SCRIPT_CALLS
                     and _dcp.asks_for_pine(message) and not data_catalogue.impossible_asked(message)
-                    and _dcp.another_call_fits()):      # (never argued with over what no lane serves)
+                    and _dcp.another_call_fits("pine_repair")):      # (never argued with over what no lane serves)
                 named_pine_repaired = True
                 trace["script"]["named_pine_repaired"] = True
                 messages = messages + [
@@ -1388,7 +1388,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             trace["script"]["unchanged"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
-        hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        hint_fits = _dct.soft_repair_fits("pine_repair")    # (2026-12-06 exam class A) a hint never runs a turn long
         if problem is None:                        # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
             hold(answer, reply, pine)
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
@@ -1501,9 +1501,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         trace["script"]["shape"] = problem
         from api.services import definition_conversation as _dcf
         # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
-        # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
-        # 1.5x rule skipped the repair of a checked Darvas Box script that would have ended inside 90 s.
-        if not _dcf.schema_repair_fits():
+        # is started when a Pine repair's own measured time fits (`call_fits`). A rule read off the first call skipped the
+        # repair of a checked Darvas Box script that would have ended inside 90 s.
+        if not _dcf.schema_repair_fits("pine_repair"):
             # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
             trace["script"]["no_room_for_repair"] = True
             break
@@ -1519,4 +1519,5 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     if fallback is None:
         # ⭐ (2026-12-10, drawing_set-018) a refusal names its cause: the recorded one kept none, and 5 of 5 reruns built
         logger.warning("[converse:script] script:shape refused: %s", trace["script"].get("shape"))
+        door_repair_log.refused("script", SHAPE_GATE, trace["script"])
     return ship(*fallback) if fallback is not None else _refused(SHAPE_GATE, **extra())

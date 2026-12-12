@@ -6,7 +6,7 @@
       "id": "SF-1",
       "mutant": "a wording gate is repaired whenever another call fits, however long the turn runs",
       "file": "api/services/definition_conversation.py",
-      "from": "        soft_final = final or not soft_repair_fits(_TURN_LAST_CALL_S.get())\n",
+      "from": "        soft_final = final or not soft_repair_fits(\"formula_repair\")\n",
       "to": "        soft_final = final\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_soft.py",
       "expectRed": "wording_repair_that_would_run_long_is_not_started"

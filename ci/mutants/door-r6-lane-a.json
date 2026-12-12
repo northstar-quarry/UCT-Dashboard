@@ -78,7 +78,7 @@
       "id": "R6A-9",
       "mutant": "every attempt is treated as the last for an empty reply",
       "file": "api/services/definition_conversation.py",
-      "from": "            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits())",
+      "from": "            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits(\"formula_repair\"))",
       "to": "            candidate, final=True)",
       "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
       "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"

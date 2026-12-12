@@ -64,7 +64,7 @@ def test_CONTROL_an_unnamed_edit_keeps_the_formula_first_turn_and_its_javascript
 
 
 def test_CONTROL_no_room_left_no_pine_call_and_never_javascript(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     client = model([declined()])
     r = conv.converse(NAMED, user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [dc.TOOL_NAME] and r.get("turn") != "js"

@@ -18,20 +18,18 @@ from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 @pytest.mark.parametrize("left, longest, fits", [
     (55.0, 37.0, True), (46.0, 35.0, True), (38.0, 54.0, True),      # the canary's refusals, with this much left
-    (32.0, 54.0, False), (22.0, 5.0, False), (24.0, 5.0, True)])
+    (22.0, 54.0, False), (22.0, 5.0, False), (24.0, 5.0, True)])     # a JavaScript repair: 15 s, and the last 8 s kept
 def test_a_repair_is_expected_to_take_at_most_its_measured_length(left, longest, fits):
     deadline, last = dc._TURN_DEADLINE.set(time.monotonic() + left), dc._TURN_LAST_CALL_S.set(longest)
     try:
-        assert dc.refused_repair_fits() is fits
-        if left > 30:
-            assert not dc.another_call_fits()                        # a hint and a hand-off keep the 1.5 x rule
+        assert dc.refused_repair_fits("js_repair") is fits           # whatever the first call took
     finally:
         dc._TURN_LAST_CALL_S.reset(last)
         dc._TURN_DEADLINE.reset(deadline)
 
 
 def test_a_refused_formula_is_repaired_where_the_long_rule_said_no(conv, clean_env, provider, monkeypatch):
-    monkeypatch.setattr(conv, "another_call_fits", lambda: False)     # (a 37 s first call with 55 s of the turn left)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)     # (a 37 s first call with 55 s of the turn left)
     client = provider([emits(BAD_BO), emits(GOOD_BO)])
     r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("reason"))
@@ -44,7 +42,7 @@ def js_call(monkeypatch):
     monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
     monkeypatch.setattr(definition_concierge, "spend_for", lambda u, d: 0.0)
     monkeypatch.setattr(definition_concierge, "_record_spend", lambda *a, **k: None)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     trace = {}
     r = sjs.js_turn("plot zones", user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0,
                     contract_id="uct.authoring.patch/1", trace=trace)
@@ -59,6 +57,6 @@ def test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no(do
 
 def test_CONTROL_no_repair_is_started_that_cannot_end_in_the_turn(door, monkeypatch):
     client = door(js_writes("var x = 1"), js_writes())
-    monkeypatch.setattr(dc, "refused_repair_fits", lambda: False)
+    monkeypatch.setattr(dc, "refused_repair_fits", lambda *_, **__: False)
     r, js = js_call(monkeypatch)
     assert r["ok"] is False and r["gate"] == sjs.SHAPE_GATE and len(client.calls) == 1 and js["no_room_for_repair"] is True

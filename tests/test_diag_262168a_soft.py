@@ -23,7 +23,7 @@ def _turn(conv, provider):
 
 
 def test_SF_a_wording_repair_that_would_run_long_is_not_started(conv, clean_env, provider, monkeypatch):
-    monkeypatch.setattr(conv, "soft_repair_fits", lambda last_call_s: False)
+    monkeypatch.setattr(conv, "soft_repair_fits", lambda *_, **__: False)
     client, r = _turn(conv, provider)
     assert len(client.calls) == 1, [c.get("tools") for c in client.calls]
     assert r.get("ok") is True and "envelope:first-claim" in (r.get("softened") or []), r

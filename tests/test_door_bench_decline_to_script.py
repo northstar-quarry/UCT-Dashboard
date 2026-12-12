@@ -83,7 +83,7 @@ def test_CONTROL_no_javascript_lane_one_call(conv, clean_env, model, lane):
 
 
 def test_CONTROL_no_room_left_one_call(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     client = model([declined()])
     r = conv.converse(ASK, user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
     assert sjs.TOOL_NAME not in tools_called(client) and r.get("disposition") == "unsupported"

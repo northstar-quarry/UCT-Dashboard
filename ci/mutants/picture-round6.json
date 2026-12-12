@@ -86,8 +86,8 @@
    "id": "S11",
    "mutant": "a formula build of a picture is rebuilt whatever it scores",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
-   "to": "        if not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
+   "from": "        if not pc.low(diff) or not another_call_fits(\"js\", held=False) or (cancelled is not None and cancelled.is_set()):",
+   "to": "        if not another_call_fits(\"js\", held=False) or (cancelled is not None and cancelled.is_set()):",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_low_scoring_formula_build"
   },
   {

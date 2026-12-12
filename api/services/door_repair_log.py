@@ -50,3 +50,32 @@ def note(lane: str, attempt: int, messages: Any, trace: Any, seen: Dict[str, int
         logger.info("[converse:%s] repair call %d: %s %s", lane, attempt, entry["tag"], ",".join(why) or "-")
     except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
         logger.debug("[door-repair-log] failed", exc_info=True)
+
+
+#: what a script was turned down for, as a code: the problem's own text can quote the program or the member, so it is
+#: matched here against the words the checks are written in and never kept
+_PROBLEMS = (("empty", "source is empty"), ("too-long", " is longer than "), ("no-indicator-call", "never calls indicator"),
+             ("forbidden-call", "the sandbox does not have"), ("reads-ahead", " AHEAD"), ("unknown-data", "not a UCT data read"),
+             ("undeclared-data", "without listing it in data"), ("cut-off", "output limit"), ("cut-off", "stopped at"),
+             ("version", "//@version"), ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
+
+
+def problem_code(problem: Any) -> str:
+    """The code of a shape problem's text: one of `_PROBLEMS`, ``other``, or ``none`` when no text was kept."""
+    if not isinstance(problem, str) or not problem:
+        return "none"
+    return next((code for code, words in _PROBLEMS if words in problem), "other")
+
+
+def refused(lane: str, gate: str, trace: Any) -> None:
+    """(2026-12-12, coordinator) A script turned down FOR GOOD, with no repair after it: the gate, the problem's code and the
+    checks that spoke, in the log and the trace. No member text, no program text. Never raises."""
+    try:
+        keys = {k: v for k, v in (trace or {}).items() if k not in _NOT_A_REASON and k != "shape" and v not in (None, False)}
+        entry = {"gate": gate, "code": problem_code((trace or {}).get("shape")),
+                 "checks": [k + (":" + "+".join(c) if (c := _codes(keys[k])) else "") for k in sorted(keys)]}
+        if isinstance(trace, dict):
+            trace["refused"] = entry
+        logger.info("[converse:%s] script refused for good: %s %s %s", lane, gate, entry["code"], ",".join(entry["checks"]) or "-")
+    except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
+        logger.debug("[door-repair-log] failed", exc_info=True)

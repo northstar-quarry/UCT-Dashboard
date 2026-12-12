@@ -213,7 +213,7 @@ def test_THE_PINE_TURN_a_lost_label_gets_the_one_repair_naming_the_supported_for
 
 def test_THE_PINE_TURN_without_room_the_reply_says_the_label_is_not_drawn(pine_model, monkeypatch):
     from api.services import definition_conversation as dconv
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
     pine_model["answers"].append({"disposition": "script", "name": "S", "pine": LABEL_PINE, "reply": LABEL_REPLY})
     r = _turn()
     assert r["ok"] and len(pine_model["messages"]) == 1
