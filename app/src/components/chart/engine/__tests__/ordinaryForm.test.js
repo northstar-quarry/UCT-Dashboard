@@ -330,9 +330,11 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     drawnOn({ ...INTRADAY, sym: 'ONE' })
     await settle()
     lane.mockClear()
+    registry.registerRuntimeLane(lane)
     expect(drawnOn({ ...INTRADAY, sym: 'TWO' }).def.compute.kind).toBe('ast')
     expect(lane).not.toHaveBeenCalled()
-    drawnOn({ ...INTRADAY, sym: 'TWO', tf: '15' })
+    registry.registerRuntimeLane(lane)                             // (building the form put the real one back)
+    drawnOn({ ...INTRADAY, sym: 'TWO', tf: '15', bars: BARS.map((b) => ({ ...b })) })
     expect(lane).toHaveBeenCalledTimes(1)
   })
   describe('a slow first run', () => {
@@ -340,7 +342,10 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     afterEach(() => vi.useRealTimers())
     const slow = (sym) => {
       const state = { busy: true }
-      registry.registerRuntimeLane((...a) => (state.busy ? {} : runtimeColumnsFor(...a)))
+      const lane = () => registry.registerRuntimeLane((...a) => (state.busy ? {} : runtimeColumnsFor(...a)))
+      lane()
+      // (building a form puts the real lane back)
+      registerOrdinaryFormBuilder(async (source) => { builds.push(source); const built = memberPaneDefinition({ source }); lane(); return built }, landed)
       const ctx = { ...INTRADAY, sym, bars: BARS.map((b) => ({ ...b })) }
       return { state, ask: () => drawnOn(ctx) }
     }
