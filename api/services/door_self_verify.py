@@ -34,7 +34,7 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from api.services import bars_window
@@ -1420,7 +1420,11 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
-    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    v = _verify_formula(envelope, message, chart, view, **kw)
+    # ⛔ (2026-12-12) A COPY, never the kept run: the run is kept by the ops and the ask (`_FORMULA_RUNS`) and asked about
+    # up to three times a turn, so adding to it repeated a finding each time, and a part the FIRST reply only offered stayed
+    # a finding on the next reply to the same ops, which did not offer it
+    v = with_lints(replace(v, findings=list(v.findings), advice=list(v.advice)), "formula", envelope, message)
     offered = (offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
                + missing_conditions(envelope.get("ops") if isinstance(envelope, Mapping) else None, message,
                                     (chart_of(chart) or (None, None))[1]))
