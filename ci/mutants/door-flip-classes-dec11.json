@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Door flip classes (2026-12-11, consistency study on the 14 flip ids): a flat output the build names by its own value or role (a guide line) is flat by design and never a defect; a flat rate at 0 or 100 is repaired with the outcome-after-event rule; 'a flat zero line can't be plotted' is a false limit on every lane, and the committed registry is the generator's output. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FC-1",
+   "mutant": "a flat output named by its own value or role is still found flat",
+   "file": "api/services/door_self_verify.py",
+   "from": " and not _GUIDE_NAME.match(name)):",
+   "to": "):",
+   "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_A_GUIDE_NAMED\"",
+   "expectRed": "test_A_GUIDE_NAMED_BY_ITS_VALUE_OR_ROLE_is_flat_by_design"
+  },
+  {
+   "id": "FC-2",
+   "mutant": "every flat output is read as a guide line",
+   "file": "api/services/door_self_verify.py",
+   "from": " and not _GUIDE_NAME.match(name)):",
+   "to": " and not (_GUIDE_NAME.match(name) or True)):",
+   "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_CONTROL_a_flat_measure\"",
+   "expectRed": "test_CONTROL_a_flat_measure_is_still_found"
+  },
+  {
+   "id": "FC-3",
+   "mutant": "a rate stuck at 0 or 100 is repaired without the outcome rule",
+   "file": "api/services/door_self_verify.py",
+   "from": "        hint += f\" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}\"",
+   "to": "        hint += \"\"",
+   "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_A_RATE_STUCK\"",
+   "expectRed": "test_A_RATE_STUCK_AT_0_OR_100_is_repaired_with_the_outcome_rule"
+  },
+  {
+   "id": "FC-4",
+   "mutant": "every flat finding gets the outcome rule, whatever its value",
+   "file": "api/services/door_self_verify.py",
+   "from": "if any(f.code == \"plots-flat\" and re.search(r\"\\((?:0|100)\\)\", f.sentence) for f in findings):",
+   "to": "if any(f.code == \"plots-flat\" for f in findings):",
+   "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_A_RATE_STUCK\"",
+   "expectRed": "test_A_RATE_STUCK_AT_0_OR_100_is_repaired_with_the_outcome_rule"
+  },
+  {
+   "id": "FC-5",
+   "mutant": "the registry has no words for a guide line, so 'a flat zero line can't be plotted' is not judged",
+   "file": "api/data/capabilities.json",
+   "from": "   \"words\": \"\\\\b(?:flat|zero|guide|horizontal|reference|threshold|constant)\\\\s+(?:level\\\\s+)?lines?\\\\b|\\\\bhlines?\\\\b\",",
+   "to": "   \"words\": \"\\\\bno-such-guide-word\\\\b\",",
+   "rail": "python -m pytest tests/test_door_flip_classes.py -q -p no:cacheprovider -k \"test_THE_REGISTRY\"",
+   "expectRed": "test_THE_REGISTRY_a_guide_line_is_never_a_limit"
+  },
+  {
+   "id": "FC-6",
+   "mutant": "the generator drops the guide-line topic the committed registry carries",
+   "file": "tools/capability_registry/build.py",
+   "from": "{\"id\": \"guide_lines\", \"feature\":",
+   "to": "{\"id\": \"guide_lines_x\", \"feature\":",
+   "rail": "python -m pytest tests/test_capability_registry.py -q -p no:cacheprovider -k \"test_THE_RAIL_the_committed_registry_is_the_generators_output\"",
+   "expectRed": "test_THE_RAIL_the_committed_registry_is_the_generators_output"
+  }
+ ]
+}
