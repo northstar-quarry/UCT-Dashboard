@@ -1103,6 +1103,10 @@ def _make_value_fn(def_id: str, plot_key: str,
                               % (len(frame["bars"]), sym, short))
         return frame, None
 
+    def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
+        """``(code, sentence)`` when this plot's daily reads have nothing to be computed on here, or None."""
+        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else None
+
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
         """⭐⭐ C48 / C45 (review round 2, L1 + M2) -- why this plot is withheld on
@@ -1119,11 +1123,9 @@ def _make_value_fn(def_id: str, plot_key: str,
             return param_why
         # ⭐ (2026-12-12) a daily read with nothing to compute it on here: by its own sentence (the bars are not held, the
         # last finished day is not confirmed yet, the alert is on daily bars), asked again at the next evaluation
-        if tf and daily_of(params):
-            _frame, why_d = daily_frame(bars, tf, sym, params)
-            if why_d is not None:
-                return (f"{address} {REFUSAL_FRAGMENTS['withheld']} ({why_d[0]}): {why_d[1]}. It still draws on a "
-                        "chart that can supply it.")
+        why_d = daily_why(bars, params, tf, sym)
+        if why_d is not None:
+            return _daily_sentence(why_d)
         # ⭐⭐ Unit 8 -- a data read on a timeframe the server does not read it on is withheld by name (a static
         # fact of the alert); a document still gathering or a late feed is not (it answers again when it lands)
         if data_syms and tf:
@@ -1223,7 +1225,7 @@ def _make_value_fn(def_id: str, plot_key: str,
     fn.reads_daily = (tuple(t for t in _lane.daily_read_symbols(tree) if t not in data_syms)
                       if reads_daily else None)         # type: ignore[attr-defined]
     column.reads_daily = fn.reads_daily                 # type: ignore[attr-defined]
-    fn.daily_frame = daily_frame                        # type: ignore[attr-defined]
+    fn.daily_why = daily_why                            # type: ignore[attr-defined]
     # ⭐ THE TREE'S OWN DECLARED HISTORY, CARRIED ON THE ADMITTED OBJECT. The
     # evaluator sizes its bar fetch from this BEFORE it fetches, and a second
     # resolution of the definition to answer "how much past does it need" would
@@ -1587,6 +1589,11 @@ def _client_factory() -> Callable[[], Any]:
     return lambda: _BatchedClient(batch)
 
 
+def _daily_sentence(why: tuple) -> str:
+    """A daily read's reason in the shape ``withheld_alert_detail`` keeps whole: the code, then the sentence."""
+    return f"a daily value it reads is not in hand ({why[0]}) — {why[1]}"
+
+
 def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     """⭐⭐ (2026-11-30, gap #1) THE SCRIPT'S DECLARED READS, EACH THE FORMULA LANE'S OWN VALUE FUNCTION. One per read
     key (``script_server_lane.read_plan``): an ordinary one-plot formula document over ``read_tree`` admitted by
@@ -1661,7 +1668,7 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
             return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
         if f.reads_daily is not None:
             # a daily read with nothing to compute it on stops the run by name: the script would read the hole as a number
-            why = f.daily_frame(bars, tf, sym)[1]
+            why = f.daily_why(bars, {}, tf, sym)
             if why:
                 return {"guard": why[0], "message": why[1]}
         col = call_series(f.column, bars, {}, tf=tf, sym=sym)
@@ -1773,14 +1780,17 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     column.__name__ = f"_script_column_{def_id}_{plot_key}"
     fn.__name__ = f"_script_value_{def_id}_{plot_key}"
     fn.column = column                                  # type: ignore[attr-defined]
+    def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
+        """Why a declared daily read cannot be computed here (``(code, sentence)``), or None."""
+        return next((why for f in read_fns.values() if f.reads_daily is not None
+                     for why in [f.daily_why(bars, {}, tf, sym)] if why), None)
+
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
-        """Why a declared daily read cannot be computed here, by its own sentence, or None."""
-        why = next((why for f in read_fns.values() if f.reads_daily is not None and tf
-                    for why in [f.daily_frame(bars, tf, sym)[1]] if why), None)
-        return f"{address} {REFUSAL_FRAGMENTS['withheld']} ({why[0]}): {why[1]}. It still draws on a chart that can supply it." \
-            if why else None
+        why = daily_why(bars, params, tf, sym)
+        return _daily_sentence(why) if why else None
 
+    fn.daily_why = daily_why                            # type: ignore[attr-defined]
     fn.withheld = withheld                              # type: ignore[attr-defined]
     daily = [f.reads_daily for f in read_fns.values() if f.reads_daily is not None]
     fn.reads_daily = tuple(sorted({t for d in daily for t in d})) if daily else None  # type: ignore[attr-defined]
@@ -3207,6 +3217,11 @@ def arm_for_alert(user_id: Any, indicator: str, sym: str, tf: str,
     fn = USER_FUNCS.get(scoped_key(user_id, f"{def_id}.{_plot}"))
     check = getattr(fn, "withheld", None) if fn is not None else None
     with alert_daily_supply.arming():
+        daily = getattr(fn, "daily_why", None)
+        why = daily(bars, params or {}, tf, sym) if daily is not None else None
+        if why:
+            raise AdmissionRefused("withheld", f"{def_id}.{_plot} {REFUSAL_FRAGMENTS['withheld']} ({why[0]}): {why[1]}. "
+                                   "It still draws on a chart that can supply it.")
         why = check(bars, params or {}, tf, sym) if check is not None else None
     if why:
         raise block_runs_withheld(f"{def_id}.{_plot}", sym, why)

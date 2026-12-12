@@ -171,7 +171,19 @@ def test_a_silent_alert_says_why(held, monkeypatch):
     assert ias._diagnose_user(alert, BARS) == (False, None)
     held["asked"] = None
     fault, said = ias._diagnose_user(alert, BARS)
-    assert fault and "has not yet confirmed AAPL's finished bar" in said
+    assert fault and said == ("Withheld: a daily value it reads is not in hand (daily-read:day-not-held) — UCT has not yet "
+                              "confirmed AAPL's finished bar for 2026-01-20. This alert resumes when the value is computable.")
+
+
+def test_arming_through_the_door_takes_it_on_minutes_and_refuses_it_on_days_by_its_own_reason(held, monkeypatch):
+    fn = fn_of(CROSS)
+    monkeypatch.setattr(aus, "admit_user_definition", lambda *a, **k: {"withheld": {}})
+    monkeypatch.setitem(aus.USER_FUNCS, aus.scoped_key("m", f"{DEF_ID}.v"), fn)
+    held["asked"] = None
+    assert aus.arm_for_alert("m", f"{DEF_ID}.v", "AAPL", "5", bars=BARS) == {"withheld": {}}
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus.arm_for_alert("m", f"{DEF_ID}.v", "AAPL", "D", bars=BARS)
+    assert exc.value.gate == "withheld" and "bars of a day or longer" in str(exc.value) and "every-bar" not in str(exc.value)
 
 
 # ─── the refresher: the daily series armed alerts read are confirmed once each new day ───────────────────────────────
