@@ -219,6 +219,10 @@ def symmetry_findings(source: Any, words: Any = "", plan: Any = None) -> List[st
         both_shown = bool(re.search(a, shown, re.I)) and bool(re.search(b, shown, re.I))
         if has_a == has_b and not (both_shown and not has_a):
             continue
+        if shown and not both_shown:
+            # ⭐⭐ (round 8b) THE PICTURE DECIDES: its parts read one side (a buy entry and its exit), so the other side
+            # is a part the picture does not show (518f57 picture-002: this check added a short side)
+            continue
         if has_a or has_b:
             there, missing = (an, bn) if has_a else (bn, an)
             out.append(f"it builds the {there} side but never the {missing} side: draw both, each in its own colour")
@@ -287,6 +291,76 @@ def switch_findings(source: Any, plan: Any) -> List[str]:
             f"colour: choose its colour on every bar (e.g. green while up, red while down)"]
 
 
+#: ⭐⭐ (round 8b) a guide literal: Pine `hline(70` and a JavaScript `hline` output's `price: 70`
+_HLINE_PINE = re.compile(r"\bhline\s*\(\s*([^,)]*)")
+_HLINE_JS = re.compile(r"\btype\s*:\s*['\"]hline['\"][^}]*?\b(?:price|value)\s*:\s*([^,}]*)")
+_NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*$")
+
+
+def guide_findings(source: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) THE PICTURE'S GUIDE LEVELS (`level` on a line part: an oscillator's 70 / 50 / 30), checked against
+    the guides the source draws: fewer guide lines than the picture shows, or a guide at a value the picture does not
+    show (518f57 picture-005: 30/50/70 replaced by 45/55)."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    want = sorted({float(p["level"]) for p in parts or [] if isinstance(p, Mapping)
+                   and isinstance(p.get("level"), (int, float)) and not isinstance(p.get("level"), bool)})
+    text = str(source or "")
+    if not want or not text:
+        return []
+    sites = _HLINE_PINE.findall(text) + _HLINE_JS.findall(text)
+    said = ", ".join(f"{v:g}" for v in want)
+    if len(sites) < len(want):
+        return [f"the picture shows guide lines at {said} and the script draws {len(sites)}: draw each guide at its "
+                f"value"]
+    have = [float(m.group(1)) for m in (_NUMBER.match(x) for x in sites) if m]
+    tol = 1e-6 + 0.01 * max(abs(v) for v in want)
+    stray = [v for v in have if not any(abs(v - w) <= tol for w in want)]
+    if stray:
+        return [f"the picture's guide lines sit at {said}; the script draws guides at "
+                f"{', '.join(f'{v:g}' for v in stray)}: draw them at the picture's values"]
+    return []
+
+
+#: ⭐⭐ (round 8b) the plotted lines of a source (Pine `plot(`, a JavaScript line / step / area output)
+_LINE_OUTPUTS = re.compile(r"(?<![\w.])plot\s*\(|" + _T.format("line|step|area"))
+
+
+def line_count_findings(source: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) THE PICTURE'S LINES COUNTED: a picture showing N lines (its `line` parts that are not fixed guides)
+    built with fewer plotted lines. A kind's presence settles nothing when the picture shows two of it (518f57
+    picture-005: the oscillator drawn, its average computed and never plotted). Not counted when the source draws
+    lines as drawings (`line.new` / `bar.line`), whose number the source does not say."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    lines = [p for p in parts or [] if isinstance(p, Mapping) and p.get("kind") == "line" and "level" not in p]
+    text = str(source or "")
+    if len(lines) < 2 or not text or _LINE_SITES.search(text):
+        return []
+    have = len(_LINE_OUTPUTS.findall(text))
+    if have >= len(lines):
+        return []
+    return [f"the picture shows {len(lines)} lines ({'; '.join(str(p.get('part')) for p in lines[:4])}) and the "
+            f"script plots {have}: plot each one"]
+
+
+def source_findings(source: Any, words: Any, parts: Any, plan: Any) -> List[str]:
+    """Every check of a picture build read off its SOURCE alone (no run, no model call), in one list: used to find what
+    the one repair should fix and to tell whether the repair made the build worse (`picture_review`)."""
+    return (missing_kinds_said(missing_parts(parts, source)) + shape_findings(source, words, parts)
+            + extra_findings(source, words, plan) + symmetry_findings(source, words, plan)
+            + plan_missing_findings(source, plan, words) + switch_findings(source, plan)
+            + guide_findings(source, plan) + line_count_findings(source, plan))
+
+
+def missing_kinds_said(missing: List[Dict[str, Any]]) -> List[str]:
+    return [f"{p.get('kind')} for {p.get('part')}" for p in missing if isinstance(p, Mapping)]
+
+
+#: ⭐⭐ (round 8b) the repair's reply is the member's FIRST description of the build: 518f57 picture-002 / -005 replies
+#: read "is now", "are gone", "replaced by", describing a version the member never saw
+FIRST_REPLY_RULE = ("Write the reply as the first description of this build: the member never saw the version before "
+                    "this fix, so never say 'now', 'no longer', 'gone', 'replaced' or 'instead'")
+
+
 def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     """The edit sent back for ONE repair: the parts the build says it draws but does not, and the shape misses."""
     bits = []
@@ -297,7 +371,7 @@ def repair_note(missing: List[Dict[str, Any]], findings: List[str]) -> str:
     if findings:
         bits.append("; ".join(findings))
     return ("Fix the script you just wrote so it matches the picture: " + ". Also, ".join(bits) + ". Keep everything "
-            "else exactly as it is, and keep `parts` true to what the script draws.")
+            "else exactly as it is, and keep `parts` true to what the script draws. " + FIRST_REPLY_RULE + ".")
 
 
 NOT_DRAWN_LINE = "Not drawn yet from the picture: {parts}."
@@ -351,13 +425,22 @@ SWITCHES_SAID = ("true when this part's colour changes along the chart with the 
                  "above, red when down / below; candles or background recoloured by state)")
 BREAKS_SAID = ("true when this part is a stepped level drawn as separate flat segments, with a gap (no vertical line) "
                "where its value changes")
-PLAN_FLAGS = ("switches", "breaks", "smooth")
+PLAN_FLAGS = ("switches", "breaks", "smooth", "candle_edges")
 #: ⭐⭐ (2026-12-12, picture round 8) how many distinct colours a part shows (a dot series white above and pink below
 #: is 2), read to be COUNTED against the build's own distinct colours per output (`picture_compare.colour_findings`),
 #: and whether a line is a smooth curve (`picture_compare.smooth_findings`: a raw, stepped or jagged series is not)
 COLOURS_SAID = "how many distinct colours this part shows along the chart (1 when it is one colour)"
 SMOOTH_SAID = "true when this part is a smooth curve (no corners or steps)"
 COLOURS_MAX = 6
+#: ⭐⭐ (2026-12-12, picture round 8b) THREE READS THE 518f57 GRADES MISSED, each CHECKED against the build: where a level
+#: or zone the picture draws STOPS (`picture_compare.ends_findings`), a zone whose top and bottom are one candle's own
+#: prices (`picture_compare.edge_findings`), and the value of a fixed guide line (`guide_findings`)
+ENDS = ("cross", "next", "latest")
+ENDS_SAID = ("ONLY for a level, segment, box or zone: where each one stops. 'cross': at the bar where price closes "
+             "through it; 'next': where the next one of its kind starts; 'latest': it runs on to the newest bar")
+CANDLE_EDGES_SAID = ("true when this zone's or box's top and bottom are one candle's own prices (its body and its wick, "
+                     "its high or low), not a distance around a level")
+LEVEL_SAID = "ONLY for a horizontal guide line at a fixed value (an oscillator's 70, 50, 30 or 0): that value"
 
 
 def plan_tool() -> Dict[str, Any]:
@@ -373,7 +456,12 @@ def plan_tool() -> Dict[str, Any]:
                                                     "breaks": {"type": "boolean", "description": BREAKS_SAID},
                                                     "colours": {"type": "integer", "minimum": 1, "maximum": 6,
                                                                 "description": COLOURS_SAID},
-                                                    "smooth": {"type": "boolean", "description": SMOOTH_SAID}}}},
+                                                    "smooth": {"type": "boolean", "description": SMOOTH_SAID},
+                                                    "ends": {"type": "string", "enum": list(ENDS),
+                                                             "description": ENDS_SAID},
+                                                    "candle_edges": {"type": "boolean",
+                                                                     "description": CANDLE_EDGES_SAID},
+                                                    "level": {"type": "number", "description": LEVEL_SAID}}}},
                                  "timeframes": {"type": "array", "maxItems": 3,
                                                 "items": {"type": "string", "maxLength": 12},
                                                 "description": "higher timeframes the picture's parts are read on "
@@ -399,7 +487,10 @@ PLAN_SYSTEM = ("You read a picture of a trading indicator and list its parts, no
                "naming W, D, 4h, 1h, 'MTF' or 'HTF'); [] when none is shown. Mark a part `switches` when its colour changes "
                "with the trend or a condition, and `breaks` when it is a stepped level drawn as separate flat segments "
                "with gaps where it changes. Give `colours`: how many distinct colours the part shows; mark `smooth` "
-               "when a line is a smooth curve.")
+               "when a line is a smooth curve. For a level, segment, box or zone give `ends`: where each one stops (at the "
+               "bar price closes through it, where the next one starts, or on to the newest bar); mark `candle_edges` "
+               "when a zone's top and bottom are one candle's own body and wick; give a guide line's fixed value in "
+               "`level`.")
 
 
 def plan_ask() -> str:
@@ -463,6 +554,11 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
                 n = raw.get("colours")
                 if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= COLOURS_MAX:
                     flagged[key]["colours"] = n          # (round 8) one colour is the default and never kept
+                if raw.get("ends") in ENDS:
+                    flagged[key]["ends"] = raw["ends"]
+                lv = raw.get("level")
+                if isinstance(lv, (int, float)) and not isinstance(lv, bool) and raw.get("kind") == "line":
+                    flagged[key]["level"] = lv
         return {"parts": [{"part": p["part"], "kind": p["kind"], **flagged.get(p["part"], {})} for p in parts],
                 "not_held": not_held,
                 "timeframes": tfs}
@@ -487,7 +583,16 @@ def _looks(part: Mapping[str, Any]) -> str:
     return ((", its colour switches per bar" if part.get("switches") else "")
             + (f", {part['colours']} colours" if part.get("colours") else "")
             + (", separate flat segments with gaps where it changes" if part.get("breaks") else "")
-            + (", a smooth curve" if part.get("smooth") else ""))
+            + (", a smooth curve" if part.get("smooth") else "")
+            + (_ENDS_LOOK.get(part.get("ends"), ""))
+            + (", top and bottom at one candle's own body and wick" if part.get("candle_edges") else "")
+            + (f", a fixed guide at {part['level']:g}" if isinstance(part.get("level"), (int, float)) else ""))
+
+
+#: (round 8b) where a level or zone stops, in the plan's words for the build
+_ENDS_LOOK = {"cross": ", each one ends at the bar where price closes through it (kept on the chart, not deleted)",
+              "next": ", each one ends where the next one starts",
+              "latest": ", runs on to the newest bar"}
 
 
 def plan_text(plan: Any) -> str:

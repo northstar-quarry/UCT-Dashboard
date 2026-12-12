@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red.",
+ "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description.",
  "mutants": [
   {
    "id": "U1",
@@ -70,7 +70,7 @@
    "id": "U9",
    "mutant": "the looks run the build whatever the picture shows",
    "file": "api/services/picture_compare.py",
-   "from": "        if not any(p.get(\"breaks\") or p.get(\"colours\") or p.get(\"smooth\") or p.get(\"kind\") in (\"heatmap\", \"profile\")\n                   for p in parts):\n            return []",
+   "from": "        if not any(p.get(\"breaks\") or p.get(\"colours\") or p.get(\"smooth\") or p.get(\"kind\") in (\"heatmap\", \"profile\")\n                   or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):\n            return []",
    "to": "        if False:\n            return []",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_run_the_build_once"
   },
@@ -80,7 +80,7 @@
    "file": "api/services/definition_conversation.py",
    "from": "            return _pc.look_findings(built, chart, picture.get(\"plan\"))",
    "to": "            return _pc.break_findings(built, chart, picture.get(\"plan\"))",
-   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_go_to_the_one_repair or test_a_round8_look_reaches_the_repair"
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k \"test_the_looks_go_to_the_one_repair or test_a_round8_look_reaches_the_repair\""
   },
   {
    "id": "U11",
@@ -97,6 +97,110 @@
    "from": "    switching = [p for p in parts or [] if isinstance(p, Mapping) and (p.get(\"switches\") or p.get(\"colours\"))]",
    "to": "    switching = [p for p in parts or [] if isinstance(p, Mapping) and p.get(\"switches\")]",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_counted_colour_is_also_a_switch"
+  },
+  {
+   "id": "V1",
+   "mutant": "a side the picture does not show is demanded anyway",
+   "file": "api/services/picture_parts.py",
+   "from": "        if shown and not both_shown:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_side_the_picture_does_not_show_is_never_demanded"
+  },
+  {
+   "id": "V2",
+   "mutant": "fewer guide lines than the picture shows pass",
+   "file": "api/services/picture_parts.py",
+   "from": "    if len(sites) < len(want):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_pictures_guide_values_are_checked_against_the_sources_guides"
+  },
+  {
+   "id": "V3",
+   "mutant": "a guide at a value the picture does not show passes",
+   "file": "api/services/picture_parts.py",
+   "from": "    if stray:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_pictures_guide_values_are_checked_against_the_sources_guides"
+  },
+  {
+   "id": "V4",
+   "mutant": "the picture's lines are never counted",
+   "file": "api/services/picture_parts.py",
+   "from": "    if have >= len(lines):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_pictures_lines_are_counted_against_the_lines_the_source_plots"
+  },
+  {
+   "id": "V5",
+   "mutant": "levels deleted when broken pass",
+   "file": "api/services/picture_compare.py",
+   "from": "    if not ended:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_levels_the_picture_ends_at_a_close_through_are_checked_where_they_end"
+  },
+  {
+   "id": "V6",
+   "mutant": "levels ended at another bar pass",
+   "file": "api/services/picture_compare.py",
+   "from": "    if through / len(ended) >= CROSS_SHARE:",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_levels_the_picture_ends_at_a_close_through_are_checked_where_they_end"
+  },
+  {
+   "id": "V7",
+   "mutant": "zones sized another way pass for candle-cut zones",
+   "file": "api/services/picture_compare.py",
+   "from": "    if mine / len(boxes) >= EDGE_SHARE:",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_zones_cut_from_one_candle_are_checked_against_that_candles_prices"
+  },
+  {
+   "id": "V8",
+   "mutant": "the new looks never run the build",
+   "file": "api/services/picture_compare.py",
+   "from": "                   or p.get(\"ends\") == \"cross\" or p.get(\"candle_edges\") for p in parts):",
+   "to": "                   for p in parts):",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_new_looks_run_the_build_through_look_findings"
+  },
+  {
+   "id": "V9",
+   "mutant": "a repair that makes the source worse is kept",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if regressed or (second_score is not None and second_score < first_score):",
+   "to": "                if (second_score is not None and second_score < first_score):",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_repair_that_makes_the_source_checks_worse_is_not_kept"
+  },
+  {
+   "id": "V10",
+   "mutant": "a formula build's missing kinds are never read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        missing = list(unshown(result) or []) if callable(unshown) else []",
+   "to": "        missing = []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_formula_build_missing_a_kind_the_picture_shows_goes_to_javascript"
+  },
+  {
+   "id": "V11",
+   "mutant": "the counted checks never reach the repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        counted = pp.guide_findings(source, plan) + pp.line_count_findings(source, plan)",
+   "to": "        counted = []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_counted_checks_go_to_the_one_repair"
+  },
+  {
+   "id": "V12",
+   "mutant": "the repair note never asks for a first description",
+   "file": "api/services/picture_parts.py",
+   "from": "            \"else exactly as it is, and keep `parts` true to what the script draws. \" + FIRST_REPLY_RULE + \".\")",
+   "to": "            \"else exactly as it is, and keep `parts` true to what the script draws.\")",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_repair_note_asks_for_a_first_description"
+  },
+  {
+   "id": "V13",
+   "mutant": "a run's missing kinds are never found",
+   "file": "api/services/picture_compare.py",
+   "from": "        if want and not (types & want[0]) and not (drawn & want[1]):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_formula_build_missing_a_kind_the_picture_shows_goes_to_javascript"
   }
  ]
 }

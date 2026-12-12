@@ -22,8 +22,8 @@
    "id": "P3",
    "mutant": "the both-sides check is not sent to the one repair",
    "file": "api/services/definition_conversation.py",
-   "from": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides\n                    + unshown + looks)",
-   "to": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)\n                    + unshown + looks)",
+   "from": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides\n                    + unshown + looks + counted)",
+   "to": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)\n                    + unshown + looks + counted)",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_one_repair_carries_the_missing_side"
   },
   {
@@ -46,8 +46,8 @@
    "id": "P6",
    "mutant": "a repair the comparer scores lower is kept anyway",
    "file": "api/services/definition_conversation.py",
-   "from": "                if second_score is not None and second_score < first_score:",
-   "to": "                if False:",
+   "from": "                if regressed or (second_score is not None and second_score < first_score):",
+   "to": "                if regressed:",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_differences_go_to_the_one_repair"
   },
   {

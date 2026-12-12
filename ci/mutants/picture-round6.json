@@ -86,7 +86,7 @@
    "id": "S11",
    "mutant": "a formula build of a picture is rebuilt whatever it scores",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
+   "from": "        if (not missing and not pc.low(diff)) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
    "to": "        if not another_call_fits() or (cancelled is not None and cancelled.is_set()):",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_low_scoring_formula_build"
   },
@@ -94,7 +94,7 @@
    "id": "S12",
    "mutant": "the formula picture check is not wired into the picture turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)",
+   "from": "        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled, unshown=unshown)",
    "to": "        result = result",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k end_to_end"
   },

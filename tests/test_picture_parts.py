@@ -962,3 +962,161 @@ def test_a_round8_look_reaches_the_repair(conv, clean_env, model, vision_on, lan
     names = [c["tools"][0]["name"] for c in client.calls]
     assert names == [dc.TOOL_NAME, sjs.TOOL_NAME, sjs.TOOL_NAME], (names, r.get("gate"))
     assert "is jagged or stepped" in str(client.calls[2]["messages"])
+
+
+# ── round 8b (the 518f57 picture failures, as general checks): where levels and zones stop, zones cut from one candle,
+# guide values, lines counted, a side the picture does not show, a repair that makes the source worse, a formula's
+# missing kinds ──
+
+def _levels_run(drawings, closes):
+    bars = [{"o": c, "h": c + 1, "l": c - 1, "c": c} for c in closes]
+    return {"bars": bars, "meta": {"outputs": {}}, "columns": {}, "drawings": drawings, "colours": True}
+
+
+def _flat(x1, x2, y, **kw):
+    return {"kind": "line", "props": {"x1": x1, "y1": y, "x2": x2, "y2": y, **kw}}
+
+
+def test_levels_the_picture_ends_at_a_close_through_are_checked_where_they_end():
+    closes = [100.0] * 10 + [110.0] * 10 + [100.0] * 10 + [110.0] * 10 + [100.0] * 20
+    plan = {"parts": [{"part": "swing levels", "kind": "line", "ends": "cross"}]}
+    # three levels at 105, each ended on a bar where the close crosses 105 (bars 10, 20, 30)
+    at_cross = [_flat(2, 10, 105.0), _flat(12, 20, 105.0), _flat(22, 30, 105.0)]
+    assert pc.ends_findings(_levels_run(at_cross, closes), plan) == []
+    # the same levels ended at other bars (the next pivot), where no close crosses
+    elsewhere = [_flat(2, 5, 105.0), _flat(12, 15, 105.0), _flat(22, 25, 105.0)]
+    got = pc.ends_findings(_levels_run(elsewhere, closes), plan)
+    assert "ends 3 of 3 at another bar" in got[0]
+    # none ended at all: each deleted (only the live one, carried to the newest bar, is left)
+    live = [_flat(40, 59, 105.0, extend="right")]
+    assert "deletes it" in pc.ends_findings(_levels_run(live, closes), plan)[0]
+    # CONTROLS: a picture that does not end its levels at a cross, and a sloping segment, say nothing
+    assert pc.ends_findings(_levels_run(elsewhere, closes), {"parts": [{"part": "l", "kind": "line", "ends": "next"}]}) == []
+    slope = [{"kind": "line", "props": {"x1": 2, "y1": 100, "x2": 5, "y2": 104}}] * 3
+    assert pc.ends_findings(_levels_run(slope, closes), plan) == []
+
+
+def test_zones_cut_from_one_candle_are_checked_against_that_candles_prices():
+    closes = [100.0 + i for i in range(40)]
+    plan = {"parts": [{"part": "pivot zones", "kind": "zone", "candle_edges": True}]}
+    bars = _levels_run([], closes)["bars"]
+    own = [{"kind": "box", "props": {"left": i, "right": i + 5, "top": bars[i]["h"], "bottom": bars[i]["c"]}}
+           for i in (5, 15, 25)]
+    assert pc.edge_findings(_levels_run(own, closes), plan) == []
+    atr = [{"kind": "box", "props": {"left": i, "right": i + 5, "top": bars[i]["h"] + 3.3, "bottom": bars[i]["h"]}}
+           for i in (5, 15, 25)]
+    assert "3 of the script's 3 boxes are sized another way" in pc.edge_findings(_levels_run(atr, closes), plan)[0]
+    assert pc.edge_findings(_levels_run(atr, closes), {"parts": [{"part": "z", "kind": "zone"}]}) == []
+
+
+def test_the_new_looks_run_the_build_through_look_findings(monkeypatch):
+    closes = [100.0] * 60
+    monkeypatch.setattr(pc, "_run", lambda result, chart: _levels_run([_flat(40, 59, 105.0, extend="right")], closes))
+    got = pc.look_findings({}, CHART, {"parts": [{"part": "levels", "kind": "line", "ends": "cross"}]})
+    assert got and "deletes it" in got[0]
+
+
+def test_the_pictures_guide_values_are_checked_against_the_sources_guides():
+    plan = {"parts": [{"part": "oscillator", "kind": "line"}, {"part": "upper guide", "kind": "line", "level": 70},
+                      {"part": "mid guide", "kind": "line", "level": 50},
+                      {"part": "lower guide", "kind": "line", "level": 30}]}
+    js_moved = "g1: { type: 'hline', price: 55 }, g2: { type: 'hline', price: 45 }"
+    assert "draws 2" in pp.guide_findings(js_moved, plan)[0]
+    js_three = js_moved + ", g3: { type: 'hline', price: 70 }"
+    assert "guides at 55, 45" in pp.guide_findings(js_three, plan)[0]
+    pine = "hline(70)\nhline(50, linestyle=hline.style_dashed)\nhline(30)"
+    assert pp.guide_findings(pine, plan) == []
+    assert pp.guide_findings("hline(ob)\nhline(mid)\nhline(os)", plan) == []      # values held in inputs: count only
+    assert pp.guide_findings(js_moved, {"parts": [{"part": "osc", "kind": "line"}]}) == []
+
+
+def test_the_pictures_lines_are_counted_against_the_lines_the_source_plots():
+    plan = {"parts": [{"part": "oscillator", "kind": "line"}, {"part": "its average", "kind": "line"},
+                      {"part": "mid guide", "kind": "line", "level": 50}]}
+    one = "outputs: { osc: { type: 'line' }, sg: { type: 'value' }, g: { type: 'hline', price: 50 } }"
+    assert "shows 2 lines" in pp.line_count_findings(one, plan)[0] and "plots 1" in pp.line_count_findings(one, plan)[0]
+    two = one.replace("type: 'value'", "type: 'line'")
+    assert pp.line_count_findings(two, plan) == []
+    assert pp.line_count_findings("plot(a)\nplot(b)", plan) == []
+    assert pp.line_count_findings(one + " bar.line('x', 1, 2, 3, 4)", plan) == []     # drawn lines are not counted
+    assert pp.line_count_findings(one, {"parts": [{"part": "osc", "kind": "line"}]}) == []
+
+
+def test_a_side_the_picture_does_not_show_is_never_demanded():
+    buy_only = {"parts": [{"part": "Buy entry labels", "kind": "label"}, {"part": "close-entry labels", "kind": "label"},
+                          {"part": "average", "kind": "line"}]}
+    src = "const buy = bar.ta.crossover('f', 's')"
+    assert pp.symmetry_findings(src, "recreate", buy_only) == []
+    assert pp.symmetry_findings(src, "recreate")                                   # no picture read: the check stands
+    both = {"parts": [{"part": "buy labels", "kind": "label"}, {"part": "sell labels", "kind": "label"}]}
+    assert pp.symmetry_findings(src, "recreate", both)
+
+
+def test_the_repair_note_asks_for_a_first_description():
+    assert pp.FIRST_REPLY_RULE in pp.repair_note([], ["x"])
+
+
+def test_a_repair_that_makes_the_source_checks_worse_is_not_kept(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    plan = {"parts": [{"part": "oscillator", "kind": "line", "switches": True},
+                      {"part": "upper guide", "kind": "line", "level": 70},
+                      {"part": "lower guide", "kind": "line", "level": 30}]}
+    first_src = "outputs: { o: { type: 'line' }, a: { type: 'hline', price: 70 }, b: { type: 'hline', price: 30 } }"
+    worse_src = "outputs: { o: { type: 'line' }, a: { type: 'hline', price: 55 }, b: { type: 'hline', price: 45 } }"
+    first = {"ok": True, "turn": "js", "script": {"source": first_src, "name": "O"}, "parts": [], "reply": "O."}
+    worse = {"ok": True, "turn": "js", "script": {"source": worse_src, "name": "O"}, "parts": [], "reply": "W."}
+    trace = {}
+    got = dc.picture_review(first, "recreate this", lambda note, prior: worse, trace=trace, plan=plan)
+    assert got["reply"].startswith("O.") and trace["picture_repair"]["regressed"] is True
+    assert trace["picture_repair"]["kept"] is False
+    better_src = first_src + " c ? '#00ff00' : '#ff0000'"
+    better = {**worse, "script": {"source": better_src, "name": "O"}, "reply": "B."}
+    trace = {}
+    got = dc.picture_review(first, "recreate this", lambda note, prior: better, trace=trace, plan=plan)
+    assert got["reply"].startswith("B.") and trace["picture_repair"]["kept"] is True
+
+
+def test_a_formula_build_missing_a_kind_the_picture_shows_goes_to_javascript(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    plan = {"parts": [{"part": "trend line", "kind": "line"}, {"part": "band-touch markers", "kind": "marker"}]}
+    lines = {"bars": [], "meta": {"outputs": {"ma": {"type": "line"}, "up": {"type": "fill"}}}, "columns": {},
+             "drawings": None, "colours": False}
+    assert "band-touch markers (a marker)" in pc.run_missing_kinds(lines, plan)[0]
+    marked = {**lines, "meta": {"outputs": {**lines["meta"]["outputs"], "m": {"type": "marker"}}}}
+    assert pc.run_missing_kinds(marked, plan) == []
+    built = {"ok": True, "disposition": "change", "envelope": {"ops": [{"op": "x"}]}, "reply": "A line."}
+    js_out = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}, "reply": "JS."}
+    compared, trace = [], {}
+    got = dc.formula_picture_check(built, lambda r: compared.append(r), lambda: js_out, trace=trace,
+                                   unshown=lambda r: ["the picture shows markers"])
+    assert got is js_out and compared == [] and trace["picture_formula_to_js"] == {"unshown": 1, "kept": True}
+    hi = {"differences": [], "score": pc.REPAIR_BELOW_DEFAULT}
+    assert dc.formula_picture_check(built, lambda r: hi, lambda: js_out, trace={}, unshown=lambda r: []) is built
+    monkeypatch.setattr(pc, "_run", lambda result, chart: lines)
+    assert pc.formula_unshown(built, CHART, plan) and pc.formula_unshown(built, CHART, {"parts": []}) == []
+
+
+def test_the_parts_read_keeps_where_a_level_ends_candle_edges_and_a_guides_value(conv, clean_env, model, vision_on):
+    plan = {"parts": [{"part": "pivot zones", "kind": "zone", "ends": "cross", "candle_edges": True},
+                      {"part": "upper guide", "kind": "line", "level": 70},
+                      {"part": "zone label", "kind": "label", "ends": "sideways", "level": 3}], "not_held": []}
+    model([], plan=plan)
+    got = pp.read_parts(PICTURE, user_id="u1", cap_usd=5.0, calls=[], trace={})
+    z, g, lab = got["parts"]
+    assert z["ends"] == "cross" and z["candle_edges"] is True and g["level"] == 70
+    assert "ends" not in lab and "level" not in lab                       # an unknown end, a level off a line: dropped
+    said = pp.plan_text(got)
+    assert "ends at the bar where price closes through it" in said and "a fixed guide at 70" in said
+    assert "one candle's own body and wick" in said
+    tool = pp.plan_tool()["input_schema"]["properties"]["parts"]["items"]["properties"]
+    assert tool["ends"]["enum"] == list(pp.ENDS) and "level" in tool and "candle_edges" in tool
+
+
+def test_the_counted_checks_go_to_the_one_repair(monkeypatch):
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    plan = {"parts": [{"part": "upper guide", "kind": "line", "level": 70}]}
+    src = "outputs: { a: { type: 'hline', price: 55 } }"
+    first = {"ok": True, "turn": "js", "script": {"source": src, "name": "O"}, "parts": [], "reply": "O."}
+    notes, trace = [], {}
+    dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace, plan=plan)
+    assert "guide lines sit at 70" in notes[0] and trace["picture_repair"]["counted"] == 1

@@ -460,6 +460,166 @@ def binned_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
     return out
 
 
+# ── round 8b: where the picture's levels and zones stop, zones cut from one candle, a formula's missing kinds ──
+
+def _num(v: Any) -> Optional[float]:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _price(bar: Any, field: str) -> Optional[float]:
+    """A bar's open / high / low / close, under its short key (`o` / `h` / `l` / `c`, the chart's rows) or its long one."""
+    if not isinstance(bar, Mapping):
+        return None
+    v = _num(bar.get(field[0]))
+    return v if v is not None else _num(bar.get(field))
+
+
+def _closes(run: Mapping[str, Any]) -> List[Optional[float]]:
+    return [_price(b, "close") for b in run.get("bars") or []]
+
+
+def _levels(run: Mapping[str, Any]) -> List[tuple]:
+    """The run's horizontal drawings as ``(start, end, low, high, carried)``: a flat line (its one price twice), a box
+    (its bottom and top). `carried` is a drawing extended right or ending at the newest bar."""
+    n = len(run.get("bars") or [])
+    out = []
+    for d in run.get("drawings") or []:
+        if not isinstance(d, Mapping):
+            continue
+        p = d.get("props") or {}
+        if d.get("kind") == "box":
+            a, b, lo, hi = _num(p.get("left")), _num(p.get("right")), _num(p.get("bottom")), _num(p.get("top"))
+        elif d.get("kind") == "line":
+            a, b, y1, y2 = _num(p.get("x1")), _num(p.get("x2")), _num(p.get("y1")), _num(p.get("y2"))
+            if y1 is None or y2 is None or abs(y1 - y2) > 1e-9 * max(1.0, abs(y1)):
+                continue                               # a sloping segment is not a level
+            lo = hi = y1
+        else:
+            continue
+        if None in (a, b, lo, hi):
+            continue
+        lo, hi = min(lo, hi), max(lo, hi)
+        carried = p.get("extend") in ("right", "both") or b >= n - 2
+        out.append((int(a), int(b), lo, hi, carried))
+    return out
+
+
+#: a level ends "where price closes through it" when a close crosses it within this many bars of its end
+CROSS_NEAR = 1
+#: the share of a run's ended levels that must end at a close-through
+CROSS_SHARE = 0.6
+ENDED_MIN = 3
+
+
+def _crossed_at(closes: List[Optional[float]], end: int, lo: float, hi: float) -> bool:
+    """A close moved from one side of [lo, hi] to beyond it (or onto its far side) within `CROSS_NEAR` bars of `end`."""
+    for j in range(end - CROSS_NEAR, end + CROSS_NEAR + 1):
+        if 1 <= j < len(closes) and closes[j] is not None and closes[j - 1] is not None:
+            a, b = closes[j - 1], closes[j]
+            if (a <= hi and b > hi) or (a >= lo and b < lo):
+                return True
+    return False
+
+
+def ends_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) LEVELS AND ZONES THAT STOP WHERE PRICE CLOSES THROUGH THEM (a part read `ends: cross`), checked on
+    the build's own drawings: none ended at all (each deleted when broken, so the picture's history is gone: 518f57
+    picture-003), or most ended at another bar (at the next pivot: 518f57 picture-001)."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    named = [p for p in parts or [] if isinstance(p, Mapping) and p.get("ends") == "cross"]
+    if not named:
+        return []
+    levels = _levels(run)
+    if not levels:
+        return []                                      # drawn as outputs, or not drawn: other checks say so
+    name = named[0].get("part")
+    ended = [lv for lv in levels if not lv[4]]
+    if not ended:
+        return [f"the picture keeps each {name} on the chart and ends it at the bar where price closes through it; the "
+                f"script deletes it (or carries it to the newest bar): stop it at that bar and keep it"]
+    if len(ended) < ENDED_MIN:
+        return []
+    closes = _closes(run)
+    through = sum(1 for a, b, lo, hi, _ in ended if _crossed_at(closes, b, lo, hi))
+    if through / len(ended) >= CROSS_SHARE:
+        return []
+    return [f"the picture ends each {name} at the bar where price closes through it; the script ends "
+            f"{len(ended) - through} of {len(ended)} at another bar (such as the next one's start): end each where a "
+            f"close crosses it"]
+
+
+#: a box's top and bottom are a candle's own when each is within this share of price of one of its open, high, low,
+#: close, on a bar within `EDGE_NEAR` of the box's start
+EDGE_TOL = 0.0015
+EDGE_NEAR = 2
+EDGE_SHARE = 0.5
+
+
+def edge_findings(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) A ZONE CUT FROM ONE CANDLE (a part read `candle_edges`): the build's boxes whose top and bottom are
+    not one candle's own prices near the box's start (sized by an ATR multiple instead: 518f57 picture-003)."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    named = [p for p in parts or [] if isinstance(p, Mapping) and p.get("candle_edges")]
+    bars = run.get("bars") or []
+    boxes = [(a, lo, hi) for a, _b, lo, hi, _c in _levels(run) if hi > lo]
+    if not named or not boxes or not bars:
+        return []
+
+    def own(a: int, lo: float, hi: float) -> bool:
+        for j in range(max(0, a - EDGE_NEAR), min(len(bars), a + EDGE_NEAR + 1)):
+            prices = [v for v in (_price(bars[j], k) for k in ("open", "high", "low", "close")) if v is not None]
+            tol = EDGE_TOL * max(abs(hi), 1e-9)
+            if any(abs(lo - v) <= tol for v in prices) and any(abs(hi - v) <= tol for v in prices):
+                return True
+        return False
+
+    mine = sum(1 for a, lo, hi in boxes if own(a, lo, hi))
+    if mine / len(boxes) >= EDGE_SHARE:
+        return []
+    return [f"the picture's {named[0].get('part')} spans one candle's own body and wick; {len(boxes) - mine} of the "
+            f"script's {len(boxes)} boxes are sized another way (such as an ATR multiple): set each box's top and "
+            f"bottom from that candle's open / close and high / low"]
+
+
+#: the output types (and drawing kinds) that draw each picture kind in a run
+_KIND_DRAWN = {"marker": ({"marker", "arrow", "shape", "char"}, {"label"}),
+               "histogram": ({"histogram", "columns"}, set()),
+               "fill": ({"fill", "background", "area"}, {"box"}),
+               "colour": ({"barcolor", "candles", "background"}, set()),
+               "line": ({"line", "step", "area", "hline"}, {"line"})}
+
+
+def run_missing_kinds(run: Mapping[str, Any], plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) the picture's parts whose kind the run draws nowhere (no output of a matching type, no drawing of
+    a matching kind; a line with a per-bar colour counts as colouring). Only the kinds a formula can draw are counted."""
+    parts = plan.get("parts") if isinstance(plan, Mapping) else None
+    outs = [v for v in ((run.get("meta") or {}).get("outputs") or {}).values() if isinstance(v, Mapping)
+            and not v.get("hidden")]
+    types = {str(v.get("type", "line")) for v in outs}
+    if any(v.get("barColor") for v in outs):
+        types.add("barcolor")
+    drawn = {str(d.get("kind")) for d in run.get("drawings") or [] if isinstance(d, Mapping)}
+    out = []
+    for p in parts or []:
+        want = _KIND_DRAWN.get(p.get("kind")) if isinstance(p, Mapping) else None
+        if want and not (types & want[0]) and not (drawn & want[1]):
+            out.append(f"the picture shows {p.get('part')} (a {p.get('kind')}) and the build draws no {p.get('kind')}")
+    return out
+
+
+def formula_unshown(result: Any, chart: Any, plan: Any) -> List[str]:
+    """⭐⭐ (round 8b) A FORMULA BUILD OF A PICTURE MISSING A KIND THE PICTURE SHOWS (518f57 picture-004: the band-touch
+    markers offered as a question, never built): read on the formula's own run. Never raises."""
+    try:
+        if not (plan.get("parts") if isinstance(plan, Mapping) else None):
+            return []
+        run = _run(result, chart)
+        return run_missing_kinds(run, plan) if run else []
+    except Exception:                                  # noqa: BLE001 -- nothing said
+        logger.warning("[converse:picture] the formula kinds check failed")
+        return []
+
+
 def look_findings(result: Any, chart: Any, plan: Any) -> List[str]:
     """⭐⭐ (rounds 7-8) the picture's looks read on the build's own run, the run made ONCE and only when the picture
     shows a look a run settles (levels it breaks, a colour count, a smooth curve, a heatmap or profile). Never
@@ -467,13 +627,14 @@ def look_findings(result: Any, chart: Any, plan: Any) -> List[str]:
     try:
         parts = [p for p in (plan.get("parts") if isinstance(plan, Mapping) else None) or [] if isinstance(p, Mapping)]
         if not any(p.get("breaks") or p.get("colours") or p.get("smooth") or p.get("kind") in ("heatmap", "profile")
-                   for p in parts):
+                   or p.get("ends") == "cross" or p.get("candle_edges") for p in parts):
             return []
         run = _run(result, chart)
         if not run:
             return []
         found = _joined_said(run) if any(p.get("breaks") for p in parts) else []
-        return found + colour_findings(run, plan) + smooth_findings(run, plan) + binned_findings(run, plan)
+        return (found + colour_findings(run, plan) + smooth_findings(run, plan) + binned_findings(run, plan)
+                + ends_findings(run, plan) + edge_findings(run, plan))
     except Exception:                                  # noqa: BLE001 -- nothing said
         logger.warning("[converse:picture] the looks check failed")
         return []

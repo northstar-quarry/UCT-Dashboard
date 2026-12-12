@@ -17215,7 +17215,7 @@ PICTURE_TRACE_KEYS = ("picture_repair", "picture_compare", "picture_compare_skip
 
 
 def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str, Any],
-                          cancelled: Optional[threading.Event] = None) -> Any:
+                          cancelled: Optional[threading.Event] = None, unshown: Any = None) -> Any:
     """⭐⭐ (2026-12-11, picture round 6) A formula build of a picture compared with the picture (`compare`); a low score
     (`picture_compare.low`) with room for a call builds it again in the JavaScript lane (``js()``), whose build replaces
     the formula's only when it built a script. Anything else is returned as it is. Never raises."""
@@ -17225,10 +17225,13 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
                 or not callable(compare) or not another_call_fits()
                 or (cancelled is not None and cancelled.is_set())):
             return result
-        diff = compare(result)
-        if not pc.low(diff) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
+        # ⭐⭐ (round 8b) A KIND THE PICTURE SHOWS THAT THE FORMULA BUILD DRAWS NOWHERE (`unshown`: its own run, no model
+        # call) goes to the JavaScript lane without a compare (518f57 picture-004: markers offered, never built)
+        missing = list(unshown(result) or []) if callable(unshown) else []
+        diff = None if missing else compare(result)
+        if (not missing and not pc.low(diff)) or not another_call_fits() or (cancelled is not None and cancelled.is_set()):
             return result
-        trace["picture_formula_to_js"] = {"score": diff.get("score")}
+        trace["picture_formula_to_js"] = {"unshown": len(missing)} if missing else {"score": diff.get("score")}
         written = js()
         if isinstance(written, Mapping) and written.get("ok") and isinstance(written.get("script"), Mapping):
             trace["picture_formula_to_js"]["kept"] = True
@@ -17265,8 +17268,10 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         # ⭐⭐ (2026-12-11, picture round 7) the picture's LOOKS: a colour that switches drawn in one colour, and levels
         # the picture breaks into segments drawn joined (`look`: the build run on the chart's bars)
         looks = pp.switch_findings(source, plan) + (list(look(result) or []) if callable(look) else [])
+        # ⭐⭐ (round 8b) the picture's guide values and its number of lines, read off the source
+        counted = pp.guide_findings(source, plan) + pp.line_count_findings(source, plan)
         findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
-                    + unshown + looks)
+                    + unshown + looks + counted)
         # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
         # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
         # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
@@ -17282,7 +17287,9 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
-                                       "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
+                                       "unshown": len(unshown), "looks": len(looks), "counted": len(counted),
+                                       "compared": bool(compared)}
+            before = len(pp.source_findings(source, words, parts, plan))
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17294,7 +17301,14 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
                 second = (compare(repaired) if callable(compare) and first_score is not None and pc.recheck_enabled()
                           else None)
                 second_score = second.get("score") if isinstance(second, Mapping) else None
-                if second_score is not None and second_score < first_score:
+                # ⭐⭐ (round 8b) A REPAIR NEVER MAKES THE SOURCE CHECKS WORSE: one whose source fails more of the checks
+                # read off a source than the first build did (518f57 picture-005: the repair dropped the picture's
+                # guides) is not kept
+                again_source = again_script.get("source") if lane == "js" else again_script.get("pine")
+                regressed = len(pp.source_findings(again_source, words, repaired["parts"], plan)) > before
+                if regressed:
+                    trace["picture_repair"]["regressed"] = True
+                if regressed or (second_score is not None and second_score < first_score):
                     trace["picture_repair"]["kept"] = False
                 else:
                     result = repaired
@@ -17438,6 +17452,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
             from api.services import picture_compare as _pc
             return _pc.look_findings(built, chart, picture.get("plan"))
+
+        def unshown(built: Any) -> Any:
+            """⭐⭐ (round 8b) a formula build's run, read for the picture's kinds it draws nowhere (no model call)"""
+            from api.services import picture_compare as _pc
+            return _pc.formula_unshown(built, chart, picture.get("plan"))
 
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
@@ -17745,13 +17764,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if picture and js_open and _view_is_empty(view):
             # ⭐⭐ (2026-12-11, picture round 7) the formula build AND the script beside it, drawn as one picture and
             # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
-            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
+            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled, unshown=unshown)
         return paired
     if picture and js_open and _view_is_empty(view):
         # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
         # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
         # picture review); the formula build stands when that does not build
-        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled)
+        result = formula_picture_check(result, compare, js, trace=trace, cancelled=cancelled, unshown=unshown)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in

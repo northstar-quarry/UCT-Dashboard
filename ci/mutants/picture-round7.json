@@ -70,8 +70,8 @@
    "id": "T9",
    "mutant": "the looks are not sent to the one repair",
    "file": "api/services/definition_conversation.py",
-   "from": "                    + unshown + looks)",
-   "to": "                    + unshown)",
+   "from": "                    + unshown + looks + counted)",
+   "to": "                    + unshown + counted)",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_looks_go_to_the_one_repair"
   },
   {
@@ -94,7 +94,7 @@
    "id": "T12",
    "mutant": "the formula build and its companion are not checked",
    "file": "api/services/definition_conversation.py",
-   "from": "            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)",
+   "from": "            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled, unshown=unshown)",
    "to": "            paired = paired",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_pictures_formula_build_with_a_companion_script"
   }
