@@ -74,8 +74,13 @@ def test_pine_asked_for_by_name_is_handed_to_pine(monkeypatch, lanes):
     assert route(formula)["ok"] and lanes == ["formula", "pine"]
 
 
-def test_off_by_default_the_timeout_stands(monkeypatch, lanes):
+def test_it_is_30_seconds_unless_set(monkeypatch, lanes):
     monkeypatch.delenv(dc.FORMULA_BOX_ENV)
+    assert dc.formula_box_s() == 30.0
+
+
+def test_switched_off_the_timeout_stands(monkeypatch, lanes):
+    monkeypatch.setenv(dc.FORMULA_BOX_ENV, "0")
     formula, caps = cut_at_the_box(monkeypatch, lanes)
     assert route(formula)["gate"] == dc.TIMEOUT_GATE and lanes == ["formula"] and caps == [None]
 
@@ -129,7 +134,7 @@ def test_only_the_first_call_is_boxed_and_the_next_turn_starts_clean(monkeypatch
     assert caps == [30.0, None] and dc._FORMULA_BOX.get() is None
 
 
-@pytest.mark.parametrize("value", ["", "0", "5", "90", "soon"])
+@pytest.mark.parametrize("value", ["0", "5", "90", "soon"])
 def test_the_switch_reads_only_a_sane_number(monkeypatch, lanes, value):
     monkeypatch.setenv(dc.FORMULA_BOX_ENV, value)
     assert dc.formula_box_s() is None

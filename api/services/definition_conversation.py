@@ -1039,12 +1039,13 @@ _TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_
 #: (2026-12-11) the per-call deadline in force for the next door call, and whether it (not the turn) cut the last one
 _CALL_CAP_S: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_call_cap_s", default=None)
 _CALL_CAP_FIRED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_call_cap_fired", default=False)
-#: ⭐⭐ (2026-12-12) THE FORMULA CALL'S TIME BOX, `DOOR_FORMULA_BOX_S` seconds (0 = off, the default). On an ask a formula
+#: ⭐⭐ (2026-12-12) THE FORMULA CALL'S TIME BOX, `DOOR_FORMULA_BOX_S` seconds (30 unless set; 0 = off). On an ask a formula
 #: cannot hold, the formula call thinks for 60-75 s and the turn ends with nothing; a script writes the same ask in about
 #: 30 s. A NEW indicator's first formula call that has no answer after this long is stopped and the script lane builds it
 #: with the rest of the turn (`_with_script_lane`). Of 184 first formula calls in two eval arms, 11 of the 128 that built
 #: ran past 30 s, and 16 of the 56 that did not.
 FORMULA_BOX_ENV = "DOOR_FORMULA_BOX_S"
+FORMULA_BOX_DEFAULT_S = 30.0
 FORMULA_BOX_MIN_S, FORMULA_BOX_MAX_S = 15.0, 60.0
 #: the least of the turn a boxed call must leave for the script call, or the call is not boxed at all
 BOXED_SCRIPT_MIN_S = 40.0
@@ -1055,7 +1056,7 @@ def formula_box_s() -> Optional[float]:
     """The seconds this turn's first formula call may take before a script lane takes over, or None: switched off, not a
     number, out of bounds, outside a bounded turn, or too little of the turn would be left for a script. Never raises."""
     try:
-        box = float(os.environ.get(FORMULA_BOX_ENV) or 0)
+        box = float((os.environ.get(FORMULA_BOX_ENV) or "").strip() or FORMULA_BOX_DEFAULT_S)
     except ValueError:
         return None
     left = turn_seconds_left()
