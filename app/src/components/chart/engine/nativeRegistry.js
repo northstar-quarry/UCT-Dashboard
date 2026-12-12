@@ -181,7 +181,7 @@ import { serverColumnsFor, notifyColumnsLanded, scalarsFor, customTfDepthSignatu
 // `computeSignature` carries the benchmark tail's version into the binder's memo.
 import { definitionHasLiveTail, liveTailSignature } from './liveTail'
 import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf, RUNTIME_FORMING_GUARD, runtimeFormingIdsOf, runtimeFormingCutSentenceOf } from './runtimeKill'
-import { withOvernightTail } from './runtime/overnightTail.js'
+import { withOvernightTail, withTailRecord, runtimeOvernightOf } from './runtime/overnightTail.js'
 import { formingReasonOf } from './formingReason.js'
 import { HOST_KNOWN_DIVERGENCE_STAMP } from './hostKnownDivergence'
 import { HELD_DIVERGENCE_STAMP } from './heldWithholds'
@@ -2632,14 +2632,45 @@ export const RUNTIME_AWAITING_PICK_GUARD = 'runtime:awaiting-pick'
 // closed run put them: the picture TradingView held when the last bar closed.
 // ⛔ Nothing is computed on, carried onto or drawn at the forming bar. ⛔ The prefix is ONE array per bars array, so
 // the lane's memo (keyed on the rows array) answers a repaint, and an off-thread run lands for the next paint.
+// ⭐ (2026-12-12) AND ONE ARRAY PER CONTENT: a live chart hands a new bars array on every tick, and only its newest bar
+// moved, so the finished bars are the same and their run (memoised on the array) need not be made again until a bar
+// closes. Compared by VALUE, every field a run reads (`t`, OHLC, volume), never by the bar objects' identity: a
+// corrected finished bar is a different history. ⛔ A script reading `timenow` is not reused: its answer moves with the clock.
 const _closedPrefix = new WeakMap()
-function closedBarsOf(bars) {
+const CLOSED_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
+const CLOSED_KEPT = 8
+let _closedRecent = []
+function sameClosedBars(kept, bars) {
+  const n = bars.length - 1
+  if (kept.prefix.length !== n) return false
+  // newest first: another symbol, or a corrected bar, is usually told apart at once
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let f = 0; f < 6; f += 1) if (!Object.is(bars[i][CLOSED_FIELDS[f]], kept.values[i * 6 + f])) return false
+  }
+  return true
+}
+function closedBarsOf(bars, source) {
   let prefix = _closedPrefix.get(bars)
-  if (!prefix) { prefix = bars.slice(0, -1); _closedPrefix.set(bars, prefix) }
+  if (prefix) return prefix
+  const reusable = typeof source === 'string' && !source.includes('timenow')
+  const kept = reusable ? _closedRecent.find((k) => sameClosedBars(k, bars)) : null
+  if (kept) {
+    _closedRecent = [kept, ..._closedRecent.filter((k) => k !== kept)]
+    return kept.prefix
+  }
+  prefix = bars.slice(0, -1)
+  if (!reusable) { _closedPrefix.set(bars, prefix); return prefix }
+  const values = new Array(prefix.length * 6)
+  prefix.forEach((b, i) => { for (let f = 0; f < 6; f += 1) values[i * 6 + f] = b[CLOSED_FIELDS[f]] })
+  _closedRecent = [{ prefix, values }, ..._closedRecent].slice(0, CLOSED_KEPT)
   return prefix
 }
+/** A host document's values with the run's part held at the last finished bar, said by name on the strip. */
+function withNewestBarHeld(res, n, sentence) {
+  return withTailRecord(res, n, n - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
+}
 function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
-  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false })
+  const cols = _runtimeLane(def, closedBarsOf(bars, def.compute && def.compute.source), inputs, { ...(ctx || {}), newestBarIsForming: false })
   // an off-thread run in flight answers `{}` (nothing at all): left as it is, the chart repaints when it lands
   if (!cols || typeof cols !== 'object' || Object.getOwnPropertyNames(cols).length === 0) return cols
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
@@ -2935,6 +2966,13 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
   // extended to an `ast` row carrying a run-read value): a kill or an ungraded script reaches a
   // saved document before this tab's own read of the lists does.
   const stamp = servedRunStamp(def)
+  // ⭐⭐ (coordinator ruling 2026-12-12) A HISTORY-ONLY SCRIPT ON A FORMING BAR — every finished bar's colour is drawn,
+  // from the run over the finished bars told they are closed history (`closedBarsAnswer`'s rule, the owner's of
+  // 2026-12-10), and the newest bar keeps its own colour, by name. It was refused whole: no colour all session.
+  // ⛔ A chart of one bar has no finished bar to colour: refused, as before.
+  const cut = runtimeFormingCutSentenceOf({
+    source: rc && rc.source, newestBarIsForming: ctx ? ctx.newestBarIsForming : null, part: 'colours',
+  })
   if (!runtimePaneBuilt()) {
     refuse('pane:not-built')
   } else if (!runtimePanePermitted()) {
@@ -2943,7 +2981,7 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
     refuse('pane:killed')
   } else if (notGraded || stamp === 'not-graded') {
     refuse('pane:not-graded')
-  } else if (runtimeFormingRefusalOf({ source: rc && rc.source, newestBarIsForming: ctx ? ctx.newestBarIsForming : null })) {
+  } else if (cut && bars.length < 2) {
     refuse(RUNTIME_FORMING_GUARD)
   } else if (stop && stop.reached) {
     // ⛔ the script's own `runtime.error` was reached: TradingView holds nothing, and no colour is drawn either
@@ -2953,30 +2991,34 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
   } else if (!fn) {
     refuse('runtime:not-loaded')
   } else {
-    const v = fn(runSpecOf(rc, def), bars, {
+    const runBars = cut ? closedBarsOf(bars, rc.source) : bars
+    const v = fn(runSpecOf(rc, def), runBars, {
       // ⭐⭐ (2026-12-11) the chart's other-symbol context (`secondary`, `exchangeOf`, …): the pane lane's run is
       // supplied its requests from it (`runtimeColumns.js::runtimeObjectValues`), as a runtime document's run is
       ...(ctx || {}),
       tf: ctx && ctx.tf,
       symbol: ctx && ctx.symbol,
-      newestBarIsForming: ctx && ctx.newestBarIsForming,
+      newestBarIsForming: cut ? false : ctx && ctx.newestBarIsForming,
       fromListing: historyFromListingFor(def, ctx),
       atDefaults: runtimeColoursAtDefaults(def, inputs),
     })
     if (!v || !v.served) {
       refuse((v && v.reason) || 'runtime:error')
     } else {
+      let drawn = 0
       keys.forEach((key, k) => {
         const col = v.cols[k]
         const unk = v.unknown[k]
-        if (!(col instanceof Float64Array) || col.length !== bars.length) {
+        if (!(col instanceof Float64Array) || col.length !== runBars.length) {
           errors[key] = { guard: RUNTIME_COLOUR_GUARD, message: runtimeColourWhy('runtime:no-column'), code: 'runtime:no-column' }
         } else if (unk && unk.some((x) => x)) {
           errors[key] = { guard: RUNTIME_COLOUR_GUARD, message: runtimeColourWhy('runtime:unknown-bar'), code: 'runtime:unknown-bar' }
         } else {
-          res[key] = col
+          res[key] = cut ? Float64Array.from({ length: bars.length }, (_, i) => (i < col.length ? col[i] : NaN)) : col
+          drawn += 1
         }
       })
+      if (cut && drawn) withNewestBarHeld(res, bars.length, cut)
     }
   }
   return withColumnErrors(res, errors)
@@ -3140,7 +3182,14 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   const asked = askRunHalf(def, bars, inputs, ctx, out)
   if (asked.refused) return refused(asked.refused)
   if (asked.pending) return answered('pending', asked.pending, asked.waitingFor || null)
-  const { cols } = asked
+  const { cols, runBars, runCtx, cut } = asked
+  const served = () => {
+    // the colours of the same script may be held already (`withRuntimeColours`): one sentence names both
+    const coloursHeld = cut && ((runtimeOvernightOf(res) || {}).rows || []).some((r) => r.code === RUNTIME_FORMING_GUARD)
+    if (cut) withNewestBarHeld(res, bars.length, coloursHeld ? runtimeFormingCutSentenceOf({
+      source: ro.source, newestBarIsForming: ctx.newestBarIsForming, part: 'both' }) : cut)
+    return answered('served', null)
+  }
   const payload = cols && typeof cols === 'object' ? cols[RUNTIME_OBJECTS_KEY] : null
   // ⛔ A run that owns its drawings always attaches them when it finishes
   // (`runtimeColumns.js`): nothing attached is a run still in flight.
@@ -3154,13 +3203,13 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   const hostFams = hostObjectFamilies(def.objects)
   if (Object.keys(payload.withheld || {}).some((f) => hostFams.has(f))) return refused('run-half:family-withheld')
   // ⛔⛔ THE COLUMN RAIL.
-  const n = bars.length
+  const n = runBars.length
   const warm = runtimeWarmupOf(cols)
   const from = warm && Number.isInteger(warm.withheldBars) && warm.withheldBars > 0 ? warm.withheldBars : 0
   for (const key of Object.keys(ro.outputs)) {
     const host = out[key]
     const run = cols[key]
-    if (!host || !run || typeof host.length !== 'number' || host.length !== n || run.length !== n) {
+    if (!host || !run || typeof host.length !== 'number' || host.length !== bars.length || run.length !== n) {
       return refused(RUN_HALF_COLUMN_RAIL)
     }
     for (let i = from; i < n; i += 1) {
@@ -3178,19 +3227,19 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   // graded against TradingView), beside the column rail, which still held.
   if (runHalfOnlySettingMoved(def, inputs)) {
     Object.defineProperty(res, RUNTIME_OBJECTS_KEY, { value: payload, enumerable: false, configurable: true })
-    return answered('served', null)
+    return served()
   }
   const rail = registeredRunHalfObjectRail()
   if (!rail) return refused(RUN_HALF_RAIL_NOT_LOADED)
   let verdict
   try {
-    verdict = rail({ def, bars, inputs, ctx, payload, from })
+    verdict = rail({ def, bars: runBars, inputs, ctx: runCtx, payload, from })
   } catch {
     verdict = null
   }
   if (!verdict || verdict.ok !== true) return refused((verdict && verdict.code) || RUN_HALF_OBJECT_RAIL)
   Object.defineProperty(res, RUNTIME_OBJECTS_KEY, { value: payload, enumerable: false, configurable: true })
-  return answered('served', null)
+  return served()
 }
 
 // (askRunHalf / primeRunHalf sit AFTER withRunHalf and before the gate signature: the refusal-telemetry rail,
@@ -3228,9 +3277,13 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
   if (!runtimePanePermitted()) return refused('pane:not-permitted')
   if (stamp === 'killed' || runtimeKillOf({ defId: def.id, source: ro.source })) return refused('pane:killed')
   if (stamp === 'not-graded' || runtimeNotGradedOf({ source: ro.source })) return refused('pane:not-graded')
-  if (runtimeFormingRefusalOf({ source: ro.source, newestBarIsForming: ctx.newestBarIsForming })) {
-    return refused(RUNTIME_FORMING_GUARD)
-  }
+  // ⭐⭐ (coordinator ruling 2026-12-12) A HISTORY-ONLY SCRIPT ON A FORMING BAR — the run takes the finished bars, told
+  // they are closed history (`closedBarsAnswer`'s rule), and BOTH RAILS compare over those same bars. It was refused
+  // whole all session. ⛔ A chart of one bar has no finished bar: refused, as before.
+  const cut = runtimeFormingCutSentenceOf({ source: ro.source, newestBarIsForming: ctx.newestBarIsForming, part: 'drawings' })
+  if (cut && bars.length < 2) return refused(RUNTIME_FORMING_GUARD)
+  const runBars = cut ? closedBarsOf(bars, ro.source) : bars
+  const runCtx = cut ? { ...ctx, newestBarIsForming: false } : ctx
   // the host's own `runtime.error` stop, read where the host values are in hand (`withRunHalf`); an early ask
   // (`primeRunHalf`) has none yet, and the later ask refuses on it exactly here
   const stop = out ? runtimeErrorStopOf(out) : null
@@ -3257,7 +3310,7 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
   }
   let cols
   try {
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, ctx)
+    cols = _runtimeLane(runHalfDefOf(def, ro), runBars, runIn.values, runCtx)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script
@@ -3267,7 +3320,7 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
     if (err && err.pending === true) return answered('pending', RUN_HALF_REQUEST_PENDING, err.waitingFor)
     return refused(err && err.name === 'runtime.error' ? 'runtime:runtime.error' : ((err && err.guard) || 'runtime:error'))
   }
-  return { cols, runIn }
+  return { cols, runIn, runBars, runCtx, cut }
 }
 
 /** ⭐⭐ (Fred RS run half, 2026-11-26) — START THE RUN HALF BESIDE ITS HOST JOB, NOT AFTER IT.
