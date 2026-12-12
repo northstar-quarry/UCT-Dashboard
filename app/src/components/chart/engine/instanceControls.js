@@ -1523,6 +1523,45 @@ export function setInstanceGuideLines(cs, instanceId, on) {
   }
 }
 
+/** ⭐ (2026-12-12) "Table background", per indicator: the panel a table of UCT's own lanes sits on when it names no
+ *  background (`objectTableLook.js`). On is the default and the absent key; only `false` is stored. */
+export function setInstanceTablePanel(cs, instanceId, on) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst) return cs
+  const was = !(inst.presentation && inst.presentation.tablePanel === false)
+  if (was === !!on) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (on) delete presentation.tablePanel
+      else presentation.tablePanel = false
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
+/** ⭐ (2026-12-12) "Table position", per indicator (`objectTableLook.TABLE_PLACES`). Null puts it back as the indicator was built. */
+export function setInstanceTablePosition(cs, instanceId, place) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || ((inst.presentation && inst.presentation.tablePosition) || null) === (place || null)) return cs
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (place) presentation.tablePosition = place
+      else delete presentation.tablePosition
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
   if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)

@@ -462,8 +462,10 @@ describe('⛔ the writer census (2a-12)', () => {
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceGuideLines', 'setInstanceHidden', 'setInstanceInput',
-      'setInstanceLabelSpacing', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstanceLabelSpacing', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceTablePanel', 'setInstanceTablePosition',
+      'setInstanceVisibility',
     ])
+    // setInstanceTablePanel / setInstanceTablePosition (2026-12-12): railed in objectTableLook.test.js / objectTableCorner.test.js.
     // setInstanceGuideLines (2026-12-12): "Guide lines", an indicator's fixed levels on or off, railed in houseLines.test.js.
     // setInstanceLabelSpacing (2026-12-12): "Label spacing", railed in objectLabelSpread.test.js.
     // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in

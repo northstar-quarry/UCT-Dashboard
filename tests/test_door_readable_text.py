@@ -57,6 +57,21 @@ def test_A_MEMBERS_OWN_CELL_is_never_touched_on_an_edit():
     assert got == prior + 'table.cell(t, 1, 0, "new", text_color = chart.fg_color)\n'
 
 
+def test_A_TABLE_ON_NOTHING_gets_a_panel_and_a_long_one_writes_small():
+    one = pa.name_table_panels('var table t = table.new(position.top_right, 2, 3)\ntable.cell(t, 0, 0, "a")\n')
+    assert one == 'var table t = table.new(position.top_right, 2, 3, bgcolor = color.new(chart.bg_color, 10), '\
+                  'frame_color = color.new(color.gray, 50), frame_width = 1)\ntable.cell(t, 0, 0, "a")\n'
+    assert pa.name_cell_text_colours(one).endswith('"a", text_color = chart.fg_color)\n')
+    long = pa.name_table_panels('t = table.new(position.top_right, 2, 12, bgcolor = #1E222D, border_width = 1)\ntable.cell(t, 0, 0, "a")\nt.cell(0, 1, "b", text_size = size.tiny)\n')
+    assert '"a", text_size = size.small)' in long and 'size.tiny)' in long and "chart.bg_color" not in long and "frame" not in long
+
+
+def test_A_MEMBERS_OWN_TABLE_keeps_tradingviews_clear_background():
+    own = 'var table t = table.new(position.top_right, 2, 12)\ntable.cell(t, 0, 0, "a")\n'
+    assert pa.name_table_panels(own, own) == own
+    assert pa.name_table_panels(own + 'x = close\n', own) == own + 'x = close\n'
+
+
 def test_THE_BACKDROP_is_the_charts_own_and_layers_compose():
     defaults = (ROOT / "app/src/components/chart/chartDefaults.js").read_text(encoding="utf-8")
     assert re.search(r"background: '(#\w+)'", defaults).group(1).upper() == v.CHART_BG

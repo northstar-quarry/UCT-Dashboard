@@ -40,6 +40,7 @@ import { isThemeColour, resolveThemeColour } from './objectTheme.js'
 // ⭐ C37 — the defaults that depend on the script's Pine version.
 import { versionObjectDefaults, namedObjectDefaults } from './objectDefaults.js'
 import { readableInk, labelLayers } from './objectTextContrast.js'
+import { withTableLook } from './objectTableLook.js'
 
 /** Pine's own defaults, so an object drawn with two arguments still looks like
  *  the author's. ⛔ Every one of these is Pine's documented default, not a
@@ -379,6 +380,7 @@ export const RENDER_COLOUR_SLOTS = Object.freeze({ ...THEME_SLOTS, cell: CELL_TH
  * @param {boolean} [opts.readableText]  ⭐ (2026-12-12) a JavaScript indicator's drawings: text that named no
  *                  colour takes an ink that reads on what is under it (`objectTextContrast.js`), never Pine's
  *                  default. ⛔ Never set for a Pine script, whose unset text is TradingView's.
+ * @param {boolean} [opts.tablePanel]  ⭐ (2026-12-12) a table of UCT's own lanes sits on a panel (`objectTableLook.js`)
  * @returns {{lines, labels, boxes, tables, fills, dropped, counts}}
  */
 export function toRenderState(live, opts = {}) {
@@ -511,7 +513,13 @@ export function toRenderState(live, opts = {}) {
             ? { text_formatting: p.text_formatting } : {}) } : {}),
       })
     } else if (o.family === 'table') {
-      tables.push({
+      const shown = [...(o.cells || [])].filter((c) => {
+          if (c.props.text !== null) return true
+          dropped.cell = (dropped.cell || 0) + 1
+          unplaced.cell += 1
+          return false
+        }).sort((x, y) => (x.row - y.row) || (x.col - y.col))
+      const table = {
         id: o.id,
         position: p.position,
         bgcolor: p.bgcolor,
@@ -526,12 +534,7 @@ export function toRenderState(live, opts = {}) {
         // author happened to write first is not a table.
         // ⛔ A cell whose text is withheld (`null`) is not drawn — the cell IS its
         // text. Counted under `dropped.cell`, present only when it happened.
-        cells: [...(o.cells || [])].filter((c) => {
-          if (c.props.text !== null) return true
-          dropped.cell = (dropped.cell || 0) + 1
-          unplaced.cell += 1
-          return false
-        }).sort((x, y) => (x.row - y.row) || (x.col - y.col)).map((c) => ({
+        cells: shown.map((c) => ({
           col: c.col,
           row: c.row,
           text: c.props.text === undefined || c.props.text === null ? '' : String(c.props.text),
@@ -552,7 +555,10 @@ export function toRenderState(live, opts = {}) {
           ...(c.props.colspan > 1 ? { colspan: c.props.colspan } : {}),
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
         })),
-      })
+      }
+      if (opts.tableName) table.name = opts.tableName      // said in the table when it cannot stay in its indicator's pane
+      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition)
+        : opts.tablePosition ? { ...table, position: opts.tablePosition } : table)
     } else if (o.family === 'linefill') {
       // ⛔ A FILL WITHOUT BOTH ITS LINES IS NOT A FILL. If either reference has
       // been deleted or was dropped for a bad coordinate, this is dropped too —

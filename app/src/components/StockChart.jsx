@@ -148,6 +148,7 @@ import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barCo
 import { createObjectLayer } from './chart/engine/objectLayer'
 import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
+import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -15126,6 +15127,7 @@ function StockChartBody({
             // for its tables (a calculator's one-line pane).
             let pane = null
             let mainPane = null
+            let mineShown = []
             // ⭐ PIN TO SCALE — an instance on a scale of its own ("No scale", or a 3-07 own scale)
             // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'. One in a
             // pane of its own places them there, by that pane's scale (`objectPriceMap.js`).
@@ -15140,6 +15142,7 @@ function StockChartBody({
               }
               const mine = (engineRef.current?.binder?.bindings?.() || [])
                 .filter((b) => b && b.instanceId === (inst && inst.instanceId) && b.series)
+              mineShown = mine.map((b) => b.series).filter((s) => s.options?.()?.visible !== false)
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
@@ -15157,6 +15160,23 @@ function StockChartBody({
               rightInset,
               pane,
               mainPane,
+              // ⭐ (2026-12-12) what a table nobody placed could hide: the bars in view of its pane, and this chart's
+              // own names and buttons (`objectTableCorner.js`). Asked only when a place is being chosen.
+              tableRoom: (own) => {
+                const box = own && pane ? pane : mainPane
+                const inOwn = own && pane && mainPane && pane.top !== mainPane.top
+                const cr = el.getBoundingClientRect()
+                const chrome = [legendRef.current, rangeBarRef.current, ...paneLegendRefs.current.values()].filter((n) => n && n.getBoundingClientRect)
+                // …and where this indicator's own name ends, in a pane of its own
+                const names = inOwn ? [...paneLegendRefs.current.values()].map((n) => n.getBoundingClientRect())
+                  .filter((r) => r.width > 0 && r.top - cr.top >= pane.top - 1 && r.bottom - cr.top <= pane.top + pane.height + 1) : []
+                return {
+                  beside: names.length ? Math.max(...names.map((r) => r.right - cr.left)) + 12 : null,
+                  marks: tableMarksOf(inOwn ? mineShown : [series], ts, box ? box.top : 0),
+                  avoid: chrome.map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+                    .map((r) => ({ left: r.left - cr.left, right: r.right - cr.left, top: r.top - cr.top, bottom: r.bottom - cr.top })),
+                }
+              },
             }
           },
           })

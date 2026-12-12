@@ -744,7 +744,7 @@ def _colours_of(expr: Optional[str], code: str, depth: int = 0) -> Optional[List
     if t is not None:
         a, b = _colours_of(t[1], code, depth + 1), _colours_of(t[2], code, depth + 1)
         return None if a is None or b is None else a + b
-    if expr == "na":
+    if expr == "na" or "chart.bg_color" in expr:        # (the chart's own background reads as the chart)
         return ["#00000000"]
     if re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", expr):
         return [expr if len(expr) == 9 else expr + "FF"]
@@ -787,6 +787,48 @@ def _ink_for(cell: Optional[str], table: Optional[str], code: str) -> Optional[s
     reads = {ink: min(dsv.contrast(ink, dsv.backdrop(s)) for s in stacks) for ink in _INKS}
     best = next((ink for ink in _INKS if reads[ink] >= 4.5), max(_INKS, key=reads.get))     # 4.5:1: body text, WCAG AA
     return best if reads[best] >= dsv.TEXT_CONTRAST_MIN else None
+
+
+#: ⭐⭐ (2026-12-12, lane V, A2m canary pine_edit-010) the panel a table the ASSISTANT writes sits on when it names none: the
+#: chart's own background, nearly solid, in any theme. Pine's own default is clear, so its text lay over the candles
+TABLE_PANEL = "color.new(chart.bg_color, 10)"
+#: and its edge, where it draws no lines of its own: a panel with none read as candles cut off
+TABLE_EDGE = "frame_color = color.new(color.gray, 50), frame_width = 1"
+#: a table this long or wide covers the newest bars at Pine's normal text size
+_LONG_ROWS, _WIDE_CELLS = 8, 24
+
+
+def name_table_panels(script: Any, prior: Any = None) -> Any:
+    """Every ``table.new`` the assistant wrote with no ``bgcolor``, given ``TABLE_PANEL``, and the cells of a long table
+    that name no ``text_size`` written small. A table the member's own script (``prior``) already made is left alone,
+    cells and all: pasted Pine keeps TradingView's look."""
+    if not isinstance(script, str) or "table.new(" not in script:
+        return script
+    code = _comments_blanked(_strings_blanked(script))
+    held = re.sub(r"\s+", "", prior) if isinstance(prior, str) else ""
+    edits, small = [], set()
+    for m in re.finditer(r"(?:(?P<name>\w+)[ \t]*:?=[ \t]*)?(?<![\w.])table\.new\(", code):
+        got = _call_args(code, m.end())
+        if not got or (held and re.sub(r"\s+", "", script[m.end() - len("table.new("):got[1]]) in held):
+            continue
+        args = _by_name(got[0], _TABLE_ARGS)
+        words = "" if "bgcolor" in args else f", bgcolor = {TABLE_PANEL}"
+        if not {"frame_color", "frame_width", "border_color", "border_width"} & set(args):
+            words += f", {TABLE_EDGE}"
+        if words:
+            edits.append((got[1] - 1, words))
+        size = [int(args[k]) if re.fullmatch(r"\d+", args.get(k, "")) else 0 for k in ("rows", "columns")]
+        if m.group("name") and (size[0] >= _LONG_ROWS or size[0] * size[1] >= _WIDE_CELLS):
+            small.add(m.group("name"))
+    for m in _CELL_CALL.finditer(code) if small else []:
+        got = _call_args(code, m.end())
+        method = m.group("obj") != "table"
+        args = _by_name(got[0], _CELL_ARGS[1:] if method else _CELL_ARGS) if got else {}
+        if got and (m.group("obj") if method else args.get("table_id")) in small and "text_size" not in args:
+            edits.append((got[1] - 1, ", text_size = size.small"))
+    for at, words in sorted(edits, reverse=True):
+        script = script[:at] + words + script[at:]
+    return script
 
 
 def name_cell_text_colours(script: Any, prior: Any = None) -> Any:

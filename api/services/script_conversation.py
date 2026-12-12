@@ -1305,7 +1305,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             pine = read_guarded
         # ⭐⭐ (2026-12-12, lane V, dev set A) and a table cell with no text colour, which Pine draws near-black, is given
         # one that reads on its background, with no call; a cell the member's own script already held is never touched
-        inked = pine_authoring.name_cell_text_colours(pine, (prior or {}).get("source"))
+        # (and, 2026-12-12, a table with no background is given a panel to sit on)
+        inked = pine_authoring.name_table_panels(pine, (prior or {}).get("source"))
+        inked = pine_authoring.name_cell_text_colours(inked, (prior or {}).get("source"))
         if inked != pine:
             trace["script"]["cell_text_colour"] = True
             pine = inked
