@@ -200,3 +200,60 @@ describe('the builders read a handful of bars on a sorted daily chart', () => {
     expect(nD).toBeLessThan(400)
   })
 })
+
+// ── ⚡ (2026-12-12, eight linked charts) A WEEKLY CHART IS SEARCHED TOO ─────────────────────────────────────────────
+//   E4 the same badges as the Map on weekly bars the search takes (two bars in one week, a time suffix, a leap day) and on
+//      weekly bars it refuses (a date that is not a calendar date, a year outside 1900-9998, a gap in the characters)
+//   E5 on a sorted weekly chart the builders compute a handful of Mondays, not one per bar (red before: an ISO string a bar)
+describe('a weekly chart is searched too', () => {
+  it('E4 the same badges as the Map, on weekly bars the search takes and on bars it refuses', () => {
+    const twinW = WEEKLY.slice()
+    const k = twinW.findIndex((b) => b.t >= '2015-10-20')   // the week of the 2015-10-20 report
+    twinW.splice(k + 1, 0, { ...twinW[k], t: `${twinW[k].t}T16:00:00Z`, l: 3.5 })   // a second bar in the same week
+    const leap = [{ t: '2024-02-23', o: 1, h: 2, l: 0.5, c: 1 }, { t: '2024-02-29', o: 1, h: 2, l: 0.75, c: 1 }, { t: '2024-03-08', o: 1, h: 2, l: 0.25, c: 1 }]
+    const leapMd = { earnings: [{ date: '2024-02-26', beat: true }, { date: '2024-03-04', beat: false }, { date: '2024-02-30', beat: true }], splits: [], dividends: [] }
+    const notCalendar = WEEKLY.slice(0, 300).map((b, i) => (i === 150 ? { ...b, t: `${b.t.slice(0, 8)}31` } : b))   // e.g. 2001-02-31
+    const oldYear = [{ t: '1899-12-29', o: 1, h: 2, l: 0.5, c: 1 }, ...WEEKLY.slice(0, 50)]
+    const badChars = WEEKLY.slice(0, 80).map((b, i) => (i === 40 ? { ...b, t: b.t.replace('-', '/') } : b))
+    for (const [bars, md] of [[WEEKLY, MD], [twinW, MD], [leap, leapMd], [notCalendar, MD], [oldYear, MD], [badChars, MD]]) {
+      for (const nextOn of [false, true]) {
+        expect(earningsEventsOf(md, true, 'W', bars, nextOn)).toEqual(refEarningsEventsOf(md, true, 'W', bars, nextOn))
+      }
+      expect(splitEventsOf(md, true, 'W', bars)).toEqual(refSplitEventsOf(md, true, 'W', bars))
+      expect(dividendEventsOf(md, true, 'W', bars)).toEqual(refDividendEventsOf(md, true, 'W', bars))
+    }
+    // the second bar of a week really is the badge's bar (the Map's last write), and the leap fixture places badges
+    expect(refEarningsEventsOf(MD, true, 'W', twinW, false).some((e) => e.low === 3.5)).toBe(true)
+    expect(refEarningsEventsOf(leapMd, true, 'W', leap, false).filter((e) => !e.estimate).length).toBe(2)   // 02-26 and 03-04 (02-30 places none)
+    expect(refEarningsEventsOf(MD, true, 'W', WEEKLY, false).filter((e) => !e.estimate).length).toBeGreaterThan(4)
+  })
+
+  it('E4 a time that is not a calendar date breaks the Mondays\' order, and the Map answers', () => {
+    // '2009-02-31' is read as 2009-03-03 (Tuesday, Monday 03-02), and '2009-03-01' is a Sunday (Monday 02-23): sorted as
+    // strings, their Mondays go 02-23, 03-02, 02-23, 03-02, so a search over them finds another bar than the Map's last write
+    const b = (t, l) => ({ t, o: 1, h: 2, l, c: 1 })
+    const bars = [b('2009-02-20', 0.1), b('2009-02-27', 0.2), b('2009-02-31', 0.3), b('2009-03-01', 0.4), b('2009-03-06', 0.5), b('2009-03-13', 0.6)]
+    const md = { earnings: [{ date: '2009-02-25', beat: true }, { date: '2009-03-04', beat: false }, { date: '2009-03-10', beat: true }], splits: [{ date: '2009-02-24', ratio: '2:1' }], dividends: [{ date: '2009-03-05', amount: 1 }] }
+    expect(earningsEventsOf(md, true, 'W', bars, false)).toEqual(refEarningsEventsOf(md, true, 'W', bars, false))
+    expect(splitEventsOf(md, true, 'W', bars)).toEqual(refSplitEventsOf(md, true, 'W', bars))
+    expect(dividendEventsOf(md, true, 'W', bars)).toEqual(refDividendEventsOf(md, true, 'W', bars))
+    expect(refEarningsEventsOf(md, true, 'W', bars, false)[0].low).toBe(0.4)   // the Sunday's bar: the week's last write
+  })
+
+  const isoStringsDuring = (fn) => {
+    const spy = vi.spyOn(Date.prototype, 'toISOString')
+    let n = -1
+    try { fn(); n = spy.mock.calls.length } finally { spy.mockRestore() }
+    return n
+  }
+  it('E5 control: the counter counts', () => {
+    expect(isoStringsDuring(() => { new Date(0).toISOString(); new Date(1).toISOString() })).toBe(2)
+  })
+  it('E5 earnings, splits and dividends on a sorted weekly chart: far fewer Mondays than bars', () => {
+    expect(WEEKLY.length).toBeGreaterThan(1500)
+    const md = { earnings: EARNINGS.filter((e) => e && !e.estimate), splits: SPLITS, dividends: DIVS }
+    expect(isoStringsDuring(() => earningsEventsOf(md, true, 'W', WEEKLY, false))).toBeLessThan(400)   // was one a bar
+    expect(isoStringsDuring(() => splitEventsOf(md, true, 'W', WEEKLY))).toBeLessThan(200)
+    expect(isoStringsDuring(() => dividendEventsOf(md, true, 'W', WEEKLY))).toBeLessThan(200)
+  })
+})

@@ -38,12 +38,60 @@ function stringTimesAscending(bars) {
   return true
 }
 
+const _isDigit = (c) => c >= 48 && c <= 57
+const _num = (s, i, n) => { let v = 0; for (let k = i; k < i + n; k++) v = v * 10 + (s.charCodeAt(k) - 48); return v }
+const _leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+const _daysIn = (y, m) => (m === 2 ? (_leap(y) ? 29 : 28) : (m === 4 || m === 6 || m === 9 || m === 11 ? 30 : 31))
+const _DATE_DIGITS = [0, 1, 2, 3, 5, 6, 8, 9]
+/** A time that starts with a real calendar date `YYYY-MM-DD` (years 1900-9998), read from its characters (no Date). */
+function startsWithCalendarDate(t) {
+  if (typeof t !== 'string' || t.length < 10 || t.charCodeAt(4) !== 45 || t.charCodeAt(7) !== 45) return false
+  for (const i of _DATE_DIGITS) if (!_isDigit(t.charCodeAt(i))) return false
+  const y = _num(t, 0, 4), m = _num(t, 5, 2), d = _num(t, 8, 2)
+  return y >= 1900 && y <= 9998 && m >= 1 && m <= 12 && d >= 1 && d <= _daysIn(y, m)
+}
+/** Every bar's time a string starting with a real calendar date, in ascending order (equal times allowed). */
+function calendarTimesAscending(bars) {
+  let prev = null
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]
+    const t = b == null ? undefined : b.t
+    if (!startsWithCalendarDate(t)) return false
+    if (prev !== null && t < prev) return false
+    prev = t
+  }
+  return true
+}
+
 /**
  * `date -> the bar whose period holds it` (or undefined): the same answer as
  * `new Map(bars.map((b) => [bucketEventDate(b.t, tf), b])).get(bucketEventDate(date, tf))`, the last bar of a bucket
  * winning. `bars` must not change while the lookup is used (the builders use it within one call).
+ *
+ * ⚡ (2026-12-12, eight linked charts) A WEEKLY CHART IS SEARCHED TOO. Its bucket (the ISO week's Monday) is a computed
+ * date, so it took the Map: a `Date`, a `setUTCDate` and an ISO string for EVERY weekly bar, on every symbol switch
+ * (1.25 ms of each next-row press on a board with a W chart, traced). When every bar's time starts with a real calendar
+ * date (`calendarTimesAscending`, read from the characters) and the times ascend, the dates ascend, so do their Mondays
+ * and so do the Mondays' ISO strings (four-digit years): one week's bars are one contiguous run, found by binary search,
+ * a bucket computed only for the bars the search reads. Of that run the LAST bar is the answer, as the Map's last write
+ * was. Any other input takes the Map, built exactly as before.
  */
 export function barLookupFor(bars, tf) {
+  if (tf === 'W' && Array.isArray(bars) && calendarTimesAscending(bars)) {
+    return (date) => {
+      const target = bucketEventDate(date, 'W')
+      let lo = 0
+      let hi = bars.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (bucketEventDate(bars[mid].t, 'W') < target) lo = mid + 1
+        else hi = mid
+      }
+      let hit
+      for (let i = lo; i < bars.length && bucketEventDate(bars[i].t, 'W') === target; i++) hit = bars[i]
+      return hit
+    }
+  }
   if (tf !== 'W' && Array.isArray(bars) && stringTimesAscending(bars)) {
     const k = tf === 'M' ? 7 : 10
     return (date) => {
