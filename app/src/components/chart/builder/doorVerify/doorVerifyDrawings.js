@@ -24,6 +24,10 @@
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
 import { answer as engineAnswer, checkedOf, columnsFrom, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
+import { dailyReadNeeds, dailyReadSupplyFor } from '../../engine/dailyReadSupply.js'
+import { frameKey } from '../../engine/mtfProjection.js'
+import { SOURCE_STATUS } from '../../engine/secondaryBars.js'
+import { isBelowADay } from '../../engine/ast/interpret.js'
 import { computeHeadless, headlessContextOf } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
@@ -266,10 +270,27 @@ function definitionOf(req, where) {
   return req.lane === 'pine' ? pineDefinition(req.source) : { skip: 'unknown-lane' }
 }
 
+// ⭐⭐ (2026-12-12) A DAILY VALUE READ ON AN INTRADAY CHART (yesterday's high, the daily ATR, the 200-day average) IS RUN TOO. The
+// chart fetches the symbol's DAILY bars beside its own (`dailyReadSupply.js`); this check had none, so every such build was
+// skipped (`daily-read:no-daily-bars`), unsaid. The symbols are named to the server (`dailyNeeds`), it sends their daily
+// bars (`dailyBars`), and the chart's own supply places them: the last FINISHED day on each bar.
+const dailyNeedsOf = (def, where) => (isBelowADay(where.tf) ? dailyReadNeeds(def, where.sym) : [])
+const dailyBarsOf = (req) => (req && req.dailyBars && typeof req.dailyBars === 'object' ? req.dailyBars : null)
+
+function dailyFrameOf(def, where, req) {
+  const sent = dailyBarsOf(req)
+  if (!sent || !dailyNeedsOf(def, where).length) return {}
+  const frames = new Map(Object.entries(sent).map(([k, bars]) => [frameKey('D', k),
+    { status: SOURCE_STATUS.AVAILABLE, bars, newestBarIsForming: req.dailyNewestFinal !== true }]))
+  const daily = dailyReadSupplyFor(def, frames, where.sym, where.tf, {}, { symbol: symbolOf(where) })
+  return daily && daily.frame ? { dailyFrame: daily.frame } : {}
+}
+
 function suppliedColumns(def, bars, where, req) {
   let out
   try {
-    out = computeHeadless(checkedOf(def), bars, { tf: where.tf, symbol: symbolOf(where), events: true, ...supplyOf(req) })
+    out = computeHeadless(checkedOf(def), bars, { tf: where.tf, symbol: symbolOf(where), events: true, ...supplyOf(req),
+      ...dailyFrameOf(def, where, req) })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -284,8 +305,11 @@ export function suppliedAnswer(req, out) {
     const built = definitionOf(req, where)
     if (!built || !built.definition) return null
     const keys = fetchableOtherSymbols(built.definition)
-    if (!keys.length) return null
-    if (!isSupplied(req)) return { ...out, needs: keys }
+    const days = dailyNeedsOf(built.definition, where)
+    if (!keys.length && !days.length) return null
+    if ((keys.length && !isSupplied(req)) || (days.length && !dailyBarsOf(req))) {
+      return { ...out, ...(keys.length ? { needs: keys } : {}), ...(days.length ? { dailyNeeds: days } : {}) }
+    }
     const bars = Array.isArray(req.bars) ? req.bars : []
     const full = suppliedColumns(built.definition, bars, where, req)
     if (full.skip) return { ok: false, skip: `supplied:${full.skip}`, why: full.why }
@@ -327,7 +351,7 @@ export function answer(req) {
   }
   if (out && out.ok === false && out.skip === 'pine-refused' && req && req.lane === 'pine') return refusalOf(req, out)
   if (out && out.ok === false && req && (req.lane === 'formula' || req.lane === 'pine')
-      && /^(other-symbol|request|sym)[:-]/.test(String(out.skip || ''))) {
+      && /^(other-symbol|request|sym|daily-read)[:-]/.test(String(out.skip || ''))) {
     const supplied = suppliedAnswer(req, out)
     if (supplied && supplied.ok === true) return supplied
     if (supplied) return withheldOnSkip(req, supplied)

@@ -1240,6 +1240,26 @@ def read_exchange(sym: str) -> Optional[str]:
     return got.strip() if isinstance(got, str) and got.strip() else None
 
 
+def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
+    as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
+    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name."""
+    from api.services import door_verify_engine as dve
+    bars: Dict[str, Any] = {}
+    newest = None
+    for key in keys:
+        if not isinstance(key, str):
+            continue
+        got = read_history(key, "D", confirm_cap("D")) if key == sym else lookup.ask([], read_other, key, "D", confirm_cap("D"))
+        if len(got) >= 30:
+            bars[key] = dve.chart_bars(got)
+            newest = newest or bar_date(got[-1].get("t"))
+    last = (rows[-1].get("t") if rows else None)
+    today = (_dt.datetime.fromtimestamp(last / 1000.0 if last > 1e11 else last, tz=_ET).date()
+             if isinstance(last, (int, float)) else None)
+    return {"dailyBars": bars, "dailyNewestFinal": bool(newest and today and newest < today)} if bars else {}
+
+
 def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
     """The supplied keys' exchanges, for a Pine read only (a formula's ``sym`` names the store ticker itself)."""
     if lane != "pine":
@@ -1516,21 +1536,26 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             return _refused(v, str(answer.get("skip")), answer.get("why"), started)
         supplied_keys: List[str] = []
         exchanges: Dict[str, str] = {}
-        needs = (answer or {}).get("needs")
-        if answer and not answer.get("ok") and isinstance(needs, list) and needs and len(needs) <= SUPPLY_MAX_KEYS:
+        needs = (answer or {}).get("needs") or []
+        days = (answer or {}).get("dailyNeeds") or []
+        daily: Dict[str, Any] = {}
+        if (answer and not answer.get("ok") and isinstance(needs, list) and isinstance(days, list) and needs + days
+                and len(needs) + len(days) <= SUPPLY_MAX_KEYS):
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
                 got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
-            if len(other) == len(needs):
+            daily = daily_supply(lookup, sym, days, rows) if days else {}
+            if len(other) == len(needs) and len(daily.get("dailyBars") or {}) == len(days):
                 supplied_keys = list(other)
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
-                                  "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
+                                  "cut": 0, **({"otherBars": other, "exchanges": exchanges} if other else {}), **daily}) or answer
             else:
-                return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
+                missing = [k for k in needs if k not in other] + [f"{k} daily" for k in days if k not in (daily.get("dailyBars") or {})]
+                return _skip(v, "supply-missing", ",".join(missing)[:120])
         if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
             # ⭐⭐ (2026-12-11) a run skipped, but the chart door says what it does not draw: a finding on the script
             found = check_withheld({"withheld": answer.get("withheld")})
@@ -1557,7 +1582,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
             if len(longer) > len(rows):
-                extra = {}
+                extra = dict(daily)
                 if supplied_keys:
                     extra["otherBars"] = {k: dve.chart_bars(lookup.ask([], read_other, k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
