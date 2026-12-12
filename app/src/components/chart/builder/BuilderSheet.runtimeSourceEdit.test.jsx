@@ -156,14 +156,18 @@ describe('⛔ an edit that fails, or is abandoned, writes nothing', () => {
     await openEdit()
     await type('//@version=6\nindicator("x")\nplot(request.security(syminfo.tickerid, "45", close))\n')
     expect(screen.getByTestId('pine-member-pane-refusal').textContent.length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    // (2026-12-12) grey, with the reason beside it, rather than gone
+    expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true)
+    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/^(Can’t be drawn yet|UCT can’t draw this script yet)/)
     expect(writes()).toEqual([])
   })
 
   it('a script that does not parse: no save, nothing written', async () => {
     await openEdit()
     await type('//@version=5\nindicator("x"\nplot(close')
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    // (2026-12-12) grey, with the reason beside it, rather than gone
+    expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true)
+    expect(screen.getByTestId('pine-member-pane-why-not').textContent).toMatch(/^(Can’t be drawn yet|UCT can’t draw this script yet)/)
     expect(writes()).toEqual([])
   })
 

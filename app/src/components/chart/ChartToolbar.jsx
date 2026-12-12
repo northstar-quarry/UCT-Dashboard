@@ -1320,11 +1320,14 @@ function ChartToolbar({
   // ⭐ (2026-12-02) Create Indicator's UNSAVED draft, opened in the editor (`initialDraft`: the formula of its main line).
   // Held in state: the builder's `initialDraft` must keep one identity while it is open.
   const [builderDraft, setBuilderDraft] = useState(null)
+  // ⭐⭐ the indicator on this chart that a script opened from the dock may take the place of (`BuilderSheet`'s `replaces`)
+  const [builderReplaces, setBuilderReplaces] = useState(null)
   const openBuilder = useCallback((mode = null, opts = null) => {
     setBuilderMode(typeof mode === 'string' ? mode : null)
     setBuilderDescription(opts && typeof opts.description === 'string' && opts.description.trim() ? opts.description : null)
     setBuilderPine(opts && typeof opts.pine === 'string' && opts.pine.trim() ? opts.pine : null)
     setBuilderDraft(opts && opts.draft && typeof opts.draft.source === 'string' && opts.draft.source.trim() ? { source: opts.draft.source } : null)
+    setBuilderReplaces((opts && opts.replaces) || null)
     setBuilderEverOpened(true)
     setBuilderOpen(true)
   }, [])
@@ -2235,6 +2238,7 @@ function ChartToolbar({
             initialMode={builderMode}
             initialDescription={builderDescription}
             initialPine={builderPine}
+            replaces={builderReplaces}
             initialDraft={builderDraft}
             /* ⭐ PHASE 4 — "Edit formula" from the legend / inspector / Your indicators */
             editRow={builderEditRow}
@@ -2263,7 +2267,7 @@ function ChartToolbar({
               sendSeed={!!createSeed && createSendSeed}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}
-              onOpenScript={({ pine, editRow: scriptRow = null }) => {
+              onOpenScript={({ pine, editRow: scriptRow = null, replaces = null }) => {
                 setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false)
                 // ⭐⭐ (2026-12-02) a saved Pine script changed by asking opens on the Pine tab as THAT indicator's next
                 // version (`BuilderSheet.openForEdit`, `editedScript`: the changed script in the box, saved as a revision)
@@ -2272,7 +2276,7 @@ function ChartToolbar({
                   setBuilderEditRow(target.row); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true)
                   return
                 }
-                setBuilderEditRow(null); openBuilder('pine', { pine })
+                setBuilderEditRow(null); openBuilder('pine', { pine, replaces })
               }}
               settings={cs}
               onChange={onUpdateSettings}
