@@ -65,6 +65,7 @@
 // marker survives that (B2 Task 5's resurrect test). Reversal is an explicit
 // re-add, which `mergeSettingsOverride` already understands.
 
+import { isNumberKey } from './numberSettings.js'
 import { validateInputValue } from './defSchema'
 import { PIN_SCALE_CHOICES } from './placement'
 import { legacyInstanceId, newInstanceId, stackRank, normalizeInstances } from './instances'
@@ -886,6 +887,23 @@ export function setInstanceInput(cs, instanceId, key, value, registry) {
   const indicators = { ...(out.indicators || {}) }
   indicators[inst.defId] = { ...(indicators[inst.defId] || {}), [key]: coerced }
   return { ...out, indicators }
+}
+
+/**
+ * ⭐ (2026-12-12, fix lane U) ONE NUMBER WRITTEN INSIDE A FORMULA, CHANGED ON ONE CHART (`numberSettings.js`): `keys` are the
+ * entries it may write, `entries` the ones it now has (`{}` puts the indicator's own value back). ⛔ The stored
+ * definition, and every other chart, keep theirs. Anything that is not an entry of this shape changes nothing.
+ */
+export function setInstanceNumbers(cs, instanceId, keys, entries, registry) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !entries || !Array.isArray(keys)) return cs
+  if (!Object.entries(entries).every(([k, v]) => keys.includes(k) && isNumberKey(k) && Number.isFinite(v))) return cs
+  const numbers = { ...(inst.numbers && typeof inst.numbers === 'object' ? inst.numbers : {}) }
+  for (const k of keys) delete numbers[k]
+  Object.assign(numbers, entries)
+  const { numbers: _was, ...rest } = inst
+  const made = Object.keys(numbers).length ? { ...rest, numbers } : rest
+  return withInstances(cs, cs.indicatorInstances.map((i) => (i && i.instanceId === instanceId ? made : i)), registry)
 }
 
 /**
