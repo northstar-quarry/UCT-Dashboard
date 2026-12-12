@@ -1,0 +1,96 @@
+// ⭐⭐ (2026-12-12, canary session_seasonal-006) a running value's windows are run by MERGING: bit for bit the naive walk's
+// values, at a cost that grows with the bars and not with bars × window, so a saved indicator that drew on the first bars
+// is not refused when full-depth bars arrive. The oracle is the definition itself, written out here: for every bar, seed
+// `warmup` bars back and step forward. Synthetic 5-minute-like bars.
+import { describe, expect, it } from 'vitest'
+import { interpret, MAX_RECURRENCE_STEPS } from '../ast/interpret.js'
+
+const mk = (n) => Array.from({ length: n }, (_, i) => {
+  const c = 100 + 8 * Math.sin(i / 19) + 3 * Math.sin(i / 5.3) + ((i * 7919) % 13) / 17
+  return { t: 1_700_000_000 + i * 300, o: i % 5 ? c - 0.2 : c + 0.3, h: c + 0.4 + (i % 3) * 0.1, l: c - 0.5, c, v: 1000 + (i * 104729) % 977 }
+})
+const S = (name) => ({ type: 'series', name })
+const N = (value) => ({ type: 'num', value })
+const op = (name, ...args) => ({ type: 'op', name, args })
+const call = (name, ...args) => ({ type: 'call', name, args })
+const self = S('self')
+const lag = (k) => ({ type: 'offset', value: k, args: [self] })
+const EVENT = op('>', S('close'), N(109))          // a run of bars every ~120
+/** name: [seed, update, the same update by hand (bar, self, history)] */
+const SHAPES = {
+  'a total that resets on an event': [N(0), op('?:', EVENT, S('volume'), op('+', self, S('volume'))), (b, s) => (b.c > 109 ? b.v : s + b.v)],
+  'a high that resets on an event': [S('high'), op('?:', EVENT, S('high'), call('max', self, S('high'))), (b, s) => (b.c > 109 ? b.h : Math.max(s, b.h))],
+  'a plain high': [S('high'), call('max', self, S('high')), (b, s) => Math.max(s, b.h)],
+  'a count of up bars': [N(0), op('?:', op('>', S('close'), S('open')), op('+', self, N(1)), N(0)), (b, s) => (b.c > b.o ? s + 1 : 0)],
+  'a ratcheting stop': [op('-', S('close'), N(2)), op('?:', op('<', S('close'), self), op('-', S('close'), N(2)), call('max', self, op('-', S('close'), N(2)))), (b, s) => (b.c < s ? b.c - 2 : Math.max(s, b.c - 2))],
+  'an average': [S('close'), op('+', self, op('*', N(0.1), op('-', S('close'), self))), (b, s) => s + 0.1 * (b.c - s)],
+  'a total that never resets': [N(0), op('+', self, S('volume')), (b, s) => s + b.v],
+  'a value that reads two bars back': [S('close'), op('?:', EVENT, S('close'), op('/', op('+', self, lag(1)), N(2))), (b, s, h) => (b.c > 109 ? b.c : (s + h[1]) / 2)],
+}
+const seedOf = (tree, b) => (tree.type === 'num' ? tree.value : tree.type === 'series' ? { high: b.h, close: b.c }[tree.name] : b.c - 2)
+function naive([seed, , step], bars, W) {
+  return bars.map((_, i) => {
+    if (i < W) return NaN
+    const first = seedOf(seed, bars[i - W])
+    let h = [first, first, first]
+    for (let j = i - W + 1; j <= i; j += 1) h = [step(bars[j], h[0], h), h[0], h[1]]
+    return h[0]
+  })
+}
+const run = (shape, bars, W) => {
+  const sink = []
+  const col = Array.from(interpret(call('accum', shape[0], shape[1], N(W)), bars, {}, undefined, undefined, { tf: '5', stepSink: sink }))
+  return { col, walked: sink[0].walked }
+}
+
+describe('the merged windows are the naive ones, bit for bit', () => {
+  for (const [name, shape] of Object.entries(SHAPES)) {
+    it.each([1, 7, 120, 300])(`${name}, %i bars back`, (W) => {
+      const bars = mk(900)
+      const want = naive(shape, bars, W)
+      const { col } = run(shape, bars, W)
+      const bad = col.findIndex((v, i) => !Object.is(v, want[i]))
+      expect(bad, `bar ${bad}: ${col[bad]} vs ${want[bad]}`).toBe(-1)
+    })
+  }
+  it.each([5, 60])('two windows that agree on this bar but not on the one before are not merged, %i bars back', (W) => {
+    // the value is the one TWO bars back (1 on an event), from a seed of 0 or 1: windows seeded 0 and 1 agree on every
+    // other bar and never on two in a row
+    const bars = mk(600).map((b, i) => ({ ...b, v: i % 41 === 0 ? 5 : 1, c: i % 2 ? 1 : 0 }))
+    const shape = [S('close'), op('?:', op('>', S('volume'), N(3)), N(1), lag(1)), (b, s, h) => (b.v > 3 ? 1 : h[1])]
+    const want = naive(shape, bars, W)
+    expect(new Set(want.slice(W)).size, 'CONTROL: both values occur').toBe(2)
+    const { col } = run(shape, bars, W)
+    expect(col.findIndex((v, i) => !Object.is(v, want[i]))).toBe(-1)
+  })
+  it('with holes in the bars', () => {
+    const bars = mk(700).map((b, i) => (i % 97 === 0 ? { ...b, h: NaN, v: NaN } : b))
+    for (const name of ['a high that resets on an event', 'a plain high', 'a total that resets on an event']) {
+      const a = run(SHAPES[name], bars, 150).col
+      // the same bars cut short: a value never depends on the bars after it, nor on which window was walked before it
+      const b = run(SHAPES[name], bars.slice(0, 500), 150).col
+      expect(b.every((v, i) => Object.is(v, a[i])), name).toBe(true)
+    }
+  })
+})
+
+describe('the cost grows with the bars, not with bars × window', () => {
+  it('a saved 900-bar running total that resets on an event draws on 30,000 bars', () => {
+    const W = 900
+    expect(30000 * W, 'CONTROL: the old count was past the ceiling').toBeGreaterThan(MAX_RECURRENCE_STEPS)
+    const { col, walked } = run(SHAPES['a total that resets on an event'], mk(30000), W)
+    expect(Number.isFinite(col[29999])).toBe(true)
+    expect(walked).toBeLessThan(30000 * 160)
+  })
+  it.each(['a high that resets on an event', 'a count of up bars', 'a ratcheting stop'])('%s too', (name) => {
+    expect(run(SHAPES[name], mk(30000), 900).walked).toBeLessThan(30000 * 160)
+  })
+  it('⛔ a shape that never merges is refused by name, before it has cost anything', () => {
+    const sink = []
+    const shape = SHAPES['a total that never resets']
+    expect(() => interpret(call('accum', shape[0], shape[1], N(900)), mk(30000), {}, undefined, undefined, { tf: '5', stepSink: sink }))
+      .toThrow(/27000000 steps and the ceiling is 12000000/)
+    expect(sink[0].exceeded).toBe(true)
+    expect(sink[0].walked).toBeLessThan(130 * 900)
+  })
+})

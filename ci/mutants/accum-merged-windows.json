@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A running value's windows are run by merging (perf/accum-merged-windows): the naive walk's values bit for bit, at a cost that grows with the bars; a shape that never merges is refused by name before it costs anything.",
+  "mutants": [
+    {
+      "id": "W1",
+      "mutant": "two windows merge on the value alone, not its lags",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "      for (let k = 0; k <= maxSelfLag; k++) if (!Object.is(history[k], held[j - k])) return false",
+      "to": "      if (!Object.is(history[0], held[j])) return false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "are not merged"
+    },
+    {
+      "id": "W2",
+      "mutant": "a merged window is not carried on to its own bar",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "        into = held\n      }\n      if (into === cand) {",
+      "to": "        break\n      }\n      if (into === cand) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "bit for bit"
+    },
+    {
+      "id": "W3",
+      "mutant": "a hopeless shape is walked to the ceiling before it is refused",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "windows === STEP_SAMPLE + 1",
+      "to": "windows === -1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "before it has cost anything"
+    },
+    {
+      "id": "W5",
+      "mutant": "the old static refusal is back",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS\n",
+      "to": "    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS\n    if (worstIsOver) refuse('interpret:steps', '')\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "draws on 30,000 bars"
+    }
+  ]
+}

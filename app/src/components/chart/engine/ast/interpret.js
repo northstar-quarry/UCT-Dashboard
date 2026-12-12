@@ -999,6 +999,9 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
+ *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
+const STEP_SAMPLE = 128
 
 /** ⭐⭐ HEADLESS (Studio R6) — THE FORMULA LANE'S WHOLE-RUN EVALUATION CEILING, in the unit the
  *  evaluation counter counts (`opts.workSink`, at `evalNode` below: one node evaluated into its value),
@@ -11414,14 +11417,30 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         warmup,
         bars: length,
         steps: length * warmup,
-        exceeded: length * warmup > MAX_RECURRENCE_STEPS,
+        exceeded: false,
       }
       opts.stepSink.push(stepRecord)
     }
-    if (length * warmup > MAX_RECURRENCE_STEPS) {
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) THE CEILING COUNTS THE STEPS ACTUALLY WALKED, as `runMultiState` does.
+    // ⚰️ It refused on `bars × warmup` before a step was taken, so a saved running value that drew on the first bars was
+    // REFUSED once full-depth bars arrived (30,000 × 900), though the merged windows below walk a few dozen steps a bar.
+    // ⛔ AND A HOPELESS ONE STILL COSTS NOTHING: past the ceiling in the worst case, the first `STEP_SAMPLE` windows are the
+    // only ones walked before the rest is priced from them, so a document of many such values cannot add up to a hang.
+    const tooManySteps = () => {
+      if (stepRecord) { stepRecord.walked = walked; stepRecord.exceeded = true }
       refuse('interpret:steps',
         `— ${node.name} over ${length} bars with a ${warmup}-bar warm-up is `
         + `${length * warmup} steps and the ceiling is ${MAX_RECURRENCE_STEPS}`)
+    }
+    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS
+    let walked = 0
+    let windows = 0
+    const priceWindow = () => {
+      windows += 1
+      if (walked > MAX_RECURRENCE_STEPS
+        // (asked before window STEP_SAMPLE + 1, so `walked` is exactly STEP_SAMPLE whole windows: one that never merges is
+        // priced `bars × warmup`, the very product this ceiling always refused)
+        || (worstIsOver && windows === STEP_SAMPLE + 1 && (walked / STEP_SAMPLE) * length > MAX_RECURRENCE_STEPS)) tooManySteps()
     }
 
     const isBind = (x) => !!x && typeof x === 'object' && x.type === 'series' && x.name === bind
@@ -11966,18 +11985,52 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const switched = switchedReal ? (testReadsState ? rangeSwitchedColumn() : switchedColumn()) : null
     /** The bounded window's value at bar `i >= warmup` — the definition above.
      *  A switched recurrence answers from its own column (C12s). */
+    // ⭐⭐ (2026-12-12) THE WINDOWS ARE RUN BY MERGING, AND THE ANSWER IS THE NAIVE ONE EXACTLY (`runMultiState`'s rule, over
+    // a running value and its lags). Two windows apply the same step to the same bars from different seeds, so from the
+    // first bar where one's values EQUAL the other's (`Object.is`: -0 and NaN are never confused) they are one trajectory,
+    // and it is already held. A value that starts fresh at an event, a high, a low, a count or a clamped stop merges
+    // within a few bars; one that never does is walked in full, as before. `held[t]` is the reference trajectory's value
+    // at bar t, good up to heldTo. Windows are asked in ascending order, so a window's seed bar is never before the held
+    // one's, and a lag reaching before the held seed needs no test of its own: the held seed itself was compared by then,
+    // and on both sides every older lag IS the seed.
+    let held = null
+    let cand = null
+    let heldTo = -2
+    const onHeld = (history, j) => {
+      if (j > heldTo) return false
+      for (let k = 0; k <= maxSelfLag; k++) if (!Object.is(history[k], held[j - k])) return false
+      return true
+    }
     const windowAt = switched ? (i) => switched[i] : (i) => {
+      if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
+      priceWindow()
       // ⭐ THE SEED FILLS EVERY LAG. Before a single step has run there is no "two
       // bars ago" to read, and the seed is the only defined value in scope — the
       // same initial condition Pine states by hand as `nz(x[1], x)`. ⛔ NOT zero: a
       // filter seeded at 0 spends its whole warm-up climbing back to price and
       // reports that climb as signal.
       const history = new Array(maxSelfLag + 1).fill(seed[i - warmup])
+      cand[i - warmup] = history[0]
+      let into = cand
       for (let j = i - warmup + 1; j <= i; j++) {
         stepNo += 1
+        walked += 1
         const next = stepBody(j, history)
         for (let k = maxSelfLag; k > 0; k--) history[k] = history[k - 1]
         history[0] = next
+        into[j] = next
+        if (into === held) { heldTo = j; continue }
+        if (!onHeld(history, j)) continue
+        if (i <= heldTo) return held[i]
+        // merged: carry on from the last bar the held trajectory knows, extending it
+        j = heldTo
+        for (let k = 0; k <= maxSelfLag; k++) history[k] = held[j - k]
+        into = held
+      }
+      if (into === cand) {
+        cand = held
+        held = into
+        heldTo = i
       }
       return history[0]
     }
@@ -12005,6 +12058,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // included: a bar below `warmup` whose reset lies inside the data is exact.
     if (switched) return switched
     for (let i = warmup; i < length; i++) out[i] = windowAt(i)
+    if (stepRecord) stepRecord.walked = walked
     return out
   }
 
