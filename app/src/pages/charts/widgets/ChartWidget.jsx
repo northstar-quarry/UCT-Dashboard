@@ -9,6 +9,7 @@ import { useWorkspace } from '../WorkspaceContext'
 import { BoardChartsContext } from '../boardCharts'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
+import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
 import usePreferences from '../../../hooks/usePreferences'
 const CHART_WIDGET_PREF_KEYS = ['chart_templates']
 import { chartTemplateSettings } from '../../../components/chart/chartTemplateApply'
@@ -982,7 +983,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   useEffect(() => {
     if (!ctxToast) return undefined
-    const t = setTimeout(() => setCtxToast(null), 1800)
+    const t = setTimeout(() => setCtxToast(null), ctxToast.length > 60 ? REFUSAL_MS : 1800)
     return () => clearTimeout(t)
   }, [ctxToast])
 
@@ -990,9 +991,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const price = ctxMenu?.price
     if (!Number.isFinite(price)) { closeCtx(); return }
     const dir = (Number.isFinite(ctxMenu?.currentPrice) && price < ctxMenu.currentPrice) ? 'below' : 'above'
-    try { createAlert(sym, price, dir); setCtxToast(`Alert set: ${sym} ${dir} $${price.toFixed(2)}`) }
-    catch { setCtxToast('Could not set alert') }
     closeCtx()
+    // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
+    Promise.resolve(createAlert(sym, price, dir))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
   // ── Send to Journal (Journal Widgets P5) ──────────────────────────────────

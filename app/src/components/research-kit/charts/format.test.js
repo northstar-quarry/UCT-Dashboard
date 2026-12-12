@@ -43,6 +43,11 @@ describe('compactQuarter', () => {
     expect(compactQuarter('FY2025 Q1')).toBe("Q1 '25")
   })
 
+  it('shortens a half the same way, for a company that reports twice a year', () => {
+    expect(compactQuarter('FY2026 H1')).toBe("H1 '26")
+    expect(compactQuarter('FY2022 H2')).toBe("H2 '22")
+  })
+
   it('keeps the year, because a strip spans a fiscal boundary', () => {
     // Bare "Q3, Q4, Q1, Q2" would repeat across years and read as nonsense.
     const labels = ['FY2025 Q3', 'FY2025 Q4', 'FY2026 Q1'].map(compactQuarter)

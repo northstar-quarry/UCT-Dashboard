@@ -1,0 +1,182 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A finished build is never lost to a later call (feat/door-keep-finished-build, 2026-12-12). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "K1",
+   "mutant": "a turn that failed is never answered with the held build",
+   "file": "api/services/kept_build.py",
+   "from": "    if not failed or kept is None:",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn"
+  },
+  {
+   "id": "K2",
+   "mutant": "the held build replaces an answer or a ruling",
+   "file": "api/services/kept_build.py",
+   "from": "    if not failed or kept is None:",
+   "to": "    if kept is None:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_an_answer_or_a_ruling"
+  },
+  {
+   "id": "K3",
+   "mutant": "closing the turn does nothing",
+   "file": "api/services/kept_build.py",
+   "from": "            box[\"closed\"] = True",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_closed_turn"
+  },
+  {
+   "id": "K4",
+   "mutant": "a refusal is held",
+   "file": "api/services/kept_build.py",
+   "from": "        if isinstance(built, Mapping) and built.get(\"ok\"):",
+   "to": "        if isinstance(built, Mapping):",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_refusal_or_a_crash"
+  },
+  {
+   "id": "K5",
+   "mutant": "a build that failed on the chart's bars replaces one that ran",
+   "file": "api/services/kept_build.py",
+   "from": " or does_not_run(checked) or not enabled():",
+   "to": " or not enabled():",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_newest_build_that_ran"
+  },
+  {
+   "id": "K6",
+   "mutant": "a held answer leaves its marks in the trace",
+   "file": "api/services/kept_build.py",
+   "from": "            live.update(was)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_trace_is_as_it_was"
+  },
+  {
+   "id": "K7",
+   "mutant": "a failed run does not say the build fails",
+   "file": "api/services/kept_build.py",
+   "from": "    return any(getattr(f, \"code\", None) in DOES_NOT_RUN",
+   "to": "    return False and any(getattr(f, \"code\", None) in DOES_NOT_RUN",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_only_a_failed_run"
+  },
+  {
+   "id": "K8",
+   "mutant": "the JavaScript lane holds nothing",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                hold(answer, reply, source)\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_sent_back_for_its_reply"
+  },
+  {
+   "id": "K9",
+   "mutant": "the turn never opens its box",
+   "file": "api/services/definition_conversation.py",
+   "from": "        kept_build.open_turn(kept)",
+   "to": "        kept_build.open_turn(None)",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_past_its_ceiling"
+  },
+  {
+   "id": "K10",
+   "mutant": "the door never asks for the held build",
+   "file": "api/services/definition_conversation.py",
+   "from": "            result = kept_build.answer(result, finished, trace)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_past_its_ceiling"
+  },
+  {
+   "id": "K11",
+   "mutant": "the JavaScript lane never says how its check went",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                            verified(source))\n",
+   "to": "                            None)\n",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_program_that_fails_on_the_charts_bars"
+  },
+  {
+   "id": "K12",
+   "mutant": "a finished formula is never held",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.hold(lambda: result, \"formula\", own_run)",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_finished_formula_outlives"
+  },
+  {
+   "id": "K13",
+   "mutant": "the switch does not turn it off",
+   "file": "api/services/kept_build.py",
+   "from": "    return os.environ.get(SWITCH, \"\").strip() != \"0\"",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_switch_turns_it_off"
+  },
+  {
+   "id": "K14",
+   "mutant": "a stand-in is held as it was, never as it is told",
+   "file": "api/services/kept_build.py",
+   "from": "            box[\"kept\"] = (dict(built), lane)\n\n\ndef judge",
+   "to": "            pass\n\n\ndef judge",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_stand_in_is_held_as_it_is_told"
+  },
+  {
+   "id": "K15",
+   "mutant": "the Pine lane holds nothing",
+   "file": "api/services/script_conversation.py",
+   "from": "            hold(answer, reply, pine)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_pine_script_sent_back"
+  },
+  {
+   "id": "K16",
+   "mutant": "a repair nobody judged replaces the first build",
+   "file": "api/services/kept_build.py",
+   "from": "                    box[\"pending\" if box.get(\"judging\") else \"kept\"]",
+   "to": "                    box[\"kept\"]",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_until_the_choice_is_made"
+  },
+  {
+   "id": "K17",
+   "mutant": "the chosen repair is not the held build",
+   "file": "api/services/kept_build.py",
+   "from": "            if repaired and waiting is not None and not box.get(\"closed\"):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_the_chosen_build_is_the_held_one"
+  },
+  {
+   "id": "K18",
+   "mutant": "the picture review never says a choice is pending",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.judge()",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_picture_turn_cut_while"
+  },
+  {
+   "id": "K19",
+   "mutant": "the picture review never settles the choice",
+   "file": "api/services/definition_conversation.py",
+   "from": "                kept_build.settle(better)",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_repair_chosen_over_a_build_that_failed"
+  },
+  {
+   "id": "K20",
+   "mutant": "a turn cut during the second indicator does not say it is missing",
+   "file": "api/services/definition_conversation.py",
+   "from": "            kept_build.hold_again(without_it(), \"formula\")        # (2026-12-12) a turn cut here says what is still open",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_turn_cut_while_the_second"
+  },
+  {
+   "id": "K21",
+   "mutant": "a streamed picture formula call takes the script's room",
+   "file": "api/services/definition_conversation.py",
+   "from": "        wall = min(wall, max(PICTURE_FORMULA_MIN_S, left - TURN_MARGIN_S - PICTURE_SCRIPT_RESERVE_S))",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_kept_build.py -q -p no:cacheprovider -W ignore -k test_a_streamed_picture_formula_call"
+  },
+  {
+   "id": "K22",
+   "mutant": "the held Pine answer runs the capability detector a second time",
+   "file": "api/services/script_conversation.py",
+   "from": "        if pine not in detected:\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest tests/test_script_answer_admission.py -q -p no:cacheprovider -W ignore -k test_the_script_turn_runs_the_detector_once"
+  }
+ ]
+}
