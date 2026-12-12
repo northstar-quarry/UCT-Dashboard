@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the window behind 'Draw it on my chart': one save that works, the truth about where it lands, no red on a script that runs, and a Pine answer that can take the JavaScript indicator's place.",
+ "mutants": [
+  {
+   "id": "OS-1",
+   "mutant": "the script's save goes back under the chart",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "            foot={foot}\n",
+   "to": "            foot={null}\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "one main button, in the footer"
+  },
+  {
+   "id": "OS-2",
+   "mutant": "the formula's grey save is shown beside it",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "{isEditor && !scriptDoor && !(editing && editing.runtime) && <button",
+   "to": "{isEditor && !(editing && editing.runtime) && <button",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "one main button, in the footer"
+  },
+  {
+   "id": "OS-3",
+   "mutant": "where it lands is the formula's setting again",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "const landsOn = doorDoc ? (doorDoc.placement && doorDoc.placement.target) : scriptDoor ? null : target",
+   "to": "const landsOn = target",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "one main button, in the footer"
+  },
+  {
+   "id": "OS-4",
+   "mutant": "a grey button gives no reason",
+   "file": "app/src/components/chart/builder/memberPane/MemberPane.jsx",
+   "from": "{foot.why && whyNot && createPortal(",
+   "to": "{foot.why && false && createPortal(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "the reason stands beside it"
+  },
+  {
+   "id": "OS-5",
+   "mutant": "a script that runs is shown in red",
+   "file": "app/src/components/chart/builder/PineBox.jsx",
+   "from": "{report.refusal && !drawn && (",
+   "to": "{report.refusal && (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "never shown in red"
+  },
+  {
+   "id": "OS-6",
+   "mutant": "the engine's work notes reach the member",
+   "file": "app/src/components/chart/builder/PineBox.jsx",
+   "from": "{refusalWords(refusal.message)}</span>",
+   "to": "{refusal.message}</span>",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "with no work notes"
+  },
+  {
+   "id": "OS-7",
+   "mutant": "the main button adds beside instead of swapping",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "const swapped = swapFrom ? swapInstances(settings, swapFrom, installed[0].id, engineRegistry) : settings",
+   "to": "const swapped = settings",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "the main button swaps it"
+  },
+  {
+   "id": "OS-8",
+   "mutant": "replacing is offered for an indicator that is not on the chart",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "const swapFrom = !editing && replaces && onChange && isOnChart(settings, replaces.defId) ? replaces : null",
+   "to": "const swapFrom = !editing && replaces && onChange ? replaces : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/oneSave.test.jsx",
+   "expectRed": "nothing to replace"
+  },
+  {
+   "id": "OS-9",
+   "mutant": "the new pane goes to the bottom",
+   "file": "app/src/components/chart/engine/instanceSwap.js",
+   "from": "if (order.includes(old.instanceId)) out = setPaneOrder(",
+   "to": "if (false) out = setPaneOrder(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/instanceSwap.test.js",
+   "expectRed": "takes the same pane slot"
+  },
+  {
+   "id": "OS-10",
+   "mutant": "the pane's height is lost",
+   "file": "app/src/components/chart/engine/instanceSwap.js",
+   "from": "    if (share) out = setPaneSizes(",
+   "to": "    if (false) out = setPaneSizes(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/instanceSwap.test.js",
+   "expectRed": "slot and the height"
+  },
+  {
+   "id": "OS-11",
+   "mutant": "a hidden indicator comes back shown",
+   "file": "app/src/components/chart/engine/instanceSwap.js",
+   "from": "hidden: old.hidden === true",
+   "to": "hidden: false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/instanceSwap.test.js",
+   "expectRed": "keeps hidden"
+  }
+ ]
+}
