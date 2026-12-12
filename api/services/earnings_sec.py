@@ -193,6 +193,30 @@ def _filed(ends: dict, end: str) -> list:
     return [v for e, vals in ends.items() if abs(_days(e, end)) <= _NEAR_DAYS for v in vals if v]
 
 
+def fill(sym: str, quarters: list) -> None:
+    """A reported quarter showing no sales takes the figure the company filed for it, in place
+    (`revenue_source: "sec"`). SKY's FY2027 Q2 (2026-12-12): the feed carried its EPS and no sales,
+    while its 10-Q filed $727.0M. Only one figure: where the filed revenue lines disagree, which is
+    the company's sales is not settled here. Never a quarter blanked on purpose (`revenue_note`),
+    and never a figure five times off every quarter shown beside it (a unit slip)."""
+    held = snap_store.get(_KIND, sym)
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    if not ends:
+        return
+    shown = [q["revenue_actual"] for q in quarters if q.get("revenue_actual")]
+    for q in quarters:
+        end = str(q.get("period_end") or "")[:10]
+        if q.get("revenue_actual") is not None or q.get("revenue_note") or not q.get("reported") or len(end) < 10:
+            continue
+        vals = sorted({v for v in _filed(ends, end) if v > 0})
+        if not vals or vals[-1] > vals[0] * (1 + AGREE):
+            continue
+        if shown and not any(0.2 <= vals[0] / s <= 5 for s in shown):
+            continue
+        q["revenue_actual"] = vals[0]
+        q["revenue_source"] = "sec"
+
+
 def repair(sym: str, quarters: list) -> None:
     """A quarter whose sales repeat its neighbour's to the dollar takes the figure it filed, in place.
 

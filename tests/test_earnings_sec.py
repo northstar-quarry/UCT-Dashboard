@@ -424,3 +424,68 @@ def test_sales_no_filed_line_agrees_with_are_flagged_never_replaced(filed, flag)
     es.mark("PGR", qs)
     assert qs[0]["revenue_actual"] == 22301e6
     assert qs[0].get("sales_filed") == flag
+
+
+# ── a quarter the feed left without sales takes the filed figure (SKY FY2027 Q2, 2026-12-12) ──
+def _sky(**over):
+    blank = {"reported": True, "period_end": "2026-09-30", "revenue_actual": None, **over}
+    return [blank, {"reported": True, "period_end": "2026-06-30", "revenue_actual": 710.2e6}]
+
+
+def test_a_quarter_with_no_sales_takes_the_figure_filed():
+    store.put(es._KIND, "SKY", {"2026-09-26": [727.0e6]}, 9e6)
+    qs = _sky()
+    es.fill("SKY", qs)
+    assert qs[0]["revenue_actual"] == 727.0e6 and qs[0]["revenue_source"] == "sec"
+    assert "revenue_source" not in qs[1]
+
+
+def test_no_fill_where_the_filed_revenue_lines_disagree():
+    store.put(es._KIND, "SKY", {"2026-09-26": [727.0e6, 690.0e6]}, 9e6)
+    qs = _sky()
+    es.fill("SKY", qs)
+    assert qs[0]["revenue_actual"] is None
+
+
+def test_no_fill_for_sales_blanked_on_purpose_an_estimate_or_a_unit_slip():
+    store.put(es._KIND, "SKY", {"2026-09-26": [727.0e6]}, 9e6)
+    for over in ({"revenue_note": "feed_repeat"}, {"reported": False}):
+        qs = _sky(**over)
+        es.fill("SKY", qs)
+        assert qs[0]["revenue_actual"] is None
+    store.put(es._KIND, "SKY", {"2026-09-26": [727.0e9]}, 9e6)
+    qs = _sky()
+    es.fill("SKY", qs)
+    assert qs[0]["revenue_actual"] is None
+
+
+def test_no_fill_without_a_filing_for_that_quarter():
+    store.put(es._KIND, "SKY", {"2026-03-31": [600e6]}, 9e6)
+    qs = _sky()
+    es.fill("SKY", qs)
+    assert qs[0]["revenue_actual"] is None
+
+
+def test_the_filed_sales_are_in_the_record_before_its_growth_is_worked_out(monkeypatch):
+    """Wired into the build ahead of year-over-year, so the filled quarter carries its growth."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_intel as ei
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    q = [("2026-09-30", None, 0.95), ("2026-06-30", 710e6, 0.88), ("2026-03-31", 621e6, 0.68),
+         ("2025-12-31", 656e6, 0.97), ("2025-09-30", 684e6, 0.95)]
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"meta": {"source": "FMP"}, "income": {
+        "quarterly": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in q],
+        "annual": [{"period": "2025-12-31", "values": {"revenue": 2.6e9, "eps_diluted": 3.5}},
+                   {"period": "2024-12-31", "values": {"revenue": 2.4e9, "eps_diluted": 3.0}}]}})
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [])
+    monkeypatch.setattr(et, "_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [])
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    store.put(es._KIND, "SKY", {"2026-09-26": [727.0e6]}, 9e6)
+    out = ei._build("SKY")
+    top = out["quarters"][0]
+    assert top["period_end"].startswith("2026-09") and top["revenue_actual"] == 727.0e6
+    assert top["rev_yoy_pct"] == pytest.approx((727.0 / 684 - 1) * 100, abs=0.1)
