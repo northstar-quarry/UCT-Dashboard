@@ -193,8 +193,9 @@ def test_THE_CASE_a_restyle_of_a_mark_the_bench_lacks_is_made_on_the_bench(conv,
 
 
 def test_a_restyle_declined_twice_is_still_never_a_second_indicator(conv, clean_env, model, lane):
-    client = model([declines(None, "I can't change dots here.", 1), declines(None, "I can't change dots here.", 1),
-                    js_writes()])
+    said = "A formula can't draw a text label on each dot."
+    assert dc._lane_limit_sentences(said)                  # words the old bench route read as a script's
+    client = model([declines(None, said, 1), declines(None, said, 1), js_writes()])
     r = ask(conv, "make the overbought dots bigger", bench())
     assert tools_called(client) == [dc.TOOL_NAME, dc.TOOL_NAME] and r.get("turn") != "js"
 
