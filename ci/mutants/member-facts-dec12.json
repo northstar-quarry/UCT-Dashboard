@@ -24,8 +24,8 @@
    "id": "MF-3",
    "mutant": "a drawing loss is told around the door",
    "file": "api/services/door_self_verify.py",
-   "from": "{member_sentence(drawn[0])}, so any",
-   "to": "{drawn[0].sentence}, so any",
+   "from": "{member_sentence(drawn[0])}{so}.",
+   "to": "{drawn[0].sentence}{so}.",
    "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"one_place\"",
    "expectRed": "test_a_findings_words_are_read_in_one_place_for_members_and_one_for_the_assistant"
   },

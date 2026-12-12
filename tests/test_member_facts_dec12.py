@@ -71,7 +71,8 @@ def test_CONTROL_a_plain_fact_is_told_as_it_was_found(text):
 
 def test_a_findings_words_are_read_in_one_place_for_members_and_one_for_the_assistant():
     """``.sentence`` of a finding may be read only by the two functions that know who is listening."""
-    allowed = {"member_sentence", "repair_note", "with_lints", "<lambda>"}
+    # (`within_held` narrows an absence to the sessions checked, before either listener is known: it hands words to no one)
+    allowed = {"member_sentence", "repair_note", "with_lints", "within_held", "<lambda>"}
     readers = set()
     for fn in [n for n in _tree("door_self_verify").body if isinstance(n, ast.FunctionDef)]:
         if any(isinstance(n, ast.Attribute) and n.attr == "sentence" and not (isinstance(n.value, ast.Name) and n.value.id == "refused")
