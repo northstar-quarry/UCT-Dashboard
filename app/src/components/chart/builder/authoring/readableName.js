@@ -33,7 +33,9 @@ const BRACKETED_NUMBER = /\(\d{1,4}\)/g
 // line is measured in or against; a call is a word directly followed by its bracket, or holds a comma or an operator
 // ("sum(close, 5)"), and is still refused.
 const BRACKETED_QUALIFIER = /\s\((?:vs\.? |in )?[A-Za-z0-9%&$/.' -]{1,20}\)/g
-const unqualified = (n) => n.replace(BRACKETED_QUALIFIER, ' ').replace(BRACKETED_NUMBER, '')
+// ⛔ …but a bracket holding nothing except a bar field ("Ratio (close)") is an argument written with a space: refused.
+const BRACKETED_FIELD = /\((?:open|high|low|close|volume|hl2|hlc3|ohlc4|hlcc4)\)/i
+const unqualified = (n) => BRACKETED_FIELD.test(n) ? n : n.replace(BRACKETED_QUALIFIER, ' ').replace(BRACKETED_NUMBER, '')
 const NOT_A_NAME = /[<>=+*^\\[\]{}()·−×÷$#@|;:!?"“”]|&&|\bhttps?\b|\b(?:when|where|if|that|which|above|below|crosses?|greater|less|than|times|minus|plus|divided)\b/i
 
 /** Can a person read this derived name as a name? ("EMA 20" yes; a formula or a long one, no.) */
@@ -135,7 +137,7 @@ export const WORDS_LABEL_MAX = 48
 export function wordsLabel(raw) {
   const n = String(raw || '').replace(/\s+/g, ' ').trim().replace(/[.]+$/, '')
   if (n.length < 2 || n.length > WORDS_LABEL_MAX || !/[A-Za-z]/.test(n)) return null
-  if (LABEL_FORMULA.test(n) || n.split(' ').length > 8) return null
+  if (LABEL_FORMULA.test(n) || ARITHMETIC_WORDS.test(n) || BRACKETED_FIELD.test(n) || n.split(' ').length > 8) return null
   return n
 }
 

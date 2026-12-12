@@ -2097,13 +2097,13 @@
       {
         "key": "corrColor",
         "type": "color",
-        "label": "CORRELATION 20 (SPY Close) colour",
+        "label": "Corr SPY colour",
         "default": "#4ade80"
       },
       {
         "key": "corrWidth",
         "type": "int",
-        "label": "CORRELATION 20 (SPY Close) width",
+        "label": "Corr SPY width",
         "default": 1,
         "min": 1,
         "max": 10,
@@ -2124,7 +2124,7 @@
       },
       {
         "key": "corr",
-        "label": "CORRELATION 20 (SPY Close)",
+        "label": "Corr SPY",
         "style": "line",
         "color": "$corrColor",
         "width": "$corrWidth",

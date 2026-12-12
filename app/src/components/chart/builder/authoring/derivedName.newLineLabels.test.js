@@ -97,6 +97,8 @@ describe('the pieces (pure)', () => {
   it('wordsLabel refuses formula syntax and long text', () => {
     expect(wordsLabel('Close crosses below 50 SMA on volume')).toBe('Close crosses below 50 SMA on volume')
     expect(wordsLabel('close > sma(close, 50)')).toBeNull()
+    expect(wordsLabel('MACD minus signal line')).toBeNull()      // arithmetic said in words is still a formula
+    expect(wordsLabel('Ratio (close)')).toBeNull()
     expect(wordsLabel('a'.repeat(49))).toBeNull()
     expect(wordsLabel('one two three four five six seven eight nine')).toBeNull()
   })

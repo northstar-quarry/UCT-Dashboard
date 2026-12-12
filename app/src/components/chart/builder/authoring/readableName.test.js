@@ -6,6 +6,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { newAuthoringState } from './index'
+import { derivedRowName } from './derivedName'
 import { modelTurn } from './authoringSession'
 import { humanName, humanLabel, derivedIsReadable, keepAssistantName, keepAssistantLabel, DERIVED_READABLE_MAX, LABEL_MAX } from './readableName'
 
@@ -137,10 +138,12 @@ async function labelTurn(state, words, ops, { name = keepAssistantName, label = 
 describe('a line\'s label (pure)', () => {
   it('a label is short words; two characters, a leading plus and above / below are allowed', () => {
     for (const ok of ['Signal', 'Histogram', '%K', '%D', '+DI', '-DI', 'R1', 'Upper Band', 'RS at 52-week high',
-      '% Below 52W High', 'Price Above 50 Average', 'OBV 20 average', 'Accumulation Days (25)'])
+      '% Below 52W High', 'Price Above 50 Average', 'OBV 20 average', 'Accumulation Days (25)',
+      // 2026-12-12: a bracketed qualifier says which one it is ("RS line (vs SPY)"); a bar field alone is an argument
+      'Middle (20 EMA)', 'RS line (vs SPY)'])
       expect(humanLabel(ok), ok).toBe(ok)
     expect(humanLabel('Midline.')).toBe('Midline')
-    for (const bad of ['', 'K', 'x'.repeat(LABEL_MAX + 1), 'Volume > 2x 50-bar average', 'Middle (20 EMA)', 'A + B', 'ema(close, 9)',
+    for (const bad of ['', 'K', 'x'.repeat(LABEL_MAX + 1), 'Volume > 2x 50-bar average', 'Ratio (close)', 'A + B', 'ema(close, 9)',
       'close when volume is high', 'EMA 9 minus EMA 26', '1 2 3', '12', 'one two three four five six seven', 'What?'])
       expect(humanLabel(bad), bad).toBeNull()
   })
@@ -155,9 +158,11 @@ describe('a line\'s label (pure)', () => {
 describe('a line\'s label, through the turn', () => {
   it('an unreadable derived label gives way to the assistant\'s; a readable one is kept', async () => {
     const st = newAuthoringState()
-    const before = labelsOf(await labelTurn(st, 'macd', createMacd(), { label: null }))
-    expect(derivedIsReadable(before.signalLine)).toBe(false)               // control: what the window showed
-    expect(derivedIsReadable(before.hist)).toBe(false)
+    // control: what the window showed. Asked of the derivation itself since 2026-12-12: the engine keeps the
+    // assistant's label on every turn now (`keepNewLabel`), so a turn without the dock's seam no longer shows it
+    const [, sig, hist] = createMacd()[0].outputs
+    expect(derivedIsReadable(derivedRowName({ key: sig.key, ast: sig.tree }))).toBe(false)
+    expect(derivedIsReadable(derivedRowName({ key: hist.key, ast: hist.tree }))).toBe(false)
     const out = await labelTurn(st, 'macd', createMacd())
     const after = labelsOf(out)
     expect(after.signalLine).toBe('Signal')
@@ -183,8 +188,8 @@ describe('a line\'s label, through the turn', () => {
     const ops = [{ op: 'create', name: 'Smoothed MACD', placement: 'pane', outputs: [
       { key: 'k', label: '%K', tree: call('ema', MACD, num(9)) },
       { key: 'd', label: '%D', tree: call('sma', call('ema', MACD, num(9)), num(3)) }] }]
-    const plain = labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))
-    expect(plain.k).not.toBe('%K')                                         // control: it showed the indicator's name
+    // with or without the dock's seam (2026-12-12: the engine asks the same question itself)
+    expect(labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))).toEqual({ k: '%K', d: '%D' })
     const out = labelsOf(await labelTurn(st, 'two lines', ops))
     expect(out).toEqual({ k: '%K', d: '%D' })
   })
