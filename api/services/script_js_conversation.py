@@ -23,7 +23,7 @@ from api.services import definition_conversation as dconv
 from api.services import data_catalogue
 from api.services import picture_parts
 from api.services import code_paste, cookbook
-from api.services import door_self_verify
+from api.services import door_repair_log, door_self_verify
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -1611,6 +1611,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                  "disposition": "answer", "reply": said},
                     "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
 
+        logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -1619,6 +1620,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if dc.spend_for(user_id, market_date) >= cap_usd:
                 return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
+            door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
             from api.services import definition_conversation as _dcn
             request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
@@ -1644,7 +1646,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if not (in_tokens or out_tokens or cache_read or cache_write):
                 spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
             else:
-                spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, in_tokens, out_tokens,
+                from api.services import door_call_shape
+                spent = cost_guard.record(market_date, f"concierge:{user_id}",
+                                      door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
                                           cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
                 dc._record_spend(user_id, market_date, spent)
             extra_state["cost"] += spent

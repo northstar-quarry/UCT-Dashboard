@@ -33,6 +33,7 @@ from api.services import definition_concierge as concierge_module
 from api.services import forced_tool_choice as F
 from api.services import indicator_from_image as image_reader
 from api.services import script_conversation as sc
+from api.services.screener import nl_compile
 from tests.test_definition_concierge import USER, bars, concierge  # noqa: F401 -- `concierge` is a fixture
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
     _B, FakeClient, call, conv, emits, empty_view, env, model, num, op, out, view,
@@ -100,11 +101,12 @@ def _defaults_of(rel, variables):
 
 def test_THE_CODE_DEFAULTS_no_default_model_rejects_the_forced_call_it_is_used_for():
     defaults = {
-        **{("concierge", k): v for k, v in _defaults_of("api/services/definition_concierge.py", {"CONCIERGE_MODEL"}).items()},
+        # (2026-12-12) the concierge's default under the FORCED shape; under auto it makes no forced call (Opus 5.5)
+        ("concierge", "CONCIERGE_MODEL"): concierge_module.FORCED_DEFAULT_MODEL,
         **{("image", k): v for k, v in _defaults_of("api/services/indicator_from_image.py", {"INDICATOR_VISION_MODEL"}).items()},
-        **{("screener", k): v for k, v in _defaults_of("api/services/screener/nl_compile.py", {"CONCIERGE_MODEL"}).items()},
+        ("screener", "SCREENER_NL_MODEL"): nl_compile.DEFAULT_MODEL,
     }
-    assert set(defaults) == {("concierge", "CONCIERGE_MODEL"), ("image", "INDICATOR_VISION_MODEL"), ("screener", "CONCIERGE_MODEL")}
+    assert set(defaults) == {("concierge", "CONCIERGE_MODEL"), ("image", "INDICATOR_VISION_MODEL"), ("screener", "SCREENER_NL_MODEL")}
     for where, default in defaults.items():
         assert default and not F.rejects(default), (where, default)
     # CONTROL: the check can fail. A listed id in the same place is seen.
@@ -300,3 +302,40 @@ def test_health_carries_the_key_in_both_shapes_of_its_boot_summary_and_the_boot_
     assert any(isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "log_startup_problem" for n in ast.walk(boot_log))
     health = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "health")
     assert any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_boot_summary" for n in ast.walk(health))
+
+
+# ── (2026-12-12) no forced call can reach a model that rejects one, whatever the settings say ──
+
+def test_EVERY_forced_call_goes_through_a_check_of_its_model():
+    """Each function that writes a forced call either hands it to the door's call shape (which refuses it, below) or asks
+    `rejects` itself. A new forced call that does neither fails here."""
+    for rel, name in sorted(_forced_calls()):
+        fn = next(n for n in ast.walk(_tree(rel)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
+        asked = {_named(n) for n in ast.walk(fn) if isinstance(n, ast.Call)}
+        src = ast.unparse(fn)
+        assert "door_call_shape.create" in src or "door_create" in asked or "rejects" in asked, (rel, name)
+
+
+def test_the_doors_call_shape_never_sends_a_forced_call_to_a_model_that_rejects_it(monkeypatch):
+    from api.services import door_call_shape as shape
+    monkeypatch.setenv(shape.SHAPE_ENV, "forced")
+    sent = []
+    request = {"model": LISTED, "max_tokens": 10, "tools": [{"name": "t", "input_schema": {"type": "object"}}],
+               "tool_choice": {"type": "tool", "name": "t"}, "messages": [{"role": "user", "content": "x"}]}
+    with pytest.raises(shape.ForcedCallRejected):
+        shape.create(lambda **r: sent.append(r), request)
+    assert sent == []
+    shape.create(lambda **r: sent.append(r), dict(request, model="claude-opus-5"))     # the control
+    assert len(sent) == 1
+
+
+def test_the_screener_has_its_own_model_and_refuses_one_that_rejects_its_forced_call(monkeypatch):
+    monkeypatch.delenv("SCREENER_NL_MODEL", raising=False)
+    monkeypatch.setenv("CONCIERGE_MODEL", LISTED)                      # the door's setting does not reach it
+    assert nl_compile.model() == "claude-opus-5"
+    monkeypatch.setenv("SCREENER_NL_MODEL", LISTED)
+    from api.services import engine
+    monkeypatch.setattr(engine, "_get_anthropic_client", lambda: pytest.fail("a call was prepared"))
+    with pytest.raises((nl_compile.CompileError, pytest.fail.Exception)) as caught:
+        nl_compile._call([{"role": "user", "content": "x"}])
+    assert isinstance(caught.value, nl_compile.CompileError)
