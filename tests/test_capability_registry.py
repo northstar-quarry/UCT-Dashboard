@@ -254,7 +254,7 @@ def _pine(words, trace):
 def test_THE_PINE_LANE_a_decline_with_a_false_limit_is_flagged_and_costs_no_call(pine_model):
     pine_model["answers"] += [{"disposition": "unsupported", "reply": GRADIENT, "not_built": []}]
     trace: dict = {}
-    _pine("pine volume histogram whose colour intensity follows relative volume", trace)
+    _pine("a volume histogram whose colour intensity follows relative volume", trace)
     assert len(pine_model["messages"]) == 1 and trace["script"]["false_limit"][0]["verdict"] == cr.FALSE_LIMIT
 
 

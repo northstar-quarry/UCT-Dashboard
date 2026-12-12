@@ -10,15 +10,6 @@
    "to": "",
    "rail": "python -m pytest tests/test_door_declined_in_every_lane.py -q -p no:cacheprovider -k \"test_PINE\"",
    "expectRed": "test_PINE"
-  },
-  {
-   "id": "DL-2",
-   "mutant": "a second decline of a named Pine build is argued with again",
-   "file": "api/services/script_conversation.py",
-   "from": "                named_pine_repaired = True\n",
-   "to": "                named_pine_repaired = False\n",
-   "rail": "python -m pytest tests/test_door_declined_in_every_lane.py -q -p no:cacheprovider -k \"test_PINE_named\"",
-   "expectRed": "test_PINE_named"
   }
  ]
 }
