@@ -36,9 +36,9 @@ beforeEach(() => {
     if (url === '/api/agent/turn') {
       const t = turns.shift()
       log.push(body.reroute ? 'turn:reroute' : 'turn')
-      return json({ conversationId: 'ac_1', turnId: 1, envelope: t.envelope, usage: { citations: [] }, ...(t.settle ? { nameAfterSettle: true } : {}) })
+      return json({ conversationId: 'ac_1', turnId: 1, envelope: t.envelope, usage: { citations: [] }, ...(t.settle ? { nameAfterSettle: true, settleRequest: 41 } : {}) })
     }
-    if (url === '/api/agent/settle') { log.push(`settle:${body.conversationId}`); return settleHangs ? new Promise(() => {}) : json({ naming: true }) }
+    if (url === '/api/agent/settle') { log.push(`settle:${body.conversationId}:${body.request}`); return settleHangs ? new Promise(() => {}) : json({ naming: true }) }
     if (url === '/api/agent/record') return json({ conversationId: 'ac_1' })
     if (String(url).startsWith('/api/agent/conversations')) return json({ conversations: [] })
     return json({})
@@ -56,8 +56,8 @@ describe('naming after the turn settles (the panel)', () => {
     render(<AgentPanel host={host} onClose={() => {}} />)
     type('Rename my Growth watchlist to Leaders')
     await screen.findByText(/Switched timeframe to Weekly/)
-    await waitFor(() => expect(log).toContain('settle:ac_1'))
-    expect(log).toEqual(['turn', 'turn:reroute', 'settle:ac_1'])
+    await waitFor(() => expect(log).toContain('settle:ac_1:41'))
+    expect(log).toEqual(['turn', 'turn:reroute', 'settle:ac_1:41'])
   })
 
   it('a reply that does not ask for it posts no settle', async () => {
@@ -77,23 +77,24 @@ describe('naming after the turn settles (the panel)', () => {
     render(<AgentPanel host={host} onClose={() => {}} />)
     type('Rename my Growth watchlist to Leaders')
     await screen.findByText(/Switched timeframe to Weekly/)
-    await waitFor(() => expect(log).toEqual(['turn', 'settle:ac_1']))
+    await waitFor(() => expect(log).toEqual(['turn', 'settle:ac_1:41']))
     type('what about the other one')
     await screen.findByText(/Done here\./)
     await new Promise(r => setTimeout(r, 50))
-    expect(log).toEqual(['turn', 'settle:ac_1', 'turn'])
+    expect(log).toEqual(['turn', 'settle:ac_1:41', 'turn'])
   })
 })
 
 describe('naming after the turn settles (agentClient)', () => {
   const reply = (extra) => ({ ok: true, data: { conversationId: 'c9', envelope: env('answer'), ...extra } })
-  it('settleTurns posts each asked-for chat once, and only what a valid reply asked for', () => {
-    turnReply(reply({ nameAfterSettle: true }))
+  it('settleTurns posts each asked-for chat once, with the request its reply named, and only what a valid reply asked for', () => {
+    turnReply(reply({ nameAfterSettle: true, settleRequest: 5 }))
+    turnReply({ ok: true, data: { conversationId: 'c7', envelope: env('answer'), nameAfterSettle: true } })   // no request named: no settle
     turnReply(reply({ nameAfterSettle: 'yes' }))                                   // only a literal true asks
     turnReply({ ok: true, data: { conversationId: 'c8', envelope: { disposition: 'nope' }, nameAfterSettle: true } })   // malformed: a failed turn
     settleTurns()
     settleTurns()
     const posts = fetch.mock.calls.filter(([u]) => u === '/api/agent/settle')
-    expect(posts.map(([, i]) => JSON.parse(i.body))).toEqual([{ conversationId: 'c9' }])
+    expect(posts.map(([, i]) => JSON.parse(i.body))).toEqual([{ conversationId: 'c9', request: 5 }])
   })
 })

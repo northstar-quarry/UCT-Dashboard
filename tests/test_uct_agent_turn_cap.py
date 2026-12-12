@@ -441,13 +441,13 @@ def test_ROUTE_the_background_naming_call_counts_toward_its_turn_and_a_refusal_n
     monkeypatch.setenv(budget.TURN_USD_ENV, str(round(budget.worst_case_usd(kw) + 0.0001, 6)))
     r = client.post("/api/agent/turn", json={"message": "show nvda weekly"})
     assert r.status_code == 200 and r.json()["nameAfterSettle"] is True and len(calls) == 1
-    s = client.post("/api/agent/settle", json={"conversationId": r.json()["conversationId"]})   # T-002: named once settled
+    s = client.post("/api/agent/settle", json={"conversationId": r.json()["conversationId"], "request": r.json()["settleRequest"]})   # T-002: named once settled
     assert s.status_code == 200 and len(calls) == 1                  # the naming call was refused, not made
     assert "title" not in budget.state()["by_category"]
     monkeypatch.delenv(budget.TURN_USD_ENV)
     r = client.post("/api/agent/turn", json={"message": "show nvda daily"})
     assert r.status_code == 200 and len(calls) == 2
-    client.post("/api/agent/settle", json={"conversationId": r.json()["conversationId"]})
+    client.post("/api/agent/settle", json={"conversationId": r.json()["conversationId"], "request": r.json()["settleRequest"]})
     assert len(calls) == 3                                           # with room: the turn + its naming call
     assert "title" in budget.state()["by_category"]
 

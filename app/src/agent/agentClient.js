@@ -45,14 +45,15 @@ export function turnReply(res) {
 // T-002: a turn's reply may ask to be told when its message is DONE (`nameAfterSettle`: the chat is still unnamed, and its
 // one naming call waits until no reroute / repair / rail challenge of this request can still need that call). useAgent's
 // send() says so once the message has finished (settleTurns), NEVER awaited: the member's turn never waits on it.
-const settlePending = new Set()
+// The reply names its request (`settleRequest`); the settle sends it back, so a late settle never names on a newer request.
+const settlePending = new Map()
 function noteSettle(d) {
-  if (d.nameAfterSettle === true && typeof d.conversationId === 'string' && d.conversationId) settlePending.add(d.conversationId)
+  if (d.nameAfterSettle === true && typeof d.conversationId === 'string' && d.conversationId && Number.isInteger(d.settleRequest)) settlePending.set(d.conversationId, d.settleRequest)
 }
 export function settleTurns() {
-  for (const cid of [...settlePending]) {
+  for (const [cid, request] of [...settlePending]) {
     settlePending.delete(cid)
-    void post('/api/agent/settle', { conversationId: cid })      // post never rejects; its answer is not read
+    void post('/api/agent/settle', { conversationId: cid, request })      // post never rejects; its answer is not read
   }
 }
 export function _resetSettle() { settlePending.clear() }

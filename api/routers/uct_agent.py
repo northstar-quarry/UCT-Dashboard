@@ -869,7 +869,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         # browser to say when the message is done (/api/agent/settle), and the chat is named then.
         # OLD-BUNDLE FALLBACK: when the chat's previous request (already over) still has a call left, that call names it now,
         # after this reply, and no settle is asked for; otherwise the settle of THIS request names it.
-        if prev_request is not None and _has_call_left(prev_request):
+        if prev_request is not None and _can_carry(prev_request):
             background.add_task(_name_unnamed, uid, cid, prev_request, None)
         else:
             name_after_settle = True
@@ -894,7 +894,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                    "latency_ms", "research_calls", "citations", "model_calls",
                                                    "cache_read_tokens", "cache_write_tokens")},
                       "stages": stages},
-            **({"nameAfterSettle": True} if name_after_settle else {})}
+            **({"nameAfterSettle": True, "settleRequest": request_id} if name_after_settle else {})}
 
 
 def _speed_fields(usage: dict) -> dict:
@@ -912,6 +912,19 @@ def _set_title(uid: int, cid: str, title: str) -> None:
 
 NAMING_MIN_LEFT_S = 10.0
 NAMING_FALLBACK_WINDOW_S = 86400          # budget.open_request keeps request rows for a day
+NAMING_CARRY_QUIET_S = 20.0               # a carried call never takes a request that answered less than this ago
+
+
+def _can_carry(request_id: int) -> bool:
+    """The OLD-BUNDLE FALLBACK may use this (previous) request's spare call: it has one, and it is QUIET — nothing of it in
+    flight, and its last call ended NAMING_CARRY_QUIET_S ago, so the tab that sent it is not about to reroute it (a reroute
+    follows its reply within seconds; one tab sends one request at a time, a second tab is the case this guards)."""
+    from api.services.uct_agent import budget
+    try:
+        quiet = budget.request_quiet_for(request_id)
+    except Exception:  # noqa: BLE001
+        return False
+    return quiet is not None and quiet >= NAMING_CARRY_QUIET_S and _has_call_left(request_id)
 
 
 def _has_call_left(request_id: int) -> bool:
@@ -941,20 +954,30 @@ def _name_unnamed(uid: int, cid: str, request_id: int | None = None, clock=None)
             return                                      # a call capped to seconds would time out and cost its worst case
         if over_cost_cap() or (store.title_info(uid, cid) or {}).get("source") is not None:
             return
-        try:
-            title = agent.name_conversation(store.get_turns(uid, cid) or [],
-                                            meter=budget.Meter(user_id=uid, request_id=request_id, clock=clock))
-        except budget.BudgetRefused as e:
-            log.info("[uct-agent] naming skipped reason=%s", e.reason)
+        # T-002 CLAIM-THEN-CALL: one naming call in flight per chat, one per request (budget.claim_naming, atomic)
+        if request_id is not None and not budget.claim_naming(uid, cid, request_id):
             return
-        if title and (store.title_info(uid, cid) or {}).get("source") is None:
-            store.set_auto_title(uid, cid, title)
+        made = True
+        try:
+            try:
+                title = agent.name_conversation(store.get_turns(uid, cid) or [],
+                                                meter=budget.Meter(user_id=uid, request_id=request_id, clock=clock))
+            except budget.BudgetRefused as e:
+                made = False                            # refused before any call: nothing was spent, the claim is dropped
+                log.info("[uct-agent] naming skipped reason=%s", e.reason)
+                return
+            if title and (store.title_info(uid, cid) or {}).get("source") is None:
+                store.set_auto_title(uid, cid, title)
+        finally:
+            if request_id is not None:
+                budget.finish_naming(cid, request_id, made)
     except Exception:  # noqa: BLE001 -- naming is a nicety; the chat keeps its first-message name
         log.exception("[uct-agent] background naming failed")
 
 
 class SettleIn(BaseModel):
     conversationId: str = Field(..., min_length=1, max_length=64)
+    request: int = Field(..., ge=1)           # the reply's `settleRequest`: the request this settle is for
 
 
 @router.post("/api/agent/settle")
@@ -964,7 +987,8 @@ def agent_settle(body: SettleIn, background: BackgroundTasks, user: dict = Depen
     request: its call ceiling (2, never raised) and the same spend ledger, daily and per-turn dollar caps (budget.Meter). It
     goes through the same door (require_admin_dark) and the same rate limiter as a reroute (limits.admit: the member's
     in-flight slot, held until the naming call ends; no new window place). Everything is re-read here, never taken from the
-    browser. A chat that is not the caller's is 404, exactly as one that does not exist (no call, nothing about it said).
+    browser but the request id the reply gave (`settleRequest`), which must still be this chat's latest request. A chat
+    that is not the caller's is 404, exactly as one that does not exist (no call, nothing about it said).
     A chat the member or the Agent has named, a headline's chat, or one with no request left open in it is not named.
     Nothing is stored for a settle that never comes: the reply's `nameAfterSettle` is the only state, and the chat's next
     message names it from the previous request's call (the OLD-BUNDLE FALLBACK in _admitted_turn)."""
@@ -984,7 +1008,9 @@ def agent_settle(body: SettleIn, background: BackgroundTasks, user: dict = Depen
     except Exception:  # noqa: BLE001
         log.exception("[uct-agent] settle could not read the chat")
         return {"naming": False}
-    if request_id is None or not _has_call_left(request_id):
+    # A LATE settle never names on a newer request: the request it was asked for must still be the chat's latest (this
+    # member's, this chat's). Once the next message opened its own, that message names the chat (the carried call).
+    if request_id is None or request_id != body.request or not _has_call_left(request_id):
         return {"naming": False}
     try:
         slot = limits.admit(uid, new_request=False)
