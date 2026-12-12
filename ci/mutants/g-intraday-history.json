@@ -55,6 +55,24 @@
    "to": "t, tz=_dt.timezone.utc).date() for t in times",
    "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_SESSIONS\"",
    "expectRed": "test_SESSIONS"
+  },
+  {
+   "id": "IH-7",
+   "mutant": "a remembered price level is called flat",
+   "file": "api/services/door_self_verify.py",
+   "from": "if f.code != \"plots-flat\" or not a_held_level(",
+   "to": "if True or not a_held_level(",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_A_PRICE_LEVEL\"",
+   "expectRed": "test_A_PRICE_LEVEL"
+  },
+  {
+   "id": "IH-8",
+   "mutant": "any stuck line on the price pane passes",
+   "file": "api/services/door_self_verify.py",
+   "from": "return room > 0 and min(lows) - room <= vals[0] <= max(highs) + room",
+   "to": "return room > 0",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_A_PRICE_LEVEL\"",
+   "expectRed": "test_A_PRICE_LEVEL"
   }
  ]
 }
