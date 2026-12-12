@@ -13,12 +13,12 @@
     },
     {
       "id": "B2",
-      "mutant": "x[k] reads k + 1 runs back",
+      "mutant": "x[k] reads k + 1 bars back",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    const idx = pushCarried2({ fn: 'valuewhen', n: k, name: `${node.arg.name}[${k}] per run of its block` })",
-      "to": "    const idx = pushCarried2({ fn: 'valuewhen', n: k + 1, name: `${node.arg.name}[${k}] per run of its block` })",
+      "from": "    return carryBackOf(src, k, `${node.arg.name}[${k}] of its block`, node.tok)",
+      "to": "    return carryBackOf(src, k + 1, `${node.arg.name}[${k}] of its block`, node.tok)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
-      "expectRed": "W3N-D1d"
+      "expectRed": "equal TradingView"
     },
     {
       "id": "B3",
@@ -67,10 +67,10 @@
     },
     {
       "id": "B9",
-      "mutant": "a read deeper than the captured x[1] is served again",
+      "mutant": "an offset no claim names is served again",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "  const BLOCK_LOCAL_RUNS_BACK_MAX = 1\n",
-      "to": "  const BLOCK_LOCAL_RUNS_BACK_MAX = 64\n",
+      "from": "    if (!BLOCK_LOCAL_OFFSETS.has(k)) return null\n",
+      "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
       "expectRed": "refused by name in the drawing build"
     }
