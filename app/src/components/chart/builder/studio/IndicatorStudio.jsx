@@ -832,12 +832,37 @@ export default function IndicatorStudio({
 
   /** Add a stand-in (a script answer that runs here) to the chart: saved to My Indicators and added, as one press. */
   const [standInProblem, setStandInProblem] = useState(null)
-  const addStandIn = useCallback(async (definition) => {
-    if (!definition || saving) return
+  // ⭐⭐ (2026-12-12) ONE PRESS, ONE SAVE, AND THE BUTTON SAYS SO. A script's save is this component's own, so the button
+  // showed nothing while it ran: on a slow connection a press read as ignored, and a second press saved the indicator
+  // twice (2 of 5 double presses in the browser). The ref stops the second press in the same tick; the state is the look.
+  const standInBusyRef = useRef(false)
+  // a save the store REFUSED (a full list of saved indicators, a program it will not keep) fails the same way on every
+  // press, so its own reason is said; "try again" is for a save that did not get through
+  const whyNotSaved = (res, kept) => (res && [400, 413, 422].includes(res.status) && res.error
+    ? `It was not saved: ${plainText(res.error)}` : `It could not be saved just now, so ${kept}. Try again in a moment.`)
+  const [standInBusy, setStandInBusy] = useState(false)
+  // the full-list refusal (`entitlements.ToolkitLimitExceeded`) names a place: one press goes there
+  const standInProblemLine = standInProblem ? (
+    <>
+      <p className={styles.popProblem} role="alert">{standInProblem}</p>
+      {onOpenLibrary && standInProblem.includes('your plan keeps at most') && (
+        <div className={styles.cardActions}>
+          <button type="button" className={styles.ghost} data-testid="create-indicator-open-yours" onClick={() => openDoor(onOpenLibrary)}>Open Your indicators</button>
+        </div>
+      )}
+    </>
+  ) : null
+  const oneSave = useCallback(async (run, failed) => {
+    if (standInBusyRef.current) return
+    standInBusyRef.current = true
+    setStandInBusy(true)
     setStandInProblem(null)
+    try { await run() } catch { setStandInProblem(failed) } finally { standInBusyRef.current = false; setStandInBusy(false) }
+  }, [])
+  const addStandIn = useCallback((definition) => (!definition || saving ? undefined : oneSave(async () => {
     // the one definition writer, through the conversation save door (never a write of its own here)
     const res = await storeScriptDefinition(definition)
-    if (!res || !res.ok) { setStandInProblem('It could not be saved just now, so nothing was added. Try again in a moment.'); return }
+    if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
     const storedDoc = res.storedDoc
     clearPreview()
     let attached
@@ -849,19 +874,40 @@ export default function IndicatorStudio({
     }
     conv.discard()
     onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
-  }, [saving, clearPreview, onChange, conv, onClose])
+  }, 'It could not be saved just now, so nothing was added. Try again in a moment.')), [saving, oneSave, clearPreview, onChange, conv, onClose])
+
+  /** ⭐⭐ (2026-12-12, canary multi_part-008 checked in a browser) ADD A COMPANION BESIDE THE INDICATOR BEING BUILT. A second
+   *  indicator written beside the bench ran, said it is "drawn beside it when you add it", and had no button: the dock
+   *  offered one only with nothing on the bench. Saved and added like a stand-in; the draft, its history and this
+   *  conversation stay as they are. */
+  const [besideAdded, setBesideAdded] = useState(null)
+  const [besideBusy, setBesideBusy] = useState(false)
+  const addBeside = useCallback(async (definition) => {
+    if (!definition || saving || besideBusy) return
+    setStandInProblem(null)
+    setBesideBusy(true)
+    try {
+      const res = await storeScriptDefinition(definition)
+      if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
+      setBesideAdded(definition)                    // saved: never offered a second time, whatever the chart does next
+      const attached = attachConversation({ storedDoc: res.storedDoc, created: true, requests: null, settings: settingsRef.current })
+      if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
+    } catch {
+      setStandInProblem('Saved, but it could not be added to the chart. Add it from Indicators.')
+    } finally {
+      setBesideBusy(false)
+    }
+  }, [saving, besideBusy, onChange])
 
   /** ⭐⭐ (2026-12-02) SAVE THE CHANGED SCRIPT AS THE NEXT VERSION of the saved JavaScript indicator this studio opened:
    *  the same id, a revision the store refuses if it moved on since it was opened; every copy on the chart redraws it. */
-  const saveScriptVersion = useCallback(async (definition) => {
-    if (!definition || saving || !open) return
-    setStandInProblem(null)
+  const saveScriptVersion = useCallback((definition) => (!definition || saving || !open ? undefined : oneSave(async () => {
     const res = await storeScriptDefinition(asVersionOf(definition, { defId: open.defId, version: open.version }),
       { defId: open.defId, baseVersion: open.version })
     if (!res || !res.ok) {
       setStandInProblem(res && res.stage === 'conflict'
         ? 'This indicator was changed somewhere else after you opened it, so nothing was saved. Close this and open it again.'
-        : 'It could not be saved just now, so nothing changed. Try again in a moment.')
+        : whyNotSaved(res, 'nothing changed'))
       return
     }
     const storedDoc = res.storedDoc
@@ -875,7 +921,7 @@ export default function IndicatorStudio({
     }
     conv.discard()
     onClose?.({ receipt: receiptOf({ storedDoc, created: false, outcomes: attached.outcomes || [] }) })
-  }, [saving, open, clearPreview, onChange, conv, onClose])
+  }, 'It could not be saved just now, so nothing changed. Try again in a moment.')), [saving, oneSave, open, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
   // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
@@ -988,25 +1034,33 @@ export default function IndicatorStudio({
       const { lead, doesNot } = splitDoesNot(t.said || '')
       const js = t.jsScript || {}
       const live = js.runs && js.definition && t === standInEntry && !state.working
+      const beside = js.runs && js.definition && js.companion === true && t === standInEntry && !!state.working
+      const added = beside && besideAdded === js.definition
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}
           {doesNot.length > 0 && <DoesNot items={doesNot} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : plainText((t.lines || [])[0] || '')}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
-                <button type="button" className={styles.gold} data-testid="create-indicator-standin-save-version" disabled={busy || saving}
-                  onClick={() => saveScriptVersion(js.definition)}>{`Save as version ${open.version + 1}`}</button>
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-save-version" disabled={busy || saving || standInBusy}
+                  onClick={() => saveScriptVersion(js.definition)}>{standInBusy ? 'Saving...' : `Save as version ${open.version + 1}`}</button>
               ) : (
-                <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || !onChange}
-                  onClick={() => addStandIn(js.definition)}>Add to chart</button>
+                <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || standInBusy || !onChange}
+                  onClick={() => addStandIn(js.definition)}>{standInBusy ? 'Adding...' : 'Add to chart'}</button>
               )}
             </div>
           )}
-          {standInProblem && live && <p className={styles.popProblem} role="alert">{standInProblem}</p>}
+          {beside && !added && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.gold} data-testid="create-indicator-beside-add"
+                disabled={busy || saving || besideBusy || !onChange} onClick={() => addBeside(js.definition)}>Add to chart</button>
+            </div>
+          )}
+          {standInProblem && (live || beside) && standInProblemLine}
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
           )}

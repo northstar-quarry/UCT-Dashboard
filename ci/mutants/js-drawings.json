@@ -96,8 +96,8 @@
    "id": "JD11",
    "mutant": "the run's drawings never reach the column record",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "      if (drawn) withRuntimeObjects(entry.columns, drawn)",
-   "to": "      if (false) withRuntimeObjects(entry.columns, drawn)",
+   "from": "    if (drawn) withRuntimeObjects(entry.columns, drawn)",
+   "to": "    if (false) withRuntimeObjects(entry.columns, drawn)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
    "expectRed": "across runs"
   },
@@ -167,7 +167,7 @@
   {
    "id": "JD19",
    "mutant": "the chart's caps are not the bounds file's",
-   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
    "from": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings,",
    "to": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings + 1,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",

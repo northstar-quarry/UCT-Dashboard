@@ -133,7 +133,27 @@ function __window(src, len, j) {
   for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; out[k] = v; }
   return out;
 }
-function __sma(src, len, j) { var w = __window(src, len, j); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s / w.length; }
+// ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
+// 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+function __total(src, len, j) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  var a = __src(src), s = 0;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
+  return s;
+}
+function __extreme(src, len, j, up) {
+  len = Math.floor(len);
+  if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
+  if (j - len + 1 < 0) return null;
+  if (typeof src === "number") return __num(src);
+  var a = __src(src), m = null;
+  for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
+  return m;
+}
+function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
 function __recursive(kind, src, len, alpha, j) {
   var key = kind + "|" + src + "|" + len;
@@ -154,9 +174,9 @@ var __ta = {
   ema: function (src, len) { return __recursive("ema", src, len, 2 / (len + 1), __i); },
   rma: function (src, len) { return __recursive("rma", src, len, 1 / len, __i); },
   wma: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0, d = 0; for (var k = 0; k < w.length; k++) { s += w[k] * (k + 1); d += k + 1; } return s / d; },
-  sum: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var s = 0; for (var k = 0; k < w.length; k++) s += w[k]; return s; },
-  highest: function (src, len) { var w = __window(src, len, __i); return w ? Math.max.apply(null, w) : null; },
-  lowest: function (src, len) { var w = __window(src, len, __i); return w ? Math.min.apply(null, w) : null; },
+  sum: function (src, len) { return __total(src, len, __i); },
+  highest: function (src, len) { return __extreme(src, len, __i, true); },
+  lowest: function (src, len) { return __extreme(src, len, __i, false); },
   stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length; var s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
   change: function (src, k) { k = k === undefined ? 1 : k; var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
   rsi: function (src, len) {

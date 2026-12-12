@@ -177,7 +177,8 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
         import time
         started = time.monotonic()
         try:
-            msg = capped_call.call(send, dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=REPLY_SYSTEM,
+            from api.services import door_call_shape   # a rejected request falls back to the model production ran before
+            msg = capped_call.call(lambda **r: door_call_shape.create(send, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=REPLY_SYSTEM,
                                               messages=messages, **effort),
                                    dconv.turn_seconds_left, cap=REPLY_CALL_MORE_TOKENS)
         finally:
@@ -187,7 +188,7 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
         outs = int(getattr(usage, "output_tokens", 0) or 0)
         cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs,
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL), ins, outs,
                                   cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
         dc._record_spend(user_id, market_date, spent)
         calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": cache_read,
