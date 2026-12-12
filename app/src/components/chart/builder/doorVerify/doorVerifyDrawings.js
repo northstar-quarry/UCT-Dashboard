@@ -22,7 +22,7 @@
 // is skipped by the engine (`runtime-lane`), and stays skipped here: nothing is said about its drawings.
 // ⛔ NEVER THROWS: a drawing question that fails is `drawings: null`, and the door then says nothing about drawings.
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
-import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
 import { computeHeadless } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
@@ -31,15 +31,9 @@ import { hostObjectRun } from '../../engine/hostObjects.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
 import { drawingLossOf } from '../memberPane/drawingLoss.js'
 
-/** ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) THE CHART'S SYMBOL AS THE CHART BINDS IT:
- *  its ticker AND our store's exchange for it (`chartExchange`, what the chart reads from `/api/ticker-meta`). The bind
- *  settles `syminfo.mintick`, `syminfo.prefix`, the listing fields and a strategy's own symbol fields from that exchange
- *  (`ast/bind.js::symbolConstantsWith`); a run given the ticker alone refuses such a script `interpret:bind-time-text`
- *  where the member's chart draws it. No exchange known: the ticker alone, as before. */
-export function symbolOf({ sym, exchange } = {}) {
-  const ticker = typeof sym === 'string' ? sym : ''
-  return typeof exchange === 'string' && exchange.trim() ? { ticker, exchange: exchange.trim() } : { ticker }
-}
+// ⭐⭐ (2026-12-11, 600 set A drawing_set-006 / strategy-001 / strategy-004) the chart's symbol as the chart binds it,
+// ticker AND exchange: `symbolOf` lives beside `columnsOf` in `doorVerifyEntry.js` (the ONE authority), re-exported here.
+export { symbolOf }
 
 /** The request's chart: `{sym, tf, exchange}`. */
 function whereOf(req) {
