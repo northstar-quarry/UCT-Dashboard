@@ -28,6 +28,7 @@ export default function MobileMoreSheet({
   onEnterMultiChart,       // P14b — enters Multi-Chart grid mode (row hidden when absent)
   onOpenCompare,           // P14b — the desktop Tools → Compare Symbols panel (row hidden when absent)
   onOpenVersionHistory,    // P14b — the board's version history (row hidden when absent / store dark)
+  onOpenCompany,           // the desktop Company panel, full screen: earnings, financials, news (row hidden when absent)
   className = '',
 }) {
   const { isFlagged, toggle: toggleFlag } = useFlagged()
@@ -36,6 +37,16 @@ export default function MobileMoreSheet({
   return (
     <Sheet open={open} onClose={onClose} variant="bottom-sheet" title="Tools" ariaLabel="Chart tools" className={className}>
       <div className={styles.sheetList}>
+        {/* FIRST: the only door on a phone or tablet to the earnings table, estimates and the
+            rest of the Company panel (the desktop panel is not mounted here). */}
+        {onOpenCompany && (
+          <button type="button" className={styles.row} aria-label={`${sym} earnings and company info`}
+            onClick={() => { haptics.tap(); onClose(); onOpenCompany() }}>
+            <span className={styles.rowIcon}><UIcon name="columns" size={17} gold={false} /></span>
+            <span className={styles.rowLabel}>Earnings and company info</span>
+            <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
+          </button>
+        )}
         <button type="button" className={styles.row} onClick={() => { onClose(); onSetAlert?.() }}>
           <span className={styles.rowIcon}><UIcon name="bell" size={17} gold={false} /></span>
           <span className={styles.rowLabel}>Set price alert…</span>

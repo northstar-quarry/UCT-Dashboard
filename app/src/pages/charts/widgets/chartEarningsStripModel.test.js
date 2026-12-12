@@ -56,6 +56,15 @@ describe('stripCells', () => {
     expect(cells.at(-1).label).toBe('FY26 Q4')
   })
 
+  it('shows the NEAREST estimates, though the record lists them furthest-out first', () => {
+    // NVDA, live 2026-12-12: the strip showed FY29 Q3 and FY29 Q2 after FY27 Q3.
+    const est = (y, n) => ({ label: `FY${y} Q${n}`, fiscal_year: y, fiscal_quarter: n, eps_estimate: 1 })
+    const cells = stripCells(intel([q('FY2027 Q3')], [est(2029, 3), est(2029, 2), est(2028, 1), est(2027, 4)]), 6)
+    expect(cells.filter(c => c.est).map(c => c.label)).toEqual(['FY27 Q4', 'FY28 Q1'])
+    const byLabel = stripCells(intel([q('FY2026 H1')], [{ label: 'FY2027 H2' }, { label: 'FY2026 H2' }]), 3)
+    expect(byLabel.filter(c => c.est).map(c => c.label)).toEqual(['FY26 H2'])
+  })
+
   it('trims from the OLD end, so the estimate always survives', () => {
     const cells = stripCells(
       intel([q('FY2026 Q3'), q('FY2026 Q2'), q('FY2026 Q1')],
@@ -165,6 +174,8 @@ describe('stripSales', () => {
 
   it('scales down through M and K without decimals', () => {
     expect(stripSales(480.7e6)).toBe('$481M')
+    expect(stripSales(11_238_150)).toBe('$11.2M')   // under $100M: one decimal, as billions
+    expect(stripSales(99_970_000)).toBe('$100M')     // rounds into the next band, never "$100.0M"
     expect(stripSales(52_400)).toBe('$52K')
   })
 

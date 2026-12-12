@@ -54,7 +54,7 @@ import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
-import { deviceCopyFresh } from '../deviceStore/fresh'
+import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar } from '../../components/chart/barTime'
 import { deviceTfOf } from '../deviceStore/extHours'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -420,9 +420,12 @@ export function createPersist({
    * rows, proven that night and carried through the last minutes (deviceStore/resample.composeServed). So it is read
    * beside a saved copy NO CHART SHOWS, and joins or replaces it by the rules below. Reads of W / M off (tfs.js): the
    * device is never asked, and nothing here changes.
+   * ⛔ ...OR ONE A CHART IS ON AND REFUSES TO PAINT (deviceStore/fresh.savedWmBehind, the chart's own rule): on a timeframe
+   * press or a page load the chart has the key before any copy lands, and the refused copy kept the device's out.
    */
   const _savedWm = (s) => {
     if (!s || !(s.tf === 'W' || s.tf === 'M') || s.restSeen || s.source === 'device' || _empty(s)) return false
+    if (savedWmBehind(savedAt.get(s.key) ?? null, now())) return true
     return !_seen(s.key)
   }
   /**
@@ -452,6 +455,14 @@ export function createPersist({
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
     return !_seen(s.key)
   }
+  /** (2026-12-10) does this browser run the device store, serve W / M from it, and hold their packs? */
+  const _wmHere = (p) => {
+    if (!DEV || !p || !(p.tf === 'W' || p.tf === 'M') || !_devKey(p) || deviceStoreKillSeen()) return false
+    try { return DEV.packsHere?.(p.tf) !== false } catch { return false }
+  }
+  // the keys whose old saved W / M copy is shown after all, for a while: `releaseWm` (below)
+  const _wmReleased = new Map()
+  const WM_RELEASE_MS = 60_000
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
    * ⭐ (2026-11-21) THE JOIN: a device copy landing on a held copy that is not its own. Every universe symbol holds
@@ -615,7 +626,7 @@ export function createPersist({
    * (2026-12-10, diagnostics) WHY THE DEVICE'S COPY DID NOT TAKE A KEY: what became of each of the last few copies offered to
    * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
-   * changed nothing) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
+   * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
    * 'not-asked' (the copy held shuts the read out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
@@ -729,9 +740,15 @@ export function createPersist({
     // function of the entry, the copy and the clock, and the clock only at a bucket's end (a minute's edge). So: the same
     // entry OBJECT (states are frozen and replaced on any change), the same frozen columns (`got.of`), the same symbol and
     // forming bar, the same minute. ⛔ FAIL CLOSED: a copy that does not name its columns, or any difference, dispatches.
+    // ⛔⛔ (2026-12-11, the 12-11 production sweep: JBHT D 361 ms, UGI D 200 ms, and their arrow neighbours, every device copy
+    // offered to an EMPTY entry answered 'same' and the chart waited for the saved copy) ...AND THE SAME `gen`. The reducer's
+    // answer is a function of the action's generation too (staleReason 'gen'). A read begun before its key was evicted and
+    // re-created (registry: a new life, a new generation) lands on the new, empty entry, is refused for its old `gen`, and
+    // that refusal was remembered for the entry: every later offer of the same copy with the entry's own `gen` was skipped
+    // for the rest of the minute, never dispatched. A refusal is remembered only for the generation it was answered for.
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
-    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) { _note(key, 'same', got, before, vouched); return false }
+    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
@@ -754,10 +771,12 @@ export function createPersist({
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
-    _note(key, after === before ? 'reducer' : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
+    // ('gen': the reducer refused a read begun in an earlier generation of the key, diagnostics only)
+    const stale = !!before && gen != null && gen !== before.gen
+    _note(key, after === before ? (stale ? 'gen' : 'reducer') : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)
-      _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev })
+      _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev, gen })
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {
@@ -1157,14 +1176,20 @@ export function createPersist({
       if (tail) {
         const held0 = registry.peek(key)
         const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
-        registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+        // ⛔ (2026-12-10) A CURRENT DEVICE W / M COPY IS NOT OVERWRITTEN BY A SAVED ONE. It is the whole series (_deviceHit); the
+        // saved rows replaced its own, bucket by bucket, and on a key a chart is on nothing put them back: the week as it was
+        // when it was saved, under the device copy's stamp. One of a newer history (a split since the build) still lands.
+        // (held0 is read after the rows were built ahead: the entry as the dispatch would find it)
+        const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
+          && !(tail.history_rev > held0.historyRev)
+        if (!overWm) registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
         // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
         // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
         // OWN stamp and envelope, never now (every age rule still judges it by its write
         // time), and only when mem held nothing for the key.
         if (!m?.bars?.length) {
           try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
-          _noteSaved(key, e.savedAt)
+          if (!overWm) _noteSaved(key, e.savedAt)
         }
         // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
         if (deviceHeld) _deviceAgain(key, p, gen, held0.developing, urgent, again)
@@ -1251,6 +1276,28 @@ export function createPersist({
      * ('stale'): the read asks for one newer than it (`_devRead` newerThan), so the client's recently-read cache does not
      * answer with the copy just refused (review of #2558, P4-L2). One read per key in flight, whatever asks (the client).
      */
+    /**
+     * ⭐ (2026-12-10) MAY AN OLD LOCAL W / M COPY OF `key` BE KEPT OFF THE SCREEN (deviceStore/fresh.savedWmBehind), for the chart
+     * (useBarSnapshotBars) and the switch (prefetch.dailyCopyRefused)? Only where the device's copy can take its place: this
+     * browser runs the device store and it serves W / M (a phone, a tablet, a killed store, packs not here: never, so
+     * those show their saved copy as they always did). ⛔ Never for a key RELEASED: its wait ran out (`releaseWm`).
+     */
+    wmRefuses(key) {
+      if (!_wmHere(parseKey(key))) return false
+      const at = _wmReleased.get(key)
+      return !(at != null && now() - at < WM_RELEASE_MS)
+    },
+    /** Does this browser's device serve the W / M `key`? */
+    wmHere(key) { return _wmHere(parseKey(key)) },
+    /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
+     *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
+    releaseWm(key) {
+      const p = parseKey(key)
+      if (!p || !(p.tf === 'W' || p.tf === 'M')) return
+      _wmReleased.delete(key)
+      _wmReleased.set(key, now())
+      if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)
+    },
     refreshDevice(key, { urgent = false, newer = false, behind = false } = {}) {
       const p = parseKey(key)
       _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
