@@ -358,6 +358,11 @@ function writeTable(st, spec) {
   m.objects = tableProgram(spec, (k) => m.rows.find((r) => r.key === k).ast, (k) => types.get(k))
 }
 
+/** Is this row a YES/NO, which has no line to colour? ⭐⭐ (2026-12-12, state_machine-013, 6 of 6 whole builds refused) a plain 0 or 1 is
+ *  typed as one, but a line at a constant is a LEVEL: the strip on the zero line coloured by state, the very thing the door tells
+ *  the assistant to draw for a squeeze. */
+const isYesNoLine = (row) => treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION && row.ast.type !== 'num'
+
 // ─── ⭐ PHASE 5 — colour-rule / cloud helpers ─────────────────────────────────
 //
 // A RISING rule and an ABOVE/BELOW cloud read a hidden 0/1 column the Builder's
@@ -475,7 +480,7 @@ function setColorRamp(st, op, i, owner, channel) {
   }
   if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
   if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a colour ramp needs a line or histogram.`, { output: row.key })
-  if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+  if (isYesNoLine(row)) {
     throw err('color:condition-output', `"${row.key}" is a yes/no; a colour ramp colours a number.`, { output: row.key })
   }
   const was = colorRuleOf(m, row)
@@ -1086,7 +1091,7 @@ const OPS = {
     const row = rowOf(st, op.output)
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour-rule column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a per-bar colour rule needs a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)
@@ -1193,7 +1198,7 @@ const OPS = {
     const row = owner
     if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
     if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; colour states need a line or histogram.`, { output: row.key })
-    if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    if (isYesNoLine(row)) {
       throw err('color:condition-output', `"${row.key}" is a yes/no; show it through candle or background colours, or a marker, instead.`, { output: row.key })
     }
     const was = colorRuleOf(m, row)

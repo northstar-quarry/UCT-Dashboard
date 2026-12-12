@@ -55,6 +55,15 @@
    "to": "NOT_THE_BUILDS_FAULT = (",
    "rail": "python -m pytest tests/test_builder_refusal_is_repaired_dec12.py -q -p no:cacheprovider -k \"CONTROL\"",
    "expectRed": "test_CONTROL_a_refusal_that_is_not_the_builds_fault_is_said_to_no_one"
+  },
+  {
+   "id": "DN-7",
+   "mutant": "a level at zero is taken for a yes/no again",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": " && row.ast.type !== 'num'\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/decorationNeverRefuses.test.js",
+   "expectRed": "a strip on the zero line may be coloured by state (state_machine-013, refused 6 of 6)"
   }
  ]
 }
