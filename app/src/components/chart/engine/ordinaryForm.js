@@ -1,0 +1,185 @@
+// app/src/components/chart/engine/ordinaryForm.js
+//
+// ─── ⭐⭐ ONE SAVED SCRIPT, THE LANE ITS CHART CAN DRAW (2026-12-12) ───────────────────────────────────────────────
+//
+// A costly script is saved as a RUNTIME document (`memberPaneDefinition.js::routeByCost`): it runs bar by bar from the
+// symbol's first bar, in milliseconds, on a daily chart that holds it. No intraday chart holds the listing, so there it
+// was refused (`runtime:history-start`) and the pane was empty, though the same script has an ORDINARY form (its
+// formulas, `compute.kind: 'ast'`) that draws from the bars the chart has. ⚰️ 11 of 41 saved intraday builds: opening
+// ranges, first-hour ranges, session VWAP bands.
+//
+// So the lane is chosen PER CHART, at run time: a chart that starts at the listing runs the saved document, untouched;
+// any other asks here for its ordinary form, and the chart draws that one under the same id, plots and settings. The
+// stored document is never changed, so a copy saved before this draws too, and a timeframe switch picks again.
+//
+// ⭐ THE FORM IS THE MEMBER DOOR'S OWN ANSWER for the document's script (`memberDoorAsync.js`: its worker, once per
+// script per tab), handed in by a registered builder: this module reaches no translator.
+// ⛔ ONLY WHEN IT IS THE SAME PICTURE: every visible plot under the same key and style, the same paints. Anything else
+// has no ordinary form here, and the document answers as it did.
+// ⛔ A SETTING THE FORMULAS FOLDED IS NEVER DROPPED. The run reads `minutes = input.int(15)` live; the formulas hold 15.
+// A copy whose member set 30 gets the form of the script with 30 written there, or none.
+import { heldWithholdsOf } from './heldWithholds.js'
+import { runtimeKillOf } from './runtimeKill.js'
+import { fullBarsFor } from '../../../utils/barsBackfill.js'
+
+/** A form being built, as the chart reads it: the pane says it is computing. */
+export const ORDINARY_PENDING = Object.freeze({ ordinaryPending: true })
+
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const isRunFromListing = (def) => !!(isObj(def) && isObj(def.compute) && def.compute.kind === 'runtime'
+  && typeof def.compute.source === 'string' && def.meta && def.meta.runtimeHistory === 'listing')
+
+/** Does this chart draw a listing-run document's ordinary form instead of the run? A DAILY chart asks only once its whole
+ *  history is in: until then the listing may still be on its way, and the run draws it. */
+export function chartWantsOrdinaryForm(ctx) {
+  if (!ctx || ctx.historyFromListing === true) return false
+  const tf = ctx.tf === undefined || ctx.tf === null ? '' : String(ctx.tf)
+  if (!tf) return false
+  return tf !== 'D' || (Array.isArray(ctx.bars) && ctx.bars.length >= fullBarsFor('D'))
+}
+
+const pictureOf = (def) => JSON.stringify([
+  (def.plots || []).filter((p) => isObj(p) && p.hidden !== true).map((p) => [p.key, p.style || 'line', p.label || null]),
+  (def.paints || []).map((p) => [p.kind, p.line ?? null]),
+  def.placement || null,
+])
+/** The ordinary definition in a door answer (the document itself, or the one a costly script was moved from). */
+function ordinaryOf(built) {
+  if (!built || built.ok !== true) return null
+  const own = built.definition
+  if (own && own.compute && own.compute.kind === 'ast') return own
+  const from = built.costRoute && built.costRoute.ordinary
+  return from && from.compute && from.compute.kind === 'ast' ? from : null
+}
+
+const STYLE_KEY = /^(color|lineWidth|out\d+(Color|Width))$/
+const LITERAL = /^(?:[-+]?\s*\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|[-+]?\s*\.\d+|true|false|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/
+const literalOf = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'boolean' ? String(v)
+  : typeof v === 'string' && !/["\\\n]/.test(v) ? `"${v}"` : null)
+const valueOf = (text) => (text === 'true' ? true : text === 'false' ? false
+  : /^["']/.test(text) ? text.slice(1, -1) : Number(text.replace(/\s+/g, '')))
+
+/** The script with one input's default replaced, or null when this cannot say where it is written. */
+export function withInputDefault(source, key, was, now) {
+  const next = literalOf(now)
+  if (next === null || !/^[A-Za-z_]\w*$/.test(key)) return null
+  const at = [...source.matchAll(new RegExp(`^[ \\t]*(?:[A-Za-z_]\\w*[ \\t]+)*${key}[ \\t]*=[ \\t]*input(?:\\.\\w+)?[ \\t]*\\([ \\t]*(?:defval[ \\t]*=[ \\t]*)?`, 'gm'))]
+  if (at.length !== 1) return null
+  const from = at[0].index + at[0][0].length
+  const lit = LITERAL.exec(source.slice(from))
+  if (!lit || !/^\s*[,)]/.test(source.slice(from + lit[0].length)) || valueOf(lit[0]) !== was) return null
+  return source.slice(0, from) + next + source.slice(from + lit[0].length)
+}
+
+/** The settings of this instance the ordinary form does not declare, as `{key: value}`; null when one cannot be told. */
+function foldedSettings(def, form, inputs) {
+  const live = new Set((form.inputs || []).map((i) => i && i.key))
+  const out = {}
+  for (const i of def.inputs || []) {
+    if (!i || live.has(i.key) || !inputs || !Object.prototype.hasOwnProperty.call(inputs, i.key)) continue
+    const v = inputs[i.key]
+    if (v === undefined || v === null || v === i.default) continue
+    if (STYLE_KEY.test(i.key)) continue                  // a hidden row's line style: nothing is drawn by it
+    out[i.key] = { was: i.default, now: v }
+  }
+  return out
+}
+
+let _builder = null
+let _landed = () => {}
+const _built = new Map()                  // script -> ordinary definition | null
+const _asked = new Set()
+let _queue = Promise.resolve()
+/** The script forms one tab keeps. */
+const KEEP = 64
+
+/** `build(source) => Promise<door answer>`; `landed()` is called when a form is ready or known to be none. */
+export function registerOrdinaryFormBuilder(build, landed) {
+  _builder = typeof build === 'function' ? build : null
+  _landed = typeof landed === 'function' ? landed : () => {}
+  _built.clear()
+  _asked.clear()
+  _queue = Promise.resolve()
+}
+
+/** ⭐ One build at a time: the door's service stops a running build for a newer script's. */
+function formOfSource(source) {
+  if (_built.has(source)) return _built.get(source)
+  if (!_builder) return null
+  if (!_asked.has(source)) {
+    _asked.add(source)
+    const build = _builder
+    const land = (form) => {
+      if (build !== _builder) return
+      _asked.delete(source)
+      _built.set(source, form)
+      if (_built.size > KEEP) _built.delete(_built.keys().next().value)
+      _landed()
+    }
+    _queue = _queue.then(() => build(source)).then((built) => land(ordinaryOf(built)), () => land(null))
+  }
+  return ORDINARY_PENDING
+}
+
+const _drawn = new WeakMap()              // the saved document -> ordinary definition -> the one the chart draws
+function drawnAs(def, form) {
+  let by = _drawn.get(def)
+  if (!by) { by = new WeakMap(); _drawn.set(def, by) }
+  if (by.has(form)) return by.get(form)
+  const same = pictureOf(def) === pictureOf(form)
+  const out = same ? { ...form, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
+    meta: { ...form.meta, ...(def.meta && def.meta.name ? { name: def.meta.name } : {}) } } : null
+  by.set(form, out)
+  return out
+}
+
+/**
+ * What a chart that does not start at the listing draws for this document with these settings: an `ast` definition of the
+ * same id, `ORDINARY_PENDING` while it is being built, or null (not such a document, or it has none).
+ */
+export function ordinaryFormOf(def, inputs) {
+  if (!isRunFromListing(def)) return null
+  const source = def.compute.source
+  // an element withheld for differing from TradingView was graded on the run; the formulas could draw it
+  if (heldWithholdsOf(source, 'runtime').length || runtimeKillOf({ defId: def.id, source })) return null
+  const form = formOfSource(source)
+  if (form === null || form === ORDINARY_PENDING) return form
+  const base = drawnAs(def, form)
+  if (!base) return null
+  const folded = Object.entries(foldedSettings(def, form, inputs))
+  if (!folded.length) return base
+  let text = source
+  for (const [key, { was, now }] of folded) { text = withInputDefault(text, key, was, now); if (text === null) return null }
+  const other = formOfSource(text)
+  return other === null || other === ORDINARY_PENDING ? other : drawnAs(def, other)
+}
+
+const _forms = new WeakMap()
+/**
+ * The registry one chart reads: the page's own where the run can draw (or nothing is registered), else the same one with
+ * each listing-run document answered by its ordinary form. `definitionFor(instance)` answers for that instance's settings.
+ */
+export function registryForChart(registry, ctx) {
+  if (!registry || typeof registry.getDefinition !== 'function' || !_builder || !chartWantsOrdinaryForm(ctx)) return registry
+  let view = _forms.get(registry)
+  if (!view) {
+    const real = (id) => registry.getDefinition(id)
+    const formFor = (id, inputs) => {
+      const def = real(id)
+      const form = ordinaryFormOf(def, inputs)
+      return form && form !== ORDINARY_PENDING ? form : def
+    }
+    view = {
+      ...registry,
+      getDefinition: (id) => formFor(id, null),
+      definitionFor: (inst) => formFor(inst.defId, inst.inputs),
+      // (the run would be refused by name on this chart: said only once it is known there is no other form)
+      computeFor: (def, bars, inputs, c) => (ordinaryFormOf(def, inputs) === ORDINARY_PENDING ? {} : registry.computeFor(def, bars, inputs, c)),
+    }
+    _forms.set(registry, view)
+  }
+  return view
+}
+/** The definition an instance is drawn from on this chart. */
+export const definitionOfInstance = (registry, inst) => (typeof registry.definitionFor === 'function'
+  ? registry.definitionFor(inst) : registry.getDefinition(inst.defId))

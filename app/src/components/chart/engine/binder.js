@@ -100,6 +100,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // are in the worker (with the pane's last picture re-aligned on bar time), and a worker that held a
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
+import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -1541,7 +1542,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     let any = false
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true || hide) continue
-      const def = registry && attempt(() => registry.getDefinition(inst.defId)).value
+      const def = registry && attempt(() => definitionOfInstance(registry, inst)).value
       const paints = def && Array.isArray(def.paints) ? def.paints : null
       if (!paints || !paints.length) continue
       any = true
@@ -1733,7 +1734,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const markOutcomes = new Map()
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true) continue
-      const def = ctx.registry && attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const def = ctx.registry && attempt(() => definitionOfInstance(ctx.registry, inst)).value
       // ⭐⭐ HOST WORKER — AN INSTANCE WHOSE VALUES ARE IN THE WORKER, AND WHOSE DRAWINGS COME FROM THEM
       // (a run half, a runtime document's run, a strategy's trade markers), KEEPS ITS DRAWINGS AS THEY
       // STAND (stale-while-revalidate): its layer, notes and markers are left as the last sync drew
@@ -2371,7 +2372,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     return bars
   }
 
-  function sync(ctx) {
+  function sync(asked) {
+    // ⭐⭐ (2026-12-12) ONE SAVED SCRIPT, THE LANE THIS CHART CAN DRAW: every lookup below reads this chart's registry
+    // (`ordinaryForm.js`), the page's own wherever the saved document draws
+    const ctx = asked && asked.registry ? { ...asked, registry: registryForChart(asked.registry, asked) } : asked
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
     // The renderer has had a frame with the last layout: did it keep it?
@@ -2552,7 +2556,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // (see the runbook's "a diff confined to one scanline" note), but it was
       // wasted work either way.
       if (inst.hidden === true && !dependedOn.has(inst.instanceId)) continue
-      const def = registry.getDefinition(inst.defId)
+      const def = definitionOfInstance(registry, inst)
       if (!def) continue
       computedIds.add(inst.instanceId)
 
