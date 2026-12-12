@@ -130,8 +130,8 @@ describe('2 — a real script and its rewrite draw the same values', () => {
   const root = path.resolve(process.cwd(), '..')
   const sourcesIn = (o) => (typeof o === 'string' ? (o.includes('//@version') ? [o] : [])
     : o && typeof o === 'object' ? Object.values(o).flatMap(sourcesIn) : [])
-  const gallery = [...new Set(['house_gallery.json', 'house_gallery_builds.json']
-    .flatMap((f) => sourcesIn(JSON.parse(fs.readFileSync(path.join(root, 'api/data', f), 'utf8')))))]
+  const gallery = [...new Set(['api/data/house_gallery.json', 'api/data/house_gallery_builds.json']
+    .flatMap((f) => sourcesIn(JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')))))]
   const dir = path.join(root, 'corpus/committed')
   const committed = fs.readdirSync(dir).filter((f) => f.endsWith('.pine')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')])
   it('the gallery', () => {
