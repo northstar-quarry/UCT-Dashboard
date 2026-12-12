@@ -1525,9 +1525,13 @@ TOTAL_SINCE_RULE = (
     "cumSince(volume, year != offset 1 of year); a compounded return since E is exp(cumSince(ln(1 + r), E)) - 1). Never "
     "an accum, which adds only its own last `warmup` bars, and never with isfirst in E: a total that began at the first "
     "loaded bar is not a year to date. Before the first E on the chart it is blank, and `reply` says so in one clause. "
-    "ONE EXCEPTION, a year's, quarter's or month's total on a chart below a day, whose bars may begin after the reset: "
-    "write cumSince(x, isfirst || E) and name it for what it counts, never for the period (\"Total since the chart's first "
-    "bar\", never \"YTD\"); the door says so in the reply and offers the daily chart. An accum total is only for a fixed number of bars the member "
+    "ON A CHART BELOW A DAY a year's, quarter's or month's total is calculated on daily bars: add "
+    "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line holds the total through "
+    "the last finished day. That setting moves the WHOLE indicator and lines only: when the request also needs lines of the "
+    "chart's own bars, or marks, the total is a second indicator (`note`). Only when the member asks for today's live bars "
+    "in the total write cumSince(x, isfirst || E) on the chart's bars and name it for what it counts, never for the period "
+    "(\"Total since the chart's first bar\", never \"YTD\"). "
+    "An accum total is only for a fixed number of bars the member "
     "names. ")
 #: ⭐⭐ (2026-12-02, final sweep T176) "IV rank over WHATEVER HISTORY THERE IS": a 252-bar highest / lowest is blank on
 #: a read whose history is shorter (UCT's options log began 2026-09-30); the running extreme since the read began is
@@ -8779,6 +8783,57 @@ def _out_of_reach(reset: str, cond: Any, tf: Any) -> bool:
     return ast_interpret.is_below_a_day(tf) and days * _bars_per_day(tf) > PERIOD_REACH_BARS
 
 
+#: the reads whose daily value means what the minute value does, so a total of them may be calculated on daily bars
+_DAILY_SAFE = frozenset({"open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4", "year", "month", "monthfirst",
+                         "weekfirst", "isfirst", "self"})
+#: the ops a calculation timeframe leaves true: it moves lines, never a mark, a table, an alert or a paint
+_LINE_OPS = frozenset({"create", "add_output", "set_output_tree", "set_style", "set_style_preset", "set_levels",
+                       "set_color_rule", "set_input", "set_intent", "set_placement", "rename_output", "rename_definition",
+                       "remove_output"})
+
+
+def _moves_to_daily(envelope: Mapping[str, Any], view: Any) -> bool:
+    """Can the WHOLE indicator, as this patch leaves it, be calculated on daily bars: lines only, each read from the
+    chart's own daily-safe series, with no session, timeframe or other-symbol read? Never raises (False)."""
+    try:
+        d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+        if any(isinstance(o, Mapping) and o.get("type") not in (None, "value") for o in (d or {}).get("outputs") or []):
+            return False
+        if any(not isinstance(o, Mapping) or o.get("op") not in _LINE_OPS for o in envelope.get("ops") or []):
+            return False
+        for tree in _authored_trees(envelope, view).values():
+            for n in _walk(tree):
+                kind, name = n.get("type"), str(n.get("name") or "")
+                if kind in SCOPE_NODES or (kind == "series" and name not in _DAILY_SAFE) or (
+                        kind == "call" and re.search(r"session|opening|regular|^vwap$", name, re.I)):
+                    return False
+        return True
+    except Exception:                              # noqa: BLE001 -- the total stays on the chart's own bars, named so
+        logger.exception("[converse] could not judge a move to daily bars")
+        return False
+
+
+def _counts_a_long_period(envelope: Mapping[str, Any], tf: Any) -> bool:
+    """Does a line total, or keep the high or low, over a calendar period that ``tf``'s bars may not reach, not named as a part of it by the model?"""
+    named = {o.get("label") for op in envelope.get("ops") or [] if isinstance(op, Mapping)
+             for o in [op, *(op.get("outputs") or [])] if isinstance(o, Mapping)}
+    if any(isinstance(x, str) and "first bar" in x.casefold() for x in named):
+        return False                               # (the member asked for today's live bars: `TOTAL_SINCE_RULE`)
+    for _where, tree in _trees_of(envelope):
+        for n in _walk(tree):
+            args = n.get("args") or []
+            cond = args[1] if _is_call(n, ("cumSince",)) and len(args) == 2 else None
+            if _is_call(n, (RUNNING_VALUE_FN,)) and len(args) == 3 and isinstance(args[1], Mapping) and args[1].get("name") == "?:":
+                # a running total (self + x) or a running high or low (max / min of self): the two a day's bar keeps true
+                first, _fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
+                kept = isinstance(carried, Mapping) and (carried.get("name") == "+" or _is_call(carried, ("max", "min")))
+                cond = first if kept and any(_is_self(x) for x in carried.get("args") or []) else None
+            sides = cond.get("args") or [] if isinstance(cond, Mapping) and cond.get("name") == "||" else [cond]
+            if any(r and _out_of_reach(r, cond, tf) for r in map(_calendar_reset, sides)):
+                return True
+    return False
+
+
 def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> Tuple[Any, int]:
     """``(answer, how many)``. ``accum(seed, E ? a : self + b, W)`` whose calendar reset E can be more than W bars back is
     written ``cumSince(E ? a : b, E)``: the same total, carried from the reset instead of W bars. The partial start
@@ -8789,8 +8844,13 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
     if not isinstance(candidate, Mapping):
         return candidate, 0
     tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
-    per_day = _bars_per_day(tf)
     hits = [0]
+    if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf) and _moves_to_daily(candidate, view):
+        # ⭐⭐ (2026-12-12, coordinator's ruling; the product's binder checked over 60,000 values) daily bars reach the
+        # reset: the whole indicator is calculated on them, and holds the total through the last finished day
+        candidate = {**candidate, "ops": [*candidate["ops"], {"op": "set_calculation_timeframe", "timeframe": "D"}]}
+        tf, hits[0] = "D", 1
+    per_day = _bars_per_day(tf)
 
     def reads_self(node: Any) -> bool:
         return any(_is_self(n) for n in _walk(node))
@@ -8905,6 +8965,13 @@ def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None
             else:
                 added.append({"op": "rename_output", "output": key, "label": named(held.get(key))})
     if period is None:
+        chart_tf = chart.get("tf") if isinstance(chart, Mapping) else None
+        moved = any(isinstance(o, Mapping) and o.get("op") == "set_calculation_timeframe" and o.get("timeframe") == "D" for o in ops)
+        said = out.get("reply") if isinstance(out.get("reply"), str) else ""
+        if (moved and ast_interpret.is_below_a_day(chart_tf) and not re.search(r"\bfinished\s+day\b", said, re.I)
+                and _counts_a_long_period(envelope, chart_tf)):
+            return _with_soft_notes(out, [f"It is calculated on daily bars, so on this {chart_tf}-minute chart it runs "
+                                          "through the last finished day."])
         return out
     namers = [o for o in ops if isinstance(o, Mapping) and o.get("op") in ("create", "rename_definition")]
     for o in namers:

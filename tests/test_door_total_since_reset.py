@@ -2,8 +2,8 @@
 
 "reset each year" was written as an accum over 300 bars: on 5-minute bars, four sessions under the label year to date.
 Held: the prompt names `cumSince` for every total since an event; an accum that sums less than its calendar period is
-rewritten to it exactly, with no call; where the bars reach the reset the total is strict (blank before it), and where
-they may not (a year of 5-minute bars) it counts from the first loaded bar and the door says so, with the daily chart. The rewrite is checked on the engine's own numbers. No paid calls.
+rewritten to it exactly, with no call; a year of 5-minute bars is calculated on daily bars, which reach January; where the
+indicator must stay on the chart's bars the line counts from the first loaded bar and is named and said so. The rewrite is checked on the engine's own numbers. No paid calls.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ DAILY_CALC = {"op": "set_calculation_timeframe", "timeframe": "D"}
 
 def test_THE_RULE_names_cumsince_for_every_reset_and_accum_for_a_fixed_length():
     rule = dc.TOTAL_SINCE_RULE
-    for part in ("cumSince(x, E)", "never with isfirst in E", "ONE EXCEPTION", "offers the daily chart", "never \"YTD\"", "it is blank",
+    for part in ("cumSince(x, E)", "never with isfirst in E", "set_calculation_timeframe D", "finished day", "a second indicator", "never \"YTD\"", "it is blank",
                  "each earnings report", "fixed number of bars"):
         assert part in rule, part
     assert dc.system_prompt().count(rule) == 1
@@ -91,7 +91,6 @@ def test_THE_CASE_a_part_of_a_year_is_never_drawn_under_its_name(e):
     (rolled(), {"tf": "D"}),                                                         # 300 daily bars hold a year
     (rolled(40, ser("sessionfirst")), {"tf": "15"}),                                 # 26 bars hold a session
     (rolled(e=op(">", ser("close"), prev(ser("high")))), {"tf": "5"}),               # not the calendar: the model's own
-    (call("accum", ser("high"), op("?:", NEW_YEAR, ser("high"), call("max", ser("self"), ser("high"))), num(300)), {"tf": "5"}),
     (call("accum", GAIN, op("?:", NEW_YEAR, GAIN, op("+", op("*", ser("self"), num(0.9)), GAIN)), num(300)), {"tf": "5"}),
     (call("accum", GAIN, op("?:", NEW_YEAR, GAIN, op("+", ser("close"), GAIN)), num(300)), {"tf": "5"}),   # reads no total
     (since(e=op("||", ser("isfirst"), op(">", ser("close"), ser("open")))), {"tf": "D"}),       # "since it began" may be meant
@@ -128,10 +127,52 @@ PARTIAL = op("||", ser("isfirst"), NEW_YEAR)
 DAILY_READ = {"type": "tf", "value": "D", "args": [since()]}
 
 
+@pytest.mark.parametrize("tree", [rolled(200), since(), since(e=PARTIAL)])
+def test_THE_CASE_a_year_on_5_minute_bars_is_calculated_on_daily_bars(tree):
+    """A 5-minute chart holds about seven months: on its bars a strict year to date is blank, a rolling sum wrong."""
+    got, n = dc.mend_period_totals(patch(tree), {"tf": "5"})
+    assert n and tree_of(got) == since() and got["ops"][-1] == DAILY_CALC
+    said = dc.with_partial_totals_named(got, {"tf": "5"})
+    assert said["reply"].endswith("so on this 5-minute chart it runs through the last finished day.")
+    assert said["ops"][0]["outputs"][0]["label"] == "YTD"                       # it is the whole year: the name is true
+    again = {**got, "reply": "It holds the total through the last finished day."}
+    assert dc.with_partial_totals_named(again, {"tf": "5"})["reply"] == again["reply"]                  # never twice
+
+
+def test_THE_CASE_a_years_high_on_5_minute_bars_is_calculated_on_daily_bars_too():
+    """An accum of 300 five-minute bars is four sessions' high; 300 daily bars hold the year."""
+    high = call("accum", ser("high"), op("?:", NEW_YEAR, ser("high"), call("max", ser("self"), ser("high"))), num(300))
+    got, n = dc.mend_period_totals(patch(high), {"tf": "5"})
+    assert n == 1 and tree_of(got) == high and got["ops"][-1] == DAILY_CALC
+
+
+MARK = {"op": "set_marker", "output": "v", "shape": "arrowUp"}
+
+
+@pytest.mark.parametrize("e,view", [
+    (patch(since(), MARK), None),                                                         # a mark does not move to daily
+    (patch(since(op("*", ser("regularhours"), GAIN))), None),                              # reads the session
+    (patch(since({"type": "sym", "value": "SPY", "args": [ser("close")]})), None),          # reads another symbol
+    (env(1, [{"op": "add_output", "key": "v", "label": "YTD", "tree": since()}], reply="x"),
+     {"definition": {"outputs": [{"key": "o", "type": "value", "tree": ser("sessionfirst")}]}}),    # the bench is intraday
+    (env(1, [{"op": "add_output", "key": "v", "label": "YTD", "tree": since()}], reply="x"),
+     {"definition": {"outputs": [{"key": "o", "type": "condition", "tree": ser("close")}]}})])
+def test_CONTROL_an_indicator_that_needs_the_charts_own_bars_stays_on_them(e, view):
+    got, _n = dc.mend_period_totals(e, {"tf": "5"}, view)
+    assert DAILY_CALC not in got["ops"] and "isfirst" in str(got)
+
+
+LIVE = {"key": "v", "label": "Total since the chart's first bar", "tree": since(e=PARTIAL)}
+
+
+def test_CONTROL_a_total_asked_for_with_todays_bars_stays_on_the_charts_bars():
+    e = env(0, [{"op": "create", "name": "Live total", "placement": "pane", "outputs": [LIVE]}], reply="x")
+    assert dc.mend_period_totals(e, {"tf": "5"}) == (e, 0)
+
+
 @pytest.mark.parametrize("tree", [rolled(), since(), since(e=PARTIAL)])
-def test_THE_CASE_a_year_of_5_minute_bars_is_drawn_from_the_first_bar_and_says_so(tree):
-    """A 5-minute chart holds about seven months: a strict year to date would be blank, a rolling sum would be wrong."""
-    got, _n = dc.mend_period_totals(patch(tree), {"tf": "5"})
+def test_where_it_must_stay_it_is_drawn_from_the_first_bar_and_says_so(tree):
+    got, _n = dc.mend_period_totals(patch(tree, MARK), {"tf": "5"})
     assert tree_of(got) == since(e=PARTIAL)
     said = dc.with_partial_totals_named(got, {"tf": "5"})
     assert "start of the year" in said["reply"] and "open a daily chart for the whole year" in said["reply"]
@@ -181,7 +222,8 @@ def test_A_WRONG_LABEL_IS_WORSE_THAN_NO_LINE_another_text_naming_the_period_draw
 
 
 @pytest.mark.parametrize("e,chart", [
-    (patch(since()), {"tf": "D"}), (patch(since(e=PARTIAL), DAILY_CALC), {"tf": "5"}), (patch(DAILY_READ), {"tf": "5"}),
+    (patch(since()), {"tf": "D"}), ({**patch(since(e=PARTIAL), DAILY_CALC), "reply": "It runs through the last finished day."}, {"tf": "5"}),
+    (patch(DAILY_READ), {"tf": "5"}),
     (patch(since(e=ser("monthfirst"))), {"tf": "5"}), (patch(since(e=ser("sessionfirst"))), {"tf": "1"}),
     (patch(since(e=op(">", ser("close"), ser("open")))), {"tf": "1"}), (patch(since()), {"tf": "60"})])
 def test_CONTROL_a_total_its_bars_do_reach_is_strict_and_says_nothing(e, chart):
@@ -200,8 +242,7 @@ def test_THE_DOOR_mends_it_in_one_call_and_says_what_it_counts(conv, clean_env, 
     r = conv.converse("add up close minus open and start again each January", user_id="u1", view=empty_view(0),
                       chart={"sym": "SPY", "tf": "5"}, admin=True)
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
-    assert tree_of(r["envelope"]) == since(e=PARTIAL) and "open a daily chart for the whole year" in r["reply"]
-    assert r["envelope"]["ops"][0]["outputs"][0]["label"] == dc.PARTIAL_TOTAL_LABEL and "YTD" not in str(r["envelope"]["ops"])
+    assert DAILY_CALC in r["envelope"]["ops"] and "through the last finished day" in r["reply"], r["reply"]
 
 
 def test_CONTROL_the_door_on_a_daily_chart_draws_the_whole_year_and_adds_nothing(conv, clean_env, model):
