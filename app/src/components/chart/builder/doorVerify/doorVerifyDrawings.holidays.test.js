@@ -7,7 +7,7 @@ import { answer } from './doorVerifyDrawings.js'
 import { parseFormula } from '../../engine/ast/parse.js'
 import { __resetRuntimePanePermission } from '../../engine/runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList } from '../../engine/runtimeKill'
-import { AFTER, BARS, BEFORE, DAY_OF, HALF, daysOf, rangeOf } from '../../supportLoop/cookbookHolidays.testkit.js'
+import { AFTER, BARS, BEFORE, DAY_OF, EXTENDED, HALF, daysOf, rangeOf } from '../../supportLoop/cookbookHolidays.testkit.js'
 
 const BLOCK = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../api/data/cookbook_blocks.json'), 'utf8')).blocks.find((b) => b.id === 'half_days_holidays')
 const GATE = (f) => fs.readFileSync(path.resolve(process.cwd(), `src/components/chart/engine/${f}`), 'utf8')
@@ -33,8 +33,18 @@ describe('half days and sessions next to a holiday', () => {
     const boxes = a.drawings.placed.filter((d) => d.kind === 'box').map(({ props: p }) => [DAY_OF[p.left], DAY_OF[p.right], p.top, p.bottom])
     expect(boxes).toEqual(BEFORE.map((d) => [d, d, ...rangeOf(d)]))                  // over that session alone, its own range
   })
+  it('with extended hours: EVERY bar of a half day, premarket and after hours included, and no bar of another day', () => {
+    // (2026-12-12, batch 2 canary) SPY 5-minute, 27 Nov: 42 of the day's 156 bars were shaded, 9:30 to 13:00 only
+    const src = `//@version=5\nindicator("Holidays", overlay=true, max_boxes_count=50)\n${BLOCK.pine}\nplot(half ? 1 : 0, "Half")\nplot(after ? 1 : 0, "After")\n`
+    const a = answer({ ...REQ, tf: '30', bars: EXTENDED.bars, lane: 'pine', source: src, placed: 200 })
+    expect(a.ok, JSON.stringify(a).slice(0, 400)).toBe(true)
+    const key = (label) => Object.keys(a.meta.outputs).find((k) => a.meta.outputs[k].label === label)
+    expect(EXTENDED.bars.length).toBeGreaterThan(2 * BARS.length)
+    expect(daysOf(a.columns[key('Half')], EXTENDED.dayOf)).toEqual([HALF, []])
+    expect(daysOf(a.columns[key('After')], EXTENDED.dayOf)).toEqual([AFTER, []])
+  })
   it('a formula: every half day', () => {
-    const tree = parseFormula(BLOCK.formula.replace('half day: ', ''))
+    const tree = parseFormula(BLOCK.formula.replace(/^half day[^:]*: /, ''))
     expect(tree.ok, tree.error).toBe(true)
     const a = answer({ ...REQ, lane: 'formula', envelope: { contract: 'uct.authoring.patch/1', baseRevision: 0, disposition: 'change', reply: 'Done.', ops: [
       { op: 'create', name: 'Half', placement: 'pane', outputs: [{ key: 'h', label: 'Half', tree: tree.ast }] }] } })
