@@ -6539,9 +6539,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
 
 def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
                         working: Any = None) -> List[str]:
-    """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
+    """The factual line of a CLEAN run (counts and dates from the run, never the model), the plain sentence that the check
+    was meant to run and did not finish (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`), or nothing."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
-    line = door_self_verify.line_for(verdict) if verdict.ok else None
+    line = door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict) else None
     return [line] if line else []
 
 
