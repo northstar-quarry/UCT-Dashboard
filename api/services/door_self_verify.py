@@ -36,6 +36,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from api.services import bars_window
+
 logger = logging.getLogger(__name__)
 
 #: the most bars a check runs on, by timeframe (daily: about one year). Small on purpose: the budget is 1.5 s p95.
@@ -352,6 +354,16 @@ def _sparse(col: Any) -> bool:
     return not (warmup and len(at) >= SPARSE_MIN_VALUES)
 
 
+def _follows_events(col: Any, starts: set) -> bool:
+    """⭐⭐ (2026-12-12, canary A2m strategy-008, both runs) Is this line drawn ONLY from the build's own signals? "`Gap day low`
+    has a value on only 1 of 260 bars, so it is not working" was said of a stop line drawn while a trade is open: few
+    trades, few values, on purpose. Every unbroken run of its values begins on, or next to, a bar a signal fired on."""
+    col = list(col or [])
+    has = [isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in col]
+    begins = [i for i, on in enumerate(has) if on and (i == 0 or not has[i - 1])]
+    return bool(starts) and bool(begins) and all({i - 1, i, i + 1} & starts for i in begins)
+
+
 #: ⭐ (2026-12-11, gallery high-52w-proximity / market-direction-ftd on the JavaScript lane) outputs a check must not judge
 #: as a drawn line: a `value` (a number for the data window, not drawn) and the edge of a fill (a band's fixed top, 0 on
 #: every bar on purpose). "`Band top` is the same value (0) on every bar" and a distribution count "off the price scale"
@@ -372,6 +384,7 @@ def _fill_edges(meta: Mapping[str, Any]) -> set:
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     edges = _fill_edges(meta)
+    signals = {i for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES for i in _fired(columns.get(k))}
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
             continue
@@ -380,6 +393,8 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
         elif _sparse(columns.get(key)):
+            if _follows_events(columns.get(key), signals):
+                continue
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
@@ -623,7 +638,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -851,8 +866,10 @@ def confirm_cap(tf: str) -> int:
 def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
     """``findings`` with each SILENCE finding kept only when the run on the longer history (``again``) found it too.
     ``again`` None (no longer run): every silence finding is dropped, unconfirmed."""
-    seen = {(f.code, f.key) for f in (again or [])}
-    return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
+    # (2026-12-12) ...and said in the longer run's own numbers, as the line names that run's bars
+    seen = {(f.code, f.key): f for f in (again or [])}
+    return [seen.get((f.code, f.key), f) if f.code in SILENCE_CODES else f for f in findings
+            if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
 # ----------------------------------------------------------------------------------------------------- the JS lane
@@ -1025,6 +1042,11 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         own_exchange = read_exchange(sym)
         if own_exchange:
             payload = {**payload, "chartExchange": own_exchange}
+        if lane == "pine":
+            # ⭐⭐ (2026-12-12, canary strategy-008) the window the chart hands a strategy's broker run
+            # (`/api/pine/history-window`): without it every Pine strategy read "the chart refuses to draw it"
+            payload = {**payload, "strategyWindowBars": bars_window.STRATEGY_HISTORY_WINDOW_BARS,
+                       "listingDepthBars": bars_window.HISTORY_WINDOW_BARS}
         answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
                           "rerunMs": int(RERUN_SKIP_S * 1000)})
         if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):

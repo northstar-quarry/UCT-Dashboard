@@ -82,6 +82,15 @@ const openMenu = () => fireEvent.click(screen.getByText('Screener ▾'))
 /** The props of the LAST render of the mocked sheet. */
 const sheetProps = () => SheetSpy.mock.calls.at(-1)[0]
 
+describe('what a scan runs with', () => {
+  it('says it uses the default settings, not a chart\'s changes, wherever there is a scan to use', () => {
+    mount(); openMenu()
+    expect(screen.getByRole('button', { name: 'Use Breakout base as filter' })).toBeInTheDocument()
+    expect(screen.getByTestId('scans-default-settings')).toHaveTextContent(
+      "Scans use each indicator's default settings, not changes you made on a chart.")
+  })
+})
+
 describe('the authoring door', () => {
   it('"New scan" mounts the builder on the Conditions picker with nothing to edit', async () => {
     mount(); openMenu()
