@@ -112,6 +112,8 @@ on:
       # (2026-12-03, #3833) the named library sizes a longer restart from the running-value rule (`restart_for`), and
       # census files (test_call_expansions_parity.py, test_converse_eval_runner.py, ...) import it
       - 'api/services/named_indicators.py'
+      # (2026-12-12) tests/test_house_gallery_builds.py, a census file, imports the door's self-check (#4909)
+      - 'api/services/door_self_verify.py'
       - 'api/routers/bars.py'
       - 'tools/pine_test_census.py'
       - 'app/src/components/chart/builder/memberPane/**'
