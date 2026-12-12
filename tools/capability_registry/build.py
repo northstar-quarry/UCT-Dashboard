@@ -358,7 +358,8 @@ def lane_needs() -> List[Dict[str, Any]]:
     yes = lambda d: _cell(YES, d)                                                   # noqa: E731
     return [
         {"id": "event_table", "what": "a table with one row per past event or per ranked bar (the last N earnings "
-         "reactions, the 5 biggest volume days), each row reading that bar's own date, prices or later bars",
+         "reactions, the 5 biggest volume days) or per past period (the same date in each prior year), each row reading "
+         "that bar's own date, prices or later bars",
          "gates": [], "formula": _cell(NO, table), "js": yes(f"a list of bars kept in state, {js['max_table_cells']} cells"),
          "pine": yes("arrays and table.new")},
         {"id": "nested_state", "what": "a running value that reads another running value (the drawdown of a cumulative "
@@ -391,6 +392,14 @@ def lane_needs() -> List[Dict[str, Any]]:
         {"id": "shifted_back", "what": "a line drawn shifted back in time (the Ichimoku lagging span)", "gates": [],
          "formula": _cell(NO, "an output draws on its own bar"), "js": _cell(NO, "an output draws on its own bar"),
          "pine": yes("plot(offset = -N)")},
+        # (2026-12-12, canary session_seasonal-023; the reads agreed with lane G) no lane reads a holiday LIST: the session
+        # after a holiday is seen by the weekday missing before it; a half day by the day's scheduled close, which Pine
+        # reads from the session's first bar and JavaScript only infers once the session is over
+        {"id": "holiday_sessions", "what": "sessions next to a market holiday marked or shaded, alone or with half days "
+         "(half days alone are a formula's: `dayclosetime`)", "gates": [],
+         "formula": _cell(NO, "no count of the weekdays missing between two sessions"),
+         "js": _cell(LIMITED, "a half day is known only after the session ends"),
+         "pine": yes('time_close("D") for a half day, the missing weekday for a holiday')},
         # held by a formula: named so that a decline of one is known to be wrong
         {"id": "restyle", "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or "
          "added now", "gates": [], "formula": yes("set_style, set_marker, set_color_states, set_placement"),

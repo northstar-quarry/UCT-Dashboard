@@ -86,10 +86,19 @@ def test_CONTROL_no_declaration(note):
     assert dc.declared_need({"note": note}) is None and not dc.declares_beyond_formula({"note": note})
 
 
+def test_THE_LANE_is_decided_before_a_formula_is_worked_out():
+    """(canary A2m session_seasonal-020 / -023) the model wrote 5,700 to 12,500 tokens toward a formula that cannot hold the
+    ask and ran past the turn: the rule says to decide from the list first, and answer in one sentence."""
+    rule = dc.NEEDS_SCRIPT_RULE
+    assert rule.startswith("DECIDE THE LANE FIRST") and rule.index("DECIDE") < rule.index("`event_table`")
+    assert "one short sentence" in rule and "the same date in each prior year" in rule and "`holiday_sessions`" in rule
+
+
 # ── a need only Pine holds ───────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("on_bench", [False, True])
 @pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sc.TOOL_NAME),
                                        ("Needs a script: shifted_back: the lagging span", sc.TOOL_NAME),
+                                       ("Needs a script: holiday_sessions: shade them", sc.TOOL_NAME),
                                        ("Needs a script: kept_list: a median", sjs.TOOL_NAME)])       # CONTROL
 def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, model, lane, note, want, on_bench):
     client = model([declines(note, revision=1 if on_bench else 0),
@@ -100,7 +109,8 @@ def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, m
 
 
 def test_the_pine_only_needs_are_the_registrys():
-    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {"named_choices", "shifted_back"}
+    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {
+        "named_choices", "shifted_back", "holiday_sessions"}
 
 
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────
