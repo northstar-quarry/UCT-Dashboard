@@ -268,7 +268,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
-    reaction: estimate ? null : moveCell(moves.get(q.label) ?? moves.get(`d:${String(q.report_date || '').slice(0, 10)}`)),
+    reaction: estimate ? null : moveCell(moves.get(q.label)),
     accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
     expandable: !estimate || hasRange(q),
@@ -357,10 +357,7 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
-    // By label, and by report date: a record built before its halves were renamed holds the
-    // reactions under the quarter's old label ("FY2026 Q2" for the row "FY2026 H1").
-    moves: new Map((intel.reaction?.events || []).filter(Boolean).flatMap(e => [
-      [e.quarter, e.reaction_pct], [`d:${String(e.report_date || '').slice(0, 10)}`, e.reaction_pct]])),
+    moves: new Map((reactionNamed(intel)?.events || []).map(e => [e.quarter, e.reaction_pct])),
   }
   if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
@@ -369,6 +366,22 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     est.forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: true })))
   }
   return rows
+}
+
+/**
+ * The share-price reactions, each named as the table names its period.
+ *
+ * An event carries the label its period had when the reaction was read. A company that
+ * reports twice a year has its periods renamed after that ("FY2026 Q2" becomes "FY2026 H1"),
+ * so a record built before the server renamed its events too holds the old label. The
+ * report date is the same on both, so the row with that date names the event.
+ */
+export function reactionNamed(intel) {
+  const r = intel?.reaction
+  if (!r) return r
+  const day = d => String(d || '').slice(0, 10)
+  const named = new Map((intel.quarters || []).filter(q => q?.report_date && q.label).map(q => [day(q.report_date), q.label]))
+  return { ...r, events: (r.events || []).filter(Boolean).map(e => ({ ...e, quarter: named.get(day(e.report_date)) || e.quarter })) }
 }
 
 /** The line above the table: what is next, and how this company usually does. */
