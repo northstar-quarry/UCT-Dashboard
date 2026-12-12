@@ -1899,8 +1899,7 @@ def recipes_for(message: Any, limit: int = RECIPES_MAX, doc: Optional[Mapping[st
 # "check it" (over-told), never an unchecked one that does not.
 RECIPE_BACKED_SHARE = 0.85
 #: ⭐⭐ (2026-12-09, communication audit D4) in the first person, and said on the turn that CREATES the script only
-UNCHECKED_LINE = ("I wrote this from your description, with no checked reference to compare it to, so check a few of "
-                  "its marks against the chart before trading on it.")
+UNCHECKED_LINE = "Check a few of its marks against the chart before you trade on it."
 _CODE_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[^\sA-Za-z0-9_]")
 
 

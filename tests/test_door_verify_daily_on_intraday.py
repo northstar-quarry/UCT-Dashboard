@@ -66,7 +66,7 @@ def test_ANOTHER_SYMBOL_NOT_HELD_is_a_named_skip(monkeypatch):
 def test_A_SIGNAL_SILENT_ON_THE_FEW_SESSIONS_HELD_is_said_and_not_repaired(monkeypatch):
     _, v = _play(monkeypatch, {"SPY": _days(dt.date(2026, 11, 30))}, kind="marker", col=0)
     assert v.ran and v.findings == []
-    assert dsv.line_for(v) == ("Checked on 3120 SPY 5-minute bars: `A` did not fire in the newest 40 sessions, and older "
+    assert dsv.line_for(v) == ("UCT's check: `A` did not fire in the newest 40 sessions, and older "
                                "sessions were not checked.")
 
 

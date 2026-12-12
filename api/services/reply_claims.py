@@ -848,6 +848,8 @@ DOOR_LINE = re.compile(
     r"I\s+wrote\s+this\s+from\b|A\s+correction\s+to\b|It\s+keeps\s+only\s+the\s+newest\b|A\s+pivot\s+is\s+confirmed\b|"
     r"Its\s+loops\s+come\s+to\b|Only\s+sessions\s+where\b|Approximated:|Not\s+included\s*/|This\s+does\s+not:|"
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
+    # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
+    r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
     r"I\s+couldn't\s+test\s+this\s+one\s+on\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
