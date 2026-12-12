@@ -7,7 +7,9 @@ indicator must stay on the chart's bars the line counts from the first loaded ba
 """
 from __future__ import annotations
 
+import json
 import math
+import pathlib
 
 import pytest
 
@@ -149,12 +151,22 @@ def test_THE_CASE_a_years_high_on_5_minute_bars_is_calculated_on_daily_bars_too(
 MARK = {"op": "set_marker", "output": "v", "shape": "arrowUp"}
 
 
+def line(tree, **presentation):
+    return {"definition": {"outputs": [{"key": "o", "type": "series", "tree": tree,
+                                        "presentation": {"style": "line", "paints": [], **presentation}}]}}
+
+
+ADD = env(1, [{"op": "add_output", "key": "v", "label": "YTD", "tree": since()}], reply="x")
+
+
 @pytest.mark.parametrize("e,view", [
+    (ADD, line(ser("close"), style="markers")), (ADD, line(ser("close"), paints=[{"when": "x"}])),
+    (ADD, {"definition": {**line(ser("close"))["definition"], "table": {"cells": []}}}),
     (patch(since(), MARK), None),                                                         # a mark does not move to daily
     (patch(since(op("*", ser("regularhours"), GAIN))), None),                              # reads the session
     (patch(since({"type": "sym", "value": "SPY", "args": [ser("close")]})), None),          # reads another symbol
     (env(1, [{"op": "add_output", "key": "v", "label": "YTD", "tree": since()}], reply="x"),
-     {"definition": {"outputs": [{"key": "o", "type": "value", "tree": ser("sessionfirst")}]}}),    # the bench is intraday
+     {"definition": {"outputs": [{"key": "o", "type": "series", "tree": ser("sessionfirst")}]}}),    # the bench is intraday
     (env(1, [{"op": "add_output", "key": "v", "label": "YTD", "tree": since()}], reply="x"),
      {"definition": {"outputs": [{"key": "o", "type": "condition", "tree": ser("close")}]}})])
 def test_CONTROL_an_indicator_that_needs_the_charts_own_bars_stays_on_them(e, view):
@@ -162,7 +174,54 @@ def test_CONTROL_an_indicator_that_needs_the_charts_own_bars_stays_on_them(e, vi
     assert DAILY_CALC not in got["ops"] and "isfirst" in str(got)
 
 
+def test_CONTROL_the_same_edit_on_a_bench_of_plain_lines_moves():
+    got, _n = dc.mend_period_totals(ADD, {"tf": "5"}, line(ser("close")))
+    assert got["ops"][-1] == DAILY_CALC
+
+
+# ── the turns a real browser sent ────────────────────────────────────────────────────────────────────────────────────
+TURNS = {t["run"]: t for t in json.loads((pathlib.Path(__file__).parent / "fixtures/door/yearly_reset_browser_turns.json")
+                                         .read_text(encoding="utf-8"))["turns"]}
+
+
+def shipped(run):
+    t = TURNS[run]
+    got, n = dc.mend_period_totals(t["envelope"], t["chart"], t["view"])
+    return n, dc.with_partial_totals_named(got, t["chart"], t["view"])
+
+
+def test_THE_RAIL_the_saved_turn_moves_to_daily_bars_with_the_browsers_own_view():
+    """(lane audit, 2026-12-12) a hand-written view said type "value"; the browser says "series", so the move never ran."""
+    n, out = shipped("A0-rep2")
+    trees = [o["tree"] for o in out["ops"] if "tree" in o]
+    assert n and DAILY_CALC in out["ops"] and len(trees) == 2
+    assert all("cumSince" in str(t) and "accum" not in str(t) and "isfirst" not in str(t) for t in trees)
+    reply = out["reply"]
+    assert "through the last finished day" in reply and reply.count("daily") == 1                 # said once, not offered too
+    assert "warm-up" not in reply and "four sessions" not in reply and "Want me to" not in reply
+    assert "restart at zero on the first bar of each calendar year" in reply                      # the rest is kept
+
+
+def test_THE_RAIL_a_bench_already_on_daily_bars_only_loses_the_partial_start():
+    _n, out = shipped("A2m-rep1")
+    assert TURNS["A2m-rep1"]["view"]["requests"]["calculationTimeframe"] == "D"
+    assert "isfirst" not in str([o.get("tree") for o in out["ops"]]) and DAILY_CALC not in out["ops"]
+
+
+def test_THE_RAIL_a_build_that_reads_the_session_stays_and_is_named_for_what_it_counts():
+    _n, out = shipped("A2m-rep2")
+    assert DAILY_CALC not in out["ops"] and "open a daily chart" in out["reply"]
+    labels = [o["label"] for o in out["ops"] if o["op"] == "rename_output"]
+    assert len(labels) == 2 and all(x.endswith("first bar") for x in labels)
+
+
 LIVE = {"key": "v", "label": "Total since the chart's first bar", "tree": since(e=PARTIAL)}
+
+
+def test_CONTROL_a_sum_that_fades_means_something_else_on_daily_bars():
+    fading = call("accum", GAIN, op("?:", NEW_YEAR, GAIN, op("*", ser("self"), num(0.9))), num(300))
+    e = patch(fading)
+    assert dc.mend_period_totals(e, {"tf": "5"}) == (e, 0)
 
 
 def test_CONTROL_a_total_asked_for_with_todays_bars_stays_on_the_charts_bars():
