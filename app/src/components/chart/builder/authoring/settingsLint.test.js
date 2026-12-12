@@ -1,5 +1,7 @@
 // ⭐⭐ (2026-12-12, dev set A, fix lane U) EACH COLOUR STATE IS ONE NAMED SETTING, and no setting is inert.
 import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import path from 'path'
 import { applyPatch } from './index'
 import { modelOf, buildFromModel, fidelityResidual } from './model'
 import { settingsFindings } from './settingsLint'
@@ -102,6 +104,15 @@ describe('⛔ a document saved before (literal palette)', () => {
     expect(plot(named).colorPalette).toEqual(plot(old).colorPalette)
     expect(keys(run(old, [STATES]))).toEqual(['colorState1', 'colorState2', 'colorState3', 'lineWidth'])
   })
+  it('⭐ a real one, as the save door stored it: opens, saves and is edited without a byte of its settings moving', () => {
+    const saved = JSON.parse(fs.readFileSync(path.resolve(globalThis.process.cwd(), '../tests/fixtures/authoring/literal_palette_saved_before.json'), 'utf8'))
+    expect(validateUserDefinitions([saved]).errors).toEqual([])
+    expect(fidelityResidual(saved, modelOf(saved))).toEqual([])
+    const named = run({ ...saved }, [{ op: 'rename_definition', name: 'My histogram' }])
+    expect(JSON.stringify(named.inputs)).toBe(JSON.stringify(saved.inputs))
+    expect(named.plots.map((p) => p.colorPalette)).toEqual(saved.plots.map((p) => p.colorPalette))
+  })
+
   it('the lint names what was wrong with it', () => {
     const found = settingsFindings(oldOf(run(null, [RSI, STATES]))).map((f) => `${f.code}:${f.key}`)
     expect(found).toEqual(expect.arrayContaining(['unread-input:r_csColor', 'unread-input:r_csWidth']))
