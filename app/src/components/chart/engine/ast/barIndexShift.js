@@ -617,7 +617,7 @@ export function barIndexVerdict(tree) {
       if (!A.isConstant(x.p1) || !Number.isInteger(A.constantOf(x.p1))) unprovable()
       return lin(A.atom(n), x.p1)
     }
-    if (name === 'crossOver' || name === 'crossUnder') {
+    if (name === 'crossOver' || name === 'crossUnder' || name === 'crossAny') {
       const a = sub(args[0])
       const b = sub(args[1])
       if (a.na || b.na) return fixed(n)
