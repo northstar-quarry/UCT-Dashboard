@@ -346,6 +346,8 @@ def _start_background_work() -> None:
         # The market's split list on this pod's disk, so a chart's first answer already knows its ticker's splits.
         from api.services import split_known
         split_known.start()
+        from api.services import odd_lots
+        odd_lots.start()                      # (OFF unless BARS_HIDE_ODD_LOTS=1)
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] the split list did not start (non-fatal): %s", e)
     try:
