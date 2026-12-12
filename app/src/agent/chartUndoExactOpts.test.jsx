@@ -76,7 +76,7 @@ describe('T-001: chartKind undoPatch / landed', () => {
   const item = (patch, before) => ({ patch, before: { symbol: 'SPY', tf: 'D', stored: null, watermarkPos: null, ...before } })
   it('puts back absent only the keys the host reports absent, while they show what an absent key shows', () => {
     expect(chartKind.undoPatch(item({ tf: '60' }, { absent: ALL }))).toEqual({ tf: 'D', unset: ['tf'] })
-    // mutant guard: the default re-added as an explicit value is NOT exact
+    // the default re-added as an explicit value is NOT exact
     expect(chartKind.undoPatch(item({ tf: '60' }, { absent: ALL }))).not.toEqual({ tf: 'D' })
     expect(chartKind.undoPatch(item({ tf: '60' }, { absent: ['settings', 'watermarkPos'] }))).toEqual({ tf: 'D' })     // a stored 'D'
     expect(chartKind.undoPatch(item({ tf: '60' }, { tf: 'W', absent: ['settings'] }))).toEqual({ tf: 'W' })
