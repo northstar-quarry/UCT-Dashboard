@@ -570,10 +570,15 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
     out: List[Finding] = []
     edges = _fill_edges(meta)
     for key, spec in _outputs(meta).items():
-        if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+        # (2026-12-12) a step that is blank on every bar is found as a line's is.
+        # Nothing else is asked of one: a stop or an event's level is there for some bars only, and level while it is
+        stepped = spec.get("type") == "step"
+        if (spec.get("type", "line") not in LINE_TYPES and not stepped) or spec.get("hidden"):
             continue
         vals = _finite(columns.get(key))
         name = _label(key, spec)
+        if stepped and vals:
+            continue
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
         elif _sparse(columns.get(key)):
