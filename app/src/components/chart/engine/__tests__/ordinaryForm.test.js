@@ -314,7 +314,7 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     registry.registerRuntimeLane(() => { throw Object.assign(new Error('stopped'), { guard }) })
     const view = registryForChart(registry, { ...INTRADAY, sym: `S${guard}` })
     const cols = view.computeFor(saved, BARS.map((b) => ({ ...b })), {}, INTRADAY)
-    if (asks) expect(cols).toEqual({})
+    if (asks) expect([Object.keys(cols), registry.columnErrors(cols)], 'computing, not refused').toEqual([[], {}])
     else expect(registry.columnErrors(cols).value.guard).toBe(guard)
   })
   it('a run refused on a short chart is asked again once the chart holds half as many bars again', async () => {
@@ -347,13 +347,13 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
       // (building a form puts the real lane back)
       registerOrdinaryFormBuilder(async (source) => { builds.push(source); const built = memberPaneDefinition({ source }); lane(); return built }, landed)
       const ctx = { ...INTRADAY, sym, bars: BARS.map((b) => ({ ...b })) }
-      return { state, ask: () => drawnOn(ctx) }
+      return { state, ctx, ask: () => drawnOn(ctx) }
     }
     it('is raced by the ordinary form, which is drawn when it lands first', async () => {
       const { ask } = slow('R1')
       ask()
       expect(builds, 'not before its time').toEqual([])
-      vi.advanceTimersByTime(399); ask()
+      vi.advanceTimersByTime(399); ask(); await settle()
       expect(builds).toEqual([])
       vi.advanceTimersByTime(1)
       expect(landed, 'the chart is asked again').toHaveBeenCalled()
@@ -366,12 +366,15 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
       expect(Object.keys(cols).length).toBeGreaterThan(0)
     })
     it('is drawn when it lands first, and its later ticks are not raced', async () => {
-      const { state, ask } = slow('R2')
+      const { state, ctx, ask } = slow('R2')
+      const view = registryForChart(registry, ctx)
       ask()
       vi.advanceTimersByTime(400); state.busy = false
       expect(Object.keys(ask().cols).length).toBeGreaterThan(0)
       state.busy = true
       vi.advanceTimersByTime(5000); ask()
+      view.computeFor(saved, ctx.bars, { minutes: 30 }, ctx)      // nor is another setting's
+      await settle()
       expect(builds).toEqual([])
       expect(ask().def).toBe(saved)
     })
