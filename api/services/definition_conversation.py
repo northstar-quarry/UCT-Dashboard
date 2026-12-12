@@ -7394,6 +7394,8 @@ def check_undeclared_limit(envelope: Mapping[str, Any], message: Any, view: Any 
     the JavaScript lane, which wrote a second indicator beside the bench. A decline that names nothing a formula lacks
     gets one repair: make the edit here, or name the need. Never for data UCT does not serve, nor a question."""
     if (_SCRIPT_LANES.get() != "bench" or _SOFT_SINK.get() is not None or envelope.get("disposition") != "unsupported"
+            # (2026-12-12, canary multi_part-008 "put the slope on its own scale") a second indicator is handed on, not refused
+            or second_indicator_ask({"ok": True, "disposition": "unsupported", "envelope": envelope}) is not None
             or declares_beyond_formula(envelope) or declares_unserved(envelope) or _asks_unheld_data(message)
             or names_a_family_down(envelope.get("reply"))
             or conversation_preflight.is_advisory(message)

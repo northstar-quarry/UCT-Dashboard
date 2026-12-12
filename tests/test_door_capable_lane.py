@@ -249,6 +249,14 @@ def test_CONTROL_an_edit_with_a_declared_need_is_written_by_the_script_lane(conv
     assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME] and r["script"].get("replaces_bench") is True
 
 
+def test_CONTROL_a_second_indicator_handed_on_is_not_argued_with(conv, clean_env, model, lane):
+    """(canary A2m multi_part-008, both runs) the formula lane names a second indicator in `note`; one call, then its script."""
+    client = model([declines("Second indicator: the slope of the RSI on its own scale", revision=1), js_writes(), js_writes()])
+    r = ask(conv, "put the slope on its own scale", bench())
+    assert tools_called(client)[:2] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert tools_called(client).count(dc.TOOL_NAME) == 1
+
+
 def test_CONTROL_a_decline_of_data_nobody_serves_is_not_argued_with(conv, clean_env, model, lane):
     client = model([declines(None, "UCT has no order-book data.", 1), js_writes()])
     ask(conv, "add the order book depth", bench())
