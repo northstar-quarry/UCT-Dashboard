@@ -307,6 +307,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   let spent = 0
   /** Diagnostics: the last room verdict ({at, slot, verdict: 'ok' | 'headroom' | 'disk-floor', ...}). */
   let lastRoom = null
+  /** Diagnostics (P5): how many times a re-check found the room back and ended a "no room" record. */
+  let roomBacks = 0
   /** ⭐ THE SPLIT GUARD (review of #2189). The seed is split-adjusted AS OF its session (`asof`); a split
    *  executing on a LATER session puts the server (and today's raw minutes) on another basis than the
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
@@ -838,6 +840,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { status: 'no-room', ...n }
     },
 
+    /** P5 (_roomBack): the "no room" records whose room is back go, measured now (no network). True when one went.
+     *  workerCore asks it before a manifest (re-)check the marker would stop. */
+    recheckRoom() { return _recheckRoom() },
+
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
 
@@ -869,6 +875,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // ⛔ a browser never tells a page the disk's free space (M5b): `disk` null says exactly that
         diskKnown: !!d,
         lastRoom: lastRoom ? { ...lastRoom } : null,
+        roomBacks,
         noRoom: state.noRoom ? { ...state.noRoom } : null,
         packNoRoom: JSON.parse(JSON.stringify(state.packNoRoom || {})),
       }
@@ -949,8 +956,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  rule. `ext` false: no ext pack is asked for or removed (a page's measurement switch). */
     async ingestAll(manifest, { signal = null, base = null, only = null, ext = true } = {}) {
       await api.open()
+      if (api.ingestBlocked()) await _recheckRoom()      // P5: unless the room is back
       const blocked = api.ingestBlocked()
-      if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
+      if (blocked) return [blocked]                       // M5: nothing at all until the marker expires (or the room is back)
       // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
       const d = _diskNow()
       if (d && d.free < diskFloorOf(d.total)) {
@@ -1057,9 +1065,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     for (const slot of ALL_SLOTS) {
       if (!which(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
-      spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
+      const held = Number(live.get(slot)?.bytes) || 0
+      spent -= held   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
-      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
+      const d = _diskNow()
+      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf,
+        ...(held ? { bytes: held } : {}), ...(d ? { diskFree: d.free } : {}) } }
       any = true
     }
     if (any) await _saveState()
@@ -1103,8 +1114,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
     const own = _ownRoom(tf)
     const until = at + NO_ROOM_RETRY_MS
-    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: { at, until, tf, why, ...extra } }
-    else state.noRoom = { at, until, tf, why, ...extra }
+    // (P5) the PC's free disk as known at the refusal, where it is (the desktop app): _roomBack asks it to have grown
+    const d = _diskNow()
+    const rec = { at, until, tf, why, ...extra, ...(d ? { diskFree: d.free } : {}) }
+    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
+    else state.noRoom = rec
     await _saveState()
     const out = { tf, status: 'no-room', why, until, ...extra }
     _fresh.add(out)
@@ -1113,6 +1127,44 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictSide). */
   function _clearNoRoom(tf) {
     if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
+  }
+  /** ⭐ (2026-12-12, ROADMAP-100 section 4 P5) A "NO ROOM" ENDS WHEN THE ROOM IS BACK, NOT DAYS LATER. Is the room that
+   *  refused the record `rec` (of `slot`) there now? Asked by recheckRoom, at each manifest (re-)check that a record would
+   *  stop: the free-space measure only (no network, no write). The record names which measure can answer:
+   *    'headroom'       the estimate refused it: the estimate now holding what it asked (`need`: the pack plus
+   *                     HEADROOM_MARGIN_BYTES) ends it. Still short, or cannot tell: the record (the backoff) holds.
+   *    'write' | 'main' the DISK refused it while the estimate said yes (Chrome's quota is not the disk, M5b), so the
+   *                     estimate can never end it (it would loop: download, refused, record). Only the PC's own free
+   *                     disk can (`setDisk`, the desktop app), measured AFTER the record, holding the pack (`bytes`; a
+   *                     record without it: HEADROOM_MARGIN_BYTES) above its floor (diskFloorOf) AND grown by the pack
+   *                     since the refusal (`diskFree`, where it was known then): a measure that said "room" while the
+   *                     disk refused never ends it alone (it would loop). In a browser (disk unknown) these keep their schedule.
+   *  The download's own room check (_room) still runs after: this only lets it ask. */
+  async function _roomBack(rec, slot) {
+    if (!rec || !(now() < rec.until)) return false
+    if (rec.why === 'headroom') {
+      if (!Number.isFinite(rec.need)) return false
+      let est = null
+      try { est = await estimate() } catch { est = null }
+      const free = Number(est?.quota) - Number(est?.usage)
+      return Number.isFinite(free) && free >= rec.need
+    }
+    if (rec.why !== 'write' && rec.why !== 'main') return false
+    const d = _diskNow()
+    if (!d || !(d.at > rec.at)) return false
+    const bytes = Number.isFinite(rec.bytes) && rec.bytes > 0 ? rec.bytes : headroomBytes
+    if (d.free - bytes < diskFloorOf(d.total, isSideSlot(slot))) return false
+    return !Number.isFinite(rec.diskFree) || d.free > rec.diskFree + bytes
+  }
+  /** P5: every standing "no room" record whose room is back (_roomBack) goes; true when one went. */
+  async function _recheckRoom() {
+    let cleared = false
+    if (state.noRoom && await _roomBack(state.noRoom, state.noRoom.tf)) { state.noRoom = null; cleared = true }
+    for (const [slot, rec] of Object.entries(state.packNoRoom || {})) {
+      if (await _roomBack(rec, slot)) { const p = { ...state.packNoRoom }; delete p[slot]; state.packNoRoom = p; cleared = true }
+    }
+    if (cleared) { roomBacks++; await _saveState() }
+    return cleared
   }
   const _isBusy = () => { try { return busy() === true } catch { return false } }
   /** M5b: the PC's free disk now, as far as this engine knows it (the host's measure less what it let downloads write). */
@@ -1215,6 +1267,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
     // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
     if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
+    if (api.ingestBlocked(tf)) await _recheckRoom()    // P5: a record whose room is back goes
     const blocked = api.ingestBlocked(tf)
     if (blocked) return { ...blocked, tf }
     const backoff = await _backoffFor(tf, entry)
@@ -1253,7 +1306,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
           return r
         } catch (e) {
           // the disk refused the delta's generation: the full pack would not fit either (no 80 MB fallback)
-          if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+          if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
           why = `failed: ${String(e?.message || e).slice(0, 200)}`
         }
       }
@@ -1261,7 +1314,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     let r
     try { r = await _ingest(entry, opts) } catch (e) {
       // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
-      if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+      if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
       throw e
     }
     return why && r.status === 'ingested' ? { ...r, delta: why } : r
@@ -1526,7 +1579,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (h) { try { h.close() } catch { /* gone */ } h = null }
         await _removeGen(tf, gen)
         if (e?.badPack === true) await _noteBad(tf, entry, e)
-        else if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+        else if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
       }
       throw e
     } finally {

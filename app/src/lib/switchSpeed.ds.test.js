@@ -73,5 +73,6 @@ describe('the ds rows', () => {
     expect(SWITCH_DS[0]).toBe('unknown')
     expect(new Set(SWITCH_DS).size).toBe(SWITCH_DS.length)
     for (const n of ['off:media-width', 'no-opfs', 'no-quota', 'seeding', 'gap', 'ready']) expect(SWITCH_DS).toContain(n)
+    expect(SWITCH_DS.at(-1)).toBe('held:no-room')   // (2026-12-12) APPENDED: the list is sent by index
   })
 })
