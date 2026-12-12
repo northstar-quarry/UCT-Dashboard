@@ -13769,6 +13769,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const eq = findTop(t, (x) => isPunct(x, '=') || isPunct(x, ':=') || isCompoundTok(x))
     return eq > 0 ? [line] : null
   }
+  /** (2026-12-12) A one-line function body that is ONE call with no value, as the statement list it is, or null: a drawing call
+   *  that returns nothing (`table.cell`, `label.delete`, `x.set_text`), a write to a list (`array.push`), a log line, or a helper
+   *  that is itself one of these. ⚰️ It was read as a value, so every call of `head(row, txt) => table.cell(…)` threw away a value
+   *  no one had pushed ("the program left -6 value(s) on the stack") and the script drew nothing; the same body on a line of its
+   *  own ran. ⛔ `mk(x) => label.new(…)` returns its label and stays a value. */
+  /** Is the whole of `t` one call, `name( … )`? */
+  const isOneCall = (t) => {
+    let depth = 0
+    for (let i = 1; i < t.length; i += 1) {
+      if (isPunct(t[i], '(') || isPunct(t[i], '[')) depth += 1
+      else if ((isPunct(t[i], ')') || isPunct(t[i], ']')) && (depth -= 1) === 0) return i === t.length - 1
+    }
+    return false
+  }
+  /** Is this line a call, on its own, of a helper compiled with no value? Then what it ends has none either. */
+  const callsValueless = (ln) => {
+    const h = (ln && ln.header) || []
+    const w = blockKeywordOf(ln)
+    if (w === null || !fnByName.has(w) || !isPunct(h[1], '(') || (ln.sub && ln.sub.length) || !isOneCall(h)) return false
+    const fn = functions[fnByName.get(w)]
+    return !!fn && fn.valueless === true
+  }
+  const endsInNothing = (t, scope) => {
+    const line = { header: t, body: [], sub: [] }
+    const w = blockKeywordOf(line)
+    if (isVoidObjectMethodStmt(line, scope)) return [line]
+    if (w === null || !isPunct(t[1], '(') || !isOneCall(t)) return null
+    const drawn = Object.hasOwn(OBJECT_OPS, w) && OBJECT_OPS[w].returns === 'void'
+    return drawn || (Object.hasOwn(ARRAY_FNS, w) && isVoid(w)) || LOG_FNS.has(w) || callsValueless(line) ? [line] : null
+  }
   /** W4-T15: does this block hold a `break` or `continue` at any depth? A loop with
    *  one has no captured "last evaluated expression", so it is not given a value. */
   const loopHasJump = (lines) => (lines || []).some((ln) => {
@@ -17379,7 +17409,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // W4-T15: A ONE-LINE BODY THAT IS A BINDING OR COMMA STATEMENTS
       // (`f(x) => a = x * 2`, `ma(x) => a = 0., a := x + 1, a * 2`) is read as the
       // same statement list an indented body is, by this reader only.
-      const inlineLines = arrow !== toks.length - 1 && !atObjectDoor ? oneLineBodyOf(toks.slice(arrow + 1)) : null
+      // ⭐ (2026-12-12) and one that is a call returning NOTHING (`head(row, txt) => table.cell(t, 0, row, txt)`): a statement, as
+      // it is on a line of its own (`endsInNothing`)
+      const inlineToks = arrow !== toks.length - 1 && !atObjectDoor ? toks.slice(arrow + 1) : null
+      const inlineLines = inlineToks ? oneLineBodyOf(inlineToks) || endsInNothing(inlineToks, fnScope) : null
       if (arrow === toks.length - 1 || inlineLines) {
         const lines = inlineLines || st.sub || []
         if (!lines.length) {
@@ -17433,7 +17466,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           || (!atObjectDoor && lastWord !== null && LOG_FNS.has(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
-          || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {
+          || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)
+          || (!atObjectDoor && callsValueless(lines[lines.length - 1]))) {
           // ⭐⭐ C18 — A BODY THAT ENDS IN A LOOP IS A HELPER CALLED FOR ITS
           // EFFECT (max-pain's `generate_strikes`: clear a global array, refill
           // it in a `while`). Pine's value for it is the loop's last evaluated
@@ -17444,7 +17478,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           body = lowerStmts(lines, fnScope)
           record.valueless = true
           record.valuelessEnd = endsInLoop(lines) ? null
-            : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing' : lastWord)
+            : (endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope) ? 'drawing'
+              : !atObjectDoor && callsValueless(lines[lines.length - 1]) ? functions[fnByName.get(lastWord)].valuelessEnd : lastWord)
           result = naValue()
         } else if (chainAt >= 0 || (!atObjectDoor && ((lastWord === 'switch' && !sw) || loopEndServed || bodyNeedsBlockValue(lines, fnScope)))) {
           // ⭐⭐ P3 WS-A — THE BODY'S LAST STATEMENT IS A BLOCK (an `if` chain, a

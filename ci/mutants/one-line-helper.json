@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a helper whose whole body is one call that returns nothing (ast/pineRuntimeFrontend.js::endsInNothing).",
+ "mutants": [
+  {
+   "id": "H1",
+   "mutant": "a one-line helper is read as a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "oneLineBodyOf(inlineToks) || endsInNothing(inlineToks, fnScope)",
+   "to": "oneLineBodyOf(inlineToks)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelper.test.js",
+   "expectRed": "a table cell"
+  },
+  {
+   "id": "H2",
+   "mutant": "a helper of a helper has a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "LOG_FNS.has(w) || callsValueless(line) ? [line] : null",
+   "to": "LOG_FNS.has(w) ? [line] : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelper.test.js",
+   "expectRed": "a helper of a helper"
+  },
+  {
+   "id": "H3",
+   "mutant": "one that returns a drawing has none",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "OBJECT_OPS[w].returns === 'void'\n    return drawn",
+   "to": "OBJECT_OPS[w].returns !== ''\n    return drawn",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelper.test.js",
+   "expectRed": "one that returns a drawing"
+  }
+ ]
+}
