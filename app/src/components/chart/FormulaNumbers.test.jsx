@@ -65,6 +65,15 @@ describe('the settings panel', () => {
     expect(instOf(back).numbers).toBeUndefined()
   }, 30000)
 
+  it('the lines drawn across the pane share one row, a box each', async () => {
+    await open()
+    const row = document.body.querySelector('[data-guide-levels]')
+    expect(row.querySelectorAll('input')).toHaveLength(2)
+    expect(row.textContent).toBe('Guide levels')
+    type('Guide level 2', 'x')
+    expect(row.querySelector('[role="alert"]').textContent).toBe('Enter a number.')
+  }, 30000)
+
   it('a value it cannot take is said and nothing changes; typing the indicator\'s own number removes the change', async () => {
     await open()
     type('RSI length', '2.5')

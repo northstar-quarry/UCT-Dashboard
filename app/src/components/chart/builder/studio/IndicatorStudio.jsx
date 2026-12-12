@@ -504,7 +504,14 @@ export default function IndicatorStudio({
   useLayoutEffect(() => { settingsRef.current = settings; onPreviewRef.current = onPreview })
 
   // ─── A STAND-IN DRAWS (audit T12): the newest runnable script answer is shown on the chart while nothing is built ───
-  const standInEntry = useMemo(() => [...transcript].reverse().find((t) => t && t.kind === 'script-js') || null, [transcript])
+  // ⭐⭐ (2026-12-12) A COMPANION STANDS BESIDE THE SCRIPT IT CAME WITH, as it does beside a formula: the script stays the one drawn
+  // here, and the companion is added on its own, never saved as that script's next version.
+  const newestJs = useMemo(() => [...transcript].reverse().find((t) => t && t.kind === 'script-js') || null, [transcript])
+  const besideScript = !!(newestJs && newestJs.jsScript && newestJs.jsScript.companion === true && conv.workingScript && !conv.workingScript.companion)
+  const standInEntry = useMemo(() => (!besideScript ? newestJs
+    // (the entry that IS the working script: a saved indicator put back as it was opened is drawn by the chart itself)
+    : [...transcript].reverse().find((t) => t && t.kind === 'script-js' && t.jsScript && !t.jsScript.companion
+      && t.jsScript.source === conv.workingScript.source) || null), [transcript, newestJs, besideScript, conv.workingScript])
   const standIn = !state.working && standInEntry && standInEntry.jsScript && standInEntry.jsScript.runs && standInEntry.jsScript.definition
     ? standInEntry.jsScript.definition : null
   const standInPreview = useMemo(() => (standIn ? { ...standIn, id: STUDIO_PREVIEW_DEF_ID } : null), [standIn])
@@ -722,11 +729,11 @@ export default function IndicatorStudio({
   // version (its store row rides along: the editor saves a revision of the same id), never as a new indicator.
   // ⛔ (review of #3762, L10) ONLY a saved PINE script's row: a saved JavaScript row with Pine opened beside it is refused
   // by the editor (it edits Pine), and the Pine would be lost. That Pine opens as a new script.
-  const openScript = useCallback((pine) => {
+  const openScript = useCallback((pine, { companion = false } = {}) => {
     if (!onOpenScript) return
     clearPreview()
-    onOpenScript({ pine, ...(editsSavedPine(open, editRow) ? { editRow } : {}),
-      ...(pineIsAnother && editRow ? { replaces: { defId: editRow.def_id, name: (open.def.meta && open.def.meta.name) || null } } : {}) })
+    onOpenScript({ pine, ...(!companion && editsSavedPine(open, editRow) ? { editRow } : {}),
+      ...(!companion && pineIsAnother && editRow ? { replaces: { defId: editRow.def_id, name: (open.def.meta && open.def.meta.name) || null } } : {}) })
   }, [onOpenScript, clearPreview, open, editRow, pineIsAnother])
   const submit = useCallback(async (text) => {
     const picked = pictureRef.current
@@ -1018,8 +1025,8 @@ export default function IndicatorStudio({
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
-                onClick={() => openScript(t.script.pine)}>{t.script.runs
-                  ? (pineIsAnother ? 'Open it to put it on my chart' : scriptEdit ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
+                onClick={() => openScript(t.script.pine, { companion: t.script.companion === true })}>{t.script.runs
+                  ? (t.script.companion ? 'Draw it on my chart' : pineIsAnother ? 'Open it to put it on my chart' : scriptEdit ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
                   : 'Open it to fix it'}</button>
               <CopyCode text={t.script.pine} className={styles.ghost} testId="create-indicator-copy-script" />
             </div>
@@ -1027,7 +1034,7 @@ export default function IndicatorStudio({
           {t.script && typeof t.script.pine === 'string' && (
             <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
           )}
-          {t.script && t.script.runs && pineIsAnother && (
+          {t.script && t.script.runs && pineIsAnother && !t.script.companion && (
             <p className={styles.replyNote} data-testid="create-indicator-pine-beside">It can take your JavaScript indicator’s place, or be added as its own.</p>
           )}
           {t.script && t.script.runs && notMeant(t, lead, 'pine')}
@@ -1037,7 +1044,7 @@ export default function IndicatorStudio({
     if (t.kind === 'script-js') {
       const js = t.jsScript || {}
       const live = js.runs && js.definition && t === standInEntry && !state.working
-      const beside = js.runs && js.definition && js.companion === true && t === standInEntry && !!state.working
+      const beside = js.runs && js.definition && js.companion === true && t === newestJs && (!!state.working || besideScript)
       const added = beside && besideAdded === js.definition
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
@@ -1354,6 +1361,11 @@ export default function IndicatorStudio({
                       <button type="button" className={styles.stepBtn} disabled={busy || saving}
                         data-testid="create-indicator-planned-step-take" onClick={() => takeStep(t.nextStep)}>{t.nextStep.label}</button>
                     </div>
+                  )}
+                  {/* ⭐⭐ (2026-12-12) the words could have meant a new indicator: one quiet way out, on the newest answer only */}
+                  {t.couldBeNew === true && ti === transcript.length - 1 && !busy && (
+                    <button type="button" className={styles.sendLink} disabled={saving} data-testid="create-indicator-make-separate"
+                      onClick={() => conv.makeSeparate(ti)}>Make this a separate indicator instead</button>
                   )}
                   {t === buildEntry && card}
                   {/* ⭐⭐ (2026-12-06, ruling (a)) each turn that changed the indicator can be gone back to; stored nowhere */}

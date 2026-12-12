@@ -78,8 +78,8 @@
    "id": "N9",
    "mutant": "the binder paints a run's bgcolor without the chart's theme",
    "file": "app/src/components/chart/engine/binder.js",
-   "from": "        const computed = paintColoursFor(withPackedTheme(p, chartThemeOf(ctx.cs)), inst.instanceId, columns, n,",
-   "to": "        const computed = paintColoursFor(p, inst.instanceId, columns, n,",
+   "from": "        const computed = paintColoursFor(withPackedTheme(withPaintColours(p, inst, i), chartThemeOf(ctx.cs)), inst.instanceId, columns, n,",
+   "to": "        const computed = paintColoursFor(withPaintColours(p, inst, i), inst.instanceId, columns, n,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/themeColoursRuntimeBinder.test.js",
    "expectRed": "bgcolor"
   },
@@ -87,8 +87,8 @@
    "id": "N10",
    "mutant": "the colour plan's signature forgets the theme (a theme change would not repaint)",
    "file": "app/src/components/chart/engine/pool.js",
-   "from": "  return { transparency, theme, sig: `packed|${transparency}|${theme.fg || ''}/${theme.bg || ''}` }",
-   "to": "  return { transparency, theme, sig: `packed|${transparency}` }",
+   "from": "  return { transparency, theme, ...own, sig: `packed|${transparency}|${theme.fg || ''}/${theme.bg || ''}${ownSig}` }",
+   "to": "  return { transparency, theme, ...own, sig: `packed|${transparency}${ownSig}` }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/themeColoursRuntime.test.js",
    "expectRed": "signature"
   }

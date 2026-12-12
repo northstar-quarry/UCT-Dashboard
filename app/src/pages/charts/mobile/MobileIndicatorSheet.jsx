@@ -21,6 +21,7 @@ import UnavailableIndicators from '../../../components/chart/UnavailableIndicato
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { useChartIqAllowed } from '../../../components/chart/chartIq/chartIqGate'
 import Switch from '../../../components/ui/Switch'
+import { isMadeIndicator } from './madeIndicator'
 import styles from './MobileCharts.module.css'
 
 // Preset swatches for the phone param editors — the desktop ColorPicker's
@@ -374,7 +375,7 @@ import { safeCssColour } from '../../../components/chart/engine/objectColour'
 
 const QUICK_STUDY_IDS = ['rsi', 'macd', 'bb', 'vwap', 'atr', 'stoch']
 
-export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBrowseLibrary, onOpenSettings, onCreateIndicator = null, onOpenSearch = null, className = '', initialEditing = null, historyKey = null, historyUserId = null }) {
+export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBrowseLibrary, onOpenSettings, onEditMadeIndicator = null, onCreateIndicator = null, onOpenSearch = null, className = '', initialEditing = null, historyKey = null, historyUserId = null }) {
   const uid = useId()
   const chartIqAllowed = useChartIqAllowed()
   const overlays = averageSlotView(cs)
@@ -712,7 +713,12 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
               <button
                 type="button"
                 className={styles.indNameBtn}
-                onClick={() => (editable ? setEditing({ kind: 'study', defId: r.id }) : toggleStudy(r))}
+                onClick={() => {
+                  if (!editable) { toggleStudy(r); return }
+                  // an indicator a member made opens in the chart's own settings panel (`MobileChartsApp.editMadeIndicator`)
+                  if (onEditMadeIndicator && isMadeIndicator(r.id)) { onClose(); onEditMadeIndicator(editable.instanceId); return }
+                  setEditing({ kind: 'study', defId: r.id })
+                }}
                 aria-label={editable ? `Edit ${r.name}` : r.name}
               >
                 <span className={styles.indName}>

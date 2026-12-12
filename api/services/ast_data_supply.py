@@ -47,8 +47,8 @@ WHAT STAYS REFUSED, BY NAME (``lane_refusal`` / ``sweep_refusal``): every vocabu
 ``server_financial_fields()`` (earnings, dividends, splits, the USI breadth spellings, and the families other lanes are
 adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later unit); and in a
 universe sweep a symbol's daily options / short / market-tide document fields (a held copy proves nothing about the
-sessions after it was gathered), a member's private series (``PRIVATE``), and a UCT series mixed with a financial
-document in one formula (``data-read:mixed-venues``, as the alert lane).
+sessions after it was gathered) and a member's private series (``PRIVATE``). A UCT series and a financial document in
+one formula are read, each placed on its own (⚰️ refused as ``data-read:mixed-venues`` until the chart drew them, 2026-12-12).
 """
 from __future__ import annotations
 
@@ -250,9 +250,10 @@ PRIVATE = "data-read:private-in-sweep"
 
 def sweep_refusal(tickers: Sequence[str]) -> Optional[Tuple[str, str]]:
     """⭐⭐ (2026-11-30) ``(code, sentence)`` for the first read of ``tickers`` (a tree's ``sym`` values) a universe sweep
-    cannot read, or None: a member's private series (``PRIVATE``), a vocabulary read ``lane_refusal`` refuses in a sweep,
-    or a UCT series and a symbol's financial document in ONE formula (``data-read:mixed-venues``: the chart does not
-    draw that combination, and the alert lane refuses it by the same code)."""
+    cannot read, or None: a member's private series (``PRIVATE``), or a vocabulary read ``lane_refusal`` refuses in a sweep.
+    ⚰️ (2026-12-12) A UCT series and a symbol's financial document in ONE formula were refused (``data-read:mixed-venues``)
+    while the chart refused them; the chart draws them now, and ``SweepSupply`` places each read on the symbol's bars on its
+    own, so the mix is each part's column (``test_sweep_reads_everything.py``)."""
     data = []
     for raw in tickers:
         t = str(raw or "").strip().upper()
@@ -266,12 +267,6 @@ def sweep_refusal(tickers: Sequence[str]) -> Optional[Tuple[str, str]]:
             if why:
                 return why
             data.append(t)
-    venues = {(read_of(t) or {}).get("venue") for t in data}
-    if "bars" in venues and len(venues) > 1:
-        from api.services import alert_user_series as aus
-        return (aus.MIXED_DATA_VENUES,
-                "it reads %s together: a UCT series and a symbol's own financial document in one formula, which the "
-                "chart does not draw yet" % ", ".join("`sym('%s', …)`" % t for t in sorted(set(data))))
     return None
 
 

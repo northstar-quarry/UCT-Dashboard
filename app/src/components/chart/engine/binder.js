@@ -121,7 +121,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -136,6 +136,8 @@ import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighborFrames'
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
+import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
+import { drawnHidden, drawnSig, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1571,7 +1573,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // shows it, decided by the ONE reader every plot is (`knobBind.js::plotHiddenAt`); its layer then comes off
         // with every other paint this pass does not keep alive
         if (plotHiddenAt(p, def, inst.inputs)) return
-        const computed = paintColoursFor(withPackedTheme(p, chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
+        // switched off by the member on this chart (`drawnColours.js`)
+        if (drawnHidden(inst, `paint:${i}`)) return
+        const computed = paintColoursFor(withPackedTheme(withPaintColours(p, inst, i), chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
           { unknownNone: unknownColourRule(def) })
         if (!computed) return
         const colours = paintRenderColours(p, computed, n)
@@ -1852,8 +1856,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
-          + markSig
-        const rset = attempt(() => rlayer.set(rstate, rsig, {
+          + markSig + tablesSig(inst) + drawnSig(inst)
+        noteTables(inst.instanceId, rstate)
+        const rset = attempt(() => rlayer.set(withObjectsStyled(withTablesPlaced(rstate, inst), inst), rsig, {
           liveIds: rIds,
           createdBars: rBars,
           lane: 'runtime',
@@ -2047,7 +2052,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         familiesAll: (built.value.run.withheldBy || {})['objects:collector-all'] || null,
         why: runHalfWhy ? { ...(hostWhy || {}), [RUN_HALF_WHY_KEY]: runHalfWhy } : hostWhy,
       })
-      if (!attempt(() => layer.set(hstate, sig + markSig, meta)).ok) markersCleared()
+      noteTables(inst.instanceId, hstate)
+      if (!attempt(() => layer.set(withObjectsStyled(withTablesPlaced(hstate, inst), inst), sig + markSig + tablesSig(inst) + drawnSig(inst), meta)).ok) markersCleared()
     }
     for (const [id, layer] of objectLayers) {
       if (alive.has(id)) continue
@@ -3580,8 +3586,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       if (isFillHost) {
         const kept = new Map()
-        for (const hp of ((b.def && b.def.plots) || [])) {
-          if (!hp || !plotHiddenAt(hp, b.def, b.inst && b.inst.inputs)) continue
+        for (const hp0 of ((b.def && b.def.plots) || [])) {
+          if (!hp0 || !plotHiddenAt(hp0, b.def, b.inst && b.inst.inputs) || drawnHidden(b.inst, hp0.key)) continue
+          const hp = withDrawnColours(hp0, b.inst)
           const hw = hp.fill && typeof hp.fill.with === 'string' && fillActiveFor(hp.fill, b) ? hp.fill.with : null
           if (!hw || hw === hp.key) continue
           const upper = displacedColumn(columns.get(bindingKey(b.instanceId, hp.key)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs))
@@ -3704,8 +3711,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ 2026-10-01 — …or a plot that is blank BY DESIGN (`plots[].sparse`,
       // SuperTrend's two halves): lightweight-charts bridges whitespace on a
       // connected line, so each valued run is drawn as its own series instead.
-      const gapBreak = isConnectedPool(b.poolKey)
-        && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
+      const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       const points = pointsFor(b, columns.get(b.key), gapBreak)
@@ -3932,7 +3939,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (was && was.host !== priceSeriesNow) for (const h of was.fills.values()) attempt(() => was.host.detachPrimitive(h.primitive))
       const kept = new Map()
       const shiftOf = (key) => drawShiftOf(((def && def.plots) || []).find((p) => p && p.key === key), def, inst.inputs)
-      for (const hp of hidden) {
+      for (const hp0 of hidden) {
+        if (drawnHidden(inst, hp0.key)) continue
+        const hp = withDrawnColours(hp0, inst)
         const upper = displacedColumn(columns.get(bindingKey(id, hp.key)), drawShiftOf(hp, def, inst.inputs))
         const lower = displacedColumn(columns.get(bindingKey(id, hp.fill.with)), shiftOf(hp.fill.with))
         if (!upper || !lower || !registry.hasAnyFinite(upper) || !registry.hasAnyFinite(lower)) continue
@@ -4184,7 +4193,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!raw || isOhlcPayload(raw)) continue
       const k = pointsInputsOf(b, raw, (key) => cols.get(key), base.cs)
       // a gap-split line splits every bar (`sync`'s `gapBreak`)
-      const whole = isConnectedPool(b.poolKey) && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      const whole = breaksAtGaps(b, instances, raw)
       const from0 = whole ? 0 : start
       const had = preparedPoints.get(k.column)
       if (k.ohlc || (samePointsKey(had, k.column, bars, adjustTime, k) && (had.from || 0) <= from0)) continue

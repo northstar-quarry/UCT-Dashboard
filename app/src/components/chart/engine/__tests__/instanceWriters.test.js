@@ -461,11 +461,14 @@ describe('⛔ the writer census (2a-12)', () => {
     // ⚠️ PINNED BY NAME, not by number alone: a renamed writer and a new one both show here.
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
-      'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceGuideLines', 'setInstanceHidden', 'setInstanceInput',
-      'setInstanceLabelSpacing', 'setInstanceNumbers', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceDrawn', 'setInstanceDrawnColor', 'setInstanceGuideLines', 'setInstanceHidden', 'setInstanceInput',
+      'setInstanceLabelSpacing', 'setInstanceNumbers', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceTable', 'setInstanceVisibility',
     ])
     // setInstanceGuideLines (2026-12-12): "Guide lines", an indicator's fixed levels on or off, railed in houseLines.test.js.
     // setInstanceLabelSpacing (2026-12-12): "Label spacing", railed in objectLabelSpread.test.js.
+    // setInstanceDrawn, setInstanceDrawnColor (2026-12-12): every colour an indicator draws, its backgrounds and its drawn
+    // objects, changed or switched off on one chart, railed in drawnColours.test.js.
+    // setInstanceTable (2026-12-12): one table hidden or moved, railed in DrawnThings.test.jsx and drawnTables.test.js.
     // setInstanceNumbers (2026-12-12): the numbers inside a formula, changed on one chart from the settings panel, railed in
     // FormulaNumbers.test.jsx and panelNumbers.test.js.
     // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in

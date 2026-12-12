@@ -3648,6 +3648,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const copy = newSlot(`${name} (at the call)`, false)
     // the copy is the BODY's, never a block's, wherever its first read stands
     slotDepth[copy] = 0
+    slotR4[copy] = 0
     if (slotTy(g)) setSlotTy(copy, slotTy(g))
     fn.prologue.push(declare(copy, readGlobal(g)))
     fn.globalCopies.set(g, copy)
@@ -3756,6 +3757,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ...(index === undefined ? {} : { index }),
     })
     slotDepth.push(condDepth)
+    slotR4.push(r4Level())
     return slots.length - 1
   }
 
@@ -3804,6 +3806,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // and its own measurements. Refused by name, never approximated.
   let condDepth = 0
   const slotDepth = []
+  /** Each slot's `r4Level` where it was declared: above 0, its name belongs to a block that may skip bars, or to a loop. */
+  const slotR4 = []
   // ⭐ L4 — AN `if` ARM WHOSE TEST IS A SCRIPT CONSTANT (`invariantTest`: inputs at
   // their values, literals, `timeframe.isweekly`…) runs on EVERY bar or on NONE, so a
   // `ta.*` inside it keeps the history of an unconditional call, or never runs. Such
@@ -3982,6 +3986,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return (n.args || []).some((a) => statefulTree(a, frame))
   }
+  /**
+   * ⛔ (2026-12-12; the engine agent's review of #5061) `a[k]`, `a` DECLARED IN A BLOCK THAT MAY SKIP BARS (or in a loop), `k` only
+   * known while the bar runs. Pine answers what the name held k BARS back, a skipped bar carrying the last run's value
+   * (#5018's capture). Neither store here holds that: a block slot's ring is blank on a skipped bar, and a formula's column has
+   * every bar's value. ⚰️ The constant offset asked (`slotHistoryGuard`, `blockLocalRunsBack`); a loop's counter never did, and
+   * read 136 or 383 where TradingView has 354, with nothing said. Refused by name until the bars form is built.
+   * A `var` keeps its value over a skipped bar and is served. An `(expression)[k]` written in such a block is the same case.
+   */
+  const blockNameAtCounterGuard = (arg, at, scope) => {
+    let what = null
+    if (arg && arg.type === 'name') {
+      const s = scope ? scope.lookup(arg.name) : null
+      const b = s === null ? env.get(arg.name) : null
+      if (s !== null ? (slotR4[s] > 0 && slots[s].kind !== SLOT.PERSIST && !loopRanges.has(s)) : !!(b && b.kind === 'expr' && b.r4 > 0)) what = `\`${arg.name}\``
+    } else if (r4Cond > 0) what = 'the value of an expression'
+    if (what === null) return
+    note('runtime:conditional-history')
+    throw new RuntimeRefusal('runtime:conditional-history',
+      `${what} is read a varying number of bars back, and it is given its value inside a block that does not have to run on `
+      + 'every bar. Pine reads what it held that many bars back, through the bars the block skipped', at)
+  }
   const conditionalHistoryGuard = (what, at) => {
     // WS-C / R4 on the plot lane: a built-in's own state (`OP.CARRIED`, a `skip`
     // window's run ring) steps only when its call runs, which is the call
@@ -4140,7 +4165,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // a call to such a function. Body-local `[k]` (held per site, vendor-pinned
   // `skipped-callsite-history-spy-1d-2026-09-08`) and carried state (stepped
   // per invocation) are the call site's already.
-  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls
+  // ⛔ (2026-12-12) and one that calls a built-in captured answering otherwise there. ⚰️ LIVE FAULT: a script's own
+  // `f(x) => ta.pivothigh(x, 2, 2)` called in an `if` drew a wrong value on 745 of 8,526 SPY bars (`ta.pivotlow` 484,
+  // `ta.stoch` and `ta.cross` one or two). The marks stand beside the functions, never in them: the program a saved
+  // script is compared by does not change. Rail: runtime/__tests__/ownFunctionPivotInAnIf.test.js.
+  const OWN_FN_WRONG = new Set(['pivothigh', 'pivotlow', 'stoch', 'cross'])
+  const ownFnWrong = new WeakSet()
+  const callsWrongThere = (st, toks, arrow) => {
+    const all = [...toks.slice(arrow + 1)]
+    const collect = (list) => { for (const x of list || []) { all.push(...(x.header || [])); collect(x.sub) } }
+    collect(st && st.sub)
+    return all.some((t, k) => {
+      if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) return false
+      const v = String(t.value)
+      return !fnByName.has(v) && OWN_FN_WRONG.has(v.startsWith('ta.') ? v.slice(3) : v)
+    })
+  }
+  const fnCondUnsafe = (fn) => !!(fn && (fn.rt5Lex || fn.condUnsafeCalls || ownFnWrong.has(fn)
     || (fn.windowLocals || []).some((w) => FINITE_WINDOW[w.fn] && FINITE_WINDOW[w.fn].na !== 'skip')))
   // Any per-site state at all: in a LOOP every one of them runs several times a
   // bar, which no capture has witnessed.
@@ -11139,6 +11180,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           } catch (err) {
             // ⭐⭐ RT3 — a runtime offset this lane can BOUND is read from a ring
             // sized to the bound; anything else keeps its refusal.
+            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') blockNameAtCounterGuard(node.arg, at, scope)
             return boundedSlotOffset(varSlot, node.n, at, scope, err)
           }
           // ⭐ `x[0]` IS `x`. Pine says so, and routing it through the ring would
@@ -11224,6 +11266,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // WS-C / R4: a call-owned `bar_index[k]` is the call site's (C48 H05).
             if (!objectsInRun) functions[owner].rt5Lex = true
             r4Guard('a call-owned `bar_index[…]`', offAt)
+          }
+          if (!inRequestValue) blockNameAtCounterGuard(node.arg, offAt, scope)
+          // …and a formula of a FUNCTION's own body, read at a counter there, is each call's history (as a constant offset's
+          // is, `lexCondHistory`): marked here, judged where the function is called
+          if (owner !== null && !inRequestValue) {
+            const own = node.arg && node.arg.type === 'name' ? env.get(node.arg.name) : null
+            if (node.arg && (node.arg.type !== 'name' || (own && own.kind === 'expr' && own.owner !== null && own.owner !== undefined))) {
+              functions[owner].rt5Lex = true       // asked by the plot build
+              functions[owner].rt5History = true   // and by the drawing build
+            }
           }
           const hd = mbbDyn(histDyn(column(columnOf(node.arg, offAt)), lowerExpr(offExpr, scope)))
           // ⭐ A1 — inside a copy that reads a parameter per bar (`frameSeries`), a column's dynamic read is STRICT
@@ -17587,6 +17639,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // WS-C / R4: what a conditional (or looped) call of THIS function reads
       // through the functions it calls, propagated the same way.
       const called = callSites.slice(sitesBefore).map((cs) => functions[cs.fn])
+      if (callsWrongThere(st, toks, arrow)) ownFnWrong.add(record)
       record.condUnsafeCalls = called.some(fnCondUnsafe)
       record.anyHistoryCalls = called.some(fnAnyHistory)
     } finally {

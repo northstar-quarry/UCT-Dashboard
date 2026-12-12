@@ -1,7 +1,9 @@
 {
  "engines": {
   "106": "46ece1736bb2d975",
-  "107": "2674d0b33bf100d0"
+  "107": "2674d0b33bf100d0",
+  "108": "9e3539770f1d5e32",
+  "109": "87b66c9a1e02aa68"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -1284,6 +1286,10 @@
    "073c8caf2b2052cc",
    "e281a6b3de6ef9cd"
   ],
+  "probe/pivot-in-own-function-in-block": [
+   "739e9b51ddd856d3",
+   "refused:runtime:conditional-history"
+  ],
   "probe/top-level-call-in-block": [
    "55a15d06b33acbce",
    "edf7e5e597e875eb"
@@ -1291,6 +1297,10 @@
   "probe/cross": [
    "refused:pine:state",
    "6e94b187286c9616"
+  ],
+  "probe/block-name-in-a-loop": [
+   "refused:pine:reassign",
+   "refused:runtime:conditional-history"
   ],
   "probe/block-local-history": [
    "refused:pine:state",

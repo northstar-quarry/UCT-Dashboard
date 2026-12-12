@@ -146,44 +146,12 @@
    "rail": "cd app && npx vitest run src/components/StockChart.scaleWatchWiring.test.js"
   },
   {
-   "id": "DA-19",
-   "mutant": "a pane that only draws has no name",
-   "file": "app/src/components/chart/engine/readout.js",
-   "from": "if (!pushPaneName(inst)) pushInstanceChips(inst)",
-   "to": "pushInstanceChips(inst)",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
-  },
-  {
-   "id": "DA-20",
-   "mutant": "the name shows on the price chart too",
-   "file": "app/src/components/chart/engine/readout.js",
-   "from": "!== 'pane') return false\n",
-   "to": "=== 'x') return false\n",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
-  },
-  {
-   "id": "DA-21",
-   "mutant": "a plot that says to say nothing is named anyway",
-   "file": "app/src/components/chart/engine/readout.js",
-   "from": " || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false",
-   "to": ") return false",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
-  },
-  {
-   "id": "DA-22",
-   "mutant": "one of UCT's own is named this way",
-   "file": "app/src/components/chart/engine/readout.js",
-   "from": "!String(def.id).startsWith('u_') ||",
-   "to": "",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
-  },
-  {
    "id": "DA-23",
    "mutant": "the name is hidden, as where nothing drew",
    "file": "app/src/components/StockChart.jsx",
    "from": "engineRef.current.binder.paneBindings() : null",
    "to": "engineRef.current.binder.bindings() : null",
-   "rail": "cd app && npx vitest run src/components/StockChart.drawnPaneName.test.jsx"
+   "rail": "cd app && npx vitest run src/components/StockChart.everyIndicatorNamed.test.jsx"
   },
   {
    "id": "DA-24",
@@ -192,14 +160,6 @@
    "from": "return [...held, ...[...drawingAnchors]",
    "to": "return [...held, ...[]",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
-  },
-  {
-   "id": "DA-25",
-   "mutant": "a placeholder plot reads as switched off",
-   "file": "app/src/components/chart/engine/readout.js",
-   "from": " && p.legend && !plotHiddenAt(p, def, inputs))",
-   "to": " && p.legend)",
-   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
   }
  ]
 }

@@ -1,6 +1,6 @@
 // ⭐⭐ (2026-12-02) The inspector's "Change it in plain words" bar (gap 3 of the 36ca97db57 audit): where the Modify door
 // is open for this indicator, the words go through it (`definitionDoors.modify(defId, {seed})`), and the studio opens on
-// the indicator (its formula, or its saved script as the working script) and sends them. Elsewhere it stays "Soon".
+// the indicator (its formula, or its saved script as the working script) and sends them. Elsewhere it is not shown.
 // ⭐ (review of #3762, L9) words the door did not place are never dropped: they stay in the bar with the reason, and
 // the bar takes no more than the door's own seed cap. Behaviour only: the bar, wired to the real Modify door
 // (`pane/modifyDoor.js`) over a stand-in toolbar API.
@@ -44,11 +44,11 @@ describe('the plain-words bar', () => {
     expect(onSend.mock.calls).toEqual([['dashed, 150 days'], ['thicker']])
     expect(screen.queryByText('Soon')).toBeNull()
   })
-  it('CONTROL: with no door it is the disabled "Soon" placeholder it was', () => {
+  it('CONTROL: with no door there is no bar at all, not a disabled one', () => {
     bar(null)
     expect(screen.queryByTestId('inspector-plain-words')).toBeNull()
-    expect(screen.getByLabelText('Change Bar By Bar Sum in plain words (coming soon)').disabled).toBe(true)
-    expect(screen.getByText('Soon')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText('Soon')).toBeNull()
   })
   it('placed: the studio opens on THIS indicator and sends the words; the window closes and the bar empties', () => {
     const { toolbar, closeSettings } = wired({ ok: true, prefilled: true, draft: false, editing: true })

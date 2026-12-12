@@ -18090,7 +18090,7 @@ def alert_cannot_arm(result: Mapping[str, Any], working: Any = None) -> bool:
         try:
             ask()
         except aus.AdmissionRefused as exc:
-            return aus.UNSUPPLIED_DAILY_READ in str(exc)
+            return getattr(aus, "UNSUPPLIED_DAILY_READ", "daily-read:unsupplied") in str(exc)
         except Exception:                          # noqa: BLE001 -- a question about an offer never breaks a turn
             return False
         return False

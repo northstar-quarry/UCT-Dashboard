@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12) the ready-made parts of a JavaScript indicator (jsLane/prelude.js::__parts).",
+  "mutants": [
+    {
+      "id": "J1",
+      "mutant": "a half day closes at 16:00",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return half ? 780 : 960;",
+      "to": "return 960;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "knows each 13:00 close"
+    },
+    {
+      "id": "J2",
+      "mutant": "pre-market counts in the day's low",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "s.minute >= 570 && s.minute < closeMinute(s.day));",
+      "to": "s.minute < closeMinute(s.day));",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "30 minutes, extended hours, a half day"
+    },
+    {
+      "id": "J3",
+      "mutant": "the day before is the last one shown, whatever today is",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "copy(cur && cur.date < s.day ? cur : last)",
+      "to": "copy(last)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "30 minutes, extended hours, a half day"
+    },
+    {
+      "id": "J4",
+      "mutant": "a bar across the open is guessed at",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(q === 0 || cut === s.day)",
+      "to": "(q === 0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "60 minutes, one bar across the open"
+    },
+    {
+      "id": "J5",
+      "mutant": "a chart that starts inside a session guesses its low",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(q === 0 || cut === s.day)",
+      "to": "(cut === s.day)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "a chart that starts inside a session"
+    },
+    {
+      "id": "J6",
+      "mutant": "a level is known before its n bars",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "j = t - n, x",
+      "to": "j = t - n + 1, x",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "daily"
+    },
+    {
+      "id": "J7",
+      "mutant": "a broken level is kept",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (c0 !== null) m.held = m.held.filter",
+      "to": "if (false) m.held = m.held.filter",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "daily"
+    },
+    {
+      "id": "J8",
+      "mutant": "the farthest level is the answer",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "sign * (best - m.held[q]) > 0) best",
+      "to": "sign * (best - m.held[q]) < 0) best",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "daily"
+    },
+    {
+      "id": "J9",
+      "mutant": "a tie on the right is a swing",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "sign * (b - x) >= 0) ok = false",
+      "to": "sign * (b - x) > 0) ok = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "daily"
+    },
+    {
+      "id": "J10",
+      "mutant": "the size may cost more than the account",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));",
+      "to": "return whole((acct * risk / 100) / per);",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "never more than the account buys"
+    },
+    {
+      "id": "J11",
+      "mutant": "a stop on the wrong side gives a size",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (!(per > 0)) return null;\n",
+      "to": "    if (per === 0) return null;\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "a stop above a long"
+    },
+    {
+      "id": "J13",
+      "mutant": "a script's own `bar.day` cannot be set",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      set: function (v) { Object.defineProperty(bar, \"day\"",
+      "to": "      set: function (v) { if (false) Object.defineProperty(bar, \"day\"",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "keeps its own"
+    },
+    {
+      "id": "J14",
+      "mutant": "the new names show in Object.keys",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "{ value: v, writable: true, configurable: true, enumerable: false }); }",
+      "to": "{ value: v, writable: true, configurable: true, enumerable: true }); }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "its own top-level names"
+    },
+    {
+      "id": "J15",
+      "mutant": "a week has a day",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "gap > 2 * DAY ? null : \"daily\"",
+      "to": "gap > 2 * DAY ? \"daily\" : \"daily\"",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "weekly"
+    },
+    {
+      "id": "J12",
+      "mutant": "a share of nothing is 0",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "whole === null || whole === 0 ? null :",
+      "to": "whole === null ? null : whole === 0 ? 0 :",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "is nothing, never 0"
+    }
+  ]
+}
