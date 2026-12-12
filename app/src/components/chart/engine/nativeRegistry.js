@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { withMeaningfulReadings } from './memberReadings.js'
 import {
   validateDefinition,
   validateSourceReferents,
@@ -4037,12 +4038,12 @@ export function validateUserDefinitions(rawDefs) {
         killedIds.push(def.id)
         continue
       }
-      defs.push(def)
+      defs.push(withMeaningfulReadings(def))
       continue
     }
     // ⭐⭐ THE SCRIPT LANE (2026-11-29): its own clause, like the runtime lane's (`SUPPORTED_KINDS` stays the lane partition)
     if (kind === 'script') {
-      defs.push(withScriptReadings(def))   // its lines are named and valued in their pane, like any indicator's
+      defs.push(withMeaningfulReadings(withScriptReadings(def)))   // its lines are named and valued in their pane, like any indicator's
       continue
     }
     if (!SUPPORTED_KINDS.includes(kind)) {
@@ -4073,7 +4074,7 @@ export function validateUserDefinitions(rawDefs) {
         continue
       }
     }
-    defs.push(def)
+    defs.push(withMeaningfulReadings(def))
   }
 
   return { defs, errors, killedIds }

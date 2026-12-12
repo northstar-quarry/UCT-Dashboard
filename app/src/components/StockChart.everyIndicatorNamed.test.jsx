@@ -3,7 +3,7 @@
 // `display: none`, because the code that pins a pane's name looks for what drew there among the plotted series. So this
 // mounts the real chart on the real chart library and reads the row the member would see.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
-import { render, act, cleanup } from '@testing-library/react'
+import { fireEvent, render, act, cleanup } from '@testing-library/react'
 
 vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
@@ -104,5 +104,31 @@ describe('the price chart lists a member\'s indicator whatever it draws', () => 
   it('beside another of the same name, each row says which it is', async () => {
     const rows = await listedOnPrice({ id: 'u_boxes-a', body: BOX, more: silent }, { id: 'u_boxes-b', body: 'plot(close)' })
     expect(rows.some((t) => t.includes('Opening range #1')), JSON.stringify(rows)).toBe(true); expect(rows.some((t) => t.includes('Opening range #2')), JSON.stringify(rows)).toBe(true)
+  }, 30000)
+})
+
+describe('a hidden indicator can be brought back from the chart', () => {
+  /** [rows the price legend has for `name`, what pressing that row's Show saved as the indicator's `hidden`]. */
+  const controls = async (defId, name, hidden) => {
+    const cs = addInstance(mergeChartSettings(null), defId, registry.getDefinition)
+    const settings = { ...cs, indicatorInstances: cs.indicatorInstances.map((i) => (i.defId === defId ? { ...i, hidden } : i)) }
+    let saved = null
+    const view = render(<StockChart sym="AAPL" tf="D" barsOverride={BARS} settingsOverride={legendAlways(settings)} onSettingsPersist={(next) => { saved = next }} verticalLegend showDrawingTools />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 1500)) }); await hoverNewestBar()
+    // the workspace's legend (`verticalLegend`): the price chart's own stack, every pane's names apart from it
+    const all = [...view.container.querySelectorAll('[data-instance-id]')].filter((e) => e.textContent.includes(name))
+    const row = all.filter((e) => !e.closest('[class*="paneLegend"]'))
+    // the buttons sit beside the name, in the row that holds both
+    const show = row[0]?.parentElement.querySelector(`button[aria-label="Show ${row[0].textContent.trim()}"]`)
+    if (show) await act(async () => { fireEvent.click(show) })
+    return [row.length, saved ? !!saved.indicatorInstances.find((i) => i.defId === defId).hidden : 'no Show']
+  }
+  it('one with a pane to itself: its row is in the price legend while it is hidden, and only then', async () => {
+    expect(await controls('rsi', 'RSI', true)).toEqual([1, false]); cleanup(); expect(await controls('rsi', 'RSI', false)).toEqual([0, 'no Show'])
+  }, 30000)
+  it('a script that only draws, the same', async () => {
+    const door = memberPaneDefinition({ source: '//@version=5\nindicator("Only draws")\nr = close - open\nline.new(bar_index - 1, r[1], bar_index, r)', id: 'u_only-draws-hid', name: 'Only draws' })
+    const def = registry.installUserDefinitions([door.definition]).installed[0]
+    try { expect(await controls(def.id, 'Only draws', true)).toEqual([1, false]) } finally { registry.uninstallUserDefinition(def.id) }
   }, 30000)
 })

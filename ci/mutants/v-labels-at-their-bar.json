@@ -46,7 +46,7 @@
    "mutant": "two below one bar cover each other",
    "file": "app/src/components/chart/engine/objectCanvas.js",
    "from": "used + STACK_GAP",
-   "to": "-Infinity",
+   "to": "(-Infinity)",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
   },
   {

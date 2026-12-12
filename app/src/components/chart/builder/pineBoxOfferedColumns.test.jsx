@@ -43,7 +43,7 @@ const type = (text) => {
 beforeEach(() => { cleanup() })
 
 describe('the column count on screen is the count a member can use', () => {
-  it('⭐⭐ offers only the columns that read a bar, and says so in the legend', async () => {
+  it('⭐⭐ offers only the columns that read a bar, one radio each', async () => {
     // The engine's own view first, so the on-screen number is compared against a
     // measurement rather than against a number typed into this file.
     const out = translatePine(SRC)
@@ -54,14 +54,18 @@ describe('the column count on screen is the count a member can use', () => {
     render(<PineBox onPick={vi.fn()} />)
     type(SRC)
 
-    const legend = await screen.findByText(/This script offers/i)
-    expect(legend).toHaveTextContent(`This script offers ${screenable.length} columns`)
-    // ⛔ AND THE NUMBER IT MUST NOT SAY. Asserting only the right number passes
-    // against a box that happens to render a different count for another reason.
-    expect(legend).not.toHaveTextContent(`${withFormula.length} columns`)
+    // (2026-12-12, #5085) the legend speaks plainly and no longer states a count
+    // ("What it draws. Pick one to use it alone, for a scan:"), so the count on
+    // screen IS the radios: one per screenable column, never one per formula.
+    const legend = await screen.findByText(/^What it draws/i)
+    expect(legend).toHaveTextContent(/Pick one to use it alone/i)
+    expect(legend).not.toHaveTextContent(/\d+ columns/)
 
-    // One radio per screenable column — the count on screen, not just in the text.
-    expect(screen.getAllByRole('radio')).toHaveLength(screenable.length)
+    const radios = screen.getAllByRole('radio')
+    expect(radios).toHaveLength(screenable.length)
+    // ⛔ AND THE NUMBER IT MUST NOT BE. Asserting only the right count passes
+    // against a box that happens to render a different count for another reason.
+    expect(radios.length).not.toBe(withFormula.length)
   })
 
   it('⭐ every withheld plot is still SHOWN, with the reason it is not offered', async () => {
@@ -71,7 +75,7 @@ describe('the column count on screen is the count a member can use', () => {
 
     render(<PineBox onPick={vi.fn()} />)
     type(SRC)
-    await screen.findByText(/This script offers/i)
+    await screen.findByText(/^What it draws/i)
 
     const rows = out.outputs
       .map((o, i) => (o.formula && o.hidden ? i : -1))
