@@ -64,6 +64,7 @@ describe('an indicator that only draws keeps a series in its pane', () => {
       const a = t.binder.drawingAnchorOf(t.id); expect(a).toBeTruthy()
       expect(t.added.filter((x) => x.options.autoscaleInfoProvider && x.options.lineVisible === false)).toHaveLength(1); expect(t.added.find((x) => x.s === a).pane).toBe(1)
       expect(t.binder.bindings().some((b) => b.series === a)).toBe(false)
+      expect(t.binder.paneBindings().filter((b) => b.series === a)).toEqual([{ instanceId: t.id, plotKey: null, series: a }])
     } finally { t.end() }
   })
   it('it goes with the indicator, with a teardown, and never comes for a table or on the price chart', () => {

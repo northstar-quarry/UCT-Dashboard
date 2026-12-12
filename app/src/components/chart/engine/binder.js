@@ -3990,6 +3990,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  (`drawingAnchor.js`): `{series, times, shown, guides, range}`. Kept apart from `bindings()`: it has no value for a legend,
    *  an end label or a live writer to read. */
   const drawingAnchors = new Map()
+  /** `bindings()` and these: for a reader that asks only WHICH PANE an indicator is in, never for a value. */
+  function paneBindings() { return [...held, ...[...drawingAnchors].map(([instanceId, a]) => ({ instanceId, plotKey: null, series: a.series }))] }
   function drawingAnchorOf(instanceId) { const a = drawingAnchors.get(instanceId); return a ? a.series : null }
   const dropAnchor = (id) => {
     const a = drawingAnchors.get(id)
@@ -4238,5 +4240,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, teardown, bindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
+  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
 }

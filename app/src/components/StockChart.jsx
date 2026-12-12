@@ -19398,7 +19398,7 @@ function StockChartBody({
       // key drew, so there is no pane to label; `undefined` = cannot tell, keep
       // the slot.
       let drawnAt = rendererPaneIndexOf(key,
-        engineRef.current && engineRef.current.binder ? engineRef.current.binder.bindings() : null,
+        engineRef.current && engineRef.current.binder ? engineRef.current.binder.paneBindings() : null,
         chipPaneHostRef.current)
       // ⭐ UCT RS 3-14 — nothing drew, but the arrangement reserved this key's band
       // (an empty placeholder pane at its slot): label the band, so the member

@@ -176,6 +176,22 @@
    "from": "!String(def.id).startsWith('u_') ||",
    "to": "",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-23",
+   "mutant": "the name is hidden, as where nothing drew",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "engineRef.current.binder.paneBindings() : null",
+   "to": "engineRef.current.binder.bindings() : null",
+   "rail": "cd app && npx vitest run src/components/StockChart.scaleWatchWiring.test.js"
+  },
+  {
+   "id": "DA-24",
+   "mutant": "a reader of panes is not told of it",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "return [...held, ...[...drawingAnchors]",
+   "to": "return [...held, ...[]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
   }
  ]
 }
