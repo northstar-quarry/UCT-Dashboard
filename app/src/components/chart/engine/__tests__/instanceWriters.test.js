@@ -462,12 +462,15 @@ describe('⛔ the writer census (2a-12)', () => {
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceHidden', 'setInstanceInput',
-      'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceTablePanel',
+      'setInstanceVisibility',
     ])
     // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in
     // labelOverlapOptIn.test.jsx.
     // setInstancePlotLineStyle (visual step 7, 2026-12-08): one output's own Line style in the settings panel,
     // railed in plotLineStyle.test.js.
+    // setInstanceTablePanel (2026-12-12): "Table background", the panel behind a table that names none, railed in
+    // objectTableLook.test.js.
     // setInstancePinScale (#2828, 2026-11-27): the legend's "Pin to scale" (TradingView's Right / Left / No scale),
     // a deliberate new per-instance writer, railed in its own tests.
   })
