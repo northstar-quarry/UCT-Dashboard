@@ -1,0 +1,23 @@
+//@version=5
+indicator("UCTPROBE_VW_WEEK_MONTH_ON_INTRADAY", overlay = false)
+// WHEN A WEEKLY OR MONTHLY VALUE CHANGES ON AN INTRADAY CHART (2026-12-12). Ours, hand-written for the capture rig.
+// The daily look-ahead read changes at 09:30, not at the first pre-market bar (vw-daily-on-intraday); this asks the same of a
+// week's and a month's first morning. Capture on AMEX:SPY 60, 30 and 5, extended hours: several weeks, a month's first session.
+//   W01-W03 / M01-M03 the period before's high / low / close, look-ahead on · W04 / M04 the plain request (look-ahead off)
+//   W05 / M05 the period's own open, look-ahead on
+t = syminfo.tickerid
+on = barmerge.lookahead_on
+plot(request.security(t, "W", high[1], lookahead = on), "W01_prev_high")
+plot(request.security(t, "W", low[1], lookahead = on), "W02_prev_low")
+plot(request.security(t, "W", close[1], lookahead = on), "W03_prev_close")
+plot(request.security(t, "W", close), "W04_close_off")
+plot(request.security(t, "W", open, lookahead = on), "W05_open_on")
+plot(request.security(t, "M", high[1], lookahead = on), "M01_prev_high")
+plot(request.security(t, "M", low[1], lookahead = on), "M02_prev_low")
+plot(request.security(t, "M", close[1], lookahead = on), "M03_prev_close")
+plot(request.security(t, "M", close), "M04_close_off")
+plot(request.security(t, "M", open, lookahead = on), "M05_open_on")
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(dayofmonth, "A01_dayofmonth_CONTROL")
+plot(session.ismarket ? 1 : 0, "A02_ismarket_CONTROL")
+plot(barstate.isconfirmed ? 1 : 0, "A03_isconfirmed_CONTROL")
