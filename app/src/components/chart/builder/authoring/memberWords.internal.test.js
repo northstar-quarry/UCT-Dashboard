@@ -33,6 +33,12 @@ describe('internal:error in member words', () => {
     expect(TOOK_TOO_LONG).not.toMatch(/rephras/i)
   })
 
+  it('a script that was written and refused says so, and an outage stays an outage (2026-12-12)', () => {
+    const own = 'I wrote a script for this, but it did not pass my checks, so nothing changed. Ask again: a second try can get it right.'
+    for (const gate of ['model:js-shape', 'script:shape', 'script:rounds', 'converse:js-rounds', 'envelope:named-read-substituted']) expect(memberRefusal(gate, own), gate).toBe(own)
+    for (const gate of ['model:transport', 'model:unavailable']) expect(memberRefusal(gate, own)).toMatch(/briefly unavailable/)
+    expect(memberRefusal('model:js-shape', 'compute(): ReferenceError x')).not.toMatch(/ReferenceError/)
+  })
   it('a refused build whose server sentence is already first person is said as it is (audit D10)', () => {
     const own = "I looked back one bar more than the number of bars you asked for, so I changed nothing. Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
     expect(memberRefusal('envelope:within-off-by-one', own)).toBe(own)

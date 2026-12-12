@@ -6,8 +6,8 @@
    "id": "AE-1",
    "mutant": "the Pine writer is not given the working script or the edit task",
    "file": "api/services/script_conversation.py",
-   "from": "recent_turns_text(turns)\n                                                    + edit_text(prior, \"pine\") + kept_text(kept))}]",
-   "to": "recent_turns_text(turns) + kept_text(kept))}]",
+   "from": "recent_turns_text(turns)\n                                                    + edit_text(prior, \"pine\") + kept_text(kept) + from_js_text(from_js))}]",
+   "to": "recent_turns_text(turns) + kept_text(kept) + from_js_text(from_js))}]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "keeps_the_unchanged_parts"
   },

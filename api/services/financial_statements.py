@@ -612,6 +612,12 @@ def _edgar_rows(edgar: dict, basis: str, stmt: str) -> list:
     return rows
 
 
+def _month_end_day(month) -> str | None:
+    """"MM-DD", the last day of `month` (February as 28), the shape `fiscal_year_end` has; None for none."""
+    import calendar
+    return f"{month:02d}-{calendar.monthrange(2025, month)[1]:02d}" if month in range(1, 13) else None
+
+
 def _build_edgar(sym: str, edgar: dict) -> dict | None:
     """The payload from SEC EDGAR's company facts, the shape every other source
     has. None when it carries no statement rows."""
@@ -631,7 +637,9 @@ def _build_edgar(sym: str, edgar: dict) -> dict | None:
         "cik": edgar.get("cik"),
         "currency": edgar.get("currency"),
         "units": "reporting currency, absolute (EPS per share)",
-        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a else None),
+        # No 10-K yet (a new listing): the month its 10-Qs say the year ends, so its quarters can be placed.
+        "fiscal_year_end": (inc_a[0]["period"][5:] if inc_a
+                            else _month_end_day(edgar.get("year_end_month"))),
         "annual_periods": len(inc_a),
         "quarterly_periods": len(inc_q),
         "reported_keys": sorted({k for spec in es.STATEMENTS.values() for k, *_ in spec}),
