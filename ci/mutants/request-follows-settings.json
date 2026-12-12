@@ -9,7 +9,34 @@
       "from": "        if (inputs && typeof inputs === 'object') targetReader.inputValues = inputs\n",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
-      "expectRed": "the moved setting draws"
+      "expectRed": "timeframe by a checkbox"
+    },
+    {
+      "id": "Q2",
+      "mutant": "a setting handed as text is not placed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const handedText = has(inputs) && typeof inputs[name] === 'string'",
+      "to": "    const handedText = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
+      "expectRed": "timeframe by a list of words"
+    },
+    {
+      "id": "Q3",
+      "mutant": "inside a request a checkbox reads the author's default",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            if (set && set.type === 'num') return num(Number(set.value))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
+      "expectRed": "value by a checkbox"
+    },
+    {
+      "id": "Q4",
+      "mutant": "a stored true / false reaches the build as it is",
+      "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+      "from": "    const v = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw",
+      "to": "    const v = raw",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/requestFollowsSettings.test.js",
+      "expectRed": "stored as true / false"
     }
   ]
 }
