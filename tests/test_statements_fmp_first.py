@@ -642,6 +642,10 @@ def _fmp_payload(newest_quarter_reported, period=None):
     rows = [] if newest_quarter_reported is None else [
         {"period": period or fs._month_end_period(newest_quarter_reported),
          "reported_period": newest_quarter_reported, "values": {"revenue": 1.0}}]
+    # The quarters behind the newest: a full answer (an FMP answer under THIN_QUARTERS is checked
+    # against the filings daily, test_statements_outdated_copies.py).
+    rows += [{"period": "2020-03-31", "reported_period": "2020-03-31", "values": {"revenue": 1.0}}] * (
+        fs.THIN_QUARTERS - 1 if rows else 0)
     return {"ticker": "X", "income": {"annual": [], "quarterly": rows}, "meta": {"source": "FMP"}}
 
 
