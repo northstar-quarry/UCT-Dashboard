@@ -392,6 +392,7 @@
   "runtime:server-integrity",
   "runtime:server-output-absent",
   "runtime:start-latched-state",
+  "runtime:start-tainted",
   "runtime:statement",
   "runtime:strategy-chart",
   "runtime:strategy-markers-record",
