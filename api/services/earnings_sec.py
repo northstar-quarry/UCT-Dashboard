@@ -32,13 +32,19 @@ _NEAR_DAYS = 12                      # two sources' dates for one quarter's end
 TAGS = ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
         "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense")
 _URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/USD/{period}.json"
+_EPS_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/USD-per-shares/{period}.json"
+_EPS_KIND = "earnings_sec_eps"        # symbol -> {"2026-09-30": [diluted EPS as filed, ...]}
+EPS_TAGS = ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted")
+EPS_CENT = 0.005                      # one filed EPS figure is the shown one to the cent
+EPS_FIX = 0.05                        # a filed figure this close (and within 5%) replaces the shown one
+EPS_PENNIES = 0.02                    # or this close, whatever the size (NHTC: -$0.0448 shown, -$0.05 filed)
 
 
-def _frame(tag: str, period: str) -> list[dict]:
+def _frame(tag: str, period: str, url: str = _URL) -> list[dict]:
     """One line item, one period, every filer; [] where nobody has filed it."""
     from api.services.fundamentals_pit import sec_client
     try:
-        return sec_client.get_json(_URL.format(tag=tag, period=period)).get("data") or []
+        return sec_client.get_json(url.format(tag=tag, period=period)).get("data") or []
     except Exception as e:  # noqa: BLE001 -- a frame that cannot be read confirms nothing
         _log.debug("SEC frame %s %s: %s", tag, period, e)
         return []
@@ -104,9 +110,17 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
                     vals.append(v)
     if len(by_cik) < 1000:
         return {"companies": len(by_cik), "kept": False}      # the SEC did not answer: hold what we have
+    eps = _eps_frames(quarters, frame)
     n = 0
     floor = (today - timedelta(days=4 * 366)).isoformat()
     for sym, cik in tickers.items():
+        e_new = eps.get(int(cik))
+        if e_new:
+            e_held = snap_store.get(_EPS_KIND, sym)
+            e_old = e_held[0] if e_held else {}
+            e_merged = {e: v for e, v in {**e_old, **e_new}.items() if e >= floor}
+            if e_merged != e_old or (e_held and e_held[1] > 30 * 86400):
+                snap_store.put(_EPS_KIND, sym, e_merged, KEEP_DAYS * 86400)
         new = by_cik.get(int(cik))
         if not new:
             continue
@@ -117,7 +131,62 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
             snap_store.put(_KIND, sym, merged, KEEP_DAYS * 86400)
             n += 1
     snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", "")}, KEEP_DAYS * 86400)
-    return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole}
+    return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole, "eps_companies": len(eps)}
+
+
+def _eps_frames(quarters: list[str], frame=_frame) -> dict[int, dict[str, list[float]]]:
+    """{company: {quarter end: [diluted EPS as filed]}} for the quarters filed on their own. A fourth
+    quarter is not worked out from the year: a per-share figure does not subtract (the shares move)."""
+    out: dict = {}
+    for tag in EPS_TAGS:
+        for p in quarters:
+            try:
+                rows = frame(tag, p, _EPS_URL)
+            except TypeError:            # a frame reader that takes no address (tests): sales only
+                return {}
+            for r in rows:
+                try:
+                    cik, n, v = int(r["cik"]), _days(r["start"], r["end"]), float(r["val"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if 75 <= n <= 110:
+                    vals = out.setdefault(cik, {}).setdefault(r["end"], [])
+                    if v not in vals:
+                        vals.append(v)
+    return out
+
+
+def mark_eps(sym: str, quarters: list) -> None:
+    """Each quarter's GAAP diluted EPS against the figure the company filed for it, in place.
+
+    Equal to the cent: `eps_filed_checked: "sec"`. A cent or a few off (BAC's FY2026 Q2: $1.20 shown,
+    $1.21 filed): the filed figure is shown, `eps_gaap_source: "sec"`. GAAP diluted EPS has one
+    definition, so the filing settles it; but only that close (two cents, or five within 5%): further
+    is another share class, an ADS, or a split since, and the quarter is left as it is, unmarked.
+    Measured 2026-12-11 over the pack: 9,798 quarters agree, ~350 a few cents off, 858 left. Where the
+    record's EPS is the GAAP one (no consensus basis), `eps_actual` is what is compared."""
+    held = snap_store.get(_EPS_KIND, sym)
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    if not ends:
+        return
+    for q in quarters:
+        end = str(q.get("period_end") or "")[:10]
+        field = "eps_gaap" if q.get("eps_gaap") is not None else (
+            "eps_actual" if str(q.get("eps_basis") or "").startswith("gaap") else None)
+        if not field or len(end) < 10 or not q.get("reported"):
+            continue
+        shown = q[field]
+        vals = _filed(ends, end)
+        if not vals:
+            continue
+        near = min(vals, key=lambda v: abs(v - shown))
+        if abs(near - shown) <= EPS_CENT:
+            q["eps_filed_checked"] = "sec"
+        elif len({round(v, 2) for v in vals}) == 1 and (abs(near - shown) <= EPS_PENNIES + 1e-9 or (
+                abs(near - shown) <= EPS_FIX and abs(near - shown) <= 0.05 * max(abs(near), abs(shown)))):
+            q[field] = near
+            q["eps_gaap_source" if field == "eps_gaap" else "eps_source"] = "sec"
+            q["eps_filed_checked"] = "sec"
 
 
 def _filed(ends: dict, end: str) -> list:

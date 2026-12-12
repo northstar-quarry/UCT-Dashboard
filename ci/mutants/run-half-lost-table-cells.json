@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "RUN-HALF LOST TABLE CELLS (fix/run-half-lost-table-cells, canary strategy-003): a table cell at an address no host op names is the run's to write; every cell the host names is still compared. Each gate broken once must turn the rail red.",
+  "mutants": [
+    {
+      "id": "L1",
+      "mutant": "no cell is ever the run's alone (back to the headings)",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": "        const kept = rRest.cells.filter((c) => written.has(`${c.col},${c.row}`) || drew.has(`${c.col},${c.row}`))",
+      "to": "        const kept = rRest.cells",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfLostTableCells.test.js",
+      "expectRed": "drawn whole"
+    },
+    {
+      "id": "L2",
+      "mutant": "a cell the host names is dropped from the comparison too",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": "        const kept = rRest.cells.filter((c) => written.has(`${c.col},${c.row}`) || drew.has(`${c.col},${c.row}`))",
+      "to": "        const kept = rRest.cells.filter((c) => drew.has(`${c.col},${c.row}`))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfLostTableCells.test.js",
+      "expectRed": "did not write on these bars"
+    },
+    {
+      "id": "L3",
+      "mutant": "a computed address counts as known",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": "        if (c === null || r === null) known = false",
+      "to": "        if (c === null || r === null) known = known && true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfLostTableCells.test.js",
+      "expectRed": "a computed address"
+    },
+    {
+      "id": "L4",
+      "mutant": "a program that clears cells counts as known",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": " else if (op.k === 'clear' || op.k === 'clearcells' || op.k === 'mergecells') known = false",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfLostTableCells.test.js",
+      "expectRed": "clears cells"
+    },
+    {
+      "id": "L5",
+      "mutant": "the admission does not say the lost cells were the run's",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": "  const by = uncompared.length || lostCells ? admittedBy() : null",
+      "to": "  const by = uncompared.length ? admittedBy() : null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfLostTableCells.test.js",
+      "expectRed": "said so"
+    },
+    {
+      "id": "L6",
+      "mutant": "a cell the host drew is not compared when no op names it",
+      "file": "app/src/components/chart/engine/runHalfObjectRail.js",
+      "from": "        const kept = rRest.cells.filter((c) => written.has(`${c.col},${c.row}`) || drew.has(`${c.col},${c.row}`))",
+      "to": "        const kept = rRest.cells.filter((c) => written.has(`${c.col},${c.row}`))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalfObjectRail.test.jsx",
+      "expectRed": "a table cell's text is exact"
+    }
+  ]
+}

@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
-from api.services import door_self_verify
+from api.services import door_repair_log, door_self_verify
 from api.services import picture_parts
 from api.services import pine_authoring, strategy_authoring
 from api.services import cookbook
@@ -1152,6 +1152,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                              "reply": said},
                 "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
 
+    logged: Dict[str, int] = {}                     # (2026-12-12) the trace keys already there, for the repair log
     while attempts < MAX_SCRIPT_CALLS:
         if cancelled is not None and cancelled.is_set():
             return _refused("internal:timeout", **extra())
@@ -1161,6 +1162,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if dc.spend_for(user_id, market_date) >= cap_usd:
             return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
         attempts += 1
+        door_repair_log.note("script", attempts, messages, trace.get("script"), logged)
         from api.services import definition_conversation as _dcn
         request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
         try:
