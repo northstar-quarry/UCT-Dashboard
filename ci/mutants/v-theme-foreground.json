@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) chart.fg_color reads against the background.",
+  "mutants": [
+    {
+      "id": "TF-1",
+      "mutant": "the axis grey again",
+      "file": "app/src/components/chart/engine/objectTheme.js",
+      "from": "fg: foregroundOn(fg, bg), bg",
+      "to": "fg, bg",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/themeForeground.test.js",
+      "expectRed": "reads on the default chart"
+    },
+    {
+      "id": "TF-2",
+      "mutant": "the member's readable colour is replaced",
+      "file": "app/src/components/chart/engine/objectTheme.js",
+      "from": " || contrastRatio(fg, bg) >= READS",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/themeForeground.test.js",
+      "expectRed": "wherever that reads"
+    },
+    {
+      "id": "TF-3",
+      "mutant": "the light ink on a light chart",
+      "file": "app/src/components/chart/engine/objectTheme.js",
+      "from": ">= contrastRatio(PINE_FG[1], bg) ?",
+      "to": ">= 0 ?",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/themeForeground.test.js",
+      "expectRed": "too pale gets the dark one"
+    }
+  ]
+}
