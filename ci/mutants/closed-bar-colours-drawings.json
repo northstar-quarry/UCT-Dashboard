@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script checked on finished bars only draws its colours and drawings for every finished bar while the newest one forms, and nothing on the forming bar.",
+ "mutants": [
+  {
+   "id": "CB1",
+   "mutant": "the forming bar takes the last finished bar's colour",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "(i < col.length ? col[i] : NaN)",
+   "to": "(i < col.length ? col[i] : col[col.length - 1])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/div4RuntimeReadPaint.test.js",
+   "expectRed": "CLOSED-BAR HISTORY only"
+  },
+  {
+   "id": "CB2",
+   "mutant": "the colours run takes the forming bar as a finished one",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "const runBars = cut ? closedBarsOf(bars, rc.source) : bars",
+   "to": "const runBars = bars",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/div4RuntimeReadPaint.test.js",
+   "expectRed": "CLOSED-BAR HISTORY only"
+  },
+  {
+   "id": "CB3",
+   "mutant": "the drawings run takes the forming bar as a finished one",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "const runBars = cut ? closedBarsOf(bars, ro.source) : bars",
+   "to": "const runBars = bars",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
+   "expectRed": "CLOSED-BAR HISTORY only"
+  },
+  {
+   "id": "CB4",
+   "mutant": "the held drawings are not said",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "    if (cut) withNewestBarHeld(res, bars.length, cut)\n    return answered('served', null)",
+   "to": "    return answered('served', null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
+   "expectRed": "CLOSED-BAR HISTORY only"
+  },
+  {
+   "id": "CB5",
+   "mutant": "a corrected volume is taken for the same finished bars",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "for (let f = 0; f < 6; f += 1) if (!Object.is",
+   "to": "for (let f = 0; f < 5; f += 1) if (!Object.is",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyOnlyClosedBars.test.js",
+   "expectRed": "a tick that moves only the newest bar"
+  },
+  {
+   "id": "CB6",
+   "mutant": "a script reading the clock keeps its first answer until a bar closes",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "typeof source === 'string' && !source.includes('timenow')",
+   "to": "typeof source === 'string'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyOnlyClosedBars.test.js",
+   "expectRed": "a tick that moves only the newest bar"
+  }
+ ]
+}
