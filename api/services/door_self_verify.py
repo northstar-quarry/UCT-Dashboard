@@ -114,12 +114,22 @@ class Intent:
     constant_ok: bool = False
     #: (2026-12-11, REPORT-1200 aesthetics) the member asked for a mark on EVERY bar of a condition ("while", "each bar")
     every_bar: bool = False
+    #: (2026-12-11) the ask describes states that follow one another (a market state, stages, a regime that switches)
+    states: bool = False
+
+
+#: ⭐ (2026-12-11, gallery market-direction-ftd graded 30) words that describe STATES FOLLOWING ONE ANOTHER: a build for
+#: such an ask whose state colour sits on one value almost always is a state that, once entered, never leaves
+_STATES_RX = re.compile(r"\b(?:states?|stages?|regimes?|switch(?:es|ed)?\s+(?:it\s+)?(?:to|back)|turns?\s+(?:green|red|"
+                        r"back)|flips?\s+(?:to|back)|back\s+to|from\s+\w+(?:\s+\w+){0,3}\s+onward|follow-?through|"
+                        r"rally\s+attempt|uptrend|downtrend)\b", re.I)
 
 
 def intent_of(message: Any) -> Intent:
     """What the ask implies, by word rules only (deterministic)."""
     text = message if isinstance(message, str) else ""
     return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
+                  states=bool(_STATES_RX.search(text)),
                   every_bar=bool(_EVERY_BAR_RX.search(text)))
 
 
@@ -595,10 +605,44 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
         return {"outputs": outs, "drawings": None}
 
 
+#: (2026-12-11) a state colour on ONE value for at least this share of its coloured bars, over at least this many bars
+STATE_STUCK_SHARE = 0.9
+STATE_STUCK_MIN_BARS = 100
+#: the state colours a JavaScript build paints bar by bar (packed colour words in the run's columns)
+STATE_COLOUR_TYPES = ("background", "barcolor")
+
+
+def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """⭐⭐ (2026-12-11, gallery market-direction-ftd graded 30) A STATE THAT, ONCE ENTERED, ALMOST NEVER LEAVES. The FTD
+    build painted red on 715 of 735 coloured bars: the distribution days of the earlier decline stayed in its 25-bar
+    window, so each follow-through turned red on the next bar and red then held through whole uptrends. For an ask that
+    describes states following one another, a state colour with two or more colours on one of them for nearly every
+    coloured bar is a finding (the stage-scoped counter repair: `door_build_rules.STAGE_COUNTER_RULE`)."""
+    if not intent.states:
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type") not in STATE_COLOUR_TYPES or spec.get("hidden"):
+            continue
+        coloured = _finite(columns.get(key))
+        if len(coloured) < STATE_STUCK_MIN_BARS:
+            continue
+        counts: Dict[float, int] = {}
+        for v in coloured:
+            counts[v] = counts.get(v, 0) + 1
+        top = max(counts.values())
+        if len(counts) >= 2 and top >= STATE_STUCK_SHARE * len(coloured):
+            out.append(Finding("state-stuck", key,
+                               f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
+                               f"once entered it almost never leaves"))
+    return out
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
+             + check_states(meta, columns, intent)
              + check_crowded(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
@@ -647,12 +691,16 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    if any(f.code == "state-stuck" for f in findings):
+        from api.services import door_build_rules
+        hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
     if any(f.code == "part-offered" for f in findings):
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
     from api.services import door_lints
     for code, repair in (("from-high-lagged", door_lints.FROM_HIGH_REPAIR),
-                         ("first-event-latch", door_lints.LATEST_EVENT_REPAIR)):
+                         ("first-event-latch", door_lints.LATEST_EVENT_REPAIR),
+                         ("anchor-moves", door_lints.ANCHOR_LATEST_REPAIR)):
         if any(f.code == code for f in findings):
             hint += f" {repair}"
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
