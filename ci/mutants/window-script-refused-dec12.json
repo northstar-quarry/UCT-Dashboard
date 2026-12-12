@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the window says why a written script was refused.",
+ "mutants": [
+  {
+   "id": "WS-1",
+   "mutant": "a model gate's own reason is replaced by the generic line",
+   "file": "app/src/components/chart/builder/authoring/memberWords.js",
+   "from": "const SCRIPT_REFUSED_GATES = ['model:js-shape', 'converse:js-rounds']",
+   "to": "const SCRIPT_REFUSED_GATES = []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/memberWords.internal.test.js",
+   "expectRed": "a script that was written and refused says so, and an outage stays an outage (2026-12-12)"
+  },
+  {
+   "id": "WS-2",
+   "mutant": "plumbing on a model gate reaches the member",
+   "file": "app/src/components/chart/builder/authoring/memberWords.js",
+   "from": "SCRIPT_REFUSED_GATES.includes(g)) && /^(?:I|My) /.test(String(reason || ''))) return",
+   "to": "SCRIPT_REFUSED_GATES.includes(g)) && reason) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/memberWords.internal.test.js",
+   "expectRed": "a script that was written and refused says so, and an outage stays an outage (2026-12-12)"
+  }
+ ]
+}
