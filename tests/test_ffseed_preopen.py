@@ -87,6 +87,8 @@ def world(store, monkeypatch):
     monkeypatch.setattr(onemin, "_fetch", fetch1)
     monkeypatch.setattr(eth, "universe", lambda asof: [SYM])
     monkeypatch.setattr(eth, "_tries", {})
+    from api.services import ffseed_preopen
+    monkeypatch.setattr(ffseed_preopen, "_runs", {})          # (this process's count of turns: per test)
     r2 = {}
 
     def put(key, data, kind=None):
