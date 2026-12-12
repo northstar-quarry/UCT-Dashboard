@@ -67,6 +67,17 @@ def _status_words(cell: Mapping[str, Any]) -> str:
     return {"yes": "draws it", "limited": "within a limit", "no": "does not draw it"}.get(st, str(st))
 
 
+#: ⭐⭐ (2026-12-12, lane V, house style B and C; from the ten best and ten middling A2m builds) How a build looks when the member
+#: did not say. One rule for the three lanes: they share this block.
+LOOK_RULE = (
+    "HOW IT LOOKS, where the member did not say: (1) ONE STATE, ONE SIGNAL: a state the candles, a line or a histogram already "
+    "shows is not shown again by a background or by labels; add a background only when the member asks for a background, "
+    "shading or zones. (2) A background is a faint tint, 8 to 10 % ink (an alpha of 14 to 1A), and nothing at all for a "
+    "neutral state; a gradient background fades to nothing in its middle. (3) In one pane the main line has width 2 and its "
+    "average or signal line width 1, and lines differ in HUE, never two shades of one colour. Whatever the member asks for "
+    "wins: every state, shade, colour and width they name is drawn.")
+
+
 @functools.lru_cache(maxsize=4)
 def prompt_text(lane: str) -> str:
     """The registry as one compact block for ``lane``'s instructions ('' when the registry cannot be read)."""
@@ -99,6 +110,7 @@ def prompt_text(lane: str) -> str:
         rule += (" A Pine script here reads only the data its document lists: a served series it cannot read is said "
                  "as read by a formula or a JavaScript indicator, never as one UCT does not have.")
     lines.append(rule)
+    lines.append(LOOK_RULE)
     return "\n".join(lines)
 
 
