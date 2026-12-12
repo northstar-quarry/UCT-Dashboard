@@ -2091,6 +2091,8 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
  *  builds it, admits it (its kill list, allowlist and capability verdict) and draws the same picture
  *  (`costRoute.js::sameDrawnSurface`). Anything else keeps the host answer a member has today,
  *  carrying `costRoute` (why it stayed) for the census; nothing a member reads changes.
+ *  ⭐⭐ (2026-12-12) THE MOVE IS FOR THE CHART THAT STARTS AT THE LISTING. The run draws nothing on any other (every intraday
+ *  one), so there the chart draws this document's host form instead (`engine/ordinaryForm.js`), off the main thread.
  *  ⛔ Only while the runtime pane is on for THIS viewer (`runtimePaneEnabled`): with it off nothing is
  *  asked and the answer is byte-identical to before. */
 function routeByCost({ host, source, id, name, t, no }) {
@@ -2112,7 +2114,9 @@ function routeByCost({ host, source, id, name, t, no }) {
   // (`runtime:withheld-all`) kept it too (1).
   const move = costMoveOf(host, heldFull || run)
   if (!move.ok) return { ...host, costRoute: { moved: false, cost, code: move.code, why: move.why } }
-  if (run.ok) return { ...run, costRoute: { moved: true, cost } }
+  // ⭐⭐ (2026-12-12) with the host document it moved from: what a chart that does not start at the listing draws
+  // (`engine/ordinaryForm.js`), built once, here. It is never stored.
+  if (run.ok) return { ...run, costRoute: { moved: true, cost, ordinary: host.definition } }
   return { ...run, costRoute: { moved: false, cost, code: run.guard, why: run.reason } }
 }
 
