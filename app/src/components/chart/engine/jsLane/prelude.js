@@ -557,7 +557,11 @@ function __run(IN) {
     }
     if (t === "background" || t === "fill" || t === "barcolor") {
       // a colour, null / false (nothing on this bar), or undefined / true (the declared colour)
-      var paint = val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
+      // ⭐ (2026-12-12) EXCEPT A BACKGROUND: one the script leaves unset on a bar (the key absent, or undefined) shades nothing
+      // there. A session shade returned only on the bars it covers ('{ lunch: inLunch || undefined }', '{}' outside) painted
+      // every other bar with its colour too. 'true' or a colour still shades
+      var unset = val === undefined && t === "background";
+      var paint = unset ? null : val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
       if (t === "background" || t === "barcolor") { out[key][__i] = __pack(paint); return; }
       var a = od.between[0], b = od.between[1];
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
