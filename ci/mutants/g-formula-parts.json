@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) door_formula_parts: the model's declared parts are checked against the patch's structure; a repair never costs the good build.",
+ "mutants": [
+  {
+   "id": "FP-1",
+   "mutant": "a part left for later is accepted",
+   "file": "api/services/door_formula_parts.py",
+   "from": "p.get(\"reason\") in (None, \"later\")",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_PART_THE_PATCH\"",
+   "expectRed": "test_A_PART_THE_PATCH"
+  },
+  {
+   "id": "FP-2",
+   "mutant": "a level or a legend value is judged by its key",
+   "file": "api/services/door_formula_parts.py",
+   "from": " and shown in _BY_KEY:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_CONTROLS\"",
+   "expectRed": "test_CONTROLS"
+  },
+  {
+   "id": "FP-3",
+   "mutant": "a mark the ops never make is believed",
+   "file": "api/services/door_formula_parts.py",
+   "from": "not made & set(_MAKES[shown])",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_PART_THE_PATCH\"",
+   "expectRed": "test_A_PART_THE_PATCH"
+  },
+  {
+   "id": "FP-4",
+   "mutant": "a hidden line counts as drawn",
+   "file": "api/services/door_formula_parts.py",
+   "from": "elif shown == \"line\" and keys and",
+   "to": "elif False and keys and",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_LINE_WHOSE\"",
+   "expectRed": "test_A_LINE_WHOSE"
+  },
+  {
+   "id": "FP-5",
+   "mutant": "a limit the registry proves false is believed",
+   "file": "api/services/door_formula_parts.py",
+   "from": "== \"cannot_be_drawn\" and _drawable(p[\"part\"]):",
+   "to": "== \"x\":",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_LIMIT\"",
+   "expectRed": "test_A_LIMIT"
+  },
+  {
+   "id": "FP-6",
+   "mutant": "a repair no better replaces the build",
+   "file": "api/services/door_formula_parts.py",
+   "from": " and len(unbuilt(parts, envelope)) < before[\"missing\"]",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_REPAIR\"",
+   "expectRed": "test_A_REPAIR"
+  },
+  {
+   "id": "FP-7",
+   "mutant": "a repair that lost an output replaces the build",
+   "file": "api/services/door_formula_parts.py",
+   "from": "return same and",
+   "to": "return",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_REPAIR\"",
+   "expectRed": "test_A_REPAIR"
+  },
+  {
+   "id": "FP-8",
+   "mutant": "a repair with no list replaces the build",
+   "file": "api/services/door_formula_parts.py",
+   "from": " or not parts:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_REPAIR\"",
+   "expectRed": "test_A_REPAIR"
+  },
+  {
+   "id": "FP-9",
+   "mutant": "the list reaches the contract",
+   "file": "api/services/definition_conversation.py",
+   "from": "        candidate, asked_parts = door_formula_parts.take(candidate)\n",
+   "to": "        asked_parts = door_formula_parts.take(candidate)[1]\n",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_A_COMPLETE_LIST\"",
+   "expectRed": "test_A_COMPLETE_LIST"
+  },
+  {
+   "id": "FP-10",
+   "mutant": "the door never asks for the part",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if left:\n                spec_kept.extend([result, own_run, {\"missing\"",
+   "to": "            if False:\n                spec_kept.extend([result, own_run, {\"missing\"",
+   "rail": "python -m pytest tests/test_door_formula_parts.py -q -p no:cacheprovider -k \"test_THE_DOOR\"",
+   "expectRed": "test_THE_DOOR"
+  }
+ ]
+}

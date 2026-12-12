@@ -82,6 +82,7 @@ from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
+from api.services import door_formula_parts                      # ⭐⭐ (2026-12-12) the asked parts a patch declares, checked
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
@@ -533,8 +534,14 @@ def anthropic_tool() -> Dict[str, Any]:
             "applies and reads back any change. Put contract, baseRevision, disposition, "
             "ops and the other fields at the TOP LEVEL of this tool's input -- never "
             "nested inside another object such as \"args\"."),
-        "input_schema": _strip_meta(composed_schema()),
+        "input_schema": _with_parts(_strip_meta(composed_schema())),
     }
+
+
+def _with_parts(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """The model's copy with the asked-parts list (`door_formula_parts.FIELD`), taken off its answer before anything
+    reads it: the contract and the browser never hold it."""
+    return {**schema, "properties": {**schema["properties"], door_formula_parts.NAME: door_formula_parts.FIELD}}
 
 
 # --------------------------------------------------------------------------- #
@@ -19317,6 +19324,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if oversize is not None:
                 logger.warning("[converse] the answer was refused for its size on attempt=%d: %s", attempts, oversize)
                 return _refusal(SIZE_GATE, oversize, **extra)
+        candidate, asked_parts = door_formula_parts.take(candidate)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
         raw_patches.append(_canonical_ops(own_ops))
@@ -19702,6 +19710,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # own run is clean gets ONE repair for the spec's CONFIDENT findings while a call fits; this build is kept
         # (`_SPEC_KEPT`) and ships unless the repair passes the check AND runs. Nothing of the check reaches the reply.
         spec_kept = _SPEC_KEPT.get()
+        if spec_kept and len(spec_kept) > 2:               # ⭐⭐ (2026-12-12) the repair of an asked part left out
+            kept = turn == "patch" and door_formula_parts.keeps(asked_parts, envelope, own_run, spec_kept[2])
+            trace["parts_repair"] = "kept" if kept else "original"
+            if kept:
+                return result
+            return {**spec_kept[0], "tokens": tokens, "cost_usd": round(cost_usd, 6), "attempts": attempts}
         if spec_kept:
             if door_check.keeps_repair("formula", envelope if turn == "patch" else None, own_run,
                                        spec_kept[1], working):
@@ -19718,6 +19732,16 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] repair after attempt=%d gate=%s", attempts, door_check.GATE)
                 messages = _repair_turns(messages, msg, tool_input,
                                          _Refused(door_check.GATE, door_check.repair_note(found)))
+                continue
+            # ⭐⭐ (2026-12-12, fix lane G) ...and, on a NEW build, for an asked part its own list says is not there
+            left = door_formula_parts.unbuilt(asked_parts, envelope) if _view_is_empty(view) and not picture else []
+            if left:
+                spec_kept.extend([result, own_run, {"missing": len(left), "ran": own_run.ran,
+                                                    "outputs": door_formula_parts.outputs_of(envelope)}])
+                trace["parts_repair"] = "tried"
+                logger.info("[converse] repair after attempt=%d gate=%s", attempts, door_formula_parts.GATE)
+                messages = _repair_turns(messages, msg, tool_input,
+                                         _Refused(door_formula_parts.GATE, door_formula_parts.repair_note(left)))
                 continue
         return result
 
