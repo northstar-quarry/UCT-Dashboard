@@ -85,3 +85,16 @@ describe('what the door sends and what the dock shows', () => {
     expect(dockText({ kind: 'answer', lines: ['It is the close.'] }, { words }).steps).toEqual([])
   })
 })
+
+describe('the "Not included" list ends at its full stop, never at a capital (2026-12-12)', () => {
+  const made = (said) => dockText({ kind: 'script-js', said, jsScript: { runs: true }, lines: [] })
+  it.each([
+    ['Not included: the percent counted over S&P 500 members only, which UCT does not hold.', ['The percent counted over S&P 500 members only, which UCT does not hold']],
+    ["Not included: the high and low targets and each firm's own target, which UCT does not hold as chart series.", ["The high and low targets and each firm's own target, which UCT does not hold as chart series"]],
+  ])('%s', (line, items) => {
+    expect(made(`It draws the line. ${line}`).notIncluded).toEqual(items)
+    const t = made(`It draws the line. ${line} Want an alert on it?`)
+    expect(t.notIncluded).toEqual(items)
+    expect(t.text.join(' ')).toBe('It draws the line. Want an alert on it?')
+  })
+})
