@@ -64,6 +64,15 @@
       "to": "      case 'binary': return ['+', '-', '*', '/', '%', '>', '<'].includes(n.op) &&",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
       "expectRed": "W3N-D1d"
+    },
+    {
+      "id": "B9",
+      "mutant": "a read deeper than the captured x[1] is served again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "  const BLOCK_LOCAL_RUNS_BACK_MAX = 1\n",
+      "to": "  const BLOCK_LOCAL_RUNS_BACK_MAX = 64\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
+      "expectRed": "refused by name in the drawing build"
     }
   ]
 }

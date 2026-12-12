@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import door_repair_log, door_self_verify
+from api.services import kept_build
 from api.services import picture_parts
 from api.services import pine_authoring, strategy_authoring
 from api.services import cookbook
@@ -1028,6 +1029,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
+    detected: Dict[str, Any] = {}                   # this turn's scripts, each read once by the capability detector
 
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
@@ -1052,8 +1054,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
     reply_state: Dict[str, Any] = {"last_call_s": 0.0}   # (empty-reply class) the reply call's room
 
-    def ship(answer: Any, reply: str, pine: str) -> Dict[str, Any]:
-        """The script the member is answered with (a new one, or the changed working script)."""
+    def ship(answer: Any, reply: str, pine: str, held: bool = False) -> Dict[str, Any]:
+        """The script the member is answered with (a new one, or the changed working script). ``held`` (`kept_build`): the
+        same answer written with no further model call."""
         nonlocal cost_usd
         if other_read_repaired:
             trace["script"]["other_read"]["still_reads"] = (
@@ -1068,7 +1071,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # script itself (title, what it draws, its settings, where), never the fixed sentence
         # ⭐⭐ (2026-12-07, empty-reply class) first ONE cheap reply-only call while the turn has room (`script_reply`);
         # the template, with its fixed repaint / look-ahead sentences, only when that call is not made or says nothing
-        if not reply and pine:
+        if not reply and pine and not held:
             got = script_reply.model_reply(message, pine, "pine", last_call_s=reply_state["last_call_s"],
                                            user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                                            trace=trace["script"], cap_chars=pine_authoring.REPLY_MAX_CHARS)
@@ -1115,7 +1118,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # lone table, box or label are not asked the forming-bar question. Said here, it was said of
         # scripts that are drawn all session (the same evening's own in-session measurement).
         # ⭐ ONE detector run per script answer (2026-11-19): its set answers this and the admission below.
-        caps = pine_authoring.script_capabilities(pine)
+        # (2026-12-12) ...and one per script of the turn: the answer held for a cut turn (`hold`) is written by this too
+        if pine not in detected:
+            detected[pine] = pine_authoring.script_capabilities(pine)
+        caps = detected[pine]
         waits = pine_authoring.waits_for_the_bar(pine, caps=caps)
         trace["script"]["chars"] = len(pine)
         trace["script"]["reference"] = reference
@@ -1198,6 +1204,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                              "reply": said},
                 "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
+    def hold(answer: Any, reply: str, pine: str) -> None:
+        kept_build.hold(lambda: kept_build.restored(trace, "script", lambda: ship(answer, reply, pine, held=True)), "pine",
+                        verified(pine))
 
     logged: Dict[str, int] = {}                     # (2026-12-12) the trace keys already there, for the repair log
     while attempts < MAX_SCRIPT_CALLS:
@@ -1379,6 +1389,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
         hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        if problem is None:                        # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
+            hold(answer, reply, pine)
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
