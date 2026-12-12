@@ -82,7 +82,7 @@ TOOL = {
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
-            "parts": picture_parts.PARTS_FIELD,
+            **({} if picture_parts.SIMPLE else {"parts": picture_parts.PARTS_FIELD}),
         },
         "required": ["disposition", "reply", "not_built"],
     },
