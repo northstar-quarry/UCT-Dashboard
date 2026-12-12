@@ -699,6 +699,50 @@
    "formula_why": "the first breakout of each session only needs a per-session flag: say a script builds it",
    "pine_recipe": "opening-range",
    "js": "const s = bar.state, m = bar.session.minute, end = 570 + bar.input.minutes\nif (bar.session.isNew) { s.orHi = null; s.orLo = null; s.orUp = false; s.orDn = false }\nconst building = bar.session.regular && m !== null && m < end\nif (building) { s.orHi = Math.max(s.orHi ?? bar.high, bar.high); s.orLo = Math.min(s.orLo ?? bar.low, bar.low) }\nconst done = !building && bar.session.regular && m !== null && m >= end && s.orHi !== null\nconst breakout = done && !s.orUp && bar.close > s.orHi, breakdown = done && !s.orDn && bar.close < s.orLo\nif (breakout) s.orUp = true\nif (breakdown) s.orDn = true\nconst orHigh = s.orHi, orLow = s.orLo"
+  },
+  {
+   "id": "half_days_holidays",
+   "title": "Half days and sessions next to a market holiday",
+   "asks": [
+    "half day",
+    "half days",
+    "half-day",
+    "half-days",
+    "early close",
+    "early closes",
+    "shortened session",
+    "shortened sessions",
+    "market holiday",
+    "market holidays",
+    "holiday session",
+    "holiday sessions",
+    "holiday adjacent",
+    "holidays adjacent",
+    "around holidays",
+    "before a holiday",
+    "after a holiday",
+    "day before a holiday",
+    "day after a holiday"
+   ],
+   "structure": [
+    "scheduled close",
+    "missing weekday",
+    "drawn back once known"
+   ],
+   "params": {
+    "shadeOpacity": {
+     "type": "int",
+     "default": 80,
+     "min": 0,
+     "max": 100
+    }
+   },
+   "contract": "Never type a date. A half day is read from the day's scheduled close (UCT's calendar), known from its first bar. A holiday is a weekday with no session between two sessions. The session BEFORE one is known only when the next session opens: say it is shaded then, never live. Intraday charts only; a 1-minute chart gets no box.",
+   "formula": "half day: mod(dayclosetime / 3600, 24) < 19",
+   "formula_why": "the session before a holiday is drawn back over bars already past: a Pine script builds it",
+   "pine_recipe": null,
+   "pine": "// UCT's market calendar: the day's scheduled close is 16:00 New York (20 or 21 UTC), 13:00 on a half day (17 or 18)\nhalf = (time_close(\"D\") / 3600000) % 24 < 19\nday = time(\"D\")\nnewDay = ta.change(day) != 0\ngap = newDay ? math.round((day - day[1]) / 86400000) : 0\n// a Monday follows a Friday (3 days), any other weekday the day before: more is a missing weekday\nholiday = newDay and (dayofweek == dayofweek.monday ? gap > 3 : gap > 1)\nafter = ta.valuewhen(newDay, holiday ? 1 : 0, 0) == 1\n// the session BEFORE a holiday is known when the next one opens: a box over it, drawn back\nfirstBar = ta.valuewhen(newDay, bar_index, 1)\n// keep these two lines in this form: any other running high or low loses the boxes on a chart with a long history\nvar float dayHigh = na\nvar float dayLow = na\ndayHigh := newDay ? high : math.max(dayHigh, high)\ndayLow := newDay ? low : math.min(dayLow, low)\nif holiday and not na(firstBar)\n    box.new(firstBar, dayHigh[1], bar_index - 1, dayLow[1], border_color=color.gray, bgcolor=color.new(color.gray, 85))\nbgcolor(half ? color.new(color.orange, 80) : after ? color.new(color.gray, 80) : na)",
+   "js": "// a half day's scheduled close is not readable here: it shows only once the session has ended early (a Pine script shades it whole)\nconst s = bar.session, st = bar.state\nif (s.isNew) {\n  const days = st.day ? (Date.parse(s.day) - Date.parse(st.day)) / 86400000 : 0\n  st.after = s.weekday === 1 ? days > 3 : days > 1\n  st.day = s.day\n}\nconst afterHoliday = st.after === true"
   }
- ]
+]
 }
