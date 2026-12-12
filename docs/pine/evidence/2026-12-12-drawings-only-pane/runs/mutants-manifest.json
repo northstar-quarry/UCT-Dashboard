@@ -125,7 +125,7 @@
    "id": "DA-16",
    "mutant": "a symbol with no bars keeps the last one's times",
    "file": "app/src/components/chart/engine/binder.js",
-   "from": "for (const a of drawingAnchors.values()) { a.times = ''; attempt(() => a.series.setData(lwcSafeData([]))) }\n",
+   "from": "for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }\n",
    "to": "",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/drawingAnchor.test.js"
   },
@@ -144,6 +144,38 @@
    "from": "              if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })\n",
    "to": "",
    "rail": "cd app && npx vitest run src/components/StockChart.scaleWatchWiring.test.js"
+  },
+  {
+   "id": "DA-19",
+   "mutant": "a pane that only draws has no name",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "if (out.length === start) pushPaneName(inst)\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-20",
+   "mutant": "the name shows on the price chart too",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "!== 'pane') return\n",
+   "to": "=== 'x') return\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-21",
+   "mutant": "a plot that says to say nothing is named anyway",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " || (def.plots || []).some((p) => p && p.legend)) return",
+   "to": ") return",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
+  },
+  {
+   "id": "DA-22",
+   "mutant": "one of UCT's own is named this way",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "!String(def.id).startsWith('u_') ||",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/paneName.test.js"
   }
  ]
 }

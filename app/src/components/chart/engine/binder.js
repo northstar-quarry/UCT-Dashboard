@@ -4028,7 +4028,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times
-        attempt(() => a.series.setData(lwcSafeData(bars.map((b) => ({ time: adjustTime(b.t), value: 0 })))))
+        applySeriesData(a.series, bars.map((b) => ({ time: adjustTime(b.t), value: 0 })), bars)
       }
       const shown = ctx.indicatorsHidden !== true
       if (shown !== a.shown) { a.shown = shown; attempt(() => a.series.applyOptions({ visible: shown })) }
@@ -4222,7 +4222,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  pane rebuild. What it was handed is forgotten with the picture (`drawnFrom` / `drawnSym`, a queued set, the run
    *  data a reused run series is compared against), so that pass sets every series again, never `same`-skips one. */
   function blankSeries() {
-    for (const a of drawingAnchors.values()) { a.times = ''; attempt(() => a.series.setData(lwcSafeData([]))) }
+    for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)

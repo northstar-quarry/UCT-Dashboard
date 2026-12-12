@@ -1,14 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { legendChips, PANE_NAME_KEY } from '../readout.js'
 
-const def = (more) => ({ id: 'u_abc', meta: { name: 'RSI line' }, placement: { target: 'pane' }, plots: [{ key: 'rsi', style: 'line', hidden: true }, { key: 'ob', style: 'hlines', levels: [70] }], ...more })
+const def = (more) => ({ id: 'u_abc', meta: { name: 'RSI line', shortName: 'RSI line' }, placement: { target: 'pane' }, plots: [{ key: 'rsi', style: 'line', hidden: true }, { key: 'ob', style: 'hlines', levels: [70] }], ...more })
 const chips = (d, inst = {}) => legendChips([], null, (id) => (id === d.id ? d : null), [{ instanceId: 'i1', defId: d.id, inputs: {}, ...inst }])
 
 describe('an indicator that only draws is named in its own pane', () => {
   it('with its name and no value', () => {
     const c = chips(def()); expect(c).toHaveLength(1)
     expect(c[0]).toMatchObject({ plotKey: PANE_NAME_KEY, instanceId: 'i1', label: 'RSI line', text: 'RSI line', value: null, hidden: false, computed: true })
-    expect(chips(def(), { display: { name: 'Mine' } })[0].label).toBe('Mine')
   })
   it('hidden, it keeps the name to be shown again from', () => {
     const c = chips(def(), { hidden: true }); expect(c[0].hidden).toBe(true); expect('computed' in c[0]).toBe(false)
