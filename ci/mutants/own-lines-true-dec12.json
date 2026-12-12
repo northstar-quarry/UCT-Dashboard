@@ -1,25 +1,7 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "UCT's own two reply lines say what the member sees (2026-12-12, canary BASE): a build with no line is told by what it draws, and a two-line script's edit is no rewrite.",
+ "about": "UCT's own two reply lines say what the member sees (2026-12-12, canary BASE): a build with no line is told by what it draws, and a two-line script's edit is no rewrite. (OL-1, OL-2, OL-5 deleted 2026-12-12: the sentence they guarded is gone; a build that works is not reported on, see closing-line-dec12.json.)",
  "mutants": [
-  {
-   "id": "OL-1",
-   "mutant": "a build with no line is told as 0 lines again",
-   "file": "api/services/door_self_verify.py",
-   "from": "    if not lines:\n        drawn",
-   "to": "    if False:\n        drawn",
-   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"no_line_is_told\"",
-   "expectRed": "test_THE_FINDING_a_build_with_no_line_is_told_by_what_it_draws"
-  },
-  {
-   "id": "OL-2",
-   "mutant": "the drawing facts never reach the sentence",
-   "file": "api/services/door_self_verify.py",
-   "from": "verified_line(verdict.facts, (verdict.record or {}).get(\"drawings\"))",
-   "to": "verified_line(verdict.facts)",
-   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"no_line_is_told\"",
-   "expectRed": "test_THE_FINDING_a_build_with_no_line_is_told_by_what_it_draws"
-  },
   {
    "id": "OL-3",
    "mutant": "a two-line script's edit is called a rewrite",
@@ -37,15 +19,6 @@
    "to": "    rewrote = False and kept",
    "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"longer_script\"",
    "expectRed": "test_CONTROL_most_of_a_longer_script_rewritten_is_still_said"
-  },
-  {
-   "id": "OL-5",
-   "mutant": "a JavaScript build's total is said for every kind it draws",
-   "file": "api/services/door_self_verify.py",
-   "from": "(total if len(kinds) == 1 else None)",
-   "to": "total",
-   "rail": "python -m pytest tests/test_own_lines_true_dec12.py -q -p no:cacheprovider -k \"no_line_is_told\"",
-   "expectRed": "test_THE_FINDING_a_build_with_no_line_is_told_by_what_it_draws"
   },
   {
    "id": "OL-6",

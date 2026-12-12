@@ -1215,52 +1215,38 @@ def _where(facts: Mapping[str, Any]) -> str:
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
-def drawn_words(drawings: Any) -> str:
-    """What the run left on the chart beside its plots, from the engine's own drawing facts, or "" when there are none or
-    they are not known. Pine gives ``live``, a count by family; JavaScript a total ``count`` and the names in ``kinds``,
-    so a number is said there only when all of them are one kind."""
-    facts = drawings if isinstance(drawings, Mapping) else {}
-    counts, kinds, total = facts.get("live"), facts.get("kinds"), facts.get("count")
-    if not isinstance(counts, Mapping):
-        if not isinstance(kinds, (list, tuple)) or not isinstance(total, int) or total < 1:
-            return ""
-        counts = {k: (total if len(kinds) == 1 else None) for k in kinds}
-    said = [words if counts[family] is None else f"{counts[family]} {family if counts[family] == 1 else words}"
-            for family, words in _FAMILY_WORDS.items() if family in counts and counts[family] != 0]
-    return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
+#: a name a member did not write and would not say: a formula spelled out, a raw variable, a name cut short
+_RAW_NAME = re.compile(r"[()_=<>]|\b(?:at or (?:above|below)|crosses (?:above|below))\b.*\b(?:at or|and)\b|\b(?:vs|of|and|the|at|than)$")
+#: an event on more than this share of the bars is a STATE ("Volatility regime"), and a state is not said to have "fired"
+STATE_SHARE = 0.2
 
 
-def verified_line(facts: Mapping[str, Any], drawings: Any = None) -> str:
-    """The factual line of a clean run: counts and dates from the run only. (2026-12-12, canary BASE: 5 replies) a build
-    with no line to plot is told by what it draws, never as "0 lines plot with values", which reads as a fault."""
-    events = facts.get("events") or []
-    cells = facts.get("blank") or []
-    blank = (", ".join(f"`{b}`" for b in cells[:3]) + f" in the table {'is' if len(cells) == 1 else 'are'} blank on the newest bar"
-             if cells else "")
+def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
+    """What a clean run found that is worth knowing: when a signal last fired or that it has not, and a table value that is blank.
+    None when there is nothing to say. Counts and dates from the run only.
+    ⚰️ (2026-12-12, set A: 102 of 229 replies) "Checked on 260 AAPL daily bars: 0 lines plot with values and no look-ahead" closed every
+    other build: it told a member nothing, and read as a fault over a table that works.
+    ⛔ Its leads are `reply_claims.DOOR_LINE`'s: UCT's own words are never judged, or trimmed, as the assistant's."""
+    out = []
+    bars = facts.get("bars") or 0
     if facts.get("quiet"):
-        return f"Checked on {_where(facts)}: {facts['quiet']}" + (f"; {blank}" if blank else "") + "."
-    if events:
+        out.append(f"UCT's check: {facts['quiet']}.")
+    else:
+        events = [e for e in facts.get("events") or [] if not (bars and e["count"] > STATE_SHARE * bars)]
+        named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
+        said = named[:2] or (events[:1] if len(events) == 1 else [])
         parts = []
-        for e in events[:2]:
-            if e["count"]:
-                parts.append(f"`{e['label']}` fired {e['count']} time{'s' if e['count'] != 1 else ''}, most recently "
-                             f"{e['last']}")
-        if parts:
-            return f"Checked on {_where(facts)}: " + "; ".join(parts) + (f"; {blank}" if blank else "") + "."
-    lines = facts.get("lines") or 0
-    tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
-    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
-    if facts.get("cells"):
-        # ⚰️ (2026-12-12) a table was checked as "0 lines plot with values": nothing was said of what the member looks at
-        n = facts["cells"]
-        shown = blank or ("the table's value shows" if n == 1 else f"all {n} table values show")
-        return f"Checked on {_where(facts)}: " + (f"{plotted} with values, and " if lines else "") + f"{shown}."
-    if not lines:
-        drawn = drawn_words(drawings)
-        if drawn:
-            return f"Checked on {_where(facts)}: it draws {drawn}{', with no look-ahead' if tail else ''}."
-        return f"Checked on {_where(facts)}: it runs with no error{tail}."
-    return f"Checked on {_where(facts)}: {plotted} with values{tail}."
+        for e in said:
+            name = f"`{e['label']}`" if e in named else "it"
+            parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
+                         f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
+        if parts and bars and facts.get("tf"):
+            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+    cells = facts.get("blank") or []
+    if cells:
+        out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
+                   + f" in the table {'is' if len(cells) == 1 else 'are'} blank.")
+    return " ".join(out) or None
 
 
 #: ⭐⭐ (2026-12-11, set A g07 pine_edit-009 / drawing_set-014) THE MEMBER'S WORDS FOR A REFUSAL. The chart door's own
@@ -1419,6 +1405,40 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
     return f"A choice for you: {member_sentence(verdict.advice[0])}."
 
 
+#: a UCT series that starts inside this many days is one whose start a member sees as a half-empty pane
+SHORT_SERIES_DAYS = 730
+
+
+def published_from(metric: Any) -> Optional[str]:
+    """The first day UCT publishes this series for (the chart's own reader), or None."""
+    from api.services import breadth_published
+    pts = breadth_published.published_series(metric)
+    return str(pts[0][0])[:10] if pts else None
+
+
+def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[str]:
+    """⭐⭐ (2026-12-12, set A breadth-005 / -010 / -024 / -030) WHERE THE DATA STARTS, said where it matters: a build that reads one of
+    UCT's own market series whose published history is shorter than the chart's. ``built`` is the patch, or a script's source. The
+    check cannot run such a build (it has no such bars), so nothing else says it. Never raises."""
+    try:
+        from api.services import breadth_symbols
+        text = built if isinstance(built, str) else json.dumps(built or {})
+        used = {w for w in re.findall(r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]{2,11}(?![A-Za-z0-9_])", text) if w in breadth_symbols.SYMBOLS}
+        starts = []
+        for ticker in sorted(used)[:8]:
+            first = published_from(breadth_symbols.SYMBOLS[ticker].get("metric"))
+            if first:
+                starts.append(_dt.date.fromisoformat(first))
+        if not starts:
+            return None
+        day, now = max(starts), today or _dt.datetime.now(_ET).date()
+        if (now - day).days > SHORT_SERIES_DAYS:
+            return None
+        return f"UCT's data for this starts on {day.day} {day.strftime('%b %Y')}, so it draws nothing before then."
+    except Exception:                                  # noqa: BLE001 -- a note is never a failure
+        return None
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
@@ -1426,8 +1446,7 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
         return None
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
-    offer = advice_line(verdict)
-    return verified_line(verdict.facts, (verdict.record or {}).get("drawings")) + (f" {offer}" if offer else "")
+    return " ".join(x for x in (verified_line(verdict.facts), advice_line(verdict)) if x) or None
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
@@ -1619,7 +1638,10 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
     for key, spec in outs.items():
         if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
             fired = _fired(columns.get(key))
-            last = _day(bar_date(bars[fired[-1]].get("t"))) if fired and fired[-1] < len(bars) else None
+            on = bar_date(bars[fired[-1]].get("t")) if fired and fired[-1] < len(bars) else None
+            last = _day(on) if on else None
+            if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
+                last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
             events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last})
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),

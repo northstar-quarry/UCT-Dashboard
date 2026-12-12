@@ -85,3 +85,14 @@ describe('what the door sends and what the dock shows', () => {
     expect(dockText({ kind: 'answer', lines: ['It is the close.'] }, { words }).steps).toEqual([])
   })
 })
+
+describe('"not run on a chart yet" is never said of a script UCT\'s own check ran (2026-12-12)', () => {
+  const entry = (extra) => ({ kind: 'script', said: 'Marks each breakout.', lines: [NOT_RUN_HEADLINE], script: { pine: 'x', runs: false }, ...extra })
+  it('the answer\'s own facts say it ran, whatever its words say', () => {
+    expect(dockText(entry({ verified: { bars: 260 } })).notes).toEqual([])
+  })
+  it('CONTROL: with no such run, it is said', () => {
+    expect(dockText(entry({})).notes).toHaveLength(1)
+    expect(dockText(entry({ verified: { bars: 0 } })).notes).toHaveLength(1)
+  })
+})

@@ -1201,8 +1201,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         verdict = verified(pine)
         trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
-        if checked and checked not in said:
-            said = said_with_line(said, checked)
+        for note in (checked, None if prior else door_self_verify.data_start_line(pine)):   # (an edit does not say it again)
+            if note and note not in said:
+                said = said_with_line(said, note)
         dropped = door_self_verify.dropped_line(verdict)   # (2026-12-10) what the engine could not reproduce
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
