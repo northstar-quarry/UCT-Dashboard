@@ -22,8 +22,8 @@
    "id": "P3",
    "mutant": "the both-sides check is not sent to the one repair",
    "file": "api/services/definition_conversation.py",
-   "from": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides\n                    + unshown)",
-   "to": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)\n                    + unshown)",
+   "from": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides\n                    + unshown + looks)",
+   "to": "        findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan)\n                    + unshown + looks)",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_one_repair_carries_the_missing_side"
   },
   {

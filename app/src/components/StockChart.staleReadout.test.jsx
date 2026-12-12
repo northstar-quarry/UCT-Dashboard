@@ -89,7 +89,7 @@ vi.mock('../context/AuthContext', () => ({
 vi.mock('../utils/barsIDB', async (importOriginal) => ({
   ...(await importOriginal()),
   idbGet: async () => null, idbPut: async () => {}, mergeDelta: (_a, b) => b,
-  idbDelete: async () => {}, idbDeleteIntraday: async () => {}, idbCountKeys: async () => 0,
+  idbDelete: async () => {}, idbDeleteIntraday: async () => {}, idbCountPresent: async () => 0,
   idbImportPack: async () => {}, idbApplyDelta: async () => {}, idbPutMonotonic: async () => {},
   _findRecentBarByT: () => null, _closeMismatch: () => false,
   // BarStore persist (P3-S1 review fix 6): the deep-history segment + hole detector.

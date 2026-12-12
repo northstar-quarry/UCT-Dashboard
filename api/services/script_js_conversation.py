@@ -361,7 +361,32 @@ def with_placement_note(reply: str, source: Any) -> str:
         return reply
     if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
         return reply
+    if not next_schedule_value_used(source):          # (gallery bo5) a read only tested for being there draws nothing
+        return reply                                   # for the next report: the note would describe another build
     return f"{reply} {FUTURE_DATE_NOTE}".strip()
+
+
+def next_schedule_value_used(source: Any) -> bool:
+    """Does the program USE a next-schedule read's value (in arithmetic, an argument, a comparison with a number), not
+    only test that it is there (``nx !== null``)? (gallery best-of-5, anchored-vwap-earnings: the next-report read only
+    set a "has earnings" flag, and the reply still said what it draws for the next scheduled report.)"""
+    try:
+        code = _code_views(source)[0]                  # comments out, the read's quoted name kept
+        for read in future_schedule_reads(source):
+            q = re.escape(read)
+            names = re.findall(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*bar\s*\.\s*data\s*\(\s*['\"`]" + q, code)
+            direct = len(re.findall(r"bar\s*\.\s*data\s*\(\s*['\"`]" + q + r"['\"`]\s*\)", code)) - len(names)
+            if direct > 0:
+                return True
+            for name in names:
+                n = re.escape(name)
+                rest = re.sub(r"\b" + n + r"\s*[!=]==?\s*(?:null|undefined)\b|\b(?:null|undefined)\s*[!=]==?\s*" + n + r"\b",
+                              " ", code)
+                if len(re.findall(r"(?<![\w$.])" + n + r"(?![\w$])", rest)) > 1:   # more than its own declaration
+                    return True
+        return False
+    except Exception:                                  # noqa: BLE001 -- the note as before
+        return True
 
 
 # ⭐⭐ (2026-12-04, frontier F025, the JavaScript lane's half) A PROGRAM THE ASSISTANT WROTE IS RUN BEFORE IT IS OFFERED.

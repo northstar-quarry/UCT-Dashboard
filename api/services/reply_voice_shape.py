@@ -207,3 +207,43 @@ def shaped(said: Any, message: Any, *, lane: Optional[str], built: Any, first: b
         return out
     except Exception:                                  # noqa: BLE001
         return said
+
+
+# ── ⭐⭐ (2026-12-11, gallery best-of-5, anchored-vwap-earnings: "Since that is when the figure becomes known.") WHOLE ───
+# SENTENCES ONLY. A clause left alone (cut from its sentence by a pass, or written so) is an orphan: a subordinate opening
+# with no main clause ("Since …", "Because …", "Which …", "So that …"). It is joined
+# back to the sentence before it when that is the reply's own, else dropped.
+
+_ORPHAN = re.compile(r"^(?:since|because|which|so\s+that|whereas|although|though|and|but|or|nor)\b", re.I)
+
+
+def is_orphan(sentence: str) -> bool:
+    """A sentence that is not whole: it opens with a subordinating or joining word and has no comma to hang a main
+    clause on ("Since that is when the figure becomes known.")."""
+    s = sentence.strip()
+    if not s or not s[0].isalpha() or s[0].islower() or s.endswith("?"):   # "Which one do you mean?" is whole
+        return False                                   # (a lower-case start is most often a split inside a name)
+    return bool(_ORPHAN.match(s)) and "," not in s and len(s) < 120
+
+
+def whole_sentences(text: Any) -> Any:
+    """``text`` with every orphan joined to the reply's own sentence before it (", since …"), or dropped when there is
+    none. UCT's own lines are left as they are. Never raises."""
+    if not isinstance(text, str) or not text.strip():
+        return text
+    try:
+        from api.services import reply_claims, reply_voice
+        out: List[str] = []
+        for s in (x.strip() for x in reply_voice.sentences(text)):
+            if not s:
+                continue
+            if reply_claims.DOOR_LINE.search(s) or not is_orphan(s):
+                out.append(s)
+                continue
+            prev = out[-1] if out else ""
+            if prev and prev.endswith(".") and not prev.endswith("?") and not reply_claims.DOOR_LINE.search(prev):
+                out[-1] = prev[:-1] + ", " + s[:1].lower() + s[1:]
+            # an orphan with nothing of the reply's own before it says nothing: dropped
+        return " ".join(out)
+    except Exception:                                  # noqa: BLE001
+        return text

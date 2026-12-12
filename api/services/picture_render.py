@@ -84,7 +84,7 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
             a.tick_params(colors="#888", labelsize=7)
             a.grid(color="#222a38", lw=0.5)
         price, pane = axes[0], axes[-1]
-        ind = pane if own else price
+        ind0 = ind = pane if own else price
 
         def col(key: str) -> List[Optional[float]]:
             return [_num(v) for v in (columns.get(key) or [])[s0:end]] + [None] * max(0, len(B) - len((columns.get(key) or [])[s0:end]))
@@ -112,6 +112,8 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
                     if c is not None:
                         bar_paint[i] = _hex(c)
         for key, spec in outs.items():        # backgrounds behind everything
+            # ⭐⭐ (round 7) an output of a part drawn on price (`_pane`, a formula build with a script beside it) stays there
+            ind = price if spec.get("_pane") == "price" else ind0
             if spec.get("type") == "background" and not spec.get("hidden"):
                 vals, cs = columns.get(key) or [], ccol(key)
                 for i in xs:
@@ -126,6 +128,7 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
             price.add_patch(Rectangle((i - 0.3, min(b["o"], b["c"])), 0.6, max(abs(b["c"] - b["o"]), 1e-9), color=c))
         for key, spec in outs.items():
             t = spec.get("type", "line")
+            ind = price if spec.get("_pane") == "price" else ind0
             if spec.get("hidden") or t in ("value", "background", "candles"):
                 continue
             c0 = _hex(spec.get("color"))
@@ -180,6 +183,7 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
             if t == "area":
                 ind.fill_between(xs, [x if x is not None else float("nan") for x in v], 0, color=c0, alpha=0.2, lw=0)
         for d in drawings:
+            ind = price if d.get("_pane") == "price" else ind0
             k, p = d.get("kind"), d.get("props") or {}
             try:
                 if k == "box":

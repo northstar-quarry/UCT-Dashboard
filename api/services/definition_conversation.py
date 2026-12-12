@@ -597,6 +597,11 @@ GUARD_AUDIT: Mapping[str, str] = {
         "apply"),
     # ⭐⭐ (2026-12-04 verify, a sealed run) a reply that says something drawn was removed, over a patch that removes
     # nothing drawn (a WORDING gate: soft on the last attempt, the build ships and the reply is corrected)
+    # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
+    # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
+    "envelope:unasked-removal": (
+        "the assistant changed more than was asked (its edit also took away part of the indicator you did not ask "
+        "to remove), so nothing was offered to apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -6252,6 +6257,21 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
+    anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
+    (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
+    from api.services import edit_preserve
+    lost = edit_preserve.unasked_removals(envelope, message, view)
+    if not lost:
+        return
+    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
+                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     """⭐⭐ (2026-12-04 verify) A change whose reply says it removed something, over a patch that removes or hides
     nothing the view draws (`removes_something_drawn`), is sent back with what is still drawn and how to remove it. A
@@ -6852,6 +6872,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "event-as-state",
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
                                                "removal-unmade",
+                                               # (2026-12-11) an add-only follow-up keeps what it did not name
+                                               "unasked-removal",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
                                                # (2026-12-10, capability registry) a false limit's sentence is cut
@@ -17218,7 +17240,8 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
 
 
 def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
-                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None) -> Any:
+                   cancelled: Optional[threading.Event] = None, plan: Any = None, compare: Any = None,
+                   look: Any = None) -> Any:
     """⭐⭐ (2026-12-10, picture round 2) A SCRIPT BUILT FROM A PICTURE, CHECKED AGAINST THE PICTURE'S PARTS.
 
     The lane listed the picture's parts (`picture_parts.PARTS_FIELD`). A part it says it draws whose kind the source never
@@ -17239,8 +17262,11 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         sides = pp.symmetry_findings(source, words, plan)
         # ⭐⭐ (2026-12-11, picture round 6) the PICTURE's parts (read before the build) whose kind the source never draws
         unshown = pp.plan_missing_findings(source, plan, words)
+        # ⭐⭐ (2026-12-11, picture round 7) the picture's LOOKS: a colour that switches drawn in one colour, and levels
+        # the picture breaks into segments drawn joined (`look`: the build run on the chart's bars)
+        looks = pp.switch_findings(source, plan) + (list(look(result) or []) if callable(look) else [])
         findings = (pp.shape_findings(source, words, parts) + pp.extra_findings(source, words, plan) + sides
-                    + unshown)
+                    + unshown + looks)
         # ⭐⭐ (2026-12-10, picture round 5) RENDER AND COMPARE: the build drawn next to the member's picture, made only
         # while the repair it feeds still fits the turn. ⭐⭐ (round 6, the turn's time) not made when every part the
         # picture shows is settled by its presence and the checks above agree; a compare ALONE sends the build to the
@@ -17256,7 +17282,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
         findings += compared
         if (missing or findings) and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["picture_repair"] = {"missing": len(missing), "shapes": len(findings), "sides": len(sides),
-                                       "unshown": len(unshown), "compared": bool(compared)}
+                                       "unshown": len(unshown), "looks": len(looks), "compared": bool(compared)}
             again = redo(pp.repair_note(missing, findings),
                          {"lane": CARRIED_JS if lane == "js" else CARRIED_PINE, "source": source,
                           "name": script.get("name") or ""})
@@ -17408,6 +17434,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             """⭐⭐ (round 5) this build rendered on the chart's bars beside the member's picture (`picture_compare`)"""
             return _picture_compare(picture, built, chart, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
 
+        def look(built: Any) -> Any:
+            """⭐⭐ (round 7) the build run on the chart's bars, read against the picture's looks (no model call)"""
+            from api.services import picture_compare as _pc
+            return _pc.break_findings(built, chart, picture.get("plan"))
+
         def formula_turn(*args: Any, **kwargs: Any) -> Dict[str, Any]:
             token = _PICTURE_FORMULA.set(True)
             try:
@@ -17422,14 +17453,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return picture_review(out, words, lambda note, prior: sc.script_turn(
                 note, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                 contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, prior=prior, picture=picture),
-                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
+                trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                look=look)
 
         def js(refused_js=None, keep=None, words=words, prior=js_prior):
             out = plain_js(refused_js, keep, words, prior)
             if refused_js is not None or prior is not None:
                 return out
             return picture_review(out, words, lambda note, carried_prior: plain_js(None, None, note, carried_prior),
-                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare)
+                                  trace=trace, cancelled=cancelled, plan=picture.get("plan"), compare=compare,
+                                  look=look)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -17706,9 +17739,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped
-        return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
-                                     bench_empty=True, picture=picture)
+        paired = with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                       calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                       bench_empty=True, picture=picture)
+        if picture and js_open and _view_is_empty(view):
+            # ⭐⭐ (2026-12-11, picture round 7) the formula build AND the script beside it, drawn as one picture and
+            # checked like any formula build of a picture (round 6 never looked at this pair: R6b's 5 Pine builds)
+            paired = formula_picture_check(paired, compare, js, trace=trace, cancelled=cancelled)
+        return paired
     if picture and js_open and _view_is_empty(view):
         # ⭐⭐ (2026-12-11, picture round 6) A FORMULA BUILD OF A PICTURE IS LOOKED AT TOO: rendered beside the picture,
         # and one scoring under `picture_compare.REPAIR_BELOW` is built again in the JavaScript lane (with its own
@@ -19424,6 +19462,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
+            envelope = fail_soft(envelope, check_unasked_removals, message, view,
+                                 final=soft_final, softened=kept_softened)
+            if kept_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing

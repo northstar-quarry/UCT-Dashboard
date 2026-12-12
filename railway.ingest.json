@@ -20,6 +20,7 @@
       "api/services/vendor_socket_guard.py",
       "api/services/bars_live_ingest.py",
       "api/services/minute_frame_publisher.py",
+      "api/services/vendor_minutes.py",
       "api/services/minute_frames.py",
       "api/services/live_price_source.py",
       "api/services/vendor_symbols.py",

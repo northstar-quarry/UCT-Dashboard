@@ -7,7 +7,9 @@ const AHEAD = 4
 const DAY = 86400000
 
 const place = q => q.fiscal_year * 4 + q.fiscal_quarter
-const label = q => `${q.fiscal_year} Q${q.fiscal_quarter}`
+// A twice-a-year reporter's periods are halves (the record's `period_months`): its Q2 and Q4 are H1, H2.
+const label = q => (q.period_months === 6 && (q.fiscal_quarter === 2 || q.fiscal_quarter === 4)
+  ? `${q.fiscal_year} H${q.fiscal_quarter / 2}` : `${q.fiscal_year} Q${q.fiscal_quarter}`)
 const to = (v, places) => (v == null ? null : Number(Number(v).toFixed(places)))
 
 /** Quarters behind a typical filer, which has reported by 60 days after its quarter ends. */
