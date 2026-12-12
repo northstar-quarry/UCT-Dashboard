@@ -4,8 +4,8 @@
   "mutants": [
     {"id": "AS-1", "mutant": "a JS area is drawn as a plain line",
      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
-     "from": "plots.push(o.type === 'area' ? { ...base, style: 'area',",
-     "to": "plots.push(o.type === 'area' ? { ...base, style: 'line',",
+     "from": "if (o.type === 'area') plots.push({ ...base, style: 'area',",
+     "to": "if (o.type === 'area') plots.push({ ...base, style: 'line',",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLineStyle.test.js", "expectRed": "area"},
     {"id": "AS-2", "mutant": "a step cannot be a fill edge",
      "file": "app/src/components/chart/engine/jsLane/prelude.js",
