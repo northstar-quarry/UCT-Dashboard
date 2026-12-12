@@ -1,24 +1,24 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Diag 262168a, timeframe misparse: a bare lowercase m beside a number is ambiguous (months or minutes, 'the 6m high'); the preflight reads it as a minute chart only when the words around it say so ('5m bars', 'use the 5m'), otherwise the model reads it. Server and browser hold the same rule. Every rule, broken once, must turn its rail red.",
+  "about": "Diag 262168a, timeframe misparse, then #4943 (2026-12-12): the pre-flight refuses no timeframe at all, in either language; a named timeframe is the model's to read. The old TF-1 and TF-2 broke the lowercase-m reading, which went with the refusal it fed; these bring the refusal itself back. Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "TF-1",
-      "mutant": "the server reads every bare lowercase m as minutes again",
+      "mutant": "the server refuses a minute timeframe by its words again",
       "file": "api/services/conversation_preflight.py",
-      "from": "        if unit == \"m\" and not (res[\"minute_letter_after\"].search(message[m.end():])",
-      "to": "        if False and not (res[\"minute_letter_after\"].search(message[m.end():])",
+      "from": "    # \u2b50\u2b50 (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE.",
+      "to": "    if re.search(r\"\\b\\d+\\s*-?(?:m|min|minute)s?\\b\", message) and chart.get(\"tf\") in (\"D\", \"W\", \"M\"):\n        return {\"gate\": GATE_TIMEFRAME, \"detail\": \"x\", \"reason\": \"x\"}\n    # \u2b50\u2b50 (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE.",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_exam_classes_dec6b.py",
-      "expectRed": "bare_lowercase_m_goes_to_the_model"
+      "expectRed": "minutes_reach_the_model_too"
     },
     {
       "id": "TF-2",
-      "mutant": "the browser reads every bare lowercase m as minutes again",
+      "mutant": "the browser refuses a minute timeframe by its words again",
       "file": "app/src/components/chart/builder/authoring/preflight.js",
-      "from": "    if (unit === 'm' && !(RE.minuteLetterAfter.test(",
-      "to": "    if (false && !(RE.minuteLetterAfter.test(",
+      "from": "  // \u2b50\u2b50 (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE",
+      "to": "  if (/\\b\\d+\\s*-?(?:m|min|minute)s?\\b/.test(message) && ['D', 'W', 'M'].includes(c.tf)) return { gate: GATE_TIMEFRAME, detail: 'x', reason: 'x' }\n  // \u2b50\u2b50 (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/preflight.examE.test.js",
-      "expectRed": "a bare lowercase m"
+      "expectRed": "goes to the model too"
     }
   ]
 }
