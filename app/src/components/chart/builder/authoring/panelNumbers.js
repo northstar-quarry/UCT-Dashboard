@@ -121,6 +121,9 @@ function nameFor(setting, at, labelOf) {
     const spec = (TABLE.functions || {})[parent.name] || {}
     const role = STUDY[parent.name] && BAND[STUDY[parent.name]] ? (setting.whole ? 'length' : 'multiple')
       : ROLE[(spec.argRoles || [])[index]] || (setting.whole ? 'length' : 'multiple')
+    // the whole line is this one function and wears a name of its own: the number is the line's ("Signal length")
+    const line = labelOf(parent)
+    if (line && line.length <= SIMPLE && !/\d/.test(line)) return line.toLowerCase().endsWith(role) ? line : `${line} ${role}`
     const fn = STUDY[parent.name] || said({ ...parent, args: [] })
     const src = parent.args.find((a) => isObj(a) && a.type !== 'num' && !(a.type === 'series' && ['close', 'high', 'low'].includes(a.name)))
     const of = src && !BAND[fn] ? brief(src) : null
@@ -158,7 +161,10 @@ export function panelNumbers(def) {
     if (plumbing(s, at)) continue
     const name = nameFor(s, at, labelOf)
     // the lines of one band share their numbers
-    const band = !s.library && isObj(at.parent) && at.parent.type === 'call' && BAND[STUDY[at.parent.name]] ? `${name}|${s.value}` : null
+    // ...and one function of one series, read twice (now, and a bar ago), is one length
+    const call = !s.library && !at.offset && isObj(at.parent) && at.parent.type === 'call' ? at.parent : null
+    const band = !call ? null : BAND[STUDY[call.name]] ? `${name}|${s.value}`
+      : `${call.name}|${at.index}|${s.value}|${JSON.stringify(call.args.filter((a) => a.type !== 'num'))}`
     if (band && bands.has(band)) { const b = bands.get(band); b.slots = [...b.slots, ...s.slots]; continue }
     const row = { ...s, slots: s.slots.slice(), name, output: at.output }
     if (band) bands.set(band, row)
