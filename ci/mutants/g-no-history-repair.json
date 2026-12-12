@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a script the chart refuses for its history is not rewritten, and every refusal is said.",
+ "mutants": [
+  {
+   "id": "NR-1",
+   "mutant": "a script refused for its history is repaired again",
+   "file": "api/services/door_self_verify.py",
+   "from": "t in (f\"chart-refuses:{HISTORY_START}\", f\"chart-refuses:{PINE_OTHER_TIMEFRAME}\")",
+   "to": "t in (f\"chart-refuses:{PINE_OTHER_TIMEFRAME}\",)",
+   "rail": "python -m pytest tests/test_door_no_history_repair.py -q -p no:cacheprovider -k \"test_A_MEMBER\"",
+   "expectRed": "test_A_MEMBER"
+  },
+  {
+   "id": "NR-2",
+   "mutant": "a withheld daily read is a silent skip again",
+   "file": "api/services/door_self_verify.py",
+   "from": "{\"pine\": PINE_OTHER_TIMEFRAME, \"formula\": FORMULA_TIMEFRAME}",
+   "to": "{\"formula\": FORMULA_TIMEFRAME}",
+   "rail": "python -m pytest tests/test_door_no_history_repair.py -q -p no:cacheprovider -k \"test_THE_MEMBER\"",
+   "expectRed": "test_THE_MEMBER"
+  },
+  {
+   "id": "NR-3",
+   "mutant": "a refused formula timeframe is a silent skip again",
+   "file": "api/services/door_self_verify.py",
+   "from": "{\"pine\": PINE_OTHER_TIMEFRAME, \"formula\": FORMULA_TIMEFRAME}",
+   "to": "{\"pine\": PINE_OTHER_TIMEFRAME}",
+   "rail": "python -m pytest tests/test_door_no_history_repair.py -q -p no:cacheprovider -k \"test_A_FORMULA\"",
+   "expectRed": "test_A_FORMULA"
+  },
+  {
+   "id": "NR-4",
+   "mutant": "the engine's own words reach the member",
+   "file": "api/services/door_self_verify.py",
+   "from": "REFUSED_SAYS.get(guard) or \"the chart",
+   "to": "\"\" or \"the chart",
+   "rail": "python -m pytest tests/test_door_no_history_repair.py -q -p no:cacheprovider -k \"test_THE_MEMBER\"",
+   "expectRed": "test_THE_MEMBER"
+  }
+ ]
+}
