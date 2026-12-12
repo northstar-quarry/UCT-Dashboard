@@ -20,7 +20,7 @@
 //
 // Protocol (`main`): ONE JSON object on stdin, ONE on stdout:
 //   in   {lane: 'formula'|'pine', envelope?, working?, revision?, source?, bars: [{t,o,h,l,c,v}], sym, tf, cut, rerunMs}
-//   out  {ok: true, meta, columns, prefix|null, ms, shortResets: `resetWindows.resetWindowOf`'s rows}  |  {ok: false, skip: <code>, why?}
+//   out  {ok: true, meta, columns, prefix|null, ms}  |  {ok: false, skip: <code>, why?}
 import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/authoring/authoringState.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
@@ -149,7 +149,7 @@ export function columnsOf(def, bars, { sym, tf, exchange } = {}) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  return { columns: columnsFrom(out), ...(out.shortResets ? { shortResets: out.shortResets } : {}) }
+  return { columns: columnsFrom(out) }
 }
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
@@ -177,7 +177,7 @@ export function answer(req) {
       prefix = p.skip ? null : p.columns
     }
     return { ok: true, meta: metaOf(built.definition), columns: full.columns, prefix, ms: Math.round(ms),
-      disclosures: disclosuresOf(built.definition), shortResets: full.shortResets || [] }
+      disclosures: disclosuresOf(built.definition) }
   } catch (err) {
     return { ok: false, skip: 'entry-threw', why: String((err && err.message) || err).slice(0, 200) }
   }

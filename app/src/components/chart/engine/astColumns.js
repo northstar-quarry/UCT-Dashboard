@@ -676,7 +676,7 @@ function withResetWindows(out, rows) {
   return out
 }
 /** Each output whose running value does not reach the point it counts from (`resetWindows.resetWindowOf`'s rows): the chart's
- *  strip says them (`chartClockReport`), the door's self-check reads them. `[]` when none. */
+ *  strip says them (`chartClockReport`). `[]` when none. */
 export function resetWindowsReport(columns) { return (columns && columns[RESET_WINDOWS]) || [] }
 
 /** The key a column map carries its `time(<timeframe>)` withholdings under —

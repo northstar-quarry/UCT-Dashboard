@@ -8,8 +8,8 @@
 // on which bars what is drawn is NOT the value counted from the last restart, by computing that value too
 // (`interpret.js`, `opts.sinceReset`) and comparing. ⛔ It changes no value and withholds nothing.
 //
-// ONE DETECTOR. The chart's strip (`astColumns.chartClockReport`) and the door's self-check (`doorVerifyEntry`) read the
-// same rows: `{output, window, barsShort, barsShown, restarts, event}`
+// Read by the chart's strip (`astColumns.chartClockReport`), one row per output: `{output, window, barsShort, barsShown,
+// restarts, event}`
 //   barsShown  bars where the output has a value
 //   barsShort  those where a restart exists on the loaded bars, further back than the window, and the running value drawn
 //              differs from the one counted from it (a high that falls inside the window is right, and is not counted)

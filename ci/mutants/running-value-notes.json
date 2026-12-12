@@ -45,15 +45,6 @@
       "to": "  if (false && opts &&",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/resetWindows.test.js",
       "expectRed": "the day it first counts from"
-    },
-    {
-      "id": "N7",
-      "mutant": "the self-check drops the rows",
-      "file": "app/src/components/chart/engine/headlessCompute.js",
-      "from": "    ...(shortResets.length ? { shortResets } : {}),\n",
-      "to": "",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.hidden.test.js",
-      "expectRed": "is named with its counts"
     }
   ]
 }

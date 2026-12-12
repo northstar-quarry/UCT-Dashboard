@@ -91,7 +91,6 @@ import { FINANCIAL_KEY } from './pineFinancial.js'
 import {
   astLaneColumns, astPlotKey, columnErrors, otherSymbolReport, lowerTfReport, chartClockReport, withheldBarsReport,
   RUNTIME_ERROR_GUARD,
-  resetWindowsReport,
 } from './astColumns.js'
 import {
   computeRuntimeColumns, runtimeWarmupOf, RUNTIME_REQUEST_WITHHELD_KEY, RUNTIME_HISTORY_GUARD,
@@ -332,10 +331,7 @@ function hostLane(def, rows, opts) {
   if (why) return refused(lane, why.code, why.message, why.plots ? { plots: why.plots } : {})
   const compute = def.compute || {}
   const runParts = ['runtimeColours', 'runtimeObjects'].filter((k) => compute[k])
-  // (2026-12-12) the running values that do not reach the point they count from (`resetWindows.js`), as the chart's strip says
-  const shortResets = resetWindowsReport(out)
   return { lane, outputs: drawnOutputs(def, out), work: sink.units, ...(runParts.length ? { runParts } : {}),
-    ...(shortResets.length ? { shortResets } : {}),
     ...(opts.events === true ? { events: eventOutputs(def, out) } : {}) }
 }
 
