@@ -17257,8 +17257,9 @@ def formula_picture_check(result: Any, compare: Any, js: Any, *, trace: Dict[str
     (`picture_compare.low`) with room for a call builds it again in the JavaScript lane (``js()``), whose build replaces
     the formula's only when it built a script. Anything else is returned as it is. Never raises."""
     from api.services import picture_compare as pc
+    from api.services import picture_parts as pp
     try:
-        if (not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
+        if (pp.SIMPLE or not isinstance(result, Mapping) or not result.get("ok") or result.get("disposition") not in (None, "change")
                 or not callable(compare) or not another_call_fits()
                 or (cancelled is not None and cancelled.is_set())):
             return result
@@ -17289,7 +17290,7 @@ def picture_review(result: Any, words: Any, redo: Any, *, trace: Dict[str, Any],
     from api.services import picture_parts as pp
     try:
         script = result.get("script") if isinstance(result, Mapping) and result.get("ok") else None
-        if not isinstance(script, Mapping):
+        if pp.SIMPLE or not isinstance(script, Mapping):
             return result
         lane = "js" if result.get("turn") == "js" else "pine"
         source = script.get("source") if lane == "js" else script.get("pine")
@@ -17695,7 +17696,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # plots, fills, markers and colours takes the ordinary routes. No plan (no room, the cap, a failed call): the
         # ordinary routes, as before.
         from api.services import picture_parts as _pp
-        plan = _pp.read_parts(picture, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace)
+        plan = (None if _pp.SIMPLE
+                else _pp.read_parts(picture, user_id=user_id, cap_usd=cap_usd, calls=calls, trace=trace))
         if plan is not None:
             trace["picture_plan_read"] = plan
             picture = {**picture, "plan": plan}
