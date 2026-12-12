@@ -147,7 +147,7 @@ import { PREVIEW_DEF_ID } from './editor/previewDefinition'
 import ConciergeBox from './ConciergeBox'
 import ConverseBox from './ConverseBox'
 import { chipName } from '../engine/labelText'
-import { buildDefinition, LEVELS_PLOT_KEY, PANE_PLACEMENT, DEFAULT_PLOT1_LABEL } from './buildDefinition'
+import { buildDefinition, LEVELS_PLOT_KEY, PANE_PLACEMENT, DEFAULT_PLOT1_LABEL, isPlot1NameLabel } from './buildDefinition'
 import { mintScope, editKey, newKey } from './authoring/conversationSessions'
 import CriteriaPicker from './CriteriaPicker'
 import StarterLibrary from './StarterLibrary'
@@ -232,7 +232,7 @@ export { chipName }
 
 /** ⭐ The stored document's builder lives in `buildDefinition.js` (pure, so the member door's worker can
  *  import it); re-exported here for this module's existing callers. */
-export { buildDefinition, LEVELS_PLOT_KEY, PANE_PLACEMENT, DEFAULT_PLOT1_LABEL }
+export { buildDefinition, LEVELS_PLOT_KEY, PANE_PLACEMENT, DEFAULT_PLOT1_LABEL, isPlot1NameLabel }
 
 /**
  * The styles this form offers, and the words it offers them in.
@@ -1334,7 +1334,8 @@ export default function BuilderSheet({
         // ⭐ LINE IDENTITY — the key this row was SAVED under; a row whose key the
         // member changes is a new line (`lineIdentity.rowIsNewLine`).
         savedKey: p.key,
-        label: (typeof p.label === 'string' && p.label !== derived) ? p.label : '',
+        label: (typeof p.label === 'string' && p.label !== derived
+          && !(i === 0 && isPlot1NameLabel(p.label, def?.meta?.name))) ? p.label : '',
         style: typeof p.style === 'string' ? p.style : 'line',
         color: (colorSpec && typeof colorSpec.default === 'string' && colorSpec.default)
           ? colorSpec.default : BUILDER_INPUTS[0].default,
