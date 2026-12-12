@@ -1,0 +1,209 @@
+{
+  "_": "WHAT EACH CAPTURE PROVES ABOUT CODE THAT DOES NOT RUN ON EVERY BAR, AND NOTHING MORE. The engine serves a call or an offset inside such code ONLY when a row here names it (`pineRuntimeFrontend.js` reads this file for its served set). Each row names the exact form, the Pine versions, the offsets, and the capture columns that show it. `runtime/__tests__/condHistoryClaims.test.js` runs every named column through the engine and compares it with TradingView on every bar, on two symbols: a row whose capture does not show what it claims fails by name. Added after #4949, which served `x[2]` to `x[64]` beside a capture of `x[1]`: our own expectation is not a row.",
+  "offsets": [
+    {
+      "form": "a number bound in a block of the main body, read in that block",
+      "rule": "k bars back, a skipped bar carries the last value",
+      "versions": [
+        6
+      ],
+      "k": [
+        1,
+        2,
+        3,
+        5
+      ],
+      "capture": "vw-block-local-deep",
+      "columns": [
+        "T01",
+        "T02",
+        "T03",
+        "T05",
+        "U01",
+        "U02",
+        "U03",
+        "U05",
+        "P02",
+        "P03",
+        "P05"
+      ]
+    }
+  ],
+  "calls": {
+    "ta.sma": {
+      "state": "run-window",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B18",
+        "T18"
+      ],
+      "fn": "sma"
+    },
+    "ta.stdev": {
+      "state": "run-window",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B09",
+        "T09"
+      ],
+      "fn": "stdev"
+    },
+    "ta.median": {
+      "state": "run-window",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B22",
+        "T22"
+      ],
+      "fn": "median"
+    },
+    "math.sum": {
+      "state": "run-window",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B25",
+        "T25"
+      ],
+      "fn": "sum"
+    },
+    "ta.ema": {
+      "state": "run-average",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B19",
+        "T19"
+      ],
+      "fn": "ema"
+    },
+    "ta.rma": {
+      "state": "run-average",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B20",
+        "T20"
+      ],
+      "fn": "rma"
+    },
+    "ta.vwma": {
+      "state": "run-vwma",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B08",
+        "T08"
+      ]
+    },
+    "ta.atr": {
+      "state": "run-atr",
+      "args": [
+        1
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B07",
+        "T07"
+      ]
+    },
+    "ta.cum": {
+      "state": "run-total",
+      "args": [
+        1
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B24",
+        "T24"
+      ]
+    },
+    "ta.cross": {
+      "state": "run-cross",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B05",
+        "T05"
+      ],
+      "fn": "crossAny"
+    },
+    "ta.roc": {
+      "state": "carry-roc",
+      "args": [
+        2
+      ],
+      "versions": [
+        5,
+        6
+      ],
+      "capture": "vw-cond-builtins",
+      "columns": [
+        "B23",
+        "T23"
+      ],
+      "lengths": [
+        2
+      ]
+    }
+  }
+}

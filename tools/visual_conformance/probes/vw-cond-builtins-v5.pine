@@ -1,0 +1,139 @@
+//@version=5
+indicator("UCTPROBE_VW_COND_BUILTINS_V5", overlay = false, max_bars_back = 5000)
+
+// PROVENANCE: written 2026-12-12 for the Pine parity programme (repair 1, history in code that does not run every bar).
+// QUESTION: which history does each call keep when it is written in an `if` that skips bars (B*) and in one arm of a
+// `?:` (T*)? Candidates: its own RUNS, the chart's BARS, or k bars back with a skipped bar carrying the last run's value
+// (`vw-block-local-deep`). The every-bar answer is computed from the capture's own bars.
+// CAPTURE: NYSE:RDDT 1D from the listing, then AMEX:SPY 1D. No inputs. A warning that a call should run on every bar is fine.
+
+up = close > open
+m3 = ta.sma(close, 3)
+
+// a `var` inside a function: one count per call site
+f_count() =>
+    var int n = 0
+    n := n + 1
+    n
+// a function local read through its own past
+f_self(src) =>
+    float y = 0.0
+    y := nz(y[1]) * 0.5 + src
+    y
+
+float b_pivothigh = na
+float b_pivotlow = na
+float b_rising = na
+float b_falling = na
+float b_cross = na
+float b_tr = na
+float b_atr = na
+float b_vwma = na
+float b_stdev = na
+float b_linreg = na
+float b_percentrank = na
+float b_highestbars = na
+float b_lowestbars = na
+float b_highest4 = na
+float b_stoch = na
+float b_mfi = na
+float b_cci = na
+float b_sma = na
+float b_ema = na
+float b_rma = na
+float b_hma = na
+float b_median = na
+float b_roc = na
+float b_cum = na
+float b_sum = na
+float b_vwap = na
+float b_fnvar = na
+float b_fnself = na
+if up
+    b_pivothigh := ta.pivothigh(high, 2, 2)
+    b_pivotlow := ta.pivotlow(low, 2, 2)
+    b_rising := ta.rising(close, 2) ? 1 : 0
+    b_falling := ta.falling(close, 2) ? 1 : 0
+    b_cross := ta.cross(close, m3) ? 1 : 0
+    b_tr := ta.tr(true)
+    b_atr := ta.atr(5)
+    b_vwma := ta.vwma(close, 4)
+    b_stdev := ta.stdev(close, 4)
+    b_linreg := ta.linreg(close, 4, 0)
+    b_percentrank := ta.percentrank(close, 5)
+    b_highestbars := ta.highestbars(high, 4)
+    b_lowestbars := ta.lowestbars(low, 4)
+    b_highest4 := ta.highest(high, 4)
+    b_stoch := ta.stoch(close, high, low, 5)
+    b_mfi := ta.mfi(hlc3, 5)
+    b_cci := ta.cci(close, 5)
+    b_sma := ta.sma(close, 4)
+    b_ema := ta.ema(close, 4)
+    b_rma := ta.rma(close, 4)
+    b_hma := ta.hma(close, 4)
+    b_median := ta.median(close, 4)
+    b_roc := ta.roc(close, 2)
+    b_cum := ta.cum(volume)
+    b_sum := math.sum(close, 4)
+    b_vwap := ta.vwap(hlc3)
+    b_fnvar := f_count()
+    b_fnself := f_self(close)
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(up ? 1 : 0, "A01_up_CONTROL")
+plot(b_pivothigh, "B01_pivothigh_block")
+plot(b_pivotlow, "B02_pivotlow_block")
+plot(b_rising, "B03_rising_block")
+plot(b_falling, "B04_falling_block")
+plot(b_cross, "B05_cross_block")
+plot(b_tr, "B06_tr_block")
+plot(b_atr, "B07_atr_block")
+plot(b_vwma, "B08_vwma_block")
+plot(b_stdev, "B09_stdev_block")
+plot(b_linreg, "B10_linreg_block")
+plot(b_percentrank, "B11_percentrank_block")
+plot(b_highestbars, "B12_highestbars_block")
+plot(b_lowestbars, "B13_lowestbars_block")
+plot(b_highest4, "B14_highest4_block")
+plot(b_stoch, "B15_stoch_block")
+plot(b_mfi, "B16_mfi_block")
+plot(b_cci, "B17_cci_block")
+plot(b_sma, "B18_sma_block")
+plot(b_ema, "B19_ema_block")
+plot(b_rma, "B20_rma_block")
+plot(b_hma, "B21_hma_block")
+plot(b_median, "B22_median_block")
+plot(b_roc, "B23_roc_block")
+plot(b_cum, "B24_cum_block")
+plot(b_sum, "B25_sum_block")
+plot(b_vwap, "B26_vwap_block")
+plot(b_fnvar, "B27_fnvar_block")
+plot(b_fnself, "B28_fnself_block")
+plot(up ? (ta.pivothigh(high, 2, 2)) : na, "T01_pivothigh_arm")
+plot(up ? (ta.pivotlow(low, 2, 2)) : na, "T02_pivotlow_arm")
+plot(up ? (ta.rising(close, 2) ? 1 : 0) : na, "T03_rising_arm")
+plot(up ? (ta.falling(close, 2) ? 1 : 0) : na, "T04_falling_arm")
+plot(up ? (ta.cross(close, m3) ? 1 : 0) : na, "T05_cross_arm")
+plot(up ? (ta.tr(true)) : na, "T06_tr_arm")
+plot(up ? (ta.atr(5)) : na, "T07_atr_arm")
+plot(up ? (ta.vwma(close, 4)) : na, "T08_vwma_arm")
+plot(up ? (ta.stdev(close, 4)) : na, "T09_stdev_arm")
+plot(up ? (ta.linreg(close, 4, 0)) : na, "T10_linreg_arm")
+plot(up ? (ta.percentrank(close, 5)) : na, "T11_percentrank_arm")
+plot(up ? (ta.highestbars(high, 4)) : na, "T12_highestbars_arm")
+plot(up ? (ta.lowestbars(low, 4)) : na, "T13_lowestbars_arm")
+plot(up ? (ta.highest(high, 4)) : na, "T14_highest4_arm")
+plot(up ? (ta.stoch(close, high, low, 5)) : na, "T15_stoch_arm")
+plot(up ? (ta.mfi(hlc3, 5)) : na, "T16_mfi_arm")
+plot(up ? (ta.cci(close, 5)) : na, "T17_cci_arm")
+plot(up ? (ta.sma(close, 4)) : na, "T18_sma_arm")
+plot(up ? (ta.ema(close, 4)) : na, "T19_ema_arm")
+plot(up ? (ta.rma(close, 4)) : na, "T20_rma_arm")
+plot(up ? (ta.hma(close, 4)) : na, "T21_hma_arm")
+plot(up ? (ta.median(close, 4)) : na, "T22_median_arm")
+plot(up ? (ta.roc(close, 2)) : na, "T23_roc_arm")
+plot(up ? (ta.cum(volume)) : na, "T24_cum_arm")
+plot(up ? (math.sum(close, 4)) : na, "T25_sum_arm")
+plot(up ? (ta.vwap(hlc3)) : na, "T26_vwap_arm")
+plot(up ? (f_count()) : na, "T27_fnvar_arm")
+plot(up ? (f_self(close)) : na, "T28_fnself_arm")
