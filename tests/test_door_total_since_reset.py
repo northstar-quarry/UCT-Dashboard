@@ -211,6 +211,12 @@ def test_THE_RAIL_a_bench_already_on_daily_bars_only_loses_the_partial_start():
     assert out["reply"].endswith("It starts at the first new year in the loaded history.") and "orange" in out["reply"]
 
 
+def test_only_the_sentences_the_change_made_untrue_are_cut():
+    e = {**patch(since(e=PARTIAL)), "reply": "Green above zero. The earliest year can be partial. It uses daily bars."}
+    got, _n = dc.mend_period_totals(e, {"tf": "D"})
+    assert got["reply"] == "Green above zero. It uses daily bars. It starts at the first new year in the loaded history."
+
+
 def test_THE_RAIL_a_build_that_reads_the_session_stays_and_is_named_for_what_it_counts():
     _n, out = shipped("A2m-rep2")
     assert DAILY_CALC not in out["ops"] and "open a daily chart" in out["reply"]
