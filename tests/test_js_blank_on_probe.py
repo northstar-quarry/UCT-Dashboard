@@ -15,7 +15,11 @@ EVENT_LINE = HEAD + "outputs: { level: { type: 'step' } }, compute(bar) { return
 EVENT_LABEL = HEAD + "outputs: {}, compute(bar) { if (bar.close > 1e9) bar.label('d', bar.index, bar.low, 'Drift'); return {} } })"
 NOTHING = HEAD + "outputs: {}, compute(bar) { return {} } })"
 BLANK = "the output `level` has no number on any of UCT's 160 check bars (NaN or nothing everywhere): return a finite number"
-NO_DRAWING = "the program declares no output and makes no drawing, so it draws nothing when UCT runs it: return each part"
+NO_DRAWING = sjs.NO_OUTPUT_PROBLEM
+#: (2026-12-12) a table-only build: it draws, and declares no output, so the chart refuses it (`defSchema.js`: no plot)
+TABLE_ONLY = HEAD + "outputs: {}, compute(bar) { if (bar.isLast) bar.table('t', 'top_right', [['ATR', '1.2']]); return {} } })"
+TABLE_AND_VALUE = HEAD + ("outputs: { v: { type: 'value' } }, compute(bar) { if (bar.isLast) bar.table('t', 'top_right', "
+                          "[['ATR', '1.2']]); return { v: bar.close } } })")
 
 
 @pytest.fixture
@@ -38,7 +42,7 @@ def turn(door, monkeypatch):  # noqa: F811
     return go
 
 
-@pytest.mark.parametrize("source, said", [(EVENT_LINE, BLANK), (EVENT_LABEL, NO_DRAWING)])
+@pytest.mark.parametrize("source, said", [(EVENT_LINE, BLANK)])
 def test_THE_FINDING_an_event_our_bars_never_hold_is_not_refused(turn, source, said):
     client, r, trace = turn(source, said)
     assert r["ok"] is True and r["script"]["source"] == source and len(client.calls) == 1 and trace["blank_on_probe"] is True
@@ -50,13 +54,15 @@ def test_blank_on_the_members_own_bars_is_sent_back_once_and_ships_if_no_better_
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == EVENT_LINE
 
 
-def test_CONTROL_a_program_that_can_never_draw_is_still_turned_down(turn):
-    client, r, trace = turn(NOTHING, NO_DRAWING, (), js_writes(NOTHING))
+@pytest.mark.parametrize("source", [NOTHING, EVENT_LABEL, TABLE_ONLY])
+def test_CONTROL_a_program_with_no_output_is_still_turned_down(turn, source):
+    """⛔ (2026-12-12) drawing calls or not: the chart refuses a script document with no output, so the door does too."""
+    client, r, trace = turn(source, NO_DRAWING, (), js_writes(source))
     assert r["ok"] is False and r["gate"] == sjs.SHAPE_GATE and "blank_on_probe" not in trace
 
 
 @pytest.mark.parametrize("said", ["the program stops with an error when UCT runs it: x", "an output breaks when UCT runs it: x",
-                                  "the program does not compile: x", None])
+                                  "the program does not compile: x", None, sjs.NO_OUTPUT_PROBLEM])
 def test_CONTROL_every_other_finding_stands(said):
     assert sjs.blank_on_probe(said, EVENT_LABEL) is False
 
@@ -64,6 +70,23 @@ def test_CONTROL_every_other_finding_stands(said):
 def test_the_real_check_says_the_words_this_reads():
     if not __import__("api.services.script_server_lane", fromlist=["x"]).available():
         pytest.skip("no sandbox here")
-    for source in (EVENT_LINE, EVENT_LABEL):
-        assert sjs.blank_on_probe(sjs.program_check(source)[0], source)
-    assert not sjs.blank_on_probe(sjs.program_check(NOTHING)[0], NOTHING)
+    assert sjs.blank_on_probe(sjs.program_check(EVENT_LINE)[0], EVENT_LINE)
+    for source in (NOTHING, EVENT_LABEL):
+        assert not sjs.blank_on_probe(sjs.program_check(source)[0], source)
+
+
+def test_THE_TABLE_ONLY_BUILD_the_door_turns_down_what_the_chart_refuses():
+    """(2026-12-12, the 100-idea round) a table-only program passed the door's run (it draws), and the chart refused the
+    build: `defSchema.js` "a definition must declare at least one plot or one event". The door now says why and repairs."""
+    if not __import__("api.services.script_server_lane", fromlist=["x"]).available():
+        pytest.skip("no sandbox here")
+    problem = sjs.program_check(TABLE_ONLY)[0]
+    assert problem and problem.startswith(sjs.NO_OUTPUT_PROBLEM) and not sjs.blank_on_probe(problem, TABLE_ONLY)
+    assert sjs.program_check(TABLE_AND_VALUE)[0] is None                 # CONTROL: the repair it asks for passes
+
+
+def test_THE_TABLE_ONLY_RULE_a_drawing_with_no_output_is_a_problem_as_on_the_chart():
+    """The same rule without the sandbox: what the run of a table-only program reports (one drawing, no output)."""
+    assert sjs.output_problem({"outputs": {}}, {}, 1, 160).startswith(sjs.NO_OUTPUT_PROBLEM)
+    assert sjs.output_problem({"outputs": {}}, {}, 0, 160) == sjs.NO_OUTPUT_PROBLEM
+    assert sjs.output_problem({"outputs": {"v": {"type": "value"}}}, {"v": [1.0] * 160}, 1, 160) is None   # CONTROL

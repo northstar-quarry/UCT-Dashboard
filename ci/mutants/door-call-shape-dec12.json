@@ -105,10 +105,19 @@
    "id": "DS-12",
    "mutant": "a tool with a field the model may leave out goes out strict again (the owner's live table: no program came back)",
    "file": "api/services/door_call_shape.py",
-   "from": "        if count[\"optional\"] or count[\"unions\"] > MAX_UNIONS:",
-   "to": "        if count[\"unions\"] > MAX_UNIONS:",
+   "from": "    return hit[0] if hit is not None and not hit[1] else None",
+   "to": "    return hit[0] if hit is not None else None",
    "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_THE_PAYLOAD_no_tool_goes_out_strict\"",
    "expectRed": "test_THE_PAYLOAD_no_tool_goes_out_strict"
+  },
+  {
+   "id": "DS-13",
+   "mutant": "a tool sent not strict goes out as written again, its maxLength/maxItems words back in front of the model (#5055's 6-idea drop)",
+   "file": "api/services/door_call_shape.py",
+   "from": "    return hit[0] if hit is not None and hit[1] <= MAX_OPTIONAL else schema",
+   "to": "    return schema",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_THE_BISECT\"",
+   "expectRed": "test_THE_BISECT"
   }
  ]
 }
