@@ -72,7 +72,8 @@ describe('W3N-D1d — only the shape witnessed; every other keeps its refusal by
   const bars = barsOf(cap.bars.rows).slice(0, 120)
   const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
   const refusal = (...lines) => run(SRC(...lines), bars, true).refused || null
-  // ⛔ the capture reads `x[1]` only: a deeper read is two RUNS back or two BARS back, and no capture says which
+  // ⛔ TradingView reads k BARS back (a skipped bar carries the last run's value: probe `vw-block-local-deep`,
+  // 2026-12-12), and this ring counts RUNS: the two agree at k = 1 only
   it.each([2, 3, 5, 64])('x[%i] is refused by name in the drawing build, and never answered with the k-th run back in the plot build', (k) => {
     const body = ['float p = na', 'if close > open', '    x = close * 2', `    p := x[${k}]`, 'plot(p)']
     expect(refusal(...body)).toBe(R4)
