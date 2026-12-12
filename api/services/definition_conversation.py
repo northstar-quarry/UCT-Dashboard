@@ -17980,6 +17980,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
+            # ⭐⭐ (2026-12-12, EXPERIMENT `door_self_verify.intraday_scripts`) on an intraday chart the JavaScript lane writes it
+            if (js_open and door_self_verify.intraday_scripts() == "js" and not asks_for_pine(words) and another_call_fits()
+                    and ast_interpret.is_below_a_day(chart.get("tf") if isinstance(chart, Mapping) else None)):
+                trace["intraday_to_js"] = True
+                written = js()
+                if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
+                    return written
             # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
     # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.

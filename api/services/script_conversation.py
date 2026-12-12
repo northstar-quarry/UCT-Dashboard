@@ -1422,7 +1422,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                      + door_self_verify.missing_conditions(pine, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
             # ⭐ (2026-12-11) a part the chart withholds is no rewrite's to fix in Pine: said, and handed on by the door
+            # (2026-12-12) ...except a script the member wants in Pine, or is editing: it is told what this chart draws
+            from api.services import definition_conversation as _dci
+            stays = bool(prior) or _dci.asks_for_pine(message)
             if found and not all(door_self_verify.pine_cannot_draw([door_self_verify.finding_tag(f)])
+                                 and not (stays and door_self_verify.finding_tag(f) == door_self_verify.HISTORY_START)
                                  for f in found):
                 verify_repaired = True
                 fallback = (answer, reply, pine)

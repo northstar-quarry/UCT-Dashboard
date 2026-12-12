@@ -889,7 +889,31 @@ def pine_cannot_draw(tags: Any) -> bool:
     """(2026-12-11) Do these finding tags say the chart's Pine lanes cannot draw the build whatever the rewrite (a paint
     withheld, a Pine form refused: `pine:state` for a market-state machine)? The door then hands it to the JavaScript
     lane, and the Pine lane spends no repair on it. A budget refusal is a rewrite's to fix and is not one."""
-    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
+    return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:")
+               or (t == HISTORY_START and bool(intraday_scripts())) for t in (tags or []))
+
+
+#: ⭐⭐ (2026-12-12, REPAIR-B: 8 of the first 10 Opus 5.5 scripts on a 5-minute chart) the chart refuses a script that runs bar by
+#: bar where its bars do not reach the listing, as no intraday chart's do. Its repair was told the values "start from a
+#: different bar" and answered a daily reset with a loop: 0 of 7 drew after it, at 25 to 35 s each.
+HISTORY_START = "chart-refuses:runtime:runtime:history-start"
+#: EXPERIMENT (2026-12-12, three arms on one commit; the losing arms and this switch go before it ships): "" as today;
+#: "handoff" such a draft goes to the JavaScript lane with no Pine repair; "js" a script on an intraday chart is written in
+#: JavaScript first. A request that names Pine stays Pine in every arm, with its repair told which forms the chart draws.
+INTRADAY_SCRIPTS_ENV = "DOOR_INTRADAY_SCRIPTS"
+
+
+def intraday_scripts() -> str:
+    got = os.environ.get(INTRADAY_SCRIPTS_ENV, "").strip().lower()
+    return got if got in ("handoff", "js") else ""
+
+
+#: what the chart draws of a script on bars that do not reach the listing (the engine's own list, #4998 and #5010)
+HISTORY_START_HINT = (
+    "This chart draws the script only when no value depends on bars before the ones it has. Draws: a `var` price or counter "
+    "that every new session sets again; `ta.highest`, `ta.lowest`, `ta.valuewhen`, pivots and `x[k]`; a box or label made on an "
+    "event; one `var box` moved with `box.set_right`. Does not draw: a `for` or `while` loop over past bars, an array of "
+    "numbers kept across bars, a `var` never set again. Write it with the first group; never swap a session reset for a loop.")
 
 
 #: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
@@ -1104,6 +1128,8 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     held = next((f.sessions for f in findings if f.sessions), 0)
     if held:
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
+    if intraday_scripts() and any(finding_tag(f) == HISTORY_START for f in findings):
+        hint += f" {HISTORY_START_HINT}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
