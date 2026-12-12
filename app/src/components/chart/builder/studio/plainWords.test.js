@@ -145,12 +145,3 @@ describe('a pasted script is recognised', () => {
     expect(looksLikeScript('show me when it breaks out on big volume')).toBe(false)
   })
 })
-
-// (2026-12-12, the real window) "from the 09: 30 bar to the 16: 00 close"
-it('a time, a ratio and a big number keep their marks; a missing space after a word is still put in', () => {
-  expect(plainText('From 09:30 to 16:00, on 1,000 bars at 2:1.')).toBe('From 09:30 to 16:00, on 1,000 bars at 2:1.')
-  expect(plainText('Levels:high,low;close')).toBe('Levels: high, low; close')
-  expect(plainText('Only 09:30–16:00 New York, the 5–10% zone')).toBe('Only 09:30 to 16:00 New York, the 5 to 10% zone')
-  expect(plainText('See https://example.com/a for it')).toBe('See https://example.com/a for it')
-  expect(plainText('RSI — 14 bars')).toBe('RSI: 14 bars')
-})

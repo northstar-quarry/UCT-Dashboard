@@ -67,21 +67,30 @@
   },
   {
    "id": "JP-7",
-   "mutant": "a time is split by a space again",
+   "mutant": "a range's dash becomes a colon",
    "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "(?!(?<=\\d[,:])\\d)",
-   "to": "",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
-   "expectRed": "a time, a ratio"
+   "from": "(\\d%?)\\s*[–—]\\s*(?=[$\\d])/g",
+   "to": "(\\d%?)\\s*[–—]\\s*(?=[$]Z)/g",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
   },
   {
    "id": "JP-8",
-   "mutant": "a range of times loses its meaning",
+   "mutant": "a space goes after every comma and colon again",
    "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "(?=[$]?\\d)/g, '$1 to ')",
-   "to": "(?=[$]?\\d)/g, '$1–')",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
-   "expectRed": "a time, a ratio"
+   "from": ".replace(/\\s+([,.;:])(?=\\s|$)/g, '$1')",
+   "to": ".replace(/\\s+([,.;:])(?=\\s|$)/g, '$1').replace(/([,;:])(?=\\S)/g, '$1 ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
+  },
+  {
+   "id": "JP-9",
+   "mutant": "a ticker is put into words",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "(?:MY:[A-Z0-9_]{2,}|[A-Z]{2,}:[A-Z0-9]+_[A-Z0-9_]+)\\b/g, (code)",
+   "to": "[A-Z]{2,}:[A-Z0-9_]{2,}\\b/g, (code)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.numbers.test.js",
+   "expectRed": "plainWords.numbers"
   }
  ]
 }
