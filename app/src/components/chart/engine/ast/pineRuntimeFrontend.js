@@ -3282,9 +3282,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // daily chart (`pine.js::heikinAshiOwnTickerOf`): never the identity, the run's request over the rows
       // `runtime/requestSupply.js::heikinAshiRows` builds. ⛔ The HOST translator never sets it.
       requestHeikinAshiOwn: 'daily',
+      // ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own symbol as renko bricks, likewise (`pine.js::renkoOwnTickerOf`,
+      // `runtime/requestSupply.js::renkoRows`). ⛔ The HOST translator never sets it.
+      requestRenkoOwn: 'daily',
+      requestRenkoInputs: inputs,
     }
     : { pineVersion, pineScript: true, pineV1, declWords, ...objectDoorOpts, requestTimeframeReader: 'runtime',
-      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily' }
+      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily',
+      requestRenkoOwn: 'daily', requestRenkoInputs: inputs }
   const makeResolver = () => {
     const r = new Resolver(env, TABLE, new Map(), resolverOpts)
     if (inputs && typeof inputs === 'object') r.inputValues = inputs
@@ -8438,6 +8443,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ THE VALUE IS LOWERED IN A SCOPE OF ITS OWN. It runs in another symbol's
     // context, so a mutable value from THIS script has no meaning inside it.
     const valueNode = argOf(positional[2])
+    // ⛔ RENKO-OWN — a renko brick's OPEN and CLOSE are what the capture grades (R01/R02); its high, low, volume and
+    // anything computed over the bricks are not witnessed, so they are refused by name, never read off the brick
+    if (hostTarget && hostTarget.chartType === 'renko'
+      && !(valueNode && valueNode.type === 'name' && (valueNode.name === 'close' || valueNode.name === 'open'))) {
+      note('runtime:request')
+      throw new RuntimeRefusal('runtime:request',
+        'a renko request is read here for a brick\'s `open` or `close` only (what the capture grades); any other value '
+        + 'over the bricks is not drawn', at)
+    }
     const inner = new Scope(null)
     const wasInRequest = inRequestValue
     inRequestValue = true
@@ -8537,6 +8551,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         line: node.tok ? node.tok.line : null,
         // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars (`requestSupply.js::heikinAshiRows`)
         ...(hostTarget.chartType ? { chartType: hostTarget.chartType } : {}),
+        // ⭐⭐ RENKO-OWN — the style and the box (`requestSupply.js` serves "Traditional" and refuses the rest by name)
+        ...(hostTarget.chartParam ? { chartParam: Object.freeze({ ...hostTarget.chartParam }) } : {}),
         // ⭐ RS RATING L11 — a daily read of another symbol on a weekly chart (`pine.js::
         // dailyOnWeeklyTargetOf`): supplied held and sampled per week (`requestSupply.js`)
         ...(hostTarget.below === true ? { below: true } : {}),
