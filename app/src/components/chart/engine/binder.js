@@ -101,6 +101,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // are in the worker (with the pane's last picture re-aligned on bar time), and a worker that held a
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
+import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -118,7 +119,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, valueAtFor } from './gapRuns'
+import { splitGapRuns, hasPitLineage, isConnectedPool, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -1544,7 +1545,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     let any = false
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true || hide) continue
-      const def = registry && attempt(() => registry.getDefinition(inst.defId)).value
+      const def = registry && attempt(() => definitionOfInstance(registry, inst)).value
       const paints = def && Array.isArray(def.paints) ? def.paints : null
       if (!paints || !paints.length) continue
       any = true
@@ -1736,7 +1737,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const markOutcomes = new Map()
     for (const inst of instances) {
       if (!inst || typeof inst.instanceId !== 'string' || inst.hidden === true) continue
-      const def = ctx.registry && attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const def = ctx.registry && attempt(() => definitionOfInstance(ctx.registry, inst)).value
       // ⭐⭐ HOST WORKER — AN INSTANCE WHOSE VALUES ARE IN THE WORKER, AND WHOSE DRAWINGS COME FROM THEM
       // (a run half, a runtime document's run, a strategy's trade markers), KEEPS ITS DRAWINGS AS THEY
       // STAND (stale-while-revalidate): its layer, notes and markers are left as the last sync drew
@@ -2374,7 +2375,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     return bars
   }
 
-  function sync(ctx) {
+  function sync(asked) {
+    // ⭐⭐ (2026-12-12) ONE SAVED SCRIPT, THE LANE THIS CHART CAN DRAW: every lookup below reads this chart's registry
+    // (`ordinaryForm.js`), the page's own wherever the saved document draws
+    const ctx = asked && asked.registry ? { ...asked, registry: registryForChart(asked.registry, asked) } : asked
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
     // The renderer has had a frame with the last layout: did it keep it?
@@ -2555,7 +2559,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // (see the runbook's "a diff confined to one scanline" note), but it was
       // wasted work either way.
       if (inst.hidden === true && !dependedOn.has(inst.instanceId)) continue
-      const def = registry.getDefinition(inst.defId)
+      const def = definitionOfInstance(registry, inst)
       if (!def) continue
       computedIds.add(inst.instanceId)
 
@@ -3753,18 +3757,29 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // a style, pane or visibility change can never leave an old run behind.
       const carried = (b.from && Array.isArray(b.from.runSeries)) ? b.from.runSeries : []
       const carriedData = (b.from && Array.isArray(b.from.runData)) ? b.from.runData : []
-      const wanted = holdPicture ? [] : (split ? split.runs : [])
+      // ⭐⭐ (2026-12-12) ONLY THE RUNS THE WINDOW SHOWS, AND ONLY THE ONES THAT CHANGED. An opening range is one run a day: 385 a
+      // plot on 30,000 5-minute bars, every one set again on every tick of the newest bar (seconds of a blocked page).
+      const wanted = holdPicture || !split ? [] : runsFrom(split.runs, ctx.plotWindowFrom)
       const runSeries = []
       const runData = []
+      const kept = new Set()
       if (holdPicture) {
         // ⭐ HOST WORKER — and its run series are carried as they are (see `holdPicture`)
         runSeries.push(...carried)
         runData.push(...carriedData)
       } else if (wanted.length) {
         const ropts = runSeriesOptions(p.options)
+        // a run is found again by the bar it starts on, whatever runs came or went before it; what no run claims is reused
+        const heldAt = new Map()
+        carriedData.forEach((d, k) => { if (d && d.length && carried[k]) heldAt.set(d[0].time, k) })
+        const claimed = wanted.map((w) => { const k = heldAt.get(w[0].time); return k === undefined ? -1 : k })
+        const taken = new Set(claimed)
+        const spare = carried.map((_s, k) => k).filter((k) => !taken.has(k))
         for (let k = 0; k < wanted.length; k++) {
-          let rs = carried[k] || null
-          const same = !!rs && carriedData[k] === wanted[k]
+          const from = claimed[k] >= 0 ? claimed[k] : (spare.length ? spare.shift() : -1)
+          let rs = from >= 0 ? carried[from] : null
+          if (rs) kept.add(rs)
+          const same = !!rs && sameRun(carriedData[from], wanted[k])
           if (rs) {
             if (b.from.paneIndex !== paneIndex) attempt(() => rs.moveToPane(paneIndex))
             if (!sameOptions(b.from.runOptions, ropts)) attempt(() => rs.applyOptions(ropts))
@@ -3778,7 +3793,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           runData.push(wanted[k])
         }
       }
-      if (!holdPicture) for (let k = wanted.length; k < carried.length; k++) attempt(() => chart.removeSeries(carried[k]))
+      if (!holdPicture) for (const rs of carried) if (!kept.has(rs)) attempt(() => chart.removeSeries(rs))
 
       next.push({
         markerLayer,

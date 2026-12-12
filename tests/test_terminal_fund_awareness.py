@@ -188,7 +188,8 @@ def indexed(monkeypatch):
     held = {"listing": (["CEX", "NVDA"], 10, 999)}
     monkeypatch.setattr(snap_store, "get", lambda kind, key: held.get("listing")
                         if kind == earnings_pack._UNIVERSE_KIND else None)
-    monkeypatch.setattr(earnings_pack, "_named", lambda: set())
+    # as in production: the app's own chart list holds VIX (cap_universe.json)
+    monkeypatch.setattr(earnings_pack, "_named", lambda: {"VIX", "CEX"})
     built = []
     monkeypatch.setattr(earnings_intel, "get_earnings", lambda s: built.append(s) or {"ticker": s, "quarters": [1]})
     return held, built
