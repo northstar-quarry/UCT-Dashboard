@@ -3,7 +3,7 @@
 // is not refused when full-depth bars arrive. The oracle is the definition itself, written out here: for every bar, seed
 // `warmup` bars back and step forward. Synthetic 5-minute-like bars.
 import { describe, expect, it } from 'vitest'
-import { interpret, MAX_RECURRENCE_STEPS, switchedVarSeed } from '../ast/interpret.js'
+import { interpret, MAX_COUPLED_RECURRENCE_STEPS, MAX_RECURRENCE_STEPS, switchedVarSeed } from '../ast/interpret.js'
 import { DEFAULT_BUDGET } from '../ast/budget.js'
 import { hostLaneRunsOffThread } from '../hostLaneAsync.js'
 import { MAIN_THREAD_RECURRENCE_STEPS } from '../hostLaneCost.js'
@@ -241,6 +241,14 @@ describe('more history never refuses a running value', () => {
   it('a value whose windows merge is priced by what it walks, so it draws past that depth too', () => {
     const { col } = run(SHAPES['a high that resets on an event'], mk(DEEPEST + 500), DEPTH)
     expect(Number.isFinite(col[DEEPEST + 499])).toBe(true)
+  })
+  it('coupled values keep the old ceiling: a step of theirs costs ten times as much', () => {
+    expect(MAX_COUPLED_RECURRENCE_STEPS).toBe(MAIN_THREAD_RECURRENCE_STEPS)
+    const [a, b] = [S('state1'), S('state2')]
+    const two = (W) => call('accum2', N(1), N(W), N(0), N(0), op('+', op('*', a, N(0.97)), b), op('+', op('*', b, N(0.97)), S('close')))
+    const bars = mk(10000)                                        // 2 × 10,000 × 700 steps: past 12,000,000, far under the new one
+    expect(() => interpret(two(700), bars, {}, undefined, undefined, { tf: '5' })).toThrow(/the ceiling is 12000000/)
+    expect(Number.isFinite(interpret(two(60), bars, {}, undefined, undefined, { tf: '5' })[9999]), 'CONTROL: a shorter one draws').toBe(true)
   })
   it('⛔ still a bound: one bar deeper is refused by name, before it has cost anything', () => {
     const sink = []

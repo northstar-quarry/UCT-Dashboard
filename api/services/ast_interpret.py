@@ -895,6 +895,9 @@ REFUSALS: Mapping[str, str] = {
 #: THIS lane; the measurement says this lane was already bounded by its own bar
 #: cap, and that is why the number could move without moving the risk.
 MAX_RECURRENCE_STEPS = 30720000   # 32,000 x 960, re-derived 2026-12-12 (``interpret.js::MAX_RECURRENCE_STEPS``)
+#: Coupled values (``accum2`` ... ``accum4``) keep the old number, here and in ``interpret.js::MAX_COUPLED_RECURRENCE_STEPS``: a
+#: step of theirs costs about ten times one value's, and 5,000 bars x 960 x 4 could reach the new one.
+MAX_COUPLED_RECURRENCE_STEPS = 12000000
 
 #: How far back a running value may read its OWN past -- ``self[k]``.
 #:
@@ -9945,7 +9948,7 @@ def _interpret_column(ast: Any, bars: List[dict],
         ⛔ Refused BY NAME (``interpret:recurrence``): a bind in a seed, under an
         offset, under a windowed call, or inside a nested recurrence. ``output``
         outside 1…K is ``resolve:window``; ``bars x warmup x K`` past
-        ``MAX_RECURRENCE_STEPS`` is ``interpret:steps``.
+        ``MAX_COUPLED_RECURRENCE_STEPS`` is ``interpret:steps``.
 
         ⚠️ The K outputs share one run per pass (``multi_state_runs``), keyed
         structurally on everything but ``output``.
@@ -9977,7 +9980,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             _refuse("interpret:steps",
                     f"— {node['name']} over {length} bars with a {warmup}-bar warm-up and "
                     f"{K} states had done {work['n']} steps by bar {at} and the ceiling is "
-                    f"{MAX_RECURRENCE_STEPS}")
+                    f"{MAX_COUPLED_RECURRENCE_STEPS}")
 
         def sk(x: Any) -> Any:
             got = _id_of.get(id(x))
@@ -10116,7 +10119,7 @@ def _interpret_column(ast: Any, bars: List[dict],
                 held_from, held_to = i - warmup + 1, i
             for m in range(K):
                 outs[m][i] = state[m]
-            if work["n"] > MAX_RECURRENCE_STEPS:
+            if work["n"] > MAX_COUPLED_RECURRENCE_STEPS:
                 over_ceiling(i)
         multi_state_runs[run_key] = outs
         return outs[output - 1]
