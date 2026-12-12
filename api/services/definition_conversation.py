@@ -4893,7 +4893,7 @@ def _marks_a_first(tree: Any) -> bool:
     arm on the bar before that says something else (`close > sma && close[1] > 0`) marks no first."""
     for node in _walk(tree):
         args = node.get("args") or []
-        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder"):
+        if node.get("type") == "call" and node.get("name") in ("crossOver", "crossUnder", "crossAny"):
             return True
         if node.get("type") == "op" and node.get("name") == "&&" and len(args) == 2 \
                 and any(_first_beside(before, now, args[1 - i]) for i in (0, 1)
