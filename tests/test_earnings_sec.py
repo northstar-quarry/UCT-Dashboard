@@ -335,3 +335,79 @@ def test_a_split_since_is_left_alone():
     qs = [_eq(eps_gaap=-3.0)]
     es.mark_eps("JSPR", qs)
     assert qs[0]["eps_gaap"] == -3.0 and "eps_filed_checked" not in qs[0]
+# ── the hand-checked set, 2026-12-11 ─────────────────────────────────────────
+def _intu(q4=4354e6):
+    qs = [{"label": "FY2027 Q1", "fiscal_year": 2027, "fiscal_quarter": 1, "revenue_actual": 4354e6, "eps_actual": 2.91, "period_end": "2026-10-31"},
+          {"label": "FY2026 Q4", "fiscal_year": 2026, "fiscal_quarter": 4, "revenue_actual": q4, "eps_actual": 4.03, "period_end": "2026-07-31"},
+          {"label": "FY2026 Q3", "fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": 8558e6, "eps_actual": 12.8, "period_end": "2026-04-30"},
+          {"label": "FY2026 Q2", "fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": 4650e6, "eps_actual": 3.7, "period_end": "2026-01-31"},
+          {"label": "FY2026 Q1", "fiscal_year": 2026, "fiscal_quarter": 1, "revenue_actual": 3886e6, "eps_actual": 3.3, "period_end": "2025-10-31"}]
+    return qs, [{"fiscal_year": 2026, "revenue": 21448e6}]
+
+
+def test_two_real_quarters_with_the_same_sales_are_both_kept():
+    """INTU: Q4 FY2026 ($21,448M less nine months) and Q1 FY2027 (filed) are both $4,354M."""
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, annual = _intu()
+    es.repeats("INTU", qs, annual=annual)
+    assert qs[1]["revenue_actual"] == 4354e6 and "revenue_note" not in qs[1]
+
+
+def test_a_copy_the_year_does_not_confirm_is_still_blanked():
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, annual = _intu()
+    annual[0]["revenue"] = 22500e6            # the year says Q4 was another figure: the repeat is a copy
+    es.repeats("INTU", qs, annual=annual)
+    assert qs[1]["revenue_actual"] is None and qs[1]["revenue_note"] == "feed_repeat"
+
+
+def test_without_the_year_the_repeat_is_a_copy():
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, _ = _intu()
+    es.repeats("INTU", qs)
+    assert qs[1]["revenue_note"] == "feed_repeat"
+
+
+@pytest.mark.parametrize("shown, filed, taken", [
+    (18500e6, 18517e6, 18517e6),     # CSCO: the feed's $18.5B is the filed $18,517M rounded
+    (30000e6, 29958e6, 29958e6),     # BAC
+    (12874180e3, 12874176e3, 12874176e3),   # NFLX, to ten thousand
+    (18510e6, 18517e6, 18510e6),     # not a rounding of it (18,517 rounds to 18,520): kept, still checked
+    (18517e6, 18517e6, 18517e6),
+])
+def test_a_figure_printed_rounded_takes_the_filed_figure(shown, filed, taken):
+    store.put(es._KIND, "CSCO", {"2026-10-24": [filed]}, 9e6)
+    qs = [{"revenue_actual": shown, "period_end": "2026-10-24"}]
+    es.mark("CSCO", qs)
+    assert qs[0]["revenue_actual"] == taken and qs[0]["sales_checked"] == "sec"
+
+
+def test_two_filed_figures_that_both_round_to_it_leave_the_shown_one():
+    store.put(es._KIND, "CSCO", {"2026-10-24": [18517e6, 18482e6]}, 9e6)
+    qs = [{"revenue_actual": 18500e6, "period_end": "2026-10-24"}]
+    es.mark("CSCO", qs)
+    assert qs[0]["revenue_actual"] == 18500e6
+
+
+def _fdx(q4=25000e6):
+    return [{"fiscal_year": 2026, "fiscal_quarter": 4, "revenue_actual": q4},
+            {"fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": 22175e6},
+            {"fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": 22235e6},
+            {"fiscal_year": 2026, "fiscal_quarter": 1, "revenue_actual": 22244e6}]
+
+
+@pytest.mark.parametrize("q4, year, taken", [
+    (25000e6, 91661e6, 25007e6),     # FDX: the year less its three other quarters, which $25,000M rounds
+    (25000e6, 92661e6, 25000e6),     # the year says another figure: not a rounding, left alone
+    (25007e6, 91661e6, 25007e6),     # already whole
+])
+def test_a_fourth_quarter_printed_rounded_takes_its_years_figure(q4, year, taken):
+    qs = _fdx(q4)
+    es.rounded_from_year(qs, [{"fiscal_year": 2026, "revenue": year}])
+    assert qs[0]["revenue_actual"] == taken
+
+
+def test_a_year_missing_a_quarter_says_nothing():
+    qs = _fdx()[:3]
+    es.rounded_from_year(qs, [{"fiscal_year": 2026, "revenue": 91661e6}])
+    assert qs[0]["revenue_actual"] == 25000e6

@@ -4,7 +4,8 @@ EDGAR's XBRL "frames" answer one line item for one period for EVERY company at o
 market is checked with a few dozen public-domain reads (licensing register T-83), none of them
 metered. Read in web's jobs process, ahead of the earnings pack; `earnings_intel` reads what is held.
 
-⛔ It confirms; it does not correct, with TWO exceptions (`repair`, `slips`). A bank's or an insurer's headline
+⛔ It confirms; it does not correct, with THREE exceptions (`repair`, `slips`, and in `mark` a figure
+the feed printed rounded, which takes the filed figure it is a rounding of). A bank's or an insurer's headline
 sales are not its XBRL "revenues", and a spin-off's history is refiled, so a figure that differs is not
 thereby wrong. A quarter is marked only where the two agree. The exception is a figure the feed
 placed twice: two neighbouring quarters with the same sales to the dollar are one quarter's figure
@@ -267,15 +268,46 @@ def repeated(a: dict, b: dict) -> bool:
         abs(rev) >= 1e9 or (a.get("eps_actual") is not None and a.get("eps_actual") == b.get("eps_actual")))
 
 
-def repeats(sym: str, quarters: list, filed: bool = True) -> None:
+YEAR_AGREE = 0.005                  # a year's four quarters add up to its filed sales within half a percent
+
+
+def _year_says(q: dict, quarters: list, annual: list | None) -> bool:
+    """`q`'s sales are its year's: the four quarters of its fiscal year in the record add up to the
+    year's reported sales. INTU's FY2026 Q4 ($21,448M less nine months, $17,094M) is $4,354M, the
+    same to the million as its next quarter, and both are real."""
+    fy = q.get("fiscal_year")
+    year = [a.get("revenue") for a in annual or [] if a.get("fiscal_year") == fy and not a.get("estimate")]
+    four = {x.get("fiscal_quarter"): x.get("revenue_actual") for x in quarters if x.get("fiscal_year") == fy}
+    if not fy or not year or not year[0] or sorted(four) != [1, 2, 3, 4] or not all(four.values()):
+        return False
+    return abs(sum(four.values()) / year[0] - 1) <= YEAR_AGREE
+
+
+def _confirmed(q: dict, quarters: list, annual: list | None, ends: dict) -> bool:
+    """`q`'s sales are confirmed: the company filed that figure for the quarter, or its year adds up."""
+    rev, end = q.get("revenue_actual"), str(q.get("period_end") or "")[:10]
+    vals = _filed(ends, end) if ends and len(end) == 10 else []
+    return bool(rev) and (any(abs(rev / v - 1) <= AGREE for v in vals) or _year_says(q, quarters, annual))
+
+
+def both_real(sym: str, a: dict, b: dict, quarters: list, annual: list | None = None, filed: bool = True) -> bool:
+    """Two neighbouring quarters with the same sales that the filings confirm one by one: a coincidence
+    of rounding, not one quarter placed twice. Nothing is blanked or held out for them."""
+    held = snap_store.get(_KIND, sym) if filed else None
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    return _confirmed(a, quarters, annual, ends) and _confirmed(b, quarters, annual, ends)
+
+
+def repeats(sym: str, quarters: list, filed: bool = True, annual: list | None = None) -> None:
     """A repeat `repair` could not settle from a filing: the copy's sales are blanked
     (`revenue_note: "feed_repeat"`) rather than the company left out of the pack, which made every
     open of it wait on the server and still showed the wrong figure. The copy is the later quarter,
-    unless the filing agrees with the later one (then the earlier is the copy)."""
+    unless the filing agrees with the later one (then the earlier is the copy). A pair the filings
+    confirm quarter by quarter (`both_real`) is two real quarters and is left as it is."""
     held = snap_store.get(_KIND, sym) if filed else None
     ends = held[0] if held and isinstance(held[0], dict) else {}
     for a, b in zip(quarters, quarters[1:]):
-        if not repeated(a, b):
+        if not repeated(a, b) or both_real(sym, a, b, quarters, annual, filed):
             continue
         rev = a["revenue_actual"]
         end = str(a.get("period_end") or "")[:10]
@@ -285,8 +317,48 @@ def repeats(sym: str, quarters: list, filed: bool = True) -> None:
         copy["revenue_note"] = "feed_repeat"
 
 
+def _zeros(v: float) -> int:
+    """How many trailing zeros a whole figure has: 18,500,000,000 has 8."""
+    n, z = int(round(abs(v))), 0
+    while n and n % 10 == 0 and z < 12:
+        n //= 10
+        z += 1
+    return z
+
+
+def rounds_to(filed: float, shown: float) -> bool:
+    """`shown` is `filed` rounded to the places `shown` keeps (CSCO's $18,500M is its $18,517M,
+    BAC's $30,000M its $29,958M): the same figure, less of it. A shown figure of a few thousand
+    dollars' precision or less is not a rounding (it is a figure), and neither is one a percent or
+    more away ($30.0B is not $29.0B however many zeros it has)."""
+    z = _zeros(shown)
+    return (z >= 4 and bool(shown) and abs(filed / shown - 1) <= AGREE   # a rounding moves a figure by a percent at most
+            and int(round(filed, -z)) == int(round(shown)))
+
+
+def rounded_from_year(quarters: list, annual: list | None) -> None:
+    """A quarter the feed printed rounded that no quarterly filing covers (a fourth quarter: the 10-K
+    files the year), in place: its year's reported sales less the year's other three quarters, when
+    the figure printed is that rounded (FDX's FY2026 Q4: $25,000M printed, $25,007M by its year)."""
+    for q in quarters:
+        rev = q.get("revenue_actual")
+        if not rev or q.get("revenue_source") or _zeros(rev) < 6:
+            continue
+        fy = q.get("fiscal_year")
+        year = [a.get("revenue") for a in annual or [] if a.get("fiscal_year") == fy and not a.get("estimate")]
+        rest = [x.get("revenue_actual") for x in quarters
+                if x.get("fiscal_year") == fy and x is not q and x.get("fiscal_quarter") in (1, 2, 3, 4)]
+        if not year or not year[0] or len(rest) != 3 or not all(rest):
+            continue
+        whole = year[0] - sum(rest)
+        if whole != rev and rounds_to(whole, rev):
+            q["revenue_actual"] = whole
+            q["revenue_source"] = "sec_year"
+
+
 def mark(sym: str, quarters: list) -> None:
-    """`sales_checked: "sec"` on every quarter whose sales are the figure the company filed."""
+    """`sales_checked: "sec"` on every quarter whose sales are the figure the company filed. A quarter
+    whose sales are the filed figure rounded (the feed's $18.5B for $18,517M) takes the filed figure."""
     held = snap_store.get(_KIND, sym)
     ends = held[0] if held and isinstance(held[0], dict) else {}
     if not ends:
@@ -298,4 +370,8 @@ def mark(sym: str, quarters: list) -> None:
         for e, vals in ends.items():
             if abs(_days(e, end)) <= _NEAR_DAYS and any(v and abs(rev / v - 1) <= AGREE for v in vals):
                 q["sales_checked"] = "sec"
+                exact = {v for v in vals if v and v != rev and rounds_to(v, rev)}
+                if len(exact) == 1:          # the feed printed the filed figure rounded: show it whole
+                    q["revenue_actual"] = exact.pop()
+                    q["revenue_source"] = "sec"
                 break
