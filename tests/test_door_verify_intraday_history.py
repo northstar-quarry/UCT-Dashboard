@@ -96,3 +96,9 @@ def test_the_depths_are_the_chart_s_and_the_sandbox_s():
     js = (ROOT / "app/src/utils/historyPrepend.js").read_text(encoding="utf-8")
     assert int(re.search(r"LAKE_PREFETCH_TARGET_BARS = (\d+)", js).group(1)) == dsv.CHART_INTRADAY_BARS
     assert dsv.CONFIRM_INTRADAY_CAP == script_server_lane.MAX_BARS
+
+
+def test_A_LEVEL_NOT_REACHED_IN_THE_FEW_SESSIONS_HELD_is_no_fault():
+    f = [dsv.Finding("level-off-range", "g", "the level `full` at 100 is outside the series' range 1 to 59")]
+    assert dsv.within_held(f, BARS, "5") == []
+    assert dsv.within_held(f, BARS, "D") == f            # CONTROL: a daily chart's whole history

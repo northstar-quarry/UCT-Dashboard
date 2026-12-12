@@ -1376,6 +1376,8 @@ def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: 
     n = sessions_in(held)
     out = []
     for f in findings:
+        if f.code == "level-off-range":
+            continue        # (multi_timeframe-005: 100% of a day's ATR, asked for) not reached in a few sessions is no fault
         whole, part = ABSENT_SAYS.get(f.code, ("", ""))
         if whole and f.sentence.endswith(whole):
             f = replace(f, sessions=n, sentence=f"{f.sentence[:-len(whole)]}{part} in the newest {n} "
@@ -1435,6 +1437,26 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
 
 
+def js_daily_supply(sym: str, tf: str) -> Any:
+    """⭐⭐ (2026-12-12) A JAVASCRIPT INDICATOR THAT READS A DAILY VALUE ON AN INTRADAY CHART (`timeframes: ['D']`) IS RUN TOO, on the
+    symbol's daily bars (`daily_supply`): each read is the formula lane's own daily read (`ast_interpret`, the last FINISHED
+    day), as the chart's is. The alert lane holds no daily bars for an intraday chart, so these were skipped, unsaid."""
+    from api.services import ast_interpret
+    from api.services import script_server_lane as ssl
+    trees = {key: ssl.read_tree(s, t, field) for key, s, t, field in ssl.read_plan([], ["D"])}
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        sent = daily_supply(None, sym, [sym], rows)
+        frame = {"bars": (sent.get("dailyBars") or {}).get(sym) or [], "symbols": {}, "newestFinal": sent.get("dailyNewestFinal") is True}
+        if not frame["bars"]:
+            raise LookupError(f"no daily bars of {sym} are held")
+
+        def read(key: str) -> Dict[str, Any]:
+            return {"v": ast_interpret.interpret(trees[key], [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
+        return {"reads": {"symbols": [], "timeframes": ["D"], "read": read}}
+    return kwargs
+
+
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
@@ -1447,6 +1469,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     syms, tfs = sjs.declared_symbols(source), sjs.declared_timeframes(source)
     if not (data_ids or syms or tfs):
         return lambda rows: {}
+    if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
+        return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}

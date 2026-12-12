@@ -75,3 +75,28 @@ def test_A_DAILY_VALUE_THE_SAME_ON_THE_FEW_SESSIONS_HELD_is_not_called_flat(monk
     assert v.ran and v.findings == []
     _, flat = _play(monkeypatch, {"SPY": []}, needs=(), col=0)          # CONTROL: no daily read
     assert [f.code for f in flat.findings] == ["plots-flat"]
+
+
+# ── the JavaScript half: `timeframes: ['D']` on an intraday chart ───────────────────────────────────────────────────────
+JS = ("indicator({ name: 'x', pane: 'own', timeframes: ['D'], inputs: {}, outputs: { y: { type: 'line', label: 'Prior close' } }, "
+      "compute: function(bar) { return { y: bar.tf('D', 'close') } } })")
+
+
+def _js(monkeypatch, days):
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: days[-cap:] if tf == "D" else BARS[-cap:])
+    return dsv.js_supply(JS, "SPY", "5"), dsv.verify_js(JS, "plot it", CHART)
+
+
+def test_A_JAVASCRIPT_DAILY_READ_is_run_and_shows_the_last_finished_day(monkeypatch):
+    from api.services import script_server_lane as ssl
+    days = [dict(d, c=float(d["t"] % 10000)) for d in _days(dt.date(2026, 11, 30))]     # each day's close is its own MMDD
+    supply, v = _js(monkeypatch, days)
+    assert v.ran and not v.skipped and v.findings == [], (v.skipped, v.findings)
+    rows = BARS[-400:]
+    col = ssl.run(JS, rows, **supply(rows))["columns"]["y"]
+    assert col[-1] == 1127.0                             # 30 November's bars show Friday the 27th, never their own day
+
+
+def test_CONTROL_with_no_daily_bars_a_javascript_daily_read_stays_a_named_skip(monkeypatch):
+    supply, v = _js(monkeypatch, [])
+    assert supply is None and not v.ran and v.skipped == "declares-reads"

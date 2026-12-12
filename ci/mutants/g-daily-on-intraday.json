@@ -64,6 +64,24 @@
    "to": "...(days.length ? {} : {})",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.daily.test.js",
    "expectRed": "the symbol is named"
+  },
+  {
+   "id": "DI-8",
+   "mutant": "a JavaScript daily read is skipped again",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if tfs == [\"D\"] and not syms and not data_ids and tf not in BAR_CAP:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_verify_daily_on_intraday.py -q -p no:cacheprovider -k \"test_A_JAVASCRIPT\"",
+   "expectRed": "test_A_JAVASCRIPT"
+  },
+  {
+   "id": "DI-9",
+   "mutant": "a level not reached in a few sessions is a fault",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if f.code == \"level-off-range\":\n            continue",
+   "to": "        if f.code == \"none\":\n            continue",
+   "rail": "python -m pytest tests/test_door_verify_intraday_history.py -q -p no:cacheprovider -k \"test_A_LEVEL_NOT\"",
+   "expectRed": "test_A_LEVEL_NOT"
   }
  ]
 }
