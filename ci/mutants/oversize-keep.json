@@ -60,8 +60,8 @@
    "id": "OK7",
    "mutant": "the up-front refusal is not rendered",
    "file": "app/src/components/chart/builder/memberPane/MemberPane.jsx",
-   "from": "      {onAttach && built && built.saveable !== false && oversize && !oversize.saveAs && (",
-   "to": "      {onAttach && built && built.saveable !== false && false && (",
+   "from": "      {onAttach && cannotKeep && (",
+   "to": "      {onAttach && false && (",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
    "expectRed": "K8"
   },
