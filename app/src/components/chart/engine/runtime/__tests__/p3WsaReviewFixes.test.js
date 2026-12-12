@@ -112,10 +112,8 @@ describe('H1 — a function whose last line is a comma statement yields the LAST
 })
 
 describe('H2 — the v6 `for` guard: every way a pass can move the loop', () => {
-  it('⛔⛔ (a) the body writes the `by` step', () => {
-    const r = refusalOf(`${v6}int st = 1\nint c = 0\nfor i = 0 to 9 by st\n    c += 1\n    if i == 0\n        st := 3\nplot(c)\n`)
-    expect(r.guard).toBe('runtime:loop')
-    expect(r.message).toMatch(/Pine 6/)
+  it('⭐ (a) the body writes the `by` step: the step is read ONCE (Q-A1 captured, vw-v6-for-bound L06 = 10)', () => {
+    expect(run(`${v6}int st = 1\nint c = 0\nfor i = 0 to 9 by st\n    c += 1\n    if i == 0\n        st := 3\nplot(c)\n`)).toEqual(Array(N).fill(10))
   })
   it('⛔ CONTROL — (a) a step the body never writes is served', () => {
     expect(run(`${v6}int st = 3\nint c = 0\nfor i = 0 to 9 by st\n    c += 1\nplot(c)\n`)).toEqual(Array(N).fill(4))
