@@ -867,12 +867,15 @@ def _make_value_fn(def_id: str, plot_key: str,
         knob_why = instance_gate(params)
         if knob_why:
             return None, knob_why
-        if not param_specs:
+        # ⭐⭐ (2026-12-12) the numbers inside the formula this chart changed (`number_settings`, the chart's twin)
+        from api.services import number_settings as _numbers
+        base = _numbers.specialize(definition, params)
+        if not param_specs and base is definition:
             return tree, None
-        sig = tuple((s["key"], (params or {}).get(s["key"])) for s in param_specs)
+        sig = (tuple((s["key"], (params or {}).get(s["key"])) for s in param_specs), repr(_numbers.edits_of(params)))
         if sig in _special_trees:
             return _special_trees[sig]
-        special, why = _param_inputs.specialize(definition, params)
+        special, why = _param_inputs.specialize(base, params)
         if why:
             got = (None, f"{why}: the chart does not compute a setting the indicator's own bounds refuse")
         elif special is definition:
@@ -2847,7 +2850,8 @@ def _instance_label(definition: Mapping[str, Any], def_id: str,
     formula never receives, which is the divergence `_inputs_for`'s own tombstone
     is about.
     """
-    base = _definition_label(definition, def_id)
+    from api.services.number_settings import name_at
+    base = name_at(_definition_label(definition, def_id), params)
     inputs = _inputs_for(definition, params)
     if not inputs:
         return base
