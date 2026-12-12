@@ -52,6 +52,7 @@ describe('a text the door wrote follows what it names', () => {
       { op: 'set_output_tree', output: 'hot', tree: { type: 'op', name: '>', args: [sym('NASDAQ:NETHL'), { type: 'series', name: 'lim' }] } }])
     expect(JSON.stringify(s.working)).not.toContain('"NYSE')
     expect(JSON.stringify(s.working)).toContain('"Nasdaq"')
+    expect(s.working.meta.name).toBe('Nasdaq')               // the name came from the table's title
     expect(s.working.inputs.find((x) => x.key === 'lim').label).toBe('Nasdaq limit')
   })
 })

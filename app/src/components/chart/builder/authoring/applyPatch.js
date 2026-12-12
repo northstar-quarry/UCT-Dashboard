@@ -370,7 +370,11 @@ function followDoorTexts(st, namingBefore, ops, ctx) {
     frames: frames[0] && frames[1] && frames[0] !== frames[1] ? frames : null,
     cellsBefore: table ? table.cells.map((c) => c.text) : null,
   })
-  if (got.cells) writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+  if (got.cells) {
+    writeTable(st, { ...table, cells: table.cells.map((c, i) => (got.cells[i] === c.text ? c : { ...c, text: got.cells[i] })) })
+    // an automatic name or label may BE a table's words (its title, a calculator's row): derived again from the moved ones
+    st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition: st.renamedDefinition, renamedOutputs: st.renamedOutputs }))
+  }
   st.changes.push(...got.changes)
   st.followedTexts = got.texts
 }
