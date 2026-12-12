@@ -239,6 +239,7 @@ def test_D1_telemetry_logs_shape_only_never_member_text_or_definition_content(
                            "examples",  # L5: HOW MANY worked examples rode along (a count or None), never content
                            "mended",  # WHICH deterministic mends the answer needed (names or None), never content
                            "routes",  # (2026-12-12) which routes the turn took: closed names or None, never content
+                           "call_times",  # (2026-12-12) each request's tool, seconds and token counts, never content
                            "conversation"}
     for rec in caplog.records:
         assert marker not in rec.getMessage()

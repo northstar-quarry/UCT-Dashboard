@@ -178,7 +178,10 @@ def settings_items(lane: Optional[str], built: Any, message: Any = "", reply: An
     inputs (`reply_voice.unstated_settings`), a formula's windows and levels (`_formula_settings`)."""
     from api.services import reply_voice
     if lane in ("pine", "js") and isinstance(built, str):
-        return reply_voice.unstated_settings(built, message, "", lane)
+        # (2026-12-12, event_memory-004) where a number was left unsaid, the line names them ALL: the one the member GAVE is one
+        # they will want to change, and a list without it read as "that one is fixed"
+        return (reply_voice.unstated_settings(built, "", "", lane)
+                if reply_voice.unstated_settings(built, message, "", lane) else [])
     if lane == "formula" and isinstance(built, Mapping):
         if not any(isinstance(o, Mapping) and o.get("op") == "create" for o in built.get("ops") or []):
             return []
@@ -194,10 +197,15 @@ def settings_place(lane: Optional[str]) -> str:
             else "You can change these in the indicator's settings")
 
 
+#: the reply already says how a number is changed: by asking (volatility_regime-012: "to change it, just tell me the number",
+#: followed by UCT's "You can change these in ... settings")
+_ASKS_TO_BE_TOLD = re.compile(r"\bto change\b(?:[^.?!]|\.\d){0,60}\b(?:tell|ask) me\b|"
+                              r"\b(?:tell|ask) me\b(?:[^.?!]|\.\d){0,60}\b(?:change|different|another)\b", re.I)
+
 def with_settings_named(said: Any, lane: Optional[str], built: Any, message: Any = "") -> Any:
     """``said`` with one sentence naming the build's settings when it names no setting at all (volatility_regime-017:
     a threshold line whose value and setting were never said)."""
-    if not isinstance(said, str) or not said.strip() or _SETTINGS.search(said):
+    if not isinstance(said, str) or not said.strip() or _SETTINGS.search(said) or _ASKS_TO_BE_TOLD.search(said):
         return said
     items = settings_items(lane, built, message, said)
     if not items:

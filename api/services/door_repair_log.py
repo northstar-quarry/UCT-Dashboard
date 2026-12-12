@@ -54,10 +54,19 @@ def note(lane: str, attempt: int, messages: Any, trace: Any, seen: Dict[str, int
 
 #: what a script was turned down for, as a code: the problem's own text can quote the program or the member, so it is
 #: matched here against the words the checks are written in and never kept
-_PROBLEMS = (("empty", "source is empty"), ("too-long", " is longer than "), ("no-indicator-call", "never calls indicator"),
-             ("forbidden-call", "the sandbox does not have"), ("reads-ahead", " AHEAD"), ("unknown-data", "not a UCT data read"),
-             ("undeclared-data", "without listing it in data"), ("cut-off", "output limit"), ("cut-off", "stopped at"),
-             ("version", "//@version"), ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
+_PROBLEMS = (("empty", "source is empty"), ("empty", "no script was written"), ("too-long", " is longer than "), ("too-long", " characters; the most is "),
+             ("no-indicator-call", "never calls indicator"), ("forbidden-call", "the sandbox does not have"), ("reads-ahead", " AHEAD"),
+             ("past-of-this-bar", "a value worked out on THIS bar"), ("break-includes-this-bar", "a window that INCLUDES this bar"),
+             ("unknown-data", "not a UCT data read"), ("undeclared-data", "without listing it in data"),
+             ("symbols", "symbols lists "), ("undeclared-symbol", "without listing it in symbols"), ("timeframe-too-low", "which is not above this chart"),
+             ("timeframes", "timeframes lists "), ("undeclared-timeframe", "without listing it in timeframes"), ("fund-financials", "holds no company filings"),
+             # what running it said (`program_check`): a program that throws had no code of its own (picture N02, 3 of 3)
+             ("throws", "stops with an error when UCT runs it"), ("output-breaks", "an output breaks when UCT runs it"),
+             ("draws-nothing", "draws nothing when UCT runs"), ("draws-nothing", "no number on any of UCT's"), ("draws-nothing", "it shows nothing"),
+             ("cut-off", "output limit"), ("cut-off", "stopped at"), ("cut-off", "the script was cut off"),
+             ("version", "//@version"), ("wrong-declaration", "the script must declare"), ("unknown-function", "which the script never defines"),
+             ("outer-reassignment", "declared outside it"), ("brackets", "its brackets do not match"), ("does-not-compile", "does not compile"),
+             ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
 
 
 def problem_code(problem: Any) -> str:

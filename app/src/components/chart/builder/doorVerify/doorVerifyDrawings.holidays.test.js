@@ -7,7 +7,7 @@ import { answer } from './doorVerifyDrawings.js'
 import { parseFormula } from '../../engine/ast/parse.js'
 import { __resetRuntimePanePermission } from '../../engine/runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList } from '../../engine/runtimeKill'
-import { AFTER, BARS, BEFORE, DAY_OF, EXTENDED, HALF, daysOf, rangeOf } from '../../supportLoop/cookbookHolidays.testkit.js'
+import { AFTER, BARS, BEFORE, DAY_OF, EXTENDED, HALF, daysOf, rangeOf } from '../../../../testing/createIndicator/cookbookHolidays.testkit.js'
 
 const BLOCK = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../api/data/cookbook_blocks.json'), 'utf8')).blocks.find((b) => b.id === 'half_days_holidays')
 const GATE = (f) => fs.readFileSync(path.resolve(process.cwd(), `src/components/chart/engine/${f}`), 'utf8')
