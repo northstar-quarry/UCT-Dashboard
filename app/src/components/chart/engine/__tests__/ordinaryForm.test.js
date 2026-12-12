@@ -24,17 +24,31 @@ indicator("Opening range", overlay=true)
 minutes = input.int(15, "Minutes", minval=5)
 var float orh = na
 var float orl = na
-var int since = 0
+var int start = na
 newDay = ta.change(time("D")) != 0
-since := newDay ? 0 : since + 1
 if newDay
+    start := time
     orh := high
     orl := low
-else if since * 5 < minutes
+else if time - start < minutes * 60000
     orh := math.max(orh, high)
     orl := math.min(orl, low)
 plot(orh, "High")
 plot(orl, "Low")`
+const SESSION_RANGE = `//@version=5
+indicator("Session range", overlay=true)
+sess = input.session("0930-0945", "Range")
+var float hi = na
+var float lo = na
+inside = not na(time(timeframe.period, sess))
+if inside and not inside[1]
+    hi := high
+    lo := low
+else if inside
+    hi := math.max(hi, high)
+    lo := math.min(lo, low)
+plot(hi, "High")
+plot(lo, "Low")`
 /** `days` regular sessions of 5-minute bars (78 a day from 09:30 New York, June), weekdays only; each bar's high is its own. */
 const DAYS = 12
 const BARS = (() => {
@@ -128,14 +142,21 @@ describe('the saved document on a 5-minute chart', () => {
     expect(builds).toHaveLength(1)
   })
   it('⭐⭐ a setting the formulas folded is drawn at the member\'s value, not the script\'s', async () => {
-    drawnOn(INTRADAY, { minutes: 30 })
-    await settle()
-    drawnOn(INTRADAY, { minutes: 30 })
-    await settle()
-    const { def, cols } = drawnOn(INTRADAY, { minutes: 30 })
-    expect(cols[def.plots[0].key][5 * 78 + 77]).toBeCloseTo(505 + 0.5 + 1, 10)   // six bars
-    const asWritten = drawnOn(INTRADAY, { minutes: 15 })
-    expect(asWritten.cols[asWritten.def.plots[0].key][5 * 78 + 77]).toBeCloseTo(505 + 0.2 + 1, 10)
+    const range = memberPaneDefinition({ source: SESSION_RANGE, id: 'u_sr', name: 'Range' }).definition
+    const doc = registry.installUserDefinitions([range]).installed[0]
+    expect(doc.compute.kind).toBe('runtime')
+    const high = async (inputs) => {
+      for (let i = 0; i < 2; i++) { ordinaryFormOf(doc, inputs); await settle() }
+      const view = registryForChart(registry, INTRADAY)
+      const def = definitionOfInstance(view, { instanceId: 'i2', defId: 'u_sr', inputs })
+      return view.computeFor(def, BARS, inputs, INTRADAY)[def.plots[0].key][5 * 78 + 77]
+    }
+    try {
+      expect(await high({})).toBeCloseTo(505 + 0.2 + 1, 10)                       // three bars, as written
+      expect(ordinaryFormOf(doc, {}).inputs.some((i) => i.key === 'sess'), 'CONTROL: the formulas hold it').toBe(false)
+      expect(await high({ sess: '0930-1000' })).toBeCloseTo(505 + 0.5 + 1, 10)    // six
+      expect(await high({ sess: '0930-0945' })).toBeCloseTo(505 + 0.2 + 1, 10)
+    } finally { registry.uninstallUserDefinition('u_sr') }
   })
   it('⛔ a script with no ordinary form, or one that draws another picture, keeps the document and its refusal', async () => {
     const other = [

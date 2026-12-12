@@ -128,6 +128,14 @@ describe('a value that starts again inside its window costs one step a bar', () 
       expect(sink[0].steps).toBeLessThan(3000 * 2 * 1.1)
     }
   })
+  it('⛔ …nor where one starts again and the other, which it reads next, carries on', () => {
+    const [a, b] = [S('state1'), S('state2')]
+    const tree = call('accum2', N(1), N(50), N(0), N(1), op('?:', FIRST, N(0), op('+', a, b)), op('+', b, N(1)))
+    const bars = mk(400)
+    const col = Array.from(interpret(tree, bars, {}, undefined, undefined, { tf: '5' }))
+    const want = bars.map((_, i) => { if (i < 50) return NaN; let x = 0; let y = 1; for (let j = i - 49; j <= i; j++) [x, y] = [bars[j].o > 500 ? 0 : x + y, y + 1]; return x })
+    expect(col.findIndex((v, i) => !Object.is(v, want[i]))).toBe(-1)
+  })
   it('⛔ only where ALL the coupled values start again: one that carries on is still walked', () => {
     const [a, b] = [S('state1'), S('state2')]
     const tree = call('accum2', N(1), N(50), N(0), N(1), op('?:', FIRST, b, op('+', a, N(1))), op('+', b, N(1)))
@@ -203,7 +211,7 @@ describe('a value with an unknown start is drawn exactly where its window settle
 
 it('⭐ a session value that reads the bar before is drawn on a long history as on a short one', () => {
   // ⚰️ the proof that the bar before the chart does not matter was priced in advance, and past ~8,000 bars every bar was withheld
-  const tree = call('accum', switchedVarSeed(N(0)), op('?:', FIRST, { type: 'offset', value: 1, args: [S('close')] }, op('?:', TRADES, call('max', self, { type: 'offset', value: 1, args: [S('high')] }), self)), N(250))
+  const tree = call('accum', switchedVarSeed(N(0)), op('?:', FIRST, { type: 'offset', value: 1, args: [S('close')] }, op('?:', TRADES, call('max', self, { type: 'offset', value: 1, args: [S('high')] }), self)), N(500))
   const drawn = (n) => Array.from(interpret(call('nz', op('-', tree, N(1)), N(0)), mk(n), {}, undefined, undefined, { tf: '5' })).filter(Number.isFinite).length
   expect(drawn(3000)).toBeGreaterThan(2600)
   expect(drawn(30000)).toBeGreaterThan(29000)

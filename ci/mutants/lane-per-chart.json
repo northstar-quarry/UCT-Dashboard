@@ -9,7 +9,7 @@
    "from": "    if (marks.every((m) => m === true || m[j] === 1)) newest = j",
    "to": "    if (marks.some((m) => m === true || m[j] === 1)) newest = j",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
-   "expectRed": "only where ALL the coupled values start again"
+   "expectRed": "nor where one starts again and the other"
   },
   {
    "id": "F2",
@@ -22,10 +22,10 @@
   },
   {
    "id": "F3",
-   "mutant": "an unknown start is taken for a known one",
+   "mutant": "a bar whose window holds no restart is drawn",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "          if (v !== null && restart[t] > t - warmup) settled[t] = v",
-   "to": "          if (v !== null) settled[t] = v",
+   "from": "        if (v !== null && latestInSegment >= t - warmup + 1) col[t] = v",
+   "to": "        if (v !== null && latestInSegment >= t - warmup - 30) col[t] = v",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
    "expectRed": "a capped session high: every bar drawn is the window"
   },
