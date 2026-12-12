@@ -12,7 +12,9 @@
 //       wait=join:N`) A TRIMMED ROW STILL COVERS ITS VIEW BY THE SWITCH'S OWN COUNT. A key holding extended-hours rows (5m,
 //       and the 1h 'session' grid's pre- and post-market clock hours) keeps the newest rows its regular-hours view DRAWS
 //       NEIGHBOR_TRIM_VIEWS x the view of: heldRows (what useSymbolHandoff paintsWholeNow reads) covers the view, so a
-//       press paints at once. 1,200 raw rows drew ~490. An extended view counts every row (CONTROL)
+//       press paints at once. 1,200 raw rows drew ~490. (follow-up of #4776, L1) A hold whose charts show EXTENDED hours
+//       trims by the same regular-hours count (a superset of what its own view needs): a member who turns extended hours
+//       off after the trim never lands on a short row
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -193,9 +195,9 @@ describe('a neighbour row not about to be shown keeps its view, not its depth', 
       registry.dispatch(pf.keyFor(s, '60', { showExtended: false }), full(ext60))
     }
     registry.dispatch(pf.keyFor('XE', '5', { showExtended: true }), full(ext5))
-    const trim = (tf, ext) => {
+    const trim = (tf, ext, syms = ['XA', 'XB']) => {
       const hold = pf.createNeighborHold()
-      for (const sel of ['S1', 'S2', 'S3']) hold.set(['XA', 'XB', 'XE'], tf, { showExtended: ext, deep: ['XB'], selected: sel })
+      for (const sel of ['S1', 'S2', 'S3']) hold.set(syms, tf, { showExtended: ext, deep: ['XB'], selected: sel })
       advance(afterMs)
       return hold
     }
@@ -214,10 +216,14 @@ describe('a neighbour row not about to be shown keeps its view, not its depth', 
       expect(pf.heldRows('XA', tf, { showExtended: false, upTo: need }), `${tf}: paintsWholeNow would hold it`).toBeGreaterThanOrEqual(need)
       expect(e.bars.at(-1).t).toBe((tf === '5' ? ext5 : ext60).at(-1).t)
     }
-    // CONTROL: an extended view counts every row it holds
-    holds.push(trim('5', true))
+    // (L1) a hold on EXTENDED-hours charts trims by the regular-hours count too: extended hours turned off after the trim,
+    // the row still covers the view; and its own extended view holds more than the rows it draws
+    holds.push(trim('5', true, ['XE', 'XB']))
     await settle()
-    expect(registry.peek(pf.keyFor('XE', '5', { showExtended: true })).depth).toBe(keepRows('5'))
+    const xe = registry.peek(pf.keyFor('XE', '5', { showExtended: true }))
+    expect(xe.depth, 'XE not trimmed').toBeLessThan(ext5.length)
+    expect(pf.heldRows('XE', '5', { showExtended: false, upTo: Infinity }), 'extended off: short of the view').toBe(keepRows('5'))
+    expect(pf.heldRows('XE', '5', { showExtended: true, upTo: Infinity })).toBeGreaterThan(keepRows('5'))
     for (const h of holds) h.clear()
   })
 })

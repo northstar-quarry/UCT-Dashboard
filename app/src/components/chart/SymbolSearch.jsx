@@ -62,6 +62,11 @@ function originHoldFor(exact) {
 }
 /** A promise of `text` having held: true once `open()` (the hold passed, or Enter on it), false once `cancel()` (a new text,
  *  a close, another symbol chosen). Settles once. */
+/** (review of #4891, L2) A told name as `submit` spells the chosen one (canonicalTicker: an alias or a breadth spelling). */
+function toldName(x, breadthAll) {
+  const c = canonicalTicker(String(x || ''), breadthAll)
+  return String(c || x || '').toUpperCase()
+}
 export function makeOriginGate(text) {
   let settle = null
   const promise = new Promise((r) => { settle = r })
@@ -196,6 +201,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // for the frame), so a pause still running at Enter would otherwise report the entered text after the switch.
   const intentTimerRef = useRef(0)
   const originGateRef = useRef(null)   // (2026-12-11) the text's origin gate (makeOriginGate)
+  // (review of #4891) the names told to the host under that gate (the text's intent, its candidate lists): choosing one of
+  // them is the text's own choice, and opens the gate rather than cancelling the warm already running for it
+  const toldUnderGateRef = useRef({ gate: null, names: new Set() })
   // (the gate reads the breadth catalogue for the text's shape only: its landing is no new text, and does not re-arm the hold)
   const breadthAllRef = useRef(null)
   breadthAllRef.current = breadthAll
@@ -390,6 +398,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const text = String(clean).toUpperCase()
     const g = makeOriginGate(text)
     originGateRef.current = g
+    toldUnderGateRef.current = { gate: g, names: new Set() }
     let exact = false
     try { exact = knownRef.current.has(text) || isKnownTicker(text) === true } catch { exact = false }
     const t = setTimeout(g.open, originHoldFor(exact))
@@ -441,6 +450,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
+      if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
       try { onTypedIntent(target, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
@@ -507,6 +517,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       if (!openRef.current) return   // Enter (or a close) came first
       lastCandidatesRef.current = sig
       lastCandGateRef.current = g
+      if (g && toldUnderGateRef.current.gate === g) for (const x of list) toldUnderGateRef.current.names.add(toldName(x, breadthAllRef.current))
       try { onTypedCandidates(list, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
     }, TYPED_CANDIDATES_DEBOUNCE_MS)
     return () => clearTimeout(t)
@@ -576,7 +587,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // prepared on it must still be there for the flip
     // (2026-12-11) Enter on the typed text releases its origin asks now (they join the switch's own); any other choice drops them
     const og = originGateRef.current
-    if (og) { if (clean && String(clean).toUpperCase() === og.text) og.open(); else og.cancel() }
+    // ⛔ (review of #4891) ...and so does choosing a name already told under this text (CRW typed, the CRWD row clicked, or an
+    // arrowed row whose own re-tell had not run yet): the warm running for it under this gate is the head start of the very
+    // switch being made, and a cancel would abort it (its lake frame, its primes, its linked charts' pieces)
+    const chosen = clean ? String(clean).toUpperCase() : ''
+    const toldHere = !!og && toldUnderGateRef.current.gate === og && toldUnderGateRef.current.names.has(chosen)
+    if (og) { if (chosen && (chosen === og.text || toldHere)) og.open(); else og.cancel() }
     if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
     const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
     if (document.hidden) close()

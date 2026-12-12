@@ -647,6 +647,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    if any(f.code == "part-offered" for f in findings):
+        hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
+                 "an asked part as a next step.")
     from api.services import door_lints
     for code, repair in (("from-high-lagged", door_lints.FROM_HIGH_REPAIR),
                          ("first-event-latch", door_lints.LATEST_EVENT_REPAIR)):
@@ -1027,8 +1030,61 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
-    """`_verify_formula`, with the patch's lint findings (`with_lints`)."""
-    return with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
+    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    offered = offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
+    if offered:
+        v.findings = list(v.findings) + offered
+        v.ran = True
+    return v
+
+
+# ------------------------------------------------------------------------------------- an asked part only offered
+#: ⭐⭐ (2026-12-11, consistency study, 3 blind samples of the 40 class ids: the biggest flip cause) a part the member
+#: asked for OFFERED as a next step instead of built: volatility_regime-021 "daily range vs expected range" offered
+#: "a line for the ratio of actual to expected" in one sample and built it in the next (`EVERY_PART_RULE`,
+#: `COMPARISON_OUTPUT_RULE` state it; this checks it). An offer is the reply's question that proposes to ADD something.
+_OFFER = re.compile(r"(?:^|(?<=[.!?]\s))(?:want|would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want)\b[^?]*\?",
+                    re.I | re.M)
+#: an offer of a change to what is built (a variation, an alert), never a missing part
+_OFFER_NOT_A_PART = re.compile(r"\b(?:alerts?|notif\w*|instead|changed?|switch\w*|move[ds]?\s+(?:it|the|them)|"
+                               r"tighten\w*|loosen\w*|lengthen\w*|shorten\w*|use\s+the|window|lookback|length|"
+                               r"period|colou?r|style)\b", re.I)
+#: an ask that compares two things: the comparison itself is a part
+_VS_ASK = re.compile(r"\b(?:vs\.?|versus|compared\s+(?:to|with)|relative\s+to|against)\b", re.I)
+#: what a comparison output is called in an offer
+_COMPARISON_OUT = re.compile(r"\b(?:ratios?|divided|spread|difference|gap|relative|percent(?:age)?|z-?scores?)\b", re.I)
+#: the parts an ask names and an offer may name back
+_PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", "percentage", "table", "label",
+               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline")
+
+
+def _named(text: str, noun: str) -> bool:
+    return re.search(rf"\b{re.escape(noun)}s?\b", text, re.I) is not None
+
+
+def offered_parts(reply: Any, message: Any) -> List[Finding]:
+    """A finding when the reply OFFERS, as a next step, a part the member's words already asked for: the comparison of
+    a "vs" ask, or a part noun the ask names. [] otherwise. Never raises."""
+    try:
+        said, words = (reply if isinstance(reply, str) else ""), (message if isinstance(message, str) else "")
+        for m in _OFFER.finditer(said):
+            offer = m.group(0)
+            if _OFFER_NOT_A_PART.search(offer):
+                continue
+            built_before = said[:m.start()]
+            hit = None
+            if _VS_ASK.search(words) and _COMPARISON_OUT.search(offer) and not _COMPARISON_OUT.search(built_before):
+                hit = _COMPARISON_OUT.search(offer).group(0)
+            for noun in _PART_NOUNS:
+                if hit is None and _named(offer, noun) and _named(words, noun) and not _named(built_before, noun):
+                    hit = noun
+            if hit:
+                return [Finding("part-offered", hit, f"the {hit} the member asked for was offered as a next step "
+                                                     f"instead of built")]
+        return []
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        return []
 
 
 def _verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,

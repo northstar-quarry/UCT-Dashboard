@@ -1,0 +1,30 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "an asked part offered as a next step is a finding (2026-12-11, consistency study).",
+  "mutants": [
+    {
+      "id": "OP-1",
+      "mutant": "the formula lane never reads the offer",
+      "file": "api/services/door_self_verify.py",
+      "from": "    offered = offered_parts(envelope.get(\"reply\") if isinstance(envelope, Mapping) else None, message)",
+      "to": "    offered = []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
+    },
+    {
+      "id": "OP-2",
+      "mutant": "a vs ask's comparison offered is not found",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if _VS_ASK.search(words) and _COMPARISON_OUT.search(offer) and not _COMPARISON_OUT.search(built_before):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
+    },
+    {
+      "id": "OP-3",
+      "mutant": "an alert offer counts as a missing part",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if _OFFER_NOT_A_PART.search(offer):\n                continue\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
+    }
+  ]
+}

@@ -100,12 +100,20 @@ describe('the one rule withholds by name, never silently', () => {
     expect(d.notes.find((n) => n.name === 'PT').note).toMatch(/^`PT` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured/)
   })
   it('a script whose only drawing is a candle the rule withholds is REFUSED by name (it drew four lines on master)', () => {
-    const src = '//@version=4\nstudy("v4")\nplotcandle(open[1], high, low, close, "C", color.green)\n'
+    // ⭐ (2026-12-11) v4's defaults are captured (`vw-candle-v4-colours`), so the v4 spelling of this candle is drawn in
+    // them; a v5 candle's defaults are not captured, so it is withheld for the colour it leaves to its default
+    const src = '//@version=5\nindicator("v5")\nplotcandle(open[1], high, low, close, "C", color.green)\n'
     const d = door(src, 'u_e96_c4')
     expect(d.ok).toBe(false)
     expect(d.guard).toBe('pine:candle-not-drawn')
-    // ⭐ (2026-12-11) v4 is captured (`vw-candle-v4-colours`); this candle is withheld for the colour it leaves to its default
     expect(d.reason).toMatch(/`C` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured/)
+    const v4 = door('//@version=4\nstudy("v4")\nplotcandle(open[1], high, low, close, "C", color.green)\n', 'u_e96_c4b')
+    expect(v4.ok, v4.reason).toBe(true)
+    const row = v4.definition.plots.find((p) => OHLC.has(p.style))
+    expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+    const bar = door('//@version=4\nstudy("b4")\nplotbar(open[1], high, low, close, "B")\n', 'u_e96_b4')
+    expect(bar.ok, bar.reason).toBe(true)
+    expect(Object.keys(bar.definition.plots.find((p) => OHLC.has(p.style)).ohlcColors)).toEqual(['body'])
   })
   it('a candle its author hid (display.none) is hidden and unnamed, as TradingView draws nothing', () => {
     const src = '//@version=5\nindicator("h")\nplot(close, "c")\nplotcandle(open, high, low, close, "C", color.green, color.green, bordercolor = color.green, display = display.none)\n'
