@@ -78,8 +78,8 @@
    "id": "AE-9",
    "mutant": "a Pine carrier goes to the JavaScript lane where the browser runs one (dev case: the zigzag follow-up)",
    "file": "api/services/definition_conversation.py",
-   "from": "        edited = script()\n        if (js_open and edited.get(\"ok\")",
-   "to": "        edited = js() if js_open else script()\n        if (js_open and edited.get(\"ok\")",
+   "from": "        edited = script()",
+   "to": "        edited = js() if js_open else script()",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "zigzag_a_percent_follow_up"
   },
