@@ -126,9 +126,15 @@ describe('RENKO-OWN — refused by name: everything the capture does not grade',
     expect(ten.some((v) => v % 10 === 5)).toBe(false)
   })
   it('a chart whose history does not reach the listing is refused (the grid starts at the first bar)', () => {
-    const e = runErr(TWO, ctxOf('RDDT', { historyFromListing: false }))
-    expect(e).not.toBe(null)
-    expect(String(e.message)).toMatch(/listing/)
+    const off = ctxOf('RDDT', { historyFromListing: false })
+    const e = runErr(TWO, off)
+    expect(String(e && e.message)).toMatch(/listing/)
+    // ⛔ and by the renko rule itself where the document claims no need of its listing (`meta.runtimeHistory` absent): the
+    // whole-run refusal above does not run there, and the bricks would start on the wrong grid
+    const free = { ...doc(TWO, ['R01', 'R02']), meta: {} }
+    let own = null
+    try { computeRuntimeColumns(free, rowsOf(load('rddt')), off) } catch (err) { own = err }
+    expect(String(own && own.message)).toMatch(/renko bricks, whose grid starts at the first bar/)
   })
   it('a forming newest bar is withheld; every other bar is drawn', () => {
     const cap = load('rddt')
