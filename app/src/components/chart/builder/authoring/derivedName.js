@@ -38,6 +38,7 @@ import PREFLIGHT_RULES from './preflightRules.json'
 import { recogniseExpansion, collapseExpansions } from '../../engine/ast/callExpansions'
 import { formulaDataReadOf } from '../../engine/ast/parse'
 import { libraryParts, libraryOutputsOf, namedByTitle, ribbonContext } from './checkedLibrary'
+import { keepNewLabel } from './readableName'
 
 const OP_WORDS = Object.freeze({
   '>': '>', '<': '<', '>=': '≥', '<=': '≤', '==': '=', '!=': '≠',
@@ -670,6 +671,12 @@ export function applyDerivedNaming(model, before, explicit) {
   }
   // ── each output's label ──
   const helpers = helperKeysOfRows(model.rows)
+  // ⭐⭐ (2026-12-11, dev set A, fix lane U) every line's derived label, so a NEW line's derived label that another line
+  // also derives or carries ("Daily" beside "Daily") is known as not distinct (`keepNewLabel`)
+  const derivedOf = new Map(model.rows.filter((r) => r && r.ast && !helpers.has(r.key))
+    .map((r) => [r.key, derivedRowName(r, model)]))
+  const distinctFrom = (row, text) => !model.rows.some((r) => r !== row && !helpers.has(r.key)
+    && (derivedOf.get(r.key) === text || (r.label && r.label === text)))
   model.rows.forEach((row, i) => {
     if (renamedOutputs.has(row.key)) return
     if (helpers.has(row.key)) return               // ⭐ PHASE 5 — keeps "<owner> colour rule"
@@ -692,8 +699,11 @@ export function applyDerivedNaming(model, before, explicit) {
       // Plot 1's empty label means "follow the definition name" (model.js).
       if (row.label) row.label = ''
     } else {
-      const next = derivedRowName(row, model)
+      const next = derivedOf.get(row.key) || derivedRowName(row, model)
       if (isClipped(next) && isNew && row.label) return  // (IM069) the assistant's label over a maths name cut short
+      // ⭐⭐ (2026-12-11, dev set A, fix lane U) a line this patch ADDS keeps the assistant's own label where the
+      // derived one is not readable or not distinct (`readableName.keepNewLabel`), on every turn, with no op added
+      if (isNew && row.label && keepNewLabel(row.label, next, { distinct: distinctFrom(row, next) })) return
       if (next !== row.label) row.label = next
     }
   })
