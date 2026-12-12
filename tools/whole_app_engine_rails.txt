@@ -134,6 +134,7 @@ src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneLevelSetting.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
+src/components/chart/engine/jsLaneParts.test.js
 src/components/chart/engine/jsLanePlotarrow.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
