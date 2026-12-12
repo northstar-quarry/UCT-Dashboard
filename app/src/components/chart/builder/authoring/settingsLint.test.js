@@ -13,6 +13,7 @@ import { resolvePlotForInstance, columnColorsForPlot } from '../../engine/pool'
 import { plotColorEditable } from '../../engine/presentation'
 import { styleInputKeys } from '../../indicatorRegistry'
 import { parseFormula } from '../../engine/ast/parse'
+import { LEVELS_GUIDE, LEVELS_PLOT_KEY } from '../buildDefinition'
 
 // ─── ONE EXPOSED SETTING PER DRAWN COLOUR, THRESHOLD AND WINDOW ─────────────────────────────────────────────────
 // Two ways a settings list lies, read off a stored document: an input nothing on a shown line reads, and a drawn literal
@@ -46,6 +47,8 @@ function settingsFindings(def) {
     if (s.type === 'color') {
       if (!read.has(s.key)) continue
       for (const p of shown) {
+        // the fixed lines' house grey is theirs (`buildDefinition.LEVELS_GUIDE`), whatever colour a state happens to take
+        if (p.key === LEVELS_PLOT_KEY && sameColour(p.color, LEVELS_GUIDE.color)) continue
         // a line coloured by a full set of states never draws its own colour
         const full = Array.isArray(p.colorPalette) && p.colorPalette.some((c) => String(c).startsWith('$'))
         for (const f of COLOUR_FIELDS) if (!(f === 'color' && full) && sameColour(p[f], s.default)) hit(`plots.${p.key}.${f}`)

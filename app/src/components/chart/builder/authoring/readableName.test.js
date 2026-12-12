@@ -189,7 +189,7 @@ describe('a line\'s label, through the turn', () => {
       { key: 'k', label: '%K', tree: call('ema', MACD, num(9)) },
       { key: 'd', label: '%D', tree: call('sma', call('ema', MACD, num(9)), num(3)) }] }]
     // with or without the dock's seam (2026-12-12: the engine asks the same question itself)
-    expect(labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))).toEqual({ k: '%K', d: '%D' })
+    expect(labelsOf(await labelTurn(st, 'two lines', ops, { label: null }))).toEqual({ k: '%K', d: '%D', levels: 'Levels' })
     const out = labelsOf(await labelTurn(st, 'two lines', ops))
     expect(out).toEqual({ k: '%K', d: '%D', levels: 'Levels' })   // the stochastic's 80 / 20 (`houseLines.js`)
   })

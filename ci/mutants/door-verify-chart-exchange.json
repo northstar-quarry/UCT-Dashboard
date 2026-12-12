@@ -78,8 +78,8 @@
       "id": "E9",
       "mutant": "the supplied answer drops the supply",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "drawingsOf(req.source, bars, where, supplyOf(req)) : undefined",
-      "to": "drawingsOf(req.source, bars, where) : undefined",
+      "from": "drawingsOf(req.source, bars, where, supplyOf(req))",
+      "to": "drawingsOf(req.source, bars, where)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.reader.test.js",
       "expectRed": "a label read off SPY"
     },
