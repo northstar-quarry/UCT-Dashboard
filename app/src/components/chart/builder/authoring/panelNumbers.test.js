@@ -44,6 +44,8 @@ describe('the numbers of a formula, on one chart', () => {
   it('a line that is one function lends its name; one series read now and a bar ago has one length', () => {
     const d = build({ m: 'macd(close, 12, 26)', s: 'ema(macd(close, 12, 26), 9)' }, { op: 'rename_output', output: 's', label: 'Signal' })
     expect(panelNumbers(d).map((n) => n.name)).toEqual(['MACD fast length', 'MACD slow length', 'Signal length'])
+    const cut = build({ r: 'rsi(close, 14)' }, { op: 'rename_definition', name: 'RSI with Alerts' })
+    expect([cut.plots[0].label, panelNumbers(cut)[0].name]).toEqual(['RSI with', 'RSI length'])
     const k = build({ v: 'linreg(rsi(close, 14), 9, 0) + linreg(rsi(close, 14), 9, 1)' })
     expect(panelNumbers(k).filter((n) => n.value === 9).map((n) => n.name)).toEqual(['Linear regression length of RSI 14'])
     expect(compare(k).every((x) => x[1] === true)).toBe(true)

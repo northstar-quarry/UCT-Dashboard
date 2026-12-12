@@ -15,14 +15,16 @@ import { nameOfTree } from './derivedName'
 import { outputTrees, nodeAt, replaceAt, parseSlotId } from './slots'
 import { collapseExpansions, expandCalls } from '../../engine/ast/callExpansions'
 import { TABLE } from '../../engine/ast/parse'
+import { isChipCut } from '../../engine/labelText'
 import { isPineImport } from '../../engine/definitionSemantics'
 import { numberKey, levelKey, literalAt } from '../../engine/numberSettings'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const declared = (name) => Object.prototype.hasOwnProperty.call(TABLE.functions || {}, name)
 const sameTree = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-/** A line's own label; none for a column UCT made to colour something. */
-const shownLabel = (p) => (p && typeof p.label === 'string' && p.label && !/ colour rule$/.test(p.label) ? p.label : '')
+/** A line's own label; none for a column UCT made to colour something, nor for a cut of the indicator's name ("RSI with"). */
+const shownLabel = (def, p) => (p && typeof p.label === 'string' && p.label && !/ colour rule$/.test(p.label)
+  && !isChipCut(def.meta && def.meta.name, p.label) ? p.label : '')
 const num = (value) => ({ type: 'num', value })
 
 /** Every literal that differs between two trees of one shape, as `[{path, from, to}]`; null when the shapes differ. */
@@ -148,7 +150,7 @@ export function panelNumbers(def) {
   const ramps = new Set(def.plots.filter((p) => p && p.colorGradient && String(p.colorMode).startsWith('column:')).map((p) => p.colorMode.slice(7)))
   const out = []
   const claimed = new Set()
-  const labels = new Map(def.plots.map((p) => [p.key, shownLabel(p)]))
+  const labels = new Map(def.plots.map((p) => [p.key, shownLabel(def, p)]))
   const labelOf = (tree, key) => {
     const hit = key || [...trees].find(([k, t]) => labels.get(k) && sameTree(collapseExpansions(t), tree))?.[0]
     return hit ? labels.get(hit) || 'Value' : null
