@@ -80,9 +80,9 @@
       70,
       30
      ],
-     "color": "rgba(255,255,255,0.12)",
+     "color": "rgba(178,181,190,0.5)",
      "width": 1,
-     "lineStyle": "largeDashed",
+     "lineStyle": "dashed",
      "role": "context"
     }
    ]
@@ -508,9 +508,9 @@
      "levels": [
       0
      ],
-     "color": "rgba(255,255,255,0.12)",
+     "color": "rgba(178,181,190,0.5)",
      "width": 1,
-     "lineStyle": "largeDashed",
+     "lineStyle": "dashed",
      "role": "context"
     }
    ]
