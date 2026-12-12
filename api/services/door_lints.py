@@ -133,11 +133,6 @@ INERT_SETTING_REPAIR = (
     "setting on the JavaScript lane (its `symbols` list is fixed): name the symbol in the reply as fixed instead.")
 
 
-LITERAL_BESIDE_SETTING_REPAIR = (
-    "Draw the guide line AT the setting, never at the same number again: on the JavaScript lane the hline's price names "
-    "the input (`price: 'hi'`); in Pine pass the input's variable to `hline`.")
-
-
 def _inputs_block(source: str) -> str:
     m = re.search(r"\binputs\s*:\s*\{", source)
     if not m:
@@ -187,34 +182,6 @@ def inert_settings(lane: str, source: Any) -> List[str]:
     except Exception:                                  # noqa: BLE001
         return []
     return []
-
-
-_JS_INPUT_DEFAULT = re.compile(r"\b(\w+)\s*:\s*\{\s*type\s*:\s*['\"](?:int|float|number)['\"][^{}]*?\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\b")
-_JS_LEVEL = re.compile(r"\{[^{}]*\btype\s*:\s*['\"]hline['\"][^{}]*\}")
-_PINE_NUMBER_INPUT = re.compile(r"(?m)^\s*(?:(?:const|simple|var|int|float)\s+)*(\w+)\s*=\s*input(?:\.(?:int|float))?\s*\(\s*(?:defval\s*=\s*)?(-?\d+(?:\.\d+)?)\s*[,)]")
-
-
-def literal_beside_setting(lane: str, source: Any) -> List[str]:
-    """(2026-12-12, lane U) The number settings whose value a guide line repeats as a literal: the member moves the
-    setting and the line stays (volatility_regime-005, volume-030). [] on any failure."""
-    try:
-        if not isinstance(source, str):
-            return []
-        code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
-        if lane == "js":
-            block = _inputs_block(code)
-            settings = [(m.group(1), float(m.group(2))) for m in _JS_INPUT_DEFAULT.finditer(block)]
-            drawn = [m.group(1) for lv in _JS_LEVEL.finditer(code.replace(block, ""))
-                     for m in re.finditer(r"\bprice\s*:\s*(-?\d+(?:\.\d+)?)\b", lv.group(0))]
-        elif lane == "pine":
-            settings = [(m.group(1), float(m.group(2))) for m in _PINE_NUMBER_INPUT.finditer(code)]
-            drawn = re.findall(r"\bhline\s*\(\s*(?:price\s*=\s*)?(-?\d+(?:\.\d+)?)\s*[,)]", code)
-        else:
-            return []
-        levels = {float(x) for x in drawn} - {0.0}             # a zero line is a reference, never a setting
-        return [n for n, v in settings if v in levels]
-    except Exception:                                  # noqa: BLE001
-        return []
 
 
 def js_set_once(source: str) -> bool:
@@ -371,11 +338,6 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
                             + ", ".join(f"`{n}`" for n in inert[:3]) + " change nothing on the chart"
                             if len(inert) > 1 else f"its setting `{inert[0]}` changes nothing on the chart",
                             INERT_SETTING_REPAIR))
-        repeated = [n for n in literal_beside_setting(lane, built) if n not in inert]
-        if repeated:
-            out.append(Lint("literal-beside-setting", "its guide line repeats the value of the setting "
-                            + ", ".join(f"`{n}`" for n in repeated[:3]) + " as a fixed number, so changing the setting "
-                            "does not move the line", LITERAL_BESIDE_SETTING_REPAIR))
         return out
     except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
         return []

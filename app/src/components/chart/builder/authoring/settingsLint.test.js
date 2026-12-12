@@ -17,7 +17,7 @@ import { parseFormula } from '../../engine/ast/parse'
 // ─── ONE EXPOSED SETTING PER DRAWN COLOUR, THRESHOLD AND WINDOW ─────────────────────────────────────────────────
 // Two ways a settings list lies, read off a stored document: an input nothing on a shown line reads, and a drawn literal
 // that repeats an input's value. This rail holds what the conversation engine writes to none; nothing runs it on a
-// member's document. The script lanes' half is `api/services/door_lints.py`.
+// member's document.
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const COLOUR_FIELDS = ['color', 'colorUp', 'colorDown', 'fillColor']
 

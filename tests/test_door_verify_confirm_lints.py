@@ -118,20 +118,6 @@ def test_THE_LINT_a_guide_drawn_at_a_setting_reads_it():
     assert door_lints.inert_settings("js", JS_LEVEL.replace("price: 61.8", 'price: "hi"')) == []
 
 
-def test_THE_LINT_a_guide_that_repeats_a_setting_as_a_number():
-    """(2026-12-12, lane U) the setting is read elsewhere, so it is not inert, and its own guide line still never moves"""
-    read = JS_LEVEL.replace("chop: bar.close", "chop: bar.close > bar.input.hi ? 1 : 0")
-    assert door_lints.inert_settings("js", read) == []
-    assert [x.code for x in door_lints.lints("js", read, "chop")] == ["literal-beside-setting"]
-    assert door_lints.lints("js", read.replace("price: 61.8", "price: 'hi'"), "chop") == []    # CONTROL: it names the input
-    assert door_lints.lints("js", read.replace("price: 61.8", "price: 50"), "chop") == []      # CONTROL: another number
-    pine = "//@version=5\nindicator('p')\nob = input.int(70, 'OB')\nr = ta.rsi(close, 14)\nplot(r > ob ? 1 : 0)\nhline(70)\n"
-    assert door_lints.literal_beside_setting("pine", pine) == ["ob"]
-    assert door_lints.literal_beside_setting("pine", pine.replace("hline(70)", "hline(ob)")) == []
-    zero = pine.replace("70", "0")
-    assert door_lints.literal_beside_setting("pine", zero) == []                                  # CONTROL: a zero line
-
-
 JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['EV-FRL-D0'], symbols: ['SPY'], timeframes: [],\n"
             "  outputs: { x: { type: 'line' } }, compute(bar) { return { x: bar.symbol('SPY', 'close') } } })")
 
