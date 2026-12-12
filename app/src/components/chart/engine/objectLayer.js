@@ -23,6 +23,7 @@
 // scheduler. A host that cannot provide them gets no drawings and no error —
 // the columns, the legend and the scan are untouched.
 import { paintObjects, layoutTables, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
+import { splitOverlay } from './objectPriceMap.js'
 import { renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
@@ -35,6 +36,14 @@ const PHONE_MAX = 640
 
 /** Both side margins the adapter reserves — `TABLE_MARGIN` on each side. */
 const TABLE_MARGIN_TOTAL = 16
+
+/** Two paints of one state, reported as one. */
+function sumOfPaints(a, b) {
+  const add = (x, y) => Object.fromEntries([...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].map((k) => [k, ((x || {})[k] || 0) + ((y || {})[k] || 0)]))
+  const box = a.bbox && b.bbox ? { x0: Math.min(a.bbox.x0, b.bbox.x0), y0: Math.min(a.bbox.y0, b.bbox.y0), x1: Math.max(a.bbox.x1, b.bbox.x1), y1: Math.max(a.bbox.y1, b.bbox.y1) } : a.bbox || b.bbox
+  return { ...a, inPane: add(a.inPane, b.inPane), drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
+    ...(a.labelOverflowRight || b.labelOverflowRight ? { labelOverflowRight: Math.max(a.labelOverflowRight || 0, b.labelOverflowRight || 0) } : {}) }
+}
 
 /**
  * @param {object} host
@@ -140,9 +149,20 @@ export function createObjectLayer(host) {
   let tableStats = { tables: 0, cells: 0, skipped: 0 }
   let lastRightInset = null
 
+  /** ⚰️ (2026-12-12) NO STATE IS AN EMPTY CANVAS, not the last picture. Nothing wiped it, so after a symbol switch the
+   *  previous stock's lines stood over the new stock's candles for as long as the script took to run. */
+  const wipe = () => {
+    const ctx = canvas.getContext ? canvas.getContext('2d') : null
+    if (!ctx || !ctx.clearRect) return
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (canvas.setAttribute) canvas.setAttribute('data-uct-objects-drawn', '')
+  }
+
   const draw = () => {
     frame = 0
-    if (dead || !state) return
+    if (dead) return
+    if (!state) { wipe(); return }
     const map = mapping()
     if (!map) return
     const w = Math.max(1, Math.round(map.width || container.clientWidth || 0))
@@ -232,9 +252,11 @@ export function createObjectLayer(host) {
     if (!ctx) return
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
-    stats = paintObjects(ctx, state, {
-      timeToX: map.timeToX, priceToY: map.priceToY, width: w, height: h, rightInset: map.rightInset,
-    })
+    const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
+    const [own, over] = map.over ? splitOverlay(state) : [state, null]
+    stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band })
+    // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
+    if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
     // ⭐ (owner ruling 2026-11-24, "room for labels") a label at the newest bar that runs under the price scale: the
     // host widens the right gap by that much (`labelRoom.js`). ⛔ Wrapped: the drawings never fail for it.
     if (typeof host.onLabelOverflow === 'function') {
@@ -247,13 +269,18 @@ export function createObjectLayer(host) {
       canvas.setAttribute('data-uct-objects-skipped',
         `${sum(stats.skipped)}:${JSON.stringify(stats.skipped)}`)
       canvas.setAttribute('data-uct-objects-tables', String(tables.length))
+      // ⭐ `<in the pane>/<with their time in view>`: 0 of several is a picture with none of its drawings on it
+      canvas.setAttribute('data-uct-objects-in-pane', stats.inPane ? `${stats.inPane.pane}/${stats.inPane.time}` : '')
       canvas.setAttribute('data-uct-objects-bbox', JSON.stringify(stats.bbox || null))
       canvas.setAttribute('data-uct-objects-label-overflow', String(stats.labelOverflowRight || 0))
       canvas.setAttribute('data-uct-objects-pane', `${w}x${h}@${dpr}`)
       // ⛔ THE RAW COORDINATE BESIDE THE MAPPED ONE. "we drew off-screen" has two
       // possible causes — the object's coordinate is wrong, or the mapping is —
       // and only showing both can tell them apart.
-      const probe = (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
+      // ⭐ (2026-12-12) the newest line that STARTS in view, where there is one: the oldest of 500 is off the plot and
+      // unpainted, so it says nothing about what the member sees.
+      const inView = (l) => { const x = map.timeToX(l.x1); return x !== null && x >= 0 && x <= w }
+      const probe = [...(state.lines || [])].reverse().find(inView) || (state.lines || [])[0] || (state.labels || [])[0] || (state.boxes || [])[0]
       if (probe) {
         const rx = probe.x1 !== undefined ? probe.x1 : probe.x !== undefined ? probe.x : probe.left
         canvas.setAttribute('data-uct-objects-probe',
@@ -325,11 +352,18 @@ export function createObjectLayer(host) {
      *  ⭐ The table layer needs this too: the price scale's width changes with
      *  the zoom, and the right inset is read in `draw()`. */
     invalidate: schedule,
+    /** The same, now: the host calls it between the chart's paint and the browser's (`priceScaleWatch.js`). A paint
+     *  already waiting for the next frame is this one. */
+    repaint() {
+      if (frame) cancel(frame)
+      draw()
+    },
     tables: () => tables,
     stats: () => stats,
     tableStats: () => tableStats,
     clear() {
       dead = true
+      if (typeof host.onClear === 'function') { try { host.onClear() } catch { noop() } }
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []

@@ -2,7 +2,7 @@
 //
 // PIN TO SCALE (2026-11-26): the two facts only StockChart can supply. `placement.pinScale.test.js` proves the
 // placement and `objectPriceHost` on a real chart; this pins that the chart actually WIRES them:
-//   1. the object layer's `priceToY` maps through `objectPriceHost(...)` (labels and dots on a pinned instance's own
+//   1. the object layer's `priceToY` maps through `drawingMaps(...)` (labels and dots on a pinned instance's own
 //      scale), never straight through the candle series;
 //   2. the placement context carries `mainScaleMargins` from `_mainMargins` (the "No scale" band is the candles').
 
@@ -14,8 +14,8 @@ const SRC = readFileSync(path.join(process.cwd(), 'src/components/StockChart.jsx
 
 describe('StockChart wires Pin to scale', () => {
   it('the object layer maps prices through the instance\'s own scale host', () => {
-    expect(SRC).toMatch(/priceHost = objectPriceHost\(mine, series\)/)
-    expect(SRC).toMatch(/priceToY: \(p\) => priceHost\.priceToCoordinate\(p\)/)
+    expect(SRC).toMatch(/maps = drawingMaps\(mine, series, rectOf\)/)   // (12-12) which asks `objectPriceHost` first
+    expect(SRC).toMatch(/priceToY: maps\.own\.toY,/)
     expect(SRC).not.toMatch(/priceToY: \(p\) => series\.priceToCoordinate\(p\)/)
   })
 
