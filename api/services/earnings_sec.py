@@ -217,6 +217,44 @@ def fill(sym: str, quarters: list) -> None:
         q["revenue_source"] = "sec"
 
 
+def newest(sym: str, quarters: list, cal, today: date | None = None) -> dict | None:
+    """The quarter after the record's newest that the company has filed and the feed has not carried
+    yet, as a reported row: its sales and diluted EPS as filed (`source: "sec"`, GAAP basis). SKY,
+    2026-12-12: its 10-Q for the quarter to 2026-09-26 was filed, the feed's row for it had no sales and
+    then dropped out, and the table ended a quarter early. Only the one quarter next after the newest
+    (never a gap), filed within 200 days, placed on the company's own fiscal calendar, one figure per
+    line, and never sales five times off the quarters beside it."""
+    if cal is None or not quarters:
+        return None
+    top = str(quarters[0].get("period_end") or "")[:10]
+    if len(top) < 10:
+        return None
+    sales = (snap_store.get(_KIND, sym) or [{}])[0] or {}
+    eps = (snap_store.get(_EPS_KIND, sym) or [{}])[0] or {}
+    today_iso = (today or date.today()).isoformat()
+    ends = sorted({e for e in list(sales) + list(eps) if 45 < _days(top, e) <= 120 and _days(e, today_iso) <= 200})
+    if not ends:
+        return None
+    end = ends[-1]
+    rv = sorted({v for v in _filed(sales, end) if v > 0})
+    rev = rv[0] if rv and rv[-1] <= rv[0] * (1 + AGREE) else None
+    shown = [q["revenue_actual"] for q in quarters[:4] if q.get("revenue_actual")]
+    if rev is not None and shown and not any(0.2 <= rev / s <= 5 for s in shown):
+        rev = None
+    ev = sorted({round(v, 4) for v in _filed(eps, end)})
+    eps_v = ev[0] if len(ev) == 1 else None
+    if rev is None and eps_v is None:
+        return None
+    placed = cal.resolve(end) or {}
+    key = (placed.get("fiscal_year"), placed.get("fiscal_quarter"))
+    if not all(key) or any((q.get("fiscal_year"), q.get("fiscal_quarter")) == key for q in quarters):
+        return None
+    return {"fiscal_year": key[0], "fiscal_quarter": key[1], "period_end": end, "reported": True,
+            "report_date": None, "eps_actual": eps_v, "revenue_actual": rev, "eps_estimate": None,
+            "revenue_estimate": None, "eps_basis": "gaap", "source": "sec", "revenue_source": "sec",
+            "eps_source": "sec"}
+
+
 def repair(sym: str, quarters: list) -> None:
     """A quarter whose sales repeat its neighbour's to the dollar takes the figure it filed, in place.
 
