@@ -455,3 +455,18 @@ def test_daily_is_measured_never_written(sq, r2, tmp_path, monkeypatch):
     got = _install(sq, r2, monkeypatch)["stats"]
     assert got["tfs"]["D"]["differs"] == 2 and got["tfs"]["D"]["flagged"] == 2
     assert "D" not in got["installed"] and _all_rows(sq) == before
+
+
+def test_another_split_basis_is_counted_and_never_written(sq, r2, tmp_path, monkeypatch):
+    lo, hi = _ts(TUE, 9, 30), _ts(TUE, 16, 0)
+
+    def doubled(s):                                 # bars-api's BBB 5m on another basis (a split one side applied)
+        s.put_bars("BBB", "5", [dict(b, o=b["o"] * 2, h=b["h"] * 2, l=b["l"] * 2, c=b["c"] * 2)
+                                for b in WORLD["BBB"]["5"] if lo <= b["t"] < hi and b["t"] != GONE])
+    _setup(sq, r2, tmp_path, monkeypatch, tweak=doubled, skip_bars_api={("BBB", "5", GONE)})
+    before = _row(sq, "BBB", "5", ONE)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    st = got["installed"]["5"]
+    assert got["tfs"]["5"]["basis"] == 77 and got["tfs"]["5"]["missing"] == 1 and got["tfs"]["5"]["differs"] == 0
+    assert st["basis_symbols"] == 1 and st["written"] == 0
+    assert _row(sq, "BBB", "5", GONE) is None and _row(sq, "BBB", "5", ONE) == before, "one series, one basis"

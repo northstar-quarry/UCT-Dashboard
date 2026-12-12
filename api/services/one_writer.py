@@ -22,8 +22,9 @@ THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
     bars-api row inside the object's windows that the object lacks. Counted: `same` (prices to 4 decimals, volume to
     the share), `differs`, `flagged` (of `differs`, past pack_reconcile's own noise floor, `_differs`: the number the
     reconcile reports), `missing` (no row at bars-api), `extra` (a bars-api row the worker does not hold), `repaired`
-    (only a wick bars-api's spike repair removed: bars-api's high / low stand, as in pack_reconcile's own apply).
-    THE PROOF of one writer: differs + missing + extra = 0.
+    (only a wick bars-api's spike repair removed: bars-api's high / low stand, as in pack_reconcile's own apply), `basis`
+    (open or close beyond `spike_share.BASIS_TOL`: another split basis; a symbol with one is never written, so a series
+    never mixes two bases: the split repair's to settle). THE PROOF of one writer: differs + missing + extra + basis = 0.
       `dry`: read only; `one_writer_install_dry.json` (the counts per timeframe, the 500 largest volume differences: a
       heap, so memory stays bounded whatever the backlog) and one log line `[one-writer] install dry {...}`.
       `1`: the same measurement (`before`), then, for each 5m / 15m / 30m / 60m object whose (differs + missing) share
@@ -421,16 +422,18 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
     deleted: it goes to `proposals` (the worker re-reads that session). Without it: READ ONLY."""
     from api.services import bars_sqlite
     from api.services import pack_reconcile as pr
-    st = {"symbols": 0, "rows": 0, "same": 0, "differs": 0, "flagged": 0, "missing": 0, "extra": 0, "repaired": 0}
+    from api.services import spike_share
+    st = {"symbols": 0, "rows": 0, "same": 0, "differs": 0, "flagged": 0, "missing": 0, "extra": 0, "repaired": 0,
+          "basis": 0}
     if write_at is not None:
-        st.update(written=0, rejected=0)
+        st.update(written=0, rejected=0, basis_symbols=0)
     diffs = diffs if diffs is not None else Top()
     for sym, rows in _lines(blob):
         st["symbols"] += 1
         # `conn` None: this thread's CURRENT connection at every symbol (a snapshot swap mid-run replaces it: #5034's
         # fix in pack_reconcile.arbitrate)
         held = {r[0]: r for r in _rows(conn or bars_sqlite._conn(), sym, tf, windows)}
-        seen, out = set(), []
+        seen, out, basis = set(), [], False
         for a in rows:
             st["rows"] += 1
             t = int(a[0])
@@ -448,6 +451,12 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
             if k is not a and _same(k, r):
                 st["repaired"] += 1          # only the wick bars-api's spike repair removed: bars-api's stands
                 continue
+            if not (spike_share._near(a[1], r[1]) and spike_share._near(a[4], r[4])):
+                st["basis"] += 1             # open or close beyond BASIS_TOL: another split basis (pack_reconcile's rule)
+                basis = True
+                diffs.append({"sym": sym, "tf": tf, "t": t, "worker": a, "ours": list(r),
+                              "dv": int(r[5] or 0) - int(a[5]), "flagged": False, "basis": True})
+                continue
             st["differs"] += 1
             flagged = pr._differs(r[4], r[5], a[4], a[5])
             st["flagged"] += 1 if flagged else 0
@@ -460,7 +469,9 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
                           "flagged": True})
             if proposals is not None and len(proposals) < PROPOSALS_MAX:
                 proposals.append([sym, tf, t, list(held[t])])
-        if write_at is not None and out:
+        if write_at is not None and out and basis:
+            st["basis_symbols"] += 1         # ONE series never holds two bases: nothing of this symbol is written
+        elif write_at is not None and out:
             n = _write(sym, tf, held, out, write_at)
             st["written"] += n
             st["rejected"] += len(out) - n
@@ -560,7 +571,8 @@ def _measure(idx: dict, blobs: Dict[str, bytes], *, conn=None, **kw) -> Tuple[di
 
 
 def _total(per_tf: Dict[str, dict]) -> dict:
-    keys = ("rows", "same", "differs", "flagged", "missing", "extra", "repaired", "written", "rejected")
+    keys = ("rows", "same", "differs", "flagged", "missing", "extra", "repaired", "basis", "written", "rejected",
+            "basis_symbols")
     return {k: sum(int(st.get(k) or 0) for st in per_tf.values()) for k in keys if any(k in st for st in per_tf.values())}
 
 
