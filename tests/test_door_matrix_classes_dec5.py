@@ -148,6 +148,7 @@ def test_THE_CASE_a_preamble_is_never_read_as_the_timeframe_asked():
 
 @pytest.mark.parametrize("message", ["plot the 14 RSI using daily bars", "I want to use daily bars for the RSI",
                                      "switch to the daily timeframe RSI"])
-def test_CONTROL_a_timeframe_asked_is_still_refused_below_the_chart(message):
-    caught = cp.check(message, {"sym": "SPY", "tf": "W"})
-    assert caught is not None and caught["gate"] == cp.GATE_TIMEFRAME
+def test_a_timeframe_asked_below_the_chart_reaches_the_model(message):
+    # ⭐⭐ (2026-12-11, lane L) was the CONTROL that pinned the word-matched lower-timeframe refusal (the bug): a named
+    # timeframe reaches the model now, and the post-call scope gates bound what is built
+    assert cp.check(message, {"sym": "SPY", "tf": "W"}) is None
