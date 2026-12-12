@@ -538,6 +538,12 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/Revised/)
   })
 
+  it('says why a sales figure the feed repeated is blank', () => {
+    const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_repeat' }))
+    expect(m.notes.join(' ')).toMatch(/same sales, to the dollar/)
+    expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/to the dollar/)
+  })
+
   it('says why a sales figure the feed got wrong by a unit is blank', () => {
     const m = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'feed_unit_slip' }))
     expect(m.notes.join(' ')).toMatch(/unit error/)
@@ -737,8 +743,8 @@ describe('the optional columns', () => {
   })
 
   it('adds one track per column and its width with the gap', () => {
-    expect(extraTracks(chosenColumns(['gross_margin', 'analysts']))).toEqual({ tracks: '64px 58px', px: 64 + 8 + 58 + 8 })
-    expect(extraTracks([])).toEqual({ tracks: '', px: 0 })
+    expect(extraTracks(chosenColumns(['gross_margin', 'analysts']))).toEqual({ tracks: '64px 58px', px: 64 + 58, n: 2 })
+    expect(extraTracks([])).toEqual({ tracks: '', px: 0, n: 0 })
   })
 
   it('a result shows its margins, cash flow and the consensus it reported against', () => {

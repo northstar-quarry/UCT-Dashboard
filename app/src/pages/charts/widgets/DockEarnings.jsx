@@ -494,7 +494,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
       </div>
 
       <div className={`${styles.etTable}${annual ? ' ' + styles.etAnnual : ''}${extras.length ? ' ' + styles.etHasExtra : ''}`}
-        style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px` } : undefined}>
+        style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px`, '--et-extra-n': extraGrid.n } : undefined}>
         <div className={styles.etHead}>
           <span>{annual ? 'Year' : 'Quarter'}</span>
           <span className={styles.etHeadR}>EPS</span>
