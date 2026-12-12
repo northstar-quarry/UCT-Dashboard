@@ -427,7 +427,10 @@ class IngestRuntime:
             if resumed:
                 self._added_ref.pop((cid, sym, key), None)
             else:
-                self._added_ref[(cid, sym, key)] = self.bc.hwm_ms(sym)
+                # (2026-12-12) a symbol ingest holds no mark for yet (no trade seen: a chart nobody else was showing)
+                # uses the add time: its seed's old finals are as old as anyone's, and the client holds them already
+                h = self.bc.hwm_ms(sym)
+                self._added_ref[(cid, sym, key)] = h if h is not None else int(self.bc._clock_ms())
             for bar in self._snapshot_for(cid, sym, key, tf, sess):
                 if held and not bar.get("final"):
                     continue                  # partial: the seed's _reoffer sends it
