@@ -448,6 +448,13 @@
   justify-content: flex-end;
 }
 
+/* ⭐ the script's own save, drawn here by the pane (`MemberPane`'s `foot`) */
+.footNotes:not(:empty) { max-height: 30vh; overflow: auto; margin: 0 0 8px; font-size: 12.5px; }
+.footNotes p { margin: 0 0 4px; }
+.footButtons { display: inline-flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* the reason a grey button is grey stands in front of where the script would land, never beside it */
+.footWhy:not(:empty) + span { display: none; }
+
 .ghostBtn {
   display: inline-flex;
   align-items: center;

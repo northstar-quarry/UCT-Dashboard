@@ -106,6 +106,9 @@ import TABLE from '../engine/ast/closedTable.json'
 import * as engineRegistry from '../engine/nativeRegistry'
 import { validateUserDefinitions, installUserDefinitions } from '../engine/nativeRegistry'
 import { addInstance } from '../engine/instanceControls'
+import { isOnChart, swapInstances } from '../engine/instanceSwap'
+import { memberPaneEnabled } from '../engine/memberPaneGate'
+import { detectDialect } from '../engine/ast/dialect'
 import {
   useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
 } from '../../../hooks/useUserDefinitions'
@@ -691,6 +694,9 @@ export default function BuilderSheet({
   /* ⭐ A SCRIPT TO OPEN ON THE SCRIPT TAB (Create Indicator's assistant wrote it: `authoring/scriptAnswer.js`).
      A string, so it compares by value; it lands in the ONE script field the paste box owns. */
   initialPine = null,
+  /* ⭐⭐ (2026-12-12) `{defId, name}`: the indicator on this chart the opened script was written from (a JavaScript one, answered
+     in Pine). While it is on the chart the script can take its place; adding it beside is the second button. */
+  replaces = null,
   /* ⭐ WHAT THIS WINDOW IS CALLED, BY WHERE IT OPENS (owner decision 2026-11-17, backlog 49). From a
      chart the member pressed "Create indicator", so the window says so; from the Screener the same
      window builds a scan's formula and keeps "New formula". Only the title and the footer's
@@ -2158,7 +2164,7 @@ export default function BuilderSheet({
   // refuses a stale one), re-installed under its id so every chart showing it draws
   // the revision (as a formula edit does), and no second instance added. Its other
   // action (`attachPineCopy`) is the create this door has always made.
-  const attachPineAs = useCallback(async (definition, options = null, revise = false) => {
+  const attachPineAs = useCallback(async (definition, options = null, revise = false, swapFrom = null) => {
     const target = revise && editing && editing.runtime ? editing : null
     // ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — a formula-lane document built from a script is
     // stamped with the engine that translated it and saved WITH that script
@@ -2206,7 +2212,10 @@ export default function BuilderSheet({
     if (target) {
       // the revision is now the version an edit is based on
       setEditing({ defId: storedDoc.id, version: Number(row.version) || target.version + 1, prior: storedDoc, runtime: true })
-    } else if (settings && onChange) onChange(addInstance(settings, installed[0].id, engineRegistry))
+    } else if (settings && onChange) {
+      const swapped = swapFrom ? swapInstances(settings, swapFrom, installed[0].id, engineRegistry) : settings
+      onChange(swapped !== settings ? swapped : addInstance(settings, installed[0].id, engineRegistry))
+    }
     // ⭐⭐ THE HAND-BACK `save()` HAS ALWAYS MADE, FROM THE DOOR THAT WAS SKIPPING
     // IT (j.5, 2026-09-18). Attaching a script draws it on the chart underneath
     // this modal, so a door that does not tell its host the act is finished
@@ -2230,6 +2239,10 @@ export default function BuilderSheet({
   }, [settings, onChange, onSaved, editing, pineText, statusHeadline, postStatusHeadline])
   const attachPine = useCallback((definition, options = null) => attachPineAs(definition, options, true), [attachPineAs])
   const attachPineCopy = useCallback((definition, options = null) => attachPineAs(definition, options, false), [attachPineAs])
+  /** ⭐⭐ the indicator on this chart that the open script can take the place of, or null */
+  const swapFrom = !editing && replaces && onChange && isOnChart(settings, replaces.defId) ? replaces : null
+  const attachPineInPlace = useCallback((definition, options = null) => attachPineAs(definition, options, false, replaces && replaces.defId),
+    [attachPineAs, replaces])
   // ⭐ STUDIO R4 — a script saved before the sentence was recorded gets it when its author opens it
   // again, as long as the box still holds exactly what was saved (an edited box is about a
   // version that does not exist yet).
@@ -2453,6 +2466,16 @@ export default function BuilderSheet({
     if (!now) return { ok: false, message: 'The formula changed after this was suggested. Open the suggestion again.' }
     return setFormSetting(now, value)
   }, [formSettings, setFormSetting])
+  // ⭐⭐ (2026-12-12) ONE SAVE. While the script door holds a Pine script and no formula was taken from it, what is saved is the whole
+  // script, so the footer shows THAT save (the pane draws its own buttons there) and not the formula's. ⚰️ Both were shown: the formula's
+  // grey with no reason, the working one below the window's edge.
+  const scriptDoor = open && view === 'editor' && !converseActive && memberPaneEnabled() && !!sym && !!tf && !!pineText.trim()
+    && ((editing && editing.runtime) || (origin === 'pine' && !editing && !source.trim() && detectDialect(pineText) === 'pine'))
+  const [footNotes, setFootNotes] = useState(null)
+  const [footButtons, setFootButtons] = useState(null)
+  const [footWhy, setFootWhy] = useState(null)
+  const foot = useMemo(() => (scriptDoor && footNotes && footButtons ? { notes: footNotes, buttons: footButtons, why: footWhy } : null),
+    [scriptDoor, footNotes, footButtons, footWhy])
   if (!open) return null
 
   const isEditor = view === 'editor'
@@ -2476,8 +2499,10 @@ export default function BuilderSheet({
     : memberInputs.length + (paramManifest ? Object.keys(paramManifest).length : 0) + formSettings.length
   const plotCount = doorDoc ? doorPlots : allRows.length
   const addsToChart = !!(settings && onChange)
+  // ⛔ WHERE IT LANDS IS THE SCRIPT'S ANSWER while a script is what will be added (`target` is the formula's own setting)
+  const landsOn = doorDoc ? (doorDoc.placement && doorDoc.placement.target) : scriptDoor ? null : target
   const footHint = isEditor
-    ? (editing ? null : (addsToChart ? (target === 'price' ? 'Adds to this chart over the price' : 'Adds to this chart as its own pane') : null))
+    ? (editing || !landsOn ? null : swapFrom && scriptDoor ? `Takes the place of ${swapFrom.name || 'the JavaScript one'} on this chart` : (addsToChart ? (landsOn === 'price' ? 'Adds to this chart over the price' : 'Adds to this chart as its own pane') : null))
     : 'Nothing is saved until you name it.'
   const tabClass = (on) => `${styles.tab} ${on ? styles.tabOn : ''}`
   /** The four starts — the start view's "Or start from", and an edit's Source tab
@@ -2989,6 +3014,8 @@ export default function BuilderSheet({
               onStatusHeadline={setStatusHeadline}
               // ⭐ STUDIO R5 — Inspect a bar's `line N` uses this box's own line jump
               lineJumpRef={scriptLineJump}
+              // ⭐⭐ the whole script is drawn below: what one formula could not hold is not an error of the script
+              drawn={!!doorDoc}
               // ⚠️ AN INITIAL VALUE, NOT A CONTROLLED ONE. `initialSource` seeds
               // `PasteBox`'s own state on mount — and seeds `report`,
               // `authorKnobs` and `lastTextRef` with it, which is why restoring
@@ -3546,6 +3573,9 @@ export default function BuilderSheet({
             settings={settings}
             onAttach={attachPine}
             onDocument={setScriptDoc}
+            foot={foot}
+            {...(swapFrom ? { attachLabel: 'Replace it on my chart', onAttach: attachPineInPlace, doneLabel: 'Saved, and it has taken the other one’s place.',
+              onAttachCopy: attachPine, copyLabel: 'Add as its own' } : {})}
             // ⭐ UIE PHASE 5 (M1) — editing a stored script: the save is its revision,
             // and saving it as a new indicator is offered beside it
             {...(editing && editing.runtime ? {
@@ -4160,10 +4190,11 @@ export default function BuilderSheet({
             </div>
           )}
 
+          {scriptDoor && <div ref={setFootNotes} className={styles.footNotes} />}
           <div className={styles.actions}>
-            {saveHint && isEditor
+            {saveHint && isEditor && !scriptDoor
               ? <p className={styles.saveHint} data-testid="save-hint">{saveHint}</p>
-              : <span className={styles.footHint}>{footHint}</span>}
+              : <span className={styles.footHint}>{scriptDoor && <span ref={setFootWhy} className={styles.footWhy} />}<span>{footHint}</span></span>}
             {editing && (
               <button
                 type="button"
@@ -4178,7 +4209,8 @@ export default function BuilderSheet({
                 save is not offered: it would PUT the formula draft over the script. The
                 script's own save is the member pane's ("Save changes").
                 ⭐ DIRECTION A — the primary is a soft-bright button, never gold. */}
-            {isEditor && !(editing && editing.runtime) && <button
+            {scriptDoor && <span ref={setFootButtons} className={styles.footButtons} />}
+            {isEditor && !scriptDoor && !(editing && editing.runtime) && <button
               type="button"
               className={styles.saveBtn}
               data-testid="sheet-save"

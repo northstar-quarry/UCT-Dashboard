@@ -96,6 +96,39 @@ describe('a saved Pine-runtime indicator opened in the conversation', () => {
   })
 })
 
+// ⭐⭐ (2026-12-12, the real window) "write it in Pine" on a saved JavaScript indicator offered "save as version 2" and saved a second
+// indicator over it. A Pine answer is the next version of a Pine indicator only.
+describe('a Pine answer to a saved indicator', () => {
+  const PINE_ANSWER = '//@version=5\nindicator("Stop line", overlay=true)\nplot(ta.sma(close, 20), "Stop")\n'
+  let opened = []
+  const answered = async (editRow) => {
+    opened = []
+    const converse = vi.fn(async () => ({ ok: true, disposition: 'answer', turn: 'script', reply: 'The same line in Pine.',
+      script: { pine: PINE_ANSWER, name: 'Stop line', round: 1 }, notUnderstood: [], unavailable: [] }))
+    mount({ editRow, converse, onOpenScript: (o) => { opened.push(o) } })
+    fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'write it in Pine' } })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+    await act(async () => {})
+    return screen.findByTestId('create-indicator-open-script')
+  }
+  it('a JavaScript one: the window is told which indicator it can take the place of, and the code can be copied', async () => {
+    const def = definitionFromScript({ source: jsSource(1), name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
+    const button = await answered({ def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } })
+    expect(button.textContent).toBe('Open it to put it on my chart')
+    expect(screen.getByTestId('create-indicator-pine-beside').textContent).toMatch(/take your JavaScript indicator’s place, or be added as its own/)
+    expect(screen.getByTestId('create-indicator-copy-script').textContent).toBe('Copy code')
+    fireEvent.click(button)
+    expect(opened).toEqual([{ pine: PINE_ANSWER, replaces: { defId: 'u_00000000j001', name: 'Stop line' } }])
+  })
+  it('CONTROL: a Pine one is saved as its next version, with no such line', async () => {
+    const button = await answered(RUNTIME_ROW)
+    expect(button.textContent).toMatch(/^Open it to save as version \d+$/)
+    expect(screen.queryByTestId('create-indicator-pine-beside')).toBeNull()
+    fireEvent.click(button)
+    expect(opened[0].replaces).toBeUndefined()
+  })
+})
+
 describe('a saved JavaScript indicator, reopened and changed by asking', () => {
   const jsRow = () => {
     const def = definitionFromScript({ source: jsSource(1), name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
