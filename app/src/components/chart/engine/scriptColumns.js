@@ -190,7 +190,7 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
   // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
   // are computed on those bars too, which no longer start at the symbol's first bar.
-  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false, barIndexFromFirstBar: false }, computeFor)
+  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor)
   return onChartBars(cols, win, all)
 }
 
