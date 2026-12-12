@@ -67,7 +67,7 @@ def test_THE_CASE_a_second_named_decline_stands_with_the_javascript_build_offere
 
 def test_THE_CASE_a_named_pine_build_the_chart_withholds_stays_pine(conv, clean_env, model, lane, monkeypatch):
     from api.services import door_self_verify
-    monkeypatch.setattr(door_self_verify, "pine_cannot_draw", lambda tags: True)
+    monkeypatch.setattr(door_self_verify, "chart_cannot_draw", lambda tags: True)
     client = model([pine_writes(), js_writes()])
     r = conv.converse("Pine: use arrays to keep the last 20 pivot highs", user_id="u1", view=empty_view(0), chart=AAPL,
                       admin=True, accepts=ACCEPTS_JS)
@@ -78,7 +78,7 @@ def test_THE_CASE_a_named_pine_build_the_chart_withholds_stays_pine(conv, clean_
 def test_CONTROL_an_unnamed_build_the_chart_withholds_still_goes_to_javascript(conv, clean_env, model, lane,
                                                                               monkeypatch):
     from api.services import door_self_verify
-    monkeypatch.setattr(door_self_verify, "pine_cannot_draw", lambda tags: True)
+    monkeypatch.setattr(door_self_verify, "chart_cannot_draw", lambda tags: True)
     client = model([pine_writes(), js_writes()])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [sc.TOOL_NAME, sjs.TOOL_NAME]

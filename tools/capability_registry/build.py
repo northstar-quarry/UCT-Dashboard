@@ -338,6 +338,52 @@ def data_section() -> Dict[str, Any]:
     }
 
 
+def lane_needs() -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-11) What a request can NEED of the lane that writes it, and which lanes hold it. The formula lane names
+    one of these ids in its `note` (`definition_conversation.NEEDS_SCRIPT_NOTE`), and the door's own gates name theirs
+    (``gates``), so a request goes to a lane that can hold it by what it needs, never by the words of a reply."""
+    f, js, pine = _formula_facts(), _js_facts(), _pine_facts()
+    from api.services.ast_budget import LOOKBACK_CAP, LOOKBACK_RECURRENCE
+    cap = LOOKBACK_CAP[LOOKBACK_RECURRENCE]
+    table = f"a table whose {f['table_cells']} cells each read one formula on the latest bar"
+    yes = lambda d: _cell(YES, d)                                                   # noqa: E731
+    return [
+        {"id": "event_table", "what": "a table with one row per past event or per ranked bar (the last N earnings "
+         "reactions, the 5 biggest volume days), each row reading that bar's own date, prices or later bars",
+         "gates": [], "formula": _cell(NO, table), "js": yes(f"a list of bars kept in state, {js['max_table_cells']} cells"),
+         "pine": yes("arrays and table.new")},
+        {"id": "nested_state", "what": "a running value that reads another running value (the drawdown of a cumulative "
+         "return, the highest of a trailing level), or several that depend on each other",
+         "gates": ["unsupported:running-value"], "formula": _cell(NO, "one running value, never inside another"),
+         "js": yes("any number of values in `bar.state`"), "pine": yes("any number of `var` values")},
+        {"id": "long_memory", "what": f"a value carried from an event or a start that can be more than {cap} bars back "
+         "(since the first bar, a yearly reset on a minute chart, an equity)",
+         "gates": ["unsupported:running-memory"],
+         "formula": _cell(NO, f"a running value restarts a fixed number of bars back, {cap} at most"),
+         "js": yes("state carried from the first bar"), "pine": yes("`var` carried from the first bar")},
+        {"id": "many_coloured_lines", "what": f"more lines, histograms and fills, each with a colour that changes by "
+         f"its own rule, than {f['max_outputs']} columns hold (each such colour takes a second column, so "
+         f"{f['max_outputs'] // 2} lines at most)", "gates": ["envelope:column-cap"],
+         "formula": _cell(NO, f"{f['max_outputs']} columns, the hidden colour columns counted"),
+         "js": yes("each output returns its own colour on every bar"), "pine": yes("plot(color=) on every plot")},
+        {"id": "event_text", "what": "text written at a bar that changes from event to event (a date, a price, a count)",
+         "gates": [], "formula": _cell(NO, "a marker's text is fixed"),
+         "js": yes("a label with any text"), "pine": yes("label.new with any text")},
+        {"id": "drawn_shape", "what": "a box, or a line segment that starts and ends at given bars", "gates": [],
+         "formula": _cell(NO, "no boxes or segments"), "js": yes("boxes and segments"),
+         "pine": yes("box.new and line.new")},
+        {"id": "kept_list", "what": "a list kept bar to bar, a median or a rank of past events, a loop over history",
+         "gates": [], "formula": _cell(NO, "no lists and no loops"), "js": yes("arrays in `bar.state`"),
+         "pine": yes("arrays and for loops")},
+        # held by a formula: named so that a decline of one is known to be wrong
+        {"id": "restyle", "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or "
+         "added now", "gates": [], "formula": yes("set_style, set_marker, set_color_states, set_placement"),
+         "js": yes("the output's own fields"), "pine": yes("plot and plotshape arguments")},
+        {"id": "latest_table", "what": "a table of values on the latest bar", "gates": [],
+         "formula": yes("set_table"), "js": yes("a table"), "pine": yes("table.new")},
+    ]
+
+
 def build() -> Dict[str, Any]:
     f, js, pine = _formula_facts(), _js_facts(), _pine_facts()
     return {
@@ -358,6 +404,7 @@ def build() -> Dict[str, Any]:
             "pine": {"admitted": pine["admitted"], "history_only": pine["history_only"]},
         },
         "drawing": drawing_topics(),
+        "needs": lane_needs(),
         "data": data_section(),
     }
 
