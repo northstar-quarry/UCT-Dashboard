@@ -126,7 +126,7 @@ plot(v)`)
     }
   })
 
-  it('🏁 and the published script itself reaches a wall a member can act on', () => {
+  it('🏁 and the published script itself translates', () => {
     // ⛔ THE ONLY CLAIM WORTH MAKING ABOUT `07-hull-suite` IS THE ONE THAT IS TRUE:
     // it still refuses. What changed is WHAT IT SAYS. It used to answer
     // `pine:statement` with no line and no token; it now names `int`, at line 35,
@@ -150,12 +150,10 @@ plot(v)`)
     // file pins the whole corpus at once; this one says why THIS script moved.
     const src = fs.readFileSync(path.resolve(process.cwd(),
       '../tests/fixtures/pine_community/07-hull-suite.pine'), 'utf8')
-    const r = translatePine(src).refusal
-    expect(r).toBeTruthy()
-    expect(r.guard).toBe('pine:window')
-    expect(r.line).toBe(22)
-    // ⛔ THE OFFER IS THE POINT, not the guard name. Without this the test would
-    // pass on a refusal that merely moved rather than one that helps.
-    expect(r.suggest).toBe('hma(close, 55)')
+    // 🏁 (2026-12-12) AND THE WALL IS GONE: TradingView cuts the length 27.5 to 27 (captured, `fracLength.test.js`), so the
+    // hand-written Hull translates, to the very half-window this table's own `hma(close, 55)` uses.
+    const out = translatePine(src)
+    expect(out.refusal || null).toBe(null)
+    expect(out.outputs[0].formula).toBe('wma(2 * wma(close, 27) - wma(close, 55), 7)')
   })
 })

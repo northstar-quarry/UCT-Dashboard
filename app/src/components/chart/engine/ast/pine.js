@@ -7330,6 +7330,45 @@ function foldWindow(node) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12) A LENGTH THAT IS AN INEXACT DIVISION, AS TRADINGVIEW TAKES IT: `ta.wma(close, len / 3)` with
+ *  `len = 40` is `ta.wma(close, 13)`. The fraction is kept through the arithmetic (`len / 3` plots 13.33, and v3's
+ *  `t / 3 - 1` plots 7.33) and the RESULT is cut to a whole number where it is used as a length or an offset.
+ *  ⭐ FROM CAPTURES ONLY, by Pine version and function: `vw-hist-frac-length` (v3 to v6) and `vw-w4-int-div-window`
+ *  (v4 to v6), NYSE:RDDT from its first bar and AMEX:SPY, 1D, every bar equal to the truncated length and to no other.
+ *  ⛔ Any function or version not in this list refuses, as before: none was asked. */
+const FRACTION_LENGTH_PROVEN = Object.freeze({
+  3: new Set(['sma']),
+  4: new Set(['wma', 'ema', 'sma', 'offset']),
+  5: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+  6: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+})
+
+/** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
+ *  ⛔ THE FORMS CAPTURED: `a / b`, and that plus or minus `k`, each of `a`, `b` and `k` a whole number fixed before the
+ *  first bar and holding no division of its own. `len * 0.5` and a written `27.5` are floats, which Pine does not take
+ *  as a length. ⛔ At least 1 bar for a length (`floor` of it), and never negative: `1 / 2` was not captured. */
+export function truncatedDivision(node, version, use, atLeast = 1) {
+  const proven = FRACTION_LENGTH_PROVEN[version]
+  if (!proven || !proven.has(use) || !node || node.type !== 'op') return null
+  const whole = (n) => {
+    const stack = [n]
+    while (stack.length) {
+      const x = stack.pop()
+      if (!x || x.type === 'call' || (x.type === 'op' && x.name === '/')) return false
+      for (const a of x.args || []) stack.push(a)
+    }
+    return Number.isInteger(constantValueOf(n))
+  }
+  const division = (n) => !!n && n.type === 'op' && n.name === '/' && n.args.length === 2 && n.args.every(whole)
+  const a = node.args || []
+  const shape = division(node)
+    || ((node.name === '+' || node.name === '-') && a.length === 2 && division(a[0]) && whole(a[1]))
+    || (node.name === '+' && a.length === 2 && whole(a[0]) && division(a[1]))
+  if (!shape) return null
+  const v = constantValueOf(node)
+  return v !== null && Math.trunc(v) >= atLeast ? cNum(Math.trunc(v)) : null
+}
+
 /** The extra half of a `pine:window` sentence, for the one case where the length
  *  DID reduce to a constant and that constant is not a whole number of bars.
  *  Empty string for every other decline, so those keep the sentence they had.
@@ -12970,6 +13009,7 @@ export class Resolver {
           if (folded.type !== 'num') {
             for (const n of declaredInputNames(folded)) this.windowBoundInputs.add(n)
             folded = foldWindow(folded)
+            folded = truncatedDivision(folded, this.pineVersion, 'offset', 0) || folded
           }
           if (folded.type !== 'num' || !Number.isInteger(folded.value)) {
             // ⭐⭐ C38 — A PER-BAR INDEX IS A READ, NOT A WINDOW (`historyReadOf`).
@@ -18403,6 +18443,7 @@ export class Resolver {
         // move half the formula. The caller refuses the whole input by name.
         for (const n of declaredInputNames(resolved)) this.windowBoundInputs.add(n)
         resolved = foldWindow(resolved)
+        resolved = truncatedDivision(resolved, this.pineVersion, key) || resolved
         // ⛔ A WINDOW MUST BE A LITERAL, AND THAT IS THE REPAINT LINTER'S RULE
         // RATHER THAN THIS MODULE'S TASTE. `lint.js::resolveDeclaration` returns
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length
