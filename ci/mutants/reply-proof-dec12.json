@@ -54,7 +54,7 @@
    "from": "        if not made or not said.strip():\n            return result",
    "to": "        return result",
    "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"at_the_door\"",
-   "expectRed": "test_THE_FINDING_at_the_door_a_colour_the_build_does_not_draw_is_made_true"
+   "expectRed": "test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true"
   }
  ]
 }

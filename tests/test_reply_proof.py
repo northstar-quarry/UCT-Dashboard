@@ -63,16 +63,21 @@ def _turn(conv):
                          accepts=ACCEPTS)
 
 
-def test_THE_FINDING_at_the_door_a_colour_the_build_does_not_draw_is_made_true(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setenv(rp.FLAG_ENV, "1")
+def test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true(conv, clean_env, model, lane, monkeypatch):
+    """a false rule, which no word pass reads (a wrong colour is already corrected by `reply_claims.colour_claims`)"""
+    said, true = "Each column counts only the shares bought.", "Each column is the bar's whole volume."
     seen = {}
-    monkeypatch.setattr(rp, "_ask", lambda reply, message, facts, **k: seen.update(facts=facts, reply=reply) or [
-        _c(sentence=next(s for s in reply.split(". ") if "Taller" in s).split(". ")[0] + ("" if reply.endswith("traded.") else "."),
-           corrected="Taller green columns mean more shares traded.")])
-    model([writes(PINE, name="Vol", reply="Taller gold columns mean more shares traded.")])
+
+    def ask(reply, message, facts, **k):
+        seen.update(facts=facts, reply=reply)
+        return [_c(sentence=said, evidence='plot(volume, "Volume"', corrected=true)]
+
+    monkeypatch.setenv(rp.FLAG_ENV, "1")
+    monkeypatch.setattr(rp, "_ask", ask)
+    model([writes(PINE, name="Vol", reply=f"Volume is drawn as green columns. {said}")])
     r = _turn(conv)
-    assert r["ok"] is True and "color=color.green" in seen["facts"], r
-    assert "Taller green columns mean more shares traded." in r["reply"] and "gold" not in r["reply"]
+    assert r["ok"] is True and said in seen["reply"] and "color=color.green" in seen["facts"], r
+    assert true in r["reply"] and said not in r["reply"]
 
 
 def test_the_call_is_charged_and_its_answer_is_read(conv, clean_env, model, monkeypatch):
