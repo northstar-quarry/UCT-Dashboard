@@ -1,0 +1,26 @@
+//@version=5
+indicator("UCTPROBE_VW_DAILY_ON_INTRADAY", overlay = false)
+// DAILY VALUES READ ON AN INTRADAY CHART (2026-12-12). Ours, hand-written for the capture rig. Capture on AMEX:SPY 5 and 60,
+// extended hours and regular, on finished bars; and once more in regular hours with the day still forming (the look-ahead side).
+//   D01-D03 yesterday's high / low / close: `x[1]` with lookahead_on, the safe shape · D04-D06 the plain request (lookahead off)
+//   D07 today's open with lookahead_on · D08 a 20-day average of finished days · D09/D10 the tuple form of D01 / D02
+//   D11 today's close with lookahead_on (a CONTROL that looks ahead: on a finished day it is that day's close from its first bar)
+//   A00 bar_index · A01 dayofmonth · A02 session.ismarket · A03 barstate.isconfirmed
+t = syminfo.tickerid
+on = barmerge.lookahead_on
+[ph, pl2] = request.security(t, "D", [high[1], low[1]], lookahead = on)
+plot(request.security(t, "D", high[1], lookahead = on), "D01_prev_high")
+plot(request.security(t, "D", low[1], lookahead = on), "D02_prev_low")
+plot(request.security(t, "D", close[1], lookahead = on), "D03_prev_close")
+plot(request.security(t, "D", close), "D04_close_off")
+plot(request.security(t, "D", high), "D05_high_off")
+plot(request.security(t, "D", low), "D06_low_off")
+plot(request.security(t, "D", open, lookahead = on), "D07_open_on")
+plot(request.security(t, "D", ta.sma(close, 20)[1], lookahead = on), "D08_sma20_prev")
+plot(ph, "D09_tuple_prev_high")
+plot(pl2, "D10_tuple_prev_low")
+plot(request.security(t, "D", close, lookahead = on), "D11_close_on_LOOKS_AHEAD")
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(dayofmonth, "A01_dayofmonth_CONTROL")
+plot(session.ismarket ? 1 : 0, "A02_ismarket_CONTROL")
+plot(barstate.isconfirmed ? 1 : 0, "A03_isconfirmed_CONTROL")

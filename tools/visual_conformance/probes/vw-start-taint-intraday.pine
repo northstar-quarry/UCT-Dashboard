@@ -1,0 +1,82 @@
+//@version=5
+indicator("UCTPROBE_VW_START_TAINT_INTRADAY", overlay = false, max_bars_back = 2000)
+// WHAT A 5-MINUTE CHART SETTLES FROM ITS OWN BARS (2026-12-12, START-TAINT part 6). Ours, hand-written for the capture rig.
+// Every output is rebuilt from one session to the next, so TradingView's value (its run starts at ITS first bar) and ours (from
+// the first bar WE hold) must be the same once the state has been rebuilt. Capture on AMEX:SPY 5, extended hours and regular.
+//   T01/T02 an opening range (30 minutes) · T03 a first-hour high found by a loop over the bars since the open
+//   T04 the prior session's busiest price, from a list of 40 rows made each morning · T05 the average range of the last 5 sessions
+//   T06 a VWAP since the last confirmed 5/5 swing low · T07 a session's running VWAP · T08 bars since the open · T09 the open before last
+//   A00 bar_index (control: counts from TradingView's first bar) · A01 session.ismarket · A02 session.isfirstbar_regular
+first = session.isfirstbar_regular
+mkt = session.ismarket
+var float hi = na
+var float lo = na
+var int at = na
+if first
+    at := time
+    hi := high
+    lo := low
+else if mkt and time - at < 1800000
+    hi := math.max(hi, high)
+    lo := math.min(lo, low)
+since = ta.barssince(first)
+int n = na
+n := since
+float fh = na
+if mkt and n >= 11
+    for i = n - 11 to n
+        fh := na(fh) ? high[i] : math.max(fh, high[i])
+var float dh = na
+var float dl = na
+var float poc = na
+var rs = array.new_float(0)
+if first
+    if not na(dh)
+        array.push(rs, dh - dl)
+        if array.size(rs) > 5
+            array.shift(rs)
+        step = (dh - dl) / 40
+        v = array.new_float(40, 0.0)
+        for i = 1 to 400
+            if mkt[i] and time[i] >= nz(at[1])
+                r = int(math.max(0, math.min(39, math.floor((close[i] - dl) / step))))
+                array.set(v, r, array.get(v, r) + volume[i])
+        poc := dl + (array.indexof(v, array.max(v)) + 0.5) * step
+    dh := high
+    dl := low
+else if mkt
+    dh := math.max(dh, high)
+    dl := math.min(dl, low)
+pl = ta.pivotlow(low, 5, 5)
+var float pv = na
+var float vv = na
+if not na(pl)
+    pv := 0.0
+    vv := 0.0
+    for i = 0 to 5
+        pv += hlc3[i] * volume[i]
+        vv += volume[i]
+else
+    pv += hlc3 * volume
+    vv += volume
+var float sp = na
+var float sv = na
+if first
+    sp := 0.0
+    sv := 0.0
+if mkt
+    sp += hlc3 * volume
+    sv += volume
+op = open + 0
+plot(hi, "T01_or_high")
+plot(lo, "T02_or_low")
+plot(fh, "T03_first_hour_high")
+plot(poc, "T04_prior_poc")
+plot(array.size(rs) > 0 ? array.avg(rs) : na, "T05_avg_range_5")
+plot(vv > 0 ? pv / vv : na, "T06_swing_vwap")
+plot(sv > 0 ? sp / sv : na, "T07_session_vwap")
+plot(since, "T08_bars_since_open")
+plot(ta.valuewhen(first, op, 1), "T09_open_before_last")
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(mkt ? 1 : 0, "A01_ismarket_CONTROL")
+plot(first ? 1 : 0, "A02_firstbar_CONTROL")

@@ -114,8 +114,8 @@
    "id": "K13",
    "mutant": "another write to a list is overlooked",
    "file": "app/src/components/chart/engine/runtime/taintLists.js",
-   "from": "writes !== 'none' && !used.has(pc)) return new Map()",
-   "to": "writes !== 'none' && !used.has(pc)) continue",
+   "from": ".writes !== 'none' && !used.has(pc) && !otherList(pc, lists)) return new Map()",
+   "to": ".writes !== 'none' && !used.has(pc) && !otherList(pc, lists)) continue",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
    "expectRed": "not beside any other write"
   },
@@ -199,6 +199,24 @@
    "to": "        if (form !== ORDINARY_PENDING) Promise.resolve().then(() => _landed())\n        return cols\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
    "expectRed": "computes while the form is built"
+  },
+  {
+   "id": "K23",
+   "mutant": "a write under a list's other name is taken for another list's",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "      if (op(q - 1) !== OP.ARRAY || !MAKES_A_LIST.test(arrayOps[a(q - 1)].fn)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "written under its other name"
+  },
+  {
+   "id": "K24",
+   "mutant": "a write to the list itself is taken for another list's",
+   "file": "app/src/components/chart/engine/runtime/taintLists.js",
+   "from": "    if (persist && lists.has(`${f}:${slot}`)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
+   "expectRed": "written another way too"
   }
  ]
 }
