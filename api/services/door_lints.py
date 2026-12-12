@@ -213,6 +213,37 @@ def reads_latest_only(source: str) -> bool:
     return any(i in source for i in ids)
 
 
+#: ⭐⭐ (2026-12-12, the owner's table) the member's words for the day's own low or high: "LOD stop", "low of day", "today's high". Not
+#: another day's ("the gap-day low", "yesterday's low", "a 20-day low"), which no bar of today answers
+_DAY_EXTREME = re.compile(r"\b(?:LOD|HOD)\b|\b(?:lows?|highs?)\s+of\s+(?:the\s+|today'?s?\s+)?(?:day|session)\b(?!\s+(?:before|after|of))|"
+                          r"\b(?:today|the\s+day)(?:'?s|\u2019s)\s+(?:low|high)\b", re.I)
+#: on an intraday chart the day's RANGE too (on a daily one "today's range against its 20-day average" is the bar's)
+_DAY_RANGE = re.compile(r"\b(?:today|the\s+day)(?:'?s|\u2019s)\s+(?:high[- ]to[- ]low\s+)?range\b|\bdaily\s+range\s+so\s+far\b", re.I)
+_OTHER_DAY = re.compile(r"\b(?:prior|previous|yesterday|last|gap|breakout|signal|entry|earnings|same|inside|first|that|each|every)\W+"
+                        r"(?:\w+\W+)?(?:day|session)?(?:'?s|\u2019s)?\s*(?:low|high|range)s?\b(?:\s+of\s+(?:the\s+)?day\b)?", re.I)
+_ONE_BAR = {"js": re.compile(r"\bbar\.(?:low|high)\b"), "pine": re.compile(r"(?<![.\w\"'])(?:low|high)\b(?!\s*=[^=])"),
+            "formula": re.compile(r'"name":\s*"(?:low|high)"')}
+_FOLLOWS_DAY = {"js": re.compile(r"\bsession\b|\bbar\.day\b"),
+                "pine": re.compile(r"\bsession\.|\btime\s*\(|\btimeframe\.change\b|\brequest\.security\b|\bdayof(?:month|week)\b"),
+                "formula": re.compile(r'"(?:session(?:Low|High|first)|regular(?:first|hours)|dayopentime|dayclosetime|openingRange\w+)"')}
+DAY_EXTREME_REPAIR = (
+    "The low of the day, the high of the day and today's range are the REGULAR SESSION's so far, not the low and high of one bar: on "
+    "a 5-minute chart one bar is five minutes. Keep the running low and high of the session on every bar, starting again on the "
+    "first regular-hours bar of each day, and use those everywhere the day's low, high or range is meant (a stop at the low of day "
+    "and the share count from it included). On a daily chart they are the bar's own, so the same script is right on both.")
+
+
+def day_from_one_bar(lane: str, built: Any, words: str, tf: Any = None) -> bool:
+    """Does the member ask for the day's low, high or (on an intraday chart) range, and the build read one bar's low or high with no
+    sign that it follows the day? Never raises (False)."""
+    said = _OTHER_DAY.sub(" ", words)
+    intraday = isinstance(tf, str) and tf not in ("D", "W", "M")
+    if not _DAY_EXTREME.search(said) and not (intraday and _DAY_RANGE.search(said)) or lane not in _ONE_BAR:
+        return False
+    text = built if isinstance(built, str) else json.dumps((built or {}).get("ops") if isinstance(built, Mapping) else built)
+    return bool(_ONE_BAR[lane].search(text)) and not _FOLLOWS_DAY[lane].search(text)
+
+
 #: every lint's repair, by code: the ONE list `door_self_verify.repair_note` reads (a lint whose repair the repair note
 #: never carried, `fallback-early` / `inert-setting`, reached the model as a bare finding)
 REPAIRS: Dict[str, str] = {
@@ -222,6 +253,7 @@ REPAIRS: Dict[str, str] = {
     "fallback-early": ANCHOR_LATEST_REPAIR,
     "each-reads-latest": EACH_EVENT_REPAIR,
     "inert-setting": INERT_SETTING_REPAIR,
+    "day-from-one-bar": DAY_EXTREME_REPAIR,
 }
 
 
@@ -284,7 +316,7 @@ def _formula_lagged_window(envelope: Any) -> bool:
     return found
 
 
-def lints(lane: str, built: Any, words: Any) -> List[Lint]:
+def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
     """The lint findings for one build (``lane`` formula | pine | js; ``built`` the envelope or the source) against the
     member's ``words``. [] when none, and on any failure."""
     try:
@@ -332,6 +364,9 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
                 out.append(Lint("fallback-early", "its fallback anchor fires before the latest report is known (a bar count "
                                                   "or the read still empty), so it draws for years and then restarts",
                                 ANCHOR_LATEST_REPAIR))
+        if day_from_one_bar(lane, built, said, tf):
+            out.append(Lint("day-from-one-bar", "it takes the day's low or high from one bar, so on an intraday chart it shows that "
+                                                "bar's and not the day's", DAY_EXTREME_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             out.append(Lint("inert-setting", "its setting" + ("s " if len(inert) > 1 else " ")

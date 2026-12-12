@@ -392,6 +392,29 @@ def regular_session_rule(lane: str = "script") -> str:
     return REGULAR_SESSION_RULE.format(start=start, inside=inside, never=never)
 
 
+#: ⭐⭐ (2026-12-12, the owner's table, live twice: "Position sizing for 100K account with LOD stop") THE LOW OF THE DAY WAS ONE BAR'S
+#: LOW. Both builds were written on a daily chart with `bar.low`, right there; on a 5-minute chart the stop and the risk came from
+#: the last five minutes (418.33 where the session's low was 414.54).
+DAY_RANGE_RULE = (
+    "LOW OF DAY (LOD), HIGH OF DAY (HOD), TODAY'S LOW, HIGH OR RANGE ARE THE REGULAR SESSION'S SO FAR, NEVER ONE BAR'S, whatever "
+    "chart you are writing on: the member puts the same indicator on a 5-minute chart, where one bar is five minutes. {how} \"The "
+    "current candle\" or \"this bar\" stays the bar.")
+DAY_RANGE_SPELLING = {
+    "formula": "Write `isintraday ? sessionLow() : low` and `isintraday ? sessionHigh() : high`.",
+    "script": ("Keep them on every bar: `inDay = not timeframe.isintraday or session.ismarket`, `newDay = not timeframe.isintraday or "
+               "session.isfirstbar_regular`, `var float dayLow = na`, `dayLow := newDay ? low : inDay ? math.min(dayLow, low) : dayLow`, "
+               "and the high the same way with math.max."),
+    "js": ("Keep them in `bar.state` on EVERY bar, never only on the last: `if (s.regular) { if (st.day !== s.day) { st.day = s.day; "
+           "st.lo = bar.low; st.hi = bar.high } else { st.lo = Math.min(st.lo, bar.low); st.hi = Math.max(st.hi, bar.high) } }` with "
+           "`s = bar.session`; on a daily chart that is the bar itself."),
+}
+
+
+def day_range_rule(lane: str = "script") -> str:
+    """`DAY_RANGE_RULE` in a lane's spelling."""
+    return DAY_RANGE_RULE.format(how=DAY_RANGE_SPELLING.get(lane, DAY_RANGE_SPELLING["script"]))
+
+
 #: ⭐⭐ (2026-12-10, house gallery atr-trailing-stop, graded 15) A RUNNING VALUE SEEDED FROM A WARM-UP SERIES. The
 #: stop was seeded on bar 0 from the ATR, which is na until it has its bars, and max(na, x) kept it na for good.
 FORMULA_SEED_RULE = (
@@ -484,7 +507,7 @@ DRAWING_LIFECYCLE_RULE = (
     "most 500).")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
-ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k),) for k in REGULAR_SESSION_SPELLING})
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k), day_range_rule(k)) for k in REGULAR_SESSION_SPELLING})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
 #: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
 #: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,

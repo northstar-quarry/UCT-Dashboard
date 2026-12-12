@@ -421,7 +421,7 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
         if not v.ran and v.skipped not in LINT_ON_SKIPS:
             return v                                   # not checked here at all (no chart, no bars): nothing said
         from api.services import door_lints
-        found = door_lints.lints(lane, built, message)
+        found = door_lints.lints(lane, built, message, v.facts.get("tf"))
         if not found:
             return v
         have = {f.code for f in v.findings}
@@ -1270,7 +1270,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", TEXT_UNREADABLE)},
 }
