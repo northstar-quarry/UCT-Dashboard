@@ -63,6 +63,20 @@ def test_a_drawing_loss_and_an_engine_error_lose_the_engines_reasons():
     assert "ReferenceError" not in dsv.off_line(FACTS, [dsv.Finding("runtime-error", "", "it stops with an error (ReferenceError: x)")])
 
 
+def test_a_refusal_with_a_plain_reason_says_it_and_any_other_says_the_general_one():
+    for key, plain in dsv.REFUSED_SAYS.items():
+        assert plain in dsv.off_line(FACTS, [dsv.Finding("chart-refuses", key, plain)]), key
+    said = dsv.off_line(FACTS, [dsv.Finding("chart-refuses", "pine:state", "the chart refuses to draw it: TO UNBLOCK: seed the var")])
+    assert dsv.REFUSED_SAID in said and "UNBLOCK" not in said
+
+
+def test_an_engine_reason_ends_at_a_whole_sentence():
+    why = "This value would differ from TradingView's. Nothing is drawn rather than a guess."
+    assert dsv.whole_sentences(why, 60) == "This value would differ from TradingView's."
+    assert dsv.whole_sentences("one long reason with no stop at all", 12) == "one long"
+    assert dsv.whole_sentences(why, 400) == why and dsv.whole_sentences(None, 10) == ""
+
+
 @pytest.mark.parametrize("text", ["`Net %` has a value on only 5 of 1499 bars", "its setting `len` changes nothing on the chart",
                                   "`Volume` runs to about 2.8e+06; its axis can read in K / M / B (the output's Format setting: Volume)"])
 def test_CONTROL_a_plain_fact_is_told_as_it_was_found(text):

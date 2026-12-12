@@ -55,6 +55,24 @@
    "to": "    \"runtime-error\": None,",
    "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"engines_reasons\"",
    "expectRed": "test_a_drawing_loss_and_an_engine_error_lose_the_engines_reasons"
+  },
+  {
+   "id": "MF-7",
+   "mutant": "a reason is cut inside a word again",
+   "file": "api/services/door_self_verify.py",
+   "from": "    end = max(head.rfind(\". \"), head.rfind(\"; \"))",
+   "to": "    return t[:limit]\n    end = 0",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"whole_sentence\"",
+   "expectRed": "test_an_engine_reason_ends_at_a_whole_sentence"
+  },
+  {
+   "id": "MF-8",
+   "mutant": "a written plain reason is hidden behind the general one",
+   "file": "api/services/door_self_verify.py",
+   "from": "lambda f: REFUSED_SAYS.get(f.key) or REFUSED_SAID",
+   "to": "lambda f: REFUSED_SAID",
+   "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"plain_reason\"",
+   "expectRed": "test_a_refusal_with_a_plain_reason_says_it_and_any_other_says_the_general_one"
   }
  ]
 }

@@ -353,9 +353,20 @@ REFUSED_SAYS = {
 }
 
 
+def whole_sentences(text: Any, limit: int) -> str:
+    """``text`` within ``limit`` characters, ended at a whole sentence, else at a whole word. ("Nothing is drawn rat": 24 saved
+    replies of 2026-12-12 quoted an engine reason chopped inside "rather than a guess".)"""
+    t = " ".join(str(text or "").split())
+    if len(t) <= limit:
+        return t
+    head = t[:limit + 1]
+    end = max(head.rfind(". "), head.rfind("; "))
+    return head[:end + 1].rstrip(";") if end > 0 else head[:limit].rsplit(" ", 1)[0]
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
-    why = str(why or "").strip().rstrip(".")[:240]
+    why = whole_sentences(why, 240).rstrip(".")
     v.findings = [Finding("chart-refuses", guard, REFUSED_SAYS.get(guard) or "the chart refuses to draw it"
                           + (f": {why}" if why else f" ({guard})"))]
     v.ran = True
@@ -387,7 +398,7 @@ def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
-    why = str(why or "").strip()[:200]
+    why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
@@ -1123,7 +1134,8 @@ REFUSED_SAID = "the chart cannot draw this script as it is written, so none of i
 #: the ones whose sentence carries an engine's reason (None: the sentence as found). A code that is not listed is a red test
 #: (`tests/test_member_facts_dec12.py`), never a surprise in a reply.
 MEMBER_FACTS: Dict[str, Any] = {
-    "chart-refuses": REFUSED_SAID,
+    # the plain reason where one is written for members (`REFUSED_SAYS`), else the general one: never the engine's own text
+    "chart-refuses": lambda f: REFUSED_SAYS.get(f.key) or REFUSED_SAID,
     "runtime-error": "it stops with an error on these bars, so some or all of it may not draw",
     "part-offered": lambda f: f"the {f.key} you asked for is offered above as a next step and is not built yet",
     "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],

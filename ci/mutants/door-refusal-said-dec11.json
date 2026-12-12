@@ -6,8 +6,8 @@
    "id": "RS-1",
    "mutant": "the member reads the engine's refusal text",
    "file": "api/services/door_self_verify.py",
-   "from": "    \"chart-refuses\": REFUSED_SAID,",
-   "to": "    \"chart-refuses\": None,",
+   "from": "REFUSED_SAYS.get(f.key) or REFUSED_SAID",
+   "to": "REFUSED_SAYS.get(f.key) or f.sentence",
    "rail": "python -m pytest tests/test_door_refusal_said.py -q -p no:cacheprovider -k \"never_reads_the_engines\"",
    "expectRed": "test_THE_FINDING_the_member_never_reads_the_engines_refusal_text"
   },
