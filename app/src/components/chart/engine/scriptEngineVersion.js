@@ -524,7 +524,11 @@
  *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
  *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
  *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
-export const SCRIPT_ENGINE_VERSION = 106
+/** 107 = (fix/v-look-back-in-a-loop) A LOOP THAT WALKS BACK OVER PAST BARS RUNS. `for k = 6 to math.min(255, bar_index - 5)`
+ *  reading the script's own series at `k` was refused before the run, since `k` could not be proved to stay above zero, and
+ *  every drawing of the script was left out. Its top is proved, so it runs, and a read that does go negative stops by name.
+ *  All 167 host parity cases kept their digests. Rail: engine/runtime/__tests__/boundedSlotOffset.test.js. */
+export const SCRIPT_ENGINE_VERSION = 107
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

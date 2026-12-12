@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): a loop that walks back over past bars runs, and a negative look-back stops by name.",
+  "mutants": [
+    {
+      "id": "LB-1",
+      "mutant": "the walk back is refused again",
+      "from": "    if (!bottomProved && !checked) throw refusal\n",
+      "to": "    if (!bottomProved) throw refusal\n",
+      "expectRed": "a guarded walk back reads the bars it names",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/boundedSlotOffset.test.js"
+    },
+    {
+      "id": "LB-2",
+      "mutant": "a negative read answers a blank",
+      "from": "      : historySlotFor(varSlot, depth, at, checked)\n",
+      "to": "      : historySlotFor(varSlot, depth, at)\n",
+      "expectRed": "stops by name, and never answers a blank",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/boundedSlotOffset.test.js"
+    },
+    {
+      "id": "LB-3",
+      "mutant": "the object door admits it too",
+      "from": "r.moves === true && !atObjectDoor && ",
+      "to": "r.moves === true && ",
+      "expectRed": "at the object door",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/boundedSlotOffset.test.js"
+    },
+    {
+      "id": "LB-4",
+      "mutant": "an unproved top is admitted",
+      "from": "!r.series && Number.isFinite(r.hi) && r.hi >= 0\n      && r.hi <= MAX_DYNAMIC_HISTORY_DEPTH\n",
+      "to": "!r.series\n",
+      "expectRed": "a top that is not proved still refuses",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/boundedSlotOffset.test.js"
+    },
+    {
+      "id": "LB-5",
+      "mutant": "a loop certain to go negative is admitted",
+      "from": "r.moves === true && !atObjectDoor && ",
+      "to": "!atObjectDoor && ",
+      "expectRed": "an offset that can go negative",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/boundedSlotOffset.test.js"
+    }
+  ]
+}

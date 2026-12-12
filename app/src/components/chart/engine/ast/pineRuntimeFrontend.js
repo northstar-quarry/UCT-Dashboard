@@ -8901,8 +8901,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  still computed bar by bar, and the VM still stops past the ring.
    *  @returns {{lo:number, hi:number, na?:true}|null} */
   // ⭐ A1 — and `series`: the range rests on a value a call site passes per bar (`frameSeries`)
+  // ⭐ (2026-12-12) and `moves`: it rests on a loop whose end moves with the bar (`forCounterRange`), so its bottom is the
+  // worst bar's and an `if` in front of the loop may never let it happen
   const mayNa = (r, ...from) => {
     let out = r
+    if (from.some((x) => x && x.moves)) out = { ...out, moves: true }
     if (from.some((x) => x && x.na)) out = { ...out, na: true }
     if (from.some((x) => x && x.series)) out = { ...out, series: true }
     return out
@@ -9418,7 +9421,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const ra = ranged(fromToks)
     const rb = ra ? ranged(toToks) : null
-    if (ra && rb) return mayNa({ lo: Math.min(ra.lo, rb.lo), hi: Math.max(ra.hi, rb.hi) }, ra, rb)
+    if (ra && rb) return { ...mayNa({ lo: Math.min(ra.lo, rb.lo), hi: Math.max(ra.hi, rb.hi) }, ra, rb), moves: true }
     return { blocked: null }
   }
 
@@ -9453,8 +9456,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const h = fnHistorySlotFor(owner, varSlot, depth, at, true)
       return mbbDyn(histSlotDyn(varSlot, h, lowerExpr(e, scope), depth))
     }
-    // ⛔ the BOTTOM must always be proved: a negative offset has no answer this lane owes
-    if (!r || !Number.isFinite(r.lo) || r.lo < 0) throw refusal
+    // ⛔ the BOTTOM must be proved before bar 0, or checked on every read: a negative offset has no answer this lane owes.
+    // ⭐ (2026-12-12) CHECKED, where the TOP is proved: `for k = 6 to math.min(255, bar_index - 5)` under an `if` that
+    // keeps `k` above 0, the usual way to walk back over past bars. The ring is sized to the top and STRICT (above), so a
+    // read that does go negative stops by name. A loop with fixed ends (`for i = 0 to 3`, `x[i - 1]`) is certain to go
+    // negative and still refuses. ⚰️ Such a script ran with every drawing left out (round 300, a
+    // cup-with-handle that answered "each base is drawn" on an empty chart). ⛔ Not at the object door (master's answer).
+    const bottomProved = !!r && Number.isFinite(r.lo) && r.lo >= 0
+    const checked = !!r && !bottomProved && r.moves === true && !atObjectDoor && !r.series && Number.isFinite(r.hi) && r.hi >= 0
+      && r.hi <= MAX_DYNAMIC_HISTORY_DEPTH
+    if (!bottomProved && !checked) throw refusal
     let depth = Number.isFinite(r.hi) ? Math.ceil(r.hi) : Infinity
     // ⭐⭐ L4b — NO PROVED TOP (or one past Pine's ceiling): a DECLARATION admits the read
     // (`declaredBufferOf`); no declaration, the refusal stands. ⭐ (2026-11-18, M2 / Q-MBB,
@@ -9469,10 +9480,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (declared === null) throw refusal
       depth = MAX_BARS_BACK_CEILING
     }
-    if (depth === 0) return read(varSlot)
+    if (depth === 0 && !checked) return read(varSlot)
+    if (depth === 0) depth = 1
     const h = owner !== null
-      ? fnHistorySlotFor(owner, varSlot, depth, at)
-      : historySlotFor(varSlot, depth, at)
+      ? fnHistorySlotFor(owner, varSlot, depth, at, checked)
+      : historySlotFor(varSlot, depth, at, checked)
     return mbbDyn(histSlotDyn(varSlot, h, lowerExpr(e, scope), depth))
   }
 
@@ -9605,7 +9617,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  A script reading `x[1]` gets one cell. Reserving 5,000 bars per mutable slot
    *  "because history" is what makes a whole-market scan infeasible, and the
    *  census says the real answer is almost always 1. */
-  const historySlotFor = (varSlot, back, at) => {
+  const historySlotFor = (varSlot, back, at, strict = false) => {
     let h = historyByVarSlot.get(varSlot)
     if (h === undefined) {
       h = history.length
@@ -9619,6 +9631,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } else if (back > history[h].depth) {
       history[h].depth = back
     }
+    if (strict) history[h].strict = true   // as `fnHistorySlotFor`'s: the VM stops a negative or fractional read by name
     if (history.length > MAX_HISTORY_SLOTS) {
       throw new RuntimeRefusal('runtime:statement',
         `this script keeps history for more than ${MAX_HISTORY_SLOTS} values`, at)

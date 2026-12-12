@@ -125,3 +125,27 @@ describe('⛔⛔ the VM refuses an offset deeper than its ring — the bound\'s 
     expect(s6[N - 1]).toBeCloseTo(want, 9)
   })
 })
+
+describe('⭐ (2026-12-12) a counter whose top is proved and whose bottom is not: checked on every read', () => {
+  // walking back over past bars: `to` can fall below zero on the first bars, and the `if` in front of the loop keeps it out
+  const X = 'var float x = 0.0\nx := close * 2 - open\n'
+  const walk = (guard) => `${head}${X}last = math.min(4, bar_index - 2)\ns = 0.0\n${guard}for k = 1 to last\n${guard ? '    ' : ''}    s := s + x[k]\nplot(s)\n`
+  it('a guarded walk back reads the bars it names', () => {
+    const [got] = run(walk('if last >= 1\n    '))
+    const [x] = run(`${head}${X}plot(x)\n`)
+    const want = x.map((_, i) => { const last = Math.min(4, i - 2); let t = 0; for (let k = 1; k <= last; k += 1) t += x[i - k]; return t })
+    expect(same(got, want)).toBe(true)
+    expect(got.filter((v) => v !== 0).length).toBe(N - 3)
+  })
+  it('⛔ the same walk with nothing in front of it stops by name, and never answers a blank', () => {
+    expect(() => run(walk(''))).toThrow(/runtime:history-dynamic-offset.*negative/)
+  })
+  it('⛔ a top that is not proved still refuses before the run', () => {
+    expect(refusalOf(`${head}${X}s = 0.0\nlast = bar_index - 2\nif last >= 1\n    for k = 1 to last\n        s := s + x[k]\nplot(s)\n`).guard).toBe('runtime:history-dynamic-offset')
+  })
+  it('⛔ at the object door, which serves drawings with no runtime switch, the refusal stands', () => {
+    const b = buildRuntimeIr(walk('if last >= 1\n    '), { bars: BARS, inputs: {}, objectDoor: true })
+    expect(b.ok).toBe(false)
+    expect(b.refusal.guard).toBe('runtime:history-dynamic-offset')
+  })
+})
