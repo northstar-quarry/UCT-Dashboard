@@ -230,7 +230,10 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // + 1 (dated 2026-11-19, the strategy-only daily window, coordinator ruling D9): B-START-DEEP (a run from the
     // listing deeper than the shared window), unpinned until Q-SU-7 / Q-SU-8 grade MATCH.
     // + 4 (dated 2026-12-06, coverage C): B-ROUND-TRAIL, B-TRAIL-PLACED, B-EXIT-GAP-ORDER, B-EXIT-QTY-BASE (W9-X1 / W9-X2)
-    expect(BROKER_RULE_IDS.length).toBe(68)
+    // + 15 (dated 2026-12-12, ordinary strategies on a stock that has split, engine 110): B-TICK-PRICES, B-PAST-AT-ENTRY,
+    // B-ROUND-QTY, B-ROUND-LONG, B-ROUND-ENTRY, B-ROUND-LIMIT, B-LIMIT-ENTRY, B-LEVEL-TICK, B-QTY-OPEN, B-QTY-COMM,
+    // B-QTY-LEVEL, B-QTY-SLIP, B-CLOSE-ENTER, B-SLIP-PRICE, B-IMMEDIATE-MISS
+    expect(BROKER_RULE_IDS.length).toBe(83)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {
