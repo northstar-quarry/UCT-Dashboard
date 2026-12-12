@@ -725,7 +725,7 @@ def serve_family(ticker: str, *, local: bool = True) -> tuple:
     return (_first_family(_LOCAL_FAMILIES, t) or PROVIDER), t
 
 
-def web_store_payload(family: str, ticker: str, tf: str, bars: int, since=None, to=None) -> Optional[dict]:
+def web_store_payload(family: str, ticker: str, tf: str, bars: int, since=None, to=None) -> dict | None:
     """The `/api/bars` payload of a family this pod computes from its own stores (breadth, breadth as published, a market
     indicator, a Pine seed), or None for any other. ONE producer per family, read by the serve path (`_serve_bars_impl`) and by
     `held_series` (the door's self-check), so a check can never read another series than the chart draws."""
@@ -744,7 +744,7 @@ def web_store_payload(family: str, ticker: str, tf: str, bars: int, since=None, 
     return None
 
 
-def held_series(ticker: str, tf: str, bars: int) -> Optional[list]:
+def held_series(ticker: str, tf: str, bars: int) -> list | None:
     """(2026-12-12) The bars the chart would be served for another symbol, from what this server already HOLDS: the same
     routing (`serve_family`: `CBOE:VIX` is the index `VIX`, `NYSE:NETHL` the breadth record) and the same producers as
     `/api/bars/{ticker}`, with no vendor call and no cold build. None when it is not held, or is a family this does not
