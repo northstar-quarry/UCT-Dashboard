@@ -37,10 +37,11 @@ describe('Fred RS duplicated: one legend row per copy', () => {
     expect(rowsOf([inst(1)], [bound(1, 52.19)])).toEqual(['Fred RS'])
   })
 
-  it('CONTROL: a copy whose line computed nothing either stays as it was (no number to borrow)', () => {
+  // (2026-12-12) it stayed `Fred RS` beside `Fred RS`: two rows, one name, two remove buttons. Now each has its own.
+  it('a copy whose line computed nothing either is told apart too, with one suffix for all its chips', () => {
     const chips = legendChips([bound(1, 52.19)], null, registry, [inst(1), inst(2)])
     const second = chips.filter((c) => c.instanceId.endsWith(':2'))
     expect(second.length).toBeGreaterThan(0)
-    for (const c of second) expect(c.suffix || '').toBe('')
+    for (const c of chips) expect(c.label, `${c.instanceId} ${c.plotKey}`).toBe(c.instanceId.endsWith(':1') ? 'Fred RS #1' : 'Fred RS #2')
   })
 })

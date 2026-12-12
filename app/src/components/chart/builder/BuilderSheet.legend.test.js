@@ -57,14 +57,14 @@ describe('a saved formula reaches the legend', () => {
     expect(chips[0].plotKey).toBe('value')
   })
 
-  it('⛔ THE CONTROL — strip the `legend` block and the chip DISAPPEARS', () => {
+  it('⛔ THE CONTROL — strip the `legend` block and its VALUE disappears (its name stays, 2026-12-12)', () => {
     // This is what shipped. Without this case the assertion above would pass on
     // any build that happened to emit a chip for some other reason, and would not
     // prove which key is load-bearing.
     const def = definition()
     const stripped = { ...def, plots: def.plots.map(({ legend, ...rest }) => rest) }
     expect(stripped.plots[0].legend).toBeUndefined()
-    expect(chipsFor(stripped)).toHaveLength(0)
+    expect(chipsFor(stripped).map((c) => [c.plotKey === 'value', c.value])).toEqual([[false, null]])
   })
 
   it('the write door DECLARES a legend on every plot it writes', () => {
