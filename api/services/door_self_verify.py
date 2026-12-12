@@ -714,10 +714,11 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
     from api.services import door_lints
-    for code, repair in (("from-high-lagged", door_lints.FROM_HIGH_REPAIR),
-                         ("first-event-latch", door_lints.LATEST_EVENT_REPAIR),
-                         ("anchor-moves", door_lints.ANCHOR_LATEST_REPAIR)):
-        if any(f.code == code for f in findings):
+    said_repairs: List[str] = []
+    for f in findings:                                 # each lint's own repair, once (`door_lints.REPAIRS`)
+        repair = door_lints.REPAIRS.get(f.code)
+        if repair and repair not in said_repairs:
+            said_repairs.append(repair)
             hint += f" {repair}"
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
