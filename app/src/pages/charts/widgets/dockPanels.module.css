@@ -969,6 +969,9 @@
 }
 .etMore:hover { color: var(--accent, #c9a84c); text-decoration: underline; }
 
+/* Sales the SEC filing reports under another definition: a quiet mark, the filed figure on hover. */
+.etFlag { margin-left: 2px; color: var(--text-muted, #cfcac0); font-size: 9px; vertical-align: super; }
+
 /* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
 .etHalfNote {
   margin: 8px var(--et-pad) 10px; padding: 0;

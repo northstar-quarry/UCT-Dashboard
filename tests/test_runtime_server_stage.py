@@ -212,7 +212,8 @@ def test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways():
     code_default, code_values = rt.PINE_RUNTIME_MODE_FLAGS["PINE_RUNTIME_SERVER_STAGE"]
     assert led["default"] == code_default == "off"
     assert tuple(led["values"]) == code_values == rt.STAGES
-    assert led["status"] == "dark" and led["where"] == []
+    # armed (all) on web by the owner's word, 2026-11-26 (`owner_decision`); the CODE default stays off
+    assert led["status"] == "armed" and led["where"] == ["web"] and led["railway_value"] in rt.STAGES
     assert "min(pane stage, server stage)" in led["note"] and len(led["note"]) > 400
 
 
