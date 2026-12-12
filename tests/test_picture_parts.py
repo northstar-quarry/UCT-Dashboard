@@ -896,3 +896,45 @@ def test_the_formula_lane_reads_the_named_note_off_the_plan_it_was_handed():
     from api.services import definition_conversation as dconv
     src = inspect.getsource(dconv._converse_turn)
     assert "named_note(picture.get(\"plan\") or trace.get(\"picture_plan_read\"))" in src
+
+
+# ── the repair's reply (2026-12-12, the 300 round: picture-005, 006, 010, 011) ──
+
+DOTS_LATER = {"part": "squeeze dots on the zero line", "kind": "marker", "drawn": False}
+BARS = {"part": "volume bars", "kind": "histogram", "drawn": True}
+
+
+def test_the_repair_asks_for_a_reply_about_the_finished_indicator_and_carries_the_members_words():
+    note = pp.repair_note([TABLE], [], "only keep gaps  that haven't been filled yet")
+    assert pp.REPAIR_REPLY_RULE in note
+    assert "The member's own words win" in note and "only keep gaps that haven't been filled yet" in note
+    bare = pp.repair_note([TABLE], [])
+    assert pp.REPAIR_REPLY_RULE in bare and "own words" not in bare
+    assert len(pp.repair_note([TABLE], [], "x" * 5000)) < 2000
+
+
+@pytest.mark.parametrize("part, others, source, drawn", [
+    (DOTS_LATER, [BARS], "outputs: { h: { type: 'histogram' }, d: { type: 'marker' } }", True),     # drawn, and nobody claims it
+    (DOTS_LATER, [BARS], "outputs: { h: { type: 'histogram' } }", False),                            # not drawn
+    (DOTS_LATER, [{"part": "buy arrows", "kind": "marker", "drawn": True}], "plotshape(buy)", False),  # another part's marker
+    (ZONE_LATER, [GAP], "bar.box('b', 1, 2, 3, 4, {})", False),                                      # another part's box
+    ({"part": "bar colours", "kind": "colour", "drawn": False}, [], "barcolor(color.red)", False),    # a colour is never settled
+])
+def test_a_part_listed_as_left_is_drawn_only_when_a_call_no_other_part_accounts_for_draws_it(part, others, source, drawn):
+    assert pp.already_drawn(part, others + [part], source) is drawn
+
+
+def test_a_repair_that_sends_no_parts_list_never_calls_the_part_it_added_missing(conv, clean_env, model, vision_on, lane):
+    table_later = {**TABLE, "drawn": False}
+    client = model([emits(DECLINE), js_writes(BOXES, [GAP, table_later]), js_writes(WITH_TABLE, [])])
+    r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
+    assert len(client.calls) == 3 and r["script"]["source"] == WITH_TABLE
+    assert pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"] and "next_step" not in r
+    repair = str(client.calls[2]["messages"])
+    assert "Recreate these fair value gaps" in repair and pp.REPAIR_REPLY_RULE in repair
+
+
+def test_a_part_the_repair_still_does_not_draw_stays_said(conv, clean_env, model, vision_on, lane):
+    client = model([emits(DECLINE), js_writes(BOXES, [GAP, LABELS_LATER]), js_writes(ENDED, [])])
+    r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
+    assert len(client.calls) == 3 and pp.not_drawn_line([LABELS_LATER]) in r["reply"]

@@ -1,0 +1,54 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A picture's repair: the reply is for the finished indicator, the member's words win, a drawn part is never called missing (2026-12-12). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PR1",
+   "mutant": "the repair is not told to write for the finished indicator",
+   "file": "api/services/picture_parts.py",
+   "from": "            + REPAIR_REPLY_RULE + \".\")",
+   "to": "            + \".\")",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_repair_asks"
+  },
+  {
+   "id": "PR2",
+   "mutant": "the member's words are not sent with the repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "again = redo(pp.repair_note(missing, findings, words),",
+   "to": "again = redo(pp.repair_note(missing, findings),",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_repair_that_sends_no_parts"
+  },
+  {
+   "id": "PR3",
+   "mutant": "a part the repair drew is still said missing",
+   "file": "api/services/definition_conversation.py",
+   "from": "    later = [p for p in pp.left_for_later(parts) if not pp.already_drawn(p, parts, source)]",
+   "to": "    later = pp.left_for_later(parts)",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_repair_that_sends_no_parts"
+  },
+  {
+   "id": "PR4",
+   "mutant": "another part's call counts as this part drawn",
+   "file": "api/services/picture_parts.py",
+   "from": "    return any(not any(d.search(m.group(0)) for d in drawn) for m in rx.finditer(str(source or \"\")))",
+   "to": "    return bool(rx.search(str(source or \"\")))",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_part_listed_as_left"
+  },
+  {
+   "id": "PR5",
+   "mutant": "every part left is taken as drawn",
+   "file": "api/services/picture_parts.py",
+   "from": "    return any(not any(d.search(m.group(0)) for d in drawn) for m in rx.finditer(str(source or \"\")))",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_part_the_repair_still"
+  },
+  {
+   "id": "PR6",
+   "mutant": "a colour is settled by its call",
+   "file": "api/services/picture_parts.py",
+   "from": "    if rx is None or part.get(\"kind\") == \"colour\":",
+   "to": "    if rx is None:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_part_listed_as_left"
+  }
+ ]
+}
