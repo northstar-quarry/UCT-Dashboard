@@ -8991,12 +8991,19 @@ _LINE_OPS = frozenset({"create", "add_output", "set_output_tree", "set_style", "
                        "remove_output"})
 
 
+#: the presentation styles that draw a mark at a bar, which a calculation timeframe does not move
+_MARK_STYLES = frozenset({"markers", "marker", "circles", "cross"})
+
+
 def _moves_to_daily(envelope: Mapping[str, Any], view: Any) -> bool:
     """Can the WHOLE indicator, as this patch leaves it, be calculated on daily bars: lines only, each read from the
     chart's own daily-safe series, with no session, timeframe or other-symbol read? Never raises (False)."""
     try:
         d = (view or {}).get("definition") if isinstance(view, Mapping) else None
-        if any(isinstance(o, Mapping) and o.get("type") not in (None, "value") for o in (d or {}).get("outputs") or []):
+        # the browser's own spelling (`compactView.js`): a number on every bar is type "series", and a line is drawn by it
+        if any(isinstance(o, Mapping) and (o.get("type") != "series" or (o.get("presentation") or {}).get("paints")
+                                           or (o.get("presentation") or {}).get("style") in _MARK_STYLES)
+               for o in (d or {}).get("outputs") or []) or (d or {}).get("table"):
             return False
         if any(not isinstance(o, Mapping) or o.get("op") not in _LINE_OPS for o in envelope.get("ops") or []):
             return False
@@ -9010,6 +9017,30 @@ def _moves_to_daily(envelope: Mapping[str, Any], view: Any) -> bool:
     except Exception:                              # noqa: BLE001 -- the total stays on the chart's own bars, named so
         logger.exception("[converse] could not judge a move to daily bars")
         return False
+
+
+#: what a reply says of the minute bars the total was written on, or offers about daily ones: untrue once it is moved
+_MINUTE_BAR_WORDS = re.compile(r"\bdaily\s+(?:bars?|chart|timeframe)\b|\bwarm-?up\b|\b\d+\s+bars\b|\b\d+-minute\b|"
+                               r"\bfirst\s+loaded\s+bar\b|\bintraday\s+(?:bars?|chart)\b", re.I)
+
+
+def _without_minute_bar_words(envelope: Mapping[str, Any]) -> Dict[str, Any]:
+    """``envelope``, moved to daily bars by the door, without the model's sentences about the minute bars it was written
+    on ("300 bars of warm-up, about four sessions. Want me to run this on daily bars?"), in its reply and assumptions: the
+    door's own line says what the indicator is calculated on (`with_partial_totals_named`)."""
+    out = dict(envelope)
+    stale = lambda text: [x for x in re.split(r"(?<=[.!?])\s+", text) if _MINUTE_BAR_WORDS.search(x)]   # noqa: E731
+    if isinstance(out.get("reply"), str):
+        out["reply"] = _cut_said(out["reply"], stale(out["reply"]))
+    if isinstance(out.get("assumptions"), list):
+        kept = []
+        for a in out["assumptions"]:
+            raw = a.get("text") if isinstance(a, Mapping) else None
+            raw = raw.get("untrusted_text") if isinstance(raw, Mapping) else raw
+            if not (isinstance(raw, str) and _MINUTE_BAR_WORDS.search(raw)):
+                kept.append(a)
+        out["assumptions"] = kept
+    return out
 
 
 def _counts_a_long_period(envelope: Mapping[str, Any], tf: Any) -> bool:
@@ -9043,12 +9074,13 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
     if not isinstance(candidate, Mapping):
         return candidate, 0
     tf = calculation_timeframe(candidate, view) or (chart.get("tf") if isinstance(chart, Mapping) else None)
-    hits = [0]
+    hits, moved = [0], False
     if ast_interpret.is_below_a_day(tf) and _counts_a_long_period(candidate, tf) and _moves_to_daily(candidate, view):
         # ⭐⭐ (2026-12-12, coordinator's ruling; the product's binder checked over 60,000 values) daily bars reach the
         # reset: the whole indicator is calculated on them, and holds the total through the last finished day
-        candidate = {**candidate, "ops": [*candidate["ops"], {"op": "set_calculation_timeframe", "timeframe": "D"}]}
-        tf, hits[0] = "D", 1
+        candidate = _without_minute_bar_words(
+            {**candidate, "ops": [*candidate["ops"], {"op": "set_calculation_timeframe", "timeframe": "D"}]})
+        tf, hits[0], moved = "D", 1, True
     per_day = _bars_per_day(tf)
 
     def reads_self(node: Any) -> bool:
@@ -9059,7 +9091,8 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
             return None
         cond, fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
         reset, window = _calendar_reset(cond), args[2].get("value")
-        if reset is None or not isinstance(window, (int, float)) or window >= _RESET_DAYS[reset] * per_day:
+        if reset is None or not isinstance(window, (int, float)) or (
+                window >= _RESET_DAYS[reset] * per_day and not moved):
             return None
         sides = carried.get("args") if isinstance(carried, Mapping) and carried.get("name") == "+" else None
         if not sides or len(sides) != 2 or sum(_is_self(x) for x in sides) != 1 or reads_self(fresh):
