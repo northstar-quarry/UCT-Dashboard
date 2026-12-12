@@ -192,12 +192,21 @@ describe('a value with an unknown start is drawn exactly where its window settle
   it('the same windows asked twice over other numbers are run again, not answered from the first', () => {
     const tree = call('accum', switchedVarSeed(N(0)), op('?:', FIRST, op('+', S('volume'), S('k')), op('+', self, S('volume'))), N(W))
     const bars = mk(400)
-    const at = (k) => Array.from(interpret(tree, bars, { k }, undefined, undefined, { tf: '5' }))
+    const switchedKept = new Map()                               // one store for the three, as one pass has
+    const at = (k) => Array.from(interpret(tree, bars, { k }, undefined, undefined, { tf: '5', switchedKept }))
     const [a, b, again] = [at(1), at(1001), at(1)]
     const i = a.findIndex((v) => Number.isFinite(v))
     expect(b[i] - a[i]).toBe(1000)
     expect(again.every((v, j) => Object.is(v, a[j]))).toBe(true)
   })
+})
+
+it('⭐ a session value that reads the bar before is drawn on a long history as on a short one', () => {
+  // ⚰️ the proof that the bar before the chart does not matter was priced in advance, and past ~8,000 bars every bar was withheld
+  const tree = call('accum', switchedVarSeed(N(0)), op('?:', FIRST, { type: 'offset', value: 1, args: [S('close')] }, op('?:', TRADES, call('max', self, { type: 'offset', value: 1, args: [S('high')] }), self)), N(250))
+  const drawn = (n) => Array.from(interpret(call('nz', op('-', tree, N(1)), N(0)), mk(n), {}, undefined, undefined, { tf: '5' })).filter(Number.isFinite).length
+  expect(drawn(3000)).toBeGreaterThan(2600)
+  expect(drawn(30000)).toBeGreaterThan(29000)
 })
 
 describe('the cost grows with the bars, not with bars × window', () => {

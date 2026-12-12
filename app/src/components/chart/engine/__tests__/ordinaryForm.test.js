@@ -9,6 +9,11 @@ import { __allowEveryRuntimeScriptForTests } from '../runtimeKill'
 import { __setHeldWithholdsForTests, __ignoreHeldWithholdsForTests } from '../heldWithholds'
 import { sha256Hex } from '../ast/parse'
 import { hostLaneRunsOffThread } from '../hostLaneAsync'
+import { createBinder } from '../binder'
+import { addInstance } from '../instanceControls'
+import { mergeChartSettings } from '../../chartDefaults'
+import { createFakeChart } from './fakeChart'
+import { runtimeColumnsFor } from '../runtime/runtimeColumns'
 import {
   chartWantsOrdinaryForm, definitionOfInstance, ordinaryFormOf, ORDINARY_PENDING, registerOrdinaryFormBuilder,
   registryForChart, withInputDefault,
@@ -66,6 +71,7 @@ beforeEach(async () => {
 afterEach(() => {
   registerOrdinaryFormBuilder(null)
   registry.uninstallUserDefinition('u_or')
+  registry.registerRuntimeLane(null)
   __ignoreHeldWithholdsForTests()
   vi.unstubAllEnvs()
 })
@@ -165,6 +171,39 @@ describe('the saved document on a 5-minute chart', () => {
     expect(most).toBe(1)
     expect(landed).toHaveBeenCalledTimes(2)
     expect(ordinaryFormOf(saved, {})).not.toBe(ORDINARY_PENDING)
+  })
+})
+
+describe('on the chart itself (the real binder)', () => {
+  const chart = () => {
+    registry.registerRuntimeLane(runtimeColumnsFor)
+    const fake = createFakeChart()
+    const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const cs = addInstance(mergeChartSettings({}), 'u_or', registry)
+    const instances = (cs.indicatorInstances || []).filter((i) => i.defId === 'u_or')
+    const sync = (over) => {
+      const from = fake.calls.length
+      binder.sync({ enabled: true, cs, instances, registry, ...INTRADAY, adjustTime: (t) => t, plan: { fresh: true },
+        applyData: (series, data) => series.setData(data),
+        resolvePlacement: () => ({ paneIndex: 0, scaleId: 'u_or', scaleOptions: {} }),
+        createObjectLayer: () => ({ set: () => {}, clear: () => {} }), ...over })
+      // the points each plot was given (a line with gaps is drawn in pieces: summed)
+      return fake.calls.slice(from).filter((c) => c.method === 'setData')
+        .reduce((n, c) => n + c.args[0].filter((p) => p && Number.isFinite(p.value)).length, 0)
+    }
+    return { sync }
+  }
+  it('⭐⭐ one saved script draws on the 5-minute chart once its form is in, and from the listing on the daily one', async () => {
+    const c = chart()
+    expect(c.sync()).toBe(0)
+    await settle()
+    const five = c.sync()
+    expect(five).toBeGreaterThan(BARS.length * 2 * 0.6)
+    const days = Array.from({ length: 420 }, (_, i) => new Date(Date.UTC(2024, 0, 1) + i * 86400000)).filter((d) => d.getUTCDay() % 6 !== 0)
+      .map((d, i) => ({ t: d.toISOString().slice(0, 10), o: 10, h: 11 + i, l: 9, c: 10, v: 1 }))
+    expect(c.sync({ tf: 'D', bars: days, historyFromListing: true })).toBeGreaterThan(days.length)
+    expect(c.sync()).toBe(five)                                // and back
+    expect(builds).toHaveLength(1)
   })
 })
 
