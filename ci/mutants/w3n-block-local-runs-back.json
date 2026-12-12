@@ -30,22 +30,13 @@
       "expectRed": "W3N-D1d"
     },
     {
-      "id": "B4",
-      "mutant": "a read inside a ?: arm is served",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || armDepth > 0 || inRequestValue || atObjectDoor) return null",
-      "to": "    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || inRequestValue || atObjectDoor) return null",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
-      "expectRed": "W3N-D1d"
-    },
-    {
       "id": "B5",
       "mutant": "a local with its own history is served",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
       "from": "    if (lexCondHistory(b.node)) return null\n    const at = locate(node.tok)",
       "to": "    const at = locate(node.tok)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
-      "expectRed": "W3N-D1d"
+      "expectRed": "another local"
     },
     {
       "id": "B6",
@@ -60,8 +51,8 @@
       "id": "B7",
       "mutant": "the function-body drawing build refusal is dropped",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "        if (bl) conditionalHistoryGuard(`\\`${bl}[\u2026]\\``, locate(node.tok))",
-      "to": "        if (bl && false) conditionalHistoryGuard(`\\`${bl}[\u2026]\\``, locate(node.tok))",
+      "from": "        if (bl) conditionalHistoryGuard(`\\`${bl}[…]\\``, locate(node.tok))",
+      "to": "        if (bl && false) conditionalHistoryGuard(`\\`${bl}[…]\\``, locate(node.tok))",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nBlockLocalRunsBack.test.js",
       "expectRed": "W3N-D1d"
     },

@@ -4734,7 +4734,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const BLOCK_LOCAL_RUNS_BACK_MAX = 64
   const blockLocalRunsBack = (node, scope) => {
-    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || armDepth > 0 || inRequestValue || atObjectDoor) return null
+    // (a read in one arm of `?:` never gets here: the arm's own rule refuses it first, railed by name)
+    if (owner !== null || loopDepth > 0 || r4Level() <= 0 || inRequestValue || atObjectDoor) return null
     if (!node || node.type !== 'offset' || !node.arg || node.arg.type !== 'name') return null
     const b = env.get(node.arg.name)
     if (!b || b.kind !== 'expr' || !(b.r4 > 0) || b.r4 !== r4Level() || b.region !== r4Region) return null

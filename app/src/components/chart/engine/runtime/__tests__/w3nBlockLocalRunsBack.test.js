@@ -84,6 +84,8 @@ describe('W3N-D1d — only the shape witnessed; every other keeps its refusal by
     ['a local carrying its own history', ['if close > open', '    x = ta.highest(close, 3)', '    label.new(bar_index, x[1], "x")']],
     // `ta.sma` alone IS served per run here, so only this gate refuses its `[1]` (no capture shows the two together)
     ['a local carrying a history this lane serves', ['if close > open', '    x = ta.sma(close, 3)', '    label.new(bar_index, x[1], "x")']],
+    // the one shape only the history gate stops: the local is built from ANOTHER local's `[1]`, which this reader serves
+    ['a local built from another local\'s previous run', ['if close > open', '    w = close * 2', '    x = w[1] + 1', '    label.new(bar_index, x[1], "x")']],
     ['a bool local', ['if close > open', '    x = close > 1', '    label.new(bar_index, x[1] ? 1 : 0, "x")']],
   ])('%s refuses runtime:conditional-history', (_n, body) => {
     expect(refusal(...body)).toBe(R4)
