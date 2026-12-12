@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) formulas that drew nothing where their values are known, in both languages.",
+ "mutants": [
+  {
+   "id": "B1",
+   "mutant": "an inner accum's self is read as the tree's",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "node.args.forEach((a, k) => { if (!bodies.has(k)) stack.push(a) })\n  }\n  return false\n}\n\n/** ⭐⭐ C45",
+   "to": "node.args.forEach((a) => { stack.push(a) })\n  }\n  return false\n}\n\n/** ⭐⭐ C45",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "days since a condition that holds a running value"
+  },
+  {
+   "id": "B2",
+   "mutant": "the longest wait so far is withheld whole",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "const SO_FAR_CALLS = new Set(['cummax', 'cummin'])",
+   "to": "const SO_FAR_CALLS = new Set([])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "the longest wait so far"
+  },
+  {
+   "id": "B3",
+   "mutant": "a running total over an unknown start is drawn",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      if (!kept && first < n) carried = false\n",
+   "to": "      if (first < n) carried = false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "a running TOTAL over the same count"
+  },
+  {
+   "id": "B4",
+   "mutant": "the chart's own week is refused",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(rc < rb || (rc === rb && n.type !== 'tf'))",
+   "to": "(rc <= rb)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "own week is the bar before"
+  },
+  {
+   "id": "B5",
+   "mutant": "a forming read of the same week is served",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(rc < rb || (rc === rb && n.type !== 'tf'))",
+   "to": "(rc < rb)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "are still refused"
+  },
+  {
+   "id": "B6",
+   "mutant": "the chart's own symbol is not handed",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "    if (series) symbols[needs[0]] = series\n",
+   "to": "    if (series) void 0\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
+   "expectRed": "is handed the daily bars in hand"
+  },
+  {
+   "id": "B7",
+   "mutant": "Python: an inner accum's self is read as the tree's",
+   "file": "api/services/ast_interpret.py",
+   "from": "            stack.extend(a for k, a in enumerate(args) if k not in bodies)\n",
+   "to": "            stack.extend(args)\n",
+   "rail": "python -m pytest -q -p no:warnings tests/test_formula_blanks.py",
+   "expectRed": "days since a condition"
+  },
+  {
+   "id": "B8",
+   "mutant": "Python: the longest wait so far is withheld whole",
+   "file": "api/services/ast_interpret.py",
+   "from": "_SO_FAR_CALLS = frozenset((\"cummax\", \"cummin\"))",
+   "to": "_SO_FAR_CALLS = frozenset()",
+   "rail": "python -m pytest -q -p no:warnings tests/test_formula_blanks.py",
+   "expectRed": "the longest wait so far"
+  },
+  {
+   "id": "B9",
+   "mutant": "Python: a running total over an unknown start is drawn",
+   "file": "api/services/ast_interpret.py",
+   "from": "                if first < n and not kept:\n",
+   "to": "                if first < n:\n",
+   "rail": "python -m pytest -q -p no:warnings tests/test_formula_blanks.py",
+   "expectRed": "running_total"
+  },
+  {
+   "id": "B10",
+   "mutant": "Python: the chart's own week is refused",
+   "file": "api/services/ast_interpret.py",
+   "from": "(rc == rb and kind != \"tf\")",
+   "to": "rc == rb",
+   "rail": "python -m pytest -q -p no:warnings tests/test_formula_blanks.py",
+   "expectRed": "own week is the bar before"
+  }
+ ]
+}
