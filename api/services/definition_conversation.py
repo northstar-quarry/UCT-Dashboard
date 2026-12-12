@@ -11236,7 +11236,9 @@ NAMED_OWN_RULE = ("a NAMED indicator the member's words may change. Where they a
                   "`tree` exactly (its `numbers` may be the member's). Where they describe their own rule or a change to "
                   "it, build THEIR rule, label it by what it does, and say in `reply` how it differs")
 #: what a build of the member's own rule says beside a name UCT holds a checked formula for (``held_to`` "said")
-NAMED_OWN_RULE_NOTE = "This is built to the rule you described, not UCT's checked {name} formula."
+NAMED_OWN_RULE_NOTE = "This build does not use UCT's checked {name} formula."
+#: "the McGinley Dynamic, and a squeeze when ...": the second thing asked is its own clause, so the first is judged alone
+_NEXT_ASK = re.compile(r",?\s+(?:and|plus)\s+(?:also\s+)?(?:a|an|the)\b", re.I)
 
 
 def with_held_to(named: Any, terms: Any, message: Any) -> List[Dict[str, Any]]:
@@ -11256,7 +11258,9 @@ def with_held_to(named: Any, terms: Any, message: Any) -> List[Dict[str, Any]]:
         wrote = [str(t.get("matched_as") or "") for t in terms or [] if isinstance(t, Mapping)
                  and t.get("section") == named_indicators.SECTION and t.get("name") == e.get("id")]
         spelled = any(w.strip().lower() in exact for w in wrote)
-        bare = spelled and any(bare_built_in_request(message, e, w) for w in wrote)
+        clauses = [c for c in _NEXT_ASK.split(message if isinstance(message, str) else "")
+                   if any(w.strip() and w.strip().lower() in c.lower() for w in wrote)]
+        bare = spelled and any(bare_built_in_request(c, e, w) for c in clauses for w in wrote)
         out.append({**e, "held_to": "formula" if bare else "said" if spelled else "nothing"})
     return out
 
@@ -16483,7 +16487,7 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     for term in notes["matched_terms"]:
         if term.get("named_indicator") in read_names:
             term["rule"] = BUILT_IN_READ_RULE.format(read=read_names[term["named_indicator"]])
-        elif held_to.get(term.get("named_indicator")) == "said":
+        elif term.get("rule") == NAMED_RULE and held_to.get(term.get("named_indicator")) == "said":
             term["rule"] = NAMED_OWN_RULE
     if discussed:
         notes["not_understood"] = []

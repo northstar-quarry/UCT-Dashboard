@@ -22,7 +22,10 @@ def held(words):
     ("Add Chaikin Money Flow", "chaikin_money_flow", "formula"),
     ("plot the vortex indicator with length 14", "vortex_indicator", "formula"),
     ("ATR trailing stop", "atr_trailing_stop", "formula"),
+    ("the McGinley Dynamic, and a ttm squeeze when volume is above the highest volume in 10 days",
+     "mcginley_dynamic", "formula"),                                                  # two asks: the first is the standard one
     (WIDENS, "atr_trailing_stop", "said"),
+    ("ATR trailing stop, but wider in high volatility", "atr_trailing_stop", "said"),
     ("I want a pocket pivot indicator: mark days where volume beats the highest down-day volume of the last 10 days",
      "pocket_pivot", "said"),
     ("I need a moving average that is super smooth but has zero lag", "super_smoother", "nothing"),
@@ -69,5 +72,5 @@ def test_THE_DOOR_builds_the_members_own_stop_in_one_call(conv, clean_env, model
         {"key": "stop", "label": "Volatility stop", "tree": stop}]}], reply="A stop 4 ATR under the 20-day high."))])
     r = conv.converse(WIDENS, user_id="u1", view=empty_view(0), chart=CHART, admin=True)
     assert r["ok"] and len(client.calls) == 1, (r.get("gate"), len(client.calls))
-    assert "not UCT's checked ATR Trailing Stop formula" in r["reply"]
+    assert "does not use UCT's checked ATR Trailing Stop formula" in r["reply"]
     assert "build THEIR rule" in dc.NAMED_OWN_RULE and "build THEIR rule" in str(client.calls[0]["messages"])

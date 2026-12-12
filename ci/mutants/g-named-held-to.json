@@ -46,6 +46,24 @@
    "to": "            pass\n",
    "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_THE_DOOR\"",
    "expectRed": "test_THE_DOOR"
+  },
+  {
+   "id": "NH-6",
+   "mutant": "two asks are judged as one",
+   "file": "api/services/definition_conversation.py",
+   "from": "_NEXT_ASK.split(message if isinstance(message, str) else \"\")",
+   "to": "[message if isinstance(message, str) else \"\"]",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_WHAT_A_BUILD\"",
+   "expectRed": "test_WHAT_A_BUILD"
+  },
+  {
+   "id": "NH-7",
+   "mutant": "the member's variant loses its own rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "        elif term.get(\"rule\") == NAMED_RULE and held_to",
+   "to": "        elif held_to",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"test_VARIANT_the_words_reach\"",
+   "expectRed": "test_VARIANT_the_words_reach"
   }
  ]
 }
