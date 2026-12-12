@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a named indicator is held to its checked formula only when the standard one was asked for.",
+ "mutants": [
+  {
+   "id": "NH-1",
+   "mutant": "the member's own rule is refused again",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"formula\" if bare else \"said\" if spelled else \"nothing\"",
+   "to": "\"formula\"",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_WHAT_A_BUILD\"",
+   "expectRed": "test_WHAT_A_BUILD"
+  },
+  {
+   "id": "NH-2",
+   "mutant": "the standard one is not held",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"formula\" if bare else \"said\" if spelled else \"nothing\"",
+   "to": "\"said\" if spelled else \"nothing\"",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_WHAT_A_BUILD\"",
+   "expectRed": "test_WHAT_A_BUILD"
+  },
+  {
+   "id": "NH-3",
+   "mutant": "a name read out of other words is said",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"formula\" if bare else \"said\" if spelled else \"nothing\"",
+   "to": "\"formula\" if bare else \"said\"",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_WHAT_A_BUILD\"",
+   "expectRed": "test_WHAT_A_BUILD"
+  },
+  {
+   "id": "NH-4",
+   "mutant": "their own rule is not said",
+   "file": "api/services/definition_conversation.py",
+   "from": "            notes.append(NAMED_OWN_RULE_NOTE.format(name=e[\"name\"]))\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_THEIR_OWN_RULE\"",
+   "expectRed": "test_THEIR_OWN_RULE"
+  },
+  {
+   "id": "NH-5",
+   "mutant": "the assistant is told to copy the formula all the same",
+   "file": "api/services/definition_conversation.py",
+   "from": "            term[\"rule\"] = NAMED_OWN_RULE\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_named_held_to.py -q -p no:cacheprovider -k \"test_THE_DOOR\"",
+   "expectRed": "test_THE_DOOR"
+  }
+ ]
+}

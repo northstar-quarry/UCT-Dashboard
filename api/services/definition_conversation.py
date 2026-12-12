@@ -11231,6 +11231,53 @@ def read_on_note(tree: Any, asked: Any) -> Optional[str]:
     return f"Read on {_TIMEFRAME_WORDS.get(code, code + '-minute')} bars."
 
 
+#: the assistant's rule for a name whose request says more than the name (``held_to`` "said")
+NAMED_OWN_RULE = ("a NAMED indicator the member's words may change. Where they ask for the standard one, copy each output's "
+                  "`tree` exactly (its `numbers` may be the member's). Where they describe their own rule or a change to "
+                  "it, build THEIR rule, label it by what it does, and say in `reply` how it differs")
+#: what a build of the member's own rule says beside a name UCT holds a checked formula for (``held_to`` "said")
+NAMED_OWN_RULE_NOTE = "This is built to the rule you described, not UCT's checked {name} formula."
+
+
+def with_held_to(named: Any, terms: Any, message: Any) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-12, fix lane G, gate audit on Opus 5.5) WHICH NAMED ENTRIES A BUILD IS HELD TO. ``held_to`` is:
+
+      * "formula"  the request is the standard indicator and nothing more (its exact spelling, and only settings, a place,
+                   a ticker and polite words beside it: `bare_built_in_request`): the checked formula, or a repair;
+      * "said"     the name is spelled, and the member's words say more ("an ATR trailing stop that WIDENS in high-vol
+                   regimes"): their rule is built, and a build that is not the checked formula says so;
+      * "nothing"  the name was only read out of other words ("darker" as DeMarker, "super smooth" as Super Smoother).
+
+    The gate demanded the checked formula of all three: 4 of 4 hits on Opus 5.5 were the second kind, one a refusal."""
+    out: List[Dict[str, Any]] = []
+    for e in named or []:
+        exact = {str(x).strip().lower() for x in (e.get("name"), *(e.get("aliases") or ()), *(e.get("acronyms") or ()))
+                 if isinstance(x, str)}
+        wrote = [str(t.get("matched_as") or "") for t in terms or [] if isinstance(t, Mapping)
+                 and t.get("section") == named_indicators.SECTION and t.get("name") == e.get("id")]
+        spelled = any(w.strip().lower() in exact for w in wrote)
+        bare = spelled and any(bare_built_in_request(message, e, w) for w in wrote)
+        out.append({**e, "held_to": "formula" if bare else "said" if spelled else "nothing"})
+    return out
+
+
+def check_named_held(envelope: Mapping[str, Any], view: Any, named: Any) -> Dict[str, Any]:
+    """`check_named` for the entries the request is held to, and the patch with a line for each spelled name its build
+    does not follow (`with_held_to`). An entry with no ``held_to`` is held to its formula."""
+    check_named(envelope, view, [e for e in named or [] if e.get("held_to", "formula") == "formula"])
+    notes = []
+    for e in named or []:
+        if e.get("held_to") != "said":
+            continue
+        try:
+            check_named(envelope, view, [e])
+        except _Refused:
+            notes.append(NAMED_OWN_RULE_NOTE.format(name=e["name"]))
+    said = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    notes = [n for n in notes if n not in said]
+    return _with_soft_notes(envelope, notes) if notes else dict(envelope)
+
+
 def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     """⛔ NEVER APPROXIMATED. The member named a library indicator, so a patch that brings a formula
     in must hold that indicator's checked formula (`named_indicators.output_in`: equal in shape
@@ -16417,6 +16464,7 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # teeth): only those may be built alone (`named_indicators.ribbon_whole`); a whole name asks for every line
     named = [{**e, "lines_asked": named_indicators.lines_named_in(message, e)}
              if named_indicators.lines_named_in(message, e) else e for e in named]
+    named = with_held_to(named, understanding.get("terms"), message)
     notes = _language_notes(understanding)
     if lengths_read:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
@@ -16431,9 +16479,12 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
         if term.get("rule") == NAMED_UNCHECKED_RULE:
             term["rule"] = NAMED_OWN_WORDS_RULE
     read_names = {e["name"]: named_indicators.formula_read(e) for e in built_in_reads}
-    for term in notes["matched_terms"] if read_names else ():
+    held_to = {e["name"]: e.get("held_to") for e in named}
+    for term in notes["matched_terms"]:
         if term.get("named_indicator") in read_names:
             term["rule"] = BUILT_IN_READ_RULE.format(read=read_names[term["named_indicator"]])
+        elif held_to.get(term.get("named_indicator")) == "said":
+            term["rule"] = NAMED_OWN_RULE
     if discussed:
         notes["not_understood"] = []
         notes["not_in_vocabulary"] = [{"phrase": n.get("phrase"), "rule": NOT_IN_VOCABULARY_RULE}
@@ -19464,7 +19515,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
-            check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
+            envelope = check_named_held(envelope, view, named)  # the standard one asked for is its checked formula
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
