@@ -1582,7 +1582,8 @@ RECOVERY_TIME_RULE = (
     "TIME FROM A DRAWDOWN'S LOW BACK TO A NEW HIGH, with H = close >= highest(close, 252) and n = cumSince(1, H): the lowest "
     "close since the high and its bar are one number, k = cumminSince(round(close * 10000) * 10000 - n, H), so a recovery is "
     "r = offset 1 of (n + 1 - (10000 - mod(k, 10000))) bars on the bar it ends, Z = H && !(offset 1 of H), and the longest of "
-    "the last year is sum(Z, 252) == 0 ? 0 / 0 : highest(Z ? r : 0, 252), blank when none ended in it. Never cumSince over an event that reads cumminSince or "
+    "the last year is sum(Z, 252) == 0 ? 0 / 0 : highest(Z ? r : 0, 252), blank when none ended in it; "
+    "say in `reply` that it counts from the last day at the low and needs about two years of bars. Never cumSince over an event that reads cumminSince or "
     "cummaxSince: it is blank on every chart. ")
 TOTAL_SINCE_RULE = (
     "A TOTAL THAT STARTS AGAIN on a new year, quarter, month, week or session, at each earnings report or at any other "
@@ -1598,8 +1599,9 @@ TOTAL_SINCE_RULE = (
     "ON A CHART BELOW A DAY a year's, quarter's or month's total of `volume`, high of `high` or low of `low` is the last "
     "finished day's value off daily bars joined with today's so far, beside any other line: with Y = tf(year, D) == year, the "
     "year's volume is (Y ? tf(cumSince(volume, year != offset 1 of year), D) : 0) + cumSince(volume, sessionfirst), and its "
-    "high is Y ? max(tf(cummaxSince(high, year != offset 1 of year), D), cummaxSince(high, sessionfirst)) : "
-    "cummaxSince(high, sessionfirst). Never for a value that means something else on a day's bar (a sum of each bar's move, a "
+    "high is Y ? max(tf(cummaxSince(high, year != offset 1 of year), D), T) : (T > 0 ? T : 0 / 0) with T = "
+    "cummaxSince(regularhours ? high : 0, sessionfirst), since a day's bar holds the regular session alone (a low: min, with "
+    "regularhours ? low : 1000000000 and T < 1000000000). Never for a value that means something else on a day's bar (a sum of each bar's move, a "
     "count of bars, the highest close): that total, high or low is calculated on daily bars: add "
     "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line runs through "
     "the last finished day. That setting moves the WHOLE indicator and lines only: when the request also needs lines of the "
@@ -9159,10 +9161,17 @@ def _through_today(fn: str, x: Any, cond: Any, reset: str) -> Optional[Dict[str,
               }.get(_reset_word(reset, cond))
     if period is None:
         return None
-    same, before, today = op("==", day(period), period), day(call(fn, x, cond)), call(fn, x, ser("sessionfirst"))
+    same, before = op("==", day(period), period), day(call(fn, x, cond))
     if fn == "cumSince":
-        return op("+", op("?:", same, before, num(0)), today)
-    return op("?:", same, call("max" if fn == "cummaxSince" else "min", before, today), today)
+        return op("+", op("?:", same, before, num(0)), call(fn, x, ser("sessionfirst")))
+    # ⚰️ (the audit of real SPY bars) a day's bar holds the regular session alone, and the minute high of premarket or after
+    # hours was above it on 230 of 469 days: the year's high rose on it and fell back the next day. Today's part is the
+    # regular session's too; until it opens there is none (``none``: below every high, above every low).
+    high = fn == "cummaxSince"
+    none = num(0) if high else num(1000000000)
+    today = call(fn, op("?:", ser("regularhours"), x, none), ser("sessionfirst"))
+    return op("?:", same, call("max" if high else "min", before, today),
+              op("?:", op(">" if high else "<", today, none), today, op("/", num(0), num(0))))
 
 
 def _joined_with_today(envelope: Mapping[str, Any], tf: Any) -> Tuple[Mapping[str, Any], int]:

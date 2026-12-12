@@ -397,14 +397,16 @@ def test_THE_RAIL_the_saved_browser_turn_takes_the_nested_drop_in_one_call(conv,
 
 
 # ── the finished days off daily bars, joined with today (the engine lane's pattern, #4997) ───────────────────────────
+#: the closed days the minute bars would fall on: on one, the engine's `regularhours` is false, as it should be
+CLOSED = {dt.date(2025, 1, 1), dt.date(2025, 1, 9), dt.date(2025, 1, 20), dt.date(2025, 2, 17), dt.date(2025, 4, 18)}
 DAYS = []
 _d = dt.date(2023, 11, 1)
 while len(DAYS) < 380:                                              # past 1 April 2025: a month and a quarter turn alone
-    if _d.weekday() < 5:
+    if _d.weekday() < 5 and _d not in CLOSED:
         DAYS.append(_d)
     _d += dt.timedelta(days=1)
 DAILY = [{"t": d.isoformat(), "o": 10, "h": 50 + (i * 37) % 23, "l": 30 - (i * 31) % 19, "c": 40, "v": 100 + i} for i, d in enumerate(DAYS)]
-FROM = DAYS.index(dt.date(2025, 1, 1)) - 4
+FROM = DAYS.index(dt.date(2025, 1, 2)) - 4
 MINUTES = [{"t": int(dt.datetime(d.year, d.month, d.day, 15, m, tzinfo=dt.timezone.utc).timestamp()), "o": 40,
             "h": 45 + (j * 7 + m) % 31, "l": 25 - (j * 5 + m) % 17, "c": 40, "v": 7} for j, d in enumerate(DAYS[FROM:]) for m in (0, 5, 10)]
 KEY = {"year": lambda d: d.year, "month": lambda d: (d.year, d.month), "quarter": lambda d: (d.year, (d.month - 1) // 3)}
@@ -425,6 +427,26 @@ def test_THE_NUMBERS_the_joined_form_is_the_finished_days_of_the_period_plus_tod
         before = [b[field] for b, d in zip(DAILY[:day], DAYS) if KEY[period](d) == KEY[period](DAYS[day])]
         today = [b[field] for b in MINUTES[i - i % 3:i + 1]]
         assert got[i] == pytest.approx(fold([*before, *today])), (period, fn, DAYS[day], i % 3)
+
+
+@pytest.mark.parametrize("fn,x,spike", [("cummaxSince", "high", 999), ("cumminSince", "low", 1)])
+def test_THE_CASE_a_premarket_or_after_hours_print_never_moves_the_years_high_or_low(fn, x, spike):
+    """(the audit, real SPY 5-minute bars) daily bars hold the regular session: a minute high outside it rose above the
+    year's high on 230 of 469 days, and the line fell back the next day."""
+    days = DAYS[FROM + 2:FROM + 8]                                      # over the turn of the year: the first session is the 4th
+    at = [(13, False), (15, True), (19, True), (22, False)]             # 08:00, 10:00, 14:00 and 17:00 in New York
+    bars = [{"t": int(dt.datetime(d.year, d.month, d.day, h, 0, tzinfo=dt.timezone.utc).timestamp()), "o": 40, "c": 40, "v": 7,
+             "h": 41 + h - 13 if regular else (spike if x == "high" else 42), "l": 39 - (h - 13) if regular else (spike if x == "low" else 38)}
+            for d in days for h, regular in at]
+    tree = dc._through_today(fn, ser(x), NEW_YEAR, "year")
+    got = ai.interpret(tree, bars, {}, None, None, {"tf": "5", "chartClockSink": {}, "frames": {
+        "D": {"bars": DAILY, "symbols": {}, "newestFinal": True}}})
+    assert all(v is None or v != spike for v in got), got
+    first = 4 * days.index(dt.date(2025, 1, 2))
+    assert got[first] is None                                           # before the year's first open there is no high yet
+    b = bars[first + 1]
+    assert got[first + 1] == b["h" if x == "high" else "l"]             # then it is that session's own
+    assert got[first + 3] == got[first + 2]                             # and after hours it stays
 
 
 @pytest.mark.parametrize("tree,fn,x", [(rolled(fresh=ser("volume"), added=ser("volume")), "cumSince", "volume"),
@@ -462,10 +484,11 @@ def test_CONTROL_a_sum_of_each_bars_move_never_joins_days_to_minutes():
     assert got["ops"][-1] == DAILY_CALC
 
 
-def test_THE_DOOR_takes_the_joined_form_on_a_minute_chart(conv, clean_env, model):
+@pytest.mark.parametrize("fn,x", [("cumSince", "volume"), ("cummaxSince", "high"), ("cumminSince", "low")])
+def test_THE_DOOR_takes_the_joined_form_on_a_minute_chart(conv, clean_env, model, fn, x):
     from tests.test_p2_truth_server import empty_view
-    client = model([emits(patch(dc._through_today("cumSince", ser("volume"), NEW_YEAR, "year")))])
-    r = conv.converse("volume since the start of the year", user_id="u1", view=empty_view(0), chart={"sym": "SPY", "tf": "5"},
+    client = model([emits(patch(dc._through_today(fn, ser(x), NEW_YEAR, "year")))])
+    r = conv.converse(f"{x} since the start of the year", user_id="u1", view=empty_view(0), chart={"sym": "SPY", "tf": "5"},
                       admin=True)
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
 
