@@ -14930,7 +14930,9 @@ function StockChartBody({
           const bs = engineRef.current?.binder?.bindings?.()
           if (!Array.isArray(bs)) return null
           const hit = bs.find((x) => x && x.instanceId === key && x.series)
-          return hit ? hit.series.getPane() : null
+          // …or the invisible one of an indicator that only draws (`engine/drawingAnchor.js`)
+          const only = hit ? hit.series : engineRef.current.binder.drawingAnchorOf(key)
+          return only ? only.getPane() : null
         } catch { return null }
       },
     }
@@ -15132,6 +15134,8 @@ function StockChartBody({
               }
               const mine = (engineRef.current?.binder?.bindings?.() || [])
                 .filter((b) => b && b.instanceId === (inst && inst.instanceId) && b.series)
+              const anchor = mine.length ? null : engineRef.current?.binder?.drawingAnchorOf?.(inst && inst.instanceId)
+              if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
