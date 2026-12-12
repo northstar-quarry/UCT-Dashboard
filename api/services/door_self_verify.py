@@ -187,6 +187,22 @@ BUDGET_REPAIR_HINT = (
     "to the longest the chart allows, kept as a setting, and the reply says so.")
 
 
+#: ⭐⭐ (2026-12-11, 600 set A: strategy-001/-004, drawing_set-006 "no self-check caught the refusal") THE RUNTIME LANE'S
+#: OWN REFUSAL OF A SCRIPT (`doorVerifyDrawings.runtimeAnswer`: ``runtime:<the engine's refusal code>``) is what the
+#: member's chart shows: the same `computeHeadless` run, from the listing, as the chart's bar-by-bar lane. It was a
+#: silent skip, so a script the chart refuses (`interpret:bind-time-text`) shipped as "checked". It is the finding
+#: `chart-refuses`, whose one repair the lane already carries. NOT a finding: a read this check supplies differently
+#: from the chart (another symbol's bars, a pending request), or the check's own failure, which stay a skip.
+RUNTIME_NOT_A_REFUSAL = ("runtime:other-symbol", "runtime:request-pending", "runtime:refused", "runtime:compute-threw",
+                         "runtime:runtime-threw", "runtime:no-answer")
+
+
+def runtime_refusal(skip: Any) -> bool:
+    """Is ``skip`` the runtime lane's own refusal of the script (a finding), not a supply gap or the check's failure?"""
+    return (isinstance(skip, str) and skip.startswith("runtime:") and len(skip) > len("runtime:")
+            and not skip.startswith(RUNTIME_NOT_A_REFUSAL))
+
+
 def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `chart-refuses` (the chart door's own refusal, ``guard`` / ``why``)."""
     why = str(why or "").strip().rstrip(".")[:240]
@@ -934,6 +950,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
+        # ⭐⭐ (2026-12-11) the chart's own exchange, as the chart binds its symbol (`doorVerifyDrawings.symbolOf`)
+        own_exchange = read_exchange(sym)
+        if own_exchange:
+            payload = {**payload, "chartExchange": own_exchange}
         answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
                           "rerunMs": int(RERUN_SKIP_S * 1000)})
         if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):
@@ -942,6 +962,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         guard = str((answer or {}).get("guard") or "")
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
+        if lane == "pine" and runtime_refusal((answer or {}).get("skip")):
+            # ⭐⭐ (2026-12-11) the member's chart draws this script bar by bar and REFUSES it on these bars: a finding
+            return _refused(v, str(answer.get("skip")), answer.get("why"), started)
         supplied_keys: List[str] = []
         exchanges: Dict[str, str] = {}
         needs = (answer or {}).get("needs")
@@ -1128,6 +1151,25 @@ _FORMULA_RUNS: Dict[str, Verdict] = {}
 _FORMULA_RUNS_MAX = 16
 
 
+def answer_admission(source: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-11, 600 set A: strategy-001/-004, drawing_set-002/-006, state_machine-001, style_heavy-005) THE
+    ADMISSION THE MEMBER'S BROWSER LATCHES FOR THIS SCRIPT: the verdict that rides the script answer
+    (`runtime_definitions.script_answer_admission` over the server's own detector, `pine_authoring.script_capabilities`),
+    the one the window latches when its sha256 matches. The verdict DOOR (`runtime_admission`) answers `pending` while
+    the detector worker starts or is busy, and a pending verdict sent the check down the translation lane: it judged a
+    lane the member's chart does not draw (a false "the chart refuses to draw it" over a script the bar-by-bar lane
+    draws, and "checked" over one it refuses). That door is asked only when the answer carries no verdict
+    (capability admission off). Never raises: None when neither can be read."""
+    from api.services import runtime_definitions as rd
+    from api.services import pine_authoring
+    try:
+        got = rd.script_answer_admission(source, pine_authoring.script_capabilities(source))
+        return got if got is not None else rd.runtime_admission(source)
+    except Exception:                                  # noqa: BLE001 -- unreadable: the lane's own latch decides
+        logger.warning("[self-verify] the script's admission could not be read; not sent")
+        return None
+
+
 def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                 runtime_permitted: bool = False) -> Verdict:
     """`_verify_pine`, with the script's lint findings (`with_lints`)."""
@@ -1151,7 +1193,7 @@ def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapp
             from api.services import runtime_definitions as rd
             payload["runtimePermitted"] = True
             payload["runtimeLists"] = rd.lists_payload()
-            payload["runtimeAdmission"] = rd.runtime_admission(source)
+            payload["runtimeAdmission"] = answer_admission(source)
         except Exception:                              # noqa: BLE001 -- unreadable: the runtime lane stays unchecked
             logger.warning("[self-verify] the runtime lane's lists could not be read; not sent")
             payload = {"source": source}
