@@ -540,7 +540,11 @@
  *  the captured lengths only (`ast/condHistoryClaims.json`, the served set; `runtime/condHistory.js`, the kernel). The drawing
  *  build serves what the plot build does, reads a ROOT statement's value inside a block, and `and` / `or` before v6 run both
  *  sides. Rails: runtime/__tests__/condHistoryClaims.test.js (every claim, every bar, RDDT and SPY), condHistoryRootReads.test.js. */
-export const SCRIPT_ENGINE_VERSION = 108
+/** 109 = (feat/frac-history-length) A LENGTH THAT IS AN INEXACT DIVISION IS CUT TO A WHOLE NUMBER, AS TRADINGVIEW CUTS IT:
+ *  `ta.wma(close, len / 3)` with `len = 40` is `ta.wma(close, 13)`, and `close[len / 2 + 1]` is cut the same way. Captured in
+ *  Pine v3 to v6 (RDDT and SPY, 1D), and served for the captured functions and versions only (`pine.js::truncatedDivision`);
+ *  a float product, a written 27.5 and any other function still refuse. Rail: runtime/__tests__/fracLength.test.js. */
+export const SCRIPT_ENGINE_VERSION = 109
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
