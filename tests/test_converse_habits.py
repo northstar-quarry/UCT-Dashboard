@@ -122,9 +122,9 @@ def test_no_mark_holds_a_digit_so_a_tapped_choice_is_read_as_that_choice(conv):
 
 # ═══ 2. through the door ═════════════════════════════════════════════════════
 
-def _ma(kind):
-    return emits(env(0, [{"op": "create", "name": f"{kind.upper()} 20", "placement": "price",
-                          "outputs": [{"key": "ma", "tree": call(kind, {"type": "series", "name": "close"}, num(20))}]}]))
+def _ma(kind, length=20):
+    return emits(env(0, [{"op": "create", "name": f"{kind.upper()} {length}", "placement": "price",
+                          "outputs": [{"key": "ma", "tree": call(kind, {"type": "series", "name": "close"}, num(length))}]}]))
 
 
 def _notes(r):
@@ -163,7 +163,7 @@ def test_a_question_no_habit_can_answer_never_reads_the_members_indicators(conv,
     """A cross's meaning has no habit: it takes UCT's standard (on the close, 2026-11-29) and never reads the member's
     indicators. CONTROL: the question a habit CAN answer reads them, once, for this member."""
     reads = []
-    model([_ma("ema")])
+    model([_ma("ema", 50)])
     r = conv.converse("mark when price crosses the 50 day EMA", user_id="u1", view=empty_view(0), chart=CHART,
                       saved=lambda user: reads.append(user) or EMA_MEMBER)
     assert r["ok"] is True and r["standard"] == ["cross_meaning"] and reads == []

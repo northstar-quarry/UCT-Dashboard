@@ -5566,7 +5566,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
             at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
-        _name_chart_clock(opts, list(child_clock))
+        if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
+            _name_chart_clock(opts, list(child_clock))
     out = interpret(leaf_tree, bars, inputs, budget, scalars,
                     dict(opts or {}, **{DAILY_READ_COLUMNS: {"bars": bars if isinstance(bars, list) else [],
                                                               "columns": columns}}))

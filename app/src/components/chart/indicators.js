@@ -56,6 +56,9 @@
  */
 
 import { tradingViewCloseMinute } from '../../lib/marketClock/tradingViewSession.js'
+import { barDateKey } from './engine/barDateKey.js'
+
+export { barDateKey }
 
 // Not-yet-computable. See the whitespace note above before handing this to LWC.
 const NA = NaN
@@ -1740,10 +1743,39 @@ export const BARSTATE_MODES = Object.freeze([BARSTATE_MODE_CALENDAR, BARSTATE_MO
  */
 export const DAILY_SESSION_OPEN_ET_MINUTE = 9 * 60 + 30
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-export function barOpenInstant(t, tf) {
-  if (typeof t === 'number') return Number.isFinite(t) && t >= VWAP_MIN_INSTANT ? t : null
-  if ((tf !== 'D' && tf !== 'W' && tf !== 'M') || typeof t !== 'string') return null
-  const m = ISO_DATE_RE.exec(t)
+
+/** ⛔ …EXCEPT IN A MARKET THAT TRADES EVERY DAY, whose daily bar really opens at 00:00 UTC (TradingView's BITSTAMP:BTCUSD,
+ *  captured): its series keeps its instants. Our own crypto bars carry dates (`api/crypto_bars.py`), so this reads a series
+ *  from elsewhere. WEEKENDS ARE A REGULAR PART OF IT: it holds Saturdays and Sundays, and more than half of those between
+ *  its first bar and its last.
+ *  ⚰️ "A weekend bar" was the first rule, and RUT's stored history holds one bad row, Saturday 2025-04-26 (a flat copy of
+ *  Friday's): that one row read its whole series as instants again. One row never speaks for a series. */
+export function keepsMidnightInstants(bars, tf) {
+  if (tf !== 'D' || !Array.isArray(bars)) return false
+  let first = null
+  let last = null
+  const held = new Set()
+  let sat = false
+  let sun = false
+  for (let i = 0; i < bars.length; i++) {
+    const t = bars[i] ? bars[i].t : undefined
+    if (typeof t !== 'number' || t % 86400 !== 0) return false
+    const day = t / 86400
+    if (first === null || day < first) first = day
+    if (last === null || day > last) last = day
+    const w = (((day + 4) % 7) + 7) % 7            // 0 = Sunday (1970-01-01 was a Thursday)
+    if (w === 0) { sun = true; held.add(day) } else if (w === 6) { sat = true; held.add(day) }
+  }
+  if (!sat || !sun) return false
+  // the weekend days up to a day number (days since a Monday): five weekdays, then two
+  const upTo = (d) => { const x = d + 3; const k = Math.floor(x / 7); return k * 2 + Math.max(0, x - k * 7 - 4) }
+  return held.size * 2 > upTo(last) - upTo(first - 1)
+}
+
+export function barOpenInstant(t, tf, midnightInstants = false) {
+  const key = midnightInstants && typeof t === 'number' ? null : barDateKey(t, tf)
+  if (key === null) return typeof t === 'number' && Number.isFinite(t) && t >= VWAP_MIN_INSTANT ? t : null
+  const m = ISO_DATE_RE.exec(key)
   if (!m) return null
   const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3])
   const back = new Date(Date.UTC(y, mo - 1, d))
@@ -1792,8 +1824,9 @@ const CLOCK_FIRST_STANDARD_DAY = 18831119
 export function barOpenInstants(bars, tf) {
   const length = bars && bars.length ? bars.length : 0
   const opens = new Float64Array(length)
+  const instants = keepsMidnightInstants(bars, tf)
   for (let i = 0; i < length; i++) {
-    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf)
+    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf, instants)
     if (t === null) return null
     opens[i] = t
   }
@@ -1893,8 +1926,9 @@ export function computePeriodCalendar(bars, tf) {
     }
     return hit
   }
+  const instants = keepsMidnightInstants(bars, tf)
   for (let i = 0; i < length; i++) {
-    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf)
+    const t = barOpenInstant(bars[i] ? bars[i].t : undefined, tf, instants)
     // `barOpenInstant` is the gate; what passed it is read without the floor
     const p = t === null ? null : etClockRead(t)
     if (!p) return null

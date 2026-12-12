@@ -6,8 +6,8 @@
       "id": "OP-1",
       "mutant": "the formula lane never reads the offer",
       "file": "api/services/door_self_verify.py",
-      "from": "    offered = offered_parts(envelope.get(\"reply\") if isinstance(envelope, Mapping) else None, message)",
-      "to": "    offered = []",
+      "from": "    offered = (offered_parts(envelope.get(\"reply\") if isinstance(envelope, Mapping) else None, message)",
+      "to": "    offered = ([]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
     },
     {
@@ -25,6 +25,15 @@
       "from": "            if _OFFER_NOT_A_PART.search(offer):\n                continue\n",
       "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
+    },
+    {
+      "id": "OP-4",
+      "mutant": "a question adds its findings to the kept run",
+      "file": "api/services/door_self_verify.py",
+      "from": "    v = with_lints(replace(v, findings=list(v.findings), advice=list(v.advice)), \"formula\", envelope, message)\n",
+      "to": "    v = with_lints(v, \"formula\", envelope, message)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py",
+      "expectRed": "test_THE_FINDING_belongs_to_the_reply"
     }
   ]
 }
