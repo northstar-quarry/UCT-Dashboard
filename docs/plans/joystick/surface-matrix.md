@@ -108,22 +108,22 @@ action is dispatched, so a `?` is a place to look rather than a shrug.
 | breadth | `breadth.voice` “Voice” | run | inner | yes |  |  | ? | HubRoot.jsx:202 |  |
 | breadth | `breadth.home` “Home” | home | inner | yes |  |  | — (route only) | — |  |
 | **scan** | _mode_ · /screener · chip “tap: next result” · Primary (tap) · Reverse (double-tap) · Scrub (drag y) · Scrub commit (release) · Chip readout · cursor `scan` | | | | | | | screenerSection.js |  |
-| scan | `scan.chartIt` “Chart it” | navigate → chart | outer | yes |  | symbol | — (route only) | sections/screenerSection.js:260 |  |
-| scan | `scan.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/screenerSection.js:280 |  |
-| scan | `scan.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/screenerSection.js:283 |  |
-| scan | `scan.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/screenerSection.js:311 |  |
-| scan | `scan.scans` “Scans” | run | inner | yes |  |  | ? | sections/screenerSection.js:321 |  |
-| scan | `scan.why` “Why?” | navigate → /ai-search | inner | yes |  | symbol | — (route only) | sections/screenerSection.js:270 |  |
+| scan | `scan.chartIt` “Chart it” | navigate → chart | outer | yes |  | symbol | — (route only) | sections/screenerSection.js:261 |  |
+| scan | `scan.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/screenerSection.js:281 |  |
+| scan | `scan.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/screenerSection.js:284 |  |
+| scan | `scan.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/screenerSection.js:312 |  |
+| scan | `scan.scans` “Scans” | run | inner | yes |  |  | ? | sections/screenerSection.js:322 |  |
+| scan | `scan.why` “Why?” | navigate → /ai-search | inner | yes |  | symbol | — (route only) | sections/screenerSection.js:271 |  |
 | scan | `scan.voice` “Voice” | run | inner | yes |  |  | ? | HubRoot.jsx:202 |  |
 | scan | `scan.home` “Home” | home | inner | yes |  |  | — (route only) | — |  |
 | **chart** | _mode_ · /charts · chip “tap: next timeframe” · Primary (tap) · Reverse (double-tap) · Scrub (drag y) · Scrub commit (release) · Chip readout | | | | | | | chartSection.js | **LEFT PREVIEW** |
-| chart | `chart.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/chartSection.js:195 | **newly reachable** |
-| chart | `chart.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/chartSection.js:158 | **newly reachable** |
-| chart | `chart.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/chartSection.js:182 | **newly reachable** |
-| chart | `chart.draw` “Draw” | run | outer | yes |  | chart | ? | sections/chartSection.js:145 | **NEW action** |
-| chart | `chart.compare` “Compare” | run | outer | yes |  | chart | ? | sections/chartSection.js:201 |  |
-| chart | `chart.logTrade` “Log trade” | run | inner | yes |  | symbol | ? | sections/chartSection.js:202 |  |
-| chart | `chart.note` “Note” | run | inner | yes |  | symbol | ? | sections/chartSection.js:189 |  |
+| chart | `chart.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/chartSection.js:196 | **newly reachable** |
+| chart | `chart.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/chartSection.js:159 | **newly reachable** |
+| chart | `chart.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/chartSection.js:183 | **newly reachable** |
+| chart | `chart.draw` “Draw” | run | outer | yes |  | chart | ? | sections/chartSection.js:146 | **NEW action** |
+| chart | `chart.compare` “Compare” | run | outer | yes |  | chart | ? | sections/chartSection.js:202 |  |
+| chart | `chart.logTrade` “Log trade” | run | inner | yes |  | symbol | ? | sections/chartSection.js:203 |  |
+| chart | `chart.note` “Note” | run | inner | yes |  | symbol | ? | sections/chartSection.js:190 |  |
 | chart | `chart.voice` “Voice” | run | inner | yes |  |  | ? | HubRoot.jsx:202 |  |
 | chart | `chart.home` “Home” | home | inner | yes |  |  | — (route only) | — |  |
 | **journal** | _mode_ · /journal/trades · chip “tap: next position” · Primary (tap) · Reverse (double-tap) · Scrub (drag y) · Scrub commit (release) · Chip readout · cursor `journal` | | | | | | | journalSection.js |  |

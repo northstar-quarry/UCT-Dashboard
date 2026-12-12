@@ -276,6 +276,8 @@ vi.mock('../binder', async (importOriginal) => {
         sync: (ctx) => { H.syncCalls.push(ctx); return real.sync(ctx) },
         teardown: real.teardown,
         bindings: real.bindings,
+        paneBindings: real.paneBindings,
+        drawingAnchorOf: real.drawingAnchorOf,
       }
       H.binderApis.push(api)
       return api

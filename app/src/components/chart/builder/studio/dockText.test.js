@@ -2,6 +2,7 @@
 // reply cut at 400 characters, refusals rewritten, our own check inside the "Not included" list.
 import { describe, expect, it } from 'vitest'
 import { choiceHint, dockPlain, dockText } from './dockText'
+import { memberRefusal } from '../authoring/memberWords'
 import { saidOf } from '../authoring/authoringSession'
 import { NOT_RUN_HEADLINE } from '../runsHere'
 import RECORDED from './dockText.recorded.json'
@@ -72,9 +73,39 @@ describe('what the door sends and what the dock shows', () => {
     expect(d.steps[0]).toEqual({ label: 'Try again', message: words })
     if (gate === 'internal:timeout') expect(d.text[0]).not.toMatch(/unavailable/)
   })
+  it.each(['model:js-shape', 'script:shape', 'script:rounds', 'converse:js-rounds'])('a script refused by our checks (%s) is told as that, with Try again', (gate) => {
+    const reason = 'I wrote a script for this, but it did not pass my checks, so nothing changed. Ask again: a second try can get it right.'
+    const d = dockText({ kind: 'refusal', gate, reason, lines: [memberRefusal(gate, reason)] }, { words })
+    expect(d.text).toEqual(['I wrote a script for this, but it did not pass my checks, so nothing changed.'])
+    expect(d.steps[0]).toEqual({ label: 'Try again', message: words })
+  })
   it('an answer that says nothing was built can be sent again too', () => {
     const d = dockText({ kind: 'answer', lines: ['There was not enough time left to write one, so nothing changed. Ask again and it is written as a script first.'] }, { words })
     expect(d.steps).toEqual([{ label: 'Try again', message: words }])
     expect(dockText({ kind: 'answer', lines: ['It is the close.'] }, { words }).steps).toEqual([])
+  })
+})
+
+describe('the "Not included" list ends at its full stop, never at a capital (2026-12-12)', () => {
+  const made = (said) => dockText({ kind: 'script-js', said, jsScript: { runs: true }, lines: [] })
+  it.each([
+    ['Not included: the percent counted over S&P 500 members only, which UCT does not hold.', ['The percent counted over S&P 500 members only, which UCT does not hold']],
+    ["Not included: the high and low targets and each firm's own target, which UCT does not hold as chart series.", ["The high and low targets and each firm's own target, which UCT does not hold as chart series"]],
+  ])('%s', (line, items) => {
+    expect(made(`It draws the line. ${line}`).notIncluded).toEqual(items)
+    const t = made(`It draws the line. ${line} Want an alert on it?`)
+    expect(t.notIncluded).toEqual(items)
+    expect(t.text.join(' ')).toBe('It draws the line. Want an alert on it?')
+  })
+})
+
+describe('"not run on a chart yet" is never said of a script UCT\'s own check ran (2026-12-12)', () => {
+  const entry = (extra) => ({ kind: 'script', said: 'Marks each breakout.', lines: [NOT_RUN_HEADLINE], script: { pine: 'x', runs: false }, ...extra })
+  it('the answer\'s own facts say it ran, whatever its words say', () => {
+    expect(dockText(entry({ verified: { bars: 260 } })).notes).toEqual([])
+  })
+  it('CONTROL: with no such run, it is said', () => {
+    expect(dockText(entry({})).notes).toHaveLength(1)
+    expect(dockText(entry({ verified: { bars: 0 } })).notes).toHaveLength(1)
   })
 })

@@ -323,6 +323,8 @@ def _due(sym: str, today: date):
         return 1.5                # a record the pack cannot show: rebuilt (a repair since may clear it)
     if days > 0.5 and _sources_newer(sym, age):
         return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
+    if days > 0.5 and not (payload or {}).get("estimates") and _calendar_newer(sym, age):
+        return 1.3                # no estimates shown, and the calendar now holds a consensus: tonight
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -353,6 +355,14 @@ def _sources_newer(sym: str, record_age: float) -> bool:
         if held and held[1] < record_age:
             return True
     return False
+
+
+def _calendar_newer(sym: str, record_age: float) -> bool:
+    try:
+        from api.services import earnings_calendar_estimates
+        return earnings_calendar_estimates.newer_than(sym, record_age)
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
 
 
 def _unshowable(payload) -> bool:
@@ -495,6 +505,13 @@ def _check_sources() -> None:
             print(f"[earnings_press] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_press] %s", e)
+    try:                      # the next report's consensus for every company, from Finnhub's calendar
+        from api.services import earnings_calendar_estimates
+        r = earnings_calendar_estimates.refresh()
+        if not r.get("skipped"):
+            print(f"[earnings_calendar_estimates] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_calendar_estimates] %s", e)
     try:                      # a company that reports twice a year: its half, from its own release
         from api.services import earnings_intel as ei
         from api.services import earnings_half

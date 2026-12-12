@@ -29,6 +29,7 @@ import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeri
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
+import { etClockAt } from '../../indicators.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -386,6 +387,8 @@ export function sessionDaysOf(rows) {
  *      19:00 on 656), and the newest bar, which reads the session's own (in progress: the developing day).
  *  A bar whose row is not held is withheld (`withheld`), and the supply's rules below apply.
  *  @returns {{refusal?: string, pending?: true, runBars?: object[], index?: Int32Array, withheld?: Float64Array, other?: string|null}} */
+/** 09:30 New York, in minutes of the day. */
+const REGULAR_OPEN_MINUTE = 570
 function aboveChartRead(target, rows, ctx) {
   const n = Array.isArray(rows) ? rows.length : 0
   let daily = null
@@ -490,6 +493,12 @@ function aboveChartRead(target, rows, ctx) {
     return prevOf.get(d)
   }
   const rowOf = (day) => (day !== null && at.has(day) ? at.get(day) : -1)
+  // an exchange session's bars before 09:30 New York (a chart whose sessions are not all the exchange's has no such hour)
+  const beforeRegularOpen = (t) => {
+    if (!onCalendar || typeof t !== 'number') return false
+    const c = etClockAt(t)
+    return !!c && (c.h * 60) + c.min < REGULAR_OPEN_MINUTE
+  }
   let curDay = null
   let chartPrev = null
   for (let i = 0; i < n; i += 1) {
@@ -502,7 +511,14 @@ function aboveChartRead(target, rows, ctx) {
       // ⭐⭐ U-DAILY (e96, part B) — the previous-day idiom (`high[1]`, look-ahead on): every bar of a session reads that
       // session's own row, as TradingView's look-ahead read does (the day's own close on every bar,
       // `request-realtime-alignment-spy-5-2026-10-01`), and its `[1]` is the day before
-      if (lookaheadOn || lastOfDay) {
+      // ⭐⭐ (2026-12-12) FROM THE FIRST BAR THAT STARTS AT THE REGULAR OPEN. ⚰️ The day was taken to begin with its first bar, so on
+      // a chart with extended hours every pre-market bar showed yesterday's levels where TradingView still shows the day
+      // before's (66 bars a morning on a 5-minute chart). Captured on 5, 30 and 60 minutes, 2,500 sessions, no exception: the
+      // 09:00 bar of a 60-minute chart is still the old day (`vw-daily-on-intraday-spy-*-2026-12-12`).
+      if (lookaheadOn && beforeRegularOpen(rows[i].t)) {
+        const want = [chartPrev, onCalendar ? calendarPrev(d) : null].filter(Boolean).sort().pop() || null
+        j = want === null ? -1 : rowOf(want)
+      } else if (lookaheadOn || lastOfDay) {
         j = rowOf(d)
       } else {
         const want = [chartPrev, onCalendar ? calendarPrev(d) : null].filter(Boolean).sort().pop() || null

@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, canary breadth-004) a label, name, setting or table text the door wrote follows the symbol, market, timeframe or source it names; the member's own words never move.",
+ "mutants": [
+  {
+   "id": "LF-1",
+   "mutant": "a label keeps the old market",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": "const next = withWordsMoved(row.label, [...words, ...frame])",
+   "to": "const next = row.label",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "THE FINDING: the market in a label, and in the kept name"
+  },
+  {
+   "id": "LF-2",
+   "mutant": "a text nobody wrote for the door moves too",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": "ctx.renamedOutputs.has(row.key) || !door.has(prior.label)) continue",
+   "to": "ctx.renamedOutputs.has(row.key)) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a label the member gave in their own words"
+  },
+  {
+   "id": "LF-3",
+   "mutant": "a name the member typed moves",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": "!before.nameAuto && door.has(before.name)) {",
+   "to": "!before.nameAuto) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a name the member typed"
+  },
+  {
+   "id": "LF-4",
+   "mutant": "the member's own words count as the door's",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": "t.trim() && !memberNamed(given, t)",
+   "to": "t.trim()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a label the member gave in their own words"
+  },
+  {
+   "id": "LF-5",
+   "mutant": "a shared text moves while a line still reads the old thing",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": ".filter(([from]) => gone(from))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a line whose own reads did not change, and a shared name while another line still reads the old market"
+  },
+  {
+   "id": "LF-6",
+   "mutant": "a moved text is forgotten",
+   "file": "app/src/components/chart/builder/authoring/labelFollows.js",
+   "from": "    keep(row.label)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "THE FINDING: the market in a label, and in the kept name"
+  },
+  {
+   "id": "LF-7",
+   "mutant": "a table's words stay behind",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "  if (got.cells) {\n",
+   "to": "  if (false) {\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a table header and a setting that name the same thing"
+  },
+  {
+   "id": "LF-8",
+   "mutant": "a hand-made change counts as the door's",
+   "file": "app/src/components/chart/builder/authoring/authoringState.js",
+   "from": "typeof ctx.doorWords === 'string' ? patch : null",
+   "to": "patch",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a name the member typed"
+  },
+  {
+   "id": "LF-9",
+   "mutant": "the server drops a rename that follows a replaced formula",
+   "file": "api/services/definition_conversation.py",
+   "from": "    replaced = _formulas_replaced(ops, current_trees)",
+   "to": "    replaced = set()",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"formula_is_replaced\"",
+   "expectRed": "test_THE_FINDING_a_line_whose_formula_is_replaced_may_be_renamed"
+  },
+  {
+   "id": "LF-10",
+   "mutant": "a name the member gave may be rewritten",
+   "file": "api/services/definition_conversation.py",
+   "from": " in replaced and not _member_named(current.get(o.get(\"output\")), cue_names, asked):",
+   "to": " in replaced:",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"stays_theirs\"",
+   "expectRed": "test_CONTROL_a_name_the_member_gave_stays_theirs"
+  },
+  {
+   "id": "LF-11",
+   "mutant": "a name taken from the table keeps the old words",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "    st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition",
+   "to": "    void (applyDerivedNaming && namingBefore); if (false) st.changes.push(...applyDerivedNaming(st.model, namingBefore, { renamedDefinition",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/labelFollows.test.js",
+   "expectRed": "a table header and a setting that name the same thing"
+  },
+  {
+   "id": "LF-12",
+   "mutant": "a moved number counts as a new formula",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"#\" if k == \"value\" and tree.get(\"type\") == \"num\" else _shape(v)",
+   "to": "_shape(v)",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"number_or_a_look\"",
+   "expectRed": "test_CONTROL_a_number_or_a_look_is_no_new_formula"
+  },
+  {
+   "id": "LF-13",
+   "mutant": "a kept name never says whose it is",
+   "file": "api/services/definition_conversation.py",
+   "from": "RENAME_YOURS_NOTE if _member_named(old, *said) else RENAME_KEPT_NOTE",
+   "to": "RENAME_KEPT_NOTE",
+   "rail": "python -m pytest tests/test_label_follows_edit_dec12.py -q -p no:cacheprovider -k \"dropped_rename\"",
+   "expectRed": "test_a_dropped_rename_says_what_stayed_and_never_what_was_asked"
+  }
+ ]
+}

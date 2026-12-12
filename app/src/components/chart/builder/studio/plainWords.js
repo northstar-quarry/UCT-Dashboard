@@ -57,14 +57,18 @@ export function plainText(input) {
   s = s.replace(/\s*\bin slots? [a-z0-9_#.\s,]+?(?:and [a-z0-9_#.]+)?(?=[\s.,;]|$)/gi, (m) => (SLOT_ID.test(m) ? '' : m))
   s = s.replace(SLOT_ID_G, 'this setting')
   // journal / house series ids, and a list of them in brackets ("(MY:OWN_ENTRIES and MY:OWN_EXITS)")
-  s = s.replace(/\s*\((?:\s*(?:and\s+)?[A-Z]{2,}:[A-Z0-9_]{2,}\s*,?)+\)/g, '')
-  s = s.replace(/\b[A-Z]{2,}:[A-Z0-9_]{2,}\b/g, (code) => seriesWords(code))
+  s = s.replace(/\s*\((?:\s*(?:and\s+)?(?:MY:[A-Z0-9_]{2,}|[A-Z]{2,}:[A-Z0-9]+_[A-Z0-9_]+)\s*,?)+\)/g, '')
+  // (a ticker, `NYSE:AD` or `NASDAQ:AAPL`, is a trader's own word and stays; only the member's and the house's codes are worded)
+  s = s.replace(/\b(?:MY:[A-Z0-9_]{2,}|[A-Z]{2,}:[A-Z0-9]+_[A-Z0-9_]+)\b/g, (code) => seriesWords(code))
   // internal words a trader never needs
   s = s.replace(/\bUCT's checked formula\b/gi, "UCT's tested version")
   s = s.replace(/\bthe UCT Agent\b/g, 'I').replace(/\bThe UCT Agent\b/g, 'I')
   // rule 2: no double dashes. "x -- Name" reads "x: Name"
-  s = s.replace(/\s*(?:--|—|–)\s*/g, ': ')
-  s = s.replace(/\s+([,.;:])/g, '$1').replace(/([,;:])(?=\S)/g, '$1 ').replace(/:\s*:/g, ':').replace(/\s{2,}/g, ' ').trim()
+  // ⛔⛔ (2026-12-12, 359 of 6,975 saved replies) A NUMBER, A TIME, A RANGE, A TICKER, A LINK AND A FORMULA ARE NEVER TOUCHED. A space
+  // was put after EVERY comma and colon ("09: 30", "1, 000, 000", "NYSE: AD") and the dash of "10–20%" became a colon ("10: 20%").
+  // A dash between two numbers is a range and stays; no space is ever added inside a word.
+  s = s.replace(/(\d%?)\s*[–—]\s*(?=[$\d])/g, '$1\u0001').replace(/\s*(?:--|—|–)\s*/g, ': ').replace(/\u0001/g, '\u2013')
+  s = s.replace(/\s+([,.;:])(?=\s|$)/g, '$1').replace(/:\s*:/g, ':').replace(/\s{2,}/g, ' ').trim()
   s = s.replace(/^I couldn't/, 'I couldn’t')
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
@@ -332,7 +336,8 @@ export function splitDoesNot(text) {
   const t = plainParagraphs(text)
   // ⭐⭐ (2026-12-12, 13 of 433 saved answers) the list is ONE sentence that OPENS with its label and a colon. "A total line is
   // not included yet. Want ...?" was read as a list, and whatever followed a real one (the question, UCT's check) went into it.
-  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.?(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
+  // ⛔ It ends at its full stop, never at a capital: "the percent counted over S&P 500 members only" was torn in two at the S.
+  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
   if (!m) return { lead: t, doesNot: [] }
   const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
