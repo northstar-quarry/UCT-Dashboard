@@ -11,14 +11,15 @@ LANES = ("formula", "js", "script")
 
 @pytest.mark.parametrize("name,phrases", [
     ("STATE_EXIT_RULE", ("EVERY STATE HAS A WAY OUT", "a newer breakout or pivot of the same kind replaces the held one",
-                         "a later stage can fall back to the one before it", "no state or level stays frozen",
+                         "a CYCLE, such as market stages 1 to 4", "move only FORWARD", "never falling back a stage",
+                         "expires back to the start when N bars pass", "no state or level stays frozen",
                          "can reach all N", "never a two-state toggle", "BOTH sides")),
     ("COUNT_RULE", ("RUNNING COUNTER, NEVER A WINDOWED SUM", "var int n", "cum(event)", "never sum(cond, N)",
                     "counts each event's first bar", "over those N events, never over the last N bars")),
     ("ONSET_RULE", ("FIRST BAR IT BECOMES TRUE", "cond and not cond[1]", "ONE event",
                     "only when the member asks for it")),
     ("STATE_NAME_RULE", ("SHOWN BY NAME", "naming the new state on the bar it changes", "which colour is which state",
-                         "alone never names a state")),
+                         "alone never names a state", "only those do")),
     # (class #12, build every requested part)
     ("SIBLING_PARTS_RULE", ("EVERY PART ITS SIBLINGS HAVE", "adds S4's line AND its label", "own ratio AND z-score",
                             "applies EVERY change the member lists")),
@@ -45,3 +46,9 @@ def test_THE_LANE_RULES_hand_a_part_only_a_later_lane_draws_on():
     assert all(p in j for p in ("decline naming it", "the Pine lane builds it", "int, float or bool"))
     assert f in rules.text("formula") and f not in rules.text("js") and f not in rules.text("script")
     assert j in rules.text("js") and j not in rules.text("formula") and j not in rules.text("script")
+
+
+def test_THE_RULE_a_trade_machine_never_falls_back_a_stage():
+    """(2026-12-11, class-slice blind grade state_machine-004) the first wording said "a later stage can fall back to the
+    one before it", and a trade machine's Extended fell back to Triggered where forward-only was asked"""
+    assert "can fall back" not in rules.STATE_EXIT_RULE

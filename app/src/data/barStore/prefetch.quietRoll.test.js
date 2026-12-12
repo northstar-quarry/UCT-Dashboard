@@ -273,6 +273,29 @@ describe('a held switch looks again when its newest bar is due', () => {
     expect(String(w.request.mock.calls.at(-1)[0]), 'the whole page was read again').toMatch(new RegExp(`[?&]since=${CLOSE - 1}(&|$)`))
     expect(w.newest()).toBe(true)
   })
+  it('K6 TERM-033: an ABORTED re-ask resolves null and logs nothing; a real failure resolves null and is logged', async () => {
+    const w = page()
+    const abortErr = () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const fo = vi.spyOn(w.store.network, 'fetchOnce')
+      // (a) the request rejected with an AbortError, its signal not (yet) aborted: the error's name decides
+      fo.mockRejectedValueOnce(abortErr())
+      await expect(w.pf.recheckTail('QUIET', '1', { ...EXT, signal: new AbortController().signal })).resolves.toBeNull()
+      // (b) the member left: the signal is aborted, whatever the rejection says
+      const left = new AbortController(); left.abort()
+      fo.mockRejectedValueOnce(new Error('torn down'))
+      await expect(w.pf.recheckTail('QUIET', '1', { ...EXT, signal: left.signal })).resolves.toBeNull()
+      expect(fo, 'NON-VACUITY: both asks reached the network and rejected').toHaveBeenCalledTimes(2)
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes('recheckTail')), 'an abort is not a failure').toEqual([])
+      // CONTROL: a real failure is logged with its cause
+      fo.mockRejectedValueOnce(new Error('tail down'))
+      await expect(w.pf.recheckTail('QUIET', '1', EXT)).resolves.toBeNull()
+      expect(warn.mock.calls.filter((c) => /recheckTail.*tail down/.test(String(c[0])))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('R8 a chart at a past date: its window is read once', () => {

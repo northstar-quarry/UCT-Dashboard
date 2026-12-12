@@ -189,6 +189,33 @@ def slips(sym: str, quarters: list, filed: bool = True) -> None:
             q["revenue_note"] = "feed_unit_slip"
 
 
+def repeated(a: dict, b: dict) -> bool:
+    """`a`'s sales repeat the quarter before's (`b`) to the dollar, which no business does. Sales rounded
+    to millions can repeat (AGO: $199M twice, two real quarters), so below a billion it takes the EPS
+    repeating too (MMC's $6,863M twice was one quarter placed twice)."""
+    rev = a.get("revenue_actual")
+    return bool(rev) and abs(rev) >= 1e6 and rev == b.get("revenue_actual") and (
+        abs(rev) >= 1e9 or (a.get("eps_actual") is not None and a.get("eps_actual") == b.get("eps_actual")))
+
+
+def repeats(sym: str, quarters: list, filed: bool = True) -> None:
+    """A repeat `repair` could not settle from a filing: the copy's sales are blanked
+    (`revenue_note: "feed_repeat"`) rather than the company left out of the pack, which made every
+    open of it wait on the server and still showed the wrong figure. The copy is the later quarter,
+    unless the filing agrees with the later one (then the earlier is the copy)."""
+    held = snap_store.get(_KIND, sym) if filed else None
+    ends = held[0] if held and isinstance(held[0], dict) else {}
+    for a, b in zip(quarters, quarters[1:]):
+        if not repeated(a, b):
+            continue
+        rev = a["revenue_actual"]
+        end = str(a.get("period_end") or "")[:10]
+        vals = _filed(ends, end) if ends and len(end) == 10 else []
+        copy = b if any(abs(rev / v - 1) <= AGREE for v in vals) else a
+        copy["revenue_actual"] = None
+        copy["revenue_note"] = "feed_repeat"
+
+
 def mark(sym: str, quarters: list) -> None:
     """`sales_checked: "sec"` on every quarter whose sales are the figure the company filed."""
     held = snap_store.get(_KIND, sym)
