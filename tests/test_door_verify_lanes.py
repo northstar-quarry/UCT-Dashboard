@@ -186,7 +186,7 @@ def test_THE_FORMULA_GATE_on_an_EDIT_repairs_once_then_ships_with_the_honest_lin
     dsv._FORMULA_RUNS.clear()
     engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
                             "columns": {"buy": SOMETIMES}})
-    assert dconv.self_verified_notes(FORMULA, "buy signal", CHART, EDIT_VIEW, WORKING)[0].startswith("Checked on 120")
+    assert dconv.self_verified_notes(FORMULA, "buy signal", CHART, EDIT_VIEW, WORKING)[0].startswith("On the last 120 daily bars, `Buy` fired")
 
 
 def test_the_working_formula_reaches_the_door_from_the_route_through_every_call():
@@ -222,7 +222,7 @@ def test_the_clean_line_is_facts_from_the_run(engine):
     engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
                             "columns": {"buy": SOMETIMES}})
     v = dsv.verify_pine(PINE, "buy signal", CHART)
-    assert v.ok and dsv.line_for(v).startswith("Checked on 120 AAPL daily bars: `Buy` fired 6 times, most recently")
+    assert v.ok and dsv.line_for(v).startswith("On the last 120 daily bars, `Buy` fired 6 times, most recently")
 
 
 # ----------------------------------------------------------------------------------------------- the pin (unit)
@@ -345,7 +345,7 @@ def test_THE_FORMULA_GATE_clean_run_gives_the_factual_line_and_its_mutant_does_n
     engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
                             "columns": {"buy": SOMETIMES}})
     dconv.check_self_verify(FORMULA, "buy signal", CHART, {"empty": True})    # clean: passes
-    assert dconv.self_verified_notes(FORMULA, "buy signal", CHART, {"empty": True})[0].startswith("Checked on 120 AAPL")
+    assert dconv.self_verified_notes(FORMULA, "buy signal", CHART, {"empty": True})[0].startswith("On the last 120 daily bars, `Buy` fired")
     dsv._FORMULA_RUNS.clear()
     engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
                             "columns": {"buy": [0.0] * N}})

@@ -170,9 +170,34 @@ def test_each_rail_can_fail(monkeypatch, name, call, code):
 def test_the_verified_line_is_facts_from_the_run():
     facts = {"sym": "AAPL", "tf": "D", "bars": 260, "events": [{"label": "Buy", "count": 14, "last": "3 Dec"}],
              "lines": 0, "lookahead_checked": True}
-    assert dsv.verified_line(facts) == "Checked on 260 AAPL daily bars: `Buy` fired 14 times, most recently 3 Dec."
-    facts = {**facts, "events": [], "lines": 2}
-    assert dsv.verified_line(facts) == "Checked on 260 AAPL daily bars: 2 lines plot with values and no look-ahead."
+    assert dsv.verified_line(facts) == "On the last 260 daily bars, `Buy` fired 14 times, most recently 3 Dec."
+
+
+def _events(*events, bars=260, lines=1):
+    return dsv.verified_line({"sym": "AAPL", "tf": "D", "bars": bars, "lines": lines, "lookahead_checked": True,
+                              "events": [dict(zip(("label", "count", "last"), e)) for e in events]})
+
+
+@pytest.mark.parametrize("events, says", [
+    # ⭐⭐ (2026-12-12, set A: 102 of 229 replies) nothing to report is not reported: "0 lines plot with values" read as a fault
+    ([], None),
+    ([("Volatility regime", 120, "3 Dec")], None),                                       # a state is not an event that "fired"
+    ([("Breakout", 1, "6 Aug")], "On the last 260 daily bars, `Breakout` fired once, on 6 Aug."),
+    ([("Climax", 0, None)], "On the last 260 daily bars, `Climax` has not fired."),        # worth knowing: nothing is in view
+    ([("Up", 5, "28 Aug"), ("Down", 0, None)],
+     "On the last 260 daily bars, `Up` fired 5 times, most recently 28 Aug; `Down` has not fired."),
+    # a name nobody would say is not said
+    ([("High minus Low at or below Lowest 4 (High minus Low)", 6, "3 Nov")], "On the last 260 daily bars, it fired 6 times, most recently 3 Nov."),
+    ([("close_gt_x", 6, "3 Nov"), ("Breakout", 2, "1 Dec")], "On the last 260 daily bars, `Breakout` fired 2 times, most recently 1 Dec.")])
+def test_the_closing_line_says_what_helps_or_nothing(events, says):
+    assert _events(*events) == says
+
+
+def test_a_signal_of_another_year_is_said_with_its_year():
+    bars = [{"t": t, "c": 1.0} for t in (20251218, 20251219, 20260105, 20261203)]
+    meta = {"outputs": {"hit": {"type": "marker", "label": "Hit"}}}
+    assert dsv._facts("AAPL", "D", bars, meta, {"hit": [0, 1, 0, 0]}, False)["events"][0]["last"] == "19 Dec 2025"
+    assert dsv._facts("AAPL", "D", bars, meta, {"hit": [0, 0, 1, 0]}, False)["events"][0]["last"] == "5 Jan"
 
 
 def test_a_date_bar_key_and_a_unix_key_read_as_dates():
@@ -222,8 +247,7 @@ def test_THE_RUN_a_signal_that_fires_says_how_often_and_when_last():
     assert v.ok, v.findings
     last = max(i for i in range(N) if i % 25 == 3)
     d = dsv.bar_date(BARS[last]["t"])
-    assert dsv.line_for(v) == (f"Checked on 120 AAPL daily bars: `Buy` fired 5 times, most recently "
-                               f"{d.day} {d.strftime('%b')}.")
+    assert dsv.line_for(v) == f"On the last 120 daily bars, `Buy` fired 5 times, most recently {d.day} {d.strftime('%b')}."
     assert v.seconds < 1.5
 
 
@@ -333,3 +357,38 @@ def test_the_engine_process_gets_the_windows_system_root(monkeypatch):
     seen.clear()
     dve.run({"lane": "pine"})
     assert "SYSTEMROOT" not in seen                                           # CONTROL: none where there is none
+
+
+# ── (2026-12-12, set A breadth-005 / -010 / -024 / -030) a UCT series that starts inside the chart's history ─────────
+NH_NL = {"ops": [{"op": "create", "outputs": [{"tree": {"type": "op", "name": "/", "args": [
+    {"type": "sym", "value": "UCTNH", "args": []}, {"type": "sym", "value": "UCTNL", "args": []}]}}]}]}
+
+
+@pytest.mark.parametrize("first, today, says", [
+    ({"new_highs": "2026-03-05"}, (2026, 12, 12), "5 Mar 2026"),
+    ({"new_highs": "2019-03-05"}, (2026, 12, 12), None),          # a long record is not worth a sentence
+    ({}, (2026, 12, 12), None)])                                  # not readable: nothing is claimed
+def test_where_a_short_series_starts_is_said(monkeypatch, first, today, says):
+    import datetime as dt
+    monkeypatch.setattr(dsv, "published_from", lambda metric: next(iter(first.values()), None))
+    line = dsv.data_start_line(NH_NL, dt.date(*today))
+    assert (line is None) if says is None else (line == f"UCT's data for this starts on {says}, so it draws nothing before then.")
+    assert dsv.data_start_line('//@version=6\nplot(request.security("UCTNH", "D", close))', dt.date(*today)) == line
+
+
+def test_CONTROL_a_build_of_the_charts_own_prices_says_nothing_of_it(monkeypatch):
+    monkeypatch.setattr(dsv, "published_from", lambda metric: "2026-03-05")
+    assert dsv.data_start_line({"ops": [{"op": "create", "outputs": [{"tree": {"type": "series", "name": "close"}}]}]}) is None
+    assert dsv.data_start_line("// UCT's own VWAP\nplot(ta.vwap)") is None
+
+
+def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
+    """A line the reply code does not know as UCT's is judged, moved and trimmed as the assistant's."""
+    from api.services import pine_authoring, reply_claims
+    monkeypatch.setattr(dsv, "published_from", lambda metric: "2026-03-05")
+    facts = {"sym": "AAPL", "tf": "5", "bars": 400}
+    event = {"label": "Buy", "count": 3, "last": "3 Dec"}
+    lines = [dsv.verified_line({**facts, "events": [event]}), dsv.verified_line({**facts, "events": [{**event, "count": 0, "last": None}]}),
+             dsv.verified_line({**facts, "events": [], "blank": ["Longest recovery"]}), dsv.verified_line({**facts, "quiet": "`A` did not fire"}),
+             dsv.data_start_line(NH_NL), pine_authoring.UNCHECKED_LINE, dsv.SELF_CHECK_UNFINISHED_LINE]
+    assert [x for x in lines if not (x and reply_claims.DOOR_LINE.search(x))] == []
