@@ -331,6 +331,12 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
   ctx.restore()
 }
 
+/** px between a bar's high or low and the label `yloc.abovebar` / `belowbar` stands there: an above / below marker's gap
+ *  (`markerPrimitive.js::GLYPH_GAP`, which reads this file and so cannot be read from it). */
+export const BAR_GAP = 4
+/** px between two labels on one side of one bar. */
+const STACK_GAP = 2
+
 /**
  * Paint one render state.
  *
@@ -591,11 +597,29 @@ export function paintObjects(ctx, state, m) {
     drawn.polyline += 1
   }
 
+  /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
+   *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
+   *  same side of the same bar stands outside the first, never over it: `taken` is how far out that side is used. */
+  const taken = new Map()
+  const atBar = (lb) => {
+    if (m.ownPane === true || !finite(lb.at)) return null
+    const y = priceToY(lb.at)
+    if (!finite(y)) return null
+    const used = taken.get(`${lb.x}|${lb.yloc}`)
+    return lb.yloc === 'abovebar' ? Math.min(y - BAR_GAP, used === undefined ? Infinity : used - STACK_GAP)
+      : Math.max(y + BAR_GAP, used === undefined ? -Infinity : used + STACK_GAP)
+  }
+  const takes = (lb, y0, y1) => {
+    if (m.ownPane === true || !finite(lb.at)) return
+    const key = `${lb.x}|${lb.yloc}`
+    const used = taken.get(key)
+    taken.set(key, lb.yloc === 'abovebar' ? Math.min(y0, used === undefined ? Infinity : used) : Math.max(y1, used === undefined ? -Infinity : used))
+  }
   for (const lb of state.labels || []) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
-    const y = p.y !== null ? p.y
+    const y = p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
       : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
@@ -637,6 +661,7 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(gx0, gy0); seen(gx1, gy1)
+      takes(lb, Math.min(gy0, text ? y + g.glyphTop - (n - 1) * g.pitch : gy0), gy1)
       drawn.label += 1
       continue
     }
@@ -658,6 +683,8 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(p.x, y)
+      const top = text ? (lb.style === 'none' ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
+      takes(lb, Math.min(y, top), Math.max(y, top + (text ? n * g.pitch : 0)))
       drawn.label += 1
       continue
     }
@@ -703,6 +730,7 @@ export function paintObjects(ctx, state, m) {
     }
     ctx.restore()
     seen(bx, by); seen(bx + w, by + h)
+    takes(lb, Math.min(y, by), Math.max(y, by + h))
     if (text) overflowsAt(p.x, bx + w)
     drawn.label += 1
   }
