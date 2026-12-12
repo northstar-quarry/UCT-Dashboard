@@ -31,6 +31,7 @@ import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, c
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
 import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
+import { settleAfterSamplerStart } from './samplerSettle.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
 const SECRETS = [process.env.BENCH_PASSWORD, process.env.PROOF_PASSWORD, process.env.BENCH_EMAIL, process.env.PROOF_EMAIL]
@@ -1105,6 +1106,7 @@ try {
     c.on((m) => { if (!T.on) return; if (m.method === 'Tracing.dataCollected') { for (const e of m.params.value) T.events.push(e) } else if (m.method === 'Tracing.tracingComplete') { T.on = false; if (T.done) T.done() } })
     await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: BOOT_CATS } })
     await sleep(100)
+    await settleAfterSamplerStart(run, sleep, BOOT_CATS)   // the sampler's own start, before the navigation (samplerSettle.mjs)
   }
   // --open-alloc=1 (2026-11-29, the boot-garbage budget): every byte the page allocates during each open, garbage
   // included (a sampling heap profile that keeps GC'd objects), summed per document. Its own pass (ACT-openalloc-*):
@@ -1462,6 +1464,7 @@ try {
     T1.events = []; T1.on = true; T1.done = null
     await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
     await sleep(50)
+    await settleAfterSamplerStart(run, sleep, TRACE_CATS)   // the sampler's own start, off the press (samplerSettle.mjs)
     return run(`(()=>{const t=performance.now();performance.mark('__flipAlign');if(window.__paintProbe)window.__paintProbe.marks=true;return t})()`)
   }
   async function traceStop(i) {
@@ -1588,6 +1591,7 @@ try {
           T1.events = []; T1.on = true; T1.done = null
           await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
           await sleep(50)
+          await settleAfterSamplerStart(run, sleep, TRACE_CATS)   // the sampler's own start, off the press (samplerSettle.mjs)
           jtraceAlign = await run(`(()=>{const t=performance.now();performance.mark('__flipAlign');if(window.__paintProbe)window.__paintProbe.marks=true;return t})()`)
         }
         await run(`(()=>{try{window.__uctDeviceDiag&&window.__uctDeviceDiag.clear()}catch(e){}return true})()`)   // (2026-11-20) the device record per jump too
@@ -1735,6 +1739,7 @@ try {
       T.events = []; T.on = true; T.done = null
       await c.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATS } })
       await sleep(50)
+      await settleAfterSamplerStart(run, sleep, TRACE_CATS)   // the sampler's own start, off the press (samplerSettle.mjs)
       traceAlign = await run(`(()=>{const t=performance.now();performance.mark('__flipAlign');if(window.__paintProbe)window.__paintProbe.marks=true;return t})()`)
     }
     // --autorepeat=1: a HELD key, as the OS sends it: the first press, then auto-repeated key-downs
