@@ -2516,7 +2516,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     if (opts.startTaint && runProgram.broker) throw refusal(RUNTIME_HISTORY_GUARD, HISTORY_START_REFUSAL)
     res = (opts.startTaint ? executeTainted : execute)(runProgram, runCtx, runLimits, {
       ...injectedNow(opts),
-      ...(opts.startTaint ? { taint: { columnTags: columnTagsOver(built.ir, rows, ctx, symbol) } } : {}),
+      ...(opts.startTaint ? { taint: { columnTags: columnTagsOver(built.ir, rows, ctx, symbol),
+        constColumns: (built.ir[COLUMN_TREES] || []).map((t) => !!t && t.type === 'num') } } : {}),
       ...(runProbe ? { probe: runProbe } : {}),
       ...(resumeFrom ? { resume: resumeFrom } : {}),
       ...(realtime ? { realtime: realtime.hooks } : {}),

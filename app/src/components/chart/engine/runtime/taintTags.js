@@ -66,6 +66,7 @@ const isBox = (v) => v !== null && typeof v === 'object'
 function taintBox(S, v, depth = 0) {
   if (!isBox(v) || depth > 4) return
   S.boxes.set(v, 2)
+  if (S.known.has(v)) S.known.set(v, 0)
   if (Array.isArray(v)) for (const x of v) if (isBox(x)) taintBox(S, x, depth + 1)
 }
 /** `array.push(a, x)` and every other container call, before it runs: its arguments are `S.stack[sp - b .. sp)`. Answers the tag
@@ -84,6 +85,15 @@ export function taintArray(S, name, spec, sp, b, steered) {
   if (spec.writes === undefined) { for (let k = from; k < sp; k += 1) if (steered || any) taintBox(S, S.stack[k]); return any }
   const box = S.stack[from]
   if (!isBox(box)) return any
+  if (name === 'array.push') {                       // a run of known values at the end of a list (`taintLists.js`)
+    S.lastPush = box
+    const run = S.known.get(box)
+    if (run !== undefined && !steered && S.ts[from] === 0 && S.ts[from + 1] === 0) {
+      if (S.boxes.get(box) !== 0) S.boxes.set(box, 2)
+      S.known.set(box, run + 1)
+      return any
+    }
+  }
   const cleared = name === 'array.clear' || name === 'map.clear'
   if (steered || (cleared ? S.ts[from] !== 0 : any !== 0)) taintBox(S, box)
   else S.boxes.set(box, 0)
@@ -95,6 +105,7 @@ export function storedContainer(S, v, top) {
   if (!isBox(v) || S.kinds === undefined) return false
   for (let r = 0; r < top; r += 1) if (S.code[S.rBr[r] * 3] !== S.kinds.init) return false
   if (!S.kinds.isContainer(v)) return false
+  if (Array.isArray(v) && v.length === 0) S.known.set(v, 0)   // a list that starts empty (`taintLists.js`)
   taintBox(S, v)
   return true
 }

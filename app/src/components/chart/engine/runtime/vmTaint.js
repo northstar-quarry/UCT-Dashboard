@@ -30,12 +30,13 @@ import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS } from '../ast/objectProgram.js'
 import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$, taintArray as taintArray$, storedContainer as storedContainer$ } from './taintTags.js'
+import { cappedLists as cappedLists$, cappedTest as cappedTest$ } from './taintLists.js'
 import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, requestRegionScopeOf as requestRegionScopeOf$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
 
 export { TAG }
 
 export function executeTainted(program, ctx, limits, opts) {
-  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$, taintArray = taintArray$, storedContainer = storedContainer$
+  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$, taintArray = taintArray$, storedContainer = storedContainer$, cappedLists = cappedLists$, cappedTest = cappedTest$
   // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
   if (opts && (opts.resume || opts.probe || opts.realtime || Number.isInteger(opts.checkpointAt) || opts.entry !== undefined)) {
     throw new VmError('runtime:taint — a taint run is a whole top-level run (no resume, probe, checkpoint, realtime or request entry)')
@@ -382,7 +383,7 @@ export function executeTainted(program, ctx, limits, opts) {
   const car2C = new Int32Array(car2Plan.length)
   const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
     stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
-    wb: 0, cb: 0, c2b: 0, sp: 0,
+    wb: 0, cb: 0, c2b: 0, sp: 0, consts, columns, caps: cappedLists(program, TG.constColumns || []), known: new WeakMap(), lastPush: null,
     kinds: { init: OP.JUMP_IF_INIT, isContainer: (v) => Array.isArray(v) || isMatrix(v) || isMap(v) } }
   for (let bar = startBar; bar < runBars; bar += 1) {
     let extraRun = false
@@ -557,7 +558,7 @@ export function executeTainted(program, ctx, limits, opts) {
           initialised[persistBase + a] = 1
           break
         case 60 /* OP.JUMP */: pc = a; break
-        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
+        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0 && !(rTop === 0 && TS.caps.size > 0 && cappedTest(TS, pc - 1, persistBase, localsBase, bar))) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
           const t = stack[--sp]
           if (t !== t || t === 0) pc = a
           break

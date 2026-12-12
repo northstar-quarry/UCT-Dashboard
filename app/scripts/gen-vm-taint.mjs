@@ -88,7 +88,7 @@ export const TAG_RULES = Object.freeze({
   LOAD_GLOBAL_PERSIST: 'ts[sp] = tp[a];',
   // ── control: a T condition taints the branch's whole write set and opens a region until its join ──
   JUMP: '',
-  JUMP_IF_FALSE: 'if (ts[sp - 1] !== 0) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
+  JUMP_IF_FALSE: 'if (ts[sp - 1] !== 0 && !(rTop === 0 && TS.caps.size > 0 && cappedTest(TS, pc - 1, persistBase, localsBase, bar))) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
   // source 1: whether a `var` initialiser runs here is start-dependent (another start ran it on ITS first bar)
   JUMP_IF_INIT: 'if (!initialised[persistBase + a]) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
   CALL: '{ const _f = program.functions[a]; const _nb = localsTop; '
@@ -187,7 +187,7 @@ const SETUP = `  // ─── START-TAINT (generated, \`app/scripts/gen-vm-taint
   const car2C = new Int32Array(car2Plan.length)
   const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
     stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
-    wb: 0, cb: 0, c2b: 0, sp: 0,
+    wb: 0, cb: 0, c2b: 0, sp: 0, consts, columns, caps: cappedLists(program, TG.constColumns || []), known: new WeakMap(), lastPush: null,
     kinds: { init: OP.JUMP_IF_INIT, isContainer: (v) => Array.isArray(v) || isMatrix(v) || isMap(v) } }
 `
 
@@ -222,6 +222,7 @@ export const ANCHORS = Object.freeze([
 
 /** The tag algebra's functions the rules call (`taintTags.js`), bound to locals once per run (see `generateVmTaint`). */
 const TAINT_FNS = ['tRange', 'branchTableOf', 'taintBranch', 'taintArray', 'storedContainer']
+const LIST_FNS = ['cappedLists', 'cappedTest']
 
 /** ⭐ PERF (e105): the per-opcode joins are INLINED, not called. `execute` is one function of ~1,500 lines, and
  *  TurboFan inlines calls into it only up to a cumulative bytecode budget: 22 more call sites (one per arithmetic or
@@ -371,7 +372,7 @@ export function generateVmTaint(vmSource, tagsSource = fs.readFileSync(TAGS_PATH
   const kindOf = new Map(top.map(([name, , kind]) => [name, kind]))
   const constFromVm = fromVm.filter((name) => kindOf.get(name) !== 'let')
   const liveFromVm = fromVm.filter((name) => kindOf.get(name) === 'let')
-  const LOCALS = `  const ${[...constFromVm, ...TAINT_FNS].map((n) => `${n} = ${n}$`).join(', ')}\n`
+  const LOCALS = `  const ${[...constFromVm, ...TAINT_FNS, ...LIST_FNS].map((n) => `${n} = ${n}$`).join(', ')}\n`
 
   return [
     '// app/src/components/chart/engine/runtime/vmTaint.js',
@@ -388,6 +389,7 @@ export function generateVmTaint(vmSource, tagsSource = fs.readFileSync(TAGS_PATH
     '/* eslint-disable */',
     ...importsOf(src),
     `import { TAG, ${TAINT_FNS.map((n) => `${n} as ${n}$`).join(', ')} } from './taintTags.js'`,
+    `import { ${LIST_FNS.map((n) => `${n} as ${n}$`).join(', ')} } from './taintLists.js'`,
     `import { ${[...constFromVm.map((n) => `${n} as ${n}$`), ...liveFromVm].join(', ')} } from './vm.js'`,
     '',
     'export { TAG }',
