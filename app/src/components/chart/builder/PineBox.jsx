@@ -22,7 +22,6 @@
 // symptom, exactly as `FormulaField`'s error chip does.
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
-import CopyCode from './CopyCode'
 import { refusalWords } from './scriptRefusalWords'
 import UIcon from '../../ui/UIcon'
 import { usePineLibraries } from './usePineLibraries'
@@ -791,8 +790,6 @@ function PasteBox({ onPick, disabled = false, initialSource = '', dialect, onSou
           </>
         )}
       </p>
-
-      <CopyCode text={text} className={styles.useBtn} testId="script-copy" />
 
       <textarea
         ref={areaRef}

@@ -684,6 +684,9 @@ describe('the control-door census — how many doors, and whether an eighth exis
 
     // The ledger: file → why it addresses ONE instance.
     const LEDGER = [
+      ['app/src/components/chart/engine/instanceSwap.js',
+       '(2026-12-12) a Pine answer takes the place of the JavaScript indicator it was written from: addInstance, then ' +
+       'removeInstance on the one it replaces, so its pane slot, height and eye are handed on by instanceId'],
       ['app/src/components/chart/IndicatorSettingsDialog.jsx',
        'spec §6 settings form, per instance (Task 5): setInstanceInput on the generated ' +
        'input rows, setInstanceHidden on the Visibility tab eye'],

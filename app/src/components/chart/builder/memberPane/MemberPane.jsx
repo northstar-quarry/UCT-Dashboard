@@ -109,15 +109,18 @@ export default function MemberPane({
   onAttachCopy = null,
   copyLabel = null,
   onDocument = null,
-  // ⭐⭐ (2026-12-12) `{notes, buttons}`, two elements of the host's footer: this pane's own save is drawn THERE. ⚰️ It sat under the
+  // ⭐⭐ (2026-12-12) `{save, why}`, two elements of the host's footer: this pane's own save is drawn THERE. ⚰️ It sat under the
   // chart, 480px below the window's bottom edge, while the footer showed another save that was always grey. `null`: in place.
   foot = null,
+  // told whether this pane draws the script at all: the host never reads the flag a second time
+  onLive = null,
 }) {
   // ⛔ FIRST, AND BEFORE ANY BUILD. Reading the flag after `memberPaneDefinition`
   // would translate a member's script on a build that may not show it — work
   // nobody asked for, on the render path.
   const enabled = memberPaneEnabled()
   const live = !!(enabled && sym && tf && source)
+  useEffect(() => { if (typeof onLive === 'function') onLive(live) }, [live, onLive])
 
   // ⭐⭐ THE BAR COUNT IS A DISCLOSURE, NOT DIAGNOSTICS.
   // `_requirement_tags.window_dependent.why_the_pane_may` is the reason the pane
@@ -493,11 +496,17 @@ export default function MemberPane({
           )}
     </>
   )
-  const inFoot = foot && foot.notes && foot.buttons && onAttach ? (
+  const inFoot = foot && foot.save && onAttach ? (
     <>
-      {createPortal(<>{saveNotes}{saveStatus}</>, foot.notes)}
-      {createPortal(offered ? buttons
-        : <button type="button" className={sheetStyles.saveBtn} data-testid="pine-member-pane-attach-button" disabled>{attachLabel}</button>, foot.buttons)}
+      {createPortal(
+        <div className={styles.foot} {...(offered ? { 'data-testid': 'pine-member-pane-attach' } : {})}>
+          {saveNotes}
+          {saveStatus}
+          <div className={styles.footButtons}>
+            {offered ? buttons
+              : <button type="button" className={sheetStyles.saveBtn} data-testid="pine-member-pane-attach-button" disabled>{attachLabel}</button>}
+          </div>
+        </div>, foot.save)}
       {foot.why && whyNot && createPortal(<span data-testid="pine-member-pane-why-not">{whyNot}</span>, foot.why)}
     </>
   ) : null
@@ -507,7 +516,7 @@ export default function MemberPane({
   if (built && !built.ok) {
     return (
       <>
-        <div data-testid="pine-member-pane-refusal" role="status">{refusalWords(built.reason)}</div>
+        <div data-testid="pine-member-pane-refusal" role="status">{refusalWords(withoutGuardIds(built.reason))}</div>
         {checking}
         {inFoot}
       </>

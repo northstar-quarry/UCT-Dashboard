@@ -150,7 +150,7 @@ describe('taking the place of the indicator it was written from', () => {
 describe('refusalWords', () => {
   it('keeps the reason and drops what is written for us', () => {
     expect(refusalWords('this value carries forward in a way the bounded accumulator cannot hold. ⭐ TO UNBLOCK: teach the lane.'))
-      .toBe('This value carries forward in a way a single formula cannot hold.')
+      .toBe('this value carries forward in a way a single formula cannot hold.')
     expect(refusalWords('Expected a closing bracket')).toBe('Expected a closing bracket')
     // a sentence about ONE function is for the member
     expect(refusalWords('UCT reads it differently. This table declares `barssince(condition, n)`, and it is not the same')).toContain('barssince')
