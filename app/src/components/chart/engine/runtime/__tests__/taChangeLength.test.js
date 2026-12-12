@@ -126,12 +126,15 @@ describe('R2 — one definition: ta.change(x, n) is x - x[n] wherever it stands'
 })
 
 describe('R3 — a `?:` arm keeps the call site\'s history (W4-A1, vw-arm-history K03)', () => {
-  it('the two-argument form in an arm is never drawn off the every-bar ring: the run stops by name', () => {
-    // C01 is NOT x - x[2] once the arm skips a bar (174 of 316 RDDT runs differ), so the every-bar value is
-    // drawn only while the arm has run on every bar, and RDDT's arm skips bar 1
+  // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) the two-argument form in a v6 arm at length 2 or 3 is now read k BARS back, a skipped bar carrying
+  // the last run's value (`condHistoryClaims.json`, `ta.change`, arm): served, and equal to C01 on every bar
+  it('the two-argument form in an arm is never drawn off the every-bar ring: it equals C01 on every bar', () => {
+    // C01 is NOT x - x[2] once the arm skips a bar (174 of 316 RDDT runs differ)
     const src = `${head}${slotX}up = close > open\nplot(up ? ta.change(x, 2) : 0.0)\n`
-    expect(runGuardOf(src, { bars: barsOf(RDDT) })).toBe('runtime:conditional-history')
+    expect(runGuardOf(src, { bars: barsOf(RDDT) })).toBeNull()
     const c01 = vendorRow(RDDT, 'C01_change2_in_true_arm')
+    const [served] = run(src)
+    expect(differ(RDDT, served, c01)).toEqual([])
     const [bars] = run(`${head}${slotX}up = close > open\nplot(up ? x - x[2] : 0.0)\n`)
     expect(differ(RDDT, bars, c01).length, 'the every-bar reading would have been wrong').toBeGreaterThan(100)
   }, T)
@@ -153,17 +156,15 @@ describe('R4 — a block that does not run on every bar', () => {
     expect(runGuardOf(`${blockHead}if close > open\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
       .toBe('runtime:conditional-history')
   }, T)
-  it('⭐ the one-argument form over a slot: the same (it was drawn off the every-bar ring, silently)', () => {
-    const r = runRefusalOf(`${blockHead}if close > open\n    y := ta.change(x)\nplot(y)\n`, { bars: barsOf(RDDT) })
-    expect(r && r.guard).toBe('runtime:conditional-history')
-    expect(r.message).toMatch(/ta\.change/)
+  // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) the one-argument form in a v6 block is the previous RUN's value, captured (`condHistoryClaims.json`,
+  // `ta.change`, one argument, block): served in both builds now (the drawing build serves what the plot build does)
+  it('⭐ the one-argument form over a slot: served per run, never off the every-bar ring', () => {
+    expect(runRefusalOf(`${blockHead}if close > open\n    y := ta.change(x)\nplot(y)\n`, { bars: barsOf(RDDT) })).toBeNull()
   }, T)
-  it('in the DRAWING build: refused by name (no capture shows a drawing\'s call-site history for it)', () => {
+  it('in the DRAWING build: the same', () => {
     const b = buildRuntimeIr(`${blockHead}if close > open\n    y := ta.change(x)\nplot(y)\n`,
       { bars: barsOf(RDDT), inputs: {}, objectsInRun: true, ...runtimeClockOpts(false) })
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:conditional-history')
-    expect(b.refusal.message).toMatch(/ta\.change/)
+    expect(b.ok).toBe(true)
   })
   it('in a loop: refused by name (several steps a bar)', () => {
     expect(runGuardOf(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))

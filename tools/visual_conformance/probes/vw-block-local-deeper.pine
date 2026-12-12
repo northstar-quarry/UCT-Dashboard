@@ -1,0 +1,95 @@
+//@version=6
+indicator("UCTPROBE_VW_BLOCK_LOCAL_DEEPER", overlay = false, max_bars_back = 5000)
+
+// PROVENANCE: written 2026-12-12 for the Pine parity programme. The offsets `vw-block-local-deep` did not ask: a block
+// local `x[k]` and `ta.change(x, k)` inside `if close > open`, k from 4 to 100. X* the local, G* the built-in.
+// CAPTURE: NYSE:RDDT 1D from the listing, then AMEX:SPY 1D. No inputs.
+
+up = close > open
+float x4 = na
+float x6 = na
+float x7 = na
+float x8 = na
+float x9 = na
+float x10 = na
+float x12 = na
+float x14 = na
+float x15 = na
+float x20 = na
+float x21 = na
+float x30 = na
+float x50 = na
+float x100 = na
+float g4 = na
+float g6 = na
+float g7 = na
+float g8 = na
+float g9 = na
+float g10 = na
+float g12 = na
+float g14 = na
+float g15 = na
+float g20 = na
+float g21 = na
+float g30 = na
+float g50 = na
+float g100 = na
+if up
+    x = bar_index + 0
+    x4 := x[4]
+    x6 := x[6]
+    x7 := x[7]
+    x8 := x[8]
+    x9 := x[9]
+    x10 := x[10]
+    x12 := x[12]
+    x14 := x[14]
+    x15 := x[15]
+    x20 := x[20]
+    x21 := x[21]
+    x30 := x[30]
+    x50 := x[50]
+    x100 := x[100]
+    g4 := ta.change(bar_index + 0, 4)
+    g6 := ta.change(bar_index + 0, 6)
+    g7 := ta.change(bar_index + 0, 7)
+    g8 := ta.change(bar_index + 0, 8)
+    g9 := ta.change(bar_index + 0, 9)
+    g10 := ta.change(bar_index + 0, 10)
+    g12 := ta.change(bar_index + 0, 12)
+    g14 := ta.change(bar_index + 0, 14)
+    g15 := ta.change(bar_index + 0, 15)
+    g20 := ta.change(bar_index + 0, 20)
+    g21 := ta.change(bar_index + 0, 21)
+    g30 := ta.change(bar_index + 0, 30)
+    g50 := ta.change(bar_index + 0, 50)
+    g100 := ta.change(bar_index + 0, 100)
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(x4, "X04_local_4")
+plot(x6, "X06_local_6")
+plot(x7, "X07_local_7")
+plot(x8, "X08_local_8")
+plot(x9, "X09_local_9")
+plot(x10, "X10_local_10")
+plot(x12, "X12_local_12")
+plot(x14, "X14_local_14")
+plot(x15, "X15_local_15")
+plot(x20, "X20_local_20")
+plot(x21, "X21_local_21")
+plot(x30, "X30_local_30")
+plot(x50, "X50_local_50")
+plot(x100, "X100_local_100")
+plot(g4, "G04_change_4")
+plot(g6, "G06_change_6")
+plot(g7, "G07_change_7")
+plot(g8, "G08_change_8")
+plot(g9, "G09_change_9")
+plot(g10, "G10_change_10")
+plot(g12, "G12_change_12")
+plot(g14, "G14_change_14")
+plot(g15, "G15_change_15")
+plot(g20, "G20_change_20")
+plot(g21, "G21_change_21")
+plot(g30, "G30_change_30")
+plot(g50, "G50_change_50")
+plot(g100, "G100_change_100")

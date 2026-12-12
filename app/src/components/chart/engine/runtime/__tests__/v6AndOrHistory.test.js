@@ -57,9 +57,9 @@ describe('v6 `and` / `or` with history on the right is the lazy `?:` arm', () =>
     a.forEach((x, i) => expect(same(x, t[i]), `bar ${i}`).toBe(true))
   })
 
-  it('CONTROL: what `?:` stops by name, `and` stops too (ta.stdev in an operand that skips bars, HIST-S3)', () => {
+  it('CONTROL: what `?:` stops by name, `and` stops too (ta.wma in an operand that skips bars, HIST-S3)', () => {
     let err = null
-    try { run(v6('up = close > open', 'c = up and ta.stdev(close, 5) > 1', 'plot(c ? 1 : 0)')) } catch (e) { err = e }
+    try { run(v6('up = close > open', 'c = up and ta.wma(close, 5) > 1', 'plot(c ? 1 : 0)')) } catch (e) { err = e }
     expect(err && err.guard).toBe('runtime:conditional-history')
   })
 

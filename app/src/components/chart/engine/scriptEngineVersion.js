@@ -559,7 +559,19 @@
  *  grid (B-TICK-PRICES), an exit already past at its entry's open (B-PAST-AT-ENTRY), percent sizes at the rounded close, a stop's
  *  level or the close plus slippage (B-ROUND-QTY, B-QTY-LEVEL, B-QTY-SLIP), and more (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).
  *  The translator's output is unchanged; no strategy served before changes a number. Rail: strategyOffGrid.test.js. */
-export const SCRIPT_ENGINE_VERSION = 111
+/** 112 = (feat/own-functions-in-a-branch; the two parts split from #5101, each from captures and refusing what none proves)
+ *  (1) HISTORY IN CODE THAT DOES NOT RUN ON EVERY BAR, on the runtime lane: in an `if` block or one arm of a `?:` (Pine v5
+ *  and v6), `ta.stdev`, `ta.median`, `math.sum`, `ta.vwma`, `ta.atr`, `ta.cum`, `ta.crossover`, `ta.crossunder`,
+ *  `ta.barssince`, `ta.valuewhen(.., 1)` count their own runs, and a block local's `x[k]`, `ta.change(x, k)`, `ta.mom` and
+ *  `ta.roc` read k BARS back, a skipped bar carrying the last run's value, at the captured lengths only
+ *  (`ast/condHistoryClaims.json`, the served set; `runtime/condHistory.js`, the kernel). The drawing build serves what the
+ *  plot build does, reads a ROOT statement's value inside a block, and `and` / `or` before v6 run both sides.
+ *  Rails: runtime/__tests__/condHistoryClaims.test.js, condHistoryRootReads.test.js.
+ *  (2) A SCRIPT'S OWN FUNCTION CALLED IN AN `if` OR A `?:` runs one state per call site, stepped when the call runs, when
+ *  its body is made only of captured pieces (`OWN_FN_PROVEN`). This replaces 109's pivot guard with a wider one: a body
+ *  calling `ta.pivothigh`, `ta.pivotlow`, `ta.stoch` or `ta.cross` (`OWN_FN_WRONG`, and Pine v4's bare spellings of them)
+ *  is still refused there. Rail: runtime/__tests__/ownFunctionInABranch.test.js (and 109's ownFunctionPivotInAnIf.test.js). */
+export const SCRIPT_ENGINE_VERSION = 112
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

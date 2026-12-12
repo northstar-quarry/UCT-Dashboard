@@ -1,0 +1,102 @@
+//@version=6
+indicator("UCTPROBE_VW_BLOCK_LOCAL_DEEP", overlay = false, max_bars_back = 5000)
+
+// PROVENANCE: written 2026-12-12 for the Pine parity programme. QUESTION: inside an `if` that skips bars, is a block
+// local's `x[k]`, for k >= 2, its value k RUNS of the block back, or what the name held k BARS back (a skipped bar
+// carrying the last run's value forward)? `x[1]` cannot tell the two apart: both are the previous run. PR #4949
+// served k runs back with only `x[1]` captured.
+// The local is `bar_index`, so each row PRINTS WHICH BAR it read.
+//   T*  under `bar_index % 3 == 0`:  x[2], x[3], x[5]     U*  under `close > open` (irregular runs)
+//   P*  the same on a price (`close * 2`)
+//   V*  a `var` declared in the block and set on each run      G*  a global written only in the block, read there
+//   F*  the same local in a function called in the block: its own local, and its parameter
+//   C*  the chart's own series read in the block (control: the chart's bars)
+// CAPTURE: NYSE:RDDT 1D from the listing, then AMEX:SPY 1D. No inputs.
+
+up = close > open
+third = bar_index % 3 == 0
+
+f(src) =>
+    y = src + 0
+    [y[2], y[3], src[2], src[3]]
+
+float t1 = na
+float t2 = na
+float t3 = na
+float t5 = na
+float u1 = na
+float u2 = na
+float u3 = na
+float u5 = na
+float p2 = na
+float p3 = na
+float p5 = na
+float v2 = na
+float v3 = na
+float g2 = na
+float g3 = na
+float fl2 = na
+float fl3 = na
+float fp2 = na
+float fp3 = na
+float c2 = na
+float b2 = na
+float e2 = na
+var float glob = na
+
+if third
+    x = bar_index + 0
+    t1 := x[1]
+    t2 := x[2]
+    t3 := x[3]
+    t5 := x[5]
+if up
+    x = bar_index + 0
+    q = close * 2
+    var float held = na
+    held := bar_index
+    glob := bar_index
+    u1 := x[1]
+    u2 := x[2]
+    u3 := x[3]
+    u5 := x[5]
+    p2 := q[2]
+    p3 := q[3]
+    p5 := q[5]
+    v2 := held[2]
+    v3 := held[3]
+    g2 := glob[2]
+    g3 := glob[3]
+    [a, b, c, d] = f(bar_index)
+    fl2 := a
+    fl3 := b
+    fp2 := c
+    fp3 := d
+    c2 := close[2]
+    b2 := bar_index[2]
+    e2 := (bar_index + 0)[2]
+
+plot(bar_index, "A00_bar_index_CONTROL")
+plot(up ? 1 : 0, "A01_up_CONTROL")
+plot(t1, "T01_local_1_every_3rd")
+plot(t2, "T02_local_2_every_3rd")
+plot(t3, "T03_local_3_every_3rd")
+plot(t5, "T05_local_5_every_3rd")
+plot(u1, "U01_local_1_up")
+plot(u2, "U02_local_2_up")
+plot(u3, "U03_local_3_up")
+plot(u5, "U05_local_5_up")
+plot(p2, "P02_price_local_2_up")
+plot(p3, "P03_price_local_3_up")
+plot(p5, "P05_price_local_5_up")
+plot(v2, "V02_block_var_2_up")
+plot(v3, "V03_block_var_3_up")
+plot(g2, "G02_global_2_up")
+plot(g3, "G03_global_3_up")
+plot(fl2, "F02_fn_local_2_up")
+plot(fl3, "F03_fn_local_3_up")
+plot(fp2, "F12_fn_param_2_up")
+plot(fp3, "F13_fn_param_3_up")
+plot(c2, "C02_close_2_up")
+plot(b2, "C12_bar_index_2_up")
+plot(e2, "E02_expr_2_up")

@@ -148,9 +148,10 @@ describe('⭐ F1 — the root sites the wall mislabelled', () => {
     let drawn = null
     let why = ''
     try { drawn = outs('pl = fixnan(ta.pivotlow(low, 2, 2))\nfloat x = na\nif close > open\n    x := ta.change(pl)\nplot(x)\n') } catch (err) { why = String(err && err.message) }
-    expect(drawn, 'no value is drawn').toBeNull()
-    expect(why).toContain('`ta.change`')
-    expect(why).toContain('does not have to run on every bar')
+    // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) v6 `ta.change(x)` in a block is the previous RUN's value, captured (`condHistoryClaims.json`
+    // `ta.change`, one argument, v6, block; graded by condHistoryClaims.test.js): drawn now, not stopped
+    expect(why).toBe('')
+    expect(drawn, 'drawn').not.toBeNull()
   })
 
   // in a block (no line to hoist on), as market-structure-break-order-block reached it; the block is settled by an

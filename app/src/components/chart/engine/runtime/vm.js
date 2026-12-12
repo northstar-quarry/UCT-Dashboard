@@ -22,6 +22,7 @@
 // forever, and the budget lives on the call rather than the module so that a
 // screener pass over 5,000 symbols cannot let symbol 4,000 inherit 3,999's spend.
 
+import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
 import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
@@ -745,7 +746,7 @@ export function execute(program, ctx, limits, opts) {
   // the slot the cursor is about to overwrite IS the Nth most recent firing.
   const car2Plan = program.carried2 || []
   const car2Spec = car2Plan.map((c) => {
-    const spec = CARRIED2[c.fn]
+    const spec = CARRIED2[c.fn] || COND_KERNELS[c.fn]
     if (!spec) throw new VmError(`no two-input carried-state implementation for \`${c.fn}\``)
     return spec
   })

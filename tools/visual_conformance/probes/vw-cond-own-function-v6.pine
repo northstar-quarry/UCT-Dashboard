@@ -1,0 +1,68 @@
+//@version=6
+indicator("UCTPROBE_VW_COND_OWN_FUNCTION_V6", overlay = false)
+
+// PROVENANCE: written 2026-12-12. QUESTION: a script's OWN function that keeps history, called where it does not run on
+// every bar (an `if`, a `?:` arm). Does its `x[1]`, its `ta.*` and its `var` count the bars or the runs?
+// Each F row is called on every bar (control), each B row in a block, each A row in an arm. CAPTURE: NYSE:RDDT 1D, AMEX:SPY 1D.
+
+up = close > open
+prev(x) => x[1]
+prev3(x) => x[3]
+own(x) =>
+    y = x * 2
+    y[1]
+avg(x) => ta.ema(x, 5)
+win(x) => ta.sma(x, 5)
+count(x) =>
+    var float n = 0.0
+    n += x
+    n
+diff(x) => x - x[1]
+outer(x) => prev(x) + avg(x)
+glob() => close[1]
+float b0 = na
+float b1 = na
+float b2 = na
+float b3 = na
+float b4 = na
+float b5 = na
+float b6 = na
+float b7 = na
+float b8 = na
+if up
+    b0 := prev(close)
+    b1 := prev3(close)
+    b2 := own(close)
+    b3 := avg(close)
+    b4 := win(close)
+    b5 := count(1.0)
+    b6 := diff(close)
+    b7 := outer(close)
+    b8 := glob()
+plot(prev(close), title = "F0")
+plot(prev3(close), title = "F1")
+plot(own(close), title = "F2")
+plot(avg(close), title = "F3")
+plot(win(close), title = "F4")
+plot(count(1.0), title = "F5")
+plot(diff(close), title = "F6")
+plot(outer(close), title = "F7")
+plot(glob(), title = "F8")
+plot(b0, title = "B0")
+plot(b1, title = "B1")
+plot(b2, title = "B2")
+plot(b3, title = "B3")
+plot(b4, title = "B4")
+plot(b5, title = "B5")
+plot(b6, title = "B6")
+plot(b7, title = "B7")
+plot(b8, title = "B8")
+plot(up ? prev(close) : na, title = "A0")
+plot(up ? prev3(close) : na, title = "A1")
+plot(up ? own(close) : na, title = "A2")
+plot(up ? avg(close) : na, title = "A3")
+plot(up ? win(close) : na, title = "A4")
+plot(up ? count(1.0) : na, title = "A5")
+plot(up ? diff(close) : na, title = "A6")
+plot(up ? outer(close) : na, title = "A7")
+plot(up ? glob() : na, title = "A8")
