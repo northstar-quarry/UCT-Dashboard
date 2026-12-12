@@ -20,6 +20,7 @@
 //     Inputs tab (`onInputs`); an untitled plot's own style keys are labelled from what the plot draws;
 //   * a 0/1 number that is a Pine `bool` is a switch writing 1 / 0 (`switches`).
 
+import { shownPlotLabel } from './labelText'
 import { lexPine, blockStatements, findTop, isPunct, boundName, parseWholeExpression } from './ast/pine.js'
 import { hostColourLinks } from './runHalfInputs.js'
 
@@ -91,17 +92,17 @@ const refOf = (p, field) => (p && p.$refs && typeof p.$refs[field] === 'string' 
 
 /** ONE plot's OWN title: its label, never a column key `outN`, never the import's stand-in (below); else
  *  null, an untitled plot. */
-function ownTitleOfPlot(p, standIn = null) {
+function ownTitleOfPlot(p, standIn = null, def = null) {
   return p && typeof p.label === 'string' && p.label && !COLUMN_LABEL.test(p.label)
-    && !(standIn && standIn(p.label)) ? p.label : null
+    && !(standIn && standIn(p.label)) ? shownPlotLabel(def, p) : null
 }
 
 /** ONE plot's name: its own title (`ownTitleOfPlot`), else the group of the script colour it draws in,
  *  else TradingView's `Plot`. */
-function titleOfPlot(p, links, byName, standIn = null) {
+function titleOfPlot(p, links, byName, standIn = null, def = null) {
   const colourKey = refOf(p, 'color')
   const linked = colourKey && links[colourKey] ? byName.get(links[colourKey]) : null
-  const own = ownTitleOfPlot(p, standIn)
+  const own = ownTitleOfPlot(p, standIn, def)
   return own || (linked && linked.group) || 'Plot'
 }
 
@@ -146,7 +147,7 @@ export function plotTitlesOf(def) {
   const standIn = importStandIn(def)
   const out = new Map()
   for (const p of (Array.isArray(def.plots) ? def.plots : [])) {
-    if (isObj(p) && typeof p.key === 'string') out.set(p.key, titleOfPlot(p, links, byName, standIn))
+    if (isObj(p) && typeof p.key === 'string') out.set(p.key, titleOfPlot(p, links, byName, standIn, def))
   }
   _plotTitleMemo.set(def, out)
   return out
@@ -164,7 +165,7 @@ export function plotOwnTitlesOf(def) {
   if (!isObj(def)) return out
   const standIn = importStandIn(def)
   for (const p of (Array.isArray(def.plots) ? def.plots : [])) {
-    if (isObj(p) && typeof p.key === 'string') out.set(p.key, ownTitleOfPlot(p, standIn))
+    if (isObj(p) && typeof p.key === 'string') out.set(p.key, ownTitleOfPlot(p, standIn, def))
   }
   return out
 }

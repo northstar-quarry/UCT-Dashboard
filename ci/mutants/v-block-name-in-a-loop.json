@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): a name declared in a block that skips bars, read at a loop's counter, is refused by name.",
+  "mutants": [
+    {
+      "id": "BN-1",
+      "mutant": "a block's name fed by a mutable is answered again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') blockNameAtCounterGuard(node.arg, at, scope)\n",
+      "to": "",
+      "expectRed": "fed by a mutable",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    },
+    {
+      "id": "BN-2",
+      "mutant": "a block's plain formula is read from every bar again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (!inRequestValue) blockNameAtCounterGuard(node.arg, offAt, scope)\n",
+      "to": "",
+      "expectRed": "a plain formula",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    },
+    {
+      "id": "BN-3",
+      "mutant": "a function's own formula is read from every bar again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "              functions[owner].rt5Lex = true       // asked by the plot build\n",
+      "to": "",
+      "expectRed": "in a function the block calls",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    },
+    {
+      "id": "BN-4",
+      "mutant": "a name declared outside the block is refused too",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(slotR4[s] > 0 && slots[s].kind",
+      "to": "(slots[s].kind",
+      "expectRed": "declared OUTSIDE the block",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    },
+    {
+      "id": "BN-5",
+      "mutant": "a var is refused too",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "slotR4[s] > 0 && slots[s].kind !== SLOT.PERSIST && ",
+      "to": "slotR4[s] > 0 && ",
+      "expectRed": "a `var` declared in the block",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    },
+    {
+      "id": "BN-6",
+      "mutant": "the drawing build reads a function's own formula from every bar again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "              functions[owner].rt5History = true   // and by the drawing build\n",
+      "to": "",
+      "expectRed": "in a function the block calls",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"
+    }
+  ]
+}

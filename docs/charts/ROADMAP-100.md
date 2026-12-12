@@ -1,0 +1,135 @@
+# Charts at 100%: plan and roadmap
+
+Written 2026-12-12 (Sat). Owner goal: every chart switch fast, accurate and live, for every member, every
+ticker, every session, every device, always. This page says what "100%" means in measurements, where we
+stand, why misses remain, what infrastructure keeps it at 100% once reached, and the dated plan.
+
+## 1. The bar (what "100%" means)
+
+| # | Goal | Measured as |
+|---|------|-------------|
+| G1 | Fast | Press to pixels (the browser's Event Timing, RUM `input`) <= 60 ms for EVERY switch: arrow, typed, click, timeframe, linked 2/4/8, grid, Terminal, W/M. Our own press to chart drawn (`content`) <= 40 ms. |
+| G2 | One paint | Nothing drawn changes after the first paint: no price, bar or volume change (sweep `staged` = 0). |
+| G3 | Accurate | Every closed candle equals the vendor's settled bar (sweep `candles differ` = 0; pack reconcile flags after arbitration = 0). Rules follow TradingView where they differ (daily volume includes overnight; spin-off rule). |
+| G4 | Live | A trade reaching our servers is on the pixel <= 40 ms. The vendor leg (exchange to us, ~200 ms) is reported separately, never hidden. |
+| G5 | Everywhere | Browser and desktop app; every session (pre, regular, post, closed); popular and obscure tickers; members' real devices. |
+
+How it is graded:
+- **Sweeps** (`run-sweep.sh`): 10+ random tickers per source, a new random source each run (owner rule). Popular and
+  wide lists, regular and extended hours, every surface.
+- **Field numbers** from real members (`/api/admin/perf/field-switches`), the final authority.
+
+Straight about the limit: a member's own machine can stall a frame (another tab, the OS, a full heap), and we
+cannot fix that from our side. Those misses still count as misses. Each one is classified (device-bound vs ours),
+and the device-bound share is driven down by device tiers (section 4, P5). "100%" below means: zero misses of
+ours, and every other miss seen, explained and owned.
+
+## 2. Where we stand (dated, with sources)
+
+| Area | Number | Source |
+|------|--------|--------|
+| Regular hours, popular tickers, all surfaces, W/M on | 1862/1915 = **97.2%** <= 60 ms; staged 61; candles differ 39; pass-all 93.2% | sweep 12-12 night (wm-run1) |
+| Extended hours mode | 1273/1607 = **79.2%** <= 60 ms; click 68% (p95 330 ms), typed 61% (p95 509 ms); staged 111; candles differ 63; **hang/blank/page error 10** | sweep 12-12 04:27Z (eth-p1) |
+| Arrows / timeframe on /charts | 100% / 99.6% | same |
+| 8 linked charts (after #4851) | arrows 0% -> 94% <= 60 ms (p50 79 -> 34 ms); typed p50 103 -> 59 ms, 18/32 <= 60 | ABBA 12-12 15:07-15:20Z |
+| Real members | 93.7% <= 60 ms (12-11); was 48.9% on 12-05 | field-switches page |
+| Data repair (pack vs bars-api) | first mode-1 run 12-12 17:02Z: 10,437 store bars corrected, 101 symbols arbitrated, ~386k flagged bars not yet arbitrated | bars-api `[pack-reconcile] published` |
+
+## 3. Why misses remain: five root-cause classes
+
+1. **Two bar stores disagree.** The worker's store builds the device packs; bars-api's store answers `/api/bars`.
+   Where they differ, the chart paints the pack, then the server answer changes it (G2), or the pack is wrong (G3).
+   Most staged charts are this class (94 of 126 in the 12-12 extended-hours sweep were volume alone).
+   Now: pack reconcile + vendor arbitration (#5034, #5040) and settle share run every night and every weekend
+   cycle. Structural fix: one writer for closed bars (Phase 4).
+2. **Extended hours are not fully on the device path.** The 1m extended pack was refused (too few post-market
+   rows), and extended-hours mode is still behind its flag (#4623). Switches fall back to the network, so p95 sits
+   at 330-509 ms.
+3. **Tickers outside the packs.** Intraday and daily packs hold about 3,500-3,600 symbols (W/M packs about 11,000);
+   the universe is about 12,800. A typed or clicked obscure ticker goes to the network. Levers: pack shards at the
+   edge (in build), prewarm (#4843), typed early-name (#4769).
+4. **Main-thread cost on multi-chart.** 8-linked typed switches are at p50 59 ms: React render, layout effects and
+   `setData` scale with the rows held. Next lever: view-sized rows and coalesced commits (perf/linked8-view).
+5. **Bars rewritten after the close.** Late prints and vendor aggregate replacements change closed live-built bars
+   (`BARS_LATE_VOLUME` dry, stream-ingest post-close mark live).
+
+Unclassified yet: the 32 staged charts that changed by **price or bar count** (not volume) and the **10
+hang/blank/page errors** in the extended-hours sweep. Both are classified in Phase 0/1 before anything else.
+
+## 4. The infrastructure that keeps it at 100% (pillars)
+
+**P1. Measurement that never sleeps.**
+- Scheduled sweeps on this PC under the heavy lock: closed market nightly and once in market hours daily, both
+  sessions, popular and wide lists. Each run writes its ledger; `sumsweep.py` compares it with the last run.
+- A daily field digest from real members; any day under target raises an alert with its slowest switches.
+- Every rig proves it can fail (`--inject staged|candle|blank`) before its numbers count.
+
+**P2. Data correctness as an invariant, not a cleanup.**
+- Every night: pack reconcile compares every packed key with bars-api, the vendor arbitrates the largest
+  differences, and both stores take the vendor's bar (undo-logged). The daily flag count is published, and the
+  target is 0 after arbitration.
+- Breakers stay: a pack with too many flags publishes nothing rather than a wrong repair.
+- End state: one writer for closed bars, so the two stores cannot disagree.
+
+**P3. Every switch on the device path.**
+- Done: /charts, linked, grid, Terminal, W/M (#4558).
+- Next: extended hours (#4623 after eth-turn-on.md parts 1-5), the full universe through edge pack shards, and
+  1m extended rows.
+
+**P4. A regression cannot ship.**
+- A CI speed rig on chart PRs (#5005; needs one line in `.github/workflows/speed-rig.yml`, owner: workflow scope).
+- Merge nights are judged by sweeps, not A/Bs (deploys void A/Bs).
+
+**P5. Platform stability and reach.**
+- bars-api restarts on about half of all merges (watch paths `api/**`, whole-frontend build). Owner: set bars-api's
+  build command to install Python deps only. Later: split its import closure.
+- Desktop app runs in the sweep (parity).
+- A low-end device tier: a 4x CPU-throttled sweep and the `deviceMemory < 8` path checked.
+
+## 5. Dated plan
+
+**Phase 0: this weekend (12-12 / 12-13). Data repair to convergence.**
+- [running] Repair loop: reconcile publish -> worker apply -> forced rebuild, repeated until Mon 06:00Z;
+  6,000 vendor calls / 300 symbols per cycle.
+- [queued] After rebuild #2: #4851 A/B re-check, then the extended-hours sweep vs the 12-12 baseline (126 staged).
+- Count the distinct flagged symbols so the backlog has a finish date.
+- Classify the 32 price/bar staged charts and the 10 hang/blank errors.
+- Exit: staged and candle-differ counts measured on repaired packs; backlog sized.
+
+**Phase 1: Monday 12-14. The verdict.**
+- 13:00Z pre-market check (`premarket.sh`); extended-hours parts 2/4/5 in pre-market.
+- A market-hours sweep on the new build; field numbers for the day.
+- EOD report: G1-G5 each met, or what is left with its cause and owner.
+
+**Phase 2: week of 12-14. Close the known gaps.**
+- Extended hours to the regular-hours level: 1m extended pack, post-market gaps, then flip #4623.
+- Obscure tickers: edge pack shards live; typed/click on tickers outside the packs measured separately.
+- 8-linked typed: view-sized rows and coalesced commits; ABBA to <= 60 ms.
+- Fixes for whatever Phase 0 classified (price/bar staged, hang/blank).
+- Reconcile backlog to 0 unarbitrated.
+
+**Phase 3: week of 12-21. Make it permanent.**
+- Scheduled sweeps and the daily field digest with alerts (P1).
+- The CI speed gate live (P4).
+- The daily data-invariant count reported (P2).
+
+**Phase 4: January. Remove the classes for good.**
+- One writer for closed bars (class 1 gone).
+- bars-api import split and narrow watch paths.
+- Low-end device tier and desktop parity in the rig.
+
+## 6. Exit criteria: when we call it 100%
+
+All three for five trading days in a row:
+1. Sweeps (random sources, every session, every surface, browser and desktop): 100% <= 60 ms, staged 0, candles
+   differ 0, hang/blank 0. The only allowed exception is a miss proven device-bound, listed with its evidence.
+2. Real members: every day at target, every slow switch classified, none of ours left unfixed.
+3. Data: 0 unexplained flags after arbitration in the nightly reconcile.
+
+Then the pillars in section 4 keep it there: a drop is seen the same day and traced to its class.
+
+## 7. Owner items
+
+- bars-api build command: Python deps only (Railway setting; my write was refused by the permission classifier).
+- `.github/workflows/speed-rig.yml`: one line for #5005 (the token lacks workflow scope).
+- Field-numbers sign-in when the admin session expires.

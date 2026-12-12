@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): a JavaScript indicator's line is broken where its script gave no value.",
+  "mutants": [
+    {
+      "id": "LG-1",
+      "mutant": "a JavaScript line is never broken by itself",
+      "file": "app/src/components/chart/engine/gapRuns.js",
+      "from": "b.def.compute.kind === 'script' && standsInStretches(column)",
+      "to": "false && standsInStretches(column)",
+      "expectRed": "two stretches of values is two lines",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerScaleAndNaBreaks.test.js"
+    },
+    {
+      "id": "LG-2",
+      "mutant": "points that stand alone are broken apart",
+      "file": "app/src/components/chart/engine/gapRuns.js",
+      "from": " && standsInStretches(column)\n",
+      "to": "\n",
+      "expectRed": "a zigzag (points with blanks between) stays one line",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerScaleAndNaBreaks.test.js"
+    },
+    {
+      "id": "LG-3",
+      "mutant": "one pair of neighbours breaks a zigzag",
+      "file": "app/src/components/chart/engine/gapRuns.js",
+      "from": "beside * 2 > values",
+      "to": "beside > 0",
+      "expectRed": "whose last two pivots are neighbours",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerScaleAndNaBreaks.test.js"
+    },
+    {
+      "id": "LG-4",
+      "mutant": "every lane's line is broken",
+      "file": "app/src/components/chart/engine/gapRuns.js",
+      "from": "b.def.compute.kind === 'script'",
+      "to": "true",
+      "expectRed": "CONTROL: the same values from Pine or a formula",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerScaleAndNaBreaks.test.js"
+    },
+    {
+      "id": "LG-5",
+      "mutant": "a definition cannot ask to stay joined",
+      "file": "app/src/components/chart/engine/gapRuns.js",
+      "from": "says !== false && ",
+      "to": "",
+      "expectRed": "what the definition says wins",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerScaleAndNaBreaks.test.js"
+    }
+  ]
+}
