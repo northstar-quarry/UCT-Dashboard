@@ -49,7 +49,7 @@ LEVEL_CALLS = frozenset({"sma", "ema", "wma", "rma", "hma", "smma", "dema", "tem
 #: Calls whose value is one of their arguments: an own series and a price inside one put a count among prices.
 EITHER_CALLS = frozenset({"max", "min", "nz"})
 #: Calls that compare or cross two values: a count against a price is a count read as a price.
-CROSS_CALLS = frozenset({"crossover", "crossunder", "cross", "crossOver", "crossUnder"})
+CROSS_CALLS = frozenset({"crossover", "crossunder", "cross", "crossOver", "crossUnder", "crossAny"})
 #: Calls whose value is true or false.
 BOOL_CALLS = CROSS_CALLS | frozenset({"rising", "falling", "na", "isna"})
 COMPARE_OPS = frozenset({">", "<", ">=", "<=", "==", "!="})
