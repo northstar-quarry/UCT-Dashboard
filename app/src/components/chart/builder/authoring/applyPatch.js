@@ -1529,7 +1529,8 @@ function tableOnlyOnPrice(st, ops) {
   if (!m || (m.placement && m.placement.target === 'price')) return
   if (ops.some((o) => o && o.op === 'set_placement')) return
   if (!tableSpecOfModel(m)) return
-  if (!m.rows.length || m.rows.some((r) => r.hidden !== true || r.marker)) return
+  // (a marker is a visible row: `set_marker` shows its output, so `hidden` already says it draws)
+  if (!m.rows.length || m.rows.some((r) => r.hidden !== true)) return
   if ((Array.isArray(m.levels) && m.levels.length) || (Array.isArray(m.paints) && m.paints.length)) return
   m.placement = { target: 'price' }
   st.changes.push({ op: null, kind: 'placement-set', from: 'pane', to: 'price', reason: 'table-only' })
