@@ -362,12 +362,13 @@ def lane_needs() -> List[Dict[str, Any]]:
          "that bar's own date, prices or later bars",
          "gates": [], "formula": _cell(NO, table), "js": yes(f"a list of bars kept in state, {js['max_table_cells']} cells"),
          "pine": yes("arrays and table.new")},
-        {"id": "nested_state", "what": "a running value that reads another running value (the drawdown of a cumulative "
-         "return, the highest of a trailing level), or several that depend on each other",
-         "gates": [], "formula": _cell(NO, "one running value, never inside another"),
+        {"id": "nested_state", "what": "a running value moved by a rule of its own that reads another such value (a "
+         "ratcheting stop over an adaptive average), or several that depend on each other; a total, high or low since an event "
+         "is a formula's, one inside another too (`cumSince`, `cummaxSince`, `cumminSince`)",
+         "gates": [], "formula": _cell(NO, "one value moved by its own rule, never inside another"),
          "js": yes("any number of values in `bar.state`"), "pine": yes("any number of `var` values")},
         {"id": "long_memory", "what": f"a value carried from an event or a start that can be more than {cap} bars back "
-         "(since the first bar, a yearly reset on a minute chart, an equity)",
+         "and moves by a rule of its own (an equity, a position held since an entry), never a total, high or low since it",
          "gates": ["unsupported:running-memory"],
          "formula": _cell(NO, f"a running value restarts a fixed number of bars back, {cap} at most"),
          "js": yes("state carried from the first bar"), "pine": yes("`var` carried from the first bar")},

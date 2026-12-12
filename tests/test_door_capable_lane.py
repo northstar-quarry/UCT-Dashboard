@@ -200,16 +200,18 @@ def test_CONTROL_a_yearly_reset_calculated_on_daily_bars_reaches_the_year():
     dc.check_running_memory(yearly(300), {"tf": "5"}, {"requests": {"calculationTimeframe": "D"}})
 
 
-def test_THE_CASE_a_years_high_beside_a_session_line_on_a_minute_chart_is_a_scripts(conv, clean_env, model, lane):
+def test_THE_CASE_a_value_with_its_own_rule_since_january_beside_a_session_line_is_a_scripts(conv, clean_env, model, lane):
     """The line of the chart's own session keeps the indicator off daily bars (`mend_period_totals`), and no formula on
-    5-minute bars remembers back to January: the script lane holds both."""
+    5-minute bars remembers back to January by a rule of its own (here a fading sum): the script lane holds both. A plain
+    total, high or low since January is `cumSince` and its kin, and stays a formula."""
     e = yearly(300)
     tree = e["ops"][0]["outputs"][0]["tree"]
-    tree["args"][1]["args"][2] = {"type": "call", "name": "max", "args": [{"type": "series", "name": "self"}, CLOSE]}
+    tree["args"][1]["args"][2] = {"type": "op", "name": "+", "args": [{"type": "op", "name": "*", "args": [
+        {"type": "series", "name": "self"}, {"type": "num", "value": 0.99}]}, CLOSE]}
     e["ops"][0]["outputs"].append({"key": "s", "label": "Session start", "tree": {"type": "op", "name": "?:", "args": [
         {"type": "series", "name": "sessionfirst"}, CLOSE, {"type": "num", "value": 0}]}})
     client = model([emits(e), js_writes(), js_writes()])
-    r = ask(conv, "show how high price has been since January and where each day opened", chart={"sym": "SPY", "tf": "5"})
+    r = ask(conv, "show a fading sum of price since January and where each day opened", chart={"sym": "SPY", "tf": "5"})
     assert tools_called(client)[:2] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
     assert r["turn"] == "js" and "need:" not in (r["usage"]["routes"] or "")
 

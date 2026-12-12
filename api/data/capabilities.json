@@ -343,11 +343,11 @@
   },
   {
    "id": "nested_state",
-   "what": "a running value that reads another running value (the drawdown of a cumulative return, the highest of a trailing level), or several that depend on each other",
+   "what": "a running value moved by a rule of its own that reads another such value (a ratcheting stop over an adaptive average), or several that depend on each other; a total, high or low since an event is a formula's, one inside another too (`cumSince`, `cummaxSince`, `cumminSince`)",
    "gates": [],
    "formula": {
     "status": "no",
-    "detail": "one running value, never inside another"
+    "detail": "one value moved by its own rule, never inside another"
    },
    "js": {
     "status": "yes",
@@ -360,7 +360,7 @@
   },
   {
    "id": "long_memory",
-   "what": "a value carried from an event or a start that can be more than 960 bars back (since the first bar, a yearly reset on a minute chart, an equity)",
+   "what": "a value carried from an event or a start that can be more than 960 bars back and moves by a rule of its own (an equity, a position held since an entry), never a total, high or low since it",
    "gates": [
     "unsupported:running-memory"
    ],

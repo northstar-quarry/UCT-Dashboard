@@ -66,7 +66,7 @@ DAILY_CALC = {"op": "set_calculation_timeframe", "timeframe": "D"}
 
 def test_THE_RULE_names_cumsince_for_every_reset_and_accum_for_a_fixed_length():
     rule = dc.TOTAL_SINCE_RULE
-    for part in ("cumSince(x, E)", "never with isfirst in E", "set_calculation_timeframe D", "finished day", "a second indicator", "never \"YTD\"", "it is blank",
+    for part in ("cumSince(x, E)", "never with isfirst in E", "set_calculation_timeframe D", "finished day", "a second indicator", "never \"YTD\"", "each is blank", "cummaxSince(x, E) / cumminSince(x, E)",
                  "each earnings report", "fixed number of bars"):
         assert part in rule, part
     assert dc.system_prompt().count(rule) == 1
@@ -145,7 +145,7 @@ def test_THE_CASE_a_years_high_on_5_minute_bars_is_calculated_on_daily_bars_too(
     """An accum of 300 five-minute bars is four sessions' high; 300 daily bars hold the year."""
     high = call("accum", ser("high"), op("?:", NEW_YEAR, ser("high"), call("max", ser("self"), ser("high"))), num(300))
     got, n = dc.mend_period_totals(patch(high), {"tf": "5"})
-    assert n == 1 and tree_of(got) == high and got["ops"][-1] == DAILY_CALC
+    assert n and tree_of(got) == call("cummaxSince", ser("high"), NEW_YEAR) and got["ops"][-1] == DAILY_CALC
 
 
 MARK = {"op": "set_marker", "output": "v", "shape": "arrowUp"}
@@ -319,3 +319,76 @@ def test_CONTROL_the_door_on_a_daily_chart_draws_the_whole_year_and_adds_nothing
     r = conv.converse("add up close minus open and start again each January", user_id="u1", view=empty_view(0),
                       chart={"sym": "SPY", "tf": "D"}, admin=True)
     assert r["ok"] is True and tree_of(r["envelope"]) == since() and "daily chart" not in r["reply"]
+
+
+# ── the highest and lowest since an event (#4955) ────────────────────────────────────────────────────────────────────
+def extreme(fn, x, window=300, e=NEW_YEAR):
+    return call("accum", x, op("?:", e, x, call(fn, ser("self"), x)), num(window))
+
+
+DROP = op("*", num(100), call("cumminSince", op("-", op("/", ser("close"), call("cummaxSince", ser("close"), NEW_YEAR)), num(1)),
+                              NEW_YEAR))
+
+
+def test_THE_PROMPT_teaches_the_since_functions_and_no_accum_for_a_high_or_low():
+    said = dc.system_prompt()
+    assert "100 * cumminSince(close / cummaxSince(close, E) - 1, E)" in said
+    for old in ("accum(high, year != offset 1 of year", "accum(close, E ? close : max(self, close), 300)"):
+        assert old not in said, old
+    assert "accum(close - 2 * atr(" in said                          # a stop moves by its own rule: it stays an accum
+
+
+@pytest.mark.parametrize("fn,since_fn,x", [("max", "cummaxSince", "high"), ("min", "cumminSince", "low")])
+def test_a_high_or_low_kept_over_less_than_its_period_is_carried_from_the_reset(fn, since_fn, x):
+    got, n = dc.mend_period_totals(patch(extreme(fn, ser(x))), {"tf": "30"})
+    assert n == 1 and tree_of(got) == call(since_fn, ser(x), NEW_YEAR)
+    e = patch(extreme(fn, ser(x)))                                                    # CONTROL: 300 daily bars hold the year
+    assert dc.mend_period_totals(e, {"tf": "D"}) == (e, 0)
+
+
+def test_the_partial_start_leaves_a_high_too_and_a_line_that_must_stay_is_named_a_high():
+    strict, n = dc.mend_period_totals(patch(call("cummaxSince", ser("high"), PARTIAL)), {"tf": "D"})
+    assert n == 1 and tree_of(strict) == call("cummaxSince", ser("high"), NEW_YEAR)
+    kept, _n = dc.mend_period_totals(patch(call("cummaxSince", ser("high"), NEW_YEAR), MARK), {"tf": "5"})
+    out = dc.with_partial_totals_named(kept, {"tf": "5"})
+    assert out["ops"][0]["outputs"][0]["label"] == out["ops"][0]["name"] == "High since the chart's first bar"
+    assert "so the line is the high since the chart's first bar" in out["reply"]
+
+
+def test_a_drop_is_no_one_kind_and_is_named_a_value():
+    live = json.loads(json.dumps(DROP).replace(json.dumps(NEW_YEAR), json.dumps(PARTIAL)))
+    out = dc.with_partial_totals_named(patch(live), {"tf": "5"})
+    assert out["ops"][0]["outputs"][0]["label"] == "Value since the chart's first bar"
+
+
+def test_a_drop_since_january_on_minute_bars_is_calculated_on_daily_bars():
+    got, n = dc.mend_period_totals(patch(DROP), {"tf": "5"})
+    assert n and tree_of(got) == DROP and got["ops"][-1] == DAILY_CALC
+
+
+def test_THE_NUMBERS_the_largest_drop_since_january_equals_a_count_by_hand():
+    day, start = 86400, 1_700_000_000
+    closes = [100 + 12 * math.sin(i / 9) + i * 0.05 for i in range(420)]
+    bars = [{"t": start + i * day, "o": c, "h": c + 1, "l": c - 1, "c": c, "v": 1000} for i, c in enumerate(closes)]
+    years, got = ai.interpret(ser("year"), bars), ai.interpret(DROP, bars)
+    turns = [i for i in range(1, len(years)) if years[i] != years[i - 1]]
+    assert len(turns) == 2 and all(v is None or v != v for v in got[:turns[0]])
+    for i in (turns[0], turns[0] + 40, turns[1] - 1, turns[1], len(bars) - 1):
+        first, top, worst = max(t for t in turns if t <= i), 0.0, 0.0
+        for c in closes[first:i + 1]:
+            top = max(top, c)
+            worst = min(worst, 100 * (c / top - 1))
+        assert got[i] == pytest.approx(worst, abs=1e-9), i
+
+
+def test_THE_RAIL_the_saved_browser_turn_takes_the_nested_drop_in_one_call(conv, clean_env, model):
+    """(canary session_seasonal-020, "add max drawdown YTD") one running value inside another was refused, or written as a
+    cummax of close plus ten million times the year; with no script lane needed now, the plain form is accepted."""
+    q = json.loads((pathlib.Path(__file__).parent / "fixtures/door/drop_since_january_browser_turn.json")
+                   .read_text(encoding="utf-8"))["request"]
+    answer = env(q["view"]["revision"], [{"op": "create", "name": "Max drawdown YTD", "placement": "pane", "outputs": [
+        {"key": "drop", "label": "Max drawdown YTD %", "tree": DROP}]}], reply="The largest drop from a high so far this year.")
+    client = model([emits(answer)])
+    r = conv.converse(q["message"], user_id="u1", admin=True, **{k: v for k, v in q.items() if k != "message"})
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    assert r["envelope"]["ops"][0]["outputs"][0]["tree"] == DROP

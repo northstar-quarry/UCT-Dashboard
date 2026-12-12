@@ -1543,12 +1543,17 @@ TOTAL_SINCE_RULE = (
     "event E is cumSince(x, E): the total of x from the last bar E was true, that bar included (year to date volume is "
     "cumSince(volume, year != offset 1 of year); a compounded return since E is exp(cumSince(ln(1 + r), E)) - 1). Never "
     "an accum, which adds only its own last `warmup` bars, and never with isfirst in E: a total that began at the first "
-    "loaded bar is not a year to date. Before the first E on the chart it is blank, and `reply` says so in one clause. "
-    "ON A CHART BELOW A DAY a year's, quarter's or month's total is calculated on daily bars: add "
-    "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line holds the total through "
+    "loaded bar is not a year to date. THE HIGHEST OR LOWEST SINCE E is cummaxSince(x, E) / cumminSince(x, E) the same way, "
+    "never an accum and never highest / lowest over a guessed length: this year's high is cummaxSince(high, year != offset 1 "
+    "of year). These three may sit inside one another (E itself reads none of them): the largest drop from a high so far "
+    "this year, in percent, is 100 * cumminSince(close / cummaxSince(close, E) - 1, E). Since a DATE the member names, with D "
+    "its number, E is time >= D && offset 1 of time < D. "
+    "Before the first E on the chart each is blank, and `reply` says so in one clause. "
+    "ON A CHART BELOW A DAY a year's, quarter's or month's total, high or low is calculated on daily bars: add "
+    "set_calculation_timeframe D, write it as on a daily chart, and say in `reply` that the line runs through "
     "the last finished day. That setting moves the WHOLE indicator and lines only: when the request also needs lines of the "
-    "chart's own bars, or marks, the total is a second indicator (`note`). Only when the member asks for today's live bars "
-    "in the total write cumSince(x, isfirst || E) on the chart's bars and name it for what it counts, never for the period "
+    "chart's own bars, or marks, this part is a second indicator (`note`). Only when the member asks for today's live bars "
+    "in it write cumSince(x, isfirst || E) on the chart's bars and name it for what it counts, never for the period "
     "(\"Total since the chart's first bar\", never \"YTD\"). "
     "An accum total is only for a fixed number of bars the member "
     "names. ")
@@ -2266,7 +2271,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "year` for a year, `monthfirst` for a month, `weekfirst` for a week, and `monthfirst && (month == 1 || "
     "month == 4 || month == 7 || month == 10)` for a quarter. The year to date percent change is the close "
     "against the prior year's last close: valuewhen(year != offset 1 of year, offset 1 of close, 300). This "
-    "year's running high is accum(high, year != offset 1 of year ? high : max(self, high), 300). The last "
+    "year's running high is cummaxSince(high, year != offset 1 of year). The last "
     "argument of `valuewhen` is a WINDOW in bars and must reach back past the event (a year of daily bars "
     "is about 252): never 1, which is blank on every bar but the event's own. " + TOTAL_SINCE_RULE
     + "These need no date, so never "
@@ -2349,14 +2354,14 @@ CONVERSE_SYSTEM_PROMPT = (
     "between 0 and 1. `warmup` is a plain whole number up to "
     + str(LOOKBACK_CAP[LOOKBACK_RECURRENCE]) + ": use 300 unless the member asks. " + HOW_FAR_BACK_RULE
     + "`self` exists ONLY inside an accum's update; one accum never sits inside another "
-    "(give the inner one its own output's formula instead). A TOTAL THAT NEVER FORGETS (on-balance "
+    "(give the inner one its own output's formula instead; cumSince, cummaxSince and cumminSince are not accums and do nest). A TOTAL THAT NEVER FORGETS (on-balance "
     "volume, an accumulation and distribution line, any \"running total\" or \"cumulative\" value with no "
     "window) is cum(x): the running total of x over every bar of the loaded history. On-balance volume is "
     "cum(close > offset 1 of close ? volume : close < offset 1 of close ? 0 - volume : 0). It is NEVER an "
     "accum: an accum over W bars is that total's CHANGE across the last W bars, a different line. Only "
     "when the member names a window (\"over the last 300 bars\") is it sum(x, N).\n"
     "  A RUNNING VALUE THAT STARTS ON A DATE the member names (\"a trailing stop from my entry on 2 June "
-    "2026\", \"the highest high since 3 March\", \"count the up days since 1 May\") has NO value before "
+    "2026\", \"an average that adapts from 3 March\") has NO value before "
     "that date and STARTS FRESH on the first bar on or after it: on that bar it is its starting value "
     "itself, and only the bars after it read `self`. With D that date's number from `uct_language_notes.dates`, write "
     "time < D ? 0 / 0 : accum(start, offset 1 of time < D ? start : update, 900). The stop two ATRs under "
@@ -2367,14 +2372,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "above its first number. Do not draw the unstarted level before the date; when the member wants that "
     "line as well it is a second output. Say in `assumptions` the date it starts on.\n"
     # ⭐⭐ E106 (2026-11-29) -- the starter run's L07 was refused as "a window that begins at an event"; it is an accum
-    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT (\"the highest close since price last closed above the 21 EMA\", "
-    "\"the lowest low since the last gap up\") is an accum whose update starts "
-    "fresh on each bar the event is true: with E the event's condition, accum(close, E ? close : max(self, close), 300) "
-    "is the highest close since E last happened. A stop that restarts at the event and only rises until it happens "
+    "  A RUNNING VALUE THAT RESTARTS AT AN EVENT: with E the event's condition, the highest close since price last closed "
+    "above the 21 EMA is cummaxSince(close, E) and the lowest low since the last gap up is cumminSince(low, E), never an "
+    "accum. A stop that restarts at the event and only rises until it happens "
     "again: accum(close - 2 * atr(high, low, close, 14), E ? close - 2 * atr(high, low, close, 14) : max(self, close - "
     "2 * atr(high, low, close, 14)), 300). This is never refused as a window that needs a fixed length. A TOTAL or a "
     "COUNT since an event (the volume since the last gap, the bars since the last cross, the gain since the last "
-    "signal) is never an accum: it is cumSince(x, E), with x = 1 to count bars.\n"
+    "signal) is never an accum either: it is cumSince(x, E), with x = 1 to count bars.\n"
     "  SEVERAL RUNNING VALUES THAT FEED EACH OTHER are accum2, accum3 or accum4: accumK(which, "
     "warmup, start1..startK, update1..updateK). All K values are replaced together on each bar. "
     "Inside the updates `state1`..`stateK` are their PREVIOUS values, and `which` (a plain whole "
@@ -3919,7 +3923,8 @@ def lookback_repair(tree: Any = None) -> str:
 RUNNING_EXTREME_RULE = (
     "\"All-time\", \"ever\" and \"since the start\" are never a window: the highest or lowest so far is cummax(x) / "
     "cummin(x) (the all-time high is cummax(high), a new all-time high is high >= cummax(high), the highest volume ever "
-    "is cummax(volume)), and a running total since the last bar a condition was true is cumSince(x, condition) "
+    "is cummax(volume)); since the last bar a condition was true, the running total is cumSince(x, condition) and the "
+    "highest or lowest is cummaxSince(x, condition) / cumminSince(x, condition) "
     "(an anchored VWAP from the all-time high is vwapAnchor((high + low + close) / 3, high >= cummax(high), volume)). Say in `reply` that "
     "they count from the first bar loaded on the chart, so with more history loaded they can read differently (from "
     "the listing they are the all-time values).")
@@ -8950,7 +8955,10 @@ def mend_long_restarts(candidate: Any) -> Tuple[Any, int]:
     return (work, hits[0]) if hits[0] else (candidate, 0)
 
 
-#: ⭐⭐ (2026-12-12, lane L) A TOTAL THAT RESETS ON THE CALENDAR IS `cumSince` FROM THE RESET (`TOTAL_SINCE_RULE`)
+#: the functions that carry from their event with no window, and what a line of each is
+_SINCE = {"cumSince": "Total", "cummaxSince": "High", "cumminSince": "Low"}
+#: ⭐⭐ (2026-12-12, lane L) A TOTAL THAT RESETS ON THE CALENDAR IS `cumSince` FROM THE RESET (`TOTAL_SINCE_RULE`); a running
+#: high or low is `cummaxSince` / `cumminSince` (#4955)
 MEND_PERIOD_TOTAL = "period-total-since-reset"
 #: the most finished days each calendar period holds, by the one series its reset condition reads
 _RESET_DAYS = {"year": 253, "monthfirst": 23, "weekfirst": 5, "sessionfirst": 1, "regularfirst": 1}
@@ -9067,7 +9075,7 @@ def _counts_a_long_period(envelope: Mapping[str, Any], tf: Any) -> bool:
     for _where, tree in _trees_of(envelope):
         for n in _walk(tree):
             args = n.get("args") or []
-            cond = args[1] if _is_call(n, ("cumSince",)) and len(args) == 2 else None
+            cond = args[1] if _is_call(n, tuple(_SINCE)) and len(args) == 2 else None
             if _is_call(n, (RUNNING_VALUE_FN,)) and len(args) == 3 and isinstance(args[1], Mapping) and args[1].get("name") == "?:":
                 # a running total (self + x) or a running high or low (max / min of self): the two a day's bar keeps true
                 first, _fresh, carried = (list(args[1].get("args") or []) + [None] * 3)[:3]
@@ -9109,14 +9117,16 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
         if reset is None or not isinstance(window, (int, float)) or (
                 window >= _RESET_DAYS[reset] * per_day and not moved):
             return None
-        sides = carried.get("args") if isinstance(carried, Mapping) and carried.get("name") == "+" else None
+        fn = "cumSince" if isinstance(carried, Mapping) and carried.get("name") == "+" else (
+            {"max": "cummaxSince", "min": "cumminSince"}.get(carried.get("name")) if _is_call(carried, ("max", "min")) else None)
+        sides = carried.get("args") if fn else None
         if not sides or len(sides) != 2 or sum(_is_self(x) for x in sides) != 1 or reads_self(fresh):
             return None
         added = sides[1] if _is_self(sides[0]) else sides[0]
         if reads_self(added):
             return None
         x = fresh if fresh == added else {"type": "op", "name": "?:", "args": [cond, fresh, added]}
-        return {"type": "call", "name": "cumSince", "args": [x, started(cond, reset)]}
+        return {"type": "call", "name": fn, "args": [x, started(cond, reset)]}
 
     def started(cond: Any, reset: str) -> Any:
         return {"type": "op", "name": "||", "args": [{"type": "series", "name": "isfirst"}, cond]} if _out_of_reach(
@@ -9134,7 +9144,7 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
             if since is not None:
                 hits[0] += 1
                 return since
-        if _is_call(out, ("cumSince",)) and len(args) == 2 and isinstance(args[1], Mapping):
+        if _is_call(out, tuple(_SINCE)) and len(args) == 2 and isinstance(args[1], Mapping):
             sides = list(args[1].get("args") or []) if args[1].get("name") == "||" else []
             rest = [a for a in sides if not (isinstance(a, Mapping) and a.get("type") == "series" and a.get("name") == "isfirst")]
             cond = rest[0] if len(sides) == 2 and len(rest) == 1 else args[1]
@@ -9156,15 +9166,21 @@ def mend_period_totals(candidate: Any, chart: Any = None, view: Any = None) -> T
 
 
 def _partial_total(tree: Any, tf: Any) -> Optional[str]:
-    """The period ("year", "quarter", "month") of a calendar total in ``tree`` that counts from the first loaded bar
+    """The period ("year", "quarter", "month") of a calendar total, high or low in ``tree`` that counts from the first loaded bar
     because the chart's minute bars may begin after the reset (`_out_of_reach`), or None."""
     for node in _walk(tree):
         args = node.get("args") or []
-        if _is_call(node, ("cumSince",)) and len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("name") == "||":
+        if _is_call(node, tuple(_SINCE)) and len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("name") == "||":
             reset = next((r for r in map(_calendar_reset, args[1].get("args") or []) if r), None)
             if reset and _out_of_reach(reset, args[1], tf):
                 return _reset_word(reset, args[1])
     return None
+
+
+def _partial_word(trees: List[Any]) -> str:
+    """What the partial lines are: "Total", "High" or "Low", or "Value" when they are not all one kind."""
+    kinds = {_SINCE[n["name"]] for t in trees for n in _walk(t) if _is_call(n, tuple(_SINCE))}
+    return kinds.pop() if len(kinds) == 1 else "Value"
 
 
 #: what such a line is called on the chart: the legend stays long after the reply that explained it is gone
@@ -9190,11 +9206,15 @@ def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None
     plain = lambda v: v.get("untrusted_text") if isinstance(v, Mapping) else v      # noqa: E731
     held = {o.get("key"): plain(o.get("label")) for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping)}
     renamed = {o.get("output"): o for o in ops if isinstance(o, Mapping) and o.get("op") == "rename_output"}
-    period, taken, added = None, set(), []
+    period, taken, added, seen = None, set(), [], []
 
-    def named(label: Any) -> str:
+    def called(trees: List[Any]) -> str:
+        return PARTIAL_TOTAL_LABEL.replace("Total", _partial_word(trees), 1)
+
+    def named(label: Any, tree: Any) -> str:
+        seen.append(tree)
         label = label.strip() if isinstance(label, str) else ""
-        base = PARTIAL_TOTAL_LABEL if not label or _PERIOD_NAMED.search(label) else (
+        base = called([tree]) if not label or _PERIOD_NAMED.search(label) else (
             label if label.casefold().endswith("first bar") else label[:_LABEL_MAX - len(_SINCE_FIRST)].rstrip() + _SINCE_FIRST)
         new, n = base, 2
         while new in taken:
@@ -9210,13 +9230,13 @@ def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None
         for x in o.get("outputs") or [] if o.get("op") == "create" else [o] if o.get("op") == "add_output" else []:
             found = _partial_total(x.get("tree"), tf) if isinstance(x, Mapping) else None
             if found:
-                period, x["label"] = found, named(x.get("label"))
+                period, x["label"] = found, named(x.get("label"), x.get("tree"))
         if o.get("op") == "set_output_tree" and _partial_total(o.get("tree"), tf):
             period, key = _partial_total(o.get("tree"), tf), o.get("output")
             if key in renamed:
-                renamed[key]["label"] = named(renamed[key].get("label"))
+                renamed[key]["label"] = named(renamed[key].get("label"), o.get("tree"))
             else:
-                added.append({"op": "rename_output", "output": key, "label": named(held.get(key))})
+                added.append({"op": "rename_output", "output": key, "label": named(held.get(key), o.get("tree"))})
     if period is None:
         chart_tf = chart.get("tf") if isinstance(chart, Mapping) else None
         moved = any(isinstance(o, Mapping) and o.get("op") == "set_calculation_timeframe" and o.get("timeframe") == "D" for o in ops)
@@ -9229,9 +9249,9 @@ def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None
     namers = [o for o in ops if isinstance(o, Mapping) and o.get("op") in ("create", "rename_definition")]
     for o in namers:
         if isinstance(o.get("name"), str) and _PERIOD_NAMED.search(o["name"]):
-            o["name"] = PARTIAL_TOTAL_LABEL
+            o["name"] = called(seen)
     if not namers and _PERIOD_NAMED.search(str(plain((d or {}).get("name")) or "")):
-        added.append({"op": "rename_definition", "name": PARTIAL_TOTAL_LABEL})
+        added.append({"op": "rename_definition", "name": called(seen)})
 
     def texts(node: Any) -> Any:
         if isinstance(node, Mapping):
@@ -9246,10 +9266,10 @@ def with_partial_totals_named(envelope: Any, chart: Any = None, view: Any = None
 
     if any(_PERIOD_NAMED.search(t) for t in texts(ops)):
         raise _Refused(PERIOD_REACH_GATE, f"a text on the chart names a {period} its bars may not hold",
-                       member=f"the {period}'s total on {tf}-minute bars")
+                       member=f"the {period} so far on {tf}-minute bars")
     out["ops"] = ops + added
     return _with_soft_notes(out, [
-        f"On {tf}-minute bars this chart may not reach back to the start of the {period}, so the line is the total since the "
+        f"On {tf}-minute bars this chart may not reach back to the start of the {period}, so the line is the {_partial_word(seen).lower()} since the "
         f"chart's first bar, a start that moves as older bars load; open a daily chart for the whole {period}."])
 
 
