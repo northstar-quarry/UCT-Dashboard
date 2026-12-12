@@ -725,6 +725,51 @@ def serve_family(ticker: str, *, local: bool = True) -> tuple:
     return (_first_family(_LOCAL_FAMILIES, t) or PROVIDER), t
 
 
+def web_store_payload(family: str, ticker: str, tf: str, bars: int, since=None, to=None) -> Optional[dict]:
+    """The `/api/bars` payload of a family this pod computes from its own stores (breadth, breadth as published, a market
+    indicator, a Pine seed), or None for any other. ONE producer per family, read by the serve path (`_serve_bars_impl`) and by
+    `held_series` (the door's self-check), so a check can never read another series than the chart draws."""
+    if family == "breadth_published":
+        from api.services import breadth_published as _bpub
+        return _bpub.build_bars(ticker, tf, bars)
+    if family == "breadth":
+        from api.services import breadth_symbols as _breadth_syms
+        return _breadth_syms.build_breadth_bars(ticker, tf, bars, since=since, to=to or None)
+    if family == "market_indicator":
+        from api.services.market_indicators import series as _mseries
+        return _mseries.build_bars(ticker, tf, bars)
+    if family == "pine_seed":
+        from api.services import pine_seed_store as _seeds
+        return _seeds.build_bars(ticker, tf, bars)
+    return None
+
+
+def held_series(ticker: str, tf: str, bars: int) -> Optional[list]:
+    """(2026-12-12) The bars the chart would be served for another symbol, from what this server already HOLDS: the same
+    routing (`serve_family`: `CBOE:VIX` is the index `VIX`, `NYSE:NETHL` the breadth record) and the same producers as
+    `/api/bars/{ticker}`, with no vendor call and no cold build. None when it is not held, or is a family this does not
+    read: the caller has NOT read it and says so, never "no data". ⚰️ The door's self-check asked the stock bar store
+    for the name as written, so every build reading an index or a breadth series went unchecked."""
+    fam, name = serve_family(ticker)
+    if fam == "unserved":
+        return None
+    if fam == "index":
+        from api import index_bars as _index_bars
+        return _index_bars.held_index_bars(name, tf, bars)
+    # ⭐ an indicator's read of a breadth series is the series AS PUBLISHED (`secondaryBars.js` asks `pit=1`), which is what
+    # `serve_family` names it; the UCT ones are read off the collector's record, another universe's off its built series
+    if fam in ("breadth", "breadth_published"):
+        from api.services import breadth_symbols as _breadth_syms
+        if not (fam == "breadth_published" and name.upper() in _breadth_syms.SYMBOLS) and not _breadth_syms.series_held(name):
+            return None                              # a cold build takes seconds: not on a member's check
+    if fam in ("breadth", "breadth_published", "market_indicator", "pine_seed"):
+        return (web_store_payload(fam, name, tf, bars) or {}).get("bars") or None
+    if fam == PROVIDER:
+        from api.services import local_bars
+        return local_bars.read_bars(name, tf, bars) or None
+    return None
+
+
 def _local_serve(ticker: str):
     """`(is_breadth, is_market_indicator, is_pine_seed, delisted_record)`: which locally-served family
     `_serve_bars_impl` answers `ticker` from, in its order: `_LOCAL_FAMILIES` (breadth, then market indicator, then
@@ -1079,9 +1124,8 @@ def _member_series_response(user_id, ticker, tf, bars):
 
 def _breadth_published_response(ticker, tf, bars):
     """`/api/bars/<UCT symbol>?pit=1`: the series as UCT published it (`breadth_published.build_bars`)."""
-    from api.services import breadth_published as _bpub
-    resp = JSONResponse(content=_bpub.build_bars(ticker, tf if isinstance(tf, str) else "D",
-                                                 bars if isinstance(bars, int) else 200))
+    resp = JSONResponse(content=web_store_payload("breadth_published", ticker, tf if isinstance(tf, str) else "D",
+                                                  bars if isinstance(bars, int) else 200))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -2058,15 +2102,13 @@ def _serve_bars_impl(
                 # Coarse label now; build_breadth_bars refines it to breadth-cache vs
                 # breadth-build once the bars-layer cache lands (Phase 2).
                 _mark_serve("breadth")
-                response = PayloadResponse(content=_breadth_syms.build_breadth_bars(ticker, tf, bars, since=since, to=to or None))
+                response = PayloadResponse(content=web_store_payload("breadth", ticker, tf, bars, since=since, to=to))
             elif _is_mkt_ind:
-                from api.services.market_indicators import series as _mseries
                 _mark_serve("market-indicator")
-                response = PayloadResponse(content=_mseries.build_bars(ticker, tf, bars))
+                response = PayloadResponse(content=web_store_payload("market_indicator", ticker, tf, bars))
             elif _is_seed:
-                from api.services import pine_seed_store as _seeds
                 _mark_serve("pine-seed")
-                response = PayloadResponse(content=_seeds.build_bars(ticker, tf, bars))
+                response = PayloadResponse(content=web_store_payload("pine_seed", ticker, tf, bars))
             elif _drec:
                 from api.services.bars_fetch import _get_delisted_bars_response
                 # serve_as=ticker keeps a bare aliased symbol (e.g. "BSC") consistent with
