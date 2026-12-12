@@ -204,6 +204,31 @@ def rows_of(built: dict, basis: str, stmt: str) -> list[dict]:
     return out
 
 
+def year_end_month(doc: dict) -> Optional[int]:
+    """The month a company's fiscal year ends, from its 10-Qs alone: each 10-Q names its fiscal quarter
+    (`fp`), and the latest period it reports is that quarter's end, so the year ends 3, 6 or 9 months
+    later. For a company with no 10-K yet (a new listing), which has no filed year end to anchor on.
+    None unless every 10-Q agrees."""
+    latest: dict = {}
+    for tag in ((doc or {}).get("facts") or {}).get("us-gaap", {}).values():
+        for unit in (tag.get("units") or {}).values():
+            for f in unit:
+                q = {"Q1": 1, "Q2": 2, "Q3": 3}.get(f.get("fp"))
+                if f.get("form") != "10-Q" or not q or not f.get("accn") or not f.get("end"):
+                    continue
+                key = (f["accn"], q)
+                if f["end"] > latest.get(key, ""):
+                    latest[key] = f["end"]
+    months = set()
+    for (_, q), end in latest.items():
+        try:
+            m = int(end[5:7])
+        except ValueError:
+            continue
+        months.add((m + 3 * (4 - q) - 1) % 12 + 1)
+    return months.pop() if len(months) == 1 else None
+
+
 def _answer_from_doc(doc: dict, cik: int) -> dict:
     from api.services.fundamentals_pit.facts import parse_companyfacts
     facts = parse_companyfacts(doc or {}, tags=set(ALL_TAGS))
@@ -213,7 +238,7 @@ def _answer_from_doc(doc: dict, cik: int) -> dict:
     if not any(stmts[b][s] for b in stmts for s in STATEMENTS):
         return {"state": NONE, "cik": cik, "reason": "no us-gaap statements in USD"}
     return {"state": OK, "cik": cik, "source": SOURCE, "source_kind": SOURCE_KIND,
-            "currency": "USD", "fetched_at": time.time(), **stmts}
+            "currency": "USD", "fetched_at": time.time(), "year_end_month": year_end_month(doc), **stmts}
 
 
 # ── the reads (each small, so a test can stand in for it) ────────────────────
