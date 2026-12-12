@@ -142,6 +142,10 @@ def test_a_late_market_series_is_every_symbols_named_refusal_and_is_read_once(wo
     out = run(script("UCTA50"))
     assert out["hits"] == [] and out["answered"] == 0 and out["not_computable"] == 4
     assert "last updated" in out["dropped_symbols"][0]["detail"]
+    # a series UCT holds no rows for tonight: named for every symbol, none of them answered
+    monkeypatch.setattr(fds, "supply", lambda *a, **k: ({}, {"UCTA50": (fds.UNAVAILABLE, "no rows tonight")}))
+    out = run(script("UCTA50"))
+    assert out["not_computable"] == 4 and out["dropped_symbols"][0]["detail"] == fds.UNAVAILABLE + ": no rows tonight"
 
 
 # --------------------------------------------------------------------------- the door
