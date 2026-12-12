@@ -63,6 +63,16 @@ describe('a JavaScript indicator in the background worker', () => {
     expect(threads[0].posted).toHaveLength(2)                               // the first, and the newest
     expect(ask(bars(65)).n[64]).toBe(65)
   })
+  it('a neighbour prepared under the same instance never takes the visible chart\'s place', async () => {
+    use()
+    ask(bars(30), docOf(COUNT), { hostPane: 'other' })                       // the worker is busy
+    const b = bars(40)
+    ask(b)
+    ask(bars(41), docOf(COUNT), { sym: 'MSFT' })
+    await settle()
+    expect(threads[0].posted).toHaveLength(3)
+    expect(ask(b).n[39]).toBe(40)
+  })
   it('a declared read is computed on the page and the run asked again', async () => {
     use()
     const src = "indicator({ timeframes: ['W'], outputs: { n: {} }, compute(bar) { return { n: bar.tf('W', 'close') } } })"

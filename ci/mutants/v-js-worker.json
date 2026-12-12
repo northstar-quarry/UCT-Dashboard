@@ -24,8 +24,8 @@
       "id": "JW-3",
       "mutant": "another symbol keeps the old picture",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "ctx && ctx.sym, ctx && ctx.tf])",
-      "to": "ctx && ctx.tf])",
+      "from": "inputs || {}, ctx && ctx.sym, ctx && ctx.tf])",
+      "to": "inputs || {}, ctx && ctx.tf])",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
       "expectRed": "keeps the last picture"
     },
@@ -91,6 +91,15 @@
       "to": "return ssl.STARTS_NOTE",
       "rail": "python -m pytest tests/test_script_start_note.py -q -p no:cacheprovider -k CONTROL",
       "expectRed": "test_CONTROL"
+    },
+    {
+      "id": "JW-11",
+      "mutant": "a prepared neighbour takes the visible chart's place in the queue",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])\n    client",
+      "to": "JSON.stringify([ctx && ctx.hostPane])\n    client",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "a neighbour prepared"
     }
   ]
 }

@@ -248,7 +248,11 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const client = workerClient()
   if (client) {
     const pane = paneOf(def, inputs, ctx)
-    client.run({ pane: (ctx && ctx.hostPane) || pane, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
+    // ⛔ a waiting run gives way only to a newer one of the SAME chart picture (a new bar, a moved setting), never to the
+    // same instance on another symbol or timeframe: the binder prepares neighbours under the instance's own pane
+    // (`binder.js`, `prepare`), and one of those must not take the visible chart's place in the queue
+    const slot = JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])
+    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
       reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
