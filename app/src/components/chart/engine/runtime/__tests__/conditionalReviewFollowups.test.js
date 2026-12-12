@@ -75,6 +75,17 @@ describe('H2 — a function whose state is a `var`, in an arm', () => {
     const and = 'f() =>\n    var float c = 0.0\n    c += 1\n    c > 3\nplot(close > open and f() ? 1 : 0)\n'
     expect(guardOf(v6(and)), and).toBe(R4)
   })
+  // (2026-12-12, feat/own-functions-in-a-branch) only what a capture graded through a function is served in an arm
+  it('an own function whose one line is an uncaptured built-in (barssince, valuewhen) is refused in an arm', () => {
+    for (const body of ['f(x) => ta.barssince(x > open)', 'f(x) => ta.valuewhen(x > open, x, 0)', 'f(x) => ta.valuewhen(x > open, x, 1)']) {
+      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+    }
+  })
+  it('an own function with a branch inside its body is refused in an arm (no capture shows one)', () => {
+    for (const body of ['f(x) =>\n    float r = x\n    if x > open\n        r := ta.sma(x, 3)\n    r', 'f(x) =>\n    var float n = 0.0\n    if x > open\n        n += 1\n    n']) {
+      expect(guardOf(v6(`${body}\nplot(close > open ? f(close) : 0.0)\n`)), body).toBe(R4)
+    }
+  })
   it('CONTROL: a pure function in an arm is served', () => {
     expect(refusalOf(v6('h(x) =>\n    x * 2\nplot(close > open ? h(close) : 0.0)\n'))).toBeNull()
   })

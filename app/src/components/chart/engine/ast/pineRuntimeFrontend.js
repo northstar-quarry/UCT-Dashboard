@@ -4559,8 +4559,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const name = String(n.name || '')
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
       if (fnByName.has(name)) {
-        if (fnArmHistory(name) && !(ownFunctionRuns(name)
-          && !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a)))) return false
+        if (fnArmHistory(name) && (n.inShortCircuit === true || !(ownFunctionRuns(name)
+          && !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))))) return false
       } else if (condClaimFor(n, 'arm', scope) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
         return !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))
       } else if (name.startsWith('ta.') || name === 'fixnan' || callHeadStateful(n)) return false
@@ -11890,7 +11890,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (fn.rt5History || (fn.historyLocals || []).length || (fn.windowLocals || []).length
             || (fn.carriedLocals || []).length || (fn.carried2Locals || []).length) {
-            if (node.inShortCircuit === true || !ownFunctionRuns(node.name)) conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
+            if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.
