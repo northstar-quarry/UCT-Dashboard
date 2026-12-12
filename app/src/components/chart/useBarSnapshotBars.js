@@ -33,7 +33,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -49,6 +49,7 @@ import { timingMark } from '../../utils/intradayTiming'
 import { PREFETCH_WINDOWS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { HANDOFF_HANG_MS } from '../../hooks/handoffBudget'
 import { forcedCommitUntil } from '../../hooks/forcedCommit'
+import { deviceDiagOn, noteDeviceSwitch } from '../../data/deviceStore/diag'
 
 /** How long a member rests on a symbol (after the background warm starts) before its other intraday
  *  timeframes' lake depth loads: a scan past a row never pays for it. */
@@ -86,6 +87,32 @@ function _noteTfHoldBound(key, why, ms) {
 }
 /** How often a timeframe press's hold ran to its bound on this page, and the newest of them (diagnostics, rails). */
 export function tfHoldStats() { return { bound: _tfHold.bound, last: _tfHold.last.slice() } }
+// ⭐ (2026-12-11, the market-hours sweep: 10 grid timeframe presses late at 124-290 ms, and not one of them left a record of
+// why) A TIMEFRAME PRESS'S OWN DEVICE-DIAG RECORD (deviceStore/diag.js), the symbol switch's (useSymbolHandoff
+// noteDeviceSwitch) fields where they mean the same thing: `route` 'tf-press'; `pre` the device rule's verdict on the key
+// while no server answer held it (prefetch.deviceVerdict, peekOnly: this reads, it never re-reads); `hold` the rules of this
+// hook that kept the press's rows off the screen in its LAST held render, space-separated: first why no rows were chosen
+// ('device-refused' | 'daily-refused' | 'nothing'), then each hold ('edge' | 'lake' | 'empty:<why>' | 'session' | 'gapped' |
+// 'draws-none' | 'forced'); null when it painted in its own render;
+// `painted` what the first frame was built from ('device' | 'server' | another store source; 'none' when left unpainted);
+// `shown` performance.now() of that first frame's commit; `join` prefetch.deviceTrailOf then. FOR A TESTER ONLY
+// (deviceDiagOn, read once per page): a member's page never builds one. Decides nothing.
+let _pressDiagOn = null
+const _pressDiag = () => {
+  if (_pressDiagOn == null) { try { _pressDiagOn = deviceDiagOn() } catch { _pressDiagOn = false } }
+  return _pressDiagOn
+}
+/** Tests: read the debug key again on the next press. */
+export function __resetTfPressDiagForTests() { _pressDiagOn = null }
+/** The press's device-rule verdict now (peekOnly), or null. Never throws. */
+function _pressVerdict(sym, tf, opts) {
+  try { return deviceVerdict(sym, tf, { ...opts, peekOnly: true }) } catch { return null }
+}
+/** What the store's entry would paint from: the device rule's `held` naming (a device copy an answer joined is 'server'). */
+function _pressSource(snap) {
+  if (!snap) return 'none'
+  return snap.source === 'device' ? (snap.restSeen ? 'server' : 'device') : String(snap.source || 'unknown')
+}
 /**
  * ⭐ (2026-12-02) IS A HELD D / W / M SERIES THE SYMBOL'S WHOLE HISTORY, PROVED WITHOUT ASKING? True only when the server
  * says the deep daily history itself starts on the first trade date (`history_from_first_trade`, api/services/
@@ -880,6 +907,59 @@ export function useBarSnapshotBars({
     return () => clearTimeout(id)
   }, [_forcedHold, _forcedUntil, key])
   const bars = (_tfSwitchHold || _gappedExpired || _viewDrawsNone || _forcedHold) ? null : chosen
+  // ── (diagnostics, tester only) the timeframe press's own record: see _pressDiag above ──
+  const _pressing = (_isTfSwitch || _fromOtherTf) && !!key && !_hasOverride && !replayCutoff
+  // (what held the press in THIS render, every rule that did, space-separated; null: it painted. First, when the store's rows
+  // were not chosen at all, why: 'device-refused' | 'daily-refused' | 'nothing' (nothing held that paints))
+  const _pressHoldNow = !_pressing || bars ? null : [
+    chosen == null ? (_deviceRefused ? 'device-refused' : (_dailyLocalRefused || _cutShort) ? 'daily-refused' : 'nothing') : null,
+    _isTfSwitch && !!snap && _edgeWait && !_edgeProof ? 'edge' : null,
+    _isTfSwitch && !!snap && _lakeHold ? 'lake' : null,
+    _emptyHold ? `empty:${_holdWhyRef.current}` : null,
+    _sessHold ? 'session' : null,
+    _gappedExpired ? 'gapped' : null,
+    _viewDrawsNone ? 'draws-none' : null,
+    _forcedHold ? 'forced' : null,
+  ].filter(Boolean).join(' ')
+  const _pressRecRef = useRef(null)   // { key, rec, hold, done }
+  const _pressHoldRef = useRef(null)
+  _pressHoldRef.current = _pressHoldNow
+  useEffect(() => {
+    const cur = _pressRecRef.current
+    if (cur && cur.key !== key && !cur.done) {
+      // the press was left (another key) before it painted
+      cur.done = true
+      cur.rec.outcome = 'left'
+      cur.rec.painted = 'none'
+      cur.rec.hold = cur.hold
+    }
+    if (cur && cur.key !== key) _pressRecRef.current = null
+    if (!_pressing || !_pressDiag() || _pressRecRef.current) return
+    const v = _pressVerdict(sym, resolvedTf, { showExtended, viewWindow })
+    const rec = noteDeviceSwitch({ sym: _symU, tf: String(resolvedTf), at: performance.now(), shown: null, outcome: null, route: 'tf-press', gate: null,
+      painted: null, reason: v?.reason ?? null, pre: snap?.restSeen ? null : (v?.reason ?? null), hold: null, join: null })
+    _pressRecRef.current = { key, rec, hold: null, done: false }
+  }, [key, _pressing])  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const cur = _pressRecRef.current
+    if (!cur || cur.done || cur.key !== key) return
+    const hold = _pressHoldRef.current
+    if (hold) {
+      cur.hold = hold
+      // (the device rule's verdict the last time it was asked while no server answer held the key: the handoff's `pre`)
+      if (!snap?.restSeen) { const v = _pressVerdict(sym, resolvedTf, { showExtended, viewWindow }); if (v) cur.rec.pre = v.reason }
+      return
+    }
+    if (!bars?.length) return
+    cur.done = true
+    const v = _pressVerdict(sym, resolvedTf, { showExtended, viewWindow })
+    cur.rec.shown = performance.now()
+    cur.rec.outcome = 'shown'
+    cur.rec.painted = _pressSource(snap)
+    cur.rec.reason = v?.reason ?? cur.rec.reason
+    cur.rec.hold = cur.hold
+    try { cur.rec.join = deviceTrailOf(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { cur.rec.join = null }
+  })
   // ⛔⛔ (follow-up of #3380) A PRESS WHOSE HOLD RAN OUT STILL SHORT OF THE VIEW IS NEVER SHOWN AS COMPLETE. Past
   // TF_SWITCH_EMPTY_HOLD_MS the held rows paint, but while they stay short of the view the press kept (`_viewNeedRows`) and
   // the deep history is still due, the chart reports the press PENDING (`_historyPartial`: StockChart's `_tfPending`, the
