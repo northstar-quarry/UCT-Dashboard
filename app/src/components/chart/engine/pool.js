@@ -58,6 +58,7 @@
 // answer to "which scale do the candles own", consumed here so that the
 // complete option set can name `priceScaleId` even when a caller supplies no
 // placement at all.
+import { withLevelNumbers } from './numberSettings.js'
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
@@ -242,7 +243,8 @@ export function effectiveColourFor(def, key, value) {
   return withAlphaByte(value, Number(plot.opacity)) || value
 }
 
-export function resolvePlotForInstance(plot, inputs, { pickReplacesOpacity = false } = {}) {
+export function resolvePlotForInstance(rawPlot, inputs, { pickReplacesOpacity = false } = {}) {
+  const plot = withLevelNumbers(rawPlot, inputs)
   const refs = plot && plot.$refs
   if (!refs || !inputs) return plot
 

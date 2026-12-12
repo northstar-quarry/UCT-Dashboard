@@ -48,6 +48,7 @@
 // for placement is exactly the drift Task 6 exists to prevent.
 
 import { labelSpacingOn } from './objectLabelSpread.js'
+import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
   firstBindNeedsSetData,
@@ -2443,7 +2444,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const adjustTime = typeof ctx.adjustTime === 'function' ? ctx.adjustTime : (t) => t
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
-    const instances = Array.isArray(ctx.instances) ? ctx.instances : []
+    const instances = (Array.isArray(ctx.instances) ? ctx.instances : []).map(withNumbers)   // `numberSettings.js`
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -4016,7 +4017,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const tf = base.tf
     const forming = row.newestBarIsForming ?? null
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
-    const instances = Array.isArray(base.instances) ? base.instances : []
+    const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
     const lowerTf = base.lowerTf && typeof base.lowerTf.get === 'function' ? base.lowerTf : null
     const getDef = (id) => registry.getDefinition(id)
