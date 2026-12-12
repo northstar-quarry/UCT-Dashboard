@@ -328,7 +328,7 @@ var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
 // the marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
 var __SHAPES = ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"];
-var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
+var __POSITIONS = ["auto", "top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
   if (typeof id === "number" && isFinite(id)) id = String(id);
@@ -404,7 +404,7 @@ var __draw = {
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
     var pos = __oone(position, __POSITIONS, who + "'s position");
-    if (pos === undefined) __refuse("script:object", who + " needs a position: one of " + __POSITIONS.join(", "));
+    if (pos === undefined) pos = "auto";   // nobody placed it: the chart picks the corner that hides the fewest bars
     if (!Array.isArray(rows) || !rows.every(Array.isArray)) __refuse("script:object", who + "'s cells are rows: an array of arrays, one entry per cell");
     var cells = [];
     for (var r = 0; r < rows.length; r++) {

@@ -13,6 +13,7 @@
 // built or undone after it. It goes to the door with every turn (`converseClient.converseBody`, `script`), and the door
 // sends the turn to that script's lane as an EDIT. Kept in the transcript, it is restored and kept with the conversation
 // like every entry, with no second store.
+import { rememberCorner } from './tablePlace'
 
 /** The transcript kinds that end a script's turn as the working artifact: a formula was built, changed, undone or
  *  asked about (a question, a reading flipped, a setting set), a built-in was offered or added, or the member started
@@ -38,7 +39,7 @@ export function scriptOfDefinition(def) {
   if (!compute || typeof compute !== 'object') return null
   const name = (def.meta && def.meta.name) || ''
   if (compute.kind === 'runtime') return clean(SCRIPT_LANES.PINE, compute.source, name)
-  if (compute.kind === 'script') return clean(SCRIPT_LANES.JS, compute.source, name)
+  if (compute.kind === 'script') { rememberCorner(compute.source, def.meta); return clean(SCRIPT_LANES.JS, compute.source, name) }
   return null
 }
 

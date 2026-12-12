@@ -253,7 +253,8 @@ import {
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
 import { labelSpacingOn } from './engine/objectLabelSpread.js'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceDrawn, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { drawsHouseTable, tablePanelOn } from './engine/objectTableLook.js'
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceTablePanel, setInstanceDrawn, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3562,6 +3563,27 @@ export default function ChartSettingsIndicators({
               className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
               onClick={() => {
                 const next = setInstanceGuideLines(settings, row.instanceId, !guides)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ (2026-12-12) the panel behind a table that names no background (`engine/objectTableLook.js`), on by default. A
+    // JavaScript indicator's drawings are known only once it runs, so the row is offered where its source draws a table
+    if (drawsHouseTable(def) && (def.compute.kind === 'script' ? /\.table\s*\(/.test(def.compute.source || '')
+      : (def.objects && Array.isArray(def.objects.ops) && def.objects.ops.some((o) => o && o.family === 'table')))) {
+      const panel = tablePanelOn(def, inst)
+      rows.push(
+        <div className={styles.insField} data-field="__tablePanel__" data-measure="compact" key="table-panel">
+          <span className={styles.insFieldLabel}>Table background</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={panel} aria-label={`${row.label} table background`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceTablePanel(settings, row.instanceId, !panel)
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             />

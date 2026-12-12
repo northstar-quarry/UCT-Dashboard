@@ -22,6 +22,7 @@
 // ⛔ NOTHING HERE CALLS A MODEL. ⛔ NOTHING HERE WRITES `meta.semantics`.
 // ⛔ PROSE (`note`, `*.text`) NEVER REACHES THE DEFINITION.
 
+import { cornerOfTable } from './tablePlace'
 import { nameOfTree, namingSnapshot, applyDerivedNaming, memberNamePhrases, memberNamed, memberCueNames, NAME_MAX } from './derivedName'
 import { followTexts } from './labelFollows'
 import { validatePatchShape, opIndexOf, PATCH_LIMITS } from './patchValidate'
@@ -1271,7 +1272,7 @@ const OPS = {
     if (m.objects && !was) {
       throw err('table:foreign', 'This indicator already draws imported chart objects; a table is not added over them here.')
     }
-    const spec = { position: op.position || (was && was.position) || 'top_right', cells: op.cells.map((c) => ({ ...c })) }
+    const spec = { position: cornerOfTable(op.position, was && was.position, st.ctx.memberWords), cells: op.cells.map((c) => ({ ...c })) }
     const problem = tableSpecProblem(spec, outputTypes(m))
     if (problem) throw err('table:invalid', problem)
     writeTable(st, spec)

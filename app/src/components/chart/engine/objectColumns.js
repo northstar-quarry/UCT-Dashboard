@@ -42,7 +42,7 @@ import {
   runtimeErrorStopOf,
 } from './astColumns.js'
 import { bindConstsFor } from './ast/bind'
-import { otherSymbolRefusalOfTree, withChartNewestDay } from './otherSymbols'
+import { isPineOriginDoc, otherSymbolRefusalOfTree, withChartNewestDay } from './otherSymbols'
 import { periodReadsObjectRefusal } from './periodReads'
 import { blockRunsRefusal, BLOCK_RUNS_GUARD } from './blockRuns'
 // ⭐ C43 — a cycle on purpose (that module reads `unknownMask` below): both sides
@@ -623,7 +623,44 @@ function chartClockRows(map) {
  * @returns {{program, readNode, readTime, failed, form}} or null when there is
  *        nothing to read. `readTime` is the runtime's reader for a bare `time`.
  */
+/** ⭐⭐ (2026-12-12) A FORMULA'S OWN TABLE (`builder/authoring/tables.js` wrote it; never a Pine translation). */
+const isFormulaTable = (def, p) => def.compute && def.compute.kind === 'ast' && !isPineOriginDoc(def)
+  && p.pineVersion === undefined && !(p.colls || []).length && (p.regs || []).length === 1 && p.regs[0].family === 'table'
+
+/** A cell whose value the formula engine cannot settle. */
+export const NOT_AVAILABLE = 'not available'
+
+/** What draws an object document. ⭐⭐ (2026-12-12, stats_table-008 "Longest recovery") In a formula's own table every cell
+ *  answers for "no value yet" itself (a dash), so none is withheld: that left a label with nothing beside it and no word of
+ *  why. ⛔ AND "NOT KNOWN" IS NOT "NONE": some running totals are withheld because their start is not certain (there the row's
+ *  likely answer was 31 days), so such a cell says "not available", never the dash. */
 export function objectReaderFor(definition, bars, opts = {}) {
+  const reader = objectReaderOf(definition, bars, opts)
+  if (!reader || !isFormulaTable(definition, definition.objects)) return reader
+  const graph = reader.form === 'graph' ? definition.compute.graph : null
+  const asksNa = new Map()
+  const isNa = (node) => {
+    if (!asksNa.has(node)) {
+      const t = graph ? nodeTree(graph, node) : definition.objects.trees[node]
+      asksNa.set(node, !!t && t.type === 'call' && t.name === 'na')
+    }
+    return asksNa.get(node)
+  }
+  const NOT_KNOWN = 1e9                         // "is the answer to node n not known?", asked as node NOT_KNOWN + n
+  const said = (text) => (text && text.t === 'if' && text.cond && text.then && text.then.t === 'lit'
+    && Number.isInteger(text.cond.node) && isNa(text.cond.node)
+    ? { ...text, then: { t: 'if', cond: { ...text.cond, node: NOT_KNOWN + text.cond.node }, then: { t: 'lit', s: NOT_AVAILABLE }, else: text.then } } : text)
+  return { ...reader, readUnknown: undefined, readUnknownOther: undefined,
+    program: { ...reader.program, ops: reader.program.ops.map((op) => (op.k === 'cell' && op.props && op.props.text
+      ? { ...op, props: { ...op.props, text: { ...op.props.text, node: said(op.props.text.node) } } } : op)) },
+    readNode: (node, bar, loopVars) => {
+      if (node >= NOT_KNOWN) return Number.isNaN(reader.readNode(node - NOT_KNOWN, bar, loopVars)) ? 1 : 0
+      const v = reader.readNode(node, bar, loopVars)
+      return v !== v && isNa(node) ? 1 : v
+    } }
+}
+
+function objectReaderOf(definition, bars, opts = {}) {
   const stored = definition && definition.objects
   if (!stored || !Array.isArray(stored.ops) || !stored.ops.length) return null
   // ⭐ SETTINGS PARITY (2c) — a setting only the run half reads has been moved: this program
