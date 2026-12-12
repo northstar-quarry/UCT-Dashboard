@@ -5,7 +5,7 @@
 // between the two by shape, and the painter places a glyph above the high / below the low of its bar.
 import { describe, it, expect, vi } from 'vitest'
 import {
-  createMarkerLayer, paintGlyphMarkers, LWC_MARKER_SHAPES, GLYPH_OF, GLYPH_PX, GLYPH_GAP,
+  createMarkerLayer, markersFor, marksInView, edgeRowY, paintGlyphMarkers, LWC_MARKER_SHAPES, GLYPH_OF, GLYPH_PX, GLYPH_GAP,
 } from '../markerPrimitive'
 import { MARKER_SHAPES } from '../defSchema'
 import { MARKER_SHAPES as JS_SHAPES } from '../jsLane/scriptDrawings.js'
@@ -88,5 +88,53 @@ describe('3c: the glyph painter', () => {
     const { ctx, calls } = recorder()
     paintGlyphMarkers(ctx, [{ time: 5, shape: 'flag', position: 'aboveBar', color: '#abc', text: 'BUY' }], MAP)
     expect(calls.some((c) => c[0] === 'fillText' && c[1] === 'BUY')).toBe(true)
+  })
+})
+
+describe("Pine's location.top / location.bottom: one row along the pane's edge", () => {
+  const column = [1, 0, 1, 1]
+  const marks = (marker) => markersFor({ column, times: [1, 2, 3, 4], marker: { shape: 'circle', size: 1, ...marker }, color: '#f00' })
+  const TOP = { position: 'aboveBar', positionApprox: true }
+  const BOTTOM = { position: 'belowBar', positionApprox: true }
+  // bars at very different heights: a mark on its bar would move with them
+  const moving = { ...MAP, height: 200, barAt: (t) => ({ high: 100 * t, low: 90 * t, value: 95 * t }) }
+  const centres = (list, m = moving) => {
+    const { ctx, calls } = recorder(); paintGlyphMarkers(ctx, list, m)
+    return calls.filter((c) => c[0] === 'arc').map((c) => [c[1], c[2]])
+  }
+  it('each mark is in the same row, whatever its bar does, and only on the bars that have one', () => {
+    expect(centres(marks(TOP))).toEqual([[10, 10], [30, 10], [40, 10]])
+    expect(centres(marks(BOTTOM))).toEqual([[10, 190], [30, 190], [40, 190]])
+  })
+  it('the row stands in the margin the scale keeps, against the data', () => {
+    const m = { ...moving, margins: { top: 0.3, bottom: 0.2 } }
+    expect(centres(marks(TOP), m)[0][1]).toBe(0.3 * 200 - GLYPH_GAP - GLYPH_PX / 2)
+    expect(centres(marks(BOTTOM), m)[0][1]).toBe(200 - (0.2 * 200 - GLYPH_GAP - GLYPH_PX / 2))
+    expect(edgeRowY('top', 12, 200, { top: 0.01 })).toBe(10)        // a margin too thin for the mark: the edge itself
+  })
+  it('every shape the chart has is drawn there, none falls out', () => {
+    for (const shape of MARKER_SHAPES) {
+      const { ctx, calls } = recorder(); paintGlyphMarkers(ctx, marks({ ...TOP, shape }).slice(0, 1), moving)
+      expect(calls.some((c) => ['fill', 'stroke', 'fillRect'].includes(c[0])), shape).toBe(true)
+    }
+  })
+  it('its words go inward', () => {
+    const at = (marker) => { const { ctx, calls } = recorder(); paintGlyphMarkers(ctx, marks({ ...marker, text: 'A' }).slice(0, 1), moving); return calls.find((c) => c[0] === 'fillText')[3] }
+    expect(at(TOP)).toBeGreaterThan(10); expect(at(BOTTOM)).toBeLessThan(190)
+  })
+  it('the glyph primitive draws them; a host without one keeps them on their bars', () => {
+    const create = vi.fn(() => ({ setMarkers: vi.fn() })); const attach = vi.fn()
+    createMarkerLayer(create, {}, attach).set(marks(TOP))
+    expect([create.mock.calls.length, attach.mock.calls.length]).toEqual([0, 1])
+    createMarkerLayer(create, {}, null).set(marks(TOP))
+    expect(create.mock.calls[0][1]).toHaveLength(3)
+  })
+  it('CONTROL: a mark above its bar is still on its bar', () => {
+    expect(marks({ position: 'aboveBar' }).some((m) => m.edge)).toBe(false)
+  })
+  it('only the marks in view are placed', () => {
+    const all = marks(TOP)
+    expect(marksInView(all, { from: 2, to: 3 }).map((m) => m.time)).toEqual([3])
+    for (const r of [null, { from: '2026-01-01', to: '2026-02-01' }, { from: { year: 2026 }, to: { year: 2026 } }]) expect(marksInView(all, r)).toHaveLength(3)
   })
 })

@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): a fill whose colour changes leaves no space unfilled.",
+  "mutants": [
+    {
+      "id": "FG-1",
+      "mutant": "the space where the colour changes is left unfilled",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "      start = i - 1\n",
+      "to": "      start = i\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/fillColourRuns.test.js",
+      "expectRed": "THREE RUNS"
+    },
+    {
+      "id": "FG-2",
+      "mutant": "a run starts a bar too early after a bar with no colour",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "start = i; runColour = c; continue",
+      "to": "start = i > 0 ? i - 1 : i; runColour = c; continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/fillColourRuns.test.js",
+      "expectRed": "AN na BAR IS A GAP"
+    }
+  ]
+}
