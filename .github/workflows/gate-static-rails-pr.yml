@@ -55,7 +55,9 @@ jobs:
   static:
     name: master gate static checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 15 -> 25 (2026-12-12): runs take 10-14 min now, and two hit the 15-min limit and were CANCELLED (#4901's merge
+    # group 48926211918, #4905's 48925507354): a required check cancelled by its own timeout drops a queued PR
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
