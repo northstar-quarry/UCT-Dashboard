@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, List, Mapping
+from typing import Any, Dict, List, Mapping
 
 #: the words that ask for a DISTANCE from a window's high or low ("below the highest high", "how far from its 52-week
 #: high", "% off the high", "proximity to the high")
@@ -49,6 +49,12 @@ _PINE_VAR_FLAG = re.compile(r"(?m)^\s*var\s+bool\s+(\w+)\s*=\s*false\b")
 _ANCHORED = re.compile(r"\b(?:anchor(?:ed|s)?|a?vwap)\b", re.I)
 _EACH = re.compile(r"\b(?:each|every|all)\s+(?:\w+\s+){0,2}(?:earnings|reports?|events?)\b", re.I)
 _EVERY_REPORT_READ = re.compile(r"\bEV-FRD-D0\b|\bUCT_EARNINGS_DAYS_SINCE\b")
+#: ⭐⭐ (2026-12-11, 600 set A drawing_set-023, fix lane G) EVERY EVENT, NOT THE LATEST: "a vertical line at each earnings
+#: date and a shaded box over the 5 days after" was built on the LATEST-only read in every run (902e6c JavaScript,
+#: 518f57 formula): one report marked in 1,499 bars, and the reply said "each earnings session". The every-report read
+#: (EV-FRD-D0, falling back on the session each report becomes known) holds the whole history. Plural event nouns with
+#: no "last / latest" read as every event too ("shade earnings days").
+_EVENTS_PLURAL = re.compile(r"\bearnings\s+(?:dates|days|sessions|reports|releases|events|gaps|reactions)\b", re.I)
 _MOVING_VOLUME_ANCHOR = re.compile(r"volume\s*(?:>=|==)\s*(?:highest|ta\.highest|bar\.ta\.highest)\s*\(\s*['\"]?"
                                    r"(?:bar\.)?volume\b", re.I)
 #: ⭐⭐ (2026-12-11, gallery best-of-5: three of five AVWAP builds) a fallback for a LATEST-ONLY read decided early:
@@ -89,6 +95,12 @@ def _tree_early_fallback(envelope: Any) -> bool:
         return any(walk(v) for v in n.values() if isinstance(v, (list, Mapping)))
     return walk((envelope or {}).get("ops") if isinstance(envelope, Mapping) else None)
 
+
+EACH_EVENT_REPAIR = (
+    "EACH / EVERY earnings report is marked on every report in the chart's history: read the EVERY-report read "
+    "(EV-FRD-D0, UCT_EARNINGS_DAYS_SINCE: the session where it is lower than the bar before is a report session), never "
+    "the latest-only read (EV-FRL-D0, UCT_LATEST_EARNINGS_DAYS_SINCE), which is empty before the newest report and so "
+    "marks one report only. The reply never says 'each' over a build that marks one.")
 
 ANCHOR_LATEST_REPAIR = (
     "An anchored line from the LATEST event is ONE line from that one anchor: read the latest-only read (EV-FRL-D0, "
@@ -197,11 +209,31 @@ def reads_latest_only(source: str) -> bool:
     return any(i in source for i in ids)
 
 
+#: every lint's repair, by code: the ONE list `door_self_verify.repair_note` reads (a lint whose repair the repair note
+#: never carried, `fallback-early` / `inert-setting`, reached the model as a bare finding)
+REPAIRS: Dict[str, str] = {
+    "from-high-lagged": FROM_HIGH_REPAIR,
+    "first-event-latch": LATEST_EVENT_REPAIR,
+    "anchor-moves": ANCHOR_LATEST_REPAIR,
+    "fallback-early": ANCHOR_LATEST_REPAIR,
+    "each-reads-latest": EACH_EVENT_REPAIR,
+    "inert-setting": INERT_SETTING_REPAIR,
+}
+
+
 @dataclass
 class Lint:
     code: str
     sentence: str
     repair: str
+
+
+def asks_each_event(said: str) -> bool:
+    """Does the ask want EVERY earnings event marked ("each / every / all earnings", or plural report nouns with no
+    "last / latest")? An anchored line from the latest is never this."""
+    if _EACH.search(said):
+        return True
+    return bool(_EVENTS_PLURAL.search(said)) and not _LATEST.search(said)
 
 
 def _tree_moving_volume(envelope: Any) -> bool:
@@ -275,6 +307,11 @@ def lints(lane: str, built: Any, words: Any) -> List[Lint]:
             if latched:
                 out.append(Lint("first-event-latch", "it anchors on the FIRST event and never moves to a newer one, "
                                                      "though the latest one was asked", LATEST_EVENT_REPAIR))
+        if asks_each_event(said):
+            text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+            if _LATEST_ONLY_READ.search(text) and not _EVERY_REPORT_READ.search(text):
+                out.append(Lint("each-reads-latest", "it reads the LATEST-only earnings read, which marks one report, "
+                                                     "though every report was asked", EACH_EVENT_REPAIR))
         # (a latched anchor does not move: that build is the first-event latch's finding, never both)
         if (_ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said)
                 and not any(x.code == "first-event-latch" for x in out)):
