@@ -6155,6 +6155,29 @@
       }
     },
     {
+      "id": "barstate_isnew",
+      "source": "isnew + 0",
+      "why": "(2026-12-11, RULING-ISNEW-CLOSED) 1 on every bar before the newest (a fetched history bar runs once, and that run is its first: barstate-full-spy-1d-closed-2026-09-10); BLANK on the newest bar, here the forming one, for RULING-0927's reason. Both lanes must blank the same bar.",
+      "opts": {
+        "tf": "5",
+        "newest_bar_is_forming": true
+      },
+      "ast": {
+        "type": "op",
+        "name": "+",
+        "args": [
+          {
+            "type": "series",
+            "name": "isnew"
+          },
+          {
+            "type": "num",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
       "id": "cummax_high",
       "source": "cummax(high)",
       "why": "(2026-12-02, E1) The highest high so far over the loaded history: the all-time-high anchor with no window. `cum`'s na rule (na before the first finite value, na on an na bar, the extreme held).",

@@ -6261,7 +6261,7 @@ function lowerTfCodesHeld(t) {
 const readsVolume = (name) => own(TABLE.functions, name) && /\bvolume\b/i.test(JSON.stringify(TABLE.functions[name]))
 const LOWER_TF_EXTENT_LEAVES = new Set(['barindex', 'lastbarindex', 'lastbartime', 'lastbaryear',
   'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', 'islast', 'isfirst',
-  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory'])
+  'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory', 'isnew'])
 
 /** ⭐⭐ C29 — THE CHART-PERIOD VALUES A TRANSLATION FOLDED. The door translates
  *  once, at `basePeriodOf` (`D`), and folds `timeframe.period` text,
@@ -9326,6 +9326,15 @@ export class Resolver {
      *  daily chart, `"D"` on an intraday chart, any lower timeframe) keeps its refusal: no capture reads it, and on an
      *  intraday chart the extended series has bars the regular one does not. */
     this.runtimeExtendedOwnDaily = opts.requestExtendedOwn === 'daily-identity'
+    /** ⭐⭐ HA-OWN (2026-12-11) — THE CHART'S OWN SYMBOL AS HEIKIN-ASHI BARS, AT THE CHART'S OWN DAILY TIMEFRAME.
+     *  Set by `pineRuntimeFrontend.js` on its own resolvers (`requestHeikinAshiOwn: 'daily'`) and by nothing else:
+     *  `request.security(ticker.heikinashi(<this chart's symbol>), <the chart's own daily timeframe>, x)` reads `x`
+     *  over Heikin-Ashi bars made from the chart's own (`heikinAshiOwnTickerOf`), supplied to the run's request by
+     *  `runtime/requestSupply.js::heikinAshiRows`. CAPTURED: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11`
+     *  (#4882), H01-H05 exact on every bar of both symbols. ⛔ The host translator never sets it (the host has no
+     *  Heikin-Ashi series: its request is refused there, by name), and NOTHING WIDER: another symbol's Heikin-Ashi
+     *  bars, another timeframe (H06-H09's weekly reads are captured but not served here), a non-daily chart. */
+    this.runtimeHeikinAshiOwnDaily = opts.requestHeikinAshiOwn === 'daily'
     /** ⛔ W1 (review, 2026-11-02) — THE RUNTIME LANE'S OBJECT DOOR. Set by
      *  `pineRuntimeFrontend.js` when it builds a drawing script's values
      *  (`atObjectDoor`: `runtimeColumns.js::probeObjectRuntime` /
@@ -16277,6 +16286,25 @@ export class Resolver {
    *  nothing else (no adjustment, no back-adjustment, no settlement)? The one spelling a capture grades
    *  (`runtimeExtendedOwnDaily`). ⛔ The prefix and the ticker are the chart's own BY NAME (`syminfo.prefix`,
    *  `syminfo.ticker`, unbound): a literal names another listing, which this does not read. */
+  /** ⭐⭐ HA-OWN — is this `ticker.heikinashi(<this chart's symbol>)` (v4 and older: `heikinashi(…)`), followed through
+   *  plain bindings, with nothing else named? Pine's reference, `ticker.heikinashi(symbol)`: "Creates a ticker identifier
+   *  for requesting Heikin Ashi bar values." The symbol is this chart's own by `ownSymbolNameOf` (the same reader every
+   *  request asks, so a shadowed `tickerid` keeps its meaning). ⛔ Read only where `runtimeHeikinAshiOwnDaily` is set. */
+  heikinAshiOwnTickerOf(node, depth = 0) {
+    if (!node || depth > 4) return false
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return !!bound && bound.kind === 'expr' && this.heikinAshiOwnTickerOf(bound.node, depth + 1)
+    }
+    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return false
+    // ⛔ v4 and older spell it `heikinashi` (v5 renamed it `ticker.heikinashi`); from v5 a bare `heikinashi` is no
+    // built-in, so it is never read as one
+    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return false
+    const args = (node.args || []).filter(Boolean)
+    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return false
+    return this.ownSymbolNameOf(args[0].value) !== null
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -16503,6 +16531,8 @@ export class Resolver {
   securityAsNode(node, resolveInner) {
     const target = this.requestTargetOf(node)
     if (!target) return null
+    // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
+    if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
 
@@ -16716,6 +16746,11 @@ export class Resolver {
     const extendedOwn = own === null && this.runtimeExtendedOwnDaily && this.basePeriod === 'D'
       && this.extendedOwnTickerOf(positional[0])
     if (extendedOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ HA-OWN — the chart's own symbol as Heikin-Ashi bars, on a daily chart, on the runtime lane's reader alone
+    // (`runtimeHeikinAshiOwnDaily`); held to the chart's own timeframe below, and never the identity (`chartType`)
+    const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
+      && this.heikinAshiOwnTickerOf(positional[0])
+    if (heikinAshiOwn) own = 'syminfo.tickerid'
     const otherSym = own === null ? this.otherSymbolOf(positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
@@ -16757,6 +16792,8 @@ export class Resolver {
       if (!code && raw !== null && this.intradayHtfReads && ['120', '2H'].includes(String(raw).trim().toUpperCase())) code = '120'
       // ⛔ (request unit PR 2, EXT-OWN) — an extended-session ticker is read at the chart's own daily timeframe only
       if (extendedOwn && code !== this.basePeriod) return null
+      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe only
+      if (heikinAshiOwn && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
       // `request.security(syminfo.tickerid, '3M', x, lookahead = barmerge.
       // lookahead_on)` reads the quarter the bar is INSIDE — `tf_live`, as the
@@ -16886,6 +16923,9 @@ export class Resolver {
     // `timeframe.period` is the identity the same way `lookahead_off` is.
     if (live && !code) live = false
 
+    // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
+    // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
+    if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
     return { own, other, venue, code, live, positional, folded }
   }
 
