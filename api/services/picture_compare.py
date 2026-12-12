@@ -279,7 +279,7 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
         usage = getattr(msg, "usage", None)
         ins = int(getattr(usage, "input_tokens", 0) or 0)
         outs = int(getattr(usage, "output_tokens", 0) or 0)
-        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs)
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL), ins, outs)
         dc._record_spend(user_id, market_date, spent)
         calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": 0, "cache_creation_tokens": 0,
                       "usd": round(spent, 6), "picture_compare": True})

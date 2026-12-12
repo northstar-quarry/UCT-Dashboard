@@ -460,7 +460,7 @@ _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_crea
 
 
 def _charge_house(market_date: str, ins: int, outs: int, cache_read: int, cache_write: int,
-                  messages: List[Dict[str, Any]]) -> float:
+                  messages: List[Dict[str, Any]], model: Any = None) -> float:
     """One spec call into the ledger as HOUSE cost (never the member's allowance). A reply with no usage is charged at
     its worst case (the request's size and the output cap), as the door charges one. Never raises (0.0)."""
     try:
@@ -470,7 +470,7 @@ def _charge_house(market_date: str, ins: int, outs: int, cache_read: int, cache_
             ins = len(json.dumps(messages, default=str)) // 3 + len(SYSTEM_PROMPT) // 3
             from api.services import door_call_shape
             outs = door_call_shape.output_cap(SPEC_MAX_TOKENS)
-        return cost_guard.record(market_date, HOUSE_TICKER, dc.MODEL, ins, outs,
+        return cost_guard.record(market_date, HOUSE_TICKER, model or dc.MODEL, ins, outs,
                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
     except Exception:                               # noqa: BLE001
         logger.exception("[door-spec] could not record the house call")
@@ -514,7 +514,8 @@ def compute(message: Any, *, user_id: Any = None, cap_usd: float = 0.0, view: An
                   "cache_creation_tokens": int(getattr(usage, "cache_creation_input_tokens", 0) or 0)}
         out.update(tokens)
         out["usd"] = round(_charge_house(market_date, tokens["input_tokens"], tokens["output_tokens"],
-                                         tokens["cache_read_tokens"], tokens["cache_creation_tokens"], messages), 6)
+                                         tokens["cache_read_tokens"], tokens["cache_creation_tokens"], messages,
+                                         door_call_shape.answered_by(msg, dc.MODEL)), 6)
         cut = capped_call.is_cut(msg)
         spec = None if cut else _tool_input(msg)
         if spec is None:

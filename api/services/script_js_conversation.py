@@ -1646,7 +1646,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if not (in_tokens or out_tokens or cache_read or cache_write):
                 spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
             else:
-                spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, in_tokens, out_tokens,
+                from api.services import door_call_shape
+                spent = cost_guard.record(market_date, f"concierge:{user_id}",
+                                      door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
                                           cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
                 dc._record_spend(user_id, market_date, spent)
             extra_state["cost"] += spent

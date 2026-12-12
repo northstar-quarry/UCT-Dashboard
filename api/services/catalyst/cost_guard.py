@@ -70,6 +70,11 @@ _CACHE_READ_MULT = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 _WEB_SEARCH_USD_EACH = 0.01
 
 
+def is_priced(model: str) -> bool:
+    """Has this model its own row here (a dated alias counts)? An unknown one prices at the dearest."""
+    return model in _PRICING or (model.count("-") >= 3 and model.rsplit("-", 1)[0] in _PRICING)
+
+
 def estimate_cost(model: str, input_tokens: int, output_tokens: int,
                   cache_read_tokens: int = 0,
                   cache_creation_tokens: int = 0) -> float:

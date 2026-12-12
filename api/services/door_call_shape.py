@@ -33,7 +33,9 @@ from __future__ import annotations
 import collections
 import logging
 import os
+import re
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from api.services import capped_call
@@ -55,7 +57,7 @@ THINKING = {"type": "adaptive"}
 
 #: counters (process lifetime)
 STATS: Dict[str, int] = {"auto_calls": 0, "no_tool_first": 0, "retries": 0, "no_tool_after_retry": 0, "strict": 0,
-                         "replayed": 0, "deadline_fallbacks": 0, "cut": 0}
+                         "replayed": 0, "deadline_fallbacks": 0, "cut": 0, "rejected": 0}
 
 #: ⭐ (2026-12-12) `max_tokens` COVERS THE THINKING TOO. Opus 5.5 always thinks, so a call capped for its answer alone
 #: (the picture plan's 700, the compare's 600) can end inside its thinking with no answer. A cap below the writers' own
@@ -135,8 +137,10 @@ def strict_schema(schema: Any) -> Optional[dict]:
                 return [walk(x, stack) for x in s]
             if not isinstance(s, dict):
                 return s
-            if "oneOf" in s or "not" in s:
-                raise _NotStrict("oneOf/not")
+            if "oneOf" in s or "not" in s or "allOf" in s:
+                raise _NotStrict("oneOf/not/allOf")
+            if "anyOf" in s and set(s) - {"anyOf", "title", "description"}:
+                raise _NotStrict("anyOf beside another keyword")     # a 400 (docs, JSON Schema limitations, 2026-12-12)
             if "$ref" in s:
                 ref = str(s["$ref"])
                 if not ref.startswith("#/"):
@@ -152,7 +156,7 @@ def strict_schema(schema: Any) -> Optional[dict]:
                 count["unions"] += 1
             out: Dict[str, Any] = {}
             for k, v in s.items():
-                if k in _UNSUPPORTED:
+                if k in _UNSUPPORTED or k == "$schema":
                     continue
                 if k == "properties":
                     out[k] = {pk: walk(pv, stack) for pk, pv in (v or {}).items()}
@@ -202,21 +206,36 @@ def _strict_tool(tool: dict) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ replay
-_REPLAY: "collections.OrderedDict[str, list]" = collections.OrderedDict()
-_REPLAY_MAX = 1024
+#: tool_use id -> (the messages exactly as SENT when the model answered, the model's own blocks, when)
+_REPLAY: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()
+#: a conversation can hold a member's picture: kept for a turn's repairs only, never piled up on the pod
+_REPLAY_MAX = 48
+_REPLAY_AGE_S = 300.0
 _lock = threading.Lock()
 
 
-def remember(msg: Any) -> None:
-    """Keep the model's own content blocks of an answer, by its tool_use id, so a repair turn replays them unmodified."""
-    blocks = list(getattr(msg, "content", None) or [])
+def _plain(b: Any) -> Any:
+    """One content block as the API takes it back: the fields it came with, and nothing the SDK adds (`parsed_output`)."""
+    if isinstance(b, dict):
+        return b
+    dump = getattr(b, "model_dump", None)
+    if callable(dump):
+        d = dump(mode="json", exclude_unset=True)
+        d.pop("parsed_output", None)
+        return d
+    return {k: v for k, v in vars(b).items() if k != "parsed_output"}
+
+
+def remember(msg: Any, sent: Optional[List[dict]] = None) -> None:
+    """Keep an answer by its tool_use id: the conversation AS SENT and the model's own blocks."""
+    blocks = [_plain(b) for b in getattr(msg, "content", None) or []]
     for b in blocks:
-        bid = getattr(b, "id", None)
-        if getattr(b, "type", None) == "tool_use" and bid:
+        if b.get("type") == "tool_use" and b.get("id"):
             with _lock:
-                _REPLAY[bid] = blocks
-                _REPLAY.move_to_end(bid)
-                while len(_REPLAY) > _REPLAY_MAX:
+                now = time.monotonic()
+                _REPLAY[b["id"]] = (list(sent or []), blocks, now)
+                _REPLAY.move_to_end(b["id"])
+                while _REPLAY and (len(_REPLAY) > _REPLAY_MAX or now - next(iter(_REPLAY.values()))[2] > _REPLAY_AGE_S):
                     _REPLAY.popitem(last=False)
 
 
@@ -227,20 +246,24 @@ def _block_id(b: Any) -> Optional[str]:
 
 
 def replay(messages: List[dict]) -> List[dict]:
-    """Messages with every assistant turn holding a tool_use the model returned replaced by the model's original
-    blocks (thinking first, unmodified). Every other message is untouched."""
-    out = []
-    for m in messages or []:
-        if isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("content"), list):
-            ids = [i for i in (_block_id(b) for b in m["content"]) if i]
-            with _lock:
-                orig = next((_REPLAY[i] for i in ids if i in _REPLAY), None)
-            if orig is not None:
-                STATS["replayed"] += 1
-                out.append(dict(m, content=list(orig)))
-                continue
-        out.append(m)
-    return out
+    """The lane's messages with everything up to the model's LAST answer put back as it was sent and answered.
+    ⛔ (docs, Preserved thinking > prefix check, read 2026-12-12) Opus 5.5 ties a thinking block to the conversation that
+    produced it: an earlier message that differs at all (the tool instruction missing from the first one, a re-ask left
+    out) can be a 400 or lose the thinking. So a repair is APPEND-ONLY: the stored prefix, the model's own blocks, then
+    what the lane added. A tool_use the door wrote itself is not known here and is sent as written."""
+    msgs = list(messages or [])
+    for k in range(len(msgs) - 1, -1, -1):
+        m = msgs[k]
+        if not (isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("content"), list)):
+            continue
+        ids = [i for i in (_block_id(x) for x in m["content"]) if i]
+        with _lock:
+            hit = next((_REPLAY[i] for i in ids if i in _REPLAY), None)
+        if hit is not None:
+            STATS["replayed"] += 1
+            prefix, blocks, _at = hit
+            return (list(prefix) or msgs[:k]) + [dict(m, content=list(blocks))] + msgs[k + 1:]
+    return msgs
 
 
 # ------------------------------------------------------------------------------------------------ request
@@ -265,18 +288,19 @@ def _append_text(messages: List[dict], text: str) -> List[dict]:
     return out
 
 
-def prepare(request: Dict[str, Any]) -> Dict[str, Any]:
-    """The request as the configured shape sends it. Forced: the same object, unchanged."""
+def prepare(request: Dict[str, Any], plain: bool = False) -> Dict[str, Any]:
+    """The request as the configured shape sends it. Forced: the same object, unchanged. ``plain``: the same auto call with
+    no strict schema and no replayed thinking (the fallback's first step)."""
     if not is_auto() or not request.get("tools"):
         return request
     name = _tool_name(request)
     r = dict(request)
     r["tool_choice"] = {"type": "auto"}
-    r["tools"] = [_strict_tool(t) if isinstance(t, dict) else t for t in request["tools"]]
+    r["tools"] = [_strict_tool(t) if isinstance(t, dict) and not plain else t for t in request["tools"]]
     r["thinking"] = dict(THINKING)
     if isinstance(r.get("max_tokens"), int):
         r["max_tokens"] = output_cap(r["max_tokens"])
-    msgs = replay(request.get("messages") or [])
+    msgs = list(request.get("messages") or []) if plain else replay(request.get("messages") or [])
     if name:
         msgs = _append_text(msgs, INSTRUCTION.format(name=name))
     r["messages"] = msgs
@@ -293,8 +317,8 @@ def called(msg: Any, name: Optional[str]) -> bool:
 def retry_request(sent: Dict[str, Any], msg: Any) -> Dict[str, Any]:
     """The re-ask: the model's own reply (its blocks, thinking included, unmodified) and one user line naming the tool."""
     name = _tool_name(sent) or "the"
-    blocks = list(getattr(msg, "content", None) or [])
-    has_text = any(getattr(b, "type", None) == "text" and (getattr(b, "text", "") or "").strip() for b in blocks)
+    blocks = [_plain(b) for b in getattr(msg, "content", None) or []]
+    has_text = any(b.get("type") == "text" and (b.get("text") or "").strip() for b in blocks)
     msgs = list(sent.get("messages") or [])
     msgs.append({"role": "assistant", "content": blocks if has_text else
                  blocks + [{"type": "text", "text": "(no tool call)"}]})
@@ -314,20 +338,107 @@ def add_usage(into: Any, extra: Any) -> None:
             pass
 
 
+# ------------------------------------------------------------------------------------------------ the fallback
+#: ⭐⭐ (2026-12-12) A REQUEST THE API REJECTS MUST NEVER TAKE THE DOOR DOWN. The canary's rig stands in for the API, so a
+#: field the real one refuses (a strict schema, a replayed block) would fail every turn until a person set the kill
+#: switch. A 400 about the REQUEST steps down, in the same turn: the auto call without strict and without replayed
+#: thinking, then the forced call on Opus 5 that production ran before this shape. What a step down cured is remembered
+#: for the life of the process, so later turns do not pay for the rejection again.
+FALLBACK_MIN_S = 12.0
+#: (tool name, is it a repair turn) -> the first step to try. Set only after a later step WORKED.
+_FLOOR: Dict[tuple, int] = {}
+_NOT_THE_SHAPE = re.compile(r"credit balance|billing|payment|api[ _-]?key|authentication|usage limit|spend(ing)? (limit|cap)|"
+                            r"prompt is too long|too many (total )?tokens|image", re.I)
+
+
+def shape_rejected(exc: BaseException) -> bool:
+    """Is this the API refusing the REQUEST'S SHAPE: HTTP 400 `invalid_request_error`, and not our account (a spent
+    balance or limit is a 400 too), the prompt's size or a picture? 401 / 403 / 429 / 5xx, a timeout: never."""
+    if int(getattr(exc, "status_code", 0) or 0) != 400:
+        return False
+    body = getattr(exc, "body", None)
+    err = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else body
+    kind = err.get("type") if isinstance(err, dict) else None
+    return kind in (None, "invalid_request_error") and not _NOT_THE_SHAPE.search(str(exc) or "")
+
+
+def _api_message(exc: BaseException) -> str:
+    """The API's own words, short, with anything it quotes at length left out (a quote could be a member's text)."""
+    body = getattr(exc, "body", None)
+    err = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+    said = " ".join(str(err.get("message") or type(exc).__name__).split())
+    return re.sub(r"(['\"`])(?:(?!\1).){41,}\1", r"\1...\1", said)[:240]
+
+
+def as_before(request: Dict[str, Any]) -> Dict[str, Any]:
+    """The call production made before the auto shape: the lane's own request, on a model that takes it (Opus 5)."""
+    from api.services import definition_concierge as dc, forced_tool_choice
+    if forced_tool_choice.rejects(request.get("model")):
+        return dict(request, model=dc.FORCED_DEFAULT_MODEL)
+    return request
+
+
+def answered_by(msg: Any, configured: str) -> str:
+    """The model to charge an answer to: the one that answered when the response names one we price (a call that fell back
+    is Opus 5's, 25% dearer), else the configured one."""
+    from api.services.catalyst import cost_guard
+    said = getattr(msg, "model", None)
+    return said if isinstance(said, str) and cost_guard.is_priced(said) else configured
+
+
+def _is_repair(request: Dict[str, Any]) -> bool:
+    return any(isinstance(m, dict) and m.get("role") == "assistant" for m in request.get("messages") or [])
+
+
 def create(call: Callable[..., Any], request: Dict[str, Any],
            seconds_left: Optional[Callable[[], Optional[float]]] = None) -> Any:
-    """ONE door model call in the configured shape; `call(**request)` makes the HTTP call (bounded by its caller).
-    Under `auto`: a reply with no tool call is re-asked once when the turn has `RETRY_MIN_LEFT_S` left. ⛔ A reply CUT at
-    its cap is not an answer, a tool call in it included: the original request is asked once more at effort low (and, for
-    a small call, twice the room), never with the cut reply in it; still cut, it is returned as it is and the lane
-    refuses it by `stop_reason`."""
-    if not is_auto() or not request.get("tools"):
-        if (request.get("tool_choice") or {}).get("type") in ("tool", "any"):
+    """ONE door model call in the configured shape (`_auto`), stepping down when the API rejects the shape itself. A call
+    with no tool has no shape to lose but its model. Every other error is the caller's, at once."""
+    tools = bool(request.get("tools"))
+    if not is_auto():
+        if tools and (request.get("tool_choice") or {}).get("type") in ("tool", "any"):
             from api.services import forced_tool_choice
             if forced_tool_choice.rejects(request.get("model")):      # the door refuses this by name first; never sent
                 raise ForcedCallRejected(f"{request.get('model')} rejects a forced tool call")
         return call(**request)
-    sent = prepare(request)
+    before = as_before(request)
+    if tools:
+        steps = [lambda: _auto(call, request, seconds_left), lambda: _auto(call, request, seconds_left, plain=True),
+                 lambda: call(**before)]
+    else:
+        steps = [lambda: call(**request)] + ([lambda: call(**before)] if before is not request else [])
+    name, repair = _tool_name(request) or "(no tool)", _is_repair(request)
+    first = min(_FLOOR.get((name, repair), 0), len(steps) - 1)
+    for k in range(first, len(steps)):
+        try:
+            msg = steps[k]()
+        except Exception as exc:                        # noqa: BLE001 -- re-raised unless it is the shape
+            if not shape_rejected(exc):
+                raise
+            STATS["rejected"] += 1
+            left = seconds_left() if callable(seconds_left) else None
+            last = k + 1 >= len(steps) or (left is not None and left < FALLBACK_MIN_S)
+            logger.error("[door-shape-rejected] tool=%s step=%d repair=%s next=%s api=%s", name, k, repair,
+                         "none" if last else k + 1, _api_message(exc))
+            if last:
+                raise
+            continue
+        if k > first:
+            _FLOOR[(name, repair)] = k
+            if not repair:                              # a first call it refused, a repair of it would be refused too
+                _FLOOR[(name, True)] = max(k, _FLOOR.get((name, True), 0))
+            logger.error("[door-shape-rejected] tool=%s repair=%s works at step=%d: kept for this process", name, repair, k)
+        return msg
+    raise RuntimeError("no step")                       # unreachable: a step returns or raises
+
+
+def _auto(call: Callable[..., Any], request: Dict[str, Any], seconds_left: Optional[Callable[[], Optional[float]]] = None,
+          plain: bool = False) -> Any:
+    """The auto call: a reply with no tool call is re-asked once when the turn has `RETRY_MIN_LEFT_S` left. ⛔ A reply CUT
+    at its cap is not an answer, a tool call in it included: the original request is asked once more at effort low (and,
+    for a small call, twice the room), never with the cut reply in it; still cut, it is returned as it is and the lane
+    refuses it by `stop_reason`."""
+    sent = prepare(request, plain)
     name = _tool_name(request)
     STATS["auto_calls"] += 1
     cap = sent.get("max_tokens")
@@ -338,7 +449,7 @@ def create(call: Callable[..., Any], request: Dict[str, Any],
         STATS["cut"] += 1
         return msg
     if called(msg, name):
-        remember(msg)
+        remember(msg, sent["messages"])
         return msg
     STATS["no_tool_first"] += 1
     left = seconds_left() if callable(seconds_left) else None
@@ -347,12 +458,13 @@ def create(call: Callable[..., Any], request: Dict[str, Any],
         logger.info("door_call_shape: no tool call and %.1fs left: no re-ask", left)
         return msg
     STATS["retries"] += 1
-    again = call(**retry_request(sent, msg))
+    second = retry_request(sent, msg)
+    again = call(**second)
     add_usage(again, msg)
     if capped_call.is_cut(again):
         STATS["cut"] += 1
     elif called(again, name):
-        remember(again)
+        remember(again, second["messages"])
     else:
         STATS["no_tool_after_retry"] += 1
     logger.info("door_call_shape: no tool call on the first reply; the re-ask %s",

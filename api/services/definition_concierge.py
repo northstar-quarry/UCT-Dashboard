@@ -1907,7 +1907,8 @@ def _tool_input(msg: Any) -> Optional[dict]:
 #: HTTP statuses with which a provider refuses the ACCOUNT rather than the request: the key, the
 #: permission, the payment. Retrying cannot help and a person has to act.
 _ACCOUNT_STATUSES = frozenset({401, 402, 403})
-_ACCOUNT_WORDS = re.compile(r"credit balance|billing|payment|api[ _-]?key|authentication", re.I)
+_ACCOUNT_WORDS = re.compile(r"credit balance|billing|payment|api[ _-]?key|authentication|usage limits?|spend(ing)? (limit|cap)",
+                            re.I)                  # (2026-12-12) a spent limit is a 400 invalid_request_error too
 
 
 def model_failure_gate(exc: Optional[BaseException]) -> str:
@@ -3916,7 +3917,8 @@ def propose(prompt: str, *, user_id: Any, bars: Optional[List[dict]] = None,
         if not (in_tokens or out_tokens):           # no usage: a real reply is never zero tokens
             spent = charge_unreported(None, user_id, market_date, MODEL, MAX_TOKENS, _request_for(messages, kind))
         else:
-            spent = cost_guard.record(market_date, f"concierge:{user_id}", MODEL,
+            from api.services import door_call_shape
+            spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, MODEL),
                                       in_tokens, out_tokens)
             _record_spend(user_id, market_date, spent)
         cost_usd += spent
