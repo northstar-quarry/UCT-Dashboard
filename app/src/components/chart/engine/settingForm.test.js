@@ -105,6 +105,22 @@ describe('an input written inside another call', () => {
   })
 })
 
+describe("Pine v4's habits", () => {
+  const V4 = '//@version=4\nstudy("Old", overlay=true)\nsrc = input(hl2, title="Source")\non = input(title="Smooth it ?", type=input.bool, defval=true)\nback = input(title="Bars back", type=input.integer, defval=4, minval=1)\nplot(on ? sma(src, 5)[back] : src, "Line")\n'
+  it('a default written last, and a source with no type, are settings, and a changed one draws what typing it in draws', async () => {
+    registerScriptReader(async () => V4, () => {})
+    const def = install(V4)
+    const by = Object.fromEntries(def.inputs.map((i) => [i.label, i]))
+    expect(by.Source).toMatchObject({ type: 'enum', default: 'hl2' })
+    expect(by['Bars back']).toMatchObject({ default: 4, min: 1 })
+    for (const [label, value, was, now] of [['Source', 'close', 'input(hl2', 'input(close'], ['Bars back', 7, 'defval=4', 'defval=7']]) {
+      const want = { [by[label].key]: value }
+      columns(def, want); await settle(); columns(def, want); await settle()
+      expect(values(columns(def, want)), label).toEqual(values(columns(install(V4.replace(was, now), 'u_00000000set2'), {})))
+    }
+  })
+})
+
 describe('colours', () => {
   const COLOURS = `//@version=6
 indicator("Tint", overlay=true)

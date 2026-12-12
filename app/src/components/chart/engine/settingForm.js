@@ -43,13 +43,46 @@ export function withScriptInputs(def) {
 
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
 const isInputCall = (toks, i) => !!toks[i] && toks[i].kind === 'ident' && /^input(\.\w+)?$/.test(String(toks[i].value)) && isP(toks[i + 1], '(')
-/** The default of the input call whose name is token `i`: its place and kind, or null when it is not one token (or a signed one). */
+/** The default of the input call whose name is token `i`: its place and kind, or null when it is not one token (or a signed one).
+ *  It is the first argument, or `defval=` wherever it stands (`input(title="On", type=input.bool, defval=true)`, Pine v4's habit). */
 function defaultOfCall(toks, i) {
   let at = i + 2
-  if (toks[at] && toks[at].value === 'defval' && isP(toks[at + 1], '=')) at += 2
+  let depth = 0
+  for (let j = i + 1; j < toks.length; j += 1) {
+    if (isP(toks[j], '(')) depth += 1
+    else if (isP(toks[j], ')')) { depth -= 1; if (!depth) break } else if (depth === 1 && toks[j].value === 'defval' && isP(toks[j + 1], '=')) { at = j + 2; break }
+  }
+  if (at === i + 2 && toks[at] && toks[at].kind === 'ident' && isP(toks[at + 1], '=')) return null      // `input(title=…` with no default
   const last = isP(toks[at], '-') ? at + 1 : at
   const end = toks[last + 1]
   return toks[last] && end && (isP(end, ',') || isP(end, ')')) ? { from: toks[at].index, to: end.index, kind: toks[last].kind } : null
+}
+
+/** What an input call says of itself: its title and its limits. */
+function wordsOfCall(toks, i) {
+  let depth = 0
+  let j = i + 1
+  for (; j < toks.length; j += 1) { if (isP(toks[j], '(')) depth += 1; else if (isP(toks[j], ')')) { depth -= 1; if (!depth) break } }
+  let node = null
+  try { node = parseWholeExpression(toks.slice(i, j + 1)) } catch { node = null }
+  const args = (node && node.args) || []
+  const arg = (name, at) => { const a = args.find((x) => x && x.name === name) || (at === undefined ? null : args.filter((x) => x && !x.name)[at]); return a ? a.value : null }
+  const num = (v) => (v && v.type === 'number' ? v.value : undefined)
+  const title = arg('title', 1)
+  return { label: title && title.type === 'string' ? String(title.value).trim() : '',
+    limits: Object.fromEntries([['min', num(arg('minval'))], ['max', num(arg('maxval'))], ['step', num(arg('step'))]].filter(([, v]) => v !== undefined)) }
+}
+
+/** A bar series a source setting may be. */
+const SOURCES = Object.freeze(['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4'])
+/** ⭐ `src = input(hl2, title="Source")`: a source written with no type, which the spec reader skips by name. */
+function untypedSource(source, name) {
+  let toks
+  try { toks = lexPine(source).tokens } catch { return null }
+  const i = toks.findIndex((t, k) => t.kind === 'ident' && t.value === name && isP(toks[k + 1], '=') && isInputCall(toks, k + 2))
+  const span = i < 0 || toks[i + 2].value !== 'input' ? null : defaultOfCall(toks, i + 2)
+  const text = span ? source.slice(span.from, span.to).trim() : ''
+  return SOURCES.includes(text) ? { key: name, type: 'enum', default: text, options: [...SOURCES], label: wordsOfCall(toks, i + 2).label || name } : null
 }
 
 /** ⭐ The inputs written INSIDE another call (`ta.rsi(close, input.int(14, "Length"))`), which have no variable to be named by: each with
@@ -63,22 +96,12 @@ function inlineInputs(source) {
     if (!isInputCall(toks, i)) continue
     call += 1
     if (isP(toks[i - 1], '=') && toks[i - 2] && toks[i - 2].kind === 'ident' && !isP(toks[i - 3], '(') && !isP(toks[i - 3], ',')) continue   // `name = input…`
-    let depth = 0
-    let j = i + 1
-    for (; j < toks.length; j += 1) { if (isP(toks[j], '(')) depth += 1; else if (isP(toks[j], ')')) { depth -= 1; if (!depth) break } }
-    let node = null
-    try { node = parseWholeExpression(toks.slice(i, j + 1)) } catch { node = null }
-    const args = (node && node.args) || []
-    const arg = (name, at) => { const a = args.find((x) => x && x.name === name) || (at === undefined ? null : args.filter((x) => x && !x.name)[at]); return a ? a.value : null }
-    const num = (v) => (v && v.type === 'number' ? v.value : undefined)
+    const { label, limits } = wordsOfCall(toks, i)
     const span = defaultOfCall(toks, i)
     const text = span ? source.slice(span.from, span.to).replace(/\s+/g, '') : ''
-    const title = arg('title', 1)
-    const label = title && title.type === 'string' ? String(title.value).trim() : ''
     const value = /^(true|false)$/.test(text) ? text === 'true' : Number(text)
     if (!label || text === '' || (typeof value === 'number' && !Number.isFinite(value))) continue
     const type = typeof value === 'boolean' ? 'bool' : toks[i].value === 'input.int' || (toks[i].value === 'input' && Number.isInteger(value) && !text.includes('.')) ? 'int' : 'float'
-    const limits = Object.fromEntries([['min', num(arg('minval'))], ['max', num(arg('maxval'))], ['step', num(arg('step'))]].filter(([, v]) => v !== undefined))
     out.push({ key: `${KEY}call${call}`, name: `call${call}`, call, type, label, default: value, ...limits })
   }
   return out
@@ -143,23 +166,28 @@ function oneLinesColour(source, name) {
   return false
 }
 
-/** What a build records: the inputs `source` declares (`specs`) that `declared` (the document as it loads) does not offer. */
-export function foldedInputsOf(source, specs, declared, manifest) {
+/** What a build records: the inputs `source` declares (`read`: `runtimeInputSpecsOf`'s answer) that `declared` (the document as it loads) does not offer. */
+export function foldedInputsOf(source, read, declared, manifest) {
+  const src = String(source || '').replace(/\r\n?/g, '\n')
+  const specs = [...((read && read.specs) || []), ...((read && read.skipped) || []).filter((k) => k.call === 'input').map((k) => untypedSource(src, k.key)).filter(Boolean)]
   const have = new Set((declared || []).map((i) => i && i.key))
   const params = new Set((declared || []).map((i) => i && i.fromParam).filter(Boolean))
   for (const [id, m] of Object.entries(manifest || {})) if (params.has(id) && m && m.sourceName) have.add(m.sourceName)
   const out = []
-  for (const spec of specs || []) {
+  for (const spec of specs) {
     if (have.has(spec.key) || (spec.type === 'color' && oneLinesColour(source, spec.key))) continue
-    const span = defaultSpan(String(source || '').replace(/\r\n?/g, '\n'), spec.key)
+    const span = defaultSpan(src, spec.key)
     if (!span) continue
     // (`session` is a type of the bar-by-bar document alone: here it is the text the script holds)
     const base = { ...spec, key: `${KEY}${spec.key}`, name: spec.key }
+    // (Pine v4's `type=input.bool` is read as 1 / 0; the script holds `true` / `false`, and so does the setting)
+    const word = src.slice(span.from, span.to).trim()
+    if (/^(true|false)$/.test(word) && spec.type !== 'bool') { out.push({ ...base, type: 'bool', default: word === 'true' }); continue }
     const entry = spec.type !== 'color' && span.kind === 'ident' && typeof spec.default === 'string' ? { ...base, bare: true }
       : spec.type === 'session' ? { ...base, type: 'string' } : base
     if (withInputValue(source, entry, spec.default) !== null) out.push(entry)
   }
-  for (const entry of inlineInputs(String(source || '').replace(/\r\n?/g, '\n'))) if (withInputValue(source, entry, entry.default) !== null) out.push(entry)
+  for (const entry of inlineInputs(src)) if (withInputValue(source, entry, entry.default) !== null) out.push(entry)
   return out
 }
 

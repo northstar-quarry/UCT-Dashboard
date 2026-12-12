@@ -1938,15 +1938,25 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // (`storedBytes.js`: the save's engine stamp and graph form, the store's own serialisation).
   // A run half re-embeds the whole script; over the cap it is taken out again, so a document
   // the door mints is one the store will save.
+  // ⭐⭐ (2026-12-12) THE INPUTS THESE FORMULAS FOLDED, RECORDED: each is a setting on load (`engine/settingForm.js`).
+  // ⛔ A SETTING NEVER COSTS A SCRIPT ITS FORMULAS: a record the install door refuses, or that alone would take the document past
+  // the store's cap, is left out, not the document.
+  const recorded = (doc) => {
+    const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source), projectMemberDocument(doc).inputs, doc.compute && doc.compute.paramManifest)
+    if (!scriptInputs.length) return doc
+    const out = { ...doc, meta: { ...doc.meta, scriptInputs } }
+    if (storedBytesOf(out) > DOCUMENT_BYTE_BUDGET && storedBytesOf(doc) <= DOCUMENT_BYTE_BUDGET) return doc
+    return hostInstallRefusalOf(out, rows) && !hostInstallRefusalOf(doc, rows) ? doc : out
+  }
   let runHalfOut = runHalf
-  let docOut = definition
+  let docOut = recorded(definition)
   let notesOut = notes
   if (runHalf && runHalf.runtimeObjects) {
     // ⭐⭐ ENGINE 54 — the program the run half rides beside, stamped (`runHalfProgram.js`)
-    docOut = withRunHalfProgramStamps(definition)
+    docOut = withRunHalfProgramStamps(docOut)
     const bytes = storedBytesOf(docOut)
     if (bytes > DOCUMENT_BYTE_BUDGET) {
-      docOut = withoutRunHalf(definition)
+      docOut = recorded(withoutRunHalf(definition))
       notesOut = notes.map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
       // "with the run half the document is 4095605 bytes", when its host document alone is 4,077,043 bytes (its
@@ -1970,12 +1980,6 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // Now the SAME validation the install door runs is asked here (`hostInstallRefusalOf`): a
   // refused document is a host refusal with the guard that decided it, offered to the runtime
   // lane exactly as any other host refusal is, and read verbatim when that lane declines.
-  // ⭐⭐ (2026-12-12) THE INPUTS THESE FORMULAS FOLDED, RECORDED: each is a setting on load (`engine/settingForm.js`)
-  const offered = projectMemberDocument(docOut)
-  const scriptInputs = foldedInputsOf(source, runtimeInputSpecsOf(source).specs, offered.inputs, docOut.compute && docOut.compute.paramManifest)
-  const recorded = scriptInputs.length ? { ...docOut, meta: { ...docOut.meta, scriptInputs } } : docOut
-  // ⛔ A SETTING NEVER COSTS A SCRIPT ITS FORMULAS: a record the install door refuses is left out, not the document
-  if (scriptInputs.length && !hostInstallRefusalOf(recorded, rows)) docOut = recorded
   const installWhy = hostInstallRefusalOf(docOut, rows)
   if (installWhy) {
     if (runtimePaneEnabled()) {
