@@ -21,6 +21,7 @@
 // Protocol (`main`): ONE JSON object on stdin, ONE on stdout:
 //   in   {lane: 'formula'|'pine', envelope?, working?, revision?, source?, bars: [{t,o,h,l,c,v}], sym, tf, cut, rerunMs}
 //   out  {ok: true, meta, columns, prefix|null, ms}  |  {ok: false, skip: <code>, why?}
+import { shownPlotLabel } from '../labelText'
 import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/authoring/authoringState.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
@@ -90,7 +91,7 @@ export function metaOf(def) {
   const outputs = {}
   for (const p of Array.isArray(def.plots) ? def.plots : []) {
     if (!p || typeof p.key !== 'string') continue
-    const label = (typeof p.label === 'string' && p.label) || (typeof p.title === 'string' && p.title) || p.key
+    const label = (typeof p.label === 'string' && p.label && shownPlotLabel(def, p)) || (typeof p.title === 'string' && p.title) || p.key
     if (p.style === 'hlines') {
       (Array.isArray(p.levels) ? p.levels : []).forEach((lv, i) => {
         const price = levelValue(lv, def)

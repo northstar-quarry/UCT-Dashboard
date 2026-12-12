@@ -30,6 +30,7 @@
 //
 // PURE apart from the registry it is handed (default: the shipped one). No React.
 
+import { shownPlotLabel } from './labelText'
 import * as shippedRegistry from './nativeRegistry'
 import { evaluability, STATUS } from './evaluability'
 import { boundAtInputs } from './knobBind.js'
@@ -126,7 +127,7 @@ export function customStatOutputs(def, registry = shippedRegistry) {
   if (customStatDefRefusal(def, registry)) return []
   const plots = (Array.isArray(def.plots) ? def.plots : []).filter((p) => p && typeof p.key === 'string')
   return plots.filter((p) => !customStatOutputRefusal(def, p.key, registry))
-    .map((p) => ({ key: p.key, label: (typeof p.label === 'string' && p.label) || p.key }))
+    .map((p) => ({ key: p.key, label: shownPlotLabel(def, p) }))
 }
 
 /** `inputs` reduced to the definition's declared, VALID values (anything else falls back to the default). Colors and
@@ -169,10 +170,10 @@ export function customStatLabel(def, entry) {
   base = String(base || nameOf(def)).replace(/\s*\(([^()]*)\)$/, ' $1')
   const dataPlots = customStatOutputs(def)
   const plot = (def.plots || []).find((p) => p && p.key === entry.plotKey)
-  const plotLabel = plot ? ((plot.legend && plot.legend.label) || plot.label || plot.key) : entry.plotKey
+  const plotLabel = plot ? ((plot.legend && plot.legend.label) || shownPlotLabel(def, plot)) : entry.plotKey
   const multi = dataPlots.length > 1 || (def.plots || []).filter((p) => p && p.style !== 'hlines' && p.hidden !== true).length > 1
   const label = multi && plotLabel && plotLabel !== base ? `${base} · ${plotLabel}` : base
-  return { label, short: label, title: `${fullNameOf(def)}${multi && plot ? ` · ${plot.label || plot.key}` : ''}` }
+  return { label, short: label, title: `${fullNameOf(def)}${multi && plot ? ` · ${shownPlotLabel(def, plot)}` : ''}` }
 }
 
 /** Every definition this chart can resolve that has at least one valid output: the builder's list.

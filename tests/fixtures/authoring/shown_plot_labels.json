@@ -1,0 +1,246 @@
+[
+ {
+  "case": "one output wears the whole name",
+  "def": {
+   "meta": {
+    "name": "Ease of Movement 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Ease of",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Ease of Movement 14"
+ },
+ {
+  "case": "a mid-word cut",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "ATR Extensio",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "ATR Extension Gauge"
+ },
+ {
+  "case": "a guide line is not a second output",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "ATR Extensio",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "Levels",
+     "style": "hlines"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "ATR Extension Gauge"
+ },
+ {
+  "case": "beside others, the first part of the name",
+  "def": {
+   "meta": {
+    "name": "RSI 14 above 70 · RSI 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 14",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "RSI 14",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 14 above 70"
+ },
+ {
+  "case": "the cut saved before separators were trimmed",
+  "def": {
+   "meta": {
+    "name": "RSI 28 · RSI 28 > 70"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 28 ·",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "x",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 28"
+ },
+ {
+  "case": "a label of its own is kept",
+  "def": {
+   "meta": {
+    "name": "ATR Extension Gauge"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Stretch",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Stretch"
+ },
+ {
+  "case": "a short name is not a cut",
+  "def": {
+   "meta": {
+    "name": "RSI 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "RSI 14",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "RSI 14"
+ },
+ {
+  "case": "a script's own title is the author's",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder"
+   },
+   "compute": {
+    "kind": "script"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "a Pine import's title is the author's",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder",
+    "recurrenceOrigin": "pine"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "a Builder Apply import's title too",
+  "def": {
+   "meta": {
+    "name": "Volume Spike Finder",
+    "importedFrom": {
+     "dialect": "pine"
+    }
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Volume",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p0",
+  "shown": "Volume"
+ },
+ {
+  "case": "only the first output follows the name",
+  "def": {
+   "meta": {
+    "name": "Ease of Movement 14"
+   },
+   "compute": {
+    "kind": "ast"
+   },
+   "plots": [
+    {
+     "key": "p0",
+     "label": "Mine",
+     "style": "line"
+    },
+    {
+     "key": "p1",
+     "label": "Ease of",
+     "style": "line"
+    }
+   ]
+  },
+  "key": "p1",
+  "shown": "Ease of"
+ }
+]

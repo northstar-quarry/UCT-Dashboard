@@ -60,6 +60,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 
 from api.services import listing_history
 from api.services.bars_window import HISTORY_WINDOW_BARS
+from api.services.plot_label_text import shown_plot_label
 
 _logger_name = __name__
 
@@ -2830,7 +2831,8 @@ def _plot_label(definition: Mapping[str, Any], plot: Any, plot_key: str,
         for key in ("name", "label", "title"):
             value = plot.get(key)
             if isinstance(value, str) and value.strip():
-                return f"{base} · {value.strip()}"
+                shown = shown_plot_label(definition, plot, value.strip())
+                return base if shown == base else f"{base} · {shown}"
     if len((definition.get("plots") or [])) <= 1:
         return base
     return f"{base} · {plot_key}"

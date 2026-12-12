@@ -46,6 +46,7 @@
 // 3. A VISIBILITY toggle that is not a REMOVE. See `rowVisible` below — the two
 //    verbs were the same control on this tab, which is why turning an indicator
 //    off used to make its settings vanish.
+import { shownPlotLabel } from './engine/labelText'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
 import OptionsSourcePicker from './OptionsSourcePicker'
@@ -3402,7 +3403,7 @@ export default function ChartSettingsIndicators({
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
     const titles = plotTitlesOf(def)
-    const nameOf = (plot) => titles.get(plot.key) || plot.label || 'Plot'
+    const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
       const n = nameOf(plot)
@@ -3950,7 +3951,7 @@ export default function ChartSettingsIndicators({
       if (!isHist) continue
       const sign = resolveSignColors(inst, plot, (settings && settings.candles) || null)
       if (!sign) continue
-      const suffix = single ? '' : ` · ${plot.label || plot.key}`
+      const suffix = single ? '' : ` · ${shownPlotLabel(def, plot)}`
       out.push(
         <div className={styles.insField} data-field={`__sign__:${plot.key}`} data-measure="bare"
           key={`sign-${plot.key}`}>
