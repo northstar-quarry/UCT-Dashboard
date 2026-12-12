@@ -1036,11 +1036,23 @@ def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Inte
             + ([] if intent.one_pane else check_units(meta, columns)))
 
 
+def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[str, Any]]) -> bool:
+    """⭐⭐ (2026-12-12, event_memory-008 "remember the opening range ... and plot them forever": 5 of 5 right builds called flat,
+    two of them 66 s turns) Is this one value a PRICE on the price pane (within the bars' range, as wide again each
+    way)? A level remembered is a flat line by design."""
+    vals, lows, highs = _finite(column), _finite([b.get("l") for b in bars]), _finite([b.get("h") for b in bars])
+    if meta.get("pane") != "price" or not vals or not lows or not highs:
+        return False
+    room = max(highs) - min(lows)
+    return room > 0 and min(lows) - room <= vals[0] <= max(highs) + room
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
              + check_states(meta, columns, intent))
+    found = [f for f in found if f.code != "plots-flat" or not a_held_level(meta, columns.get(f.key), bars)]
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
