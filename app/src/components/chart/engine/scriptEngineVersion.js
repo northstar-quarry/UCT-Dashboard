@@ -519,7 +519,12 @@
  *  `vendorHarness/mkLookMarkers.test.js`. RULING D12c: a Pine v4 strategy that states neither margin runs at margin 0
  *  (16 of 16 shapes read back 0 / 0; s1b-v4-margin-g1/g3/g4/g5 and w9-q-s1b-v4-shape-d now MATCH); one margin stated alone
  *  stays refused. W9-K1: a trade's report profit is compared at float32 precision (TradingView stores it so). */
-export const SCRIPT_ENGINE_VERSION = 105
+/** 106 = (fix/v-objects-in-own-pane) `force_overlay = true` ON A LABEL, LINE OR BOX IS CARRIED. An indicator's drawings now stand
+ *  in its own pane, by that pane's scale (they were placed by the candles', off the plot), so a drawing that asks for the
+ *  price chart has to say so: a saved document without the flag would move it into the indicator's pane. Nothing else the
+ *  translator writes changed. Rail: engine/__tests__/objectPriceMap.test.js.
+ *  It also carries #5018's refusal (a block local read two or more bars back), which merged under 105. */
+export const SCRIPT_ENGINE_VERSION = 106
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

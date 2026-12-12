@@ -368,9 +368,10 @@ describe('slots in the coordinates the model is shown', () => {
     expect(r.status, JSON.stringify(r.errors)).toBe('applied')
     // said in the RESULT's coordinates: close - close[10] → the bars-ago count
     expect(r.assumptions[0]).toMatchObject({ slot: 'momentum#1.n', output: 'momentum', value: 10 })
-    // …and a slot that names nothing in either tree is still refused
+    // …and (2026-12-12, coordinator's ruling) one that names nothing in either tree keeps its words, never costs the build
     const bad = applyPatch(null, { ...env(0, momOps()), assumptions: [{ slot: 'momentum#7', text: 'x' }] }, { gateCtx: GATE })
-    expect(bad.errors[0].code).toBe('assumption:unknown-slot')
+    expect(bad.status).toBe('applied')
+    expect(bad.assumptions[0]).toEqual({ output: 'momentum', text: 'x', source: 'model' })
   })
 
   it('⭐ set_slot on the length moves EVERY copy (linreg 50 → 20 is exactly linreg(close, 20))', () => {
