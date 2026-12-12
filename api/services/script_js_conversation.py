@@ -456,17 +456,20 @@ def _typed_in(meta: Any, bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-#: a drawing the program may make when its event comes
-_DRAWS_RX = re.compile(r"\bbar\s*\.\s*(?:label|line|box|table)\s*\(")
+#: the chart adds a JavaScript indicator only with one declared output, a table-only one included (`output_problem`)
+NO_OUTPUT_PROBLEM = ("the program declares no output, and the chart adds an indicator only with at least one declared output, "
+                     "even when everything it shows is a table, labels or other drawings: keep every drawing and also declare "
+                     "one output, for example `outputs: { v: { type: 'value' } }` (a number per bar that is not drawn) with "
+                     "compute() returning `{ v: bar.close }`")
 
 
 def blank_on_probe(problem: Any, source: Any) -> bool:
     """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
     state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
-    was refused, the turn ended with nothing and the member read "I ran out of time". A program with no output and no drawing
-    call at all is still a problem: nothing in it can ever draw."""
+    was refused, the turn ended with nothing and the member read "I ran out of time". ⛔ A program with no declared output
+    is never excused, drawing calls or not: the chart refuses it on any bars (`NO_OUTPUT_PROBLEM`)."""
     said = str(problem or "")
-    return "no number on any of UCT's" in said or ("draws nothing when UCT runs" in said and bool(_DRAWS_RX.search(str(source or ""))))
+    return "no number on any of UCT's" in said
 
 
 def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[str]:
@@ -476,9 +479,13 @@ def output_problem(meta: Any, columns: Any, drawings: int, n: int) -> Optional[s
     import math
     try:
         outs = {k: v for k, v in ((meta or {}).get("outputs") or {}).items() if isinstance(v, Mapping)}
-        if not outs and not drawings:
-            return ("the program declares no output and makes no drawing, so it draws nothing when UCT runs "
-                    "it: return each part's value from compute() under a declared output, or draw it")
+        if not outs:
+            # ⛔⛔ (2026-12-12, the 100-idea round) THE CHART'S OWN RULE, WITH OR WITHOUT DRAWINGS. A program whose whole
+            # answer is a table (or labels) and that declares no output passed here, and the chart refused the build it was
+            # handed: `defSchema.js` "a definition must declare at least one plot or one event", the builder's own
+            # `jsScriptAnswer.checkJs` "the program declares no outputs", the save door's "at least one plot". A script
+            # document's drawings ride its columns, so with no output it has nothing to carry them. One repair, here.
+            return (NO_OUTPUT_PROBLEM + (" (its drawings stay as they are)" if drawings else ""))
         empty = [k for k, v in outs.items() if str(v.get("type") or "line") in _VALUE_TYPES
                  and not any(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
                              for x in (columns or {}).get(k) or [])]
