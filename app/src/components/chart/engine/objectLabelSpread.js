@@ -25,6 +25,8 @@ const OTHER_SIDE_PX = 30
  * @returns {{dy: number, flip: boolean}[]} how far each body moves down the screen (negative: up), and whether it changed side
  */
 export function spreadLabels(boxes, { height, blocks = () => [] }) {
+  // ⛔ where an indicator uses both sides, the side says something (above in an uptrend, below in a downtrend): none changes it
+  const oneSided = boxes.every((b) => b.dir === boxes[0].dir)
   const out = boxes.map(() => ({ dy: 0, flip: false }))
   const placed = []
   for (let i = boxes.length - 1; i >= 0; i -= 1) {
@@ -43,7 +45,7 @@ export function spreadLabels(boxes, { height, blocks = () => [] }) {
       return null
     }
     const here = free(b, b.dir)
-    const there = b.other && !(here && Math.abs(here.dy) <= OTHER_SIDE_PX) ? free(b.other, -b.dir) : null
+    const there = oneSided && b.other && !(here && Math.abs(here.dy) <= OTHER_SIDE_PX) ? free(b.other, -b.dir) : null
     const flip = !!there && (!here || Math.abs(there.dy) + OTHER_SIDE_PX < Math.abs(here.dy))
     const took = flip ? there : here
     if (took) out[i] = { dy: took.dy, flip }

@@ -27,6 +27,11 @@ describe('where each label goes', () => {
     expect(spreadLabels([b], { height: 400, blocks: () => wall })).toEqual([{ dy: 0, flip: true }])
     expect(spreadLabels([{ ...b, other: null }], { height: 400, blocks: () => wall })).toEqual([{ dy: 0, flip: false }])
   })
+  it('but not where the side says something: an indicator that uses both keeps every label on its own', () => {
+    const b = box(0, 100, -1, { y0: 140, y1: 156 })
+    const wall = (x) => (x === b || x.dir < 0 ? [{ x0: 10, x1: 14, y0: 0, y1: 118 }] : [])
+    expect(spreadLabels([b, box(200, 100, 1)], { height: 400, blocks: wall }).map((m) => m.flip)).toEqual([false, false])
+  })
   it('a small move on its own side beats changing side', () => {
     const b = box(0, 100, -1, { y0: 140, y1: 156 })
     expect(spreadLabels([b], { height: 400, blocks: () => [{ x0: 10, x1: 14, y0: 95, y1: 118 }] })[0]).toEqual({ dy: -23, flip: false })
