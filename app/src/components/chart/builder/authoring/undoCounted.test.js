@@ -49,7 +49,7 @@ describe('a counted undo', () => {
     const out = localTurn(c, 'Undo the last two changes', { gateCtx: GATE })
     expect(out).toMatchObject({ ok: true, changed: true })
     expect(out.state.working).toBe(a.working)
-    expect(out.entries[0].lines[0]).toBe('Went back 2 changes.')
+    expect(out.entries[0].lines[0]).toMatch(/^Went back 2 changes: .+ as (?:it was|they were)/)
   })
   it('more than there are: back to the first build, never an empty bench, and that is said', () => {
     const { a, c } = three()
