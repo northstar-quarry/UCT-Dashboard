@@ -262,3 +262,7 @@ def test_queue_check_writes_nothing(monkeypatch, tmp_path):
     assert ee.main(["queue", "--check", "--out", str(out)]) == 0 and not out.exists()
     assert ee.main(["queue", "--out", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["schema"] == ee.QUEUE_SCHEMA
+
+
+def test_the_trial_run_must_go_red_here():
+    assert "trial" == "red"
