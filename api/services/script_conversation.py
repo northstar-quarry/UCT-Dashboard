@@ -157,7 +157,7 @@ TOOL = {
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
-            "parts": picture_parts.PARTS_FIELD,
+            **({} if picture_parts.SIMPLE else {"parts": picture_parts.PARTS_FIELD}),
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
                                              "built-in covers everything asked (no script is then needed).")},
@@ -753,7 +753,8 @@ def script_picture_note() -> str:
     from api.services import definition_conversation as _dconv
     return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
             + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes. "
-            + picture_parts.PICTURE_CORE_RULE + ". " + picture_parts.PICTURE_FIDELITY_RULE + ".")
+            + ("" if picture_parts.SIMPLE else picture_parts.PICTURE_CORE_RULE + ". ")
+            + picture_parts.PICTURE_FIDELITY_RULE + ".")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:

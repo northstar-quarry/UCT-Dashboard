@@ -896,3 +896,28 @@ def test_the_formula_lane_reads_the_named_note_off_the_plan_it_was_handed():
     from api.services import definition_conversation as dconv
     src = inspect.getsource(dconv._converse_turn)
     assert "named_note(picture.get(\"plan\") or trace.get(\"picture_plan_read\"))" in src
+
+
+def test_the_simple_arm_makes_the_ordinary_build_call_alone(conv, clean_env, model, vision_on, lane, monkeypatch):
+    """(the Opus 5.5 arms) `DOOR_PICTURE_SIMPLE`: no parts call, no review, no compare, no repair."""
+    monkeypatch.setattr(pp, "SIMPLE", True)
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, TABLE])])          # a table said drawn and not drawn
+    r = ask(conv, image=PICTURE)
+    assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
+    assert client.plan_calls == [] and client.compare_calls == []
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert pp.PICTURE_CORE_RULE not in sc.script_picture_note() and pp.PICTURE_FIDELITY_RULE in sc.script_picture_note()
+    monkeypatch.setattr(pp, "SIMPLE", False)
+    assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
+
+
+def test_the_simple_arm_is_off_by_default_and_drops_the_parts_field_at_import():
+    import os
+    import subprocess
+    import sys
+    code = ("from api.services import picture_parts as pp, script_js_conversation as j, script_conversation as s\n"
+            "print(pp.SIMPLE, *['parts' in m.TOOL['input_schema']['properties'] for m in (j, s)])")
+    for env, want in (("", ["False", "True", "True"]), ("1", ["True", "False", "False"])):
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             env={**os.environ, "DOOR_PICTURE_SIMPLE": env})
+        assert out.stdout.split()[-3:] == want, (env, out.stdout[-200:], out.stderr[-400:])
