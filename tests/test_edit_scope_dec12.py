@@ -150,6 +150,19 @@ def test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_say
     assert "changed" not in r["envelope"]
 
 
+@pytest.mark.parametrize("declares,scope", [(False, "undeclared"), (True, ["levels"])])
+def test_the_formula_turns_trace_says_when_an_edit_was_not_judged(conv, clean_env, model, monkeypatch, declares, scope):
+    edit = _level_edit([2, 3])
+    if not declares:
+        del edit["changed"]
+    model([emits(edit) for _ in range(3)])
+    seen = []
+    monkeypatch.setattr(conv.reply_voice_truth, "truthful",
+                        lambda result, *a, **k: seen.append(dict(k["trace"])) or result)
+    assert conv.converse("switch the base to the 21 EMA", user_id="u1", view=_view())["ok"] is True
+    assert seen[0]["scope"] == scope
+
+
 def _answers(message, changed):
     for b in message.content:
         if getattr(b, "type", None) == "tool_use":

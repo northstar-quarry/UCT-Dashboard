@@ -19490,6 +19490,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            differs = edit_scope.formula_changes(envelope.get("ops"), view)   # (2026-12-12) as the script lanes' trace:
+            if differs:                                         # an edit not judged is counted, never silent
+                trace["scope"] = ("undeclared" if declared is None else [
+                    f["part"] for f in edit_scope.findings(differs, declared, message, attempts > 1)])
             kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
             envelope = fail_soft(envelope, check_unasked_removals, message, view, declared, attempts > 1,
                                  final=soft_final, softened=kept_softened)

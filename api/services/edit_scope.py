@@ -400,8 +400,10 @@ def declared_of(answer: Any) -> Optional[List[Dict[str, str]]]:
     got = answer.get("changed") if isinstance(answer, Mapping) else None
     if not isinstance(got, list):
         return None
-    return [{"part": str(c.get("part") or ""), "kind": str(c.get("kind") or ""), "asked": str(c.get("asked") or "")}
-            for c in got if isinstance(c, Mapping)]
+    limits = CHANGED_FIELD["items"]["properties"]           # held here too: a strict tool schema carries no size limits
+    return [{"part": str(c.get("part") or "")[:limits["part"]["maxLength"]], "kind": str(c.get("kind") or ""),
+             "asked": str(c.get("asked") or "")[:limits["asked"]["maxLength"]]}
+            for c in got[:CHANGED_FIELD["maxItems"]] if isinstance(c, Mapping)]
 
 
 def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, str]]], message: Any,
