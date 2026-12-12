@@ -50,7 +50,7 @@ import { setInstanceNumbers } from './engine/instanceControls'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
 import OptionsSourcePicker from './OptionsSourcePicker'
-import { Fragment, Suspense, cloneElement, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   readEnabled, indTarget, signTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
@@ -168,7 +168,20 @@ const SOON = 'Coming soon'
  * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
  * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
  */
-const FormulaNumbers = lazy(() => import('./FormulaNumbers'))
+// Loaded when this tab opens, never with the chart. Not `lazy`: React holds a lazy fallback for 300 ms, and the rows
+// then arrived a third of a second after the panel they belong to (measured).
+let NumbersView = null
+const loadNumbers = () => import('./FormulaNumbers').then((m) => { NumbersView = m.default })
+function FormulaNumbers(props) {
+  const [, ready] = useState(!!NumbersView)
+  useEffect(() => {
+    if (NumbersView) return undefined
+    let live = true
+    loadNumbers().then(() => { if (live) ready(true) }, () => {})
+    return () => { live = false }
+  }, [])
+  return NumbersView ? <NumbersView {...props} /> : null
+}
 
 export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
   const Glyph = Icon
@@ -442,6 +455,7 @@ export default function ChartSettingsIndicators({
 }) {
   // ⭐ The prefix for each catalogue result's state id (`aria-describedby`).
   const resultIdBase = useId()
+  useEffect(() => { if (!NumbersView) loadNumbers().catch(() => {}) }, [])
   const soonDescId = `${resultIdBase}-soon`
   // 'active' — what the chart draws, plus the ways in.
   // 'browse'  — the catalogue, entered by focusing/typing in search or picking a
@@ -3001,13 +3015,11 @@ export default function ChartSettingsIndicators({
     // ⭐⭐ (2026-12-12, fix lane U) the lengths, levels and multiples written inside a formula: not declared inputs, so this
     // panel held none of them while replies said they were here. Changed on this chart alone (`setInstanceNumbers`).
     const formulaNumbers = (bare) => (def && def.compute && def.compute.kind === 'ast' && instForDoors ? (
-      <Suspense fallback={null}>
-        <FormulaNumbers key={row.id} def={def} inst={instForDoors} bare={bare} styles={styles} widthOf={numFieldWidth} idBase={`ins-n-${resultIdSafe(row.id)}`}
-          onWrite={(keys, entries) => {
-            const next = setInstanceNumbers(settings, row.instanceId, keys, entries, registry)
-            if (next !== settings) onChange?.({ ...next, preset: 'custom' })
-          }} />
-      </Suspense>
+      <FormulaNumbers key={row.id} def={def} inst={instForDoors} bare={bare} styles={styles} widthOf={numFieldWidth} idBase={`ins-n-${resultIdSafe(row.id)}`}
+        onWrite={(keys, entries) => {
+          const next = setInstanceNumbers(settings, row.instanceId, keys, entries, registry)
+          if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+        }} />
     ) : null)
     const hasMore = doorKind !== 'other'
     const where = readOnly.filter((f) => f.key === '__where__')
