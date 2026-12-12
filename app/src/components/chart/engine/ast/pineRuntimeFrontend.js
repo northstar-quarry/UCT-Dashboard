@@ -3292,11 +3292,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own symbol as renko bricks, likewise (`pine.js::renkoOwnTickerOf`,
       // `runtime/requestSupply.js::renkoRows`). ⛔ The HOST translator never sets it.
       requestRenkoOwn: 'daily',
-      requestRenkoInputs: inputs,
     }
     : { pineVersion, pineScript: true, pineV1, declWords, ...objectDoorOpts, requestTimeframeReader: 'runtime',
       requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily',
-      requestRenkoOwn: 'daily', requestRenkoInputs: inputs }
+      requestRenkoOwn: 'daily' }
   const makeResolver = () => {
     const r = new Resolver(env, TABLE, new Map(), resolverOpts)
     if (inputs && typeof inputs === 'object') r.inputValues = inputs

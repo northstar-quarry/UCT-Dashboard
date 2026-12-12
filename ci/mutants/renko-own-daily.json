@@ -100,15 +100,6 @@
       "to": "    if (given.source",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
       "expectRed": "renko"
-    },
-    {
-      "id": "K12",
-      "mutant": "the box is read at the author's default, not the member's setting",
-      "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "    if (!held) this.inputValues = this.renkoInputValues\n",
-      "to": "",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
-      "expectRed": "own settings"
     }
   ]
 }

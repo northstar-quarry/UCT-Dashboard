@@ -9350,9 +9350,6 @@ export class Resolver {
      *  `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` R01/R02) and refuses every other style BY NAME ("ATR": the
      *  capture shows one whole-number box per request and not how it is derived). ⛔ The host never sets it. */
     this.runtimeRenkoOwnDaily = opts.requestRenkoOwn === 'daily'
-    /** The member's own settings, for a renko's box alone (`renkoOwnTickerOf`): the run lane's request reader is built
-     *  without `inputValues`, so a moved box size was read at the author's default. */
-    this.renkoInputValues = opts.requestRenkoInputs && typeof opts.requestRenkoInputs === 'object' ? opts.requestRenkoInputs : null
     /** ⛔ W1 (review, 2026-11-02) — THE RUNTIME LANE'S OBJECT DOOR. Set by
      *  `pineRuntimeFrontend.js` when it builds a drawing script's values
      *  (`atObjectDoor`: `runtimeColumns.js::probeObjectRuntime` /
@@ -16363,12 +16360,10 @@ export class Resolver {
     const style = this.stringValueOf(given.style)
     if (typeof style !== 'string' || !style) return null
     let box = null
-    const held = this.inputValues
-    if (!held) this.inputValues = this.renkoInputValues
     try { const f = this.resolve(given.param); box = f && f.type === 'num' ? Number(f.value) : null } catch (e) {
       if (isStackOverflow(e)) throw e
       box = null
-    } finally { this.inputValues = held }
+    }
     if (!(Number.isFinite(box) && box > 0)) return null
     return { style, box }
   }
