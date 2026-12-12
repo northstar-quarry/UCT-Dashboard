@@ -29,13 +29,13 @@ import { workPulse } from '../workPulse.js'
 import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS } from '../ast/objectProgram.js'
-import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$ } from './taintTags.js'
+import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$, taintArray as taintArray$, storedContainer as storedContainer$ } from './taintTags.js'
 import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, requestRegionScopeOf as requestRegionScopeOf$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
 
 export { TAG }
 
 export function executeTainted(program, ctx, limits, opts) {
-  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$
+  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$, taintArray = taintArray$, storedContainer = storedContainer$
   // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
   if (opts && (opts.resume || opts.probe || opts.realtime || Number.isInteger(opts.checkpointAt) || opts.entry !== undefined)) {
     throw new VmError('runtime:taint — a taint run is a whole top-level run (no resume, probe, checkpoint, realtime or request entry)')
@@ -338,13 +338,17 @@ export function executeTainted(program, ctx, limits, opts) {
   }
   // ─── START-TAINT (generated, `app/scripts/gen-vm-taint.mjs`) — THE TAGS, one byte beside every value ───
   const TG = opts && opts.taint && typeof opts.taint === 'object' ? opts.taint : {}
-  // a column's tag (part 2: one per column, from `taintTags.js::columnTagsOf`); unnamed: T (fail closed)
-  const colTag = new Uint8Array(columns.length).fill(2)
+  // a column's tags, a byte a bar (part 3, `taintColumns.js`; one tag stands for every bar); unnamed: T (fail closed)
+  const colT = columns.map(() => new Uint8Array(ctx.bars).fill(2))
   if (TG.columnTags !== undefined) {
     if (!TG.columnTags || TG.columnTags.length !== columns.length) {
       throw new VmError(`runtime:taint — ${columns.length} columns and ${TG.columnTags ? TG.columnTags.length : 0} column tags`)
     }
-    for (let i = 0; i < columns.length; i += 1) { const t = TG.columnTags[i]; colTag[i] = t === 0 || t === 1 ? t : 2 }
+    for (let i = 0; i < columns.length; i += 1) {
+      const t = TG.columnTags[i]
+      if (t instanceof Uint8Array && t.length === ctx.bars) colT[i] = t
+      else colT[i].fill(t === 0 || t === 1 ? t : 2)
+    }
   }
   const tTab = branchTableOf(program)
   const brJoin = tTab.brJoin
@@ -372,7 +376,14 @@ export function executeTainted(program, ctx, limits, opts) {
   let rJT = -3
   // ⭐ PERF: the implicit-flow work lives in `taintTags.js::taintBranch` and is handed this state, so no closure here
   // captures a tag array or `rTop`: the loop keeps them in registers, not context slots loaded per instruction
-  const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp }
+  // ⭐ part 3: how many known values each built-in's state has taken in a row (`WINDOW` / `CARRIED` / `CARRIED2` rules)
+  const winC = new Int32Array(winPlan.length)
+  const carC = new Uint8Array(carPlan.length)
+  const car2C = new Int32Array(car2Plan.length)
+  const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
+    stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
+    wb: 0, cb: 0, c2b: 0, sp: 0,
+    kinds: { init: OP.JUMP_IF_INIT, isContainer: (v) => Array.isArray(v) || isMatrix(v) || isMap(v) } }
   for (let bar = startBar; bar < runBars; bar += 1) {
     let extraRun = false
     if (broker) {
@@ -432,13 +443,13 @@ export function executeTainted(program, ctx, limits, opts) {
         case 4 /* OP.READ_SERIES_HIST */: ts[sp] = bar - b >= 0 ? 0 : 2;
           stack[sp++] = bar - b >= 0 ? series[a][bar - b] : NaN
           break
-        case 2 /* OP.READ_COLUMN */: ts[sp] = colTag[a]; stack[sp++] = columns[a][bar]; break
-        case 3 /* OP.READ_HIST */: ts[sp] = bar - b >= 0 ? colTag[a] : 2; {
+        case 2 /* OP.READ_COLUMN */: ts[sp] = colT[a][bar]; stack[sp++] = columns[a][bar]; break
+        case 3 /* OP.READ_HIST */: ts[sp] = bar - b >= 0 ? colT[a][bar - b] : 2; {
           const idx = bar - b
           stack[sp++] = idx >= 0 ? columns[a][idx] : NaN
           break
         }
-        case 56 /* OP.READ_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colTag[a] : 2 } {
+        case 56 /* OP.READ_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colT[a][bar - _n] : 2 } {
           const raw = stack[--sp]
           const n = Number.isNaN(raw) ? 0 : raw
           if (b < 0 && (!Number.isInteger(n) || n < 0)) {
@@ -541,17 +552,17 @@ export function executeTainted(program, ctx, limits, opts) {
         case 52 /* OP.LOAD_PERSIST */: ts[sp] = tp[persistBase + a]; stack[sp++] = persist[persistBase + a]; break
         case 93 /* OP.LOAD_GLOBAL_LOCAL */: ts[sp] = tl[a]; stack[sp++] = locals[a]; break
         case 94 /* OP.LOAD_GLOBAL_PERSIST */: ts[sp] = tp[a]; stack[sp++] = persist[a]; break
-        case 53 /* OP.STORE_PERSIST */: tp[persistBase + a] = rTop > 0 ? 2 : ts[sp - 1];
+        case 53 /* OP.STORE_PERSIST */: tp[persistBase + a] = rTop === 0 ? ts[sp - 1] : typeof stack[sp - 1] === 'object' && storedContainer(TS, stack[sp - 1], rTop) ? 0 : 2;
           persist[persistBase + a] = stack[--sp]
           initialised[persistBase + a] = 1
           break
         case 60 /* OP.JUMP */: pc = a; break
-        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
+        case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
           const t = stack[--sp]
           if (t !== t || t === 0) pc = a
           break
         }
-        case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } if (initialised[persistBase + a]) pc = b; break
+        case 62 /* OP.JUMP_IF_INIT */: if (!initialised[persistBase + a]) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: { const _f = program.functions[a]; const _nb = localsTop; for (let _k = 0; _k < _f.params; _k += 1) tl[_nb + _k] = ts[sp - _f.params + _k]; tl.fill(0, _nb + _f.params, _nb + _f.frameSize) } {
           const fn = program.functions[a]
           const site = program.callSites[b]
@@ -666,7 +677,7 @@ export function executeTainted(program, ctx, limits, opts) {
           stack[sp++] = v
           break
         }
-        case 77 /* OP.ARRAY */: if (ARRAY_FNS[program.arrayOps[a].fn].returns !== 'void') ts[sp - b] = 2; {
+        case 77 /* OP.ARRAY */: { const _f = program.arrayOps[a].fn; const _g = taintArray(TS, _f, ARRAY_FNS[_f], sp, b, rTop > 0); if (ARRAY_FNS[_f].returns !== 'void') ts[sp - b] = _g } {
           const op = program.arrayOps[a]
           const spec = ARRAY_FNS[op.fn]
           sp -= b
@@ -710,7 +721,7 @@ export function executeTainted(program, ctx, limits, opts) {
           sp -= 2
           recFieldSet(stack[sp], program.fieldNames[a], stack[sp + 1])
           break
-        case 73 /* OP.WINDOW */: ts[sp - (winPlan[windowBase + a].dynamic === true ? 2 : 1)] = 2; {
+        case 73 /* OP.WINDOW */: { const _wi = windowBase + a; const _w = winPlan[_wi]; const _y = _w.dynamic === true; const _p = sp - (_y ? 2 : 1); if (rTop > 0 || ts[_p] !== 0) winC[_wi] = 0; else if (Number.isFinite(stack[_p])) winC[_wi] += 1; ts[_p] = (!_y || ts[sp - 1] === 0) && winC[_wi] >= (_y ? stack[sp - 1] : _w.span) ? 0 : 2 } {
           const wi = windowBase + a
           const w = winPlan[wi]
           let span = w.span
@@ -794,14 +805,14 @@ export function executeTainted(program, ctx, limits, opts) {
           stack[sp++] = winReduce[wi](buf, 0, span - 1)
           break
         }
-                case 74 /* OP.CARRIED */: ts[sp - 1] = 2; {
+                case 74 /* OP.CARRIED */: { const _c = carriedBase + a; const _v = stack[sp - 1]; if (rTop > 0 || ts[sp - 1] !== 0) carC[_c] = 0; else if (Number.isFinite(_v) && _v !== 0) carC[_c] = 1; ts[sp - 1] = carC[_c] === 1 && carPlan[_c].fn === 'barssincePine' ? 0 : 2 } {
           const ci = carriedBase + a
           const v = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
-                case 90 /* OP.CARRIED2 */: ts[sp - (car2Spec[carried2Base + a].inputs === 3 ? 3 : 2)] = 2; {
+                case 90 /* OP.CARRIED2 */: { const _c = carried2Base + a; const _k = car2Spec[_c].inputs === 3 ? 3 : 2; const _v = stack[sp - _k]; if (rTop > 0 || ts[sp - _k] !== 0) car2C[_c] = 0; else if (Number.isFinite(_v) && _v !== 0) car2C[_c] = ts[sp - _k + 1] === 0 ? car2C[_c] + 1 : 0; ts[sp - _k] = car2Plan[_c].fn === 'valuewhen' && car2C[_c] > car2Plan[_c].n ? 0 : 2 } {
           const c2 = carried2Base + a
           const v2third = car2Spec[c2].inputs === 3 ? stack[--sp] : NaN
           const v2src = stack[--sp]

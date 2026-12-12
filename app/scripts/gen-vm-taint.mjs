@@ -42,14 +42,14 @@ export const TAG_RULES = Object.freeze({
   READ_SERIES: 'ts[sp] = 0;',
   READ_CLOCK: 'ts[sp] = 0;',
   SESSION: 'ts[sp] = 0;',
-  READ_COLUMN: 'ts[sp] = colTag[a];',
+  READ_COLUMN: 'ts[sp] = colT[a][bar];',
   // ── source 2: a history read before the run's first bar is T (another start holds that bar) ──
   READ_SERIES_HIST: 'ts[sp] = bar - b >= 0 ? 0 : 2;',
-  READ_HIST: 'ts[sp] = bar - b >= 0 ? colTag[a] : 2;',
+  READ_HIST: 'ts[sp] = bar - b >= 0 ? colT[a][bar - b] : 2;',
   // a dynamic offset: an O or T offset is T (`close[bar_index]` reaches the run's first bar); a C offset reads as
   // the value code does (`na` offset = this bar; a negative or fractional one is a deterministic `na`)
   READ_HIST_DYN: '{ const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; '
-    + 'ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colTag[a] : 2 }',
+    + 'ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colT[a][bar - _n] : 2 }',
   READ_SERIES_HIST_DYN: '{ const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; '
     + 'ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? 0 : 2 }',
   READ_HIST_SLOT: 'ts[sp] = b > committed ? 2 : th[histOffset[historyBase + a] + ((committed - b) % histPlan[historyBase + a].depth)];',
@@ -80,14 +80,17 @@ export const TAG_RULES = Object.freeze({
   LOAD_LOCAL: 'ts[sp] = tl[localsBase + a];',
   STORE_LOCAL: 'tl[localsBase + a] = rTop > 0 ? 2 : ts[sp - 1];',
   LOAD_PERSIST: 'ts[sp] = tp[persistBase + a];',
-  STORE_PERSIST: 'tp[persistBase + a] = rTop > 0 ? 2 : ts[sp - 1];',
+  // ⭐ part 4: `var a = array.new(…)` — the slot names one container from its initialiser on, whatever the start, and what
+  // an earlier start would have left in it is the CONTAINER's tag (`storedContainer`), which `array.clear` takes away
+  STORE_PERSIST: 'tp[persistBase + a] = rTop === 0 ? ts[sp - 1] '
+    + ': typeof stack[sp - 1] === \'object\' && storedContainer(TS, stack[sp - 1], rTop) ? 0 : 2;',
   LOAD_GLOBAL_LOCAL: 'ts[sp] = tl[a];',
   LOAD_GLOBAL_PERSIST: 'ts[sp] = tp[a];',
   // ── control: a T condition taints the branch's whole write set and opens a region until its join ──
   JUMP: '',
-  JUMP_IF_FALSE: 'if (ts[sp - 1] !== 0) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
+  JUMP_IF_FALSE: 'if (ts[sp - 1] !== 0) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
   // source 1: whether a `var` initialiser runs here is start-dependent (another start ran it on ITS first bar)
-  JUMP_IF_INIT: 'if (!initialised[persistBase + a]) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
+  JUMP_IF_INIT: 'if (!initialised[persistBase + a]) { TS.wb = windowBase; TS.cb = carriedBase; TS.c2b = carried2Base; TS.sp = sp; rTop = taintBranch(TS, pc - 1, localsBase, persistBase, bar, depth, rTop, sp); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 }',
   CALL: '{ const _f = program.functions[a]; const _nb = localsTop; '
     + 'for (let _k = 0; _k < _f.params; _k += 1) tl[_nb + _k] = ts[sp - _f.params + _k]; '
     + 'tl.fill(0, _nb + _f.params, _nb + _f.frameSize) }',
@@ -105,13 +108,26 @@ export const TAG_RULES = Object.freeze({
   // (3), requests (5) answer T ──
   OBJECT: 'if (objectOps[a].returns !== \'void\') ts[sp - b] = 2;',
   BROKER: 'if (brokerOps[a].returns !== \'void\') ts[sp - b] = 2;',
-  ARRAY: 'if (ARRAY_FNS[program.arrayOps[a].fn].returns !== \'void\') ts[sp - b] = 2;',
+  // ⭐ part 4: one tag per container, joined on every write; `clear` starts it again (`taintTags.js::taintArray`)
+  ARRAY: '{ const _f = program.arrayOps[a].fn; const _g = taintArray(TS, _f, ARRAY_FNS[_f], sp, b, rTop > 0); '
+    + 'if (ARRAY_FNS[_f].returns !== \'void\') ts[sp - b] = _g }',
   RECORD: 'ts[sp - b] = 2;',
   FIELD_GET: 'ts[sp - 1] = 2;',
   FIELD_SET: '',
-  WINDOW: 'ts[sp - (winPlan[windowBase + a].dynamic === true ? 2 : 1)] = 2;',
-  CARRIED: 'ts[sp - 1] = 2;',
-  CARRIED2: 'ts[sp - (car2Spec[carried2Base + a].inputs === 3 ? 3 : 2)] = 2;',
+  // ⭐ part 3: built-in state. A window keeps its last finite values: C once as many in a row as it reads were C (`winC`); a
+  // value not known, or a run steered by one, starts the count again
+  WINDOW: '{ const _wi = windowBase + a; const _w = winPlan[_wi]; const _y = _w.dynamic === true; const _p = sp - (_y ? 2 : 1); '
+    + 'if (rTop > 0 || ts[_p] !== 0) winC[_wi] = 0; else if (Number.isFinite(stack[_p])) winC[_wi] += 1; '
+    + 'ts[_p] = (!_y || ts[sp - 1] === 0) && winC[_wi] >= (_y ? stack[sp - 1] : _w.span) ? 0 : 2 }',
+  // bars since an event: C from the first event that is. Every other carried built-in never forgets (ruling 1)
+  CARRIED: '{ const _c = carriedBase + a; const _v = stack[sp - 1]; '
+    + 'if (rTop > 0 || ts[sp - 1] !== 0) carC[_c] = 0; else if (Number.isFinite(_v) && _v !== 0) carC[_c] = 1; '
+    + 'ts[sp - 1] = carC[_c] === 1 && carPlan[_c].fn === \'barssincePine\' ? 0 : 2 }',
+  // a value kept from an event: C once its occurrence, and every later one, was (the event and the value both)
+  CARRIED2: '{ const _c = carried2Base + a; const _k = car2Spec[_c].inputs === 3 ? 3 : 2; const _v = stack[sp - _k]; '
+    + 'if (rTop > 0 || ts[sp - _k] !== 0) car2C[_c] = 0; '
+    + 'else if (Number.isFinite(_v) && _v !== 0) car2C[_c] = ts[sp - _k + 1] === 0 ? car2C[_c] + 1 : 0; '
+    + 'ts[sp - _k] = car2Plan[_c].fn === \'valuewhen\' && car2C[_c] > car2Plan[_c].n ? 0 : 2 }',
   REQUEST: 'for (let _k = 0; _k < b; _k += 1) ts[sp - 1 + _k] = 2;',
   // ── outputs: an O plotted is T (ruling 2); an emit under a tainted branch taints that bar ──
   EMIT: 'outT[a][bar] = rTop > 0 ? 2 : tVal(ts[sp - 1]);',
@@ -127,13 +143,17 @@ export const TAG_RULES = Object.freeze({
 
 const SETUP = `  // ─── START-TAINT (generated, \`app/scripts/gen-vm-taint.mjs\`) — THE TAGS, one byte beside every value ───
   const TG = opts && opts.taint && typeof opts.taint === 'object' ? opts.taint : {}
-  // a column's tag (part 2: one per column, from \`taintTags.js::columnTagsOf\`); unnamed: T (fail closed)
-  const colTag = new Uint8Array(columns.length).fill(2)
+  // a column's tags, a byte a bar (part 3, \`taintColumns.js\`; one tag stands for every bar); unnamed: T (fail closed)
+  const colT = columns.map(() => new Uint8Array(ctx.bars).fill(2))
   if (TG.columnTags !== undefined) {
     if (!TG.columnTags || TG.columnTags.length !== columns.length) {
       throw new VmError(\`runtime:taint — \${columns.length} columns and \${TG.columnTags ? TG.columnTags.length : 0} column tags\`)
     }
-    for (let i = 0; i < columns.length; i += 1) { const t = TG.columnTags[i]; colTag[i] = t === 0 || t === 1 ? t : 2 }
+    for (let i = 0; i < columns.length; i += 1) {
+      const t = TG.columnTags[i]
+      if (t instanceof Uint8Array && t.length === ctx.bars) colT[i] = t
+      else colT[i].fill(t === 0 || t === 1 ? t : 2)
+    }
   }
   const tTab = branchTableOf(program)
   const brJoin = tTab.brJoin
@@ -161,7 +181,14 @@ const SETUP = `  // ─── START-TAINT (generated, \`app/scripts/gen-vm-taint
   let rJT = -3
   // ⭐ PERF: the implicit-flow work lives in \`taintTags.js::taintBranch\` and is handed this state, so no closure here
   // captures a tag array or \`rTop\`: the loop keeps them in registers, not context slots loaded per instruction
-  const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp }
+  // ⭐ part 3: how many known values each built-in's state has taken in a row (\`WINDOW\` / \`CARRIED\` / \`CARRIED2\` rules)
+  const winC = new Int32Array(winPlan.length)
+  const carC = new Uint8Array(carPlan.length)
+  const car2C = new Int32Array(car2Plan.length)
+  const TS = { tl, tp, theld, outT, iterT, brW, brJoin, siteW, rBr, rJoin, rDepth, rSp, ts, winC, carC, car2C, code,
+    stack, locals, persist, hist: boxedRings ? hist : null, arrayOps: program.arrayOps, arrayFns: ARRAY_FNS, boxes: new WeakMap(),
+    wb: 0, cb: 0, c2b: 0, sp: 0,
+    kinds: { init: OP.JUMP_IF_INIT, isContainer: (v) => Array.isArray(v) || isMatrix(v) || isMap(v) } }
 `
 
 const PROLOGUE = `  // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
@@ -194,7 +221,7 @@ export const ANCHORS = Object.freeze([
 ])
 
 /** The tag algebra's functions the rules call (`taintTags.js`), bound to locals once per run (see `generateVmTaint`). */
-const TAINT_FNS = ['tRange', 'branchTableOf', 'taintBranch']
+const TAINT_FNS = ['tRange', 'branchTableOf', 'taintBranch', 'taintArray', 'storedContainer']
 
 /** ⭐ PERF (e105): the per-opcode joins are INLINED, not called. `execute` is one function of ~1,500 lines, and
  *  TurboFan inlines calls into it only up to a cumulative bytecode budget: 22 more call sites (one per arithmetic or
