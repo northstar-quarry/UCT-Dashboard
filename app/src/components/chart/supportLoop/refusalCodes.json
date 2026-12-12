@@ -433,6 +433,7 @@
   "script:deadline",
   "script:forming-drawings",
   "script:memory",
+  "script:newest-bars",
   "script:object",
   "script:object-cap",
   "script:object-future",

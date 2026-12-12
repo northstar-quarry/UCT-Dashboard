@@ -3774,18 +3774,22 @@ def one_sided_ask(message: Any) -> bool:
 
 def _abs_of_a_distance(node: Any) -> bool:
     """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
-    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
-    def walk(n: Any):
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one. ⛔⛔ (2026-12-12, canary state_machine-007: 3 of 3
+    hits in four arms were false) Nor is abs(state): a running value (`accum`) HOLDS a state built from a distance, it
+    is not one, so abs(trend) < 1 ("neutral") is never read through to the price inside it."""
+    def walk(n: Any, into_state: bool = True):
         if isinstance(n, Mapping):
             yield n
+            if not into_state and n.get("type") == "call" and n.get("name") == "accum":
+                return
             for v in n.values():
-                yield from walk(v)
+                yield from walk(v, into_state)
         elif isinstance(n, list):
             for v in n:
-                yield from walk(v)
+                yield from walk(v, into_state)
     for n in walk(node):
         if n.get("type") == "call" and n.get("name") == "abs":
-            inner = list(walk(n.get("args") or []))
+            inner = list(walk(n.get("args") or [], into_state=False))
             has_price = any(x.get("type") == "series" for x in inner)
             has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
             if has_price and has_line:
