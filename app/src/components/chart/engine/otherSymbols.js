@@ -350,7 +350,19 @@ function witnessRowsOf(rows) {
   }
   return Object.freeze(out)
 }
+/** ⭐⭐ (2026-12-12) OTHER SPELLINGS OF THE SAME SERIES: a row's `aliases` names the spellings TradingView serves the same bars
+ *  under, each with the capture that shows it (`vw-index-names`, `vw-index-names-own-tf`). `spelling → row`, the row's own
+ *  object, so a script mixing two spellings reads one series. ⛔ `TVC:DJI` is another series and `INDEX:ADVN` / `INDEX:DECN`
+ *  another count (same captures): neither is an alias, and both refuse. */
+function witnessAliasesOf(byRow) {
+  const out = {}
+  for (const row of Object.values(byRow)) {
+    for (const [k, how] of Object.entries(row.aliases || {})) if (typeof how === 'string' && how.trim()) out[k.trim().toUpperCase()] = row
+  }
+  return Object.freeze(out)
+}
 let _witnessRows = witnessRowsOf(REQUEST_WITNESSES && REQUEST_WITNESSES.rows)
+let _witnessAliases = witnessAliasesOf(_witnessRows)
 
 /** ⭐⭐ T4 E2 — the `event` rows, by family (`earnings` / `dividends` / `splits`): the timeframes E0's captures
  *  witness the placement on, and the capture. ⛔ Read only for a read the parse rewrite made (`EVENT_VENUE`). */
@@ -382,6 +394,7 @@ export function requestWitnessRows() { return _witnessRows }
  *  witnessed row exactly as the landed capture's one data edit writes it. */
 export function setRequestWitnessRows(rows) {
   _witnessRows = witnessRowsOf(rows || (REQUEST_WITNESSES && REQUEST_WITNESSES.rows))
+  _witnessAliases = witnessAliasesOf(_witnessRows)
   _eventRows = eventRowsOf(rows || (REQUEST_WITNESSES && REQUEST_WITNESSES.rows))
 }
 
@@ -390,7 +403,7 @@ export function witnessRowOf(venue, ticker) {
   const v = String(venue == null ? '' : venue).trim().toUpperCase()
   const t = String(ticker || '').trim().toUpperCase()
   if (!v || v === '?' || v.startsWith('@') || !t) return null
-  return _witnessRows[`${v}:${t}`] || null
+  return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || null
 }
 
 /** ⭐ RS RATING L6b — a Pine seed's spelling, `SEED_<SOURCE>:<SYMBOL>`. */
@@ -636,6 +649,14 @@ export function heldSessionsRung(sessions) {
  *  (`interpret.js::isoDay` reads unix seconds, a `YYYYMMDD` int or an ISO day — an index's
  *  daily bars carry unix seconds at the session's UTC midnight, a stock's an ISO date), then
  *  placed by the row's `alignment`. A bar whose day cannot be read is dropped, never guessed. */
+/** Is there a weekday strictly between two ISO days (a market holiday between two sessions)? */
+function weekdayBetween(a, b) {
+  for (let d = nextDayOf(a), k = 0; d < b && k < 15; d = nextDayOf(d), k += 1) {
+    const w = new Date(`${d}T00:00:00Z`).getUTCDay()
+    if (w !== 0 && w !== 6) return true
+  }
+  return false
+}
 export function witnessedBarsOf(row, bars, own = null) {
   const keyed = []
   for (const b of bars) {
@@ -649,7 +670,12 @@ export function witnessedBarsOf(row, bars, own = null) {
   if (row.alignment !== WITNESS_ALIGNMENTS.PREVIOUS_SESSION) return keyed
   // each bar is read on the NEXT session; the newest has none yet, so nothing reads it
   const out = []
-  for (let j = 0; j + 1 < keyed.length; j += 1) out.push({ ...keyed[j], t: keyed[j + 1].t })
+  for (let j = 0; j + 1 < keyed.length; j += 1) {
+    // ⛔ (2026-12-12) `holidaySessionsSince`: the series trades on market holidays (VIX, since 2022) and our store holds no
+    // such bar, so the session after one reads a value we do not have: no row there, and the read is withheld on that bar
+    if (row.holidaySessionsSince && keyed[j + 1].t >= row.holidaySessionsSince && weekdayBetween(keyed[j].t, keyed[j + 1].t)) continue
+    out.push({ ...keyed[j], t: keyed[j + 1].t })
+  }
   // ⭐⭐ RS RATING L11 PR 2 — EXCEPT ON THE CHART'S NEWEST BAR (`newestOwnPeriodOf`): there the newest
   // held row is read by the bar of its OWN session, in place of the previous session's row
   const newest = keyed[keyed.length - 1]
@@ -1269,6 +1295,12 @@ export function staticallyUnservable(ticker, venue) {
  *  goes to `staticallyUnservable` (punctuation, a bare index / pair / foreign spelling).
  *  ONE helper for the host translator (a spelling it cannot even turn into a listing)
  *  and the runtime lane (which would otherwise take any string), so both refuse by name. */
+/** ⛔ Names that LOOK like a series we hold and are not (`vw-index-names`, 8,526 daily bars, 2026-12-12). */
+const LOOKALIKE_NAMES = Object.freeze({
+  'TVC:DJI': 'is not the Dow Jones average\'s official close on TradingView: it differs on nearly every day',
+  'INDEX:ADVN': 'counts other stocks than the NYSE advancing issues we hold: it differs on every day',
+  'INDEX:DECN': 'counts other stocks than the NYSE declining issues we hold: it differs on every day',
+})
 export function spellingUnservable(raw) {
   const s = String(raw == null ? '' : raw).trim().toUpperCase()
   if (!s) return null
@@ -1301,6 +1333,10 @@ export function spellingUnservable(raw) {
   // ⭐⭐ T4 B2 — a `USI:` spelling with no row: refused by its own name, never as a foreign exchange
   const usi = m && venue === BREADTH_VENUE ? breadthStaticRefusal(ticker, OTHER_SYMBOL_REFUSAL) : null
   if (usi) return { ticker: s, ...usi }
+  if (Object.hasOwn(LOOKALIKE_NAMES, s)) {
+    return { ticker: s, code: OTHER_SYMBOL_REFUSAL.VENUE_FOREIGN, reason: `\`${s}\` ${LOOKALIKE_NAMES[s]}, so what this indicator `
+      + 'draws from it is not computed.' }
+  }
   if (m && !US_EQUITY_VENUES.has(venue)) {
     const notYet = BREADTH_SHAPE.test(ticker)
       ? ' It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet.'
