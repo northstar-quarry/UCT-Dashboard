@@ -8,6 +8,9 @@
 //   H6 (review of #4762, LOW 1) the LAYER'S OWN state decides, never the effective one: a front chart on a hidden kept board
 //      (and a chart on the board's own handle) keeps the device out; a hidden layer on that board lets it in; the front slot
 //      hidden by a flip on the shown board lets it in
+//   (2026-12-12, merged with feat/wm-reads-on) H2 / H3 / H4 / H6's saved copy was saved SINCE THE CLOSE and noted by persist
+//      (a mem record, hydrateMem): one behind the close a chart refuses for its age (deviceStore/fresh.savedWmBehind), and the
+//      device's copy takes its place on screen too (persist.deviceOverSavedWm W4). Here the rule under test is `_seen` alone.
 //   H5 the hidden layer's reader (useBarSnapshot on a current layer) draws the joined copy at the next quiet moment, though
 //      it drew a change just before (its re-renders are rate limited: forwardWhileCurrent's gap), so a press finds it current
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -42,20 +45,23 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true) })
 afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
 
-function boot() {
+function boot({ current = false } = {}) {
   const got = rows(GOOD)
   const hit = { n: 30, rows: got, through: THROUGH, savedAt: THROUGH * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: 6 }
   const dev = { copy: hit, wait: null }
   const device = { peek: vi.fn(() => null), read: vi.fn(async () => { if (dev.wait) await dev.wait; return dev.copy }) }
+  // (`current`) the saved copy, saved an hour ago (after Tuesday's close), read in through persist so its saved time is noted
+  const record = { bars: rows(OLD), savedAt: NOW - 3600e3, meta: { v: 1, key: K, cacheKey: 'k', historyRev: 5 } }
   const store = createBarStore({
     request: vi.fn(() => new Promise(() => {})), device, history: null,      // the server never answers: only the device moves it
-    io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    io: { ...(current ? { memPeekEntry: () => record } : {}), idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   // the saved copy (this browser's, last week): no server answer this life
-  store.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, gen: store.registry.getSnapshot(K).gen, payload: { sym: 'AAA', bars: rows(OLD), saved_at: NOW - 20 * 3600e3, history_rev: 5, cache_key: 'k' } })
+  if (current) store.persist.hydrateMem(K)
+  else store.registry.dispatch(K, { type: ACTION.IDB_HIT, key: K, gen: store.registry.getSnapshot(K).gen, payload: { sym: 'AAA', bars: rows(OLD), saved_at: NOW - 20 * 3600e3, history_rev: 5, cache_key: 'k' } })
   const s0 = store.peek(K)
-  expect([s0.source, s0.restSeen], 'NON-VACUITY: a saved copy').toEqual(['idb', false])
+  expect([s0.source, s0.restSeen], 'NON-VACUITY: a saved copy').toEqual([current ? 'mem' : 'idb', false])
   const closes = () => { const s = store.peek(K); return [...s.bars.map((b) => b.c), ...(s.developing ? [s.developing.c] : [])] }
   const press = async () => { await store.persist.refreshDevice(K, { urgent: true }); await vi.advanceTimersByTimeAsync(5) }
   return { store, device, dev, hit, s0, closes, press }
@@ -72,7 +78,7 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     off(); w.store.dispose()
   })
   it('H2 a shown chart\'s subscribe does not, nor does a press\'s read: the saved copy stands', async () => {
-    const w = boot()
+    const w = boot({ current: true })
     const off = w.store.subscribe(K, () => {})
     await vi.advanceTimersByTimeAsync(50)
     await w.press()
@@ -81,7 +87,7 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     off(); w.store.dispose()
   })
   it('H3 held by a shown chart AND a hidden layer: seen, no read; the shown chart gone, it reads', async () => {
-    const w = boot()
+    const w = boot({ current: true })
     const offShown = w.store.subscribe(K, () => {})
     const offHidden = w.store.subscribe(K, () => {}, { hidden: true })
     await vi.advanceTimersByTimeAsync(50)
@@ -95,7 +101,7 @@ describe('a key only a hidden layer holds: the device read goes', () => {
     offHidden(); w.store.dispose()
   })
   it('H4 setHidden counts a layer out when hidden and in when shown again', async () => {
-    const w = boot()
+    const w = boot({ current: true })
     w.dev.copy = null                                                   // no device copy at the subscribe
     const off = w.store.subscribe(K, () => {}, { hidden: true })
     await vi.advanceTimersByTimeAsync(50)
@@ -114,7 +120,7 @@ describe('a key only a hidden layer holds: the device read goes', () => {
   })
   it('H6 a front chart on a hidden kept board keeps the device out; a hidden layer on it does not', async () => {
     for (const [name, seen] of [['front slot', true], ['board handle', true], ['hidden layer', false]]) {
-      const w = boot()
+      const w = boot({ current: true })
       const board = createBoardVisibility({ layer: true, current: true, kept: true })
       const slot = name === 'board handle' ? board : createBoardVisibility({ layer: true, current: true, parent: board })
       if (name === 'hidden layer') slot.set('hidden')
