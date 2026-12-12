@@ -461,9 +461,11 @@ describe('⛔ the writer census (2a-12)', () => {
     // ⚠️ PINNED BY NAME, not by number alone: a renamed writer and a new one both show here.
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
-      'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceHidden', 'setInstanceInput',
-      'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
+      'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceGuideLines', 'setInstanceHidden', 'setInstanceInput',
+      'setInstanceLabelSpacing', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceVisibility',
     ])
+    // setInstanceGuideLines (2026-12-12): "Guide lines", an indicator's fixed levels on or off, railed in houseLines.test.js.
+    // setInstanceLabelSpacing (2026-12-12): "Label spacing", railed in objectLabelSpread.test.js.
     // setInstanceAvoidLabelOverlap (visual step 16, 2026-12-09): the opt-in "Avoid label overlap", railed in
     // labelOverlapOptIn.test.jsx.
     // setInstancePlotLineStyle (visual step 7, 2026-12-08): one output's own Line style in the settings panel,

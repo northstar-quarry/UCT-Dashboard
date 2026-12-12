@@ -123,8 +123,6 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              # (round 6, T077 / coordinator's ruling) an earlier value claimed of this bar's: soft
                              # everywhere, the assumption sentence cut and a label's read said
                              "envelope:prior-as-current",
-                             # (2026-12-06, coordinator ruling, a7d0f39) lines on scales 10x apart in one new pane
-                             "envelope:mixed-scale",
                              # (2026-12-07, self-verification) a new build that does not do what was asked on real bars
                              "envelope:self-verify",
                              # (2026-12-11, REPORT-1200 follow-up edits) an add that took away something drawn: the

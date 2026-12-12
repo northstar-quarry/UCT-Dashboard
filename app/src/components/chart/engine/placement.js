@@ -179,6 +179,7 @@ const FALLBACK_BAND = Object.freeze({ top: 0.82, bottom: 0 })
  * starts costing the plot more than it buys the reading.
  */
 export const PANE_BAND = Object.freeze({ top: 0.16, bottom: 0.1 })
+const RANGE_BAND = Object.freeze({ top: 0.08, bottom: 0.05 })
 
 /**
  * The id of the scale the CANDLES own — what a price overlay must bind to.
@@ -955,7 +956,8 @@ export function resolvePlacement(instance, def, ctx) {
       // Rebuilt per call, never the frozen singleton: `scaleOptions` is handed
       // straight to `applyOptions`, and a caller that mutated it would poison
       // every later resolve.
-      scaleOptions: { borderVisible: false, scaleMargins: { ...PANE_BAND }, ...range },
+      // a formula's whole declared range sits just inside its pane: the wider band labelled an RSI's axis 120
+      scaleOptions: { borderVisible: false, scaleMargins: { ...(fixed && def.compute && def.compute.kind === 'ast' ? RANGE_BAND : PANE_BAND) }, ...range },
       autoscale: 'default',
       ...(fixed ? { autoscaleRange: fixed } : {}),
       // ⭐ THE PANE'S OWN AXIS CARRIES THE INDICATOR'S LAST VALUE, in a tag, in the

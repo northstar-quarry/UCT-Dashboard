@@ -33,8 +33,7 @@ DECLARED = {
     "api/services/setup_history_calc.py": ("native", 1),
     # (2026-12-02 variety set) the door's shape probe (`holds_on_two_bars_in_a_row`): the model's member-typed condition
     # on seeded probe bars, to tell an event from a state, never a Pine document
-    # (2026-12-06, mixed-scale gate) +1: a new pane's model-built output trees on probe bars, to compare sizes
-    "api/services/definition_conversation.py": ("native", 2),
+    "api/services/definition_conversation.py": ("native", 1),
 }
 LANE_NAMES = {"ast_interpret", "_lane", "_ai", "A"}
 

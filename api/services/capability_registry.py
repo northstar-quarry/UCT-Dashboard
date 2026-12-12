@@ -26,7 +26,7 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +224,34 @@ def false_limits(text: Any, lane: str) -> List[Dict[str, Any]]:
 def lane_limits(text: Any, lane: str) -> List[Dict[str, Any]]:
     """The claims of ``text`` that are ``lane``'s own limit and another lane draws (a hand-off, never a refusal)."""
     return [c for c in claims(text, lane) if c["verdict"] == LANE_LIMIT and c["lane"] == lane]
+
+
+# ── what a request NEEDS of its lane (2026-12-11) ────────────────────────────────────────────────────────────────────
+def needs() -> List[Dict[str, Any]]:
+    """The registry's declared needs, each with the lanes that hold it ([] when the registry cannot be read)."""
+    return [n for n in (registry() or {}).get("needs") or [] if isinstance(n, Mapping) and n.get("id")]
+
+
+def capable_lanes(need_id: Any) -> Tuple[str, ...]:
+    """The lanes that hold the need, () for an id the registry does not know."""
+    need = next((n for n in needs() if n["id"] == need_id), None)
+    return tuple(k for k in LANES if need is not None and (need.get(k) or {}).get("status") == YES)
+
+
+def beyond(lane: str, need_id: Any) -> bool:
+    """Is this a declared need ``lane`` does not hold and another lane does?"""
+    able = capable_lanes(need_id)
+    return bool(able) and lane not in able
+
+
+def need_gates(lane: str) -> frozenset:
+    """The door's gates that say a request needs something ``lane`` does not hold and another lane does."""
+    return frozenset(g for n in needs() if beyond(lane, n["id"]) for g in n.get("gates") or ())
+
+
+def needs_text(lane: str) -> str:
+    """The needs ``lane`` does not hold, as "`id` (what it is)", for its instructions and its repairs."""
+    return "; ".join(f"`{n['id']}` ({n['what']})" for n in needs() if beyond(lane, n["id"]))
 
 
 def trace_entry(items: List[Mapping[str, Any]]) -> List[Dict[str, str]]:

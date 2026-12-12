@@ -796,7 +796,9 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
         return str(said or "")
     if isinstance(trace, dict):
         trace["kept"] = KEPT_LINE.format(kept=kept, total=total)
-    return said_with_line(said, REWROTE_LINE, cap) if kept < total * REWROTE_SHARE else str(said or "")
+    # a script of two or three lines is read at a glance: one line changed in it is no rewrite (the repair's own floor)
+    rewrote = total >= REWRITE_MIN_LINES and kept < total * REWROTE_SHARE
+    return said_with_line(said, REWROTE_LINE, cap) if rewrote else str(said or "")
 
 
 def formula_only_data_line() -> str:
@@ -873,9 +875,41 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
     return out
 
 
+#: ⭐⭐ (2026-12-12, set A: 13 first replies written as a change of a version nobody saw: "The stop is now drawn as a
+#: line", "Added the divergence part", "score line is gone") A FIRST BUILD'S REPAIR ROUND IS NO EDIT. The member never saw
+#: the draft a repair note answers, yet the repaired reply was written as a change of it. Every repair round of a first
+#: build (no `<current_script>` in the request) says so, in a text block of its own after the FIRST repair note: it never moves,
+#: so a later request still begins with the earlier one exactly as it was sent (`tests/test_door_append_only.py`).
+FIRST_DRAFT_NOTE = ("The member has not seen any earlier draft of this script. Write `reply` as a description of the whole "
+                    "indicator as it stands: what it draws, where, how to read it and its settings. Never describe it as "
+                    "a change from a draft.")
+
+
+def first_draft_noted(messages: Any) -> Any:
+    """``messages`` with `FIRST_DRAFT_NOTE` after its first repair note when the request is a FIRST build (its first
+    user turn carries no `<current_script>`). A new list, the given one never changed; anything else as it came."""
+    try:
+        if not isinstance(messages, list) or len(messages) < 2:
+            return messages
+        head = messages[0].get("content")
+        text = head if isinstance(head, str) else " ".join(str(b.get("text") or "") for b in head if isinstance(b, dict))
+        if "<current_script>" in text:
+            return messages
+        for i, m in enumerate(messages):
+            blocks = m.get("content") if m.get("role") == "user" else None
+            if isinstance(blocks, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error")
+                                                for b in blocks):
+                noted = {**m, "content": blocks + [{"type": "text", "text": FIRST_DRAFT_NOTE}]}
+                return messages[:i] + [noted] + messages[i + 1:]
+        return messages
+    except Exception:                                  # noqa: BLE001 -- the request as it was
+        return messages
+
+
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     from api.services.definition_conversation import door_create
+    messages = first_draft_noted(messages)
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(
         _get_anthropic_client(),
@@ -990,6 +1024,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     lookahead_repaired = False      # ⭐⭐ (2026-12-03, frontier F036) the prior-day read's one soft repair
     rewrite_repaired = False
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
+    named_pine_repaired = False     # (2026-12-11) the one repair a declined Pine build the member named may cost
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
@@ -1000,6 +1035,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
             verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
                                                           runtime_permitted=_rd.pane_permitted(None, user_id))
+            if prior:
+                # (2026-12-12) an edit never recolours the member's own script: how it already reads is not this turn's
+                verdicts[pine].advice = [f for f in verdicts[pine].advice
+                                         if f.code != door_self_verify.TEXT_UNREADABLE]
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
         # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)
@@ -1254,6 +1293,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if read_guarded != pine:
             trace["script"]["empty_array_reads"] = True
             pine = read_guarded
+        # ⭐⭐ (2026-12-12, lane V, dev set A) and a table cell with no text colour, which Pine draws near-black, is given
+        # one that reads on its background, with no call; a cell the member's own script already held is never touched
+        inked = pine_authoring.name_cell_text_colours(pine, (prior or {}).get("source"))
+        if inked != pine:
+            trace["script"]["cell_text_colour"] = True
+            pine = inked
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
@@ -1313,10 +1358,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue
             from api.services import definition_conversation as _dcp
-            if (not strategy and not limit_repaired and tool_use_id and attempts < MAX_SCRIPT_CALLS
+            if (not strategy and not named_pine_repaired and tool_use_id and attempts < MAX_SCRIPT_CALLS
                     and _dcp.asks_for_pine(message) and not data_catalogue.impossible_asked(message)
                     and _dcp.another_call_fits()):      # (never argued with over what no lane serves)
-                limit_repaired = True
+                named_pine_repaired = True
                 trace["script"]["named_pine_repaired"] = True
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,

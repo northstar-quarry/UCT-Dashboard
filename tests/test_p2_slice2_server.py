@@ -138,13 +138,34 @@ def test_PREFLIGHT_other_symbol_ZERO_calls_ZERO_cost_through_the_endpoint(conv, 
         assert leak not in body["reason"].replace("symbol", "")
 
 
-def test_PREFLIGHT_other_timeframe_ZERO_calls(conv, model, http):
-    client = model([])
-    # ⭐ PHASE 5: a HIGHER timeframe is authorable; a LOWER one is still refused.
+def test_PREFLIGHT_a_named_lower_timeframe_REACHES_the_model(conv, model, http):
+    # ⭐⭐ (2026-12-11, lane L) this pinned the pre-flight's word-matched LOWER-timeframe refusal, which was the bug: it
+    # answered servable asks ("mark daily bars where the weekly chart made an inside week" on a weekly chart) with zero
+    # calls. A named timeframe is the model's to read; the post-call scope gates bound what is built.
+    client = model([emits(env(1, [], disposition="answer", reply="It reads this chart's daily bars.")),
+                    emits(env(1, [], disposition="answer", reply="It reads this chart's daily bars."))])
     body = http.post(ENDPOINT, json={"message": "on the 5 minute timeframe",
                                      "view": ema_view(1), "chart": {"sym": "AAPL", "tf": "D"}}).json()
-    assert body["gate"] == "unsupported:other-timeframe" and body["attempts"] == 0
-    assert "5-minute" in body["reason"] and "daily" in body["reason"] and client.calls == []
+    assert not body.get("preflight") and body.get("gate") != "unsupported:other-timeframe", body
+    assert len(client.calls) >= 1
+
+
+@pytest.mark.parametrize("message,code", [("use the 3 hour bars", "180"), ("use the 1 minute bars", "1")])
+def test_a_timeframe_the_door_CANNOT_serve_gets_an_honest_answer_after_the_model_call(conv, model, http, message, code):
+    """(2026-12-11, lane L) The pre-flight no longer refuses a timeframe, so the gates behind the model call must: a
+    tree that reads a timeframe UCT does not serve is never applied, and the member is told why in plain words. The
+    model's own honest `unsupported` answer reaches the member as it is."""
+    tree = {"type": "tf", "value": code, "args": [{"type": "series", "name": "close"}]}
+    bad = env(1, [{"op": "set_output_tree", "output": "value", "tree": tree}], disposition="change", reply="Done.")
+    client = model([emits(bad), emits(bad)])
+    body = http.post(ENDPOINT, json={"message": message, "view": ema_view(1), "chart": {"sym": "AAPL", "tf": "5"}}).json()
+    assert len(client.calls) >= 1 and not body.get("preflight")
+    assert body["ok"] is False and "envelope" not in body
+    assert body["gate"] == "unsupported:timeframe" and "timeframe" in body["reason"], body
+    said = "UCT has no 3-hour bars here. I can read 2-hour or 4-hour bars instead."
+    client = model([emits(env(1, [], disposition="unsupported", reply=said))])
+    body = http.post(ENDPOINT, json={"message": message, "view": ema_view(1), "chart": {"sym": "AAPL", "tf": "5"}}).json()
+    assert len(client.calls) == 1 and body["disposition"] == "unsupported" and said in body["reply"]
 
 
 def test_PREFLIGHT_does_not_touch_an_AMBIGUOUS_request(conv, model, http):
