@@ -22,7 +22,7 @@
 // is skipped by the engine (`runtime-lane`), and stays skipped here: nothing is said about its drawings.
 // ⛔ NEVER THROWS: a drawing question that fails is `drawings: null`, and the door then says nothing about drawings.
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
-import { answer as engineAnswer, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
+import { answer as engineAnswer, checkedOf, columnsFrom, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
 import { computeHeadless, headlessContextOf } from '../../engine/headlessCompute.js'
 import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermission.js'
@@ -172,8 +172,6 @@ export function drawingsOf(source, bars, where = {}, supply = {}) {
 // `runtime-lane` skip the script is computed by the SAME exported `columnsOf` / `metaOf` (`computeHeadless`, the chart's
 // one run for either lane). ⛔ The engine is not changed. ⛔ Not permitted, nothing changes: the skip stands.
 
-const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-
 /** Did the server send the other symbols' bars (`otherBars`)? */
 const isSupplied = (req) => !!(req && req.otherBars && typeof req.otherBars === 'object')
 
@@ -197,7 +195,7 @@ function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, lis
     // ⭐⭐ a strategy document is handed the chart's window, and only a strategy (`binder.js`, `isStrategyWindowDefinition`):
     // ⚰️ without it every Pine strategy was told "the chart refuses to draw it" where the member's chart draws it
     const window = isStrategyWindowDefinition(def) ? { historyWindowBars, listingDepthBars } : {}
-    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...window, ...supply })
+    out = computeHeadless(checkedOf(def), bars, { tf, symbol: symbolOf({ sym, exchange }), events: true, historyFromListing: true, ...window, ...supply })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -206,9 +204,7 @@ function runtimeColumnsOf(def, bars, { sym, tf, exchange, historyWindowBars, lis
     const message = out && out.refusal && typeof out.refusal.message === 'string' ? out.refusal.message.slice(0, 300) : ''
     return { skip: (out && out.refusal && out.refusal.code) || 'refused', ...(message ? { why: message } : {}) }
   }
-  const columns = {}
-  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
-  return { columns }
+  return { columns: columnsFrom(def, out) }
 }
 
 /** The run of a script the chart door hands to the runtime lane, in `doorVerifyEntry.answer`'s shape, or a skip. */
@@ -273,14 +269,12 @@ function definitionOf(req, where) {
 function suppliedColumns(def, bars, where, req) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf: where.tf, symbol: symbolOf(where), events: true, ...supplyOf(req) })
+    out = computeHeadless(checkedOf(def), bars, { tf: where.tf, symbol: symbolOf(where), events: true, ...supplyOf(req) })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
   if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
-  const columns = {}
-  for (const o of [...out.outputs, ...(out.events || [])]) columns[o.key] = o.values.map(finiteOrNull)
-  return { columns }
+  return { columns: columnsFrom(def, out) }
 }
 
 /** A build that reads other symbols: the keys it needs (no `otherBars` yet), or its run with them. null otherwise. */
