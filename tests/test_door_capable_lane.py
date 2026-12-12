@@ -65,7 +65,8 @@ def test_THE_REGISTRY_says_which_lanes_hold_each_need():
 
 def test_every_gate_a_need_names_hands_the_turn_to_a_script_lane():
     gates = reg.need_gates("formula")
-    assert {dc.COLUMN_CAP_GATE, dc.RUNNING_MEMORY_GATE, dc.RUNNING_VALUE_GATE} <= gates <= dc.SCRIPT_LANE_GATES
+    assert {dc.COLUMN_CAP_GATE, dc.RUNNING_MEMORY_GATE} == gates and gates < dc.SCRIPT_LANE_GATES
+    assert gates <= dc._TERMINAL_GATES                        # never repaired into a smaller build first
     assert gates <= dc.BENCH_SCRIPT_GATES and all(g in dc.REFUSALS for g in gates)
 
 
@@ -111,9 +112,10 @@ def test_THE_CASE_a_table_of_past_events_goes_straight_to_a_script(conv, clean_e
     """One short formula answer, then the script: a decline is never argued into a smaller table (`false-limit`)."""
     reply = "A table can't be drawn by a formula with a row for each past event."
     assert reg.false_limits(reply, "formula")                              # the wording gate reads it as false
-    client = model([declines(note, reply), js_writes()])
+    client = model([declines(note, reply), js_writes(), js_writes()])     # (the script's own parts check may ask once more)
     r = ask(conv, words)
-    assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert tools_called(client)[:2] == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert tools_called(client).count(dc.TOOL_NAME) == 1
     assert r["ok"] is True and r["turn"] == "js"
 
 

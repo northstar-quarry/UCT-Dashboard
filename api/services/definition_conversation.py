@@ -973,8 +973,8 @@ EXPANSION_SIZE_GATE = "resolve:expansion-size"
 RELEASE_TERMS_MAX = 6
 _TERMINAL_GATES = frozenset({"unsupported:node", "unsupported:scalar",
                              "unsupported:symbol-ambiguous", "unsupported:symbol-count",
-                             "unsupported:symbol-unasked", EXPANSION_SIZE_GATE, COLUMN_CAP_GATE,
-                             RUNNING_MEMORY_GATE})
+                             "unsupported:symbol-unasked", EXPANSION_SIZE_GATE})
+_TERMINAL_GATES |= {COLUMN_CAP_GATE, RUNNING_MEMORY_GATE}
 
 # ⭐⭐ 2026-11-18 -- TWO GUARDS, ADDED AFTER THE CONTRACT-CHECK INCIDENT (`_contract_errors` says what
 # happened). The check itself is linear now. These bound the two things nothing bounded:
@@ -13496,8 +13496,8 @@ STOP_VARIANT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":stop-variant-
 #: write (its one repair spent on another gate first) is the script lane's, which counts releases in a loop. Read off
 #: the guard list, never a third literal (`test_door_each_guard_says_what_happened`)
 RELEASE_AVERAGE_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":release-average"))
-SCRIPT_LANE_GATES = (frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})
-                     | capability_registry.need_gates("formula"))   # (2026-12-11) read off the declared needs
+SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})
+SCRIPT_LANE_GATES |= capability_registry.need_gates("formula")   # (2026-12-11) read off the declared needs
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 
@@ -19871,8 +19871,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_named_reads(envelope, message)               # a read named by its catalogue name is the read built
             check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
-            envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
-                                            final=soft_final, softened=softened, view=view)
+            envelope = check_formula_shapes(envelope, message, chart, view=view,   # shapes that drew a wrong number
+                                            final=soft_final, softened=softened)
             if softened:
                 # shape only: WHICH wording gates shipped degraded on the last attempt, never what they cut
                 logger.info("[converse] softened %s on attempt=%d", ",".join(softened), attempts)

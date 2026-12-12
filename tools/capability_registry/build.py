@@ -363,7 +363,7 @@ def lane_needs() -> List[Dict[str, Any]]:
          "pine": yes("arrays and table.new")},
         {"id": "nested_state", "what": "a running value that reads another running value (the drawdown of a cumulative "
          "return, the highest of a trailing level), or several that depend on each other",
-         "gates": ["unsupported:running-value"], "formula": _cell(NO, "one running value, never inside another"),
+         "gates": [], "formula": _cell(NO, "one running value, never inside another"),
          "js": yes("any number of values in `bar.state`"), "pine": yes("any number of `var` values")},
         {"id": "long_memory", "what": f"a value carried from an event or a start that can be more than {cap} bars back "
          "(since the first bar, a yearly reset on a minute chart, an equity)",
