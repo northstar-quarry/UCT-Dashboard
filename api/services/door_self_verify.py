@@ -1666,6 +1666,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    from api.services import door_earnings_reads as der
+    # (2026-12-12) the symbol's own earnings reads come from the document the chart is sent, for this check only (the
+    # alert lane does not read them); daily bars, where the chart's own rules place them
+    earnings = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    data_ids = [d for d in data_ids if d not in earnings]
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -1682,6 +1687,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["reads"] = reads
         if data_fns:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
+        if earnings:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(earnings, list(rows), sym)}
         return out
     return kwargs
 
@@ -1699,6 +1706,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "no-chart")
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
+        from api.services import door_earnings_reads as der
         if not ssl.available():
             return _skip(v, "no-engine", "js")
         sym, tf = where
@@ -1709,7 +1717,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         try:
-            full = ssl.run(source, rows, **supply(rows))
+            try:
+                given = supply(rows)
+            except der.NotSupplied as why:             # the figures are not in hand yet: not run, nothing said
+                return _skip(v, "supply-missing", str(why)[:120])
+            full = ssl.run(source, rows, **given)
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
