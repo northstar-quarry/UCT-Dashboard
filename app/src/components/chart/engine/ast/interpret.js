@@ -1043,8 +1043,16 @@ function freshBarsOf(updates, { reads, columnOf, pick, length }) {
   return newest < 0 ? null : last
 }
 
-/** (2026-12-12) `runRecurrence`'s special windows, by the bars they were run over and then by the update's tree. */
-const SWITCHED_KEPT = new WeakMap()
+/** (2026-12-12) The evaluation's store of `runRecurrence`'s special windows (bars, then the update's tree): the pass's own memo
+ *  holds it, so it lives exactly as long as that does; an evaluation handed none keeps one for itself. */
+const SWITCHED_KEPT_KEY = 'switched-windows'
+function withSwitchedKept(opts) {
+  if (opts && opts.switchedKept instanceof Map) return opts
+  const shared = opts && opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let kept = shared ? shared.get(SWITCHED_KEPT_KEY) : null
+  if (!(kept instanceof Map)) { kept = new Map(); if (shared) shared.set(SWITCHED_KEPT_KEY, kept) }
+  return { ...(opts || {}), switchedKept: kept }
+}
 /** One input as another, by content: a column bar by bar (`NaN` is `NaN`, and -0 is not 0), anything else itself. */
 function sameColumn(a, b) {
   if (a === b) return true
@@ -6316,6 +6324,7 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
+  if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
@@ -12326,13 +12335,14 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     /** ⭐⭐ (2026-12-12) THE SAME WINDOWS ARE NOT RUN TWICE. The agreement proof and the walks over it evaluate a tree again and again
      *  over one `bars` array, with another value on the bars nothing is known about; a special window reads its body, its input
      *  columns and nothing else, so where those are the same numbers the answer is the one already held (an ATR stop was run
-     *  six times over). Compared by content, held no longer than the bars are (`SWITCHED_KEPT`), the last two per body. */
+     *  six times over). Compared by content, held as long as the pass's memo is (`withSwitchedKept`), the last two per body. */
     const switchedAnswer = () => {
       const inputsOf = [...columns.values()]
       const same = (e) => e.warmup === warmup && e.binary === binary && e.pine === pineTernaryFor(opts) && e.inputs.length === inputsOf.length
         && e.inputs.every((v, i) => sameColumn(v, inputsOf[i]))
-      let byBody = SWITCHED_KEPT.get(bars)
-      if (!byBody) { byBody = new WeakMap(); SWITCHED_KEPT.set(bars, byBody) }
+      const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+      let byBody = store.get(bars)
+      if (!byBody) { byBody = new Map(); store.set(bars, byBody) }
       const kept = byBody.get(body) || []
       let hit = kept.find(same)
       if (!hit) {

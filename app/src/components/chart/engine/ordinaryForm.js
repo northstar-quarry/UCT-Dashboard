@@ -163,6 +163,15 @@ export function ordinaryFormOf(def, inputs) {
   return other === null || other === ORDINARY_PENDING ? other : drawnAs(def, other)
 }
 
+const _installed = new WeakMap()
+/** ⭐ The form as this page would INSTALL it (its inputs, colours and gates): a document drawn straight from the door has its
+ *  colours unresolved. Null when the install door refuses it, and then it is not drawn. */
+function installed(registry, form) {
+  if (typeof registry.validateUserDefinitions !== 'function') return form
+  if (!_installed.has(form)) _installed.set(form, registry.validateUserDefinitions([form]).defs[0] || null)
+  return _installed.get(form)
+}
+
 const _forms = new WeakMap()
 /**
  * The registry one chart reads: the page's own where the run can draw (or nothing is registered), else the same one with
@@ -176,7 +185,7 @@ export function registryForChart(registry, ctx) {
     const formFor = (id, inputs) => {
       const def = real(id)
       const form = ordinaryFormOf(def, inputs)
-      return form && form !== ORDINARY_PENDING ? form : def
+      return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
     }
     view = {
       ...registry,

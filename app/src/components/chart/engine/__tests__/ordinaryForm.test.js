@@ -111,6 +111,10 @@ describe('the saved document on a 5-minute chart', () => {
     expect([def.id, def.compute.kind, def.meta.name]).toEqual(['u_or', 'ast', 'Mine'])
     expect(def.plots.map((p) => p.key)).toEqual(saved.plots.map((p) => p.key))
     expect(hostLaneRunsOffThread(def)).toBe(true)
+    // installed as a saved document is: its colours resolve to the script's own
+    const raw = ordinaryFormOf(saved, {})
+    expect(def).toEqual(registry.validateUserDefinitions([raw]).defs[0])
+    expect(def).not.toEqual(raw)                                   // CONTROL: installing it changes it
     // each session's high of its first three bars (15 minutes), on its last bar
     // (from the fourth day: an earlier value has not settled whatever it was before the chart)
     for (let d = 4; d < DAYS; d++) expect(cols[def.plots[0].key][d * 78 + 77], `day ${d}`).toBeCloseTo(500 + d + 0.2 + 1, 10)
