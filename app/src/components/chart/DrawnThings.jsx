@@ -7,8 +7,9 @@
 // committed survives a close, and a door that points at a setting still finds it.
 import { useState, useSyncExternalStore } from 'react'
 import Switch from '../ui/Switch'
-import { flat, sortRows } from './drawnRows'
-import { TABLE_PLACES, subscribeTables, tableChoice, tablesDrawn } from './engine/drawnTables'
+import { colourRows, flat, sortRows } from './drawnRows'
+import { TABLE_PLACES, familiesDrawn, subscribeTables, tableChoice, tablesDrawn } from './engine/drawnTables'
+import { FAMILIES, drawnColour, drawnDash, drawnHidden, drawnWidth } from './engine/drawnColours'
 import { safeCssColour } from './engine/objectColour'
 
 const DASH = { dashed: '5 3', dotted: '1.5 3' }
@@ -33,6 +34,9 @@ export function Sample({ kind, color, down, width = 2, dash, shape, className })
           : /square|flag/i.test(shape || '') ? <rect x="19" y="6" width="10" height="10" fill={c} />
             : /cross/i.test(shape || '') ? <path d="M19 6 29 16M29 6 19 16" stroke={c} strokeWidth="2.4" />
               : <circle cx="24" cy="11" r="4.200" fill={c} />)}
+      {kind === 'background' && <><rect x="4" y="2" width="16" height="18" fill={c} opacity="0.45" /><rect x="28" y="2" width="16" height="18" fill={d} opacity="0.45" /></>}
+      {kind === 'box' && <rect x="10" y="4" width="28" height="14" fill={c} fillOpacity="0.3" stroke={c} strokeWidth="1.4" />}
+      {kind === 'label' && <path d="M9 4h30v10H26l-2 3.500-2-3.500H9z" fill={c} />}
       {kind === 'table' && [5, 10, 15].flatMap((y) => [10, 25].map((x) => <rect key={`${x}${y}`} x={x} y={y - 1} width="13" height="2.400" fill={GREY} />))}
     </svg>
   )
@@ -80,6 +84,7 @@ function Entry({ e, open, onToggle, styles, Icon, label, id }) {
 
 const NONE = () => () => {}
 const EMPTY = []
+const NO_FAMILIES = {}
 
 const placeWords = (p) => { const t = p.replace('_', ' ').replace('middle center', 'center'); return t[0].toUpperCase() + t.slice(1) }
 
@@ -98,18 +103,66 @@ function tablePlaceRow({ inst, onWrite }, home, name, label, styles) {
   )
 }
 
+const SAMPLE_OF = { line: 'line', polyline: 'line', box: 'box', label: 'label', linefill: 'area' }
+
+function widthRow({ inst, onDrawn }, family, name, label, styles) {
+  return (
+    <div className={styles.insField} data-field={`__drawnWidth__:${family}`} data-measure="compact" key={`w-${family}`}>
+      <span className={styles.insFieldLabel}>Width</span>
+      <span className={styles.insFieldCtl}>
+        <select className={styles.indSelect} value={drawnWidth(inst, family) || ''} aria-label={`${label} ${name} width`}
+          onChange={(e) => onDrawn(family, 'width', e.target.value ? Number(e.target.value) : null)}>
+          <option value="">As drawn</option>
+          {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{`${n}px`}</option>)}
+        </select>
+      </span>
+    </div>
+  )
+}
+
+function dashRow({ inst, onDrawn }, thing, name, label, styles) {
+  return (
+    <div className={styles.insField} data-field={`__drawnStyle__:${thing}`} data-measure="compact" key={`d-${thing}`}>
+      <span className={styles.insFieldLabel}>Line style</span>
+      <span className={styles.insFieldCtl}>
+        <select className={styles.indSelect} value={drawnDash(inst, thing) || ''} aria-label={`${label} ${name} line style`}
+          onChange={(e) => onDrawn(thing, 'style', e.target.value || null)}>
+          <option value="">As drawn</option>
+          {['solid', 'dashed', 'dotted'].map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+        </select>
+      </span>
+    </div>
+  )
+}
+
 /** The section. `tables` (`{inst, onWrite}`) adds one entry per table the chart drew last. */
 export default function DrawnThings({ def, entries, rows, look = null, label, styles, Icon, idBase, tables = null }) {
   const homes = useSyncExternalStore(tables ? subscribeTables : NONE, () => (tables ? tablesDrawn(tables.inst.instanceId) : EMPTY))
+  const families = useSyncExternalStore(tables ? subscribeTables : NONE, () => (tables ? familiesDrawn(tables.inst.instanceId) : NO_FAMILIES))
+  const unsaid = (c) => !(tables && tables.said && tables.said.has(c))
   const tableName = (home) => (homes.length > 1 ? `Table (${placeWords(home).toLowerCase()})` : 'Table')
-  const all = [...entries, ...homes.map((home) => ({
+  // the lines drawn across the pane: their width and stroke are this section's own (they are no output of the indicator)
+  const own = entries.map((e) => (e.guide && tables ? { ...e, extra: [...(e.extra || []), widthRow(tables, e.id, e.name, label, styles), dashRow(tables, e.id, e.name, label, styles)] } : e))
+  const all = [...own, ...homes.map((home) => ({
     id: `table:${home}`, name: tableName(home), sample: { kind: 'table' },
     hidden: tableChoice(tables.inst, home).hidden, onShown: (show) => tables.onWrite(home, 'hidden', show ? null : true),
-  }))]
+    // (a table's colours are one palette, whichever corner it stands in)
+    extra: home === homes[0] && families.table ? colourRows({ thing: 'table', colours: families.table.colours.filter(unsaid).map((from) => ({ from })), more: families.table.more, inst: tables.inst, swatch: tables.swatch, label: 'Table', styles }) : [],
+  })), ...Object.keys(FAMILIES).filter((k) => k !== 'table' && families[k]).map((k) => {
+    const { colours, more } = families[k]
+    const at = (i) => (colours[i] ? drawnColour(tables.inst, k, colours[i]) : undefined)
+    return {
+      id: `drawn:${k}`, name: FAMILIES[k].name, sample: { kind: SAMPLE_OF[k], color: at(0), down: at(1), width: drawnWidth(tables.inst, k) || 2 },
+      hidden: drawnHidden(tables.inst, k), onShown: (show) => tables.onDrawn(k, 'hidden', show ? null : true),
+      extra: [...colourRows({ thing: k, colours: colours.filter(unsaid).map((from) => ({ from })), more, inst: tables.inst, swatch: tables.swatch, label: FAMILIES[k].name, styles }),
+        ...(FAMILIES[k].width ? [widthRow(tables, k, FAMILIES[k].name, label, styles)] : [])],
+    }
+  })]
   const sorted = sortRows([...flat(rows), ...homes.map((home) => tablePlaceRow(tables, home, tableName(home), label, styles))], def, all)
   // one thing drawn: its settings are in view; several: the member opens the one they came for
   const [openId, setOpenId] = useState(null)
-  const current = openId === null && all.length === 1 ? all[0].id : openId
+  const main = all.filter((e) => !e.guide && !e.unseen)
+  const current = openId === null && main.length === 1 ? main[0].id : openId
   if (!all.length && !sorted.shared.length && !look) return null
   return (
     <section className={styles.insSection} data-section="appearance">

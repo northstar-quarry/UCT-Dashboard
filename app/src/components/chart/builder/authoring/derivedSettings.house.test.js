@@ -23,7 +23,8 @@ describe('the house set', () => {
     expect(counts.eps_sales_growth_4q).toBe(0)
     expect(Object.values(counts).filter((n) => n > 0)).toHaveLength(items.length - 4)
     // (2026-11-29, A2) the RS line's version 2 adds its 52-week high: two lengths, 21 and 252
-    expect(counts).toMatchObject({ distribution_day_count: 2, relative_strength_vs_spy: 2, follow_through_day: 4, flat_base: 8 })
+    expect(counts).toMatchObject({ distribution_day_count: 2, relative_strength_vs_spy: 2, follow_through_day: 4, flat_base: 6 })
+    // (2026-12-12) one lookback is one setting: the flat base's window, read by its highest and its lowest, is one each
   })
 
   it('no setting is a colour state’s index, a percent’s 100, or a neighbouring bar', () => {

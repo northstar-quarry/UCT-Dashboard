@@ -25,17 +25,36 @@ def _js(timeframes, reply=SAID + OFFER):
     return {"ok": True, "disposition": "answer", "reply": reply, "script": {"source": src}}
 
 
+@pytest.fixture
+def lane_without_daily_bars(monkeypatch):
+    """The arming lane as it stood before it was given daily bars (#5063): it refuses a daily read on an intraday chart."""
+    def refuse(*a, **k):
+        raise aus.AdmissionRefused("lane", "daily-read:unsupplied")
+    monkeypatch.setattr(aus, "_make_value_fn", refuse)
+    monkeypatch.setattr(aus, "_script_read_fns", refuse)
+
+
+def test_ANOTHER_REFUSAL_leaves_the_offer_and_never_raises(monkeypatch):
+    def refuse(*a, **k):
+        raise aus.AdmissionRefused("lane", "other-symbol:unsupplied")
+    monkeypatch.setattr(aus, "_make_value_fn", refuse)
+    assert OFFER in dc.without_dead_alert_offer(_formula(PRIOR_HIGH))["reply"]
+
+
+@pytest.mark.usefixtures("lane_without_daily_bars")
 def test_THE_DEAD_OFFER_is_taken_out_and_nothing_else_changes():
     r = dc.without_dead_alert_offer(_formula(PRIOR_HIGH))
     assert r["reply"] == SAID.strip() == r["envelope"]["reply"]
     assert dc.without_dead_alert_offer(_js("['D']"))["reply"] == SAID.strip()
 
 
+@pytest.mark.usefixtures("lane_without_daily_bars")
 def test_THE_OFFER_BEFORE_ANOTHER_LINE_is_taken_out_alone():
     r = dc.without_dead_alert_offer(_formula(PRIOR_HIGH, reply=SAID + OFFER + " Checked on 400 SPY 5-minute bars."))
     assert r["reply"] == SAID.strip() + " Checked on 400 SPY 5-minute bars."
 
 
+@pytest.mark.usefixtures("lane_without_daily_bars")
 def test_AN_EDIT_WITH_NO_FORMULA_OF_ITS_OWN_is_read_from_the_working_indicator():
     working = {"compute": {"trees": {"a": PRIOR_HIGH}}}
     assert OFFER not in dc.without_dead_alert_offer(_formula(None), working)["reply"]
