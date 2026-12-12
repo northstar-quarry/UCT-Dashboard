@@ -16,6 +16,10 @@ Three parts, each read the way a member or an auditor would:
 3. Speed: a real browser signed in as the bench member switches the chart between cold random
    companies from the pack and times the earnings table's first new row from the key press.
 
+Automatic fix: a company whose figure disagrees with its filing is rebuilt once on production through
+the admin rebuild route and judged again; what the rebuild clears is counted fixed, what stays is
+listed for a person (`--no-fix` only reports).
+
 Signs in only as the synthetic accounts (`tools/synthetic_session.py`: smoke for the admin report,
 bench for the member's view). Saves nothing to either account: the layout the browser opens with is
 rewritten in the response, never written back. Output: `<out>/<day>.json`, `<out>/<day>.md` and a
@@ -131,6 +135,32 @@ def accuracy(request) -> dict:
             "differ": [(r["sym"], p["label"], k, p.get(f"{k}_shown"), p.get(f"{k}_filed"))
                        for r in rows for p in r["periods"] for k in ("sales", "eps") if p[k] == "differ"],
             "companies": rows}
+
+
+def autofix(admin_request, acc: dict, wait_s: float = 2.0) -> dict:
+    """The automatic fix: each company with a figure that disagrees with its filing is rebuilt once on
+    production (`POST /api/earningspack/rebuild/{t}`, admin) and judged again. A difference the rebuild
+    clears was a stale record and is now fixed for every member; one that stays is the record's own
+    reading (a sales definition, or a defect for a person to fix) and is listed as still differing."""
+    from api.services.fundamentals_pit import sec_client as sc
+    tickers = sc.company_tickers()
+    fixed, still, failed = [], [], []
+    for sym in sorted({d[0] for d in acc.get("differ") or []}):
+        r = admin_request.post(f"{BASE}/api/earningspack/rebuild/{sym}", timeout=180000)
+        if r.status != 200 or not (r.json() or {}).get("rebuilt"):
+            failed.append((sym, r.status))
+            continue
+        time.sleep(wait_s)
+        d = admin_request.get(f"{BASE}/api/earnings-intel/{sym}", timeout=60000).json()
+        months = d.get("period_months") or 3
+        ccy = d.get("quarters_currency") or d.get("currency") or "USD"
+        cik = tickers.get(sym) or tickers.get(sym.replace("-", "."))
+        cf = sc.companyfacts(int(cik)) if cik else {}
+        now = {(p["label"], k): p[k] for p in (judge_period(q, cf, months, ccy) for q in
+               [x for x in d.get("quarters") or [] if x.get("reported")][:2]) for k in ("sales", "eps")}
+        for s_, label, k, shown, filed in [x for x in acc["differ"] if x[0] == sym]:
+            (fixed if now.get((label, k)) == "agree" else still).append((sym, label, k, shown, filed))
+    return {"fixed": fixed, "still_differ": still, "rebuild_failed": failed}
 
 
 # ── 2. coverage and freshness ───────────────────────────────────────────────
@@ -253,7 +283,13 @@ def markdown(day: str, acc, cov, spd, pts) -> str:
         lines.append(f"| {k} | {full} | {'-' if v is None else v} |")
     if acc:
         lines += ["", f"Accuracy: {acc['tally']} ({acc['agree_pct']}% of checked figures agree)."]
-        lines += [f"- differs: {d}" for d in acc["differ"]]
+        fix = acc.get("autofix")
+        if fix:
+            lines += [f"- fixed automatically (record rebuilt): {d}" for d in fix["fixed"]]
+            lines += [f"- still differs: {d}" for d in fix["still_differ"]]
+            lines += [f"- rebuild failed: {d}" for d in fix["rebuild_failed"]]
+        else:
+            lines += [f"- differs: {d}" for d in acc["differ"]]
     if cov and cov.get("companies") is None:
         lines += ["", "Coverage: no nightly report stored yet (the first comes with the first full night)."]
     elif cov:
@@ -271,6 +307,7 @@ def main(argv=None) -> int:
     ap.add_argument("--speed-n", type=int, default=40)
     ap.add_argument("--skip-speed", action="store_true")
     ap.add_argument("--skip-accuracy", action="store_true")
+    ap.add_argument("--no-fix", action="store_true", help="report differences without rebuilding them")
     a = ap.parse_args(argv)
     from playwright.sync_api import sync_playwright
     from tools import synthetic_session as S
@@ -286,8 +323,6 @@ def main(argv=None) -> int:
                 cov = coverage(admin.request)
             except Exception as e:  # noqa: BLE001 -- a part that cannot run is named, the rest still scores
                 failed.append(f"coverage: {e!r}"[:200])
-            finally:
-                s1.close()
             member = browser.new_context(viewport={"width": 1900, "height": 1000})
             s2 = S.sign_in_playwright(member, BASE, "bench")
             try:
@@ -304,6 +339,19 @@ def main(argv=None) -> int:
                     failed.append(f"accuracy: {e!r}"[:200])
             finally:
                 s2.close()
+            if acc and acc.get("differ") and not a.no_fix:
+                try:
+                    fix = autofix(admin.request, acc)
+                    acc["autofix"] = fix
+                    # Scored on what members see now: a difference the rebuild cleared is an agreement.
+                    n = len(fix["fixed"])
+                    acc["tally"]["agree"] += n
+                    acc["tally"]["differ"] -= n
+                    checked = acc["tally"]["agree"] + acc["tally"]["differ"]
+                    acc["agree_pct"] = round(100 * acc["tally"]["agree"] / checked, 2) if checked else None
+                except Exception as e:  # noqa: BLE001
+                    failed.append(f"autofix: {e!r}"[:200])
+            s1.close()
         finally:
             browser.close()
     pts = score(acc, cov, spd)

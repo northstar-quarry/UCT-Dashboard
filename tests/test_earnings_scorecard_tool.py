@@ -33,3 +33,37 @@ def test_the_score_counts_only_what_ran_and_never_visual():
                    {"within_goal_pct": 90.0, "page_errors": []})
     assert pts == {"speed": 18.0, "accuracy": 24.0, "freshness": 8.0, "reliability": 14.8, "depth": 12.0}
     assert sc.score(None, None, {"within_goal_pct": 100.0, "page_errors": ["boom"]}) == {"speed": 0.0}
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status, self._b = status, body
+
+    def json(self):
+        return self._b
+
+
+class _Admin:
+    def __init__(self, rebuilt, after):
+        self.rebuilt, self.after, self.posts = rebuilt, after, []
+
+    def post(self, url, timeout=0):
+        self.posts.append(url)
+        return _Resp(200, {"rebuilt": self.rebuilt})
+
+    def get(self, url, timeout=0):
+        return _Resp(200, {"quarters": [{"label": "Q2", "reported": True, "period_end": "2026-06-30",
+                                         "revenue_actual": self.after}]})
+
+
+def test_a_stale_figure_the_rebuild_clears_is_fixed_and_one_it_does_not_is_listed(monkeypatch):
+    from api.services.fundamentals_pit import sec_client
+    monkeypatch.setattr(sec_client, "company_tickers", lambda: {"AAA": 1})
+    monkeypatch.setattr(sec_client, "companyfacts", lambda cik: _cf([{"start": "2026-04-01", "end": "2026-06-30", "val": 1000.0}]))
+    acc = {"differ": [("AAA", "Q2", "sales", 900.0, 1000.0)]}
+    fixed = sc.autofix(_Admin(True, 1000.0), acc, wait_s=0)
+    assert fixed["fixed"] == [("AAA", "Q2", "sales", 900.0, 1000.0)] and not fixed["still_differ"]
+    still = sc.autofix(_Admin(True, 900.0), acc, wait_s=0)
+    assert still["still_differ"] and not still["fixed"]
+    nope = sc.autofix(_Admin(False, 1000.0), acc, wait_s=0)
+    assert nope["rebuild_failed"] == [("AAA", 200)] and not nope["fixed"]

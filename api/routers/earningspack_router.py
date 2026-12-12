@@ -5,6 +5,7 @@
   GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
   GET /api/earningspack/coverage          ADMIN: tonight's coverage report and its history.
   GET /api/earningspack/tonight           ADMIN: the report-night board (newswire, vendor, table, late).
+  POST /api/earningspack/rebuild/{t}      ADMIN: rebuild one company now (the scorecard's automatic fix).
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
@@ -70,6 +71,21 @@ def tonight(day: str | None = None, _admin: dict = Depends(require_admin)):
     except ValueError:
         return Response(json.dumps({"error": "day is YYYY-MM-DD"}), status_code=400, media_type="application/json")
     return Response(json.dumps(earnings_live.board(day)), media_type="application/json", headers=_NO_CACHE)
+
+
+@router.post("/rebuild/{ticker}")
+def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
+    """ADMIN: rebuild one company's record now, from every source, and keep it if it is whole (the
+    held record stays when the build fails). The scorecard's automatic fix: a figure that disagrees
+    with the filing is rebuilt once and checked again."""
+    from api.services import earnings_intel as ei
+    sym = (ticker or "").upper().strip()
+    if not sym or len(sym) > 12 or not all(c.isalnum() or c in ".-" for c in sym):
+        return Response(json.dumps({"error": "bad ticker"}), status_code=400, media_type="application/json")
+    fresh = ei.refresh_earnings(sym)
+    body = {"ticker": sym, "rebuilt": fresh is not None,
+            "retrieved_at": ((fresh or {}).get("meta") or {}).get("retrieved_at")}
+    return Response(json.dumps(body), media_type="application/json", headers=_NO_CACHE)
 
 
 @router.get("/changed")
