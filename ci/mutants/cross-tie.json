@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Pine's `ta.cross` fires when the side changes, a tie keeping the last side, in the browser's column, the runtime kernel and the server's twin.",
+  "mutants": [
+    {
+      "id": "X1",
+      "mutant": "a tie clears the side: leaving it either way is no crossing",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  if (side !== 0) st[off + 2] = side\n",
+      "to": "  st[off + 2] = side\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossTie.test.js",
+      "expectRed": "equals TradingView"
+    },
+    {
+      "id": "X2",
+      "mutant": "leaving a tie fires whichever side it came from (the live fault)",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  return side !== 0 && held === -side ? 1 : 0",
+      "to": "  return side !== 0 && (held === -side || ap === bp) ? 1 : 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossTie.test.js",
+      "expectRed": "equals TradingView"
+    },
+    {
+      "id": "X3",
+      "mutant": "the server twin fires on leaving a tie",
+      "file": "api/services/ast_interpret.py",
+      "from": "        out[i] = 1.0 if side and before == -side else 0.0",
+      "to": "        out[i] = 1.0 if side and (before == -side or a[i - 1] == b[i - 1]) else 0.0",
+      "rail": "python -m pytest -q tests/test_cross_any_parity.py",
+      "expectRed": "test_"
+    }
+  ]
+}
