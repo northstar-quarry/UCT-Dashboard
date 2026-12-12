@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description. The member's words outrank the picture: an ask to keep only the open (unfilled, unbroken) ones is checked on the run and carried into the one repair. What the pictured indicator is, said first when the member asked; a picture repair is not the member's edit (never retitled).",
+ "about": "Picture door round 8 (feat/picture-round8, 2026-12-12): the picture's colour count per part compared with the build's distinct colours per output; a smooth curve built jagged or stepped; a heatmap or volume profile self-checked (enough bins, no empty rows, a colour ramp); the small parts and heatmaps read with the parts. Every rule, broken once, must turn its rail red. Round 8b (the 518f57 picture failures as general checks): where a level or zone stops (a close-through), zones cut from one candle, the picture's guide values and its number of lines, a side the picture does not show never demanded, a repair that makes the source checks worse not kept, a formula build missing a picture kind sent to JavaScript, the repair's reply a first description. The member's words outrank the picture: an ask to keep only the open (unfilled, unbroken) ones is checked on the run and carried into the one repair. What the pictured indicator is, said first when the member asked; a picture repair is not the member's edit (never retitled). A picture repair is framed as the first build (never 'added' / 'now'); a table or label part left for later is added in the one repair when the build already draws that kind.",
  "mutants": [
   {
    "id": "U1",
@@ -273,6 +273,30 @@
    "from": "            if prior and not prior.get(\"repair\"):",
    "to": "            if prior:",
    "rail": "python -m pytest tests/test_js_title_and_steps.py -q -p no:cacheprovider -W ignore -k test_THE_WIRE_a_picture_repair_never_retitles"
+  },
+  {
+   "id": "V23",
+   "mutant": "a picture repair is framed as the member's edit",
+   "file": "api/services/script_conversation.py",
+   "from": "    task = REPAIR_TASK if prior.get(\"repair\") else EDIT_TASK",
+   "to": "    task = EDIT_TASK",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_picture_repair_is_framed_as_the_first_build_not_an_edit"
+  },
+  {
+   "id": "V24",
+   "mutant": "a cheap part left for later is never added",
+   "file": "api/services/picture_parts.py",
+   "from": "        if rx is not None and text and rx.search(text):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_table_part_left_for_later_is_added_in_the_one_repair"
+  },
+  {
+   "id": "V25",
+   "mutant": "the cheap parts left for later never reach the repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        counted += pp.cheap_left_findings(parts, source)",
+   "to": "        counted += []",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_a_table_part_left_for_later_is_added_in_the_one_repair"
   }
  ]
 }

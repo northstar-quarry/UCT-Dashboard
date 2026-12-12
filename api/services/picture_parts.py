@@ -291,6 +291,26 @@ def switch_findings(source: Any, plan: Any) -> List[str]:
             f"colour: choose its colour on every bar (e.g. green while up, red while down)"]
 
 
+#: ⭐⭐ (round 8b) a part left for later whose kind the build ALREADY draws costs no new machinery: the one repair adds it
+#: (518f57 picture-020: the volume block of a table the build drew was left out of "recreate this indicator")
+CHEAP_LEFT_MAX = 3
+#: the kinds a part of which is one more cell, row or text of what the build already draws (a box, a zone or a line needs
+#: its own logic, so core-first leaves it for later as before)
+CHEAP_LEFT_KINDS = frozenset({"table", "label"})
+
+
+def cheap_left_findings(parts: Any, source: Any) -> List[str]:
+    """Each part the build leaves for later (`drawn: false`) whose kind its source already draws, in plain words."""
+    text = str(source or "")
+    out = []
+    for p in left_for_later(parts):
+        rx = _DRAWS_RX.get(p.get("kind")) if p.get("kind") in CHEAP_LEFT_KINDS else None
+        if rx is not None and text and rx.search(text):
+            out.append(f"the picture also shows {p.get('part')} (a {p.get('kind')}), which the script leaves out though "
+                       f"it already draws {p.get('kind')}s: add it the same way and mark it drawn")
+    return out[:CHEAP_LEFT_MAX]
+
+
 #: ⭐⭐ (round 8b) a guide literal: Pine `hline(70` and a JavaScript `hline` output's `price: 70`
 _HLINE_PINE = re.compile(r"\bhline\s*\(\s*([^,)]*)")
 _HLINE_JS = re.compile(r"\btype\s*:\s*['\"]hline['\"][^}]*?\b(?:price|value)\s*:\s*([^,}]*)")

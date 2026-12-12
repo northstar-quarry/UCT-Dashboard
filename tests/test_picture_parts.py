@@ -1193,3 +1193,25 @@ def test_a_picture_repair_is_sent_as_a_repair_not_an_edit(monkeypatch):
     dc.picture_review(first, "recreate", lambda note, prior: (priors.append(prior), first)[1], trace={},
                       plan={"parts": []}, look=lambda built: ["a finding"])
     assert priors[0]["repair"] is True and priors[0]["name"] == "Cloud"
+
+
+def test_a_picture_repair_is_framed_as_the_first_build_not_an_edit():
+    prior = {"lane": "js", "source": "indicator({})", "name": "W"}
+    assert sc.EDIT_TASK in sc.edit_text(prior, "js") and sc.REPAIR_TASK not in sc.edit_text(prior, "js")
+    fixed = sc.edit_text({**prior, "repair": True}, "js")
+    assert sc.REPAIR_TASK in fixed and sc.EDIT_TASK not in fixed and "never what was added" in fixed
+
+
+def test_a_table_part_left_for_later_is_added_in_the_one_repair_when_a_table_is_drawn(monkeypatch):
+    block = {"part": "volume stats block", "kind": "table", "drawn": False}
+    zones = {"part": "zones", "kind": "box", "drawn": False}
+    tab = "bar.table('t', 'top_right', [['EPS', '1']]); bar.box('b', 1, 2, 3, 4, {})"
+    got = pp.cheap_left_findings([block, zones], tab)
+    assert len(got) == 1 and "volume stats block (a table)" in got[0]
+    assert pp.cheap_left_findings([block], "bar.box('b', 1, 2, 3, 4, {})") == []       # no table drawn yet
+    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    first = {"ok": True, "turn": "js", "script": {"source": tab, "name": "E"}, "parts": [block], "reply": "E."}
+    notes, trace = [], {}
+    dc.picture_review(first, "recreate this", lambda note, prior: (notes.append(note), first)[1], trace=trace,
+                      plan={"parts": []})
+    assert "volume stats block" in notes[0] and trace["picture_repair"]["counted"] == 1
