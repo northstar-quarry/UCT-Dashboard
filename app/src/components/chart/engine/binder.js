@@ -119,7 +119,7 @@ import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundament
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
-import { splitGapRuns, hasPitLineage, isConnectedPool, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -3696,8 +3696,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ 2026-10-01 — …or a plot that is blank BY DESIGN (`plots[].sparse`,
       // SuperTrend's two halves): lightweight-charts bridges whitespace on a
       // connected line, so each valued run is drawn as its own series instead.
-      const gapBreak = isConnectedPool(b.poolKey)
-        && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
+      const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       const points = pointsFor(b, columns.get(b.key), gapBreak)
@@ -4111,7 +4111,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!raw || isOhlcPayload(raw)) continue
       const k = pointsInputsOf(b, raw, (key) => cols.get(key), base.cs)
       // a gap-split line splits every bar (`sync`'s `gapBreak`)
-      const whole = isConnectedPool(b.poolKey) && (hasPitLineage(b.inst, instances) || (b.plot && b.plot.sparse === true))
+      const whole = breaksAtGaps(b, instances, raw)
       const from0 = whole ? 0 : start
       const had = preparedPoints.get(k.column)
       if (k.ohlc || (samePointsKey(had, k.column, bars, adjustTime, k) && (had.from || 0) <= from0)) continue
