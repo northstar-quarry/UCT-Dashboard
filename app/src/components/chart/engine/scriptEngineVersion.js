@@ -538,7 +538,13 @@
  *  value; this lane answered from its runs or from every bar (136 or 383 where TradingView has 354). A constant `k` was refused
  *  already (#5018). None of 1,141 repository scripts and 59 built ones changes; 167 of 167 host parity cases keep their digests.
  *  Rail: engine/runtime/__tests__/blockNameInALoop.test.js. */
-export const SCRIPT_ENGINE_VERSION = 108
+/** 109 = (feat/script-inputs-are-settings-1212) EVERY INPUT A PINE SCRIPT DECLARES IS A SETTING. A translated document records the
+ *  script's own inputs (`meta.scriptInputs`, `scriptInputOrder`, keys `script_<name>` / `script_call<n>`: `engine/settingForm.js`),
+ *  so a length, a source or a colour the script reads from `input.*` appears in the settings panel and moves the drawing; at its
+ *  default nothing changes. Saved documents: inputs missing from the panel 844 -> 108 of 4,184; 352 documents read the same at
+ *  defaults; 144 of 144 changed values equal typing the value into the script. An alert or scan on a changed copy reads the new
+ *  value (`alert_user_series.script_input_moved`). Rails: engine/__tests__/settingForm.test.js, tests/test_script_inputs_alert.py. */
+export const SCRIPT_ENGINE_VERSION = 109
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
