@@ -46,8 +46,8 @@
    "id": "P6",
    "mutant": "a repair the comparer scores lower is kept anyway",
    "file": "api/services/definition_conversation.py",
-   "from": "                if second_score is not None and second_score < first_score:",
-   "to": "                if False:",
+   "from": "                better = second_score is None or second_score >= first_score",
+   "to": "                better = True",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_differences_go_to_the_one_repair"
   },
   {

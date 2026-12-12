@@ -71,6 +71,9 @@ export const OBJECT_DEFAULTS = Object.freeze({
 })
 
 const defaultsMemo = new Map()
+/** A drawing that asked for the price chart (`force_overlay = true`) carries it; every other one carries nothing. */
+const onPrice = (p) => (p.force_overlay === true ? { overlay: true } : {})
+
 /** ⭐ C37 — `OBJECT_DEFAULTS` with the witnessed defaults of `pineVersion` laid
  *  over it (`objectDefaults.js`), plus `cell` (a table cell's own). An unknown
  *  or absent version is the base, unchanged. */
@@ -422,7 +425,7 @@ export function toRenderState(live, opts = {}) {
       }
       const row = {
         id: o.id, x1, y1, x2, y2, extend: p.extend, color: p.color, style: p.style, width: p.width,
-        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc),
+        bx1: barOf(p.x1, p.xloc), bx2: barOf(p.x2, p.xloc), ...onPrice(p),
       }
       lines.push(row)
       byId.set(o.id, row)
@@ -453,6 +456,7 @@ export function toRenderState(live, opts = {}) {
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
         ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
           ? { text_formatting: p.text_formatting } : {}),
+        ...onPrice(p),
       })
     } else if (o.family === 'box') {
       const left = xOf(p.left, p.xloc, clock)
@@ -479,6 +483,7 @@ export function toRenderState(live, opts = {}) {
       const br = barOf(p.right, p.xloc)
       boxes.push({
         id: o.id,
+        ...onPrice(p),
         left: lo,
         right: hi,
         bleft: swapped ? br : bl,
@@ -567,7 +572,7 @@ export function toRenderState(live, opts = {}) {
         continue
       }
       polylines.push({
-        id: o.id, points: placed, curved: p.curved === true, closed: p.closed === true,
+        id: o.id, ...onPrice(p), points: placed, curved: p.curved === true, closed: p.closed === true,
         line_color: p.line_color, fill_color: p.fill_color, line_style: p.line_style, line_width: p.line_width,
       })
     }
