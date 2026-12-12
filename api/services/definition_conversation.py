@@ -19224,6 +19224,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         member="the turn as a whole is too large to send")
 
     market_date = dc._market_date()
+    if picture:
+        # ⭐⭐ (2026-12-11, picture-018) the indicator the picture's legend names, read by the plan call, is the build's core
+        from api.services import picture_parts as _pp_named
+        content += _pp_named.named_note(picture.get("plan") or trace.get("picture_plan_read"))
     messages: List[dict] = [{"role": "user", "content": picture_content(picture, content) if picture else content}]
     # ⭐ the browser refused the patch this door offered for this same turn: the model answers THAT
     replayed = browser_refusal(refused_by_browser, revision, view) if refused_by_browser is not None else None

@@ -2465,6 +2465,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             ? 'the count of this call is not read here' : `none of them takes ${argc} arguments`}`, locate(tok))
       }
       if (!tyHasNumber(sig)) return { fn: overloadFnName(name, sig) }
+      // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-pick-int-spy-1d-2026-12-11`, #4836): overloads `pick(array<float>)` and
+      // `pick(array<string>)` called on an `array<int>` compile and run the `array<float>` one (U08 = 1). So a number-
+      // holding declaration that is the ONLY one of its shape (`overloadRefusal` already refuses two this lane's one
+      // number type cannot tell apart, e.g. `array<int>` beside `array<float>`) is the one Pine picks for either number
+      // receiver. ⛔ One told apart from a sibling by argument count keeps the refusal (not captured).
+      if (!sameTyByArity(name, tyKey(sig))) return { fn: overloadFnName(name, sig) }
       if (quiet) return { fn: null, refused: true }
       return numberOverloadRefusal(name, sig, tok)
     }
@@ -2658,7 +2664,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // binding on a slot receiver with ONE declaration is kept as master served it; every
         // shape this task adds (an overload, a receiver that is not a slot) refuses by name.
         const added = r.fn !== method || !(recv.type === 'name' && lookupReadable(recv.name, scope) !== null)
-        if (added && builtinTakesCall(recvTy, method, 1 + rest.length)) {
+        // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-{float,int}-spy-1d-2026-12-11`, #4836): a script's `get` declared on
+        // `array<float>` beats the built-in `array.get` on an `array<float>` AND on an `array<int>` receiver (U03 / U04
+        // = 99, the user method). So where the receiver's type is KNOWN and the script's declaration fits it, the
+        // script's method runs. ⛔ A receiver whose type is not known here keeps the refusal: whether the declaration
+        // fits it (and so whether Pine runs it or the built-in) is not decided.
+        const userWins = !!recvTy && tyComplete(recvTy) && methodSigsOf(method).some((t) => t && tyCompatible(t, recvTy))
+        if (added && !userWins && builtinTakesCall(recvTy, method, 1 + rest.length)) {
           note('runtime:udt-method')
           throw new RuntimeRefusal('runtime:udt-method', `\`${method}\` is this script's method AND ${recvTy
             ? `a built-in member of a \`${tyKey(recvTy)}\` that takes this call`
@@ -3266,9 +3278,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // chart's own daily timeframe on a daily chart, is the chart's own daily bars (`pine.js::extendedOwnTickerOf`),
       // graded on Saty ATR Levels' captures. ⛔ The HOST translator never sets it.
       requestExtendedOwn: 'daily-identity',
+      // ⭐⭐ HA-OWN (2026-12-11) — the chart's own symbol as Heikin-Ashi bars, at the chart's own daily timeframe on a
+      // daily chart (`pine.js::heikinAshiOwnTickerOf`): never the identity, the run's request over the rows
+      // `runtime/requestSupply.js::heikinAshiRows` builds. ⛔ The HOST translator never sets it.
+      requestHeikinAshiOwn: 'daily',
     }
     : { pineVersion, pineScript: true, pineV1, declWords, ...objectDoorOpts, requestTimeframeReader: 'runtime',
-      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity' }
+      requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily' }
   const makeResolver = () => {
     const r = new Resolver(env, TABLE, new Map(), resolverOpts)
     if (inputs && typeof inputs === 'object') r.inputValues = inputs
@@ -7314,6 +7330,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** ⭐⭐ HA-OWN — is this call a request over a chart-type ticker of this chart's own bars (`requestTargetOf`'s
+   *  `chartType`: Heikin-Ashi, at the chart's own daily timeframe)? Memoised per node; a reading that throws is "no". */
+  const chartTypeMemo = new WeakMap()
+  const chartTypeRequest = (node) => {
+    if (!node || node.type !== 'call' || (node.name !== 'request.security' && node.name !== 'security')) return false
+    if (chartTypeMemo.has(node)) return chartTypeMemo.get(node)
+    let yes = false
+    try { const t = makeResolver().requestTargetOf(node); yes = !!(t && t.chartType) } catch { yes = false }
+    chartTypeMemo.set(node, yes)
+    return yes
+  }
+
   /** ⭐ (engine 95, the named-request follow) — does this bound subtree hold a request that reads ANOTHER series' bars
    *  (`requestTargetOf`: another symbol, or the chart's own corporate events, an `event` read), following further names?
    *  A request the host's reader cannot settle counts (the run names its refusal; the columnar lane would read `na`).
@@ -7324,7 +7352,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (node.event === true) return true
       let t = null
       try { t = makeResolver().requestTargetOf(node) } catch { t = null }
-      return !t || t.other !== null
+      // ⭐ HA-OWN — the chart's own bars TRANSFORMED (`chartType`) are another series too: the columnar lane holds none
+      return !t || t.other !== null || !!t.chartType
     }
     if (node.type === 'name') {
       const bound = env.get(node.name)
@@ -7347,6 +7376,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (node.type === 'call') {
       return (atObjectDoor ? MASTER_TEXT_INPUTS.has(node.name) : textInputIsMemberSet(textInputKindOf(node)))
         || node.name === 'request.security'
+        // ⭐⭐ HA-OWN — and a v3 / v4 bare `security(…)` over a chart-type ticker (`chartType`): the columnar lane holds no
+        // such series (its translator refuses the request), so it is the run's, as `request.security` is
+        || (node.name === 'security' && chartTypeRequest(node))
         // ⭐⭐ RS RATING L5 — AND A REQUEST INSIDE A CALL'S ARGUMENTS (`nz(request.security(…))`).
         // ⚰️ The walk below never entered a call's `args`, so such a subtree went to the columnar
         // lane, which translated the request into a `sym` / `tf_merge` column and evaluated it
@@ -8253,7 +8285,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
       if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
         && !tfReachesSlot(t.positional[1], scope)) hostTarget = t
-      if (!t || t.own === null || t.other !== null || t.code !== null) return null
+      // ⛔ HA-OWN — a chart-type ticker (`chartType`) is the chart's own bars TRANSFORMED: never the identity
+      if (!t || t.own === null || t.other !== null || t.code !== null || t.chartType) return null
       return reachesSlotThroughEnv(t.positional[0], scope) || tfReachesSlot(t.positional[1], scope)
         ? null : t
     })()
@@ -8502,6 +8535,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         code: hostTarget.code,
         live: hostTarget.live === true,
         line: node.tok ? node.tok.line : null,
+        // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars (`requestSupply.js::heikinAshiRows`)
+        ...(hostTarget.chartType ? { chartType: hostTarget.chartType } : {}),
         // ⭐ RS RATING L11 — a daily read of another symbol on a weekly chart (`pine.js::
         // dailyOnWeeklyTargetOf`): supplied held and sampled per week (`requestSupply.js`)
         ...(hostTarget.below === true ? { below: true } : {}),
@@ -11543,7 +11578,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const want = writtenTyOf(d.word, d.typeArgs)
               let got = null
               try { got = exprType(args[k], scope) } catch { got = null }
-              if (collectionNumWordsConflict(want, got)) {
+              // ⭐⭐ W6-U1 CAPTURED (`vw-w6-receivers-get-int` U04, `vw-w6-receivers-pick-int` U08, #4836): a METHOD
+              // declared on `array<float>` compiles and runs on an `array<int>` RECEIVER. Served for exactly that: the
+              // receiver (argument 0) of a method, an `array<int>` where `array<float>` is declared. Any other pairing
+              // (a plain function's parameter, a matrix / map, `float` where `int` is declared) keeps the refusal (Q-HS5).
+              const intToFloatRecv = k === 0 && methodDecls.has(String(node.name).split('#')[0]) && !!want && want.kind === 'array'
+                && numWordsIn(want).replace(/float/g, 'int') === numWordsIn(got) && /float/.test(numWordsIn(want))
+              if (!intToFloatRecv && collectionNumWordsConflict(want, got)) {
                 const g = methodDecls.has(node.name) ? 'runtime:udt-method' : 'runtime:function'
                 note(g)
                 throw new RuntimeRefusal(g, `\`${node.name}\` declares \`${p}\` as a collection of `
@@ -11776,7 +11817,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // refused first, whatever the timeframe: TradingView refuses to compile it from v3 (the same guide:
         // "Cannot use mutable variable as an argument for security function!"). A user function of that
         // name never reaches here (it is routed above).
-        if (node.name === 'security' && (pineVersion === 3 || pineVersion === 4)) {
+        // ⭐⭐ HA-OWN — and a v1 / v2 one over a chart-type ticker: it is read at the chart's own timeframe only, where
+        // look-ahead on and off are one answer (captured: `vw-chart-type-tickers-*` H05 = H04 on every bar), so the
+        // v1 / v2 look-ahead default (Q-REQ4) does not decide it.
+        if (node.name === 'security' && (pineVersion === 3 || pineVersion === 4
+          || ((pineVersion === 1 || pineVersion === 2) && chartTypeRequest(node)))) {
           const asked = positionaliseRequest(node)
           const pos = (asked.args || []).filter((x) => !x || !x.name)
           const valueNode = pos[2] && pos[2].value !== undefined ? pos[2].value : pos[2]
@@ -15816,19 +15861,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // source is not stated), a function's parameter (`owner`), or a bound that calls the script's own
           // function (re-reading it runs that call again each pass: its side effects and `var` state are not
           // pinned per pass): those keep the refusal.
-          const toMoved = !atObjectDoor && !byToks && owner === null && !scriptSlices && !irCallsUserFn(toIr)
+          // ⭐⭐ Q-A1 CAPTURED (`vw-v6-for-bound-spy-1d-2026-12-11`, #4836): the `to` bound is re-read before every
+          // pass with or without a `by` (L02-L05: the re-read answers, L04 with `by 2`), and the `by` STEP IS NOT
+          // re-read (L06 = 10 passes, the read-once answer) — which is how this lane already reads it (`lowerIr.js`,
+          // `stepS` fixed at entry). So a body that moves the step is served, and a `by` no longer keeps the refusal.
+          const toMoved = !atObjectDoor && owner === null && !scriptSlices && !irCallsUserFn(toIr)
             && forBoundMovedBy([toIr], body)
           if (toMoved) {
             retestTo = true
           }
-          const moved = retestTo ? null : forBoundMovedBy([toIr, stepIr], body)
+          const moved = retestTo ? null : forBoundMovedBy([toIr], body)
           if (moved && atObjectDoor) {
             objectDoorRefuses(`Pine 6 re-reads a \`for\` loop's \`to\` bound before every pass, and ${moved} (Q-A1)`, locate(first))
           }
           if (moved) {
             note('runtime:loop')
             throw new RuntimeRefusal('runtime:loop',
-              `Pine 6 re-reads a \`for\` loop's \`to\` bound (and, uncaptured, its \`by\` step) `
+              `Pine 6 re-reads a \`for\` loop's \`to\` bound `
               + `before every pass, and ${moved}, so the pass count can change while it runs — not yet captured`,
               locate(first))
           }

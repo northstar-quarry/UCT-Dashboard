@@ -343,6 +343,7 @@
   "runtime:history-variable",
   "runtime:in-flight",
   "runtime:input-state",
+  "runtime:isnew-newest",
   "runtime:killed",
   "runtime:lane",
   "runtime:library",

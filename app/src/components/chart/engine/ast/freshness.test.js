@@ -459,6 +459,7 @@ describe('the badge is a MEASUREMENT — the schema and the lane gate', () => {
     const RIGHT_EDGE = {
       islast: 'preview-repaints',
       islastconfirmedhistory: 'preview-repaints',
+      isnew: 'preview-repaints',
       lastbarindex: 'repaints',
       lastbartime: 'repaints',
       lastbaryear: 'repaints',

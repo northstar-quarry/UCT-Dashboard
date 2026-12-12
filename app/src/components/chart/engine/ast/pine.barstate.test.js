@@ -20,8 +20,8 @@
 //                               is closed, so `isconfirmed` is exactly 1.
 //   · BUILTIN_BARSTATE_SERIES — the clock columns a PANE evaluates per bar,
 //     read off `closedTable.json::_barstate`.
-//   · BUILTIN_BARSTATE_REFUSED — `isnew`, refused on BOTH contracts: it needs a
-//                               per-tick event this engine never observes.
+//   · BUILTIN_BARSTATE_REFUSED — EMPTY since RULING-ISNEW-CLOSED (2026-12-11):
+//                               `isnew` is a column, 1 on history, BLANK on the newest bar.
 //   · window_dependent        — `isfirst`, served on a pane, refused for a screen.
 //
 // ⛔ BOTH DIRECTIONS STILL MATTER. A test that only checked what resolves would
@@ -84,8 +84,9 @@ describe('the four the evaluation model answers', () => {
     expect([...RESOLVES].sort(),
       `the screener fold moved — now [${RESOLVES.join(' | ')}]`)
       .toEqual(['barstate.isconfirmed', 'barstate.ishistory', 'barstate.isrealtime'])
-    expect(Object.keys(BUILTIN_BARSTATE_SERIES).length, 'the served roster moved').toBe(6)
-    expect(Object.keys(BUILTIN_BARSTATE_REFUSED)).toEqual(['barstate.isnew'])
+    expect(Object.keys(BUILTIN_BARSTATE_SERIES).length, 'the served roster moved').toBe(7)
+    expect(BUILTIN_BARSTATE_SERIES['barstate.isnew'], 'isnew is not a column').toBe('isnew')
+    expect(Object.keys(BUILTIN_BARSTATE_REFUSED)).toEqual([])
     // ⚰️ THE WITHDRAWN MAP IS ASSERTED EMPTY RATHER THAN DELETED. It is where the
     // NEXT genuinely request-dependent name lands, so a name reappearing there is
     // a decision somebody made rather than a silent regrowth.
@@ -121,12 +122,11 @@ describe('the four the evaluation model answers', () => {
     // 50 apart on every fixture bar, so a swapped branch is unmissable.
     expect(col(outOf('barstate.isconfirmed ? close : open').ast)[10]).toBe(BARS[10].c)
     expect(col(outOf('barstate.ishistory ? close : open').ast)[10]).toBe(BARS[10].c)
-    // ⚰️ `barstate.isnew` WAS A THIRD ROW HERE AND IS NOW REFUSED. Asserted as a
-    // refusal rather than deleted, so the withdrawal is visible in the file that
-    // used to claim the opposite — and so a fold quietly reinstated tomorrow
-    // fails here rather than passing by absence.
-    expect(outOf('barstate.isnew ? close : open').refusal,
-      'barstate.isnew resolved — its fold was withdrawn').toBeTruthy()
+    // ⚰️ `barstate.isnew` WAS A THIRD ROW HERE, FOLDED TO 1, THEN REFUSED (RULING-0927).
+    // ⭐ RULING-ISNEW-CLOSED (2026-12-11) serves it as a COLUMN, never as this fold: the
+    // screener does not get a constant 1 either, because its newest bar is the blank one.
+    expect(outOf('barstate.isnew ? close : open').refusal).toBeNull()
+    expect(Object.keys(BUILTIN_CONSTANT_TREE)).not.toContain('barstate.isnew')
     // ⛔ THE ONE THAT INVERTS. Without this, a map that returned 1 for everything
     // would pass every assertion above.
     expect(col(outOf('barstate.isrealtime ? close : open').ast)[10]).toBe(BARS[10].o)
@@ -141,19 +141,21 @@ describe('the four the evaluation model answers', () => {
 })
 
 describe('🔴 what is still refused, and refused with its own reason', () => {
-  it('⛔ barstate.isnew refuses on BOTH contracts — a pane sees no ticks either', () => {
+  it('⭐ barstate.isnew is a COLUMN on BOTH contracts: 1 on history, BLANK on the newest bar', () => {
+    // ⚰️ It refused on both by RULING-0927 (`per-tick`). RULING-ISNEW-CLOSED (2026-12-11)
+    // serves history, witnessed by barstate-full-spy-1d-closed-2026-09-10 (`ruling0927.test.js`).
     for (const opts of [{}, { strict: true }]) {
       const r = translatePine(script('barstate.isnew ? close : open'), opts)
-      const found = (r.outputs || []).find((o) => o.refusal)
-      const why = String((found && found.refusal && found.refusal.message)
-        || (r.refusal && r.refusal.message) || '')
-      expect(why, `isnew was served on ${JSON.stringify(opts)}`).toMatch(/per-tick/)
-      // ⭐ ASSERTED AGAINST THE MANIFEST'S OWN SENTENCE, not a phrasing typed
-      // here — `closedTable.json::_barstate.refused.isnew` is the one owner of
-      // this text, and a second copy in a regex is a second authority over it.
-      // ⚰️ The sentence was "static fetch once … restatement of the question"; RULING-0927
-      // (2026-11-07) replaced it with what the captures show (newest bar undetermined).
-      expect(why).toMatch(/RULING-0927/)
+      const found = (r.outputs || []).find((o) => o.ast || o.refusal)
+      expect(found && found.refusal, `isnew refused on ${JSON.stringify(opts)}`).toBeFalsy()
+      for (const forming of [false, true]) {
+        const out = [...interpret(found.ast, BARS, {}, undefined, undefined, { newestBarIsForming: forming })]
+        expect(out[10], 'a history bar did not take the isnew branch').toBe(BARS[10].c)
+        expect(out[BARS.length - 2]).toBe(BARS[BARS.length - 2].c)
+        expect(Number.isNaN(out[BARS.length - 1]), 'the newest bar was answered').toBe(true)
+      }
+      // ⛔ untold: blank everywhere, like its realtime siblings
+      expect([...interpret(found.ast, BARS, {})].every(Number.isNaN)).toBe(true)
     }
   })
 

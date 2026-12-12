@@ -207,6 +207,10 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // `rs-syminfo-industry-*` capture (Q-RS4's probe prints `TYPE=<syminfo.type>`), refused `pine:builtin` on the unserved
 // roster before; `syminfo.type` is a symbol-scoped name now, settled by witnessed instrument class. Populations
 // re-derived (`capability_admission.populations_of`).
+// ⭐ RULING-ISNEW-CLOSED (#4873, 2026-12-11) re-pinned 2 rows, lane `null` -> `host`: both
+// `liquidity-engulfing-displacement-msf-*` captures, refused `pine:builtin` (`barstate.isnew`) before; the name is a
+// clock column now and their paints agree on every bar (`vendorHarness.b1Paints.test.js`). Populations re-derived
+// (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the
