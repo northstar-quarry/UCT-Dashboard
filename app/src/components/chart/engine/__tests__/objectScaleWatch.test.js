@@ -22,6 +22,7 @@ describe('a drawing follows the price scale', () => {
   it('sees a scale that only stretched, its top where it was', async () => {
     const moved = vi.fn(); const s = seriesAt(360); createScaleWatch(moved).follow(s)
     s.step = 0.2; s.paint(); await told(); expect(moved).toHaveBeenCalledTimes(1)
+    s.step = 0.3; s.paint(); s.step = 0.4; s.paint(); await told(); expect(moved).toHaveBeenCalledTimes(2)   // two moves before the browser paints, one repaint
   })
   it('a paint just made with the new scale owes no second one, and one series carries one watcher', async () => {
     const moved = vi.fn(); const s = seriesAt(360); const w = createScaleWatch(moved); w.follow(s)
@@ -49,5 +50,17 @@ describe('a drawing follows the price scale', () => {
     layer.set({ lines: [], labels: [], boxes: [], tables: [] }, 'a'); expect([queued.size, maps]).toEqual([1, 0])
     layer.repaint(); expect([queued.size, maps]).toEqual([0, 1])
     layer.clear(); layer.repaint(); expect(maps).toBe(1)
+  })
+  it('drawings taken down (a symbol switch, the new run still in the worker) leave an empty canvas', () => {
+    const box = document.createElement('div'); let next = null; const calls = []
+    const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 1 }) : (...a) => calls.push([k, ...a])), set: () => true })
+    const made = document.createElement.bind(document)
+    const doc = { createElement: (t) => { const el = made(t); if (t === 'canvas') el.getContext = () => ctx; return el } }
+    const layer = createObjectLayer({ container: box, doc, mapping: () => ({ timeToX: () => 5, priceToY: () => 5, width: 40, height: 30 }), raf: (cb) => { next = cb; return 1 }, cancel: () => {} })
+    layer.set({ lines: [], labels: [], boxes: [], fills: [], polylines: [], tables: [] }, 'a'); next()
+    calls.length = 0; layer.set(null, ''); next()
+    const canvas = box.querySelector('canvas')
+    expect(calls.filter((c) => c[0] === 'clearRect')).toEqual([['clearRect', 0, 0, canvas.width, canvas.height]])
+    expect(canvas.getAttribute('data-uct-objects-drawn')).toBe('')
   })
 })

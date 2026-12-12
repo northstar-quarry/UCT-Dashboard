@@ -140,9 +140,20 @@ export function createObjectLayer(host) {
   let tableStats = { tables: 0, cells: 0, skipped: 0 }
   let lastRightInset = null
 
+  /** ⚰️ (2026-12-12) NO STATE IS AN EMPTY CANVAS, not the last picture. Nothing wiped it, so after a symbol switch the
+   *  previous stock's lines stood over the new stock's candles for as long as the script took to run. */
+  const wipe = () => {
+    const ctx = canvas.getContext ? canvas.getContext('2d') : null
+    if (!ctx || !ctx.clearRect) return
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (canvas.setAttribute) canvas.setAttribute('data-uct-objects-drawn', '')
+  }
+
   const draw = () => {
     frame = 0
-    if (dead || !state) return
+    if (dead) return
+    if (!state) { wipe(); return }
     const map = mapping()
     if (!map) return
     const w = Math.max(1, Math.round(map.width || container.clientWidth || 0))
@@ -328,7 +339,6 @@ export function createObjectLayer(host) {
     /** The same, now: the host calls it between the chart's paint and the browser's (`objectScaleWatch.js`). A paint
      *  already waiting for the next frame is this one. */
     repaint() {
-      if (dead) return
       if (frame) cancel(frame)
       draw()
     },
