@@ -17286,13 +17286,6 @@ def with_pine_offer(written: Dict[str, Any]) -> Dict[str, Any]:
     return {**written, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
 
 
-def js_in_pine(words: str, prior: Mapping[str, Any]) -> str:
-    """The request the Pine lane is given when the member asks for the JavaScript indicator they have "in Pine": their own words
-    and that indicator's source. (It was answered by the JavaScript lane, which writes no Pine.)"""
-    return (f"{words}\n\nThe member's indicator is this UCT JavaScript program. Write the same indicator, with the same settings "
-            f"and what the member asks above, as a Pine script:\n{prior.get('source') or ''}")
-
-
 _ALERT_OFFER = re.compile(r"^\s*(?:want|would|do|shall|should|like|need)\b[^?]*\b(?:alerts?|notif\w*)\b[^?]*\?\s*$", re.I)
 
 
@@ -17935,7 +17928,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if js_prior is not None and asks_for_pine(words):
             # ⭐⭐ (2026-12-12) the JavaScript indicator the member has, asked for in Pine: written by the Pine lane from it
             trace["carried"]["in_pine"] = True
-            return script(words=js_in_pine(words, js_prior))
+            return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                                  contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,
+                                  strategy=asks_for_strategy(words), from_js=js_prior["source"])
         if js_prior is not None:
             if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
                 # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A

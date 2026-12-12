@@ -850,12 +850,21 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
     return RECIPE_BACK_LINE.replace("{recipes}", " / ".join(f"`{r['title']}`" for r in handed))
 
 
+def from_js_text(source: Optional[str]) -> str:
+    """⭐⭐ (2026-12-12) The UCT JavaScript indicator a member asks for "in Pine", as DATA beside their own words. ⚰️ Put into the
+    message itself it read as a pasted Deepvue program, and the reply said "Translated from your Deepvue code"."""
+    if not source:
+        return ""
+    return ("\n\nThe member's indicator is the UCT JavaScript program below. Write the same indicator, with the same settings and "
+            "what the member asks above, as a Pine script.\n<uct_javascript_indicator>\n" + source + "\n</uct_javascript_indicator>")
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
-              core_only: bool = False, picture: Optional[Mapping[str, str]] = None) -> List[dict]:
+              core_only: bool = False, picture: Optional[Mapping[str, str]] = None, from_js: Optional[str] = None) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
-                                                    + edit_text(prior, "pine") + kept_text(kept))}]
+                                                    + edit_text(prior, "pine") + kept_text(kept) + from_js_text(from_js))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     out[0]["content"] = with_picture(out[0]["content"], picture)      # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
@@ -956,7 +965,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 refused: Optional[Mapping[str, Any]] = None, cancelled: Any = None,
                 strategy: bool = False, turns: Any = None,
                 prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-                built_in: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+                built_in: Optional[str] = None, picture: Optional[Mapping[str, str]] = None,
+                from_js: Optional[str] = None) -> Dict[str, Any]:
     """One script turn. NEVER raises. Returns the door's result dict: on success
     ``{ok, disposition: "answer", turn: "script", reply, script: {name, pine, round}, envelope, ...}``;
     the envelope is an answer that changes nothing (the script is not a patch: the browser's engine
@@ -982,7 +992,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         strategy = False
         trace["script"]["converted"] = convert
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert, from_js=from_js,
                          handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                          core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")), picture=picture)
     tokens = {"input": 0, "output": 0}

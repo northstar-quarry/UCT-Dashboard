@@ -35,7 +35,7 @@ def test_WRITE_IT_IN_PINE_goes_to_the_pine_lane_with_the_indicator(conv, clean_e
     assert tools_called(client) == [sc.TOOL_NAME] and r["script"]["pine"] == SHORT
     sent = client.calls[0]["messages"][0]["content"]
     assert "(bar.high - bar.low) / bar.close * 100" in sent and "label: 'Length'" in sent        # the whole program, to its end
-    assert dc.JS_PINE_LINE not in r["reply"]
+    assert dc.JS_PINE_LINE not in r["reply"] and "Deepvue" not in r["reply"] and "bar.high" not in sent.split("<uct_javascript_indicator>")[0]   # (data, never the member's own words)
 
 
 def test_CONTROL_any_other_change_stays_an_edit_of_the_javascript(conv, clean_env, model, lane, monkeypatch):   # noqa: F811
