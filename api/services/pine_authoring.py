@@ -784,8 +784,9 @@ def _ink_for(cell: Optional[str], table: Optional[str], code: str) -> Optional[s
         return "chart.fg_color"
     if any(all(int(x[7:], 16) < 128 for x in s) for s in stacks):
         return None                                      # a solid panel on some bars, the chart on others
-    best = max(_INKS, key=lambda ink: min(dsv.contrast(ink, dsv.backdrop(s)) for s in stacks))
-    return best if min(dsv.contrast(best, dsv.backdrop(s)) for s in stacks) >= dsv.TEXT_CONTRAST_MIN else None
+    reads = {ink: min(dsv.contrast(ink, dsv.backdrop(s)) for s in stacks) for ink in _INKS}
+    best = next((ink for ink in _INKS if reads[ink] >= 4.5), max(_INKS, key=reads.get))     # 4.5:1: body text, WCAG AA
+    return best if reads[best] >= dsv.TEXT_CONTRAST_MIN else None
 
 
 def name_cell_text_colours(script: Any, prior: Any = None) -> Any:

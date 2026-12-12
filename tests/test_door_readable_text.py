@@ -46,7 +46,8 @@ def test_CONTROL_a_named_colour_an_empty_cell_and_an_unread_background_are_left(
                  'table.cell(t, 1, 0, "")', 'table.cell(t, 1, 0, "a", bgcolor = shade(close))',
                  'table.cell(t, 1, 0, "a", bgcolor = close > open ? #1E222D : na)',
                  '// table.cell(t, 1, 0, "a")', 'x = "table.cell(t, 1, 0, 2)"'):
-        assert _ink(cell) is None, cell
+        script = f"//@version=6\nvar table t = table.new(position.top_left, 2, 2)\n{cell}\n"
+        assert pa.name_cell_text_colours(script) == script, cell
     assert pa.name_cell_text_colours(None) is None
 
 
@@ -102,8 +103,8 @@ def test_A_JAVASCRIPT_RUN_reports_only_the_colours_it_named():
 
 
 SOURCE = """indicator({ name: 'T', pane: 'price', outputs: { c: { type: 'line', label: 'C' } },
-  onBar: function (bar, state, out) { out.c = bar.close; if (bar.isLast) bar.table('t', 'top_right',
-    [[{ text: 'Entry'%s }]], { bg: '#1E222D' }); } });"""
+  compute(bar) { if (bar.isLast) bar.table('t', 'top_right', [[{ text: 'Entry'%s }]], { bg: '#1E222D' });
+    return { c: bar.close } } })"""
 
 
 def test_THE_WIRING_a_javascript_build_is_checked():
