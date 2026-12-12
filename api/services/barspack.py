@@ -56,6 +56,8 @@ log = logging.getLogger(__name__)
 
 # ── Config (env-overridable) ─────────────────────────────────────────────────
 _PREFIX = "barspack"                 # R2 key prefix
+#: The tickers the manifest names for a browser's presence probe (app barsPackClient PRESENCE_SAMPLE).
+PRESENCE_SAMPLE = 64
 PACK_FORMAT = 1                      # bump if the shard encoding changes
 _MARKER_FILE = ".last_barspack_day"  # legacy once-per-ET-day marker (kept for status)
 # Session marker = YYYYMMDD of the latest daily session the last PUBLISHED pack
@@ -480,6 +482,7 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
     delta_tickers: dict[str, dict] = {}   # last _DELTA_TAIL bars/series, all tickers
     sparks: dict[str, str] = {}           # every ticker's sparkline (_spark_code)
     included: set = set()                 # exact ticker SET in the pack → seed
+    presence: set = set()                 # (2026-12-12) tickers carrying a D series: the browser's presence sample
     total_tickers = 0
     total_bars = 0
     newest_daily_ymd = 0                  # max daily bar date seen (freshness floor)
@@ -507,6 +510,8 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
                             sparks[sym] = code
             if entry:
                 payload_tickers[sym] = entry
+                if "D" in entry:
+                    presence.add(sym)
             if dentry:
                 delta_tickers[sym] = dentry
         if not payload_tickers:
@@ -605,6 +610,9 @@ def build(depth: int = PACK_DEPTH, num_shards: int = NUM_SHARDS,
         "bar_count": total_bars,
         "newest_session": newest_daily_ymd,   # YYYYMMDD of the pack's latest daily bar
         "shards": manifest_shards,
+        # (2026-12-12) the tickers a browser's presence probe asks for by name (app barsPackClient._presenceSample):
+        # PRESENCE_SAMPLE of the ones this pack built a D series for, sorted, so every browser asks the same keys
+        "sample": sorted(presence)[:PRESENCE_SAMPLE],
         "delta": {"name": delta_key, "bytes": len(delta_gz),
                   "tail": _DELTA_TAIL, "tickers": len(delta_tickers)},
     }
