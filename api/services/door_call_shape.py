@@ -15,11 +15,16 @@ already answer that case). `DOOR_CALL_SHAPE=forced` is the kill switch: today's 
 
 STRICT, ONLY WHERE THE SCHEMA CAN TAKE IT (structured-outputs > JSON Schema limitations / complexity limits): strict
 rejects recursive schemas, `oneOf`/`not`, numeric and string-length constraints, `additionalProperties` other than false,
-and more than 24 optional / 16 union parameters per request ("a 400 error with details"). The formula and patch tools
-are recursive (a formula tree) with 69 optional parameters, and the JS tool's `inputs` is an open map, so those are sent
-NOT strict: exactly as schema-safe as the forced call was (it was never strict; the door validates every input). A
-schema `strict_schema` accepts is sent strict, with the unsupported constraint keywords removed (the door's own
-validation still enforces them).
+and more than 16 union parameters per request ("a 400 error with details"). The formula and patch tools are recursive (a
+formula tree), so those are sent NOT strict: exactly as schema-safe as the forced call was (it was never strict; the door
+validates every input). A schema `strict_schema` accepts is sent strict, with the unsupported constraint keywords removed
+(the door's own validation still enforces them).
+
+⛔⛔ AND ONLY WHERE EVERY FIELD IS REQUIRED (2026-12-12, the owner's table, 14:59:41Z). Strict output writes the REQUIRED fields
+first and may end there. Both script tools list their program (`source`, `pine`) as optional, because an answer in words
+has none: live, two JavaScript answers of 744 and 405 tokens came back, too short to hold a program, our check refused both,
+and the member read "I ran out of time" with 44 s left. The same ask, not strict, wrote its program first time. The local
+rig never sends strict, so it cannot show this: what it measured is the tool as written, and that is what is sent.
 
 THINKING THROUGH A REPAIR (thinking > tool use): "pass every thinking block back to the API complete and unmodified,
 alongside the tool_use block it accompanied", and a change to an earlier message fails the prefix check. Every lane
@@ -114,7 +119,6 @@ def is_auto() -> bool:
 # ------------------------------------------------------------------------------------------------ strict
 _UNSUPPORTED = frozenset({"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength",
                           "maxLength", "maxItems", "uniqueItems", "minProperties", "maxProperties", "patternProperties"})
-MAX_OPTIONAL = 24
 MAX_UNIONS = 16
 
 
@@ -124,7 +128,8 @@ class _NotStrict(ValueError):
 
 def strict_schema(schema: Any) -> Optional[dict]:
     """The schema as strict tool use accepts it, or None when it cannot be made strict without changing what the model
-    may write (recursion, `oneOf`/`not`, an open map, `minItems` > 1, too many optional or union parameters).
+    may write (recursion, `oneOf`/`not`, an open map, `minItems` > 1, too many union parameters) or letting it leave one of
+    its fields out (ANY optional field, at any depth: see the module's note).
     Pure; never raises."""
     try:
         if not isinstance(schema, dict):
@@ -180,7 +185,7 @@ def strict_schema(schema: Any) -> Optional[dict]:
         for key in ("$defs", "definitions"):
             if key in schema:
                 out[key] = {n: walk(d, frozenset({n})) for n, d in schema[key].items()}
-        if count["optional"] > MAX_OPTIONAL or count["unions"] > MAX_UNIONS:
+        if count["optional"] or count["unions"] > MAX_UNIONS:
             return None
         return out
     except (_NotStrict, RecursionError):

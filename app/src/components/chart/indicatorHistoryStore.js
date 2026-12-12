@@ -146,7 +146,7 @@ export function describeIndicatorChange(before, after, labelOf) {
     // indicator on the chart. Unrecorded, an edit silently strands the entry beneath it.
     // Recorded, Undo undoes the edit first and the add after it. Only `inputs` count
     // (pane drags and other placement writes stay unrecorded, as before).
-    const sameInputs = (x, y) => JSON.stringify(x.inputs || {}) === JSON.stringify(y.inputs || {})
+    const sameInputs = (x, y) => JSON.stringify([x.inputs || {}, x.numbers || {}]) === JSON.stringify([y.inputs || {}, y.numbers || {}])
     const edited = [...a.keys()].filter((id) => b.has(id) && !sameInputs(a.get(id), b.get(id)))
     if (edited.length) return { kind: 'edit', label: say(edited, b, 'edited'), instanceIds: edited }
     // ⭐ visual step 8 (2026-12-09) — A RESTYLE IS A CHANGE TOO: an output's Plot style, Line

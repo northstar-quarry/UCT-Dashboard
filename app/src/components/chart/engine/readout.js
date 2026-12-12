@@ -93,6 +93,7 @@
 // no React, no LWC, no DOM, and crucially NO SOURCE GRAMMAR, which is the thing
 // `sourceStemOf` below refuses to import and says why. See its header for why one
 // naming rule is shared and the other is deliberately spelled twice.
+import { nameAtNumbers, withNumbers } from './numberSettings.js'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
@@ -309,7 +310,7 @@ function chipLabel(def, plot, inputs, displayName) {
   // ⭐ SLICE 2 — a user definition's `shortName` is the builder's 12-character
   // chip CUT of its name; the strip shows the whole name (CSS ellipsis + the full
   // name in the chip's title do any truncating, visually). Natives are untouched.
-  const name = shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id))
+  const name = nameAtNumbers(shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)), inputs)
   const params = (def.meta && def.meta.legendParams) || []
   if (!params.length) return name
   const declared = new Map((def.inputs || []).map(i => [i.key, i.default]))
@@ -1020,7 +1021,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   // two different periods and two different colours on one chart.
   const inputsFor = (_defId, instanceId) => {
     const inst = byId.get(instanceId)
-    return (inst && inst.inputs) || null
+    return (inst && withNumbers(inst).inputs) || null
   }
   // ⭐ THE STORED DISPLAY NAME, BY INSTANCE — the same per-instance read
   // `inputsFor` makes, for the same reason: two copies of one definition can
@@ -1117,7 +1118,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const def = get(inst.defId)
     if (!def) return
     const instHidden = inst.hidden === true
-    const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
+    const inputs = withNumbers(inst).inputs || {}
 
     for (const rawPlot of (def.plots || [])) {
       const plot = withMemberLegend(rawPlot, inst)

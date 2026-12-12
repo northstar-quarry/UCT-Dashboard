@@ -35,6 +35,7 @@
 // so a `null` there is a client that wrote something meaningless and is told so,
 // while an alert row's `null` is what SQLite stores for "no value".)
 
+import { withNumbers } from './numberSettings.js'
 import {
   INSTANCE_SCOPE_FIELD,
   instanceScope,
@@ -323,7 +324,7 @@ export function applyAlertTemplate(template, chartId) {
       tf: spec.tf,
       // ⚠️ From the INSTANCE, never from a second copy of the knobs on the alert
       // spec. One source, so "RSI(7) crossed 70" names the RSI the chart draws.
-      ...(bound && isPlainObject(bound.inputs) ? { params: { ...bound.inputs } } : {}),
+      ...(bound && isPlainObject(bound.inputs) ? { params: { ...withNumbers(bound).inputs } } : {}),
       ...(bound ? { instance_id: bound.instanceId } : {}),
       scope,
     })

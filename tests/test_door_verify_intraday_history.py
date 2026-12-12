@@ -96,3 +96,20 @@ def test_the_depths_are_the_chart_s_and_the_sandbox_s():
     js = (ROOT / "app/src/utils/historyPrepend.js").read_text(encoding="utf-8")
     assert int(re.search(r"LAKE_PREFETCH_TARGET_BARS = (\d+)", js).group(1)) == dsv.CHART_INTRADAY_BARS
     assert dsv.CONFIRM_INTRADAY_CAP == script_server_lane.MAX_BARS
+
+
+def test_A_LEVEL_NOT_REACHED_IN_THE_FEW_SESSIONS_HELD_is_no_fault():
+    f = [dsv.Finding("level-off-range", "g", "the level `full` at 100 is outside the series' range 1 to 59")]
+    assert dsv.within_held(f, BARS, "5") == []
+    assert dsv.within_held(f, BARS, "D") == f            # CONTROL: a daily chart's whole history
+
+
+def _flat(pane, value):
+    meta = {"pane": pane, "outputs": {"v": {"type": "line", "label": "Opening range high"}}}
+    return [f.code for f in dsv.run_checks(meta, {"v": [value] * len(BARS)}, BARS, dsv.intent_of("plot the opening range high"))]
+
+
+def test_A_PRICE_LEVEL_HELD_FOR_EVER_is_not_called_flat():
+    assert _flat("price", 101.0) == []                   # the bars run 99 to 102.6
+    assert "plots-flat" in _flat("pane", 101.0)          # CONTROL: a study of its own stuck on one value
+    assert "plots-flat" in _flat("price", 0.0)           # CONTROL: not a price

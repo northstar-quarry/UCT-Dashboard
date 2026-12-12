@@ -5,6 +5,7 @@ The suite pins `DOOR_CALL_SHAPE=forced` (conftest) for the door tests written ag
 sets the shape it means."""
 from types import SimpleNamespace as NS
 
+import json
 import pytest
 
 from api.services import door_call_shape as shape
@@ -21,7 +22,7 @@ def auto(monkeypatch):
 
 
 TOOL = {"name": "emit_x", "description": "d",
-        "input_schema": {"type": "object", "required": ["a"],
+        "input_schema": {"type": "object", "required": ["a", "b"],
                          "properties": {"a": {"type": "integer", "minimum": 0}, "b": {"type": "string", "maxLength": 9}}}}
 
 
@@ -82,14 +83,71 @@ def test_a_schema_strict_cannot_take_is_sent_not_strict(auto, schema):
 
 
 def test_the_door_tools_strict_where_they_can_be():
-    """The formula and patch tools are recursive with many optional fields: never strict (a 400 on every call). The
-    Pine and JS tools list their keys: strict."""
+    """The formula and patch tools are recursive: never strict (a 400 on every call). ⛔ The script tools' PROGRAM is an optional
+    field, and strict output may end before an optional field: never strict either (2026-12-12, the owner's live table)."""
     from api.services import definition_concierge as dc, definition_conversation as dconv
     from api.services import script_conversation as sc, script_js_conversation as sjs
     assert shape.strict_schema(dc.anthropic_tool()["input_schema"]) is None
     assert shape.strict_schema(dconv.anthropic_tool()["input_schema"]) is None
-    assert shape.strict_schema(sc.TOOL["input_schema"]) is not None
-    assert shape.strict_schema(sjs.TOOL["input_schema"]) is not None
+    for tool, program in ((sc.TOOL, "pine"), (sjs.TOOL, "source")):
+        assert program in tool["input_schema"]["properties"] and program not in tool["input_schema"]["required"]
+        assert shape.strict_schema(tool["input_schema"]) is None
+        sent = shape.prepare(dict(request(), tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}))["tools"][0]
+        assert "strict" not in sent and sent["input_schema"] is tool["input_schema"]      # exactly what the rig measured
+
+
+@pytest.mark.parametrize("schema", [
+    {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}, "required": ["a"]},
+    {"type": "object", "required": ["a"], "properties": {"a": {"type": "array", "items": {
+        "type": "object", "properties": {"b": {"type": "string"}}}}}}])
+def test_a_field_the_model_may_leave_out_keeps_the_tool_not_strict(schema):
+    assert shape.strict_schema(schema) is None
+    full = json.loads(json.dumps(schema))                                   # CONTROL: the same tool with every field required
+    for s in (full, full["properties"]["a"].get("items") or {}):
+        if "properties" in s:
+            s["required"] = list(s["properties"])
+    assert shape.strict_schema(full) is not None
+
+
+def left_out(schema, at="$"):
+    """Every field of this schema, at any depth, the model may leave out (read here, never from `strict_schema`)."""
+    found = []
+    if isinstance(schema, dict):
+        for key in schema.get("properties") or {}:
+            if key not in (schema.get("required") or []):
+                found.append(f"{at}.{key}")
+        for key, value in schema.items():
+            found += left_out(value, f"{at}/{key}")
+    elif isinstance(schema, list):
+        for k, value in enumerate(schema):
+            found += left_out(value, f"{at}[{k}]")
+    return found
+
+
+#: every tool the door sends, by the module whose call sends it; `script_reply` sends none
+def door_tools():
+    from api.services import definition_concierge, definition_conversation, door_spec, picture_compare, picture_parts
+    from api.services import script_conversation, script_js_conversation
+    return {"definition_concierge": definition_concierge.anthropic_tool(), "definition_conversation": definition_conversation.anthropic_tool(),
+            "door_spec": door_spec.tool(), "picture_compare": picture_compare.tool(), "picture_parts": picture_parts.plan_tool(),
+            "script_conversation": script_conversation.TOOL, "script_js_conversation": script_js_conversation.TOOL}
+
+
+def test_THE_PAYLOAD_no_tool_goes_out_strict_with_a_field_the_model_may_leave_out(auto):
+    for module, tool in door_tools().items():
+        sent = shape.prepare(dict(request(), tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}))["tools"][0]
+        assert not sent.get("strict") or left_out(sent["input_schema"]) == [], module
+        if not sent.get("strict"):
+            assert sent == tool, module                                     # not strict = the tool as written, nothing taken out
+
+
+def test_the_payload_rail_reads_every_module_that_sends_a_door_call():
+    """A new lane's tool joins `door_tools` or this fails."""
+    import re
+    from pathlib import Path
+    root = Path(shape.__file__).parent
+    sends = {p.stem for p in root.glob("*.py") if re.search(r"door_create\(|door_call_shape\.create\(", p.read_text(encoding="utf-8"))}
+    assert sends == set(door_tools()) | {"script_reply"}
 
 
 def test_a_reply_with_the_tool_is_one_call(auto):
@@ -440,9 +498,9 @@ def test_a_call_with_no_tool_falls_back_to_the_model_production_ran(auto):
 
 def test_anyof_beside_another_keyword_is_never_strict():
     """A 400 on every call (docs, JSON Schema limitations): such a schema is sent not strict."""
-    s = {"type": "object", "properties": {"a": {"type": "string", "anyOf": [{"type": "string"}, {"type": "null"}]}}}
+    s = {"type": "object", "required": ["a"], "properties": {"a": {"type": "string", "anyOf": [{"type": "string"}, {"type": "null"}]}}}
     assert shape.strict_schema(s) is None
-    ok = {"type": "object", "properties": {"a": {"description": "d", "anyOf": [{"type": "string"}, {"type": "null"}]}}}
+    ok = {"type": "object", "required": ["a"], "properties": {"a": {"description": "d", "anyOf": [{"type": "string"}, {"type": "null"}]}}}
     assert shape.strict_schema(ok) is not None
 
 
