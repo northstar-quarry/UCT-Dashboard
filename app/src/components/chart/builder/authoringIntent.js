@@ -167,6 +167,24 @@ export function signalBgPaintOf(colour) {
   if (!(own > 0)) return { colorUp: colour, opacity: SIGNAL_BG_OPACITY }
   return { colorUp: exact.slice(0, 7), opacity: Math.round(Math.max(SIGNAL_BG_MIN_OPACITY, own) * 1e4) / 1e4 }
 }
+
+/**
+ * ⭐⭐ (2026-12-11, dev set A, fix lane U: a background asked as "#08998133" painted at 4% and read as invisible)
+ * A COLOUR'S OWN ALPHA IS ITS OPACITY. A paint's or a cloud's `opacity` MULTIPLIES the colour's alpha in the renderer,
+ * so a default opacity laid over a colour that is already translucent squares the dimming (20% x 20% = 4%). A default
+ * is for an opaque colour only; a colour that says how see-through it is is drawn as it says.
+ * @returns {number|null} the colour's alpha in (0, 1) when it carries one below 1, else null (opaque or unreadable)
+ */
+export function ownAlphaOf(color) {
+  if (typeof color !== 'string') return null
+  const c = color.trim()
+  let a = null
+  let m = /^#([0-9a-f]{8})$/i.exec(c)
+  if (m) a = parseInt(m[1].slice(6), 16) / 255
+  else if ((m = /^#([0-9a-f]{4})$/i.exec(c))) a = parseInt(m[1][3] + m[1][3], 16) / 255
+  else if ((m = /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/i.exec(c))) a = Number(m[1])
+  return Number.isFinite(a) && a > 0 && a < 1 ? a : null
+}
 /** "No paint" for a false bar: Pine's `na` colour, which every paint channel
  *  already reads as "draw nothing" (`paintPrimitive.isNaColour` / `isClearColour`). */
 export const NO_PAINT = 'transparent'

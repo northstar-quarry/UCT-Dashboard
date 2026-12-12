@@ -6,8 +6,8 @@
       "id": "OP-1",
       "mutant": "the formula lane never reads the offer",
       "file": "api/services/door_self_verify.py",
-      "from": "    offered = offered_parts(envelope.get(\"reply\") if isinstance(envelope, Mapping) else None, message)",
-      "to": "    offered = []",
+      "from": "    offered = (offered_parts(envelope.get(\"reply\") if isinstance(envelope, Mapping) else None, message)",
+      "to": "    offered = ([]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_offered_parts.py"
     },
     {

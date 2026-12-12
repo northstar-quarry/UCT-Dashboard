@@ -999,6 +999,9 @@ function refuse(guard, detail) {
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
 export const MAX_RECURRENCE_STEPS = 12000000
+/** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
+ *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
+const STEP_SAMPLE = 128
 
 /** ⭐⭐ HEADLESS (Studio R6) — THE FORMULA LANE'S WHOLE-RUN EVALUATION CEILING, in the unit the
  *  evaluation counter counts (`opts.workSink`, at `evalNode` below: one node evaluated into its value),
@@ -11414,14 +11417,30 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         warmup,
         bars: length,
         steps: length * warmup,
-        exceeded: length * warmup > MAX_RECURRENCE_STEPS,
+        exceeded: false,
       }
       opts.stepSink.push(stepRecord)
     }
-    if (length * warmup > MAX_RECURRENCE_STEPS) {
+    // ⭐⭐ (2026-12-12, canary session_seasonal-006) THE CEILING COUNTS THE STEPS ACTUALLY WALKED, as `runMultiState` does.
+    // ⚰️ It refused on `bars × warmup` before a step was taken, so a saved running value that drew on the first bars was
+    // REFUSED once full-depth bars arrived (30,000 × 900), though the merged windows below walk a few dozen steps a bar.
+    // ⛔ AND A HOPELESS ONE STILL COSTS NOTHING: past the ceiling in the worst case, the first `STEP_SAMPLE` windows are the
+    // only ones walked before the rest is priced from them, so a document of many such values cannot add up to a hang.
+    const tooManySteps = () => {
+      if (stepRecord) { stepRecord.walked = walked; stepRecord.exceeded = true }
       refuse('interpret:steps',
         `— ${node.name} over ${length} bars with a ${warmup}-bar warm-up is `
         + `${length * warmup} steps and the ceiling is ${MAX_RECURRENCE_STEPS}`)
+    }
+    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS
+    let walked = 0
+    let windows = 0
+    const priceWindow = () => {
+      windows += 1
+      if (walked > MAX_RECURRENCE_STEPS
+        // (asked before window STEP_SAMPLE + 1, so `walked` is exactly STEP_SAMPLE whole windows: one that never merges is
+        // priced `bars × warmup`, the very product this ceiling always refused)
+        || (worstIsOver && windows === STEP_SAMPLE + 1 && (walked / STEP_SAMPLE) * length > MAX_RECURRENCE_STEPS)) tooManySteps()
     }
 
     const isBind = (x) => !!x && typeof x === 'object' && x.type === 'series' && x.name === bind
@@ -11546,6 +11565,32 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // re-dispatched on the node's shape at every step: the shape is fixed for
     // the whole loop. A shared node remembers the step it last answered for
     // (`stepNo`), which is the one-step memo without a map per step.
+    /** ⭐⭐ (2026-12-12) ONE SPINE NODE'S STEP, its operator looked up ONCE: the very function `applyOpStep` / `POINTWISE` would
+     *  call, over its children, with no array made per step. Null for an arity or a name those two refuse, which then
+     *  refuse it as before, on the step. */
+    const columnOfKid = (x) => { const v = columns.get(sk(x)); return isColumn(v) ? v : null }
+    const directStep = (x, kids, isOp, pointwise) => {
+      const [a, b, c] = kids
+      if (isOp && x.name === '?:' && kids.length === 3) {
+        const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+        return (j, h) => pick(a(j, h), b(j, h), c(j, h))
+      }
+      if (isOp && own(UNARY, x.name)) { const f = UNARY[x.name]; return kids.length === 1 ? (j, h) => f(a(j, h)) : null }
+      if (isOp && own(BINARY, x.name) && kids.length === 2) {
+        // (the four arithmetic entries are the bare operators in every table `binary` can be: written out, they inline)
+        if (x.name === '+') return (j, h) => a(j, h) + b(j, h)
+        if (x.name === '-') return (j, h) => a(j, h) - b(j, h)
+        if (x.name === '*') return (j, h) => a(j, h) * b(j, h)
+        if (x.name === '/') return (j, h) => a(j, h) / b(j, h)
+        const f = binary[x.name]
+        return (j, h) => f(a(j, h), b(j, h))
+      }
+      if (isOp) return null
+      if (kids.length === 1) return (j, h) => pointwise(a(j, h))
+      if (kids.length === 2) return (j, h) => pointwise(a(j, h), b(j, h))
+      if (kids.length === 3) return (j, h) => pointwise(a(j, h), b(j, h), c(j, h))
+      return null
+    }
     let stepNo = 0
     const compiled = new Map()
     const compile = (x) => {
@@ -11568,11 +11613,11 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const n = kids.length
         const isOp = x.type === 'op'
         const pointwise = isOp ? null : POINTWISE[x.name]
-        const raw = (j, history) => {
+        const raw = directStep(x, kids, isOp, pointwise) || ((j, history) => {
           const values = new Array(n)
           for (let a = 0; a < n; a += 1) values[a] = kids[a](j, history)
           return isOp ? applyOpStep(x, values) : pointwise(...values)
-        }
+        })
         if (refs.get(k) > 1) {
           let at = -1
           let held
@@ -11966,18 +12011,119 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const switched = switchedReal ? (testReadsState ? rangeSwitchedColumn() : switchedColumn()) : null
     /** The bounded window's value at bar `i >= warmup` — the definition above.
      *  A switched recurrence answers from its own column (C12s). */
+    // ⭐⭐ (2026-12-12) THE WINDOWS ARE RUN BY MERGING, AND THE ANSWER IS THE NAIVE ONE EXACTLY (`runMultiState`'s rule, over
+    // a running value and its lags). Two windows apply the same step to the same bars from different seeds, so from the
+    // first bar where one's values EQUAL the other's (`Object.is`: -0 and NaN are never confused) they are one trajectory,
+    // and it is already held. A value that starts fresh at an event, a high, a low, a count or a clamped stop merges
+    // within a few bars; one that never does is walked in full, as before. `held[t]` is the reference trajectory's value
+    // at bar t, good up to heldTo. Windows are asked in ascending order, so a window's seed bar is never before the held
+    // one's, and a lag reaching before the held seed needs no test of its own: the held seed itself was compared by then,
+    // and on both sides every older lag IS the seed.
+    let held = null
+    let cand = null
+    let heldTo = -2
+    const onHeld = (history, j) => {
+      if (j > heldTo) return false
+      for (let k = 0; k <= maxSelfLag; k++) if (!Object.is(history[k], held[j - k])) return false
+      return true
+    }
+    /** The same walk where the body reads only its previous value (no lag): one number is carried, not a list of them. */
+    const one = [NaN]
+    /** ⭐⭐ A RUNNING TOTAL, the one common shape whose windows need never merge, so the one worth a loop of its own:
+     *  `self + column`, or that under one `?:` whose test and other arm read no running value (it starts again on an event).
+     *  `{add, fresh, isFresh}` per bar: `fresh[j]` where `isFresh[j]`, else the value so far + `add[j]`. The `?:` is asked
+     *  once per bar, through the very function a step would call, which picks an arm or answers `na` and never blends. */
+    const total = (() => {
+      const addend = (x) => (x && x.type === 'op' && x.name === '+' && x.args.length === 2 && isBind(x.args[0]) ? columnOfKid(x.args[1]) : null)
+      const bare = addend(body)
+      if (bare) return { add: bare, fresh: null, isFresh: null }
+      if (!body || body.type !== 'op' || body.name !== '?:' || body.args.length !== 3) return null
+      const pick = pineTernaryFor(opts) ? PINE_TERNARY : TERNARY
+      const add = addend(body.args[2])
+      const test = columnOfKid(body.args[0])
+      const start = columnOfKid(body.args[1])
+      if (!add || !test || !start) return null
+      const fresh = new Float64Array(length)
+      const isFresh = new Float64Array(length)
+      for (let j = 0; j < length; j++) {
+        const carries = pick(test[j], 0, 1) === 1
+        isFresh[j] = carries ? 0 : 1
+        if (!carries) fresh[j] = pick(test[j], start[j], 0)
+      }
+      return { add, fresh, isFresh }
+    })()
+    const lastValueWindowAt = (i) => {
+      const from = i - warmup
+      let v = seed[from]
+      cand[from] = v
+      let j = from + 1
+      if (total) {
+        const { add, fresh, isFresh } = total
+        const till = Math.min(i, heldTo)
+        for (; j <= till; j++) {
+          v = isFresh !== null && isFresh[j] === 1 ? fresh[j] : v + add[j]
+          cand[j] = v
+          if (v === held[j] ? v !== 0 || Object.is(v, held[j]) : v !== v && held[j] !== held[j]) break
+        }
+      }
+      const metInTotal = total !== null && j <= Math.min(i, heldTo)
+      for (; !metInTotal && j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        cand[j] = v
+        if (j <= heldTo && Object.is(v, held[j])) break
+      }
+      if (j > i) {                       // never merged: this window is the trajectory held now
+        walked += warmup
+        const t = held
+        held = cand
+        cand = t
+        heldTo = i
+        return v
+      }
+      walked += j - from
+      for (j = heldTo + 1, v = held[heldTo]; j <= i; j++) {
+        stepNo += 1
+        one[0] = v
+        v = stepBody(j, one)
+        held[j] = v
+        walked += 1
+      }
+      if (heldTo < i) heldTo = i
+      return held[i]
+    }
     const windowAt = switched ? (i) => switched[i] : (i) => {
+      if (!held) { held = new Float64Array(length); cand = new Float64Array(length) }
+      priceWindow()
+      if (maxSelfLag === 0) return lastValueWindowAt(i)
       // ⭐ THE SEED FILLS EVERY LAG. Before a single step has run there is no "two
       // bars ago" to read, and the seed is the only defined value in scope — the
       // same initial condition Pine states by hand as `nz(x[1], x)`. ⛔ NOT zero: a
       // filter seeded at 0 spends its whole warm-up climbing back to price and
       // reports that climb as signal.
       const history = new Array(maxSelfLag + 1).fill(seed[i - warmup])
+      cand[i - warmup] = history[0]
+      let into = cand
       for (let j = i - warmup + 1; j <= i; j++) {
         stepNo += 1
+        walked += 1
         const next = stepBody(j, history)
         for (let k = maxSelfLag; k > 0; k--) history[k] = history[k - 1]
         history[0] = next
+        into[j] = next
+        if (into === held) { heldTo = j; continue }
+        if (!onHeld(history, j)) continue
+        if (i <= heldTo) return held[i]
+        // merged: carry on from the last bar the held trajectory knows, extending it
+        j = heldTo
+        for (let k = 0; k <= maxSelfLag; k++) history[k] = held[j - k]
+        into = held
+      }
+      if (into === cand) {
+        cand = held
+        held = into
+        heldTo = i
       }
       return history[0]
     }
@@ -12005,6 +12151,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // included: a bar below `warmup` whose reset lies inside the data is exact.
     if (switched) return switched
     for (let i = warmup; i < length; i++) out[i] = windowAt(i)
+    if (stepRecord) stepRecord.walked = walked
     return out
   }
 

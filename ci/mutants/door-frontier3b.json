@@ -115,8 +115,8 @@
       "id": "F3-R35",
       "mutant": "an edit only a script holds on a formula on the bench is refused again, never written by the JavaScript lane (Set H HD022)",
       "file": "api/services/definition_conversation.py",
-      "from": "        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)\n",
-      "to": "        if (False and second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)\n",
+      "from": "        if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine\n",
+      "to": "        if (False and second_indicator_ask(on_bench_result) is None and js_open and not named_pine\n",
       "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_javascript_lane_writes_the_indicator_with_the_edit"
     },
