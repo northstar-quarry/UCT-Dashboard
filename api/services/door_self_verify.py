@@ -885,7 +885,9 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     for key, spec in _outputs(meta).items():
         if spec.get("type") not in STATE_COLOUR_TYPES or spec.get("hidden"):
             continue
-        coloured = _finite(columns.get(key))
+        # 0 is "nothing painted" on that bar (a formula's paint, `doorVerifyEntry.js`), never a state: a highlight that
+        # is rarely on would read as stuck in it (state_machine-020's "Coiling", off on 1,493 of 1,499 bars)
+        coloured = [v for v in _finite(columns.get(key)) if v]
         if len(coloured) < STATE_STUCK_MIN_BARS:
             continue
         counts: Dict[float, int] = {}

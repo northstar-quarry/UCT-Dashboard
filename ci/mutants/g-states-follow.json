@@ -15,8 +15,8 @@
    "id": "SF-2",
    "mutant": "a plotted number is judged as a state",
    "file": "api/services/door_self_verify.py",
-   "from": "        if spec.get(\"type\") not in STATE_COLOUR_TYPES or spec.get(\"hidden\"):\n            continue\n        coloured",
-   "to": "        if spec.get(\"hidden\"):\n            continue\n        coloured",
+   "from": "        if spec.get(\"type\") not in STATE_COLOUR_TYPES or spec.get(\"hidden\"):\n            continue\n        # 0 is",
+   "to": "        if spec.get(\"hidden\"):\n            continue\n        # 0 is",
    "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_THE_UNPROVEN_RULES\"",
    "expectRed": "test_THE_UNPROVEN_RULES"
   },
@@ -37,6 +37,15 @@
    "to": "    return drawn\n",
    "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_CONTROL_a_hidden_output\"",
    "expectRed": "test_CONTROL_a_hidden_output"
+  },
+  {
+   "id": "SF-5",
+   "mutant": "an unpainted bar counts as a state",
+   "file": "api/services/door_self_verify.py",
+   "from": "        coloured = [v for v in _finite(columns.get(key)) if v]\n",
+   "to": "        coloured = _finite(columns.get(key))\n",
+   "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q -p no:cacheprovider -k \"test_CONTROL_a_bar_with_nothing\"",
+   "expectRed": "test_CONTROL_a_bar_with_nothing"
   }
  ]
 }

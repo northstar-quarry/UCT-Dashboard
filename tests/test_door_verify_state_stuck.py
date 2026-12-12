@@ -26,7 +26,7 @@ def test_THE_FINDING_a_machine_that_flickers_but_lives_in_one_state_is_stuck():
     for i in range(1500):                                                     # 95% "Rally Attempt", short dips out
         col.append(1.0 if i % 20 else (0.0 if i % 40 else 2.0))
     found = dsv.check_states(_meta(), {"st": col}, STATES)
-    assert [f.code for f in found] == ["state-stuck"] and "of its 1500" in found[0].sentence
+    assert [f.code for f in found] == ["state-stuck"] and "1425 of its 1463" in found[0].sentence
 
 
 def test_THE_UNPROVEN_RULES_ARE_GONE_a_long_run_and_a_plotted_state_code_say_nothing():
@@ -34,6 +34,13 @@ def test_THE_UNPROVEN_RULES_ARE_GONE_a_long_run_and_a_plotted_state_code_say_not
     assert dsv.check_states(_meta(), {"st": run}, STATES) == []
     assert dsv.check_states(_meta("value"), {"st": [0.0] * 50 + [2.0] * 1450}, STATES) == []      # 97%, not a colour
     assert dsv.check_states(_meta("line"), {"st": [0.0] * 50 + [2.0] * 1450}, STATES) == []
+
+
+def test_CONTROL_a_bar_with_nothing_painted_is_no_state():
+    rare = [0.0] * 1300 + ([1.0] * 5 + [2.0] * 5) * 20                        # off on 87%, two colours when on
+    assert dsv.check_states(_meta("background"), {"st": rare + [0.0] * 600}, STATES) == []
+    mostly = [0.0] * 300 + [1.0] * 40 + [2.0] * 1160                          # 97% of its PAINTED bars are one colour
+    assert [f.code for f in dsv.check_states(_meta("background"), {"st": mostly}, STATES)] == ["state-stuck"]
 
 
 def test_CONTROL_a_machine_that_keeps_moving_says_nothing():
