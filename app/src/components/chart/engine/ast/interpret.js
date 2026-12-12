@@ -6220,8 +6220,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
       placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
     }
     columns[name] = placed || nan(n)
-    // what the child's own masks named on the daily bars is the member's reason too
-    if (clockSink) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
+    // what the child's own masks named on the daily bars is the member's reason too, (2026-12-12) where a bar of THIS chart
+    // has no value for it: a year-to-date total blank in its daily history's first months was told withheld on bars it draws
+    if (clockSink && columns[name].some((v) => !Number.isFinite(v))) for (const [code, sentence] of childClock) if (!clockSink.has(code)) clockSink.set(code, sentence)
   }
   const out = interpret(leafTree, bars, inputs, budget, scalars,
     { ...(opts || {}), [DAILY_READ_COLUMNS]: { bars: Array.isArray(bars) ? bars : [], columns } })
