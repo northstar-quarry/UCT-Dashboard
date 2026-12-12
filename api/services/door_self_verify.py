@@ -52,7 +52,7 @@ CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
 SUPPLY_MAX_KEYS = 8
 #: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
-LINT_ON_SKIPS = ("declares-reads", "supply-missing")
+LINT_ON_SKIPS = ("declares-reads", "supply-missing", "paint-unseen")
 SUPPLY_LEAD = 60
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
@@ -260,6 +260,17 @@ CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
 #: straight-line scale said 83 gap lines on 260 bars would be 479 on 1,500 (under 500), and the chart refused the build at
 #: its 1,062nd bar. Events cluster, so the longer run is made once the scaled count reaches HALF the cap.
 CAP_PROJECTION_MARGIN = 2
+
+
+def paint_unseen(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any) -> bool:
+    """⭐⭐ (2026-12-12, fix lane G) Is EVERYTHING this build shows read from hidden outputs the run carries no values for (a
+    formula's background or bar colour, a table)? The run lists only drawn plots (`headlessCompute.js`), so such a build
+    was told "0 lines plot with values" as if it had been checked. It is NOT CHECKED, until the run carries them."""
+    outs = _outputs(meta)
+    live = drawings.get("live") if isinstance(drawings, Mapping) else None
+    if not outs or (isinstance(live, Mapping) and any(live.values())):
+        return False
+    return all(o.get("hidden") and not _finite(columns.get(k)) for k, o in outs.items())
 
 
 def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
@@ -1329,6 +1340,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             return _skip(v, f"engine:{(answer or {}).get('skip') or 'no-answer'}")
         meta = answer.get("meta") or {}
         cols = answer.get("columns") or {}
+        if paint_unseen(meta, cols, answer.get("drawings")):
+            return _skip(v, "paint-unseen")
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.advice = run_advice(meta, cols, intent_of(message), rows)

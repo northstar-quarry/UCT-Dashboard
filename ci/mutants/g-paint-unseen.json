@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) a build seen only through hidden outputs the run carries no values for is not checked.",
+ "mutants": [
+  {
+   "id": "PU-1",
+   "mutant": "it is called clean",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if paint_unseen(meta, cols, answer.get(\"drawings\")):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_verify_paint_unseen.py -q -p no:cacheprovider -k \"test_A_BUILD_SEEN_ONLY\"",
+   "expectRed": "test_A_BUILD_SEEN_ONLY"
+  },
+  {
+   "id": "PU-2",
+   "mutant": "one hidden output skips the whole check",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return all(o.get(\"hidden\") and",
+   "to": "    return any(o.get(\"hidden\") and",
+   "rail": "python -m pytest tests/test_door_verify_paint_unseen.py -q -p no:cacheprovider -k \"test_CONTROLS\"",
+   "expectRed": "test_CONTROLS"
+  },
+  {
+   "id": "PU-3",
+   "mutant": "a carried column is ignored",
+   "file": "api/services/door_self_verify.py",
+   "from": " and not _finite(columns.get(k)) for k, o",
+   "to": " for k, o",
+   "rail": "python -m pytest tests/test_door_verify_paint_unseen.py -q -p no:cacheprovider -k \"test_CONTROLS\"",
+   "expectRed": "test_CONTROLS"
+  },
+  {
+   "id": "PU-4",
+   "mutant": "the build's own lints go with the skip",
+   "file": "api/services/door_self_verify.py",
+   "from": ", \"paint-unseen\")\nSUPPLY_LEAD",
+   "to": ")\nSUPPLY_LEAD",
+   "rail": "python -m pytest tests/test_door_verify_paint_unseen.py -q -p no:cacheprovider -k \"test_WHAT_THE_BUILD\"",
+   "expectRed": "test_WHAT_THE_BUILD"
+  }
+ ]
+}
