@@ -80,11 +80,18 @@ export function withOvernightTail(cols, n, from, series, record = null) {
     if (Object.hasOwn(out, key)) continue
     Object.defineProperty(out, key, { value: cols[key], enumerable: false, configurable: true })
   }
+  return withTailRecord(out, n, from, series, record)
+}
+
+/** The record alone, on a column map that keeps its own values on those bars (a host document's plots are drawn on the
+ *  forming bar; only what its per-bar run draws stops before it). A record already there keeps its sentences. */
+export function withTailRecord(out, n, from, series, record = null) {
   const names = [...new Set((series || []).filter(Boolean))]
+  const held = runtimeOvernightOf(out)
   Object.defineProperty(out, RUNTIME_OVERNIGHT_KEY, {
     value: Object.freeze({ from, bars: n - from, series: Object.freeze(names),
       // ⭐⭐ (e91 (2b)) a TAIL cut (another series' newest bars not arrived) names its own code and sentence (`record`)
-      rows: Object.freeze([Object.freeze(record && record.code
+      rows: Object.freeze([...((held && held.rows) || []), Object.freeze(record && record.code
         ? { code: record.code, reason: String(record.reason || '') }
         : { code: REQUEST_OVERNIGHT_GUARD, reason: overnightSentence(names) })]),
       ...(record && record.code ? { tail: true } : {}) }),

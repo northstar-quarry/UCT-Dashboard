@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 
 import { memberPaneDefinition } from './memberPaneDefinition'
+import { chartClockReport } from '../../engine/astColumns'
 import * as registry from '../../engine/nativeRegistry'
 import { createBinder } from '../../engine/binder'
 import { addInstance } from '../../engine/instanceControls'
@@ -411,15 +412,26 @@ describe('⭐⭐ the bind draws the run\'s drawings only where every gate passes
     expect(runHalfOf(bind(stamped))).toEqual({ state: 'refused', code: 'pane:not-graded' })
   })
 
-  it('⛔⛔ G6 — admitted by capability for CLOSED-BAR HISTORY only (this fixture reads barstate): refused by name on a forming or untold bar; CONTROL: served on a closed bar', () => {
+  it('⛔⛔ G6 — admitted by capability for CLOSED-BAR HISTORY only (this fixture reads barstate): on a forming or untold bar the drawings are the ones a chart ending at the last finished bar has, by name; CONTROL: served on a closed bar', () => {
     const def = install(door().definition)
     setRuntimeAllowList([])
     setRuntimeCapabilityAdmission(true)
     try {
       latchRuntimeAdmission(runtimeSourceHash(SRC), { admitted: true, historyOnly: true })
       expect(runHalfOf(bind(def))).toEqual({ state: 'served', code: null })                 // newestBarIsForming: false
-      expect(runHalfOf(bind(def, undefined, { ...CTX, newestBarIsForming: true }))).toEqual({ state: 'refused', code: RUNTIME_FORMING_GUARD })
-      expect(runHalfOf(bind(def, undefined, { ...CTX, newestBarIsForming: null }))).toEqual({ state: 'refused', code: RUNTIME_FORMING_GUARD })
+      const drawn = (cols) => runtimeObjectsOf(cols).live
+      const ended = registry.computeFor(def, BARS.slice(0, -1), undefined, CTX)
+      expect(drawn(ended).length).toBeGreaterThan(0)
+      for (const forming of [true, null]) {
+        const cols = bind(def, undefined, { ...CTX, newestBarIsForming: forming })
+        expect(runHalfOf(cols), String(forming)).toEqual({ state: 'served', code: null })
+        expect(drawn(cols), String(forming)).toEqual(drawn(ended))
+        const held = chartClockReport(cols).withheld
+        expect(held.map((r) => r.code)).toEqual([RUNTIME_FORMING_GUARD])
+        expect(held[0].reason).toContain('so its drawings are shown as of')
+      }
+      // ⛔ the closed chart draws something else, so "as of the last finished bar" is told apart from "all of them"
+      expect(drawn(bind(def))).not.toEqual(drawn(ended))
       expect(runHalfRefusedSentence(RUNTIME_FORMING_GUARD)).toMatch(/only been checked against TradingView on finished bars/)
       // CONTROL: admitted without the history-only restriction, a forming bar is served
       latchRuntimeAdmission(runtimeSourceHash(SRC), { admitted: true })
