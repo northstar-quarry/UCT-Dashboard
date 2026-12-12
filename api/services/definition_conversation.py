@@ -522,6 +522,12 @@ def _validator() -> Draft202012Validator:
 def anthropic_tool() -> Dict[str, Any]:
     """The tool handed to the model. A CONSTANT: derived from two files, never
     from a request."""
+    from api.services import edit_scope
+    schema = _strip_meta(composed_schema())
+    # ⭐⭐ (2026-12-12) what an edit changes, declared by the model and diffed by UCT (`edit_scope`); taken off the answer
+    # before the contract is checked, so the browser's patch never carries it
+    schema["properties"]["changed"] = copy.deepcopy(edit_scope.CHANGED_FIELD)
+    schema["required"] = list(schema.get("required", [])) + ["changed"]
     return {
         "name": TOOL_NAME,
         "description": (
@@ -533,7 +539,7 @@ def anthropic_tool() -> Dict[str, Any]:
             "applies and reads back any change. Put contract, baseRevision, disposition, "
             "ops and the other fields at the TOP LEVEL of this tool's input -- never "
             "nested inside another object such as \"args\"."),
-        "input_schema": _strip_meta(composed_schema()),
+        "input_schema": schema,
     }
 
 
@@ -600,8 +606,8 @@ GUARD_AUDIT: Mapping[str, str] = {
     # ⭐⭐ (2026-12-11, REPORT-1200 follow-up edits) a follow-up that only ADDS took away something drawn (`edit_preserve`;
     # a WORDING gate: soft on the last attempt, the build ships with a line saying what was taken away)
     "envelope:unasked-removal": (
-        "the assistant changed more than was asked (its edit also took away part of the indicator you did not ask "
-        "to remove), so nothing was offered to apply"),
+        "the assistant changed more than was asked (its edit also took away or altered part of the indicator you did "
+        "not name), so nothing was offered to apply"),
     "envelope:removal-unmade": (
         "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
         "to apply"),
@@ -6298,16 +6304,25 @@ def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
     return out
 
 
-def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+def check_unasked_removals(envelope: Mapping[str, Any], message: Any, view: Any, declared: Any = None,
+                           repaired: bool = False, kept_as_was: Sequence[str] = ()) -> None:
     """⭐⭐ (2026-12-11, REPORT-1200 "follow-up edit broke something") A follow-up whose words only ADD may not take away
     anything the view draws (`edit_preserve.unasked_removals`): sent back for the one repair. A WORDING gate
     (`SOFT_GATES`): on the last attempt the build ships and the door says what was taken away."""
-    from api.services import edit_preserve
+    from api.services import edit_preserve, edit_scope
     lost = edit_preserve.unasked_removals(envelope, message, view)
-    if not lost:
+    # ⭐⭐ (2026-12-12) ...and nothing else may differ from the version before than what the answer declares (`edit_scope`)
+    past = edit_scope.findings(edit_scope.formula_changes(envelope.get("ops"), view), declared, message, repaired)
+    if not lost and not past and not kept_as_was:
         return
-    refused = _Refused("envelope:unasked-removal", edit_preserve.repair_text(lost),
-                       soft={"cut": [], "note": edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))})
+    told = [edit_preserve.repair_text(lost)] if lost else []
+    note = [edit_preserve.SHIPPED_LINE.format(what="; ".join(lost))] if lost else []
+    if past:
+        told.append(edit_scope.repair_text(past, message))
+        note.append(edit_scope.shipped_line(past))
+    if kept_as_was:                                     # (the last attempt only) UCT put these back itself
+        note.append(edit_scope.put_back_line(list(kept_as_was)))
+    refused = _Refused("envelope:unasked-removal", " ".join(told), soft={"cut": [], "note": " ".join(note)})
     if _soft_refusal(refused):
         return
     raise refused
@@ -19359,6 +19374,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.warning("[converse] the answer was refused for its size on attempt=%d: %s", attempts, oversize)
                 return _refusal(SIZE_GATE, oversize, **extra)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
+        from api.services import edit_scope                # ⭐⭐ (2026-12-12) what it says it changed, read and taken off
+        declared = edit_scope.declared_of(candidate)
+        if isinstance(candidate, Mapping) and "changed" in candidate:
+            candidate = {k: v for k, v in candidate.items() if k != "changed"}
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
         raw_patches.append(_canonical_ops(own_ops))
         if wrapper:
@@ -19508,8 +19527,21 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            differs = edit_scope.formula_changes(envelope.get("ops"), view)   # (2026-12-12) as the script lanes' trace:
+            if differs:                                         # an edit not judged is counted, never silent
+                found = edit_scope.findings(differs, declared, message, attempts > 1)
+                edit_scope.log_judgement("formula", "ship" if soft_final else "first", differs, declared, found)
+                trace["scope"] = "undeclared" if declared is None else [f["part"] for f in found]
             kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
-            envelope = fail_soft(envelope, check_unasked_removals, message, view,
+            back: List[str] = []
+            if soft_final:
+                # ⭐⭐ (2026-12-12) what the last attempt still changes undeclared is put back as it was, where leaving the op
+                # out does exactly that (`edit_scope.put_back`)
+                ops, back = edit_scope.put_back(envelope.get("ops"), view, declared, message, attempts > 1)
+                if back:
+                    envelope = {**envelope, "ops": ops}
+                    trace["scope_put_back"] = back
+            envelope = fail_soft(envelope, check_unasked_removals, message, view, declared, attempts > 1, tuple(back),
                                  final=soft_final, softened=kept_softened)
             if kept_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *kept_softened) if x)

@@ -33,7 +33,7 @@
    "id": "AE-4",
    "mutant": "a Pine edit that rewrote most of the script is never sent back",
    "file": "api/services/script_conversation.py",
-   "from": "note = rewrite_note(prior.get(\"source\"), pine, \"script\")",
+   "from": "note = rewrite_note(prior.get(\"source\"), pine, \"script\", answer, message, attempts > 1)",
    "to": "note = None",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "rewrote_most_of_the_script"
@@ -42,7 +42,7 @@
    "id": "AE-5",
    "mutant": "the reply no longer says how much of the script was kept",
    "file": "api/services/script_conversation.py",
-   "from": "said = with_kept_line(said, prior, pine, trace[\"script\"])",
+   "from": "said = with_kept_line(said, prior, pine, trace[\"script\"], answer=answer, message=message,\n                              repaired=attempts > 1)",
    "to": "said = said",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "keeps_the_unchanged_parts"

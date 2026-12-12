@@ -48,7 +48,12 @@ def test_the_assistant_is_never_offered_the_field_and_its_schema_is_what_it_was(
     # instructions did not change): the full contract with that one property taken out
     before = copy.deepcopy(full)
     del before["$defs"]["assumption"]["properties"]["by"]
-    assert tool == conv._strip_meta(before)
+    # ... plus the one field the door takes off every answer before the contract is checked (2026-12-12, `edit_scope`)
+    from api.services import edit_scope
+    expected = conv._strip_meta(before)
+    expected["properties"]["changed"] = edit_scope.CHANGED_FIELD
+    expected["required"] = expected["required"] + ["changed"]
+    assert tool == expected and "changed" not in full["properties"]
     # CONTROL: the door's own check of what it returns does know the field
     assert conv._strip_meta({"properties": {"a": {"type": "string"}, "b": {"x-uct-door-only": True}}}) == {
         "properties": {"a": {"type": "string"}}}
