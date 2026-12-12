@@ -25,6 +25,10 @@ FIELDS = (("eps", "eps_actual", 0.005, False), ("eps_gaap", "eps_gaap", 0.005, F
 def _differs(first, now, tolerance: float, relative: bool) -> bool:
     if first is None or now is None:
         return False
+    if relative:
+        from api.services.earnings_sec import rounds_to
+        if rounds_to(now, first):     # the first was this figure rounded (the feed's $30.0B, filed $29,958M)
+            return False
     return abs(now - first) > (abs(first) * tolerance if relative else tolerance)
 
 
