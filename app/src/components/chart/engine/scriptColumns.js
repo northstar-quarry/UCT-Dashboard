@@ -257,6 +257,8 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
 export function scriptRunPendingOf(def, cols) {
   if (!def || !def.compute || def.compute.kind !== 'script' || !cols) return null
   if (Object.keys(cols).length !== 0) return null
+  // ⛔ (2026-12-12) a refused run has no column either: it is over, and says why (`jsLane/scriptStops.js`)
+  if (Object.keys(columnErrors(cols)).length) return null
   return { what: 'values', sentence: SCRIPT_COMPUTING_SENTENCE }
 }
 
