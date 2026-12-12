@@ -201,9 +201,9 @@ const OFFERED = {
   // placeholders. OFFERED is now a checked claim meaning "the exact text that
   // works"; a template is not that. Filing it here would be the very thing the
   // rail below exists to stop.
-  '07-hull-suite.pine': 'a hand-expanded Hull hands `wma` a half-window of 27.5 and '
-    + 'TradingView publishes no rounding for it — the door hands back `hma`, which '
-    + 'this table already declares and which spares the expansion entirely',
+  // ⚰️ '07-hull-suite.pine' WAS HERE AS **OFFERED** and it TRANSLATES now (engine 110, 2026-12-12): its hand-expanded
+  // Hull's `wma(src, len / 2)` is an inexact division, cut to a whole number as TradingView cuts it (captured v3 to v6,
+  // `fracLength.test.js`). The door no longer needs to hand back `hma`. Recorded, not deleted.
   // ⛔⛔ FOUR CANDIDATES WERE REJECTED FROM THIS TABLE ON 2026-08-30, and the
   // reason is the definition at the top of this file: OFFERED means *"the door
   // hands back the exact text that works, so it is one member edit away"*.

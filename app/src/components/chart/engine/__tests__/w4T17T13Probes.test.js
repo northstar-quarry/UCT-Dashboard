@@ -88,20 +88,18 @@ function d1Rows(file) {
 }
 
 describe('W4-D1 baseline: ours today (the captures settle which of these are RIGHT)', () => {
-  // v4/v5 already truncate a literal/const int quotient used as a length (R01, R03) and fold a const
-  // offset (R04); the literal offset `21 / 2 + 1` (R02) and every input.int operand (R05-R08)
-  // refuse. v6 refuses every division, by name, because the v6 quotient is a fraction.
+  // ⭐ CAPTURED 2026-12-12: every division is cut to a whole number in v4, v5 and v6 alike, and every row but one builds
+  // (values: `runtime/__tests__/fracLength.test.js`). R02, `close[21 / 2 + 1]` written with bare numbers, is still refused.
   const FOLDS = {
-    R01: 'ok', R02: 'pine:offset-literal', R03: 'ok', R04: 'ok', R05: 'pine:window',
-    R06: 'pine:offset-literal', R07: 'pine:window', R08: 'pine:offset-literal', R09: 'ok', R10: 'ok',
+    R01: 'ok', R02: 'pine:offset-literal', R03: 'ok', R04: 'ok', R05: 'ok',
+    R06: 'ok', R07: 'ok', R08: 'ok', R09: 'ok', R10: 'ok',
   }
-  const V6 = { ...FOLDS, R01: 'pine:window', R03: 'pine:window', R04: 'pine:offset-literal' }
   it('v4 and v5 rows', () => {
     expect(d1Rows(D1_FILES.v4)).toMatchObject(FOLDS)
     expect(d1Rows(D1_FILES.v5)).toMatchObject(FOLDS)
   })
   it('v6 rows', () => {
-    expect(d1Rows(D1_FILES.v6)).toMatchObject(V6)
+    expect(d1Rows(D1_FILES.v6)).toMatchObject(FOLDS)
   })
   it('controls build in every version (the probe harness itself is sound)', () => {
     for (const f of Object.values(D1_FILES)) {

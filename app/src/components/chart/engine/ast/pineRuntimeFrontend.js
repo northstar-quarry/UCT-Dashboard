@@ -45,11 +45,13 @@ import {
   carryShapeVersion, beginPaletteScope, endPaletteScope, v6BoolHistoryServed,
   PINE_NAMED_FORMATS, formatTextCall,
   VWAP_DEV_CALL,
+  truncatedDivision,
 } from './pine.js'
 import { CLOCK_REALTIME } from '../../indicators.js'
 import { clockColumnsOf } from '../clockMemo.js'
 // ⭐⭐ L1 — an imported library's exports are linked in as the script's own.
 import { importLinesOf, linkLibraries, remapLibraryLocation } from './pineLibraries.js'
+import { linkBuiltinSources } from './pineBuiltinSources.js'
 import { versionAt, RUNTIME_ISLAND_FAMILIES, LIBRARY_VERSION } from './pineLibraryVersion.js'
 import { versionObjectDefaults } from '../objectDefaults.js'
 import { TABLE, isPointwise, BIND_TIME_CLOCK } from './parse.js'
@@ -2134,6 +2136,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const scriptSlices = (lexed.tokens || []).some((t) => t && t.kind === 'ident' && /(^|\.)slice$/.test(String(t.value)))
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
+  // ⭐⭐ (2026-12-12) a built-in TradingView's reference writes in Pine (`ta.sar`) is read as that function
+  if (!atObjectDoor) lexed = linkBuiltinSources(lexed, { lexPine })
   holder.link = lexed.libraryLink || null
   const { tokens, indents, version } = lexed
   palette.prior = beginPaletteScope(version)
@@ -8899,7 +8903,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // With the scope, a name this lane holds a slot for says what is actually
     // true of it, and a typo still says what is true of that.
     return foldConstNode(e, at,
-      'a bar offset that is only known while the bar is running', scope)
+      'a bar offset that is only known while the bar is running', scope, 'offset')
   }
 
   /** ⭐⭐ RT3 — THE RANGE A RUNTIME OFFSET CAN TAKE, PROVED BEFORE BAR 0, or `null`.
@@ -9521,7 +9525,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  Splitting them would let a knob mean one thing in an offset and another in a
    *  length, which is precisely the divergence the frozen-default rule exists to
    *  prevent. */
-  const foldConstNode = (e, at, what = null, scope = null) => {
+  const foldConstNode = (e, at, what = null, scope = null, use = null) => {
     // ⭐⭐ C35 — A NAME THIS FRAME HOLDS IS ANSWERED BY THE FRAME, NEVER BY `env`.
     //
     // The frozen resolver reads the TOP-LEVEL environment. Inside a function
@@ -9615,7 +9619,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // read off the tree, by `constValueOf`'s own fold (`foldScalar`, no binding).
     // ⛔ Not `/` or `%` (T17), and never at the object door (master's answer).
     if (canonical && canonical.type !== 'num' && !atObjectDoor) {
-      if (foldsExactly(canonical)) {
+      // ⭐⭐ (2026-12-12) `len / 3`: T17's capture is held, so the one division it proves is cut to a whole number as
+      // TradingView cuts it, for the function and version captured (`use`; `pine.js::truncatedDivision`, the ordinary
+      // lane's own rule). A call that only runs on some bars names no `use`: its captures were at written lengths.
+      const cut = use === null ? null : truncatedDivision(canonical, pineVersion, use.replace(/^ta\./, ''), use === 'offset' ? 0 : 1)
+      if (cut) canonical = cut
+      else if (foldsExactly(canonical)) {
         try {
           const v = foldScalar(canonical, {})
           if (Number.isFinite(v)) canonical = { type: 'num', value: v }
@@ -12276,7 +12285,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           try {
             n = foldConstNode(given[1], at,
               `the length of \`${node.name}\` is only known while the bar is running, `
-              + 'so the ring it needs cannot be sized before bar 0', scope)
+              + 'so the ring it needs cannot be sized before bar 0', scope, node.name)
           } catch (err) {
             if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset'
               || typeof err.frameName === 'string' || !seriesLengthFn(node.name, node)) throw err
@@ -12629,7 +12638,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           const n = foldConstNode(given[0], at,
             `the length of \`${node.name}\` is only known while the bar is running, `
-            + 'so the state it needs cannot be sized before bar 0', scope)
+            + 'so the state it needs cannot be sized before bar 0', scope, node.name)
           if (n < 1) {
             throw new RuntimeRefusal('runtime:statement',
               `\`${node.name}\` needs a length of at least 1, got ${n}`, at)
@@ -12882,7 +12891,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // symmetry would reserve memory the semantics never asked for.
           const n = foldConstNode(given[1], at,
             `the length of \`${node.name}\` is only known while the bar is running, `
-            + 'so the state it needs cannot be sized before bar 0', scope)
+            + 'so the state it needs cannot be sized before bar 0', scope, node.name)
           if (n < 1) {
             throw new RuntimeRefusal('runtime:statement',
               `\`${node.name}\` needs a length of at least 1, got ${n}`, at)

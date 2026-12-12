@@ -1,0 +1,20 @@
+//@version=5
+indicator("UCTPROBE_VW_TA_SAR_V5", overlay = true)
+
+// PROVENANCE: written 2026-12-12. The Pine v5 form of vw-ta-sar.pine (captured in v6 only).
+// QUESTION 1: is `ta.sar` the same rule in v5? Q rows: what does it answer where the call does not run on every bar?
+// CAPTURE: NYSE:RDDT 1D and AMEX:SPY 1D, from the listing, settings as written.
+
+plot(bar_index, title = "S00_bar_index_CONTROL")
+plot(ta.sar(0.02, 0.02, 0.2), title = "P01_sar")
+plot(ta.sar(0.01, 0.02, 0.2), title = "P02_sar")
+plot(ta.sar(0.02, 0.01, 0.1), title = "P03_sar")
+plot(ta.sar(0.1, 0.1, 0.5), title = "P04_sar")
+up = close > open
+plot(up ? ta.sar(0.02, 0.02, 0.2) : na, title = "Q01_in_an_arm")
+float q = na
+if up
+    q := ta.sar(0.02, 0.02, 0.2)
+plot(q, title = "Q02_in_an_if")
+f() => ta.sar(0.02, 0.02, 0.2)
+plot(f(), title = "Q03_in_a_function")

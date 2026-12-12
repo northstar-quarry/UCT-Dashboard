@@ -113,15 +113,17 @@ describe('🔴 the half-window the advice names is the one the manifest declares
   // truncates it to 27 (`vw-int-div-assign` D03, CAP round 4), so it is no longer a
   // fractional window at all — pinned in the last case below. An `input.int`
   // keeps the fraction (D01/D04), which is the shape this advice is for.
-  const HALF = 'n = input.int(55)\nplot(ta.wma(close, n * 1/2))'
+  // ⭐ (2026-12-12) and an `input.int` DIVIDED is cut to a whole number now, from captures (`fracLength.test.js`), so the
+  // length here is a float product, which no capture covers.
+  const HALF = 'n = input.int(55)\nplot(ta.wma(close, n * 0.5))'
 
   it('⭐ the advice names BOTH whole numbers, with their values, when they differ', () => {
     const r = refusalFor(HALF)
     expect(r.guard).toBe('pine:window')
     expect(r.message).toContain('reduces to 27.5')
     // Both spellings, both answers — the member can see that a choice exists.
-    expect(r.message).toContain('floor(55 * 1 / 2)` is 27')
-    expect(r.message).toContain('round(55 * 1 / 2)` is 28')
+    expect(r.message).toContain('floor(55 * 0.5)` is 27')
+    expect(r.message).toContain('round(55 * 0.5)` is 28')
   })
 
   it('⭐ …and on a HALF-INTEGER it names which way this engine`s own `hma` goes', () => {
@@ -139,7 +141,7 @@ describe('🔴 the half-window the advice names is the one the manifest declares
     // describe and nothing about Hull to say. Without this control the Hull
     // paragraph could be appended to every fractional window and the test above
     // would not notice.
-    const r = refusalFor('n = input.int(10)\nplot(ta.sma(close, n / 3))')
+    const r = refusalFor('n = input.int(10)\nplot(ta.lowest(close, n / 3))')
     expect(r.guard).toBe('pine:window')
     expect(r.message).toContain('reduces to 3.33')
     expect(r.message).not.toContain('_functions_hull')

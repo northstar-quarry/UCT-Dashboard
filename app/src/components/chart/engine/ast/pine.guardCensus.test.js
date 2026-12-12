@@ -275,6 +275,11 @@ const EXPECTED_UNEXERCISED = [
   // ⚠️ Unexercised does NOT mean dead: an undefined name is still a real refusal
   // a member can reach by typo. It means no PUBLISHED script does.
   'pine:undefined',
+  // ⭐ RETURNED 2026-12-12 (engine 110), and it returned because a script got BETTER: `07-hull-suite` was its only
+  // witness (it LEFT this list on 2026-08-30 for that script), and its `wma(src, len / 2)` is now an inexact division cut to
+  // a whole number as TradingView cuts it (`fracLength.test.js`). The guard stays live for what no capture proves (a written
+  // `27.5`, a float product): pinned by the `pine:window` case in `pine.test.js`.
+  'pine:window',
   // ⭐⭐ ARRIVED 2026-09-09 WITH THE BARSTATE RULING, and it belongs here on
   // purpose. `pine:window-dependent` refuses a value whose answer moves with how
   // much history was loaded — today exactly one name reaches it, `barstate.isfirst`
