@@ -632,6 +632,17 @@ NUMBER_FORMAT_RULE = (
 
 RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
 
+#: ⭐⭐ (2026-12-11, lane V; attribution of #4870) ONSET_RULE and CLUTTER_RULE are about what the member asks for NOW.
+#: Read as license to tidy, they thinned signals on edits that never asked: multi_timeframe-013 ("to keep the chart
+#: readable it now marks only the first...", 117 fires to 9) and edit_followup-005 ("make the dots larger and use
+#: squares" took "Squeeze off" from 217 fires to 4). What a signal MEANS is logic, never a style fix.
+SIGNAL_KEEP_RULE = (
+    "NEVER CHANGE WHAT A SIGNAL MEANS TO TIDY THE CHART. The first-bar and readability rules apply only to a mark the "
+    "member asks for in this message. On an edit, every mark, label and drawing the member did not ask to change keeps "
+    "its condition, and so fires on exactly the same bars, as before. If a mark looks crowded, keep it as it is and say "
+    "in the reply that it can mark only the first bar of each run if the member wants that.")
+RULES += (SIGNAL_KEEP_RULE,)   # (2026-12-11) lane V, onset/clutter never rewrite a signal
+
 
 #: ⭐⭐ (2026-12-12) THE ONE EDIT RULE, said once at the head of the block every lane reads. A door that thinks follows the
 #: prompt more literally than the forced call did: on the auto call shape Opus 5 took a pasted script's
