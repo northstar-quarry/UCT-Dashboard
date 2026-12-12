@@ -48,10 +48,14 @@ export const BOARD_SHADOWS_MAX = 4
 export const BOARD_SHADOWS_MIN_DEVICE_GB = 4
 /**
  * ⭐ (2026-12-11, owner's lead ruling: "the +222 MB is worth it, speed is the goal") ...AND A BOARD OF 5 TO 8 CHARTS GIVES EACH
- * ITS OWN TOO (BIG_BOARD_SHADOWS_MAX), ON A DEVICE THAT REPORTS BIG_BOARD_MIN_DEVICE_GB OF MEMORY OR MORE (navigator.deviceMemory;
- * one that reports none only in the desktop app). Measured on eight linked charts (rig, 2026-12-11): with 2 shadows 34 of 160
- * charts flipped (median paint 126 ms) and 120 switched the normal way (median 250 ms); a shadow each cost +222 MB total and
- * +175 MB renderer after garbage collection (2.71 -> 2.93 GB). A board of more than 8 charts keeps MAX_SHADOWS (unmeasured).
+ * ITS OWN TOO (BIG_BOARD_SHADOWS_MAX), ON A DEVICE THAT REPORTS BIG_BOARD_MIN_DEVICE_GB OF MEMORY OR MORE (navigator.deviceMemory,
+ * which the desktop app reports as Chrome does; isDesktopApp decides only where no memory is reported). Measured on eight
+ * linked charts (rig, 2026-12-11): with 2 shadows 34 of 160 charts flipped (median paint 126 ms) and 120 switched the normal
+ * way (median 250 ms). The cost, per board of 8 charts (2 -> 8 shadows; untraced ABBA, 2026-12-12, 4 arms each, after a forced
+ * garbage collection): +327 MB across all Chrome processes, +304 MB renderer, +143 MB JS heap. (The ruling above was made on
+ * an earlier single reading, +222 MB total / +175 MB renderer.) The board's shadows are kept while the member is on another
+ * page (board keep-alive), so the cost stays for as long as the board does. A board of more than 8 charts keeps MAX_SHADOWS
+ * (unmeasured).
  */
 export const BIG_BOARD_SHADOWS_MAX = 8
 export const BIG_BOARD_MIN_DEVICE_GB = 8
