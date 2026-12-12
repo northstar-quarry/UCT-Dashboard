@@ -43,7 +43,21 @@ REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.
 EXCLUDED: dict[str, str] = {}
 #: path -> why it runs ALONE, after the files that run side by side (`tools/ci_side_by_side.py`, 2026-12-12): it clashes with
 #: another file on the same machine. Still gated, still required to pass.
-SERIAL: dict[str, str] = {}
+#: They measure time: each holds an answer to a limit of 2 s or less, which a busy machine can miss with nothing wrong.
+SERIAL: dict[str, str] = {
+    "tests/test_bar_stream_ingest_telemetry.py": "holds that a busy loop gets over half of a processor's time (0.42 beside three others, #5053's run 48994445337)",
+    "tests/test_bars_bydate_index_build.py": "an answer within 1 s",
+    "tests/test_bars_cold_small_cap_first_answer.py": "refusals within 0.2 to 1 s",
+    "tests/test_bars_derived_tail_local_first.py": "a first answer within 1 s",
+    "tests/test_bars_live_derived_15.py": "answers within 0.5 to 1 s",
+    "tests/test_bars_live_flush_wake.py": "wakes within 0.5 s of their time",
+    "tests/test_bars_own_pool.py": "answers within 0.2 s",
+    "tests/test_bars_request_deadline.py": "a shed within 0.1 s",
+    "tests/test_bars_seed_pool_shutdown.py": "a stop within 0.5 s",
+    "tests/test_bars_tail_first_and_budget.py": "answers within 0.5 to 2 s",
+    "tests/test_bars_warm_pool_shutdown.py": "a stop within 0.5 s",
+    "tests/test_intraday_tail_currentness.py": "an answer within 1 s",
+}
 
 
 def _rel(p: pathlib.Path, root: pathlib.Path) -> str:
