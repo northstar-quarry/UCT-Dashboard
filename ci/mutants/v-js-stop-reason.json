@@ -23,7 +23,7 @@
     {
       "id": "SR-3",
       "mutant": "the line is not named",
-      "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+      "file": "app/src/components/chart/engine/jsLane/jsRun.js",
       "from": "const where = at ? `${msg}, line ${at[1]}` : msg",
       "to": "const where = msg",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStopReason.test.js",

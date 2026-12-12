@@ -16,6 +16,7 @@ import time
 import queue
 import zlib
 
+from api.services import held_only
 from api.services import yf_util
 from api.services.cache import TTLCache
 from api.services.finnhub_client import fh_get
@@ -117,6 +118,8 @@ def _submit_refresh(fn) -> None:
 def _kick_refresh(ticker: str, keep: dict | None = None) -> bool:
     """Queue ONE background rebuild of `ticker`'s row; True if one was queued. `keep` is the stale row being
     served: the rebuild never answers WORSE than it (see `_fetch_meta`)."""
+    if held_only.active():
+        return False
     with _refresh_lock:
         if ticker in _refresh_inflight or len(_refresh_inflight) >= _REFRESH_MAX_PENDING:
             return False
@@ -354,6 +357,8 @@ def _base_meta(ticker: str) -> dict:
         _mem.set(f"tmeta_{ticker}", stale, ttl=3600)
         _kick_refresh(ticker, keep=stale)
         return stale
+    if held_only.active():
+        return {}                           # no row held: the vendor chain is not run while a check waits
     return _fetch_meta(ticker)
 
 

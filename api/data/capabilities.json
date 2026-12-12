@@ -482,8 +482,8 @@
    }
   },
   {
-   "id": "holiday_sessions",
-   "what": "sessions next to a market holiday marked or shaded, alone or with half days (half days alone are a formula's: `dayclosetime`)",
+   "id": "scheduled_sessions",
+   "what": "the market's scheduled sessions read beyond a day's own close: which sessions come before or after a day the market is closed, alone or with the half days (half days alone are a formula's: mod(dayclosetime / 3600, 24) < 19)",
    "gates": [],
    "formula": {
     "status": "no",

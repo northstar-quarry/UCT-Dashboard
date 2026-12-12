@@ -440,6 +440,7 @@
   "script:output",
   "script:output-missing",
   "script:past-ahead",
+  "script:read-needed",
   "script:reads-undeclared",
   "script:runtime",
   "script:sandbox-unavailable",

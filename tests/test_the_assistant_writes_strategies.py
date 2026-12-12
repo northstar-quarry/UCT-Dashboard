@@ -29,7 +29,12 @@ def test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first(co
     r = ask(conv, W26)
     assert [c["tools"][0]["name"] for c in client.calls] == [sc.TOOL_NAME]           # no formula turn first
     assert "THIS IS A STRATEGY REQUEST" in sent(client.calls[0])
-    assert all(f"  - {rid}: " in sent(client.calls[0]) for rid in sa.pinned_rules())   # the brief, derived
+    broker = sa.pinned_rules() & set(sa.broker_rules())
+    assert len(broker) >= 20 and all(f"  - {rid}: " in sent(client.calls[0]) for rid in broker)   # the brief, derived
+    # (engine 105, 2026-12-11) the one pin that is not a BROKER rule: how the chart draws a trade marker
+    # (`brokerRules.js::PRESENTATION_RULES`). It changes no fill, so the brief does not list it; any other pin missing
+    # from the broker table is a rule the writer was never told about, and is red here
+    assert sa.pinned_rules() - broker == {"MK-LOOK"}
     assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == STRATEGY
     assert "doesn't write strategies" not in r["reply"] and "strategy tester" not in r["reply"]
 

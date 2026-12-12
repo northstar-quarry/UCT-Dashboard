@@ -396,8 +396,9 @@ def lane_needs() -> List[Dict[str, Any]]:
         # (2026-12-12, canary session_seasonal-023; the reads agreed with lane G) no lane reads a holiday LIST: the session
         # after a holiday is seen by the weekday missing before it; a half day by the day's scheduled close, which Pine
         # reads from the session's first bar and JavaScript only infers once the session is over
-        {"id": "holiday_sessions", "what": "sessions next to a market holiday marked or shaded, alone or with half days "
-         "(half days alone are a formula's: `dayclosetime`)", "gates": [],
+        {"id": "scheduled_sessions", "what": "the market's scheduled sessions read beyond a day's own close: which sessions "
+         "come before or after a day the market is closed, alone or with the half days (half days alone are a formula's: "
+         "mod(dayclosetime / 3600, 24) < 19)", "gates": [],
          "formula": _cell(NO, "no count of the weekdays missing between two sessions"),
          "js": _cell(LIMITED, "a half day is known only after the session ends"),
          "pine": yes('time_close("D") for a half day, the missing weekday for a holiday')},

@@ -1,0 +1,56 @@
+// ⭐⭐ (2026-12-12, canary session_seasonal-023) the self-check gets a HIDDEN output's values, on each of the three ways it
+// computes a build, and still says the output is hidden. Synthetic builds, synthetic bars, truths by hand.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { answer } from './doorVerifyDrawings.js'
+import { parseFormula } from '../../engine/ast/parse.js'
+import { __resetRuntimePanePermission } from '../../engine/runtimePaneGate'
+import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList } from '../../engine/runtimeKill'
+
+const GATE = (f) => fs.readFileSync(path.resolve(process.cwd(), `src/components/chart/engine/${f}`), 'utf8')
+const FLAGS = ['objectsOnlyPaneGate.js', 'runtimePaneGate.js', 'strategyBrokerGate.js'].map((f) => (GATE(f).match(/(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1])
+// the bar number decides everything: up (close > open) on every third bar
+const BARS = Array.from({ length: 120 }, (_, i) => ({ t: Math.floor(Date.UTC(2024, 0, 2) / 1000) + i * 86400,
+  o: 100, h: 103, l: 97, c: i % 3 === 0 ? 102 : 98, v: 1000 + i }))
+const UP = BARS.map((b) => (b.c > b.o ? 1 : 0))
+const tree = (s) => { const r = parseFormula(s); if (!r.ok) throw new Error(r.error); return r.ast }
+const build = (signal, ...more) => ({ contract: 'uct.authoring.patch/1', baseRevision: 0, disposition: 'change', reply: 'Done.', ops: [
+  { op: 'create', name: 'Up bars', placement: 'price', outputs: [{ key: 'line', tree: tree('close') }, { key: 'up', label: 'Up bar', tree: tree(signal), hidden: true }] },
+  ...more] })
+const REQ = { bars: BARS, sym: 'AAPL', tf: 'D', chartExchange: 'NASDAQ', cut: 0 }
+
+beforeEach(() => { for (const f of FLAGS) vi.stubEnv(f, '1'); __allowEveryRuntimeScriptForTests() })
+afterEach(() => { vi.unstubAllEnvs(); __resetRuntimeAllowList(); __resetRuntimePanePermission() })
+
+describe('a hidden output in the self-check', () => {
+  it('a formula: its values are there, on the short run too, and it is still called hidden', () => {
+    const a = answer({ ...REQ, lane: 'formula', envelope: build('close > open'), cut: 20, rerunMs: 60000 })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.columns.up).toEqual(UP)
+    expect(a.prefix.up).toEqual(UP.slice(0, 100))
+    expect(a.meta.outputs.up).toMatchObject({ hidden: true, label: 'Close above Open' })
+    expect(a.meta.outputs.line.hidden).toBe(false)
+  })
+  it('a formula that reads another symbol', () => {
+    const SPY = BARS.map((b) => ({ ...b, c: 99 }))
+    const a = answer({ ...REQ, lane: 'formula', envelope: build('close > sym("SPY", close)'), otherBars: { SPY }, exchanges: { SPY: 'NYSE Arca' } })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.supplied).toEqual(['SPY'])
+    expect(a.columns.up).toEqual(UP)
+  })
+  it('a script the bar-by-bar lane runs: the hidden column holding its line\'s colour on each bar', () => {
+    const source = ['//@version=5', 'strategy("t", overlay=true)', 'if close > open and strategy.position_size == 0', '    strategy.entry("L", strategy.long)',
+      'plot(close, color = close > open ? color.green : color.red)'].join('\n')
+    const a = answer({ ...REQ, lane: 'pine', source, runtimePermitted: true, strategyWindowBars: 12500, listingDepthBars: 5000 })
+    expect(a.ok, JSON.stringify(a).slice(0, 300)).toBe(true)
+    expect(a.lane).toBe('runtime')
+    const hidden = Object.entries(a.meta.outputs).filter(([, o]) => o.hidden).map(([k]) => k)
+    expect(hidden).toHaveLength(1)
+    const col = a.columns[hidden[0]]
+    expect(col).toHaveLength(BARS.length)
+    const up = col.filter((_, i) => UP[i])
+    const down = col.filter((_, i) => !UP[i])
+    expect([new Set(up).size, new Set(down).size, up[0] !== down[0]]).toEqual([1, 1, true])
+  })
+})

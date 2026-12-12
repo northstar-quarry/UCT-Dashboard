@@ -54,6 +54,23 @@ GUARD_TIMEFRAME = "script:timeframe"
 GUARD_READS_UNDECLARED = "script:reads-undeclared"
 
 
+#: ⭐⭐ (2026-12-12, lane V) what an alert says of a script whose answer depends on where the history starts: the chart runs it
+#: over every bar it loads (up to 12,500 daily bars), an alert over the newest ``MAX_BARS``
+STARTS_NOTE = ("this indicator's value depends on how far back the history goes (a running total, or a first or highest bar "
+               "ever): the alert runs it over the newest 5,000 bars, so on a chart holding more its number can differ")
+
+
+def depends_on_start(full: Mapping[str, Any], later: Mapping[str, Any], last: int = 20) -> bool:
+    """Do two runs of one script that end on the same bar, the second starting later, disagree on their newest ``last``
+    bars? (An average that only still carries a trace of its first bars agrees to 1 part in 10,000.)"""
+    for key, col in (full.get("columns") or {}).items():
+        other = (later.get("columns") or {}).get(key) or []
+        for a, b in zip(col[-last:], other[-last:]):
+            if (a is None) != (b is None) or (a is not None and abs(a - b) > 1e-4 * max(1e-9, abs(a), abs(b))):
+                return True
+    return False
+
+
 class ScriptRefused(Exception):
     def __init__(self, guard: str, sentence: str):
         super().__init__(f"{guard}: {sentence}")

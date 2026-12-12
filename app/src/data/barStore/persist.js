@@ -627,7 +627,7 @@ export function createPersist({
    * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
    * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
-   * 'not-asked' (the copy held shuts the read out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
+   * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
   const trail = DEV && deviceDiagOn() ? new Map() : null
@@ -715,6 +715,16 @@ export function createPersist({
     // after it, unmarked, and its rows would read as vouched.
     if (deviceStoreKillSeen()) { _note(key, 'killed', got); return false }
     const before = registry.peek(key)
+    // ⛔⛔ (2026-12-12, the 12-11 production sweep: 340 device copies in 280 of 1,605 switches landed `kept:null`) A COPY READ
+    // FOR A KEY THE REGISTRY HAS SINCE DROPPED IS NEVER DISPATCHED. Every caller made the entry before its read left
+    // (`getSnapshot`, the gen it carries), so no entry now means the LRU / bar budget evicted it while the read was out. The
+    // dispatch made a NEW, EMPTY entry (a new life, registry `_lifeGen`) that refused the copy for its old gen, and that empty
+    // entry: (1) evicted another idle key to make room for itself (`_evict`), (2) read as "already looked at" to the switch's
+    // first looks (prefetch peekDisplayable / noDataNow / deviceWarm: `if (!peek(key)) _hydrate(key)`), which then read mem
+    // alone, never IndexedDB (review of #2407: an empty entry made ahead of the first look hides the saved copy), and (3) took the
+    // later offers of the same copy as 'same' (#4962). Nothing is made: the key's next look hydrates it whole, exactly as
+    // for a key never held. The same rule as the network's answer for a dropped key (network.js E1: `!registry.has`).
+    if (!before) { _note(key, 'evicted', got); return false }
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
