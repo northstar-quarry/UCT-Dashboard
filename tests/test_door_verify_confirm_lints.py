@@ -73,7 +73,10 @@ def test_THE_LINT_a_distance_from_the_high_read_one_bar_back():
 def test_THE_LINT_a_latest_event_anchor_latched_on_the_first():
     assert [x.code for x in door_lints.lints("js", JS_LATCH, LATEST)] == ["first-event-latch"]
     assert [x.code for x in door_lints.lints("pine", PINE_LATCH, LATEST)] == ["first-event-latch"]
-    assert door_lints.lints("js", JS_MOVES, LATEST) == []                                   # CONTROL: it moves
+    # (2026-12-11, gallery blind grade b32a7a, coordinator ruling) re-anchoring at EVERY report is a different
+    # indicator: an anchored line from the latest report is one line from the latest-only read
+    assert [x.code for x in door_lints.lints("js", JS_MOVES, LATEST)] == ["anchor-moves"]
+    assert door_lints.lints("js", JS_MOVES.replace("EV-FRD-D0", "EV-FRL-D0"), LATEST) == []  # CONTROL: the latest read
     assert door_lints.lints("js", JS_LATCH, "mark the first earnings report on the chart") == []      # CONTROL: first
 
 
@@ -81,7 +84,7 @@ def test_THE_RULE_a_lint_is_a_finding_even_when_the_run_was_skipped(monkeypatch)
     monkeypatch.setattr(dsv, "_verify_js", lambda *a, **k: dsv.Verdict(skipped="declares-reads"))
     v = dsv.verify_js(JS_LATCH, LATEST, CHART)
     assert v.ran and [f.code for f in v.findings] == ["first-event-latch"] and v.skipped == "declares-reads"
-    assert "NEWEST one" in dsv.repair_note(v.facts, v.findings)
+    assert "NEWEST one" in dsv.repair_note(v.facts, v.findings) and "EV-FRL-D0" in dsv.repair_note(v.facts, v.findings)
     assert math.isfinite(len(dsv.skips()))
 
 

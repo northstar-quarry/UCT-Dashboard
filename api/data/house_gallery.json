@@ -78,12 +78,12 @@
       "title": "Anchored VWAP from last earnings",
       "summary": "A volume-weighted average price line that starts at the most recent earnings bar.",
       "category": "levels",
-      "prompt": "Draw an anchored VWAP on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar. If earnings dates are not available, anchor it at the largest-volume bar in the last 63 bars instead and say so in the label.",
+      "prompt": "Draw one anchored VWAP line on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar; nothing is drawn before that bar, and it does not restart at older reports. If the stock has no earnings dates, anchor it once at the single largest-volume bar of the last 63 bars instead, and say which anchor it used in the label.",
       "chart": {
         "sym": "AAPL",
         "tf": "D"
       },
-      "approved": false
+      "approved": true
     },
     {
       "id": "ema21-pullback",
@@ -172,9 +172,9 @@
     {
       "id": "market-direction-ftd",
       "title": "Market direction from SPY follow-through days",
-      "summary": "A simple market state, in uptrend or under pressure, driven by follow-through days and distribution in SPY.",
+      "summary": "A three-state market direction (confirmed uptrend, under pressure, correction) from SPY follow-through and distribution days.",
       "category": "market",
-      "prompt": "Using SPY daily bars, build a market state background. After SPY makes a new 20 bar low, count rally days; a follow-through day is day 4 or later of that rally where SPY closes up at least 1.2% on higher volume than the day before. Tint the background green from a follow-through day onward, and switch it to red when SPY closes below the low that started the rally or when there have been 5 or more distribution days (down at least 0.2% on higher volume) in the last 25 bars.",
+      "prompt": "Using SPY daily bars, build a market direction background with three states. A distribution day is a close down at least 0.2% on volume above the day before and above its 50-day average. Green (confirmed uptrend) from a follow-through day: day 4 or later of a rally attempt, up at least 1.25% on higher volume. Yellow (under pressure) at 5 or more distribution days in 25 sessions; show the count. Red (correction) when SPY closes below the rally-attempt low, or below its 50-day average with 6 or more distribution days. Back to green only at a new follow-through day.",
       "chart": {
         "sym": "AAPL",
         "tf": "D"
