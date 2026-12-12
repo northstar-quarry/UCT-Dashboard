@@ -102,7 +102,7 @@ def test_settle_never_names_a_chat_the_member_or_the_agent_named_or_one_with_no_
     names = []
     monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "X"}))
     assert client.post("/api/agent/settle", json={"conversationId": cid}).json() == {"naming": False}
-    assert client.post("/api/agent/settle", json={"conversationId": "no-such-chat"}).json() == {"naming": False}
+    assert client.post("/api/agent/settle", json={"conversationId": "no-such-chat"}).status_code == 404
     monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
     cid2 = client.post("/api/agent/turn", json={"message": "and daily"}).json()["conversationId"]
     monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "X"}))
@@ -137,6 +137,7 @@ def test_two_racing_settles_name_the_chat_once(client, monkeypatch):
     from fastapi import BackgroundTasks
     from api.routers import uct_agent as rx
     monkeypatch.setenv("UCT_AGENT_MAX_CALLS_PER_REQUEST", "4")
+    monkeypatch.setenv("UCT_AGENT_INFLIGHT_PER_MEMBER", "2")      # both settles admitted: only the task's re-read is left
     calls = []
     monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
     cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
@@ -148,3 +149,175 @@ def test_two_racing_settles_name_the_chat_once(client, monkeypatch):
     for t in [*b1.tasks, *b2.tasks]:
         t.func(*t.args, **t.kwargs)
     assert len(names) == 1 and _title(cid) == {"title": "Weekly Chart Switch", "source": "auto"}
+
+
+# ═══ review checklist pins (#4896) ═══════════════════════════════════════════════════════════════════════
+import threading  # noqa: E402
+
+from api.middleware.auth_middleware import get_current_user_with_plan  # noqa: E402
+from api.services.uct_agent import limits  # noqa: E402
+
+OTHER = {"id": "38c023cf-0e81-4187-aa43-ac51a751b002", "plan": "pro", "role": "admin"}
+
+
+def _inflight():
+    import contextlib
+    with contextlib.closing(limits._connect()) as c:
+        return c.execute("SELECT COUNT(*) FROM agent_inflight").fetchone()[0]
+
+
+def test_settle_on_another_members_chat_is_404_exactly_like_a_missing_one_and_makes_no_call(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    assert cid.startswith("ac_") and len(cid) == 19                 # store.create_conversation: secrets.token_hex(8)
+    names = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "X"}))
+    client.app.dependency_overrides[get_current_user_with_plan] = lambda: OTHER
+    theirs = client.post("/api/agent/settle", json={"conversationId": cid})
+    missing = client.post("/api/agent/settle", json={"conversationId": "ac_0000000000000000"})
+    assert theirs.status_code == missing.status_code == 404 and theirs.json() == missing.json()
+    assert names == [] and _title(cid)["source"] is None
+    client.app.dependency_overrides[get_current_user_with_plan] = lambda: ADMIN
+    assert client.post("/api/agent/settle", json={"conversationId": cid}).json() == {"naming": True} and len(names) == 1
+
+
+def test_the_settle_naming_call_is_on_the_same_spend_ledger_and_daily_cap_as_the_turn(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    spent = budget.state()["committed_usd"]
+    monkeypatch.setenv("UCT_AGENT_BUDGET_USD", str(round(spent + 0.000001, 6)))    # the day's cap: no room for naming
+    names = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "X"}))
+    client.post("/api/agent/settle", json={"conversationId": cid})
+    assert names == [] and "title" not in budget.state()["by_category"]
+    monkeypatch.delenv("UCT_AGENT_BUDGET_USD")
+    client.post("/api/agent/settle", json={"conversationId": cid})
+    assert len(names) == 1 and "title" in budget.state()["by_category"]          # billed on the ledger as `title`
+    assert budget.state()["reserved_usd"] == 0                                    # settled, nothing left open
+
+
+def test_settle_goes_through_the_rate_limiter_and_frees_its_slot(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    names = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "X"}))
+    busy = limits.admit(ADMIN["id"], new_request=False)                         # the member's in-flight slot is taken
+    r = client.post("/api/agent/settle", json={"conversationId": cid})
+    assert r.status_code == 429 and names == []
+    limits.done(busy)
+    assert client.post("/api/agent/settle", json={"conversationId": cid}).json() == {"naming": True}
+    assert len(names) == 1 and _inflight() == 0                                 # the slot ends with the naming call
+
+
+def test_a_settle_racing_a_reroute_of_the_same_request_never_exceeds_the_ceiling(client, monkeypatch):
+    from api.routers import uct_agent as rx
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    req = budget.latest_request(ADMIN["id"])
+    made, gate = [], threading.Barrier(2, timeout=5)
+
+    def slow(**kw):
+        made.append("title" if kw.get("max_tokens") == 64 else "turn")
+        import time
+        time.sleep(0.2)                                                           # both calls in flight together
+        return _caller([], {"title": "X"} if kw.get("max_tokens") == 64 else ENV)(**kw)
+    monkeypatch.setattr(turn, "_default_caller", slow)
+    out = {}
+
+    def reroute():
+        gate.wait()
+        out["r"] = client.post("/api/agent/turn", json={"message": "switch to weekly", "reroute": True, "conversationId": cid})
+
+    def settle():
+        gate.wait()
+        rx._name_unnamed(ADMIN["id"], cid, req, None)
+    ts = [threading.Thread(target=reroute), threading.Thread(target=settle)]
+    [t.start() for t in ts]
+    [t.join(10) for t in ts]
+    assert budget.calls_used(req) == 2 and len(made) == 1                        # exactly one of the two got the call
+    assert (out["r"].status_code == 200) == (made == ["turn"])
+
+
+def test_an_unsettled_request_leaves_nothing_reserved_or_pending(client, monkeypatch):
+    """The tab closes before settle: no open spend reservation, no in-flight slot, no naming state on the server."""
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    r = client.post("/api/agent/turn", json={"message": "switch to weekly"})
+    assert r.json()["nameAfterSettle"] is True
+    st = budget.state()
+    assert st["reserved_usd"] == 0 and st["calls"]["open"] == 0 and _inflight() == 0
+    assert _title(r.json()["conversationId"])["source"] is None and len(calls) == 1
+
+
+def test_an_old_bundle_that_never_settles_has_its_chat_named_by_the_next_message(client, monkeypatch):
+    """OLD-BUNDLE FALLBACK: the next message names the chat with the previous (finished) request's spare call."""
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    req1 = budget.latest_request(ADMIN["id"])                                     # no settle: an old bundle
+    seen = []
+
+    def both(**kw):
+        seen.append(kw)
+        return _caller([], {"title": "Weekly Chart Switch"} if kw.get("max_tokens") == 64 else ENV)(**kw)
+    monkeypatch.setattr(turn, "_default_caller", both)
+    r2 = client.post("/api/agent/turn", json={"message": "now daily", "conversationId": cid})
+    req2 = budget.latest_request(ADMIN["id"])
+    assert r2.status_code == 200 and "nameAfterSettle" not in r2.json()          # nothing asked of the browser
+    assert len(_naming(seen)) == 1 and _title(cid) == {"title": "Weekly Chart Switch", "source": "auto"}
+    assert budget.calls_used(req1) == 2 and budget.calls_used(req2) == 1         # req1's spare call, never req2's
+
+
+def test_the_fallback_never_uses_a_spent_request_and_asks_for_a_settle_instead(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    client.post("/api/agent/turn", json={"message": "switch to weekly", "reroute": True, "conversationId": cid})
+    req1 = budget.latest_request(ADMIN["id"])
+    assert budget.calls_used(req1) == 2                                           # the reroute spent it (no settle)
+    r2 = client.post("/api/agent/turn", json={"message": "now daily", "conversationId": cid})
+    assert r2.json()["nameAfterSettle"] is True and _naming(calls) == [] and budget.calls_used(req1) == 2
+    names = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "Weekly"}))
+    client.post("/api/agent/settle", json={"conversationId": cid})
+    assert len(names) == 1 and _title(cid)["source"] == "auto"
+
+
+def test_a_new_bundle_settle_then_the_next_message_never_names_twice(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    names = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(names, {"title": "Weekly"}))
+    client.post("/api/agent/settle", json={"conversationId": cid})
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    r2 = client.post("/api/agent/turn", json={"message": "now daily", "conversationId": cid})
+    assert "nameAfterSettle" not in r2.json() and len(names) == 1 and _naming(calls) == []
+
+
+def test_settle_adds_no_env_flag():
+    """No new switch: the route is behind the existing Agent door only (require_admin_dark)."""
+    import inspect
+    from api.routers import uct_agent as rx
+    src = inspect.getsource(rx.agent_settle) + inspect.getsource(rx._settle_naming)
+    assert "os.environ" not in src and "getenv" not in src and "_enabled(" not in src
+
+
+def test_settle_is_behind_the_agent_door_a_non_admin_is_refused_with_no_call(client, monkeypatch):
+    """The door rail (test_uct_agent_members_door::test_every_agent_route_is_behind_the_paid_check_and_one_door) walks every
+    /api/agent route by dependency identity; this is the same door measured at runtime for /api/agent/settle."""
+    from fastapi.routing import APIRoute
+    from api.routers import uct_agent as rx
+    monkeypatch.delenv("UCT_AGENT_MEMBERS_ENABLED", raising=False)
+    route = next(r for r in rx.router.routes if isinstance(r, APIRoute) and r.path == "/api/agent/settle")
+    assert route.dependant.dependencies[0].call is rx.require_admin_dark
+    calls = []
+    monkeypatch.setattr(turn, "_default_caller", _caller(calls, ENV))
+    cid = client.post("/api/agent/turn", json={"message": "switch to weekly"}).json()["conversationId"]
+    client.app.dependency_overrides[get_current_user_with_plan] = lambda: {**OTHER, "role": "member"}
+    r = client.post("/api/agent/settle", json={"conversationId": cid})
+    assert r.status_code == 403 and len(calls) == 1
