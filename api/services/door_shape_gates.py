@@ -232,7 +232,7 @@ def _reads_own(tree: Any) -> bool:
 
 #: A subtraction under these is TESTED, never drawn ("cum(own) - 1 >= 2" is true or false, never -1): not held.
 _TESTS = (">", ">=", "<", "<=", "==", "!=", "&&", "||", "!", "and", "or", "not")
-_TESTS_CALLS = ("crossOver", "crossUnder", "crossover", "crossunder", "cross")
+_TESTS_CALLS = ("crossOver", "crossUnder", "crossAny", "crossover", "crossunder", "cross")
 
 
 def check_own_count_floor(envelope: Mapping[str, Any]) -> None:

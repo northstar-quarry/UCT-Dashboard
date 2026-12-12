@@ -590,6 +590,9 @@ GATE_READ_PATHS = (
     #    census imports, and the evidence / vendor-harness verdicts the capability rails read.
     #    `docs/pine/rs-rating` and `.../strategy-verdicts` are read as directories (whole-tree entries).
     "api/data/named_indicators.json",
+    # topLevelCallInBlock.test.js rewrites every gallery script and compares what it draws
+    "api/data/house_gallery.json",
+    "api/data/house_gallery_builds.json",
     "api/data/pine_runtime_allowlist.json",
     "api/data/pine_runtime_killlist.json",
     # (gap #2) the JavaScript lane's contract: `jsLaneDrawings.test.js` runs its worked examples verbatim
