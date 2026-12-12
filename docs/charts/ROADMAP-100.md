@@ -30,6 +30,7 @@ ours, and every other miss seen, explained and owned.
 |------|--------|--------|
 | Regular hours, popular tickers, all surfaces, W/M on | 1862/1915 = **97.2%** <= 60 ms; staged 61; candles differ 39; pass-all 93.2% | sweep 12-12 night (wm-run1) |
 | Extended hours mode | 1273/1607 = **79.2%** <= 60 ms; click 68% (p95 330 ms), typed 61% (p95 509 ms); staged 111; candles differ 63; **hang/blank/page error 10** | sweep 12-12 04:27Z (eth-p1) |
+| Extended hours on repaired packs (build 20261212T1752Z) | 1561/1816 = **86.0%** <= 60 ms; click 83%, typed 64%; **hang/blank/page error 3**; staged switches 167, of which 92 changed only the Fri 12-11 16:00 ET bar (section 3, class 5); the other 75 = 4.1% of switches (was 111 = 6.9%) | sweep 12-12 18:45Z (eth-p1-post4) |
 | Arrows / timeframe on /charts | 100% / 99.6% | same |
 | 8 linked charts (after #4851) | arrows 0% -> 94% <= 60 ms (p50 79 -> 34 ms); typed p50 103 -> 59 ms, 18/32 <= 60 | ABBA 12-12 15:07-15:20Z |
 | Real members | 93.7% <= 60 ms (12-11); was 48.9% on 12-05 | field-switches page |
@@ -52,9 +53,23 @@ ours, and every other miss seen, explained and owned.
    `setData` scale with the rows held. Next lever: view-sized rows and coalesced commits (perf/linked8-view).
 5. **Bars rewritten after the close.** Late prints and vendor aggregate replacements change closed live-built bars
    (`BARS_LATE_VOLUME` dry, stream-ingest post-close mark live).
+   Measured 12-12 on the repaired packs: the **Fri 12-11 16:00 ET bar** (5m, 15m, 30m and the extended 60m) is
+   missing the closing-auction print in every local copy (pack, IndexedDB, lake, memory), and `/api/bars` has it.
+   CL's 1m bar is 12,091 on the device and 257,593 at the server; BBY's 5m is 3,820 and 15,818. That one bar is
+   158 of the 219 staged charts, including 33 of the 45 price-or-bar ones: the auction's round-cent price replaces
+   a 4-decimal one. Thursday's 16:00 bar agreed, and the 04:27Z run before the repair showed none of this. So the
+   day's last session reached bars-api after the packs were built. Check after the next reconcile cycle. If
+   every trading day's 16:00 bar arrives after the nightly build, the build must wait for the vendor's final
+   16:00 bar, or the reconcile must carry it the same night.
 
-Unclassified yet: the 32 staged charts that changed by **price or bar count** (not volume) and the **10
-hang/blank/page errors** in the extended-hours sweep. Both are classified in Phase 0/1 before anything else.
+Classified 12-12: of the 45 staged charts that changed by **price or bar count** on the repaired packs, 33 are the 16:00 bar
+above. The other 12 fall into four groups:
+- 5 weekly views shifted 8 bars off the left edge after the first paint (ESI, EGP, LKQ, VOD, WTFC).
+- 2 daily views first drew empty and then filled 135 bars (CLF, SF).
+- 4 half-cent rounding moves (0.006% or less), plus one 60m high off by 0.22% (AZO).
+- 1 5m candle added inside the view (BEKE).
+
+**Hang/blank/page errors** fell from 10 to 3. These groups are traced in Phase 1.
 
 ## 4. The infrastructure that keeps it at 100% (pillars)
 
@@ -81,8 +96,12 @@ hang/blank/page errors** in the extended-hours sweep. Both are classified in Pha
 - Merge nights are judged by sweeps, not A/Bs (deploys void A/Bs).
 
 **P5. Platform stability and reach.**
-- bars-api restarts on about half of all merges (watch paths `api/**`, whole-frontend build). Owner: set bars-api's
-  build command to install Python deps only. Later: split its import closure.
+- bars-api restarts on about half of all merges (watch paths `api/**`, whole-frontend build). Its stored build
+  command is now Python deps only (12-12), but the shared `railway.json` overrides it until 2027-01-01. #5103 gives
+  bars-api its own `railway.bars.json`, and bars-api's config path then moves to it. Later: split its import closure.
+- A device that once ran out of room waits **3 days** (`NO_ROOM_RETRY_MS`) before it even reads the manifest
+  again, so a member whose disk was briefly full paints old packs for days. Fix: retry as soon as the free space
+  estimate clears the margin (checked at each recheck), and count such devices in the field digest.
 - Desktop app runs in the sweep (parity).
 - A low-end device tier: a 4x CPU-throttled sweep and the `deviceMemory < 8` path checked.
 
@@ -91,9 +110,11 @@ hang/blank/page errors** in the extended-hours sweep. Both are classified in Pha
 **Phase 0: this weekend (12-12 / 12-13). Data repair to convergence.**
 - [running] Repair loop: reconcile publish -> worker apply -> forced rebuild, repeated until Mon 06:00Z;
   6,000 vendor calls / 300 symbols per cycle.
-- [queued] After rebuild #2: #4851 A/B re-check, then the extended-hours sweep vs the 12-12 baseline (126 staged).
+- [done 12-12 18:45Z] Extended-hours sweep on rebuild #2 (1752Z): 79.2% -> 86.0% <= 60 ms, hang/blank 10 -> 3;
+  the new staged cluster is one bar (Fri 16:00 ET, section 3 class 5). The #4851 A/B re-check is still to do.
+  The sweep now refuses to time a device that holds an older main build than the server's.
 - Count the distinct flagged symbols so the backlog has a finish date.
-- Classify the 32 price/bar staged charts and the 10 hang/blank errors.
+- [done 12-12] Classify the price/bar staged charts (section 3); hang/blank 3 left to trace.
 - Exit: staged and candle-differ counts measured on repaired packs; backlog sized.
 
 **Phase 1: Monday 12-14. The verdict.**
@@ -130,6 +151,6 @@ Then the pillars in section 4 keep it there: a drop is seen the same day and tra
 
 ## 7. Owner items
 
-- bars-api build command: Python deps only (Railway setting; my write was refused by the permission classifier).
-- `.github/workflows/speed-rig.yml`: one line for #5005 (the token lacks workflow scope).
+- bars-api build command: done 12-12 (stored setting). It takes effect with #5103 plus the config-path setting.
+- `.github/workflows/speed-rig.yml`: the line for #5005 is done (#5088, merged 12-12).
 - Field-numbers sign-in when the admin session expires.
