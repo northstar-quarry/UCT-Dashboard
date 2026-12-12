@@ -136,7 +136,7 @@ describe('⭐⭐ a plot\'s style row is named as TradingView names it, never by 
       // layout A: the row is "Style" inside the entry that carries the plot's name
       const text = r.closest('[role="group"]').getAttribute('aria-label')
       expect(text, `the row for ${key}`).not.toMatch(/out\d/)
-      expect(text).toBe(titles.get(key))
+      expect(text.replace(/ \(not drawn\)$/, '')).toBe(titles.get(key))   // a plot written in no colour says so
       expect(r.querySelector('[class*="insFieldLabel"]').textContent.trim()).toBe('Style')
       expect(r.querySelector('select').getAttribute('aria-label')).not.toMatch(/out\d/)
     }

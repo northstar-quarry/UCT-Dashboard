@@ -158,17 +158,14 @@ describe('with the real derivation and the real edit', () => {
     return <SettingsFields settings={settingsOf(state.working)} onSet={onSet} />
   }
 
-  it('two 50-session sums are two settings; changing one and saying yes moves both, as two undoable steps', async () => {
+  it('(2026-12-12) two 50-session sums are ONE lookback: changing it moves both, as one undoable step', async () => {
     let last = null
     render(<Real onState={(s) => { last = s }} />)
-    expect(values()).toEqual(['50', '50'])
+    expect(values()).toEqual(['50'])
     const before = last.history.length
     await type(0, '30')
-    expect(values()).toEqual(['30', '50'])
-    expect(offer().textContent).toMatch(/^1 other length is also 50: /)
-    await press('studio-settings-link-yes')
-    expect(values()).toEqual(['30', '30'])
-    expect(settingsOf(last.working).map((s) => s.value)).toEqual([30, 30])
-    expect(last.history.length).toBe(before + 2)
+    expect(values()).toEqual(['30'])
+    expect(settingsOf(last.working).map((s) => [s.caption, s.value, s.slots.length])).toEqual([['Lookback', 30, 2]])
+    expect(last.history.length).toBe(before + 1)
   })
 })
