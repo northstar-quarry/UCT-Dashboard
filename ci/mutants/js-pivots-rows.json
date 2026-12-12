@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Pine's pivots and the deferred table-rows helper of a JavaScript indicator (2026-12-12).",
+  "mutants": [
+    {
+      "id": "PR-1",
+      "mutant": "a tie on the left is no pivot",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!((up ? v > w : v < w) || (k < j && v === w))) return null;",
+      "to": "if (!(up ? v > w : v < w)) return null;",
+      "expectRed": "a plateau pivots once",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePivotsRows.test.js"
+    },
+    {
+      "id": "PR-2",
+      "mutant": "a tie on the right pivots too",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!((up ? v > w : v < w) || (k < j && v === w))) return null;",
+      "to": "if (!((up ? v > w : v < w) || v === w)) return null;",
+      "expectRed": "a plateau pivots once",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePivotsRows.test.js"
+    },
+    {
+      "id": "PR-3",
+      "mutant": "a hole on the left stops the pivot",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (w === null) { if (k < j) continue; return null; }",
+      "to": "      if (w === null) return null;",
+      "expectRed": "a hole on the left is skipped",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePivotsRows.test.js"
+    },
+    {
+      "id": "PR-4",
+      "mutant": "rows keep the first call, not the newest",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    pendingRows.delete(id);\n    pendingRows.set(id,",
+      "to": "    if (pendingRows.has(id)) return id;\n    pendingRows.set(id,",
+      "expectRed": "draws one table, from the newest call",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePivotsRows.test.js"
+    },
+    {
+      "id": "PR-5",
+      "mutant": "a removed rows table is drawn anyway",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  function forget(id) { return !!pendingRows && pendingRows.delete(id); }",
+      "to": "  function forget(id) { return false; }",
+      "expectRed": "a removed table is not drawn",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePivotsRows.test.js"
+    }
+  ]
+}

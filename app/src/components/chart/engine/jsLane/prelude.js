@@ -328,7 +328,7 @@ var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
 // the marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
 var __SHAPES = ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"];
-var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
+var __POSITIONS = ["auto", "top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
   if (typeof id === "number" && isFinite(id)) id = String(id);
@@ -404,7 +404,7 @@ var __draw = {
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
     var pos = __oone(position, __POSITIONS, who + "'s position");
-    if (pos === undefined) __refuse("script:object", who + " needs a position: one of " + __POSITIONS.join(", "));
+    if (pos === undefined) pos = "auto";   // nobody placed it: the chart picks the corner that hides the fewest bars
     if (!Array.isArray(rows) || !rows.every(Array.isArray)) __refuse("script:object", who + "'s cells are rows: an array of arrays, one entry per cell");
     var cells = [];
     for (var r = 0; r < rows.length; r++) {
@@ -422,6 +422,7 @@ var __draw = {
   remove: function (id) {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
+    if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
     if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
     return !!was;
   }
@@ -500,6 +501,86 @@ var __parts = (function () {
     }
     return m.vals[__i];
   }
+  // ── Pine's ta.pivothigh / ta.pivotlow: on this bar, the value 'right' bars back where it beats every one of the 'right' bars
+  // after it and matches or beats the 'left' before it (a plateau pivots once, on its last bar; an na on the left is skipped),
+  // else null. The engine's own rule ('ast/interpret.js::pivotCol'), known 'right' bars after the pivot, never sooner
+  function pivot(left, right, src, up) {
+    var name = "bar.ta." + (up ? "pivothigh" : "pivotlow");
+    if (right === undefined) right = left;
+    if (typeof left !== "number" || !(left >= 0) || Math.floor(left) !== left || typeof right !== "number" || !(right >= 0) || Math.floor(right) !== right)
+      throw new Error(name + "(left, right) needs whole numbers of bars, 0 or more");
+    if (src === undefined) src = up ? "high" : "low";
+    var j = __i - right;
+    if (j - left < 0) return null;
+    var v = __at(src, j);
+    if (v === null) return null;
+    for (var k = j - left; k <= __i; k++) {
+      if (k === j) continue;
+      var w = __at(src, k);
+      if (w === null) { if (k < j) continue; return null; }
+      if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
+    }
+    return v;
+  }
+  // ── numbers as a trader reads them; a value there is none of is "n/a", never 0
+  function commas(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  /** Does a size written to 'd' decimals show anything but zeros? */
+  function shows(a, d) { return a >= 1 || +a.toFixed(d) > 0; }
+  function fixed(v, d) {
+    var a = Math.abs(v), s = a.toFixed(d);
+    if (a >= 999) { var dot = s.indexOf("."); s = dot < 0 ? commas(s) : commas(s.slice(0, dot)) + s.slice(dot); }
+    return v < 0 && shows(a, d) ? "-" + s : s;
+  }
+  var FORMATS = {
+    price: function (v) { return fixed(v, Math.abs(v) < 1 && v !== 0 ? 4 : 2); },
+    pct: function (v) { return fixed(v, 2) + "%"; },
+    signedPct: function (v) { return (v > 0 && shows(v, 2) ? "+" : "") + fixed(v, 2) + "%"; },
+    shares: function (v) { return fixed(v, 0); },
+    big: function (v) {
+      var a = Math.abs(v), u = ["", "K", "M", "B", "T"], k = 0;
+      while (k < 4 && +(a / Math.pow(1000, k)).toFixed(2) >= 1000) k++;
+      return k === 0 ? fixed(v, Math.floor(a) === a ? 0 : 2) : fixed(v / Math.pow(1000, k), 2) + u[k];
+    }
+  };
+  // ⭐ (2026-12-12) CHEAP ON EVERY BAR: a call keeps the newest rows of its id, and they are checked, formatted and drawn once,
+  // after the last bar ('flush', called by '__run'), on the bar of that newest call. A script that forgets 'bar.isLast' costs a
+  // copy of its rows per bar, not a table per bar
+  var pendingRows = null;
+  function rows(id, position, list, opts) {
+    if (!pendingRows) pendingRows = new Map();
+    if (Array.isArray(list)) list = list.map(function (r) { return Array.isArray(r) ? r.slice() : r; });
+    pendingRows.delete(id);
+    pendingRows.set(id, { i: __i, position: position, list: list, opts: opts });
+    return id;
+  }
+  /** Draw every table 'bar.rows' left pending, each on the bar of its newest call; a removed one is not drawn. */
+  function flush() {
+    if (!pendingRows) return;
+    var keep = __i, all = pendingRows; pendingRows = null;
+    all.forEach(function (p, id) { __i = p.i; drawRows(id, p.position, p.list, p.opts); });
+    __i = keep;
+  }
+  function forget(id) { return !!pendingRows && pendingRows.delete(id); }
+  function drawRows(id, position, list, opts) {
+    // (called on every bar by some scripts: what it says when it refuses is written only then)
+    function who(r) { return "bar.rows(" + JSON.stringify(id) + ")" + (r === undefined ? "" : " row " + (r + 1)); }
+    var o = opts === undefined || opts === null ? {} : __oopts(opts, who()), out = [];
+    if (!Array.isArray(list) || !list.every(Array.isArray)) __refuse("script:object", who() + " takes rows of [label, value, format]");
+    function pick(a, b) { return a === undefined || a === null ? b : a; }
+    for (var r = 0; r < list.length; r++) {
+      var row = list[r], v = row[1], f = row[2], own = row[3] === undefined || row[3] === null ? {} : __oopts(row[3], who(r)), blank = v === null || v === undefined || (typeof v === "number" && !isFinite(v));
+      if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
+      if (f && !blank && typeof v !== "number") __refuse("script:object", who(r) + ": '" + f + "' formats a number, not " + JSON.stringify(v));
+      if (typeof v === "boolean") v = v ? "Yes" : "No";
+      var text = blank ? "n/a" : f ? FORMATS[f](v) : v;
+      // ⛔ nothing else is coloured: a cell that names no colour or size is drawn in the chart's own table look ('objectTableLook.js')
+      var ink = f === "signedPct" && !blank && shows(Math.abs(v), 2) ? (v > 0 ? pick(o.up, "#26A69A") : pick(o.down, "#EF5350")) : o.value;
+      var sz = pick(own.size, o.size), bg = own.bg;
+      var left = { text: row[0], color: pick(own.label, o.label), bg: bg, size: sz };
+      out.push(row.length < 2 ? [left] : [left, { text: text, color: pick(own.color, ink), bg: bg, size: sz }]);
+    }
+    return __draw.table(id, position, out, { bg: o.bg === null ? undefined : o.bg, border: o.border === null ? undefined : o.border });
+  }
   function pct(part, whole) {
     part = __num(part); whole = __num(whole);
     return part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
@@ -527,11 +608,13 @@ var __parts = (function () {
     Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
-    name(bar, "pct", pct); name(bar, "size", size);
+    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows);
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
+    name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
+    name(bar.ta, "pivotlow", function (l, r, src) { return pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute };
+  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget };
 })();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
@@ -646,6 +729,7 @@ function __run(IN) {
     for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
     for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
+  __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs

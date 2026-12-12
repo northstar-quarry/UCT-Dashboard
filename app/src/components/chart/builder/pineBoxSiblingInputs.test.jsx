@@ -49,7 +49,7 @@ async function applied(source) {
   const onPick = vi.fn()
   render(<PineBox onPick={onPick} />)
   type(source)
-  await screen.findByText(/This script offers/i)
+  await screen.findByText(/^What it draws/i)
   const use = await screen.findByTestId('pine-use')
   await vi.waitFor(() => expect(use.disabled).toBe(false))
   await act(async () => { fireEvent.click(use) })

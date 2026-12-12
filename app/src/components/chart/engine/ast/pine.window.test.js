@@ -116,17 +116,13 @@ describe('a window that reduces to a whole number reaches the engine as one', ()
 // --------------------------------------------------------------------------- //
 
 describe('and everything that is not exactly a whole number still refuses', () => {
-  it('⛔⛔ C1 — ODD DIVISION refuses, and the sentence says 10.5 and names the fix', () => {
-    // ⛔⛔ THE MOST IMPORTANT REFUSAL IN THIS CHANGE, and the reason the fold does
-    // not simply round. TradingView's operators page (verbatim): "if the two
-    // \"int\" values are not evenly divisible, the result of the division is
-    // always a number with a fractional value, e.g., 5/2 = 2.5". So this length
-    // IS 10.5 in Pine. What `ta.sma` does with a fractional length is stated by
-    // NO TradingView-hosted page the investigation could read — only third-party
-    // summaries assert "rounded to nearest", and they do not say which way a .5
-    // tie goes. Picking a direction here computes a different indicator under the
-    // member's title, and no chart announces the substitution.
-    const r = refusal('len = input(21)\nplot(sma(close, len / 2))')
+  it('⛔⛔ C1 — ODD DIVISION is cut to a whole number where a capture proves it, and refuses everywhere else', () => {
+    // ⚰️ It refused everywhere: no TradingView page says what `ta.sma` does with the length 10.5 that `21 / 2` is, and a
+    // guess would draw another indicator under the member's title. TradingView was asked (`vw-hist-frac-length`,
+    // `vw-w4-int-div-window`, captured 2026-12-12): the length is cut, 10. Rail: runtime/__tests__/fracLength.test.js.
+    expect(translatePine(script('len = input(21)\nplot(sma(close, len / 2))')).outputs[0].formula).toBe('sma(close, 10)')
+    // ⛔ a function nobody captured keeps the refusal, and the sentence says 10.5 and names the fix
+    const r = refusal('len = input(21)\nplot(lowest(close, len / 2))')
     expect(r.guard).toBe('pine:window')
     expect(r.message).toContain('10.5')
     expect(r.message).toContain('round(')
@@ -307,7 +303,7 @@ describe('the fold computes what the ENGINE computes, derived', () => {
     // what is accepted is the point; a fold that moved a refusal a member already
     // sees is a regression that no roster count would show.
     const PINNED = [
-      ['len = input(21)\nplot(sma(close, len / 2))', 'pine:window', 'len', 4, 17],
+      ['len = input(21)\nplot(sma(close, len * 0.5))', 'pine:window', 'len', 4, 17],
       ['plot(sma(close, round(close)))', 'pine:window', 'round', 3, 17],
       ['plot(sma(close, round(close[1])))', 'pine:window', 'round', 3, 17],
       ['len = input(20)\nplot(sma(close, len / 0))', 'pine:window', 'len', 4, 17],
@@ -353,10 +349,10 @@ describe('C9 — the BAR-OFFSET door folds exactly as the window door does', () 
     expect(formula('len = input.int(14)\nps = math.max(len / 2, 2)\nplot(ta.sma(close, ps))')).toBe('sma(close, 7)')
   })
 
-  it('🔴 a FRACTIONAL fold still refuses — the offset is never rounded', () => {
-    // 21 / 2 is 10.5; Pine's history index is an int, and guessing which way
-    // TradingView would take it is exactly what this lane does not do.
-    expect(refusal('len = input(21)\nplot(close[len / 2])').guard).toBe('pine:offset-literal')
+  it('🔴 a FRACTIONAL offset is cut as TradingView cuts it, and a float that is no division still refuses', () => {
+    // 21 / 2 is 10.5, and TradingView reads 10 bars back (captured 2026-12-12; runtime/__tests__/fracLength.test.js)
+    expect(translatePine(script('len = input(21)\nplot(close[len / 2])')).outputs[0].formula).toBe('close[10]')
+    expect(refusal('len = input(21)\nplot(close[len * 0.5])').guard).toBe('pine:offset-literal')
   })
 
   it('🔴🔴 a NEGATIVE fold still refuses — the forward reference stays shut', () => {

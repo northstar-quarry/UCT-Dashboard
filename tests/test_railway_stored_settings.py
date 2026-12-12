@@ -145,7 +145,22 @@ def test_the_three_services_built_from_a_file_are_listed():
     assert rss.SERVICES == {"web": "railway.web.json", "worker": "railway.json", "flow-worker": "railway.json",
                             "stream-ingest": "railway.ingest.json", "stream-edge": "railway.edge.json",
                             "pine-runtime": "services/pine_runtime/railway.json",
-                            "econ-ingest": "railway.econ.json"}
+                            "econ-ingest": "railway.econ.json", "bars-api": "railway.bars.json"}
+
+
+def test_the_bars_api_file_is_the_shared_file_with_a_pip_only_build():
+    """bars-api runs `python -m api.bars_api_main` through the shared start-command selector and never serves
+    the frontend. Its file may differ from `railway.json` in ONE place, the build command, which installs
+    the Python requirements and builds nothing else. Any other drift (a start command, a health check, a
+    restart policy changed in one file only) would make bars-api start or be checked unlike its file's twin."""
+    shared = rss.load_config("railway.json", ROOT)
+    bars = rss.load_config(rss.SERVICES["bars-api"], ROOT)
+    assert bars["build"]["buildCommand"] == "pip install -r requirements.txt"
+    assert "npm" not in bars["build"]["buildCommand"]
+    twin = copy.deepcopy(bars)
+    twin["build"]["buildCommand"] = shared["build"]["buildCommand"]
+    assert twin == shared, "railway.bars.json drifted from railway.json beyond its build command"
+    assert "exec python -m api.bars_api_main" in rss.to_update(bars)["startCommand"]
 
 
 def test_the_econ_ingest_file_stores_its_start_command_restart_health_and_draining():

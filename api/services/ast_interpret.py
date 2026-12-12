@@ -6741,6 +6741,16 @@ def _witness_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
             if out is None:
                 out = [0] * n
             out[i] = 1
+        # (2026-12-12) ``ta.cross`` keeps the side it last held through a tie, so on a chart that opens on a tie the first bar
+        # to leave it may cross or not: the side before the chart decides (the JS twin's ``edgeOf``)
+        if node.get("name") == "crossAny":
+            a, b = [[x["value"]] * n if x.get("type") == "num" else col_memo(x) for x in node["args"]]
+            j = f
+            while j < n and not (a[j] > b[j] or a[j] < b[j]):
+                j += 1
+            if f < j < n:
+                out = out if out is not None else [0] * n
+                out[j] = 1
         return out
 
     def unk(node: Any):

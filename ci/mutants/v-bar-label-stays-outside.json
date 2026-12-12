@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): a label above or below its bar stands clear of it, whichever way it points.",
+  "mutants": [
+    {
+      "id": "LC-1",
+      "mutant": "an upward label hangs over its bar",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "    y += clear\n    const by0 = byAt + clear\n",
+      "to": "    const by0 = byAt\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAtItsBar.test.js",
+      "expectRed": "label_up stands clear of its bar"
+    },
+    {
+      "id": "LC-2",
+      "mutant": "a label at its own price is moved too",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "!standsAtBar ? 0 : lb.yloc === 'abovebar'",
+      "to": "lb.yloc !== 'belowbar'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAtItsBar.test.js",
+      "expectRed": "at a price of its own, an upward pointer"
+    },
+    {
+      "id": "LC-3",
+      "mutant": "the pointer is left behind",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "    y += clear\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/labelAtItsBar.test.js",
+      "expectRed": "keeps pointing up"
+    }
+  ]
+}

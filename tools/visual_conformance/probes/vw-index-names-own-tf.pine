@@ -1,0 +1,25 @@
+//@version=6
+indicator("UCTPROBE_VW_INDEX_NAMES_OWN_TF", overlay = false)
+
+// PROVENANCE: written 2026-12-12. QUESTION: which spellings of one index carry the same daily closes on the same dates
+// (VIX, S&P 500, Dow, Nasdaq 100 and Composite, Russell 2000)?
+// A name TradingView does not know answers na (`ignore_invalid_symbol`). Read at the chart's own timeframe. CAPTURE: AMEX:SPY 5, 60 and 1W.
+
+f(s) => request.security(s, timeframe.period, close, ignore_invalid_symbol = true)
+plot(close, title = "A00_spy_close_CONTROL")
+plot(f("CBOE:VIX"), title = "N01_CBOE_VIX")
+plot(f("TVC:VIX"), title = "N02_TVC_VIX")
+plot(f("SP:SPX"), title = "N03_SP_SPX")
+plot(f("SPCFD:SPX"), title = "N04_SPCFD_SPX")
+plot(f("TVC:SPX"), title = "N05_TVC_SPX")
+plot(f("CBOE:SPX"), title = "N06_CBOE_SPX")
+plot(f("DJ:DJI"), title = "N07_DJ_DJI")
+plot(f("DJCFD:DJI"), title = "N08_DJCFD_DJI")
+plot(f("TVC:DJI"), title = "N09_TVC_DJI")
+plot(f("NASDAQ:NDX"), title = "N10_NASDAQ_NDX")
+plot(f("TVC:NDX"), title = "N11_TVC_NDX")
+plot(f("NASDAQ:IXIC"), title = "N12_NASDAQ_IXIC")
+plot(f("TVC:IXIC"), title = "N13_TVC_IXIC")
+plot(f("TVC:RUT"), title = "N14_TVC_RUT")
+plot(f("RUSSELL:RUT"), title = "N15_RUSSELL_RUT")
+plot(f("CBOE:RUT"), title = "N16_CBOE_RUT")

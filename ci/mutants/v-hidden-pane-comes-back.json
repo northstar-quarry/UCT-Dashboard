@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Lane V (2026-12-12): an indicator hidden in a pane of its own can be brought back from the chart.",
+  "mutants": [
+    {
+      "id": "HP-1",
+      "mutant": "an indicator switched off in a pane is not listed",
+      "file": "app/src/components/chart/legend/legendRows.js",
+      "from": "    if (c.hidden !== true || !isOff(c.instanceId) || listed.has(c.instanceId)) return false\n",
+      "to": "    if (c) return false\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/legendRows.test.js",
+      "expectRed": "lists an indicator switched off in its own pane"
+    },
+    {
+      "id": "HP-2",
+      "mutant": "one output turned off is listed like an indicator",
+      "file": "app/src/components/chart/legend/legendRows.js",
+      "from": "!isOff(c.instanceId) || ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/legendRows.test.js",
+      "expectRed": "not one output turned off"
+    },
+    {
+      "id": "HP-3",
+      "mutant": "a row for each output",
+      "file": "app/src/components/chart/legend/legendRows.js",
+      "from": "    listed.add(c.instanceId)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/legendRows.test.js",
+      "expectRed": "one row for one indicator"
+    },
+    {
+      "id": "HP-4",
+      "mutant": "the chart does not ask which indicators are off",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "(id) => findInstance(cs, id)?.hidden === true)",
+      "to": "() => false)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.everyIndicatorNamed.test.jsx",
+      "expectRed": "its row is in the price legend while it is hidden"
+    }
+  ]
+}

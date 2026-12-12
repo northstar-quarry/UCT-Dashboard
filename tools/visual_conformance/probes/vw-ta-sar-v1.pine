@@ -1,0 +1,13 @@
+study("UCTPROBE_VW_TA_SAR_V1", overlay = true)
+
+// PROVENANCE: written 2026-12-12. The Pine v1 (no version line) form of vw-ta-sar.pine (captured in v6 only).
+// QUESTION 1: is `sar` the same rule in v1? Q rows: what does it answer where the call does not run on every bar?
+// CAPTURE: NYSE:RDDT 1D and AMEX:SPY 1D, from the listing, settings as written.
+
+plot(n, title = "S00_bar_index_CONTROL")
+plot(sar(0.02, 0.02, 0.2), title = "P01_sar")
+plot(sar(0.01, 0.02, 0.2), title = "P02_sar")
+plot(sar(0.02, 0.01, 0.1), title = "P03_sar")
+plot(sar(0.1, 0.1, 0.5), title = "P04_sar")
+up = close > open
+plot(up ? sar(0.02, 0.02, 0.2) : na, title = "Q01_in_an_arm")

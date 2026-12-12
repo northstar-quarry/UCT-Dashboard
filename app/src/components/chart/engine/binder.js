@@ -76,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
 // ⭐⭐ C3B — the object lifecycle, on the chart. Same injection discipline as the
@@ -91,6 +92,7 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
+import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
 import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
@@ -1826,7 +1828,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           attempt(() => rlayer.set(null, '')); continue
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
-          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText })).value
+          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText,
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         if (labelSpacingOn(def, inst) && rstate0.labels.length) {
           rstate0.labelSpacing = true
@@ -1855,7 +1858,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ the run half drew this instance's drawings on this chart: say so (`servedByRun`)
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
-        const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}`
+        const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
           + markSig + tablesSig(inst) + drawnSig(inst)
         noteTables(inst.instanceId, rstate)
         const rset = attempt(() => rlayer.set(withObjectsStyled(withTablesPlaced(rstate, inst), inst), rsig, {
@@ -1961,7 +1964,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // ⭐ C37 — and THIS chart's own colours, so `chart.fg_color` /
           // `chart.bg_color` draw as the chart they are on (`objectTheme.js`).
           // ⭐ C37 — and the program's Pine version, for the defaults that depend on it.
-          state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion }),
+          state: toRenderState(run.live, { bars, tf: ctx.tf, theme, pineVersion: reader.program.pineVersion,
+            tablePanel: tablePanelOn(def, inst), tablePosition: tablePositionOf(def, inst), tableName: drawsHouseTable(def) ? tableNameOf(def, inst) : null }),
           form: reader.form,
           // ⛔⛔ THE NODES THE OBJECT LANE COULD NOT EVALUATE, CARRIED OUT OF THE
           // ATTEMPT INSTEAD OF DISCARDED. `objectReaderFor` has always answered
@@ -2006,7 +2010,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // bars can draw a different picture once that statement arrives.
       // ⭐ C37 — and the chart's own colours: a theme change repaints the objects
       // that wear them, with the bars and the program unchanged.
-      const sig = `${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${built.value.run.stats.nextId}${ctx.historyFromListing === true ? ':listing' : ''}${ctx.barIndexFromFirstBar === true ? ':bar0' : ''}:${theme.fg || ''}/${theme.bg || ''}`
+      const sig = `${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${built.value.run.stats.nextId}${ctx.historyFromListing === true ? ':listing' : ''}${ctx.barIndexFromFirstBar === true ? ':bar0' : ''}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
       // ⭐ THE LIFECYCLE FACTS TRAVEL WITH THE PICTURE. `liveIds` is the identity
       // evidence a live run can read off the DOM: ids are a creation counter, so
       // an engine that re-created rather than updated would show them climbing.
@@ -3283,7 +3287,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || rescalePriceFormat(b.def, b.inst, b.plot && b.plot.key, rescaleOf(b.def)
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
-          || (_onCandleAxis && ctx.mainPriceFormat) || null,
+          || (_onCandleAxis && ctx.mainPriceFormat)
+          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null),
         // ⭐ ONLY A CANDLE READS THESE, and resolving them HERE is what keeps the
         // chart's own palette the default: `cs.candles` is the member's candle
         // colour, so a secondary instrument wears it until they override it on
@@ -3829,6 +3834,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         guideSig: b.guideSig,
         paneIndex,
         scaleId,
+        // …its values are read in millions, in the legend as on the axis (`memberReadings.js`)
+        ...(p.options.priceFormat === MILLIONS_FORMAT ? { millions: true } : {}),
         // The crosshair legend's developing-bar fallback — see `lastPointValue`.
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other

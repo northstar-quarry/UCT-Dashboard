@@ -9543,6 +9543,14 @@ function witnessMask(tree, bars, inputs, budget, scalars, opts, isSite, flagged,
       if (!out) out = new Float64Array(n)
       out[i] = 1
     }
+    // ⭐ (2026-12-12) `ta.cross` KEEPS THE SIDE IT LAST HELD THROUGH A TIE, so on a chart that opens on a tie the first bar
+    // to leave it may cross or not: the side before the chart decides, and no bar here holds it
+    if (node.name === 'crossAny') {
+      const [a, b] = node.args.map((x) => (x && x.type === 'num' ? { at: () => x.value } : ((c) => ({ at: (i) => c[i] }))(colOf(x))))
+      let j = f
+      while (j < n && !(a.at(j) > b.at(j)) && !(a.at(j) < b.at(j))) j++
+      if (j > f && j < n) { if (!out) out = new Float64Array(n); out[j] = 1 }
+    }
     return out
   }
   const unk = (node) => {
