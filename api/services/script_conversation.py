@@ -683,11 +683,14 @@ def unchanged(prior: Any, new: Any) -> bool:
 
 
 def scope_findings(prior: Any, new: Any, lane: str, answer: Any, message: Any,
-                   repaired: bool = False) -> List[Dict[str, str]]:
+                   repaired: bool = False, at: str = "first") -> List[Dict[str, str]]:
     """⭐⭐ (2026-12-12) What differs between the two versions that the edit did not declare, or declared wrongly
     (`edit_scope.findings`)."""
-    return edit_scope.findings(edit_scope.script_changes(prior, new, lane), edit_scope.declared_of(answer), message,
-                               repaired)
+    changes, declared = edit_scope.script_changes(prior, new, lane), edit_scope.declared_of(answer)
+    found = edit_scope.findings(changes, declared, message, repaired)
+    if message is not None:
+        edit_scope.log_judgement(lane, at, changes, declared, found)
+    return found
 
 
 def rewrite_note(prior: Any, new: Any, label: str, answer: Any = None, message: Any = None,
@@ -802,7 +805,7 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
     if not prior:
         return str(said or "")
     # ⭐⭐ (2026-12-12) the edit still reaches past its declaration after the one repair: the member is told what, off the diff
-    past = scope_findings(prior.get("source"), new, lane, answer, message, repaired)
+    past = scope_findings(prior.get("source"), new, lane, answer, message, repaired, at="ship")
     if isinstance(trace, dict):
         trace["scope"] = ("undeclared" if edit_scope.declared_of(answer) is None else [f["part"] for f in past])
     if past:

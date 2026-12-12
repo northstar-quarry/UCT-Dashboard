@@ -19548,8 +19548,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
             differs = edit_scope.formula_changes(envelope.get("ops"), view)   # (2026-12-12) as the script lanes' trace:
             if differs:                                         # an edit not judged is counted, never silent
-                trace["scope"] = ("undeclared" if declared is None else [
-                    f["part"] for f in edit_scope.findings(differs, declared, message, attempts > 1)])
+                found = edit_scope.findings(differs, declared, message, attempts > 1)
+                edit_scope.log_judgement("formula", "ship" if soft_final else "first", differs, declared, found)
+                trace["scope"] = "undeclared" if declared is None else [f["part"] for f in found]
             kept_softened: List[str] = []                       # (2026-12-11) an add-only follow-up keeps the rest
             back: List[str] = []
             if soft_final:
