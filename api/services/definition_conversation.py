@@ -1813,6 +1813,20 @@ STYLED_LEVEL_RULE = (
 #: door writes it on the script lane as an indicator of its own, which the window draws in one tap beside the one being
 #: built (`_with_script_lane`). Where the script lane is closed, the door says how to add it (`SECOND_INDICATOR_HOW_LINE`).
 SECOND_INDICATOR_NOTE = "Second indicator:"
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: house_gallery-007) A PART ONLY A SCRIPT DRAWS IS DECLARED, NOT DROPPED.
+#: "anchored VWAP from the last earnings bar ... and say which anchor was used in the label" was built without the label,
+#: its reply saying "a formula here draws no free text labels, so that part needs a script": the member asked for every
+#: part, the script lanes draw it, and the hand-off (`ok_with_lane_limit`) reads only the limit sentences the capability
+#: registry knows by their words. The formula lane now DECLARES such a part in `note` (structure, never the reply's
+#: words), and the door has the whole request written by a script lane; the formula build stands when that does not build.
+NEEDS_SCRIPT_NOTE = "Needs a script:"
+NEEDS_SCRIPT_RULE = (
+    "A PART ONLY A SCRIPT DRAWS IS DECLARED, NEVER DROPPED. When the member asked for a part a formula here cannot draw "
+    "(text written at a bar, a label whose words change, a box, a line segment that starts and ends at given bars, a "
+    "list kept bar to bar) and you build the rest, write `note` as \"" + NEEDS_SCRIPT_NOTE + " \" followed by that part "
+    "in plain words (\"" + NEEDS_SCRIPT_NOTE + " a label naming which anchor was used\"): the door then has the WHOLE "
+    "request written by a script lane, and your build stands if that cannot be done. A part you choose to leave out, or "
+    "one no lane here holds (data UCT does not serve), is never declared this way.")
 #: ⭐⭐ (2026-12-02, variety set dev V048) ANOTHER INDICATOR ADDED TO ONE ALREADY BUILT IS A CHANGE. "Add RSI 14 below it"
 #: on a MACD was refused as "an indicator draws in one place". An indicator in its own pane holds another pane reading.
 SAME_PANE_RULE = (
@@ -2430,7 +2444,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "an assumption with its slot id; a number you cannot read clearly is the usual default, said in `assumptions` as "
     "not readable in the picture. Never say you read a number the picture does not show. " + PICTURE_CLEAN_ROOM + ".\n\n"
     "`note` is optional and is never shown to anyone; what the member should read "
-    "goes in `reply`.\n\n"
+    "goes in `reply`. " + NEEDS_SCRIPT_RULE + "\n\n"
     "VOCABULARY\n"
 )
 
@@ -18787,10 +18801,26 @@ def _lane_limit_sentences(reply: Any) -> List[str]:
 
 
 def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
-    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have? Never raises."""
+    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have, or that declared a
+    part only a script draws (`declares_script_part`)? Never raises."""
     try:
         return (result.get("ok") is True and result.get("turn") in ("patch", "noop")
-                and result.get("answered_by") != "door" and bool(_lane_limit_sentences(result.get("reply"))))
+                and result.get("answered_by") != "door"
+                and (bool(_lane_limit_sentences(result.get("reply"))) or declares_script_part(result)))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def declares_script_part(result: Any) -> bool:
+    """Did the formula lane BUILD the request and declare, in `note`, a part only a script draws (`NEEDS_SCRIPT_NOTE`,
+    any case)? Never raises (False)."""
+    try:
+        if not isinstance(result, Mapping) or result.get("disposition") != "change":
+            return False
+        envelope = result.get("envelope")
+        note = envelope.get("note") if isinstance(envelope, Mapping) else None
+        return (isinstance(note, str) and note.strip().casefold().startswith(NEEDS_SCRIPT_NOTE.casefold())
+                and bool(note.strip()[len(NEEDS_SCRIPT_NOTE):].strip()))
     except Exception:                              # noqa: BLE001
         return False
 
