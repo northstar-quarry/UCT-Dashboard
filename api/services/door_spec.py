@@ -499,7 +499,7 @@ def compute(message: Any, *, user_id: Any = None, cap_usd: float = 0.0, view: An
         client = _get_anthropic_client().with_options(max_retries=0, timeout=CALL_TIMEOUT_S)
         try:
             from api.services import door_call_shape
-            msg = door_call_shape.create(client.messages.create, dict(
+            msg = door_call_shape.create(lambda **r: client.messages.create(**r), dict(
                 model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(), tools=[tool()],
                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **_effort()))
         except Exception as exc:                    # noqa: BLE001 -- a call that raised may still be a billed call

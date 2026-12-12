@@ -2063,7 +2063,7 @@ def _call_model(messages: List[dict], kind: str = INDICATOR_KIND) -> Tuple[Any, 
     # clock, is what moves).
     client = _get_anthropic_client().with_options(max_retries=MAX_HTTP_RETRIES)
     from api.services import door_call_shape
-    msg = door_call_shape.create(client.messages.create, dict(
+    msg = door_call_shape.create(lambda **r: client.messages.create(**r), dict(
         model=MODEL,
         max_tokens=MAX_TOKENS,
         system=system_prompt(kind),
