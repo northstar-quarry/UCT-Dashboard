@@ -2239,7 +2239,8 @@ CONVERSE_SYSTEM_PROMPT = (
     + SEVERAL_ALERTS_RULE +
     "Run the WHOLE indicator on "
     "another (higher) timeframe than the chart's: set_calculation_timeframe (\"a daily "
-    "EMA on my 5-minute chart\"). A TABLE drawn on the chart: set_table (a position and cells; a "
+    "EMA on my 5-minute chart\"). A TABLE drawn on the chart: set_table (cells, and a position ONLY when the member names a place: with "
+    "none the chart picks the corner that hides the fewest bars; a "
     "cell is fixed text or the latest value of an output -- put values that belong only in the "
     "table in HIDDEN outputs and point cells at them; a cell can NEVER point at a setting: to "
     "show a setting's value add a hidden output whose tree is that setting's series and point "

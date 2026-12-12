@@ -143,9 +143,7 @@ const CAPABILITIES = Object.freeze({
   calculationTimeframes: CROSS.calculationTimeframes,
   maxOtherSymbols: CROSS.maxOtherSymbols,
   // ⭐ OVERNIGHT D — set_table / remove_table.
-  // ⛔ the places a member can name. `auto` (nobody named one: `objectTableCorner.js`) is the chart's own default, and
-  // neither the prompt nor the patch schema speaks of it.
-  tablePositions: TABLE_POSITIONS.filter((p) => p !== 'auto'),
+  tablePositions: TABLE_POSITIONS,
   tableFormats: Object.keys(TABLE_FORMATS),
   infoValueFormats: INFO_VALUE_FORMATS,
   maxOutputs: PATCH_LIMITS.maxOutputs,
@@ -210,8 +208,7 @@ export function compactView(def, state = {}, gateCtx = {}) {
       placement: def.placement && def.placement.target === 'price' ? 'price' : 'pane',
       ...levelsView(def),
       // ⭐ OVERNIGHT D — the chart table, as the spec set_table takes (or "imported").
-      ...(def.objects ? { table: (() => { const t = tableSpecOfDefinition(def); if (t === 'imported' || !t || t.position !== 'auto') return t === 'imported' ? { imported: true } : t
-        const { position: _auto, ...named } = t; return named })() } : {}),
+      ...(def.objects ? { table: (() => { const t = tableSpecOfDefinition(def); return t === 'imported' ? { imported: true } : t })() } : {}),
       // ⭐ BATCH 2 — candles / background coloured by state, as set_color_states takes them
       ...(() => {
         const ps = paintStatesOf(def, helpers)

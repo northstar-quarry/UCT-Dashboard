@@ -1,211 +1,195 @@
 {
-  "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-12, lane V) A table UCT's own lanes draw sits on a panel of the chart's colour when it names no background, with its text readable and small when long; the member can turn it off; pasted Pine keeps TradingView's look.",
-  "mutants": [
-    {
-      "id": "TP-1",
-      "mutant": "a table lies on the candles again",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "`${backdrop([], theme)}${PANEL_ALPHA}`",
-      "to": "'transparent'",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "sits on the chart"
-    },
-    {
-      "id": "TP-2",
-      "mutant": "a Pine script's table gets the panel",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": " && !isPineOriginDoc(def)))",
-      "to": "))",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "never a Pine script"
-    },
-    {
-      "id": "TP-3",
-      "mutant": "a named background is painted over",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "named(table.bgcolor) ? table.bgcolor : ",
-      "to": "",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "drawn as named"
-    },
-    {
-      "id": "TP-4",
-      "mutant": "a long table keeps the big text",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: 'small' } : {}) })) }",
-      "to": "     })) }",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "a long table writes small"
-    },
-    {
-      "id": "TP-5",
-      "mutant": "the member cannot turn it off",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": " && instance.presentation.tablePanel === false)",
-      "to": " && false)",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "the member turns it off"
-    },
-    {
-      "id": "TP-6",
-      "mutant": "the assistant's Pine table stays clear",
-      "file": "api/services/pine_authoring.py",
-      "from": "words = \"\" if \"bgcolor\" in args else f\", bgcolor = {TABLE_PANEL}\"",
-      "to": "words = \"\"",
-      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
-      "expectRed": "test_A_TABLE_ON_NOTHING"
-    },
-    {
-      "id": "TP-7",
-      "mutant": "a member's own table is repainted",
-      "file": "api/services/pine_authoring.py",
-      "from": "        if not got or (held and re.sub(r\"\\s+\", \"\", script[m.end() - len(\"table.new(\"):got[1]]) in held):",
-      "to": "        if not got:",
-      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"MEMBERS_OWN_TABLE\"",
-      "expectRed": "test_A_MEMBERS_OWN_TABLE"
-    },
-    {
-      "id": "TP-8",
-      "mutant": "columns stay centred",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "c.col === 0 ? 'left' : 'right'",
-      "to": "'center'",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-      "expectRed": "names sit left"
-    },
-    {
-      "id": "TP-13",
-      "mutant": "the newest bars count like any other",
-      "file": "app/src/components/chart/engine/objectTableCorner.js",
-      "from": "const NEWEST_COST = 25",
-      "to": "const NEWEST_COST = 0",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "newest bars"
-    },
-    {
-      "id": "TP-14",
-      "mutant": "the legend is no obstacle",
-      "file": "app/src/components/chart/engine/objectTableCorner.js",
-      "from": "if (meets(b, o)) n += OBSTACLE_COST",
-      "to": "if (false) n += OBSTACLE_COST",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "a legend and buttons"
-    },
-    {
-      "id": "TP-15",
-      "mutant": "it hops for any gain",
-      "file": "app/src/components/chart/engine/objectTableCorner.js",
-      "from": "now[1] - best[1] < WORTH_MOVING",
-      "to": "now[1] - best[1] < 1",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "only for a clear gain"
-    },
-    {
-      "id": "TP-16",
-      "mutant": "no edge",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "frame_width: 1, padded: true",
-      "to": "frame_width: 0, padded: false",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "gets a quiet one"
-    },
-    {
-      "id": "TP-17",
-      "mutant": "a table with its own lines gets a second edge",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "lined || framed ? {}",
-      "to": "false ? {}",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "keeps them"
-    },
-    {
-      "id": "TP-18",
-      "mutant": "a formula cell with no value is withheld again",
-      "file": "app/src/components/chart/engine/objectColumns.js",
-      "from": "if (!reader || !isFormulaTable(definition, definition.objects)) return reader",
-      "to": "if (true) return reader",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "never a blank"
-    },
-    {
-      "id": "TP-19",
-      "mutant": "a value the engine does not know reads as none",
-      "file": "app/src/components/chart/engine/objectColumns.js",
-      "from": "Number.isNaN(reader.readNode(node - NOT_KNOWN, bar, loopVars)) ? 1 : 0",
-      "to": "0",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "never a blank"
-    },
-    {
-      "id": "TP-20",
-      "mutant": "a Pine panel has no edge",
-      "file": "api/services/pine_authoring.py",
-      "from": "words += f\", {TABLE_EDGE}\"",
-      "to": "pass",
-      "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
-      "expectRed": "test_A_TABLE_ON_NOTHING"
-    },
-    {
-      "id": "TP-21",
-      "mutant": "a Pine table is made smaller",
-      "file": "app/src/components/chart/engine/objectTableDom.js",
-      "from": "  if (!el.getAttribute('data-uct-table-name')) return\n",
-      "to": "",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "never made smaller"
-    },
-    {
-      "id": "TP-22",
-      "mutant": "the size is not given back",
-      "file": "app/src/components/chart/engine/objectTableDom.js",
-      "from": "v === null ? n.dataset[was] : v",
-      "to": "v === null ? n.style[k] : v",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "takes both back"
-    },
-    {
-      "id": "TP-23",
-      "mutant": "the name stays on a table that came home",
-      "file": "app/src/components/chart/engine/objectTableDom.js",
-      "from": "if (was) was.remove(); return",
-      "to": "return",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "only while it is away"
-    },
-    {
-      "id": "TP-24",
-      "mutant": "no room asked for",
-      "file": "app/src/components/chart/engine/objectTableLook.js",
-      "from": "(Math.max(...at) + 1) * ROW_PX + 24 : null",
-      "to": "null : null",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "asks its pane"
-    },
-    {
-      "id": "TP-25",
-      "mutant": "a thin pane hides the middle of its line",
-      "file": "app/src/components/chart/engine/objectTableCorner.js",
-      "from": "[...PLACES, [BESIDE, 2]]",
-      "to": "PLACES",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-      "expectRed": "in a thin pane of its own"
-    },
-    {
-      "id": "TP-26",
-      "mutant": "the assistant is offered a place it was never told of",
-      "file": "app/src/components/chart/builder/authoring/compactView.js",
-      "from": ".filter((p) => p !== 'auto')",
-      "to": "",
-      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableCornerUnsaid.test.js"
-    },
-    {
-      "id": "TP-27",
-      "mutant": "the view names a corner nobody chose",
-      "file": "app/src/components/chart/builder/authoring/compactView.js",
-      "from": "|| t.position !== 'auto')",
-      "to": "|| t.position)",
-      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableCornerUnsaid.test.js"
-    }
-  ]
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, lane V) A table UCT's own lanes draw sits on a panel of the chart's colour when it names no background, with its text readable and small when long; the member can turn it off; pasted Pine keeps TradingView's look.",
+ "mutants": [
+  {
+   "id": "TP-1",
+   "mutant": "a table lies on the candles again",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "`${backdrop([], theme)}${PANEL_ALPHA}`",
+   "to": "'transparent'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "sits on the chart"
+  },
+  {
+   "id": "TP-2",
+   "mutant": "a Pine script's table gets the panel",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": " && !isPineOriginDoc(def)))",
+   "to": "))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "never a Pine script"
+  },
+  {
+   "id": "TP-3",
+   "mutant": "a named background is painted over",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "named(table.bgcolor) ? table.bgcolor : ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "drawn as named"
+  },
+  {
+   "id": "TP-4",
+   "mutant": "a long table keeps the big text",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: 'small' } : {}) })) }",
+   "to": "     })) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "a long table writes small"
+  },
+  {
+   "id": "TP-5",
+   "mutant": "the member cannot turn it off",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": " && instance.presentation.tablePanel === false)",
+   "to": " && false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "the member turns it off"
+  },
+  {
+   "id": "TP-6",
+   "mutant": "the assistant's Pine table stays clear",
+   "file": "api/services/pine_authoring.py",
+   "from": "words = \"\" if \"bgcolor\" in args else f\", bgcolor = {TABLE_PANEL}\"",
+   "to": "words = \"\"",
+   "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
+   "expectRed": "test_A_TABLE_ON_NOTHING"
+  },
+  {
+   "id": "TP-7",
+   "mutant": "a member's own table is repainted",
+   "file": "api/services/pine_authoring.py",
+   "from": "        if not got or (held and re.sub(r\"\\s+\", \"\", script[m.end() - len(\"table.new(\"):got[1]]) in held):",
+   "to": "        if not got:",
+   "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"MEMBERS_OWN_TABLE\"",
+   "expectRed": "test_A_MEMBERS_OWN_TABLE"
+  },
+  {
+   "id": "TP-8",
+   "mutant": "columns stay centred",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "c.col === 0 ? 'left' : 'right'",
+   "to": "'center'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
+   "expectRed": "names sit left"
+  },
+  {
+   "id": "TP-13",
+   "mutant": "the newest bars count like any other",
+   "file": "app/src/components/chart/engine/objectTableCorner.js",
+   "from": "const NEWEST_COST = 25",
+   "to": "const NEWEST_COST = 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "newest bars"
+  },
+  {
+   "id": "TP-14",
+   "mutant": "the legend is no obstacle",
+   "file": "app/src/components/chart/engine/objectTableCorner.js",
+   "from": "if (meets(b, o)) n += OBSTACLE_COST",
+   "to": "if (false) n += OBSTACLE_COST",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "a legend and buttons"
+  },
+  {
+   "id": "TP-15",
+   "mutant": "it hops for any gain",
+   "file": "app/src/components/chart/engine/objectTableCorner.js",
+   "from": "now[1] - best[1] < WORTH_MOVING",
+   "to": "now[1] - best[1] < 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "only for a clear gain"
+  },
+  {
+   "id": "TP-16",
+   "mutant": "no edge",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "frame_width: 1, padded: true",
+   "to": "frame_width: 0, padded: false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "gets a quiet one"
+  },
+  {
+   "id": "TP-17",
+   "mutant": "a table with its own lines gets a second edge",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "lined || framed ? {}",
+   "to": "false ? {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "keeps them"
+  },
+  {
+   "id": "TP-18",
+   "mutant": "a formula cell with no value is withheld again",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "if (!reader || !isFormulaTable(definition, definition.objects)) return reader",
+   "to": "if (true) return reader",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "never a blank"
+  },
+  {
+   "id": "TP-19",
+   "mutant": "a value the engine does not know reads as none",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "Number.isNaN(reader.readNode(node - NOT_KNOWN, bar, loopVars)) ? 1 : 0",
+   "to": "0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "never a blank"
+  },
+  {
+   "id": "TP-20",
+   "mutant": "a Pine panel has no edge",
+   "file": "api/services/pine_authoring.py",
+   "from": "words += f\", {TABLE_EDGE}\"",
+   "to": "pass",
+   "rail": "python -m pytest tests/test_door_readable_text.py -q -p no:cacheprovider -k \"ON_NOTHING\"",
+   "expectRed": "test_A_TABLE_ON_NOTHING"
+  },
+  {
+   "id": "TP-21",
+   "mutant": "a Pine table is made smaller",
+   "file": "app/src/components/chart/engine/objectTableDom.js",
+   "from": "  if (!el.getAttribute('data-uct-table-name')) return\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "never made smaller"
+  },
+  {
+   "id": "TP-22",
+   "mutant": "the size is not given back",
+   "file": "app/src/components/chart/engine/objectTableDom.js",
+   "from": "v === null ? n.dataset[was] : v",
+   "to": "v === null ? n.style[k] : v",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "takes both back"
+  },
+  {
+   "id": "TP-23",
+   "mutant": "the name stays on a table that came home",
+   "file": "app/src/components/chart/engine/objectTableDom.js",
+   "from": "if (was) was.remove(); return",
+   "to": "return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "only while it is away"
+  },
+  {
+   "id": "TP-24",
+   "mutant": "no room asked for",
+   "file": "app/src/components/chart/engine/objectTableLook.js",
+   "from": "(Math.max(...at) + 1) * ROW_PX + 24 : null",
+   "to": "null : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "asks its pane"
+  },
+  {
+   "id": "TP-25",
+   "mutant": "a thin pane hides the middle of its line",
+   "file": "app/src/components/chart/engine/objectTableCorner.js",
+   "from": "[...PLACES, [BESIDE, 2]]",
+   "to": "PLACES",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+   "expectRed": "in a thin pane of its own"
+  }
+ ]
 }
