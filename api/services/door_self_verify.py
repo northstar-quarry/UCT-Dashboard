@@ -876,15 +876,14 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
-    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    from api.services import script_js_conversation as sjs
+    scale = f" {sjs.MIXED_SCALE_REPAIR}" if any(f.code == "mixed-scale" for f in findings) else ""
+    hint = scale + (f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else "")
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
-    if any(f.code == "mixed-scale" for f in findings):
-        from api.services import script_js_conversation as sjs
-        hint += f" {sjs.MIXED_SCALE_REPAIR}"
     if any(f.code == "part-offered" for f in findings):
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
