@@ -119,8 +119,7 @@ import { LINE_WIDTH_CHOICES, LINE_STYLE_CHOICES } from './engine/presentation'
 import { tfLabel } from './timeframes'
 import { CLEAN } from './engine/repaintVerdict'
 // ⭐ UCT SIGNATURE (owner 11-15, the approved Chart Settings Lab). The tab's look lives in its OWN
-// module; `modalStyles` is the window's, used here only for the shared "Soon" tag.
-import modalStyles from './ChartSettingsModal.module.css'
+// module.
 import ui from './ChartSettingsIndicators.module.css'
 import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
 import { SEED_MAX } from './builder/agentSeams'
@@ -159,33 +158,19 @@ const Icon = ({ name, size = 15, className }) => (
     <path d={PATHS[name]} />
   </svg>
 )
-const SOON = 'Coming soon'
 
 /**
  * ⭐⭐ (2026-12-02) "CHANGE IT IN PLAIN WORDS", OPEN WHERE THE CONVERSATION CAN CHANGE IT. The words go to the one
  * Modify door (`definitionDoors.modify(defId, {seed})`): the studio opens on this indicator (a formula as its working
  * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
- * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
+ * built-in, a read-only chart, a member without the studio) there is no bar.
  */
-export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
+export function PlainWordsBar({ name, onSend = null, styles, Icon }) {
   const Glyph = Icon
   const [text, setText] = useState('')
   // ⭐ (review of #3762, L9) words the door did not send stay in the bar, with the reason beside them
   const [notSent, setNotSent] = useState(null)
-  if (typeof onSend !== 'function') {
-    return (
-      <label className={`${styles.aiBar} ${styles.soon}`} title={SOON}>
-        <Glyph name="spark" size={14} className={styles.spark} />
-        <input type="text" disabled aria-disabled="true" title={SOON} aria-describedby={soonDescId}
-          placeholder="Change it in plain words, e.g. “dashed, 150 days”"
-          aria-label={`Change ${name} in plain words (coming soon)`} />
-        <span className={`${modalStyles.soonTag} ${styles.aiSoon}`}>Soon</span>
-        <button type="button" className={styles.iconBtn} disabled aria-disabled="true" aria-label="Apply (coming soon)" title={SOON} aria-describedby={soonDescId}>
-          <Glyph name="send" size={14} />
-        </button>
-      </label>
-    )
-  }
+  if (typeof onSend !== 'function') return null   // a control that does nothing is not shown
   const words = text.trim()
   const send = () => {
     if (!words) return
@@ -439,7 +424,6 @@ export default function ChartSettingsIndicators({
 }) {
   // ⭐ The prefix for each catalogue result's state id (`aria-describedby`).
   const resultIdBase = useId()
-  const soonDescId = `${resultIdBase}-soon`
   // 'active' — what the chart draws, plus the ways in.
   // 'browse'  — the catalogue, entered by focusing/typing in search or picking a
   //             category, left by Back, Escape or clearing the box.
@@ -2352,14 +2336,11 @@ export default function ChartSettingsIndicators({
     // `Type / Period / Offset` while the engine MA's read `Source / Period /
     // Type / Display`. Two different editors, for one concept.
     //
-    // ⛔ NOT DELETED — DEMOTED. They still render, still disabled, still carrying
-    // their reason to a screen reader, at the END of Appearance where an
-    // unavailable option belongs. Removing them would be a functional change made
-    // for a visual reason, and the owner asked for an audit rather than a cull.
-    const inert = shown.filter((f) => !!f.disabled)
+    // ⛔ AND NOT SHOWN AT ALL SINCE 2026-12-12 (owner): until then they stood disabled at the end of
+    // Appearance. The stored value is kept as it is.
     const live = shown.filter((f) => !f.disabled)
     const core = live.filter((f) => !isLook(f))
-    const look = [...live.filter(isLook), ...inert]
+    const look = live.filter(isLook)
 
     // ⭐⭐ AND THE ONE MEMBER CONCEPT GETS ONE ORDER. Declaration order is the
     // definition author's, which is right for everything else and wrong here: the
@@ -2997,20 +2978,6 @@ export default function ChartSettingsIndicators({
     const canModify = doorKind === 'user' && definitionDoors.canModify()
     const hasMore = doorKind !== 'other'
     const where = readOnly.filter((f) => f.key === '__where__')
-    const soonSquare = (label, checked) => (
-      <button type="button" className={`${styles.soft} ${checked ? styles.softOn : ''}`} disabled aria-disabled="true"
-        aria-label={`${label} (coming soon)`} title={SOON} aria-describedby={soonDescId} data-soon-control="">
-        <span className={styles.softKnob} />
-      </button>
-    )
-    const soonField = (label, ctl, { lead = false } = {}) => (
-      <div key={label} className={`${styles.insField} ${styles.soonRow} ${lead ? styles.leadField : ''}`} data-soon="" title={SOON}>
-        {lead && ctl}
-        <span className={styles.insFieldLabel}>{label}<span className={modalStyles.soonTag}>Soon</span></span>
-        {!lead && <span className={styles.insFieldCtl}>{ctl}</span>}
-      </div>
-    )
-
     return (
       <div className={styles.insPanel} id={inspectorDomId(row.id)} data-inspector-for={row.id}>
         <div className={styles.edTop}>
@@ -3101,7 +3068,7 @@ export default function ChartSettingsIndicators({
         </div>
 
         {/* ─── UCT INTELLIGENCE: change it in plain words — the Modify door, with the words sent (`PlainWordsBar`) ── */}
-        <PlainWordsBar key={def ? def.id : row.id} name={meta.name} styles={styles} modalStyles={modalStyles} soonDescId={soonDescId} Icon={Icon}
+        <PlainWordsBar key={def ? def.id : row.id} name={meta.name} styles={styles} Icon={Icon}
           onSend={canModify ? (words) => definitionDoors.modify(def.id, { seed: words }) : null} />
 
         {/* ⭐ WHOLE-ROW TOGGLING (owner 11-15, as on every Chart Settings row): a click anywhere on
@@ -3140,20 +3107,16 @@ export default function ChartSettingsIndicators({
             </section>
           )}
 
-          {/* ─── ON THE CHART — where it draws, and how it is labelled ─────── */}
-          <section className={styles.insSection} data-section="chart">
-            <div className={styles.insSectionLabel}>On the chart</div>
-            <div className={styles.card}>
-              {display || where.map(renderReadOnly)}
-              {pinScale}
-              {soonField('Legend name', (
-                <input type="text" className={styles.insText} disabled aria-disabled="true" value={meta.name} readOnly
-                  aria-label="Legend name (coming soon)" title={SOON} aria-describedby={soonDescId} />
-              ))}
-              {soonField('Show in the legend', soonSquare('Show in the legend', true), { lead: true })}
-              {soonField('Value on the price scale', soonSquare('Value on the price scale', false), { lead: true })}
-            </div>
-          </section>
+          {/* ─── ON THE CHART — where it draws ─────────────────────────────── */}
+          {(display || where.length > 0 || pinScale) && (
+            <section className={styles.insSection} data-section="chart">
+              <div className={styles.insSectionLabel}>On the chart</div>
+              <div className={styles.card}>
+                {display || where.map(renderReadOnly)}
+                {pinScale}
+              </div>
+            </section>
+          )}
 
           {/* ─── CALCULATION — which bars compute it ───────────────────────── */}
           {timeframe && (
@@ -3164,12 +3127,12 @@ export default function ChartSettingsIndicators({
           )}
 
           {/* ─── SHOW ON — which chart timeframes draw it ──────────────────── */}
-          <section className={styles.insSection} data-section="showOn">
-            <div className={styles.insSectionLabel}>Show on</div>
-            <div className={styles.card}>
-              {visibility || soonField('Timeframes', <span className={styles.insFieldValue}>All timeframes</span>)}
-            </div>
-          </section>
+          {visibility && (
+            <section className={styles.insSection} data-section="showOn">
+              <div className={styles.insSectionLabel}>Show on</div>
+              <div className={styles.card}>{visibility}</div>
+            </section>
+          )}
         </div>
       </div>
     )
@@ -3748,8 +3711,8 @@ export default function ChartSettingsIndicators({
    * pane has nothing to draw in front of, and a toggle that changes nothing is a
    * control that lies.
    *
-   * ⛔ OFFSET IS SHOWN, DISABLED — EXACTLY AS IT HAS ALWAYS BEEN. The overlay editor
-   * listed it as "Coming soon"; this project does not change offset semantics.
+   * ⛔ A DECLARED `offset` HAS NO ROW: nothing draws it yet, and a setting that does nothing is not
+   * shown (owner, 2026-12-12). A stored one is kept as it is.
    */
   const appearanceControls = useCallback((row) => {
     if (!row || !row.instanceId || !row.engineOwned) return null
@@ -3802,20 +3765,6 @@ export default function ChartSettingsIndicators({
               onChange={(e) => write('lineWidth', Number(e.target.value))}>
               {LINE_WIDTH_CHOICES.map((n) => <option key={n} value={n}>{`${n}px`}</option>)}
             </select>
-          </span>
-        </div>,
-      )
-    }
-    if (declared.includes('offset')) {
-      const why = 'Coming soon'
-      const whyId = `ind-why-${row.id}-offset`
-      out.push(
-        <div key="offset" className={styles.insField} data-field="offset" data-measure="compact" title={why}>
-          <span className={`${styles.insFieldLabel} ${styles.indLabelOff}`}>Offset</span>
-          <span id={whyId} className="sr-only">{why}</span>
-          <span className={styles.insFieldCtl}>
-            <input type="number" className={styles.indNum} value={Number(pres.offset) || 0}
-              disabled aria-disabled="true" aria-describedby={whyId} title={why} readOnly />
           </span>
         </div>,
       )
@@ -4536,8 +4485,6 @@ export default function ChartSettingsIndicators({
   return (
     <div className={styles.indTab} ref={tabRootRef} data-mode={mode} data-view={editing ? 'editor' : 'list'}
       data-narrow={narrow ? 'true' : undefined}>
-      {/* the one description every "Soon" control points at */}
-      <span id={soonDescId} hidden>{SOON}</span>
       {headSlot ? createPortal(headAction, headSlot) : <div className={styles.headSlot}>{headAction}</div>}
 
       <div className={styles.listView} data-testid="chart-structure" hidden={editing || undefined}>
@@ -4601,14 +4548,6 @@ export default function ChartSettingsIndicators({
           {!isArrange && arrangeable.length > 1 && (
             <button type="button" className={styles.footBtn} data-testid="arrange-enter" data-guide="indicators.arrange"
               onClick={enterArrange}>Arrange panes</button>
-          )}
-          {/* Indicator sets (save as a set · use on new charts · apply a set) — Soon, unless the
-              templates flag is on, where the bar above already does it. */}
-          {!isArrange && !templatesOn && (
-            <button type="button" className={`${styles.footBtn} ${styles.soonRow}`} disabled aria-disabled="true"
-              aria-label="Indicator sets (coming soon)" title={SOON} aria-describedby={soonDescId} aria-haspopup="menu">
-              Indicator sets<Icon name="chev" size={12} /><span className={modalStyles.soonTag}>Soon</span>
-            </button>
           )}
         </div>
       </div>

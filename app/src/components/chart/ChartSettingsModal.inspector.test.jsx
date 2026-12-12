@@ -270,7 +270,6 @@ describe('THE EDITOR IS SIZED TO ITS VALUES, and the empty state says what is on
     expect(measureOf('maType'), 'nine short MA types are a compact dropdown').toBe('compact')
     expect(measureOf('lineWidth'), '`1px`/`2px` is not compact').toBe('compact')
     expect(measureOf('lineStyle'), '`Dashed` needs real room').toBe('medium')
-    expect(measureOf('offset')).toBe('compact')
     expect(measureOf('__timeframe__'), 'Chart / 1D / 1W is a short enum').toBe('medium')
     // ⛔ AND THE TWO THE BRIEF PROTECTS KEEP THE CELL. `Close`, `Price`,
     // `Automatic · Price`, `QQQ · Close`, another pane's name — solving oversized
@@ -952,7 +951,7 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     select(/^EMA 9$/)
     expect(labelsOf('appearance'), 'the default and added averages show different Appearance')
       .toEqual(look)
-    expect(look).toEqual(['Color', 'Draw above candles', 'Line style', 'Line width', 'Offset', 'Plot style'])
+    expect(look).toEqual(['Color', 'Draw above candles', 'Line style', 'Line width', 'Plot style'])
   })
 
   it('⭐ ONE VOCABULARY FOR THE TYPE — never `Exponential` beside `EMA`', () => {
@@ -1015,26 +1014,23 @@ describe('ONE MEMBER-FACING MOVING AVERAGE, over two persistence implementations
     }
   })
 
-  it('⛔ AN INERT FIELD IS NEVER CORE — it is demoted, not deleted', () => {
-    // ⚰️ `offset` and `plotStyle` are declared with `disabled: NOT_WIRED`: they are
-    // placeholders for capabilities the legacy renderer does not have. `offset`
-    // sat in the MIDDLE of CORE, so EMA 9's primary block read `Type / Period /
-    // Offset` against the engine MA's `Source / Period / Type / Display`.
-    //
-    // ⛔ STILL RENDERED, STILL DISABLED, STILL CARRYING ITS REASON. Deleting a
-    // control because it looks inconsistent is a functional change made for a
-    // visual reason; the owner asked for an audit, not a cull.
+  it('⛔ A SETTING THAT DOES NOTHING IS NOT SHOWN: no "Soon" row, no disabled field', () => {
+    // ⚰️ Until 2026-12-12 an inert field was demoted to the end of its section, disabled, and five "Soon" rows stood
+    // beside the working ones (Legend name, Show in the legend, Value on the price scale, the plain-words bar, Offset).
     show(base()); openTab()
+    expect(screen.queryByRole('button', { name: /Indicator sets/ })).toBeNull()
+    for (const re of [/^EMA 9$/, /^Volume$/]) {
+      select(re)
+      const panel = inspector()
+      expect(within(panel).queryByText('Soon'), `${re}`).toBeNull()
+      expect([...panel.querySelectorAll('input:disabled, select:disabled, [aria-label$="(coming soon)"]')], `${re}`).toEqual([])
+      expect(panel.querySelector('[data-field="offset"]'), `${re}`).toBeNull()
+      // a section that held only those rows goes with them; none stands empty
+      for (const card of panel.querySelectorAll('section')) expect(card.querySelector('[data-field]'), card.dataset.section).toBeTruthy()
+    }
     select(/^EMA 9$/)
-    expect(labelsOf('core'), 'an inert field is in CORE').not.toContain('Offset')
-
-    const look = labelsOf('appearance')
-    expect(look, 'Offset was deleted rather than demoted').toContain('Offset')
-    // …and the inert ones sort to the END, after everything that works.
-    expect(look.indexOf('Offset')).toBeGreaterThan(look.indexOf('Line width'))
-    const offset = inspector().querySelector('[data-field="offset"] input')
-    expect(offset.disabled, 'a demoted field quietly became live').toBe(true)
-    expect(offset.getAttribute('aria-disabled')).toBe('true')
+    expect(labelsOf('core')).not.toContain('Offset')
+    expect(labelsOf('appearance')).toContain('Line width')
   })
 
   it('⭐ THE AVERAGE APPEARANCE — Overlap, Line style, Line width — on every average, and it writes', () => {
