@@ -186,7 +186,7 @@
    "id": "K21",
    "mutant": "a run refused once is never asked again",
    "file": "app/src/components/chart/engine/ordinaryForm.js",
-   "from": "view.bars < refusedOn.get(def) * 1.5)",
+   "from": "view.bars < refusedAt(def) * 1.5)",
    "to": "true)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
    "expectRed": "is asked again once the chart holds half as many bars again"
@@ -244,6 +244,42 @@
    "to": "errors.every((e) => e && e.guard === 'runtime:history-start')",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
    "expectRed": "a run stopped by"
+  },
+  {
+   "id": "K28",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "if (cols && !waits && !Object.keys(shown).length && !lastDrawn.has(def)) raced(def, bars, inputs, c)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is raced by the ordinary form"
+  },
+  {
+   "id": "K29",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "&& !lastDrawn.has(def)) raced(",
+   "to": "&& true) raced(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is drawn when it lands first"
+  },
+  {
+   "id": "K30",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    if (Date.now() - firstAsked.get(def) < RACE_AFTER_MS) return\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "is raced by the ordinary form"
+  },
+  {
+   "id": "K31",
+   "mutant": "a run refused once is never asked again",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "(_refused.get(def) || {})[tf]",
+   "to": "Object.values(_refused.get(def) || {})[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a refusal holds for every symbol"
   }
  ]
 }

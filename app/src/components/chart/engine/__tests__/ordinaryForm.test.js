@@ -324,6 +324,53 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     expect(drawnOn(short).def.compute.kind).toBe('ast')
     expect(drawnOn(INTRADAY).def).toBe(saved)
   })
+  it('a refusal holds for every symbol on that timeframe', async () => {
+    const lane = vi.fn(() => { throw Object.assign(new Error('stopped'), { guard: 'runtime:history-start' }) })
+    registry.registerRuntimeLane(lane)
+    drawnOn({ ...INTRADAY, sym: 'ONE' })
+    await settle()
+    lane.mockClear()
+    expect(drawnOn({ ...INTRADAY, sym: 'TWO' }).def.compute.kind).toBe('ast')
+    expect(lane).not.toHaveBeenCalled()
+    drawnOn({ ...INTRADAY, sym: 'TWO', tf: '15' })
+    expect(lane).toHaveBeenCalledTimes(1)
+  })
+  describe('a slow first run', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }))
+    afterEach(() => vi.useRealTimers())
+    const slow = (sym) => {
+      const state = { busy: true }
+      registry.registerRuntimeLane((...a) => (state.busy ? {} : runtimeColumnsFor(...a)))
+      const ctx = { ...INTRADAY, sym, bars: BARS.map((b) => ({ ...b })) }
+      return { state, ask: () => drawnOn(ctx) }
+    }
+    it('is raced by the ordinary form, which is drawn when it lands first', async () => {
+      const { ask } = slow('R1')
+      ask()
+      expect(builds, 'not before its time').toEqual([])
+      vi.advanceTimersByTime(399); ask()
+      expect(builds).toEqual([])
+      vi.advanceTimersByTime(1)
+      expect(landed, 'the chart is asked again').toHaveBeenCalled()
+      ask()
+      await settle()
+      expect(builds).toHaveLength(1)
+      ask()
+      const { def, cols } = ask()
+      expect(def.compute.kind).toBe('ast')
+      expect(Object.keys(cols).length).toBeGreaterThan(0)
+    })
+    it('is drawn when it lands first, and its later ticks are not raced', async () => {
+      const { state, ask } = slow('R2')
+      ask()
+      vi.advanceTimersByTime(400); state.busy = false
+      expect(Object.keys(ask().cols).length).toBeGreaterThan(0)
+      state.busy = true
+      vi.advanceTimersByTime(5000); ask()
+      expect(builds).toEqual([])
+      expect(ask().def).toBe(saved)
+    })
+  })
 })
 
 describe('a setting written into the script', () => {
