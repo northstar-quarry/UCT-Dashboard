@@ -700,8 +700,21 @@ def _where(facts: Mapping[str, Any]) -> str:
     return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
 
 
-def verified_line(facts: Mapping[str, Any]) -> str:
-    """The factual line of a clean run: counts and dates from the run only."""
+def drawn_words(drawings: Any) -> str:
+    """What the run left on the chart beside its plots, counted from the engine's own drawing facts (Pine: ``live``, a
+    count by family; JavaScript: ``kinds``), or "" when there are none or they are not known."""
+    facts = drawings if isinstance(drawings, Mapping) else {}
+    counts = facts.get("live") if isinstance(facts.get("live"), Mapping) else facts.get("kinds")
+    if not isinstance(counts, Mapping):
+        return ""
+    said = [f"{n} {family if n == 1 else words}" for family, words in _FAMILY_WORDS.items()
+            if isinstance(n := counts.get(family), int) and not isinstance(n, bool) and n > 0]
+    return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
+
+
+def verified_line(facts: Mapping[str, Any], drawings: Any = None) -> str:
+    """The factual line of a clean run: counts and dates from the run only. (2026-12-12, canary BASE: 5 replies) a build
+    with no line to plot is told by what it draws, never as "0 lines plot with values", which reads as a fault."""
     events = facts.get("events") or []
     if events:
         parts = []
@@ -712,8 +725,13 @@ def verified_line(facts: Mapping[str, Any]) -> str:
         if parts:
             return f"Checked on {_where(facts)}: " + "; ".join(parts) + "."
     lines = facts.get("lines") or 0
-    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
+    if not lines:
+        drawn = drawn_words(drawings)
+        if drawn:
+            return f"Checked on {_where(facts)}: it draws {drawn}{', with no look-ahead' if tail else ''}."
+        return f"Checked on {_where(facts)}: it runs with no error{tail}."
+    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
     return f"Checked on {_where(facts)}: {plotted} with values{tail}."
 
 
@@ -802,7 +820,7 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
     offer = advice_line(verdict)
-    return verified_line(verdict.facts) + (f" {offer}" if offer else "")
+    return verified_line(verdict.facts, (verdict.record or {}).get("drawings")) + (f" {offer}" if offer else "")
 
 
 # ------------------------------------------------------------------------------------------------------------- bars

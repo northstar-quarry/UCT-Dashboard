@@ -786,7 +786,9 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
         return str(said or "")
     if isinstance(trace, dict):
         trace["kept"] = KEPT_LINE.format(kept=kept, total=total)
-    return said_with_line(said, REWROTE_LINE, cap) if kept < total * REWROTE_SHARE else str(said or "")
+    # a script of two or three lines is read at a glance: one line changed in it is no rewrite (the repair's own floor)
+    rewrote = total >= REWRITE_MIN_LINES and kept < total * REWROTE_SHARE
+    return said_with_line(said, REWROTE_LINE, cap) if rewrote else str(said or "")
 
 
 def formula_only_data_line() -> str:
