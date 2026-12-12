@@ -306,6 +306,201 @@
    }
   }
  ],
+ "needs": [
+  {
+   "id": "event_table",
+   "what": "a table with one row per past event or per ranked bar (the last N earnings reactions, the 5 biggest volume days), each row reading that bar's own date, prices or later bars",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "a table whose 48 cells each read one formula on the latest bar"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "a list of bars kept in state, 400 cells"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "arrays and table.new"
+   }
+  },
+  {
+   "id": "nested_state",
+   "what": "a running value that reads another running value (the drawdown of a cumulative return, the highest of a trailing level), or several that depend on each other",
+   "gates": [
+    "unsupported:running-value"
+   ],
+   "formula": {
+    "status": "no",
+    "detail": "one running value, never inside another"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "any number of values in `bar.state`"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "any number of `var` values"
+   }
+  },
+  {
+   "id": "long_memory",
+   "what": "a value carried from an event or a start that can be more than 960 bars back (since the first bar, a yearly reset on a minute chart, an equity)",
+   "gates": [
+    "unsupported:running-memory"
+   ],
+   "formula": {
+    "status": "no",
+    "detail": "a running value restarts a fixed number of bars back, 960 at most"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "state carried from the first bar"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "`var` carried from the first bar"
+   }
+  },
+  {
+   "id": "many_coloured_lines",
+   "what": "more lines, histograms and fills, each with a colour that changes by its own rule, than 16 columns hold (each such colour takes a second column, so 8 lines at most)",
+   "gates": [
+    "envelope:column-cap"
+   ],
+   "formula": {
+    "status": "no",
+    "detail": "16 columns, the hidden colour columns counted"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "each output returns its own colour on every bar"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "plot(color=) on every plot"
+   }
+  },
+  {
+   "id": "event_text",
+   "what": "text written at a bar that changes from event to event (a date, a price, a count)",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "a marker's text is fixed"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "a label with any text"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "label.new with any text"
+   }
+  },
+  {
+   "id": "drawn_shape",
+   "what": "a box, or a line segment that starts and ends at given bars",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "no boxes or segments"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "boxes and segments"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "box.new and line.new"
+   }
+  },
+  {
+   "id": "kept_list",
+   "what": "a list kept bar to bar, a median or a rank of past events, a loop over history",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "no lists and no loops"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "arrays in `bar.state`"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "arrays and for loops"
+   }
+  },
+  {
+   "id": "named_choices",
+   "what": "a setting that is a list of named choices (a dropdown)",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "number settings only"
+   },
+   "js": {
+    "status": "no",
+    "detail": "int, float and bool inputs only"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "input.string(options=...)"
+   }
+  },
+  {
+   "id": "shifted_back",
+   "what": "a line drawn shifted back in time (the Ichimoku lagging span)",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "an output draws on its own bar"
+   },
+   "js": {
+    "status": "no",
+    "detail": "an output draws on its own bar"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "plot(offset = -N)"
+   }
+  },
+  {
+   "id": "restyle",
+   "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or added now",
+   "gates": [],
+   "formula": {
+    "status": "yes",
+    "detail": "set_style, set_marker, set_color_states, set_placement"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "the output's own fields"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "plot and plotshape arguments"
+   }
+  },
+  {
+   "id": "latest_table",
+   "what": "a table of values on the latest bar",
+   "gates": [],
+   "formula": {
+    "status": "yes",
+    "detail": "set_table"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "a table"
+   },
+   "pine": {
+    "status": "yes",
+    "detail": "table.new"
+   }
+  }
+ ],
  "data": {
   "symbols": {
    "chart": "US-listed stocks and ETFs (the chart's own bars)",
