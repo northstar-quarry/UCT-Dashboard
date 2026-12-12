@@ -57,11 +57,45 @@ def test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found(lane_):
     both = src.replace(*look).replace(*logic)
     assert both != src.replace(*look)
     found = _found(src, both, lane_, [_d(part)])
-    assert list(found) == ["off"] and "is not in `changed`" in found["off"]
-    # an output's own name covers that output alone, whatever kind of change it is called
-    assert list(_found(src, both, lane_, [_d("Squeeze off", "logic")])) == ["off"]
+    # said of what the member sees: the squares compute something else, and so do the labels the condition feeds
+    assert "what it computes differs" in found[part] and "is not in `changed`" in found["labels"] and len(found) == 2
+    # owned openly as a change of logic, the one change behind both is declared once
+    assert _found(src, both, lane_, [_d("Squeeze off", "logic")]) == {}
     # declared as a look, it still computes something else
-    assert "what it computes differs" in _found(src, both, lane_, [_d(part), _d("off")])["off"]
+    assert "what it computes differs" in _found(src, both, lane_, [_d(part), _d("off")])["labels"]
+
+
+@pytest.mark.parametrize("lane_,old,new", [
+    ("pine", "on = ta.stdev(close, len) < ta.atr(len)\noff = not on", "tight = ta.stdev(close, len) < ta.atr(len)\noff = not tight"),
+    ("js", "const m = bar.ta.sma", "const unused = 1\n    const m = bar.ta.sma"),
+])
+def test_CONTROL_only_what_the_member_sees_is_ever_asked_for(lane_, old, new):
+    src = CASES[lane_][0]
+    assert old in src
+    got = es.script_changes(src, src.replace(old, new), lane_)
+    assert got == []                                    # a helper renamed, or one nothing reads: nothing to see
+    feeds = src.replace("off = not on", "off = not on and on[1]").replace("const off = bar.close > m", "const off = bar.close > m + 1")
+    assert {c["part"] for c in es.script_changes(src, feeds, lane_)} == {CASES[lane_][3], "labels"}
+
+
+@pytest.mark.parametrize("lane_", ["pine", "js"])
+def test_one_change_that_flows_into_several_outputs_is_declared_once(lane_):
+    src, _look, logic, part = CASES[lane_]
+    after, ask = src.replace(*logic), "only the first bar of each squeeze"
+    said = [_d(part, "logic", "only the first bar")]
+    assert {c["part"] for c in es.script_changes(src, after, lane_)} == {part, "labels"}
+    assert _found(src, after, lane_, said, ask) == {}
+    # CONTROL: a second change, through a helper the declared output does not read, is still found
+    other = after.replace('"off")', '"OFF!" + str.tostring(high))').replace("bar.high, 'off')", "bar.high * 2, 'off')")
+    assert other != after and list(_found(src, other, lane_, said, ask)) == ["labels"]
+
+
+def test_a_stored_series_is_followed_by_its_name_in_quotes():
+    src = JS.replace("bar.ta.sma('close', bar.input.len)", "bar.ta.sma('mid2', bar.input.len)").replace(
+        "    const m = ", "    bar.set('mid2', (bar.high + bar.low) / 2)\n    const m = ")
+    assert es.script_changes(src, src.replace("mid2", "half"), "js") == []                 # renamed everywhere
+    changed = es.script_changes(src, src.replace("(bar.high + bar.low) / 2", "bar.high"), "js")
+    assert {(c["part"], c["kind"]) for c in changed} == {("mid", "logic"), ("sq", "logic"), ("labels", "logic")}
 
 
 @pytest.mark.parametrize("lane_", ["pine", "js"])
@@ -237,7 +271,7 @@ def test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_say
     client = model([emits(_level_edit([2, 3])) for _ in range(3)])
     r = conv.converse("switch the base to the 21 EMA", user_id="u1", view=_view())
     assert r["ok"] is True and "`levels` differs from the version before" in str(client.calls[1]["messages"][-1])
-    assert "This change also altered how levels is worked out" in r["reply"]
+    assert "This change also altered the rule behind the levels" in r["reply"]
     assert "changed" not in r["envelope"]
 
 
@@ -272,14 +306,37 @@ def test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says
     client = model([_answers(made(both), [_d(part)]), _answers(made(src.replace(*look)), [_d(part)])])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=accepts, script=script)
     assert r["ok"] is True and len(client.calls) == 2, r
-    assert "`off` differs from the version before" in str(client.calls[1]["messages"][-1])
+    assert "`labels` differs from the version before" in str(client.calls[1]["messages"][-1])
     assert "also altered" not in r["reply"]
     client = model([_answers(made(both), [_d(part)]) for _ in range(4)])
     r = conv.converse(ASK, user_id="u2", view=empty_view(0), chart=CHART, admin=True, accepts=accepts, script=script)
-    assert r["ok"] is True and 'This change also altered how "off" is worked out' in r["reply"], r
+    assert r["ok"] is True and "the rule behind the labels" in r["reply"], r
+
+
+@pytest.mark.parametrize("declared,judged,fired", [([_d("sq")], 1, 2), ([], 1, 2), (None, 0, 0)])
+def test_each_judgement_is_logged_in_codes_and_an_unjudged_edit_is_counted(caplog, declared, judged, fired):
+    both = JS.replace(*CASES["js"][1]).replace(*CASES["js"][2])
+    changes = es.script_changes(JS, both, "js")
+    with caplog.at_level("INFO", logger="api.services.edit_scope"):
+        es.log_judgement("js", "first", changes, declared, es.findings(changes, declared, ASK))
+    line = caplog.records[-1].getMessage()
+    assert line.startswith("[converse:scope] lane=js at=first changes=2 ") and f"judged={judged} " in line
+    assert sum(int(line.split(f"{k}=")[1].split()[0]) for k in ("undeclared", "look_logic", "quote")) == fired
+    assert "sq" not in line and "Squeeze" not in line and "labels" not in line           # never a member's words
 
 
 def test_every_lane_asks_for_the_declaration(conv):
     from api.services import script_conversation as sc, script_js_conversation as sjs
     for tool in (conv.anthropic_tool(), sc.TOOL, sjs.TOOL):
         assert "changed" in tool["input_schema"]["properties"] and "changed" in tool["input_schema"]["required"]
+
+
+def test_a_program_whose_variables_all_read_each_other_is_diffed_at_once():
+    """written out one by one, 60 running values that read each other never finished"""
+    import time
+    n = 60
+    lines = "\n".join(f"    const v{i} = bar.close + " + " + ".join(f"v{(i + k) % n}" for k in range(1, 8)) for i in range(n))
+    src = JS.replace("    const m = ", lines + "\n    const m = v0 + ")
+    started = time.perf_counter()
+    assert es.script_changes(src, src.replace("const v30 = bar.close", "const v30 = bar.open"), "js") != []
+    assert time.perf_counter() - started < 2.0

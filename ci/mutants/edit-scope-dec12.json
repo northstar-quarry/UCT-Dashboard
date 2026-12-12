@@ -154,6 +154,33 @@
    "to": "    if False:",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"never_claimed_done\"",
    "expectRed": "test_at_the_door_a_limit_the_marks_still_run_past_is_said_never_claimed_done"
+  },
+  {
+   "id": "SD-18",
+   "mutant": "a change inside a helper never reaches what the member sees",
+   "file": "api/services/edit_scope.py",
+   "from": "                 if p[\"role\"] == \"drawn\" and n in a and a[n][\"text\"] == p[\"text\"]]):",
+   "to": "                 if False]):",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"slipped_into_a_look_edit\"",
+   "expectRed": "test_THE_FINDING_a_condition_slipped_into_a_look_edit_is_found"
+  },
+  {
+   "id": "SD-19",
+   "mutant": "a renamed helper counts as a change of what it feeds",
+   "file": "api/services/edit_scope.py",
+   "from": "f\"<{known[ref]}>{t[len(ref):]}\" for t, ref in tokens)",
+   "to": "t for t, ref in tokens)",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"only_what_the_member_sees\"",
+   "expectRed": "test_CONTROL_only_what_the_member_sees_is_ever_asked_for"
+  },
+  {
+   "id": "SD-20",
+   "mutant": "one declared output covers every change of any other",
+   "file": "api/services/edit_scope.py",
+   "from": "            if c.get(\"through\") and set(c[\"through\"]) <= owned:",
+   "to": "            if owned:",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"declared_once\"",
+   "expectRed": "test_one_change_that_flows_into_several_outputs_is_declared_once"
   }
  ]
 }

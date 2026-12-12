@@ -18,9 +18,13 @@ changed (`SHIPPED_LINE`). An answer that carries no declaration at all is not ju
 counts it in its trace. Pure functions; ⛔ NEVER RAISES."""
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 LOOK, LOGIC, ADDED, REMOVED = "look", "logic", "add", "remove"
 KINDS = (LOOK, LOGIC, ADDED, REMOVED)
@@ -32,9 +36,9 @@ CHANGED_FIELD = {
                   "part": {"type": "string", "maxLength": 80},
                   "kind": {"type": "string", "enum": list(KINDS)},
                   "asked": {"type": "string", "maxLength": 160}}},
-    "description": ("[] on a first build. On an EDIT: every part this answer changes, nothing left out. `part` is the "
-                    "name the build already uses for it (an output's key or title, a setting's key, a variable, "
-                    "`levels`). `kind`: look (only colour, size, shape, width, style or text), logic (what it computes, "
+    "description": ("[] on a first build. On an EDIT: everything the member can see that this answer changes, nothing left "
+                    "out. `part` is the name the build already uses for it (an output's key or title, a setting's key, "
+                    "`labels`, `lines`, `boxes`, `table`, `levels`), never an internal variable. `kind`: look (only colour, size, shape, width, style or text), logic (what it computes, "
                     "when it fires or how many show), add, remove. `asked` is the member's own words for that change, "
                     "copied from this message, or `UCT's check` for a change a check sent back this turn required. UCT compares "
                     "the two versions: a part that differs and is not listed here comes back.")}
@@ -43,6 +47,8 @@ CHANGED_FIELD = {
 CHECK_ASKED = "UCT's check"
 
 UNDECLARED = "differs from the version before and is not in `changed`"
+LOOK_IS_LOGIC = "is declared a change of look, but what it computes differs"
+NOT_ASKED = "quotes words that are not in the member's message"
 SHIPPED_LINE = "This change also altered {what}. Say \"undo\" to go back to the version before."
 MAX_SAID = 4
 
@@ -305,9 +311,81 @@ def _bare(tokens: List[str]) -> str:
     return re.sub(r"(?: ,)+(?= [)}])", "", " ".join(tokens))
 
 
+def _refs(token: str, parts: Parts) -> Optional[str]:
+    """The internal variable a token reads: its name, the head of a dotted one, or a stored series named in quotes."""
+    name = token[1:-1] if token[:1] in "\"'`" else token.split(".")[0]
+    return name if name in parts and parts[name]["role"] == "var" else None
+
+
+#: passes over a program's variables: how many helpers deep two programs are told apart
+_PASSES = 16
+
+
+def _works(parts: Parts, look: bool) -> Tuple[Dict[str, str], Dict[str, set]]:
+    """``({part: what it computes, as a digest}, {part: the internal variables it is worked out from})``. A helper is
+    replaced by the digest of what IT computes, in `_PASSES` passes over the program, so its name never matters, only
+    its work; running values that read each other settle the same way, and the cost is the program's size. ``look``:
+    colours, sizes and texts count too."""
+    tokens: Dict[str, List[Tuple[str, Optional[str]]]] = {}
+    for name, p in parts.items():
+        # a stored series is read by its name in quotes (`bar.ta.sma('mid', 20)`): a name, not a text
+        text = _STRING.sub(lambda m: _refs(m.group(0), parts) or m.group(0), p["text"])
+        tokens[name] = [(t, name if t == name and p["role"] == "var" else _refs(t, parts))
+                        for t in (_TOKEN.findall(text) if look else _look_free(text))]
+    digest = {n: "" for n, p in parts.items() if p["role"] == "var"}
+    for _pass in range(_PASSES):
+        digest = {n: _digest(tokens[n], digest) for n in digest}
+    reads: Dict[str, set] = {}
+    for name in parts:
+        seen: set = set()
+        todo = [name]
+        while todo:
+            for _t, ref in tokens[todo.pop()]:
+                if ref is not None and ref not in seen:
+                    seen.add(ref)
+                    todo.append(ref)
+        reads[name] = seen
+    return {n: _digest(tokens[n], digest) for n in parts}, reads
+
+
+def _digest(tokens: List[Tuple[str, Optional[str]]], known: Mapping[str, str]) -> str:
+    text = " ".join(t if ref is None else f"<{known[ref]}>{t[len(ref):]}" for t, ref in tokens)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
 def script_changes(before: Any, after: Any, lane: str) -> List[Dict[str, Any]]:
-    """Each part of the program that differs between the revisions: ``{"part", "kind", "names", "drawn"}``. A new
-    variable is a helper, not a change of its own."""
+    """Each thing the MEMBER CAN SEE that differs between the revisions (an output, a drawing, a setting, the
+    declaration): ``{"part", "kind", "names", "role"}``.
+
+    ⭐⭐ (2026-12-12, measured on the 12 script edits of canary A2m: up to 13 names differed, 2 to 5 of them visible) AN
+    INTERNAL VARIABLE COUNTS ONLY THROUGH WHAT IT FEEDS. Two outputs are compared by what they compute, with every helper
+    counted as its work (`_works`): a helper renamed, split or moved changes nothing, one that computes something else
+    changes the outputs worked out from it, and such an output answers to the helper's name as well as its own."""
+    a, b = parts_of(before, lane), parts_of(after, lane)
+    inner = {c["part"]: c["names"] for c in _all_changes(before, after, lane) if c["role"] == "var"}
+    if not a or not b:
+        return []
+    (was, _r), (now, reads) = _works(a, True), _works(b, True)
+    plain_was, plain_now = _works(a, False)[0], _works(b, False)[0]
+    out = []
+    for c in ([c for c in _all_changes(before, after, lane) if c["role"] != "var"]
+              + [{"part": n, "kind": LOGIC, "names": set(p["names"]), "role": "drawn"} for n, p in b.items()
+                 if p["role"] == "drawn" and n in a and a[n]["text"] == p["text"]]):
+        n = c["part"]
+        if c["role"] == "drawn" and n in a and n in b:
+            if was[n] == now[n]:
+                continue
+            c["kind"] = LOOK if plain_was[n] == plain_now[n] else LOGIC
+            by = {v for v in reads[n] if v in inner}
+            c["names"] = c["names"] | set().union(*(inner[v] for v in by), set())
+            c["reads"], c["through"] = by, (by if a[n]["text"] == b[n]["text"] else None)   # changed only by its helpers
+        out.append(c)
+    order = list(a) + list(b)
+    return sorted(out, key=lambda c: order.index(c["part"]))
+
+
+def _all_changes(before: Any, after: Any, lane: str) -> List[Dict[str, Any]]:
+    """Every named part of the program that differs, the internal ones too. A new variable is a helper, not a change."""
     a, b = parts_of(before, lane), parts_of(after, lane)
     if not a or not b:
         return []
@@ -352,7 +430,7 @@ def marks_past_the_cap(before: Any, after: Any, lane: str) -> List[str]:
     Read off the two programs; [] when the limit did not change or nothing else marks. Never raises."""
     try:
         a, b = parts_of(before, lane), parts_of(after, lane)
-        changed = {c["part"] for c in script_changes(before, after, lane) if c["kind"] == LOGIC}
+        changed = {c["part"] for c in _all_changes(before, after, lane) if c["kind"] == LOGIC}
         was, now = _kept_counts(a), _kept_counts(b)
         if not was or not now or not (was != now or any(n.split(".")[-1] in changed for n in now)):
             return []
@@ -501,20 +579,42 @@ def findings(changes: List[Dict[str, Any]], declared: Optional[List[Dict[str, st
         out: List[Dict[str, str]] = []
         # a declaration that IS one part's name covers that part alone ("Squeeze off" never covers the variable `off`)
         exact = {id(d) for d in declared if any(_plain(d["part"]) == _plain(n) for c in changes for n in c["names"])}
+        # ONE CHANGE THAT FLOWS INTO SEVERAL OUTPUTS IS DECLARED ONCE: an output whose own text stands is covered when every
+        # helper it changed through also feeds an output declared as a change of logic ("take it only on 2x volume" moves
+        # the buy mark, the sell mark after it and the table)
+        owned = set()
         for c in changes:
+            if c["kind"] == LOGIC and any(d["kind"] in (LOGIC, ADDED) and _names_it(d["part"], c) for d in declared):
+                owned |= set(c.get("through") or ()) | set(c.get("reads") or ())
+        for c in changes:
+            if c.get("through") and set(c["through"]) <= owned:
+                continue
             mine = [d for d in declared if (any(_plain(d["part"]) == _plain(n) for n in c["names"]) if id(d) in exact
                                             else _names_it(d["part"], c))]
             if not mine:
                 out.append({"part": c["part"], "kind": c["kind"], "why": UNDECLARED})
             elif c["kind"] == LOGIC and all(d["kind"] == LOOK for d in mine):
                 out.append({"part": c["part"], "kind": c["kind"],
-                            "why": "is declared a change of look, but what it computes differs"})
+                            "why": LOOK_IS_LOGIC})
             elif not any((repaired and _plain(d["asked"]) == _plain(CHECK_ASKED))
                          or (_plain(d["asked"]) and f" {_plain(d['asked'])} " in words) for d in mine):
-                out.append({"part": c["part"], "kind": c["kind"], "why": "quotes words that are not in the member's message"})
+                out.append({"part": c["part"], "kind": c["kind"], "why": NOT_ASKED})
         return out
     except Exception:                                   # noqa: BLE001
         return []
+
+
+def log_judgement(lane: str, at: str, changes: List[Dict[str, Any]], declared: Any, found: List[Dict[str, str]]) -> None:
+    """One line of counts for each edit judged, and for each one that could not be (no declaration): codes only, never a
+    name or a word of the member's. ``at``: `first` before the repair, `ship` for the answer that goes out."""
+    try:
+        if changes:
+            why = [f["why"] for f in found]
+            logger.info("[converse:scope] lane=%s at=%s changes=%d judged=%d undeclared=%d look_logic=%d quote=%d", lane, at,
+                        len(changes), int(declared is not None), why.count(UNDECLARED), why.count(LOOK_IS_LOGIC),
+                        why.count(NOT_ASKED))
+    except Exception:                                   # noqa: BLE001
+        pass
 
 
 def repair_text(found: List[Dict[str, str]], message: Any) -> str:
@@ -525,12 +625,12 @@ def repair_text(found: List[Dict[str, str]], message: Any) -> str:
               "must change for them, with the member's own words for it.")
 
 
-_SAID = {LOOK: "how {} looks", LOGIC: "how {} is worked out", ADDED: "{} (added)", REMOVED: "{} (removed)"}
+_SAID = {LOOK: "the look of {}", LOGIC: "the rule behind {}", ADDED: "{} (added)", REMOVED: "{} (removed)"}
+_PLURAL = ("labels", "lines", "boxes", "levels", "table", "alerts", "fills", "polylines")
 
 
 def shipped_line(found: List[Dict[str, str]]) -> str:
     """What the member is told, from the diff, when the last attempt still reaches past the ask."""
-    what = [_SAID[f["kind"]].format(f['part'] if f['part'] in ("labels", "lines", "boxes", "levels", "table", "alerts")
-                                   else f"\"{f['part']}\"") for f in found[:MAX_SAID]]
+    what = [_SAID[f["kind"]].format(f"the {f['part']}" if f["part"] in _PLURAL else f"\"{f['part']}\"") for f in found[:MAX_SAID]]
     more = len(found) - len(what)
     return SHIPPED_LINE.format(what=", ".join(what) + (f" and {more} more" if more > 0 else ""))
