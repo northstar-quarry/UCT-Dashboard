@@ -6241,6 +6241,122 @@
           }
         ]
       }
+    },
+    {
+      "id": "cummaxsince_high_since_new_year",
+      "source": "cummaxSince(high, year != year[1])",
+      "why": "(2026-12-12) The year's high so far: the highest high since the first bar of the year, starting fresh on it, na before the first such bar.",
+      "ast": {
+        "type": "call",
+        "name": "cummaxSince",
+        "args": [
+          {
+            "type": "series",
+            "name": "high"
+          },
+          {
+            "type": "op",
+            "name": "!=",
+            "args": [
+              {
+                "type": "series",
+                "name": "year"
+              },
+              {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "year"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cumminsince_year_drawdown",
+      "source": "cumminSince(close / cummaxSince(close, year != year[1]) - 1, year != year[1])",
+      "why": "(2026-12-12, canary session_seasonal-020) The year's worst drawdown so far: one running extreme standing inside another, both restarting on the year, which a windowed accum could not nest.",
+      "ast": {
+        "type": "call",
+        "name": "cumminSince",
+        "args": [
+          {
+            "type": "op",
+            "name": "-",
+            "args": [
+              {
+                "type": "op",
+                "name": "/",
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "close"
+                  },
+                  {
+                    "type": "call",
+                    "name": "cummaxSince",
+                    "args": [
+                      {
+                        "type": "series",
+                        "name": "close"
+                      },
+                      {
+                        "type": "op",
+                        "name": "!=",
+                        "args": [
+                          {
+                            "type": "series",
+                            "name": "year"
+                          },
+                          {
+                            "type": "offset",
+                            "value": 1,
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "year"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "num",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "type": "op",
+            "name": "!=",
+            "args": [
+              {
+                "type": "series",
+                "name": "year"
+              },
+              {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "year"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "_pine_parity": "⭐ SIX CASES, ONE PER NAME, AND EVERY ONE OF THE SIX WAS MEASURED RATHER THAN WISHED FOR: a study of 21 real published Pine scripts found `rma`, `wma`, `round`, `sign`, `na` and `nz` to be the ENTIRE manifest half of what still refused. ⚠️ THREE OF THEM EXIST BECAUSE THE TWO LANGUAGES DISAGREE BY DEFAULT and one because they disagree about a signed zero -- `round`, `sign`, and the NaN behaviour of `na`/`nz` are each a place where inheriting the host language would have produced two engines that each looked internally consistent. ⛔ `na` AND `nz` ARE THE ONLY ENTRIES IN THIS TABLE THAT DO NOT PROPAGATE NaN, so their two cases are the only ones here whose values are defined on bars the rest of the corpus reports as not computable.",

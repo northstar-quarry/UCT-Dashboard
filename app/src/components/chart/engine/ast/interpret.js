@@ -3365,6 +3365,29 @@ function cumSinceCol(series, condition) {
   return out
 }
 
+/** ⭐⭐ (2026-12-12, canary session_seasonal-020) — `cummaxSince(source, condition)` / `cumminSince(source, condition)`:
+ *  the highest / lowest `source` from the most recent bar where `condition` was true (that bar included), starting fresh
+ *  on every such bar: "the year's high so far", "the lowest close since the gap". NO WINDOW, and an ordinary column, so
+ *  one can stand inside another (a year's worst drawdown is `cumminSince(close / cummaxSince(close, newyear) - 1,
+ *  newyear)`, which a windowed `accum` could neither reach back to nor nest). `cumSince`'s rules, word for word: `na`
+ *  before the first true bar; an `na` condition is not a restart; an `na` source draws nothing and the extreme is held.
+ *  Tagged `anchor_dependent` with it. Python twin: `ast_interpret._cum_extreme_since_col`. */
+function cumExtremeSinceCol(series, condition, higher) {
+  const out = nan(series.length)
+  let anchored = false
+  let best = NaN
+  for (let i = 0; i < series.length; i++) {
+    const c = condition[i]
+    if (Number.isFinite(c) && c !== 0) { anchored = true; best = NaN }
+    if (!anchored) continue                // before the first anchor: no extreme
+    const v = series[i]
+    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held
+    if (Number.isNaN(best) || (higher ? v > best : v < best)) best = v
+    out[i] = best
+  }
+  return out
+}
+
 export const FINITE_WINDOW = Object.freeze({
   sma: { reduce: windowMean, span: (n) => n, na: NA.SKIP },
   wma: { reduce: windowWeightedMean, span: (n) => n, na: NA.FFILL },
@@ -4179,6 +4202,8 @@ export const FN = Object.freeze({
   cummax: (series) => cumExtremeCol(series, true),
   cummin: (series) => cumExtremeCol(series, false),
   cumSince: (series, condition) => cumSinceCol(series, condition),
+  cummaxSince: (series, condition) => cumExtremeSinceCol(series, condition, true),
+  cumminSince: (series, condition) => cumExtremeSinceCol(series, condition, false),
   wma: windowFn('wma'),
   // ⭐ HULL — `wma` THREE TIMES, and the two derived windows are computed HERE so
   // the manifest carries one period and the member writes one number. Alan Hull's
@@ -8357,8 +8382,8 @@ const BUILTIN_WITNESS_CODES = Object.freeze({
 
 /** ⭐⭐ e95 (unit 2) — THE FIRST BAR AN ANCHORED SUM RESETS ON: the first bar whose anchor is finite and not 0, the
  *  kernel's own reset test (`vwapAnchorAccumulate`), or `n` when it never fires. */
-function firstAnchorBar(anchor, n) {
-  for (let i = 0; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
+function firstAnchorBar(anchor, n, from = 0) {
+  for (let i = from; i < n; i++) if (Number.isFinite(anchor[i]) && anchor[i] !== 0) return i
   return n
 }
 /** Table functions that carry state with no end (a value read once moves every later answer):
@@ -8381,6 +8406,11 @@ const WITNESS_CARRIED_CALLS = new Set(['ema', 'rma', 'rsi', 'atr', 'atrPine', 'a
  *  good (`ta.valuewhen`, `ta.cum`, a recurrence: re-review R1); under a DECAYING smoother it never
  *  does (review N1): past the reach that smoother is where it is over any source that starts on this
  *  chart, and is served the same.
+ *  ⭐⭐ (2026-12-12, canary session_seasonal-020) BARS BEFORE A FIRST KNOWN ANCHOR UNDER ANOTHER ANCHORED CALL'S SOURCE
+ *  (a year's worst drawdown: `cumminSince(close / cummaxSince(close, newyear) - 1, newyear)`) end at that call's OWN
+ *  next known reset, where it starts fresh, never carried for good: its memory ends there (`ANCHOR_RESET_CALLS`). The
+ *  reset must stand where its source is known again (`resetClears`). ⛔ Through its condition, or under any other call
+ *  that keeps a past bar's value for good, the gap is carried forever, as before.
  *  A site inside a read of other bars (`tf`, `tf_live`, `sym`, `ltf`) is not walked here: those
  *  nodes evaluate their child through `interpret` on their own bars, so this mask runs THERE, on the
  *  bars the site reads, and names its code in the same channel (review F5). A site that reads a
@@ -8394,19 +8424,25 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   // `unbounded`: under any call that carries state (a flat-window flag reaches every later bar);
   // `forever`: under one whose value a past bar sets for good (`valuewhenOccurrence`, `cum`, any
   // `series`-lookback call, a recurrence), where a left-edge flag reaches every later bar too
-  const stack = [[tree, false, false, false]]
+  // `hard`: `forever` for some reason other than standing in an anchored call's source; `resets`: those calls, outermost
+  // first, each with the source argument it was reached through
+  const stack = [[tree, false, false, false, false, []]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded, forever] = stack.pop()
+    const [node, nested, unbounded, forever, hard, resets] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever })
+    if (node.type === 'call' && own(BUILTIN_WITNESS_CODES, node.name)) found.push({ node, nested, unbounded, forever, hard, resets })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === LTF
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     const keeps = !!(spec && (spec.lookback === SERIES_LOOKBACK || isStatefulCall(node)))
       && !WITNESS_CARRIED_CALLS.has(node.name)
     const open = unbounded || keeps || !!(spec && WITNESS_CARRIED_CALLS.has(node.name))
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, forever || keeps])
+    const resetting = node.type === 'call' && ANCHOR_RESET_CALLS.includes(node.name)
+    if (Array.isArray(node.args)) node.args.forEach((a, k) => {
+      const source = resetting && k !== 1          // argument 1 is the condition (`cumSince(source, condition)`)
+      stack.push([a, into, open, forever || keeps, hard || (keeps && !source), source ? [...resets, { call: node, source: a }] : resets])
+    })
   }
   if (!found.length) return null
   const mask = new Float64Array(n)
@@ -8417,8 +8453,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
   // ⭐⭐ e95 (unit 2) — the anchored VWAP's bars, for the per-bar channel (`sinkPerBar`)
   let vwapBars = null
-  for (const { node, nested, unbounded, forever } of found) {
+  for (const { node, nested, unbounded, forever, hard, resets } of found) {
     const args = node.args || []
+    let carried = forever
+    let outermost = node
     // ⭐⭐ e95 (unit 2) — AN ANCHORED VWAP, OFF THE LISTING: unknown before the first bar its anchor fires on this
     // chart (TradingView carries a total from an earlier anchor there), exact from it on (`ANCHOR_RESET_CALLS`).
     // ⛔ Fails closed where this pass cannot read the anchor on the chart's own bars — under another series' request
@@ -8434,7 +8472,15 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       // the chart's first bar (the built-in's `na(src[1])` restart, true on this chart's bar 0 and false on
       // TradingView's) or any other withheld read is NO KNOWN RESET, and the bars until the first known one are withheld
       const known = (tree) => toColumn(interpret(tree, bars, inputs, budget, scalars, { ...inner, withheldBarsSink: undefined }), n)
-      const first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      let first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      if (first < n && !hard && resets.length) {
+        // `resetClears`: innermost call outwards, the first known reset at or after the bar its source is known from
+        for (const { call, source } of [...resets].reverse()) {
+          first = firstAnchorBar(known(call.args[1]), n, first + Math.max(0, maxLookback(source) - maxLookback(outermost)))
+          outermost = call
+        }
+        carried = false
+      }
       codeAt = (i) => (i < first ? VWAP_BEFORE_FIRST_ANCHOR : null)
       if (!vwapBars) vwapBars = new Float64Array(n)
     } else {
@@ -8453,7 +8499,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         codeAt = (i) => (flags[i] === 1 ? STOCH_FLAT_WINDOW : edge[i] === 1 ? STOCH_LEFT_EDGE : null)
       }
     }
-    const reach = Math.max(0, rootReach - maxLookback(node))
+    const reach = Math.max(0, rootReach - maxLookback(outermost))
     // ⛔ ONLY A FLAT-WINDOW FLAG IS CARRIED FOREVER BY A SMOOTHER THAT CARRIES STATE (review F4).
     // A LEFT-EDGE flag under a DECAYING smoother (`WITNESS_CARRIED_CALLS`: `ta.ema`, `ta.rma`, …)
     // reaches what the tree's own lookback reaches and no further (review N1): past it, the smoother
@@ -8473,7 +8519,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       if (code === STOCH_FLAT_WINDOW) lastFlat = unbounded && lastFlat !== -Infinity ? lastFlat : i
       else if (code) lastEdge = i
       const flatHeld = lastFlat !== -Infinity && (unbounded || i - lastFlat <= reach)
-      const edgeHeld = lastEdge !== -Infinity && (forever || i - lastEdge <= reach)
+      const edgeHeld = lastEdge !== -Infinity && (carried || i - lastEdge <= reach)
       if (flatHeld || edgeHeld) {
         mask[i] = 1; any = true
         if (isVwap) vwapBars[i] = 1

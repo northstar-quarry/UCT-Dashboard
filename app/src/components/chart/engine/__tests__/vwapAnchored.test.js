@@ -149,10 +149,10 @@ describe('⭐⭐ the anchored VWAP off the listing: served from the first anchor
 
   it('the manifest: the anchored sums are their own class, NOT a running total, and tagged with a true sentence', () => {
     expect(BARS.findIndex((b) => b.c < 95)).toBe(FIRST)
-    expect(ANCHOR_RESET_CALLS).toEqual(['vwapAnchor', 'vwapAnchorDev', 'cumSince'])   // E1: cumSince is an anchored sum too
+    expect(ANCHOR_RESET_CALLS).toEqual(['vwapAnchor', 'vwapAnchorDev', 'cumSince', 'cummaxSince', 'cumminSince'])   // E1: cumSince is an anchored sum too
     expect(RUNNING_TOTAL_CALLS).toEqual(['cum'])
     const tag = TABLE._requirement_tags.anchor_dependent
-    expect(tag.calls).toEqual(['vwapAnchor', 'vwapAnchorDev', 'cumSince'])
+    expect(tag.calls).toEqual(['vwapAnchor', 'vwapAnchorDev', 'cumSince', 'cummaxSince', 'cumminSince'])
     expect(TABLE._requirement_tags.window_dependent.calls).not.toContain('vwapAnchor')
     expect(tag.memberNote).toBeUndefined()
   })
