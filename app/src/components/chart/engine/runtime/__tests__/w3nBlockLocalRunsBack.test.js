@@ -72,11 +72,13 @@ describe('W3N-D1d — only the shape witnessed; every other keeps its refusal by
   const bars = barsOf(cap.bars.rows).slice(0, 120)
   const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
   const refusal = (...lines) => run(SRC(...lines), bars, true).refused || null
-  it('x[2] is two runs back', () => {
-    const got = run(SRC('float p = na', 'if close > open', '    x = close * 2', '    p := x[2]', 'plot(p)'), bars, true)
-    const runs = []
-    const want = bars.map((b) => { if (!(b.c > b.o)) return null; const v = runs.length >= 2 ? runs[runs.length - 2] : null; runs.push(b.c * 2); return v })
-    expect(got.plot.every((v, i) => close(v, want[i]))).toBe(true)
+  // ⛔ the capture reads `x[1]` only: a deeper read is two RUNS back or two BARS back, and no capture says which
+  it.each([2, 3, 5, 64])('x[%i] is refused by name in the drawing build, and never answered with the k-th run back in the plot build', (k) => {
+    const body = ['float p = na', 'if close > open', '    x = close * 2', `    p := x[${k}]`, 'plot(p)']
+    expect(refusal(...body)).toBe(R4)
+    let out
+    try { out = run(SRC(...body), bars, false) } catch (e) { out = { stopped: e.message } }
+    expect(out.refused || out.stopped, JSON.stringify(out).slice(0, 200)).toBeTruthy()
   })
   it.each([
     ['read in a nested block', ['if close > open', '    x = close * 2', '    if volume > 0', '        label.new(bar_index, x[1], "x")']],

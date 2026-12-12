@@ -4736,7 +4736,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return null
   }
-  const BLOCK_LOCAL_RUNS_BACK_MAX = 64
+  // ⛔ ONE, NOT 64 (2026-12-12). The capture witnesses `x[1]` and nothing deeper. `x[2]` was served as "two RUNS back"
+  // on our own expectation, and a held capture of a built-in's history disagrees with that reading: `ta.change(x, 2)`
+  // in a `?:` arm is the value the call last held two BARS back (a skipped bar carries it: `vw-w4-arm-runs`, rows
+  // C01 / C02, every bar of both symbols). Which of the two a block local follows is not captured, so k >= 2 is
+  // refused by name.
+  const BLOCK_LOCAL_RUNS_BACK_MAX = 1
   const blockLocalRunsBack = (node, scope) => {
     // (a read in one arm of `?:` never gets here: the arm's own rule refuses it first, railed by name)
     if (owner !== null || loopDepth > 0 || r4Level() <= 0 || inRequestValue || atObjectDoor) return null
