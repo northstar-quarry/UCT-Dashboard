@@ -4184,9 +4184,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  Captured: `vw-cond-own-function-v5` / `-v6`, nine functions in an `if` and in a `?:`, RDDT and SPY daily, 0 misses.
    *  ⛔ Not one whose body holds history read from every bar (`fnCondUnsafe`), not one that does more than keep its own
    *  state, and never in a loop (several runs a bar: not captured). */
-  //  ⛔ And only a body made of what was captured: these built-ins, pointwise maths, `x[k]` at a written k, its own `var`s.
-  const OWN_FN_PROVEN = new Set(['ta.sma', 'ta.ema', 'ta.rma', 'ta.stdev', 'ta.median', 'math.sum', 'ta.cum', 'ta.barssince',
-    'ta.valuewhen', 'ta.crossover', 'ta.crossunder'])
+  //  ⛔ And only a body made of what was captured: the probe's nine functions (`ta.sma`, `ta.ema`, pointwise maths, `x[k]` at
+  //  k = 1 or 3, its own `var`s, another such function) and the one-line wrappers graded on every bar against the captured
+  //  direct call (`ta.rma`, `ta.stdev`, `ta.median`, `math.sum`, `ta.cum`: ownFunctionInABranch.test.js). No branch inside
+  //  the body (`if`, `switch`, a loop): not captured.
+  //  ⚰️ (2026-12-12 review) this list also named `ta.barssince`, `ta.valuewhen` and the crossovers, which nothing graded
+  //  through a function: `ta.valuewhen(.., 0)` in a held branch of a function called from an arm drew.
+  const OWN_FN_PROVEN = new Set(['ta.sma', 'ta.ema', 'ta.rma', 'ta.stdev', 'ta.median', 'math.sum', 'ta.cum'])
+  const OWN_FN_OFFSETS = new Set([1, 3])
+  const OWN_FN_BRANCH_WORDS = new Set(['if', 'switch', 'for', 'while'])
   const OWN_FN_WRONG = new Set(['ta.pivothigh', 'ta.pivotlow', 'ta.stoch', 'ta.cross'])
   /** What a function's own text calls: `{wrong, proven}` (`OWN_FN_WRONG` called anywhere; nothing but what was captured). */
   const ownBodyVerdict = (st, toks, arrow) => {
@@ -4201,9 +4207,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const prev = all[k - 1]
         const tuple = !prev || (prev.kind === 'punct' && !isPunct(prev, ')') && !isPunct(prev, ']'))
         // ⛔ the history of an expression, a running offset, and a call's own `bar_index[k]` were not captured
-        if (!tuple && (isPunct(prev, ')') || String(prev.value) === 'bar_index' || !(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']')))) proven = false
+        if (!tuple && (isPunct(prev, ')') || String(prev.value) === 'bar_index' || !(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']')
+          && OWN_FN_OFFSETS.has(Number(all[k + 1].value))))) proven = false
         continue
       }
+      if (t && t.kind === 'ident' && OWN_FN_BRANCH_WORDS.has(String(t.value))) { proven = false; continue }
       if (!t || t.kind !== 'ident' || !isPunct(all[k + 1], '(')) continue
       const v = String(t.value)
       if (HELD_WORDS.has(v)) continue
@@ -4640,6 +4648,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           Object.assign(node, op === 'and'
             ? { type: 'ternary', test: left, yes: right, no: lit(false) }
             : { type: 'ternary', test: left, yes: lit(true), no: right })
+          // ⛔ (2026-12-12) an own function's per-call-site state is captured in an `if` and a `?:` arm only
+          // (`vw-cond-own-function-v5` / `-v6`), never on the right of a v6 `and` / `or`: its calls there keep the
+          // by-name refusal (`ownFunctionRuns` is not asked for them)
+          const markShortCircuit = (n, d = 0) => {
+            if (!n || typeof n !== 'object' || d > 64) return
+            if (Array.isArray(n)) { n.forEach((x) => markShortCircuit(x, d + 1)); return }
+            if (n.type === 'call') n.inShortCircuit = true
+            for (const k of Object.keys(n)) if (k !== 'tok') markShortCircuit(n[k], d + 1)
+          }
+          markShortCircuit(right)
           arms = [node.yes, node.no]; test = node.test
         } else { arms = [node.right]; test = node.left }
       }
@@ -11872,7 +11890,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (fn.rt5History || (fn.historyLocals || []).length || (fn.windowLocals || []).length
             || (fn.carriedLocals || []).length || (fn.carried2Locals || []).length) {
-            if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
+            if (node.inShortCircuit === true || !ownFunctionRuns(node.name)) conditionalHistoryGuard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.

@@ -231,7 +231,10 @@ describe('3 — ⛔ never drawn per run: refused by name, or stopped by name at 
   })
   it('a nested `?:` with history, and a function that keeps history (U01)', () => {
     expect(guardOf(v6('up = close > open', 'plot(up ? (close > close[1] ? ta.sma(close, 3) : 0.0) : close)'))).toBe(R4)
-    expect(guardOf(v6('f(x) => x - x[1]', 'up = close > open', 'plot(up ? f(close) : 0.0)'))).toBe(R4)
+    // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) `f(x) => x - x[1]` in an arm is one state per call site, captured (`vw-cond-own-function-v5` /
+    // `-v6` row A6, `diff`): served now. A function whose body holds an uncaptured offset keeps the refusal.
+    expect(guardOf(v6('f(x) => x - x[1]', 'up = close > open', 'plot(up ? f(close) : 0.0)'))).toBeNull()
+    expect(guardOf(v6('f(x) => x - x[2]', 'up = close > open', 'plot(up ? f(close) : 0.0)'))).toBe(R4)
   })
   it('a `?:` sent past the column route (a Pine twin in an arm, a colour) is asked the same rule', () => {
     // ⚰️ these were lowered with `SELECT`, their arm's state stepping on every bar

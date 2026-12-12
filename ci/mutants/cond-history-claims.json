@@ -60,8 +60,8 @@
       "id": "C7",
       "mutant": "a claim names a length its column does not show",
       "file": "app/src/components/chart/engine/ast/condHistoryClaims.json",
-      "from": "\"state\": \"carry-roc\",\n    \"args\": [\n     2\n    ],\n    \"versions\": [\n     5,\n     6\n    ],\n    \"lengths\": [\n     2\n    ],",
-      "to": "\"state\": \"carry-roc\",\n    \"args\": [\n     2\n    ],\n    \"versions\": [\n     5,\n     6\n    ],\n    \"lengths\": [\n     2,\n     40\n    ],",
+      "from": "\"state\": \"carry-roc\",\n        \"args\": [\n          2\n        ],\n        \"versions\": [\n          5,\n          6\n        ],\n        \"lengths\": [\n          2\n        ],",
+      "to": "\"state\": \"carry-roc\",\n        \"args\": [\n          2\n        ],\n        \"versions\": [\n          5,\n          6\n        ],\n        \"lengths\": [\n          2,\n          40\n        ],",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/condHistoryClaims.test.js src/components/chart/engine/runtime/__tests__/condHistoryRootReads.test.js",
       "expectRed": "claims exactly the lengths"
     }

@@ -24,7 +24,7 @@
    "id": "OF3",
    "mutant": "the drawing build still refuses every such function",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(",
+   "from": "if (node.inShortCircuit === true || !ownFunctionRuns(node.name)) conditionalHistoryGuard(",
    "to": "conditionalHistoryGuard(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "vw-cond-own-function"
@@ -33,7 +33,7 @@
    "id": "OF4",
    "mutant": "a running offset counts as written",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "!(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']'))",
+   "from": "!(all[k + 1] && all[k + 1].kind === 'number' && isPunct(all[k + 2], ']')\n          && OWN_FN_OFFSETS.has(Number(all[k + 1].value)))",
    "to": "false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "neither is the history of an expression"
@@ -46,6 +46,42 @@
    "to": "ownMarkOf(fn).proven && ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "never a wrong value"
+  },
+  {
+   "id": "OF6",
+   "mutant": "an own function on the right of a v6 `and` runs per call site (not captured)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "node.inShortCircuit === true || !ownFunctionRuns",
+   "to": "!ownFunctionRuns",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "right of v6 `and`"
+  },
+  {
+   "id": "OF7",
+   "mutant": "ta.barssince and ta.valuewhen in an own function count as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "'math.sum', 'ta.cum'])",
+   "to": "'math.sum', 'ta.cum', 'ta.barssince', 'ta.valuewhen'])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
+   "expectRed": "in a held branch"
+  },
+  {
+   "id": "OF8",
+   "mutant": "a branch inside an own function's body counts as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "OWN_FN_BRANCH_WORDS.has(String(t.value))) { proven = false",
+   "to": "false) { proven = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w3nDrawCondHistory.test.js",
+   "expectRed": "with a branch inside"
+  },
+  {
+   "id": "OF9",
+   "mutant": "any written offset in an own function counts as captured",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "\n          && OWN_FN_OFFSETS.has(Number(all[k + 1].value))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4ArmHistory.test.js",
+   "expectRed": "a function that keeps history"
   }
  ]
 }

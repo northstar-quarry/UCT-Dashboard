@@ -99,8 +99,12 @@ describe('RT5 — conditional-call history refuses by name', () => {
     }
   })
 
-  it('a function body with history refuses', () => {
-    const r = build('f(x) =>\n    x[1]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n')
+  // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) `f(x) => x[1]` called in an `if` is one state per call site, k bars back with a skipped bar holding
+  // the last run's value (`vw-cond-own-function-v5` / `-v6` row B0, `prev`): it builds now, and a body it was not shown
+  // for still refuses
+  it('a function body with captured history builds in a block; one with uncaptured history refuses', () => {
+    expect(build('f(x) =>\n    x[1]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n').ok).toBe(true)
+    const r = build('f(x) =>\n    x[2]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n')
     expect(r.ok).toBe(false)
     expect(r.refusal.guard).toBe('runtime:conditional-history')
   })

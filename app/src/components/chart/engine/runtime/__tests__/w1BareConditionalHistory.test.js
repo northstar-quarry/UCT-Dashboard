@@ -51,7 +51,9 @@ const CALLS = [
 describe('W1 review 3 — v4 bare barssince / cmo / cog in one arm of `?:` are history, as their ta.* spellings', () => {
   it.each(CALLS)('%s in an arm is never drawn per run (refused, or stopped by name), exactly as %s is', (bare, ns) => {
     expect(notDrawnOf(v4(...STATE, `y = s > 3 ? ${bare} : 0.0`, 'plot(y)'))).toBe(R4)
-    expect(notDrawnOf(v6(...STATE, `y = s > 3 ? ${ns} : 0.0`, 'plot(y)'))).toBe(R4)
+    // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) v6 `ta.barssince(c)` in an arm counts that arm's runs, captured (`condHistoryClaims.json`,
+    // `ta.barssince`, v5 / v6, arm T03): served there now. The v4 bare spelling has no capture and keeps the refusal.
+    expect(notDrawnOf(v6(...STATE, `y = s > 3 ? ${ns} : 0.0`, 'plot(y)'))).toBe(ns.startsWith('ta.barssince') ? null : R4)
   })
 
   it.each(CALLS)('CONTROL: %s on every bar is served, as %s is', (bare, ns) => {
