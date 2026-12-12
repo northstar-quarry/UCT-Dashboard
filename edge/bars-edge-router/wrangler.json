@@ -19,6 +19,9 @@
     { "pattern": "uctintelligence.com/api/research/snapshot/*", "zone_name": "uctintelligence.com" },
     { "pattern": "uctintelligence.com/api/delisted/*", "zone_name": "uctintelligence.com" },
     { "pattern": "uctintelligence.com/api/single-stock-etfs/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/barspack/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/intradaypack/*", "zone_name": "uctintelligence.com" },
+    { "pattern": "uctintelligence.com/api/earningspack/*", "zone_name": "uctintelligence.com" },
     { "pattern": "*.uctintelligence.com/*", "zone_name": "uctintelligence.com" }
   ],
   "r2_buckets": [

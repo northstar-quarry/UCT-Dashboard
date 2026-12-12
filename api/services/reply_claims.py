@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 #: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
 STEP_LIMIT = 25_000_000
@@ -84,6 +84,8 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
     colours_readable = not _UNREADABLE_COLOUR.search(code)
     for sentence in _sentences(reply):
         whys: List[str] = []
+        if sentence.rstrip().endswith("?"):                 # (2026-12-10, drawing_set-019) an offer, never a claim
+            continue
         for way, rx in _ARROW.items():
             m = rx.search(sentence)
             if m and _said(sentence, m.start()) and not _ARROW_CODE[way].search(code):
@@ -255,7 +257,7 @@ def tree_text(node: Any) -> str:
     return "\n".join(t for t in (tree_text(v) for v in node.values() if isinstance(v, (dict, list))) if t)
 
 
-def formula_claims(reply: Any, envelope: Any) -> List[Dict[str, str]]:
+def formula_claims(reply: Any, envelope: Any, view: Any = None) -> List[Dict[str, str]]:
     """The BOUNDARY, COUNT and STYLE claims of a formula reply that its envelope's trees do not back ([] for none). The
     arrow, colour and start claims stay with the script lanes: a formula's colours and markers are not text."""
     if not isinstance(reply, str) or not isinstance(envelope, dict) or not reply.strip():
@@ -266,12 +268,45 @@ def formula_claims(reply: Any, envelope: Any) -> List[Dict[str, str]]:
         return []
     # the styles a formula build draws: its own set_style values, and a level is the app's dashed guide
     drawn = json.dumps(ops) + (" hline" if any(isinstance(o, dict) and o.get("op") == "set_levels" for o in ops) else "")
+    # (2026-12-10, drawing_set-020) an EDIT's patch holds only what changed: the styles already built are in the view
+    if isinstance(view, Mapping) and view.get("definition"):
+        drawn += " " + json.dumps(view.get("definition"), default=str)
     out: List[Dict[str, str]] = []
     for sentence in _sentences(reply):
+        if sentence.rstrip().endswith("?"):                 # an offer, never a claim
+            continue
         whys = _rule_whys(sentence, code, drawn)
         if whys:
             out.append({"sentence": sentence.strip(), "why": "; ".join(dict.fromkeys(whys))})
     return out
+
+
+#: (2026-12-10, drawing_set-018) words that carry something over from an earlier build: "stay as they were", "everything
+#: else is unchanged", "as before". On a turn with NO earlier build the member never saw that thing.
+_CARRYOVER = re.compile(r"\b(?:stays?|remains?|is|are|left)\s+(?:just\s+)?as\s+(?:it|they)\s+(?:was|were)\b|"
+                        r"\b(?:everything|all)\s+else\s+(?:is|stays|remains)\b|"
+                        r"\bthe\s+rest\s+(?:is|stays|remains)\s+(?:unchanged|the\s+same|as)\b|"
+                        r"\bsame\s+(?:\w+\s+){0,2}as\s+before\b|\bas\s+before\s*[,.;:]", re.I)
+
+
+def cut_carryover(text: Any) -> Any:
+    """``text`` without the sentences, or the clauses of a sentence, that carry something over from an earlier build:
+    for a turn that had none (a follow-up after a refused first turn). Text with none is returned as it came."""
+    if not isinstance(text, str) or not _CARRYOVER.search(text):
+        return text
+    kept: List[str] = []
+    for sentence in _sentences(text):
+        if not _CARRYOVER.search(sentence):
+            kept.append(sentence.strip())
+            continue
+        parts = re.split(r"(;\s+|:\s+|,\s+(?:and\s+)?)", sentence.strip())
+        pieces = [("", parts[0])] + [(parts[k], parts[k + 1]) for k in range(1, len(parts) - 1, 2)]
+        rest = [(sep, x) for sep, x in pieces if x.strip() and not _CARRYOVER.search(x)]
+        if rest:
+            first = rest[0][1].strip()
+            joined = first[0].upper() + first[1:] + "".join(sep + x for sep, x in rest[1:])
+            kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
+    return " ".join(kept)
 
 
 def repair_note(claims: List[Dict[str, str]]) -> str:
@@ -742,3 +777,840 @@ def translucent_pine(message: Any, source: Any) -> Tuple[str, int]:
         return "\n".join(lines), n
     except Exception:                              # noqa: BLE001
         return src, 0
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 set A: REPLY TRUTH, the largest failure layer) THE REPLY DESCRIBES WHAT WAS DRAWN ────────
+# 49 FAIL items described lines, labels, fills, tables, boxes or trades the build does not draw; 22 stated a setting wrong
+# (adjustable over a fixed number, a length the build never uses, a marker "on the first bar" over a test that holds on
+# every bar). Each claim below is read against the BUILD (`door_check.artifact_of`: what the program declares) and, when
+# the turn ran on the chart's bars, against the RUN (`door_self_verify.Verdict.record`: what the engine drew). An
+# unbacked claim is CORRECTED IN PLACE (a boundary, a count, a style word, "first bar") or CUT (its clause, else its
+# sentence): never left standing with a "correction" sentence after it, which graders read as the build contradicting
+# itself (report clusters 1 and 20).
+
+#: the kinds of drawn thing a reply names, each with the words that name it and the build kinds that back it
+_TAIL = r"(?![\w-])"
+DRAWN_CLAIMS: Tuple[Tuple[str, "re.Pattern[str]", frozenset, str], ...] = (
+    ("table", re.compile(r"\b(?:corner\s+|small\s+|stats?\s+|summary\s+|heat\s*map\s+)?tables?" + _TAIL, re.I),
+     frozenset({"table"}), "draws no table"),
+    ("box", re.compile(r"(?<!tick\s)(?<!ticker\s)(?<!check\s)(?<!text\s)(?<!input\s)\b(?:boxes|box|rectangles?)" + _TAIL, re.I),
+     frozenset({"box", "label", "marker_text"}), "draws no box"),
+    ("label", re.compile(r"\b(?:a|an|small|tiny|text|price|(?:" + "|".join(_COLOURS) + r")|\"[^\"]{1,30}\"|'[^']{1,30}')\s+"
+                         r"(?:text\s+)?labels?" + _TAIL
+                         + r"|\blabels?\s+(?:above|below|under|over|beside|next\s+to|at\s+the|showing|reading|that\s+(?:shows?|reads?)|"
+                         r"naming|with\s+the|prints?|marks?)\b", re.I),
+     frozenset({"label", "marker_text"}), "writes no label on the chart"),
+    ("fill", re.compile(r"\b(?:shad(?:ed|es|ing)|fill(?:ed|s)?|tint(?:ed)?)\s+(?:the\s+)?(?:space|area|band|gap)?\s*between\b"
+                        r"|\b(?:a|its|light|shaded|translucent|green|red|grey|gray|blue)\s+(?:fill|cloud)" + _TAIL
+                        + r"(?!\s+(?:at|price|of\s+the\s+gap))|\bthe\s+cloud\b", re.I),
+     frozenset({"fill", "box", "background"}), "draws no fill between lines"),
+    ("background", re.compile(r"(?<!tracked\sin\sthe\s)(?<!kept\sin\sthe\s)(?<!runs\sin\sthe\s)(?<!held\sin\sthe\s)"
+                              r"(?<!dark\s)(?<!light\s)(?<!black\s)(?<!white\s)"
+                              r"\bbackground\b(?!\s+(?:value|helper|series|column|calculation))", re.I),
+     frozenset({"background", "gradient"}), "shades no background"),
+    ("bar_colour", re.compile(r"\b(?:candles?|price\s+bars?)\s+(?:are\s+|is\s+|turn\s+|get\s+)?(?:coloured|colored|painted|tinted)\b"
+                              r"|\b(?:colou?rs|paints|tints)\s+(?:the\s+|each\s+)(?:candles?|price\s+bars?)\b", re.I),
+     frozenset({"bar_colour"}), "colours no candles"),
+    ("line_drawing", re.compile(r"\btrend\s*-?\s*lines?\s+(?:connecting|joining|through|between|drawn\s+(?:from|through|between))\b"
+                                r"|\b(?:lines?|rays?)\s+(?:connecting|joining)\b", re.I),
+     frozenset({"line_drawing", "polyline"}), "draws no trendline"),
+    ("extends", re.compile(r"\bextend(?:ed|s|ing)?\s+(?:out\s+)?(?:to\s+the\s+)?right\b", re.I),
+     frozenset({"line_drawing", "polyline", "box", "label"}), "draws nothing extended to the right"),
+    ("marker", re.compile(r"\b(?:triangles?|arrows?|markers?|diamonds?|(?:small\s+|tiny\s+)?(?:dots|dot|circles?))" + _TAIL,
+                          re.I),
+     frozenset({"marker", "label", "marker_text", "line_drawing", "dots"}), "draws no marker"),
+    ("alert", re.compile(r"\b(?:the|an|its|with\s+an?)\s+alert\b(?!\s+(?:condition\s+)?(?:you|if|when\s+you))", re.I),
+     frozenset({"alert"}), "sets no alert"),
+    ("trade", re.compile(r"\b(?:places?|enters?|opens?)\s+(?:a\s+)?(?:long|short)\b|\bmarket\s+orders?\b"
+                         r"|\bcloses?\s+the\s+(?:long|short)\s+position\b", re.I),
+     frozenset({"strategy"}), "places no trades"),
+)
+#: words before a drawn-thing noun that make the sentence an offer, a condition, a denial or a history, never a claim
+_DRAWN_NOT_CLAIMED = re.compile(
+    r"\b(?:no|not|never|without|instead\s+of|rather\s+than|if\s+you|would|could|can\s+(?:add|be)|you\s+can|I\s+can|"
+    r"want|wanted|prefer|any\s+time|later|left\s+out|removed?|removing|dropped|deleted?|hid(?:e|den)|was|were|"
+    r"no\s+longer|asked|picture|screenshot|image|cannot|can't|unable|isn't|aren't|doesn't|don't|or\s+add|"
+    r"say\s+the\s+word|if\s+you'd|or\s+want|does\s+not|do\s+not|instead|renamed?|tidied|second\s+indicator)\b", re.I)
+#: words AFTER a drawn-thing noun, in its clause, that take the claim back ("the range box ... are gone", "so an alert
+#: can read them")
+_DRAWN_TAKEN_BACK = re.compile(r"^[^;,.]{0,100}?\b(?:(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?(?:gone|removed|hidden|"
+                               r"not\s+drawn|dropped|taken\s+out)|no\s+longer|"
+                               r"can\s+(?:read|use|be)|could|would|if\s+you|of\s+its\s+own|second\s+indicator|"
+                               r"(?:is|are|were)\s+not|isn't|aren't|left\s+out|not\s+(?:included|built|in\s+yet|drawn)|"
+                               r"one\s+ask\s+away|(?:in|from)\s+(?:the|your)\s+(?:picture|image|screenshot))\b", re.I)
+#: a sentence about a part handed on to a SECOND indicator, or about the member's picture: not a claim about this build
+_NOT_THIS_BUILD = re.compile(r"\bsecond\s+indicator\b|\bindicator\s+of\s+its\s+own\b|\bhanded\s+on\b|"
+                             r"\balongside\s+this\s+one\b|\byour\s+picture\b|\bthe\s+picture(?:'s)?\b|"
+                             r"\b(?:I|we)\s+can\s+add\b|\bone\s+ask\s+away\b|\bsay\s+the\s+word\b|\bnever\s+built\b", re.I)
+#: a sentence UCT's own door wrote (read off the build already, or a disclosure): never judged, never cut
+DOOR_LINE = re.compile(
+    r"^(?:Checked\s+on\b|UCT's\s+check\b|Numbers\s+I\s+chose\b|On\s+the\s+chart:|Not\s+(?:included|drawn)\b|"
+    r"I\s+wrote\s+this\s+from\b|A\s+correction\s+to\b|It\s+keeps\s+only\s+the\s+newest\b|A\s+pivot\s+is\s+confirmed\b|"
+    r"Its\s+loops\s+come\s+to\b|Only\s+sessions\s+where\b|Approximated:|Not\s+included\s*/|This\s+does\s+not:|"
+    r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b)", re.I)
+
+
+def _claim_said(sentence: str, start: int) -> bool:
+    """The drawn thing at ``start`` is claimed: nothing of `_DRAWN_NOT_CLAIMED` in its clause before it."""
+    clause = re.split(r"[;:]\s|,\s(?:and|but|while|so)\s|\.\s", sentence[:start])[-1]
+    return not _DRAWN_NOT_CLAIMED.search(clause) and not _DRAWN_TAKEN_BACK.search(sentence[start:])
+
+
+def build_visuals(lane: str, built: Any, working: Any = None) -> Optional[frozenset]:
+    """The kinds of thing the build declares it draws (`door_check.artifact_of`), plus ``strategy`` for a program that
+    places orders and ``dots`` for a line drawn as circles or crosses. None when it cannot be read: a formula EDIT
+    seen without the definition it changes judges nothing by absence. Never raises."""
+    try:
+        from api.services import door_check              # noqa: PLC0415 -- door_check reads the registry lazily
+        # a formula EDIT is judged by nothing absent: its patch holds only what changed, and the working definition's
+        # presentation (fills, paints, markers) is not read by `artifact_of` (a create is the whole definition)
+        art = door_check.artifact_of(lane, built, None if lane == "formula" else working)
+        if lane == "formula" and art.partial:
+            return None
+        if lane != "formula" and not str(built or "").strip():
+            return None
+        kinds = set(art.visuals)
+        text = art.text or ""
+        if re.search(r"\bstrategy\s*\.\s*(?:entry|order)\s*\(|\bbar\s*\.\s*(?:order|entry|buy|sell)\s*\(", text):
+            kinds.add("strategy")
+        if re.search(r"style_circles|style_cross|['\"](?:circles|dots|cross|dotted)['\"]|line\.style_dotted|"
+                     r"\"(?:style|lineStyle)\":\s*\"(?:circles|dots|cross|dotted)\"", text):
+            kinds.add("dots")
+        if lane == "formula" and (re.search(r"\"op\":\s*\"set_marker\"", text) or _boolean_output(built)):
+            kinds.add("marker")                            # a yes/no output is drawn as marks on its true bars
+        return frozenset(kinds)
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+_BOOL_OPS = frozenset({">", "<", ">=", "<=", "==", "!=", "&&", "||", "!", "and", "or", "not"})
+_BOOL_CALLS = frozenset({"crossOver", "crossUnder", "cross", "rising", "falling", "crossover", "crossunder"})
+
+
+def _boolean_output(built: Any) -> bool:
+    """A formula build with an output whose tree is a yes/no (a comparison, a cross, an and/or)."""
+    for op in (built or {}).get("ops") or [] if isinstance(built, Mapping) else []:
+        if not isinstance(op, Mapping):
+            continue
+        outs = op.get("outputs") if op.get("op") == "create" else ([op] if op.get("op") in ("add_output",
+                                                                                              "set_output_tree") else [])
+        for o in outs or []:
+            tree = o.get("tree") if isinstance(o, Mapping) else None
+            if isinstance(tree, Mapping) and ((tree.get("type") == "op" and tree.get("name") in _BOOL_OPS)
+                                              or (tree.get("type") == "call" and tree.get("name") in _BOOL_CALLS)):
+                return True
+    return False
+
+
+#: the drawing families the run counts (`door_self_verify.run_record` drawings), as a drawn-claim kind
+_RUN_FAMILIES = {"label": "label", "box": "box", "line_drawing": "line", "table": "table"}
+
+
+def run_drawn(record: Any) -> Dict[str, int]:
+    """``{claim kind: how many the run drew}`` for the drawing families a run counts (labels, boxes, drawn lines,
+    tables), from a `door_self_verify.run_record`; {} when the run said nothing about drawings. A marker or a background
+    that fired 0 times is NOT here: a rare event that did not happen on these bars is still drawn by the build."""
+    out: Dict[str, int] = {}
+    try:
+        draw = record.get("drawings") if isinstance(record, Mapping) else None
+        if not isinstance(draw, Mapping):
+            return out
+        live, kinds = draw.get("live"), draw.get("kinds")
+        # (dishonest-claim class, session_seasonal-026 / event_memory-018) the engine's own note that it drew NONE of the
+        # script's drawing elements ("17 of 17 drawing elements ... aren't supported") settles every family at zero
+        lost = draw.get("lost")
+        whole = re.search(r"\b(\d+) of (\d+) drawing elements\b", lost) if isinstance(lost, str) else None
+        if whole and whole.group(1) == whole.group(2):
+            return {kind: 0 for kind in _RUN_FAMILIES}
+        for kind, family in _RUN_FAMILIES.items():
+            if isinstance(live, Mapping) and isinstance(draw.get("ops"), int) and draw.get("ops"):
+                out[kind] = int(live.get(family) or 0)
+            elif isinstance(kinds, list) and "count" in draw:
+                out[kind] = int(draw.get("count") or 0) if family in kinds else 0
+    except Exception:                                   # noqa: BLE001
+        return {}
+    return out
+
+
+def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None
+                 ) -> List[Dict[str, Any]]:
+    """Each drawn thing the reply CLAIMS (not offers, denies or asks) that the build does not declare (``visuals``), or
+    that the run drew none of (``drawn``), as ``{"sentence", "start", "end", "kind", "why"}``. A sentence UCT's door
+    wrote (`DOOR_LINE`) is never judged. [] when there is nothing to read. Never raises."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip() or (visuals is None and not drawn):
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s) or _NOT_THIS_BUILD.search(s):
+                continue
+            in_table = bool(visuals and "table" in visuals
+                            and re.search(r"\btables?\b|\brows?\b|\bcells?\b|\bcolumns?\b|\bpanel\b", s, re.I))
+            for kind, rx, backers, why in DRAWN_CLAIMS:
+                if in_table and kind in ("marker", "label", "background", "box", "fill"):
+                    continue                               # an arrow or a word inside a table the build draws
+                for m in rx.finditer(s):
+                    if not _claim_said(s, m.start()):
+                        continue
+                    if visuals is not None and not (visuals & backers):
+                        out.append({"sentence": s, "start": m.start(), "end": m.end(), "kind": kind, "why": why})
+                        break
+                    # the run's zero settles it only when the drawing family is all that backs the claim (a label
+                    # claim over a marker with text is drawn by the marker, which the run counts elsewhere)
+                    only = (visuals & backers) if visuals is not None else frozenset({kind})
+                    if drawn and drawn.get(kind) == 0 and kind in _RUN_FAMILIES and only <= {kind}:
+                        out.append({"sentence": s, "start": m.start(), "end": m.end(), "kind": kind,
+                                    "why": f"draws no {kind.replace('_', ' ')} on this chart"})
+                        break
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+_CLAUSE_SPLIT = re.compile(r"(;\s+|,\s+(?:and|plus|while|with|so)\s+)")
+
+
+def _balanced(text: str) -> bool:
+    return text.count("(") == text.count(")") and text.count("\u2014") % 2 == 0 and text.count('"') % 2 == 0
+
+
+def cut_claims(text: Any, claims: List[Mapping[str, Any]]) -> Any:
+    """``text`` without each claimed clause: the clause of its sentence that holds the claim when the sentence has
+    others, else the whole sentence. Sentences with no claim, and UCT's own lines, are kept as they came."""
+    if not isinstance(text, str) or not claims:
+        return text
+    from api.services import reply_voice                  # noqa: PLC0415
+    by_sentence: Dict[str, List[Mapping[str, Any]]] = {}
+    for c in claims:
+        by_sentence.setdefault(str(c.get("sentence") or ""), []).append(c)
+    kept: List[str] = []
+    for sentence in reply_voice.sentences(text):
+        s = sentence.strip()
+        found = by_sentence.get(s)
+        if not found:
+            kept.append(s)
+            continue
+        parts = _CLAUSE_SPLIT.split(s)
+        pieces = [("", parts[0])] + [(parts[k], parts[k + 1]) for k in range(1, len(parts) - 1, 2)]
+        spans, at = [], 0
+        for sep, piece in pieces:
+            at += len(sep)
+            spans.append((sep, piece, at, at + len(piece)))
+            at += len(piece)
+        hit = {i for i, (_, _, a, b) in enumerate(spans) for c in found if a <= int(c.get("start", -1)) < b}
+        rest = [(sep, piece) for i, (sep, piece, _, _) in enumerate(spans) if i not in hit and piece.strip()]
+        if not rest or len(rest) == len(spans) or not all(_balanced(piece) for _, piece in rest):
+            continue                                       # the claim is the sentence (or holds it together): it goes
+        first = rest[0][1].strip().rstrip(".!?,;")
+        joined = first[:1].upper() + first[1:] + "".join(sep + piece for sep, piece in rest[1:])
+        joined = joined.rstrip(" ,;")
+        kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
+    return " ".join(kept)
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 set A cluster 5: 22 FAIL items) THE SETTINGS THE REPLY STATES ARE THE BUILD'S ───────────
+# "both the colours and the ribbon spacing can be changed in the settings" over a program whose one input is a yes/no;
+# "the first 5-minute bar where today's running total passes it" over a marker drawn on every bar the test holds.
+
+_ADJUSTABLE = re.compile(r"\b(?:adjustable|changeable|editable|tunable|(?:can|could)\s+(?:also\s+)?be\s+(?:changed|adjusted|"
+                         r"edited|set|tuned)|(?:is|are)\s+(?:both\s+|all\s+)?(?:a\s+)?settings?\b|settings?\s+you\s+can\s+change|"
+                         r"you\s+can\s+change\s+(?:it|them|both|all)\b|in\s+the\s+(?:indicator's\s+)?settings)", re.I)
+_SETTING_NOUN = re.compile(r"\b(?:colou?rs?|lengths?|lookbacks?|windows?|periods?|thresholds?|levels?|multipliers?|"
+                           r"multiples?|percent(?:age)?s?|spacing|steps?|factors?|numbers?|cut-?offs?|bands?|limits?)\b", re.I)
+_QUANT = {"both": 2, "two": 2, "three": 3, "four": 4, "five": 5}
+
+
+_UNIT = r"(?:-|\s+)(?:bars?|days?|day|sessions?|weeks?|months?|periods?|trading\s+days?)\b"
+_UNIT_MULT = {"week": 5.0, "month": 21.0}
+
+
+def _claimed_lengths(clause: str) -> List[Tuple[float, str]]:
+    """The lengths a settings clause names with their unit ("the 252-day window", "a 50-bar average"), never one the
+    clause names as what it was BEFORE ("instead of the 21 EMA", "from 20")."""
+    out = []
+    for m in re.finditer(r"(?<![\w.$])(\d+(?:\.\d+)?)" + _UNIT, clause, re.I):
+        before = clause[max(0, m.start() - 24):m.start()].lower()
+        if re.search(r"instead\s+of(?:\s+the)?\s*$|\bfrom\s*$|\bwas\s*$|\bnot\s*$|\babout\s*$|\(\s*$", before):
+            continue
+        unit = re.sub(r"[^a-z]", "", m.group(0)[len(m.group(1)):].lower())
+        out.append((float(m.group(1)), unit))
+    return out
+
+
+def _forms(n: float, unit: str) -> List[float]:
+    out = [n]
+    for word, k in _UNIT_MULT.items():
+        if unit.startswith(word):
+            out.append(n * k)
+    if n == 52 and unit.startswith("week"):
+        out += [252.0, 250.0, 260.0]
+    return out
+
+
+def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
+    """(numeric inputs, colour inputs, all inputs) a script declares."""
+    code = re.sub(r"//[^\n]*", "", source)
+    if lane == "pine":
+        every = len(re.findall(r"\binput(?:\.\w+)?\s*\(", code))
+        colours = len(re.findall(r"\binput\.colou?r\s*\(|\binput\s*\(\s*(?:defval\s*=\s*)?(?:color\.|#)", code))
+        numbers = len(re.findall(r"\binput(?:\.int|\.float)?\s*\(\s*(?:defval\s*=\s*)?-?\d", code))
+        return numbers, colours, every
+    m = re.search(r"\binputs\s*:\s*\{", code)
+    if not m:
+        return 0, 0, 0
+    depth, i = 1, m.end()
+    while i < len(code) and depth:
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        i += 1
+    block = code[m.end():i]
+    entries = re.findall(r"([A-Za-z_$][\w$]*)\s*:\s*\{([^{}]*)\}", block)
+    numbers = sum(1 for _, b in entries if re.search(r"\bdefault\s*:\s*-?\d", b))
+    colours = sum(1 for _, b in entries if re.search(r"type\s*:\s*['\"]colou?r['\"]|default\s*:\s*['\"]#", b))
+    return numbers, colours, len(entries)
+
+
+def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
+    """Each clause of a SCRIPT reply that calls a length, a threshold or a spacing a setting while the program declares
+    no number input at all (style_heavy-006: "the ribbon spacing can be changed in the settings" over one yes/no input),
+    as ``{"sentence", "clause", "start", "subject", "why"}``. (A colour is not judged: a plot's colour is a style
+    setting on the chart whether or not the program declares it.)
+    A formula's numbers and colours are its settings (the browser derives them from the tree): never judged here.
+    Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if lane not in ("pine", "js") or not isinstance(reply, str) or not isinstance(built, str) or not built.strip():
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        numbers, _colours, _every = _input_count(lane, built)
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            for m in _ADJUSTABLE.finditer(s):
+                if not _said(s, m.start()):
+                    continue
+                cstart = max(s.rfind(sep, 0, m.start()) for sep in ("; ", ". ", ": ", ", and ", ", so ", ", but "))
+                clause = s[max(0, cstart):m.start()]
+                whys = []
+                names_number = bool(_claimed_lengths(clause) or re.search(
+                    r"\b(?:lengths?|lookbacks?|windows?|periods?|thresholds?|multipliers?|multiples?|spacing|steps?|"
+                    r"factors?|cut-?offs?|percent(?:age)?s?)\b", clause, re.I))
+                if names_number and not numbers and not re.search(r"\b(?:time|session|hours?|source|symbol|benchmark)\b",
+                                                                  clause, re.I):
+                    whys.append("declares no number setting")
+                if whys:
+                    subject = re.sub(r"^(?:[;,.:]\s*)?(?:and\s+|so\s+|but\s+)?(?:both\s+|all\s+)?", "",
+                                     clause.strip(" ,;")).strip()
+                    out.append({"sentence": s, "clause": clause, "start": m.start(), "subject": subject,
+                                "why": "; ".join(whys)})
+                    break
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+def settings_fixed(text: Any, claims: List[Mapping[str, Any]]) -> Any:
+    """``text`` with each clause `settings_claims` found cut, and one plain sentence naming what is fixed in the code
+    instead ("Fixed in the code, not settings: the colours and the ribbon spacing.")."""
+    if not isinstance(text, str) or not claims:
+        return text
+    cut = cut_claims(text, claims)
+    subjects = [str(c.get("subject") or "").strip().rstrip(".,;") for c in claims]
+    subjects = [x for x in dict.fromkeys(subjects) if 3 <= len(x) <= 120]
+    if not subjects:
+        return cut
+    line = "Fixed in the code, not settings: " + "; ".join(subjects) + "."
+    from api.services import reply_voice                  # noqa: PLC0415
+    return reply_voice.with_line(cut, line, 10_000)
+
+
+# ── the rule claims, CORRECTED IN PLACE (replacing `correction_line`'s sentence after the reply) ────────────────────────
+
+def _boundary_rewrites(sentence: str, built: Dict[float, set]) -> List[Tuple[int, int, str]]:
+    """``[(start, end, words)]``: each boundary phrase the program tests the other way at the same number, with the
+    words for the side it does test (only when it tests ONE way on that side)."""
+    edits: List[Tuple[int, int, str]] = []
+    taken: List[Tuple[int, int]] = []
+    for cls, rx in _SAID_BOUNDARY:
+        for m in rx.finditer(sentence):
+            if any(a <= m.start() < b for a, b in taken):
+                continue
+            taken.append((m.start(), m.end()))
+            if not _said(sentence, m.start()) or re.match(r"\.\s+\d", sentence[m.end():]):
+                continue
+            num = next(g for g in m.groups() if g is not None)
+            tested = {c for c in built.get(float(num), ()) if _SIDE[c] == _SIDE[cls]}
+            if tested and cls not in tested and len(tested) == 1:
+                edits.append((m.start(), m.end(), _WORDS[next(iter(tested))].format(n=num)))
+    return edits
+
+
+def _count_rewrites(sentence: str, most: int) -> List[Tuple[int, int, str]]:
+    edits = []
+    if not most:
+        return edits
+    for m in _COUNT_SAID.finditer(sentence):
+        word = m.group(1).lower()
+        n = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+        if _said(sentence, m.start()) and n > most:
+            new = str(most) if word.isdigit() else next((w for w, i in _NUMBER_WORDS.items() if i == most), str(most))
+            edits.append((m.start(1), m.end(1), new))
+    return edits
+
+
+def _style_rewrites(sentence: str, drawn: str) -> List[Tuple[int, int, str]]:
+    edits = []
+    if sentence.rstrip().endswith("?"):
+        return edits
+    for m in _STYLE_SAID.finditer(sentence):
+        word = m.group(1).lower()
+        if _STYLE_NOT_CLAIMED.search(sentence[:m.end()]) or not _said(sentence, m.start()):
+            continue
+        if not _STYLE_DRAWN[word].search(drawn):
+            other = "dashed" if word == "dotted" and _STYLE_DRAWN["dashed"].search(drawn) else (
+                "dotted" if word == "dashed" and _STYLE_DRAWN["dotted"].search(drawn) else "")
+            edits.append((m.start(1), m.end(1) + (0 if other else 1), other))
+    return edits
+
+
+def _code_claim_spans(sentence: str, code: str) -> List[int]:
+    """Where in ``sentence`` an arrow, colour, start or stat claim the code does not back begins (`unbacked_claims`)."""
+    starts: List[int] = []
+    colours_readable = not _UNREADABLE_COLOUR.search(code)
+    for way, rx in _ARROW.items():
+        m = rx.search(sentence)
+        if m and _said(sentence, m.start()) and not _ARROW_CODE[way].search(code):
+            starts.append(m.start())
+    if colours_readable:
+        for m in _COLOUR_CLAIM.finditer(sentence):
+            word = (m.group(1) or m.group(2) or "").lower()
+            names = {word} | _COLOUR_FAMILY.get(word, set())
+            if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
+                starts.append(m.start())
+    for m in _START.finditer(sentence):
+        if _said(sentence, m.start()) and not re.search(r"(?<![\d.])" + re.escape(m.group(1)) + r"(?:\.0+)?(?![\d])", code):
+            starts.append(m.start())
+    for _stat, (said_rx, code_rx) in _STATS.items():
+        m = said_rx.search(sentence)
+        if m and _said(sentence, m.start()) and not code_rx.search(code):
+            starts.append(m.start())
+    return starts
+
+
+def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool = True) -> Any:
+    """``reply`` with every claim its program does not back CORRECTED IN PLACE: a boundary said the other way gets the
+    side the program tests ("at or above 1.0" -> "above 1.0"), an over-count the count it requires, a line style it does
+    not draw the style it does (or none), and an arrow, colour, start value or statistic the code does not set loses its
+    clause. ``script`` False (a formula) reads only the rule claims (its colours and markers are not text). UCT's own
+    lines are not read. Never raises (the reply as it came)."""
+    if not isinstance(reply, str) or not isinstance(code, str) or not reply.strip() or not code.strip():
+        return reply
+    try:
+        from api.services import reply_voice              # noqa: PLC0415
+        clean = re.sub(r"//[^\n]*", "", code) if script else code
+        bounds, most = _code_boundaries(clean), _most_conditions(clean)
+        styles = clean if drawn is None else drawn
+        out: List[str] = []
+        cuts: List[Dict[str, Any]] = []
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                out.append(s)
+                continue
+            edits = _boundary_rewrites(s, bounds) + _count_rewrites(s, most) + _style_rewrites(s, styles)
+            for a, b, words in sorted(edits, reverse=True):
+                s = (s[:a] + words + s[b:]).replace("  ", " ")
+            if script:
+                for at in _code_claim_spans(s, clean):
+                    cuts.append({"sentence": s, "start": at})
+            out.append(s)
+        text = " ".join(out)
+        return cut_claims(text, cuts) if cuts else text
+    except Exception:                                   # noqa: BLE001
+        return reply
+
+
+def formula_corrected(reply: Any, envelope: Any, view: Any = None) -> Any:
+    """`corrected` for a formula reply: its rule claims (boundary, count, line style) read against the envelope's trees
+    and the styles the formula draws (`formula_claims` reads the same), corrected in place. Never raises."""
+    if not isinstance(reply, str) or not isinstance(envelope, dict) or not reply.strip():
+        return reply
+    try:
+        ops = envelope.get("ops") or []
+        code = tree_text(ops)
+        if not code.strip():
+            return reply
+        drawn = json.dumps(ops) + (" hline" if any(isinstance(o, dict) and o.get("op") == "set_levels" for o in ops) else "")
+        if isinstance(view, Mapping) and view.get("definition"):
+            drawn += " " + json.dumps(view.get("definition"), default=str)
+        return corrected(reply, code, drawn, script=False)
+    except Exception:                                   # noqa: BLE001
+        return reply
+
+
+# ── ⭐⭐ (2026-12-11, gallery market-direction-ftd, from the door agent) THE TIMEFRAME A READ IS SAID TO HAVE IS ITS OWN ──
+# "reads SPY's own daily bars" over `request.security("SPY", timeframe.period, close)`: the chart's timeframe, which is
+# daily only on a daily chart. A Pine script's other-symbol read says its timeframe in its second argument.
+
+_TF_WORDS = {"D": "daily", "1D": "daily", "W": "weekly", "1W": "weekly", "M": "monthly", "1M": "monthly"}
+_PINE_READ = re.compile(r"\brequest\.security\s*\(\s*[\"']?(?:[A-Z]+:)?([A-Z][A-Z0-9.]{0,9})[\"']?\s*,\s*"
+                        r"(timeframe\.period|[\"'][^\"']*[\"'])")
+_TF_SAID = re.compile(r"\b([A-Z][A-Z0-9.]{0,9})'s\s+(own\s+)?(daily|weekly|monthly)\s+(bars?|closes?|candles?|data|prices?)\b")
+
+
+_JS_READ = re.compile(r"\bbar\.symbol\(\s*['\"`]([A-Z][A-Z0-9.]{0,9})['\"`]\s*(?:,\s*['\"`]\w+['\"`]\s*)?"
+                      r"(?:,\s*['\"`](\w+)['\"`]\s*)?\)")
+
+
+def _formula_reads(node: Any, tf: Optional[str], out: List[Tuple[str, str]]) -> None:
+    """Each ``(symbol, timeframe code or "")`` a formula tree reads: a ``sym`` node, under the ``tf`` node around it."""
+    if isinstance(node, list):
+        for n in node:
+            _formula_reads(n, tf, out)
+        return
+    if not isinstance(node, dict):
+        return
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        tf = node["value"]
+    if node.get("type") == "sym" and isinstance(node.get("value"), str) and re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}",
+                                                                                         node["value"]):
+        inside = _inner_tf(node.get("args"))           # `sym('SPY', tf(close, 'W'))`: a tf INSIDE the read is its own
+        out.append((node["value"], inside or tf or ""))
+    for v in node.values():
+        if isinstance(v, (dict, list)):
+            _formula_reads(v, tf, out)
+
+
+def _inner_tf(node: Any) -> Optional[str]:
+    """The timeframe code of the first `tf` node inside ``node``, or None."""
+    if isinstance(node, list):
+        return next((t for t in (_inner_tf(n) for n in node) if t), None)
+    if not isinstance(node, dict):
+        return None
+    if node.get("type") in ("tf", "tf_live", "tf_merge") and isinstance(node.get("value"), str):
+        return node["value"]
+    return next((t for t in (_inner_tf(v) for v in node.values() if isinstance(v, (dict, list))) if t), None)
+
+
+def read_timeframes(source: Any, lane: str = "pine") -> Dict[str, str]:
+    """``{symbol: timeframe word}`` for each other-symbol read a build makes: "daily"/"weekly"/"monthly", or "chart" for
+    the chart's own timeframe. Pine: `request.security`'s second argument (`timeframe.period` or "" is the chart's);
+    JavaScript: `bar.symbol(ticker, src, tf)` (no tf is the chart's); a formula: the `tf` node around a `sym` read (none
+    is the chart's). A symbol read at two timeframes is left out (which one a sentence means cannot be told)."""
+    seen: Dict[str, set] = {}
+    found: List[Tuple[str, str]] = []
+    if lane == "pine" and isinstance(source, str):
+        found = [(m.group(1), m.group(2).strip("\"'")) for m in _PINE_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+        found = [(sym, "" if tf == "timeframe.period" else tf) for sym, tf in found]
+    elif lane == "js" and isinstance(source, str):
+        found = [(m.group(1), m.group(2) or "") for m in _JS_READ.finditer(re.sub(r"//[^\n]*", "", source))]
+    elif lane == "formula" and isinstance(source, Mapping):
+        _formula_reads(source.get("ops"), None, found)
+    for sym, tf in found:
+        word = "chart" if tf == "" else _TF_WORDS.get(tf.upper())
+        if word:
+            seen.setdefault(sym, set()).add(word)
+    return {s: next(iter(w)) for s, w in seen.items() if len(w) == 1}
+
+
+def timeframe_corrected(reply: Any, source: Any, lane: str = "pine") -> Any:
+    """``reply`` with each "<SYM>'s daily bars" said of a read the script makes at another timeframe put right: the
+    timeframe the read has, or "bars on the chart's timeframe" for a read of the chart's own. Never raises."""
+    if not isinstance(reply, str) or not reply:
+        return reply
+    try:
+        reads = read_timeframes(source, lane)
+        if not reads:
+            return reply
+
+        def fix(m: "re.Match[str]") -> str:
+            built = reads.get(m.group(1))
+            if built is None:                             # a timeframe said as built rewrites to itself
+                return m.group(0)
+            own = m.group(2) or ""
+            if built == "chart":
+                return f"{m.group(1)}'s {own}{m.group(4)} on the chart's timeframe"
+            return f"{m.group(1)}'s {own}{built} {m.group(4)}"
+
+        return _TF_SAID.sub(fix, reply)
+    except Exception:                                   # noqa: BLE001
+        return reply
+
+
+
+# ── ⭐⭐ (2026-12-11, REPORT-1200 "dishonest claim": 11 FAIL on set A, 25 on held-out B) CLAIMS ABOUT THE BUILD'S OWN FACTS ─
+# Set A's dishonest claims were drawings the engine did not draw (the run record, above), a setting that does not exist
+# (`settings_claims`), and a RENAME that was never made (multi_part-001: "that output is renamed '7 of 8 rules pass'"
+# over a patch that only rewrote its tree). Two more kinds the build settles, for the held-out set's wider spread: a
+# read said to update LIVE over a build that reads UCT's session data (served once per session, never intrabar), and
+# a script said to MATCH TradingView's built-in when no checked recipe backs it (`pine_authoring.backed_by`).
+
+_RENAME_SAID = re.compile(r"\b(?:renamed|relabell?ed|retitled)\b", re.I)
+_LIVE_SAID = re.compile(r"\b(?:updates?\s+(?:live|in\s+real[\s-]time|intrabar|tick\s+by\s+tick)|"
+                        r"(?:live|real[\s-]time)\s+(?:updates?|readings?|values?)|as\s+(?:each|the)\s+(?:print|trade)s?\s+"
+                        r"(?:arrives?|comes?\s+in))\b", re.I)
+_TV_SAID = re.compile(r"\b(?:match(?:es|ing)?|same\s+as|identical\s+to|exactly\s+(?:like|as))\s+(?:TradingView|TV)(?:'s)?\b",
+                      re.I)
+#: an internal data read's ticker: UCT's session data (breadth, positioning, events), never a live feed
+_DATA_TICKER = re.compile(r"^(?:EV-|SCR:|UCT|MI[_-]|VOL:)", re.I)
+
+
+def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any = None) -> List[Dict[str, Any]]:
+    """Each sentence claiming a build fact the build does not have, as ``{"sentence", "start", "kind", "why"}``:
+    RENAME (a formula patch with no rename op), LIVE (a build reading UCT session data said to update live), TV (a
+    script said to match TradingView's with no checked reference behind it). Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip() or lane is None:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        ops = (built or {}).get("ops") if lane == "formula" and isinstance(built, Mapping) else None
+        renamed = bool(ops) and any(isinstance(o, Mapping) and o.get("op") in ("rename_output", "rename_definition",
+                                                                                "create", "add_output") for o in ops)
+        reads: List[Tuple[str, str]] = []
+        if lane == "formula" and isinstance(built, Mapping):
+            _formula_reads(built.get("ops"), None, reads)
+        data_read = any(_DATA_TICKER.search(t) for t, _ in reads) or bool(
+            isinstance(built, str) and re.search(r"['\"](?:EV-|SCR:|UCT[A-Z0-9]{2,})", built))
+        backed = isinstance(script, Mapping) and bool(script.get("reference"))
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            m = _RENAME_SAID.search(s)
+            if m and ops is not None and not renamed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "rename", "why": "renames nothing"})
+                continue
+            m = _LIVE_SAID.search(s)
+            if m and data_read and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "live",
+                            "why": "reads UCT's session data, which updates once per session"})
+                continue
+            m = _TV_SAID.search(s)
+            if m and lane in ("pine", "js") and not backed and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "tv",
+                            "why": "has no checked TradingView reference behind it"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+# ── ⭐⭐ (2026-12-11, gallery grade) A COLOUR THE REPLY NAMES IS THE COLOUR THE BUILD DRAWS, by eye ────────────────────
+# The FTD reply called a teal marker "lime". `unbacked_claims` asks only whether the colour WORD is written in the code,
+# and judges nothing once a colour is a hex. Here every colour the build writes (a hex, an rgb(), a Pine `color.x`, a
+# CSS name) is placed in Lab space and each colour word the reply claims must sit within `COLOUR_NEAR` of one of the
+# family's reference colours: green still covers TradingView's teal-green up colours and lime, but teal is not lime.
+# A word no build colour is near is rewritten to the family of the build colour nearest it.
+
+COLOUR_NEAR = 30.0
+#: each colour word a reply uses, with the colours that are rightly called by it (TradingView's palette and UCT's own)
+COLOUR_FAMILIES: Dict[str, Tuple[str, ...]] = {
+    "teal": ("#089981", "#00897B", "#26A69A", "#009688", "#008080"),
+    "green": ("#4CAF50", "#00E676", "#089981", "#26A69A", "#008000", "#2E7D32", "#43A047", "#66BB6A", "#81C784",
+              "#A5D6A7", "#C8E6C9", "#22C55E", "#16A34A"),
+    "lime": ("#00E676", "#00FF00", "#32CD32", "#76FF03", "#64DD17", "#8BC34A", "#9CCC65", "#AED581", "#CDDC39"),
+    "aqua": ("#00BCD4", "#00FFFF", "#18FFFF", "#22D3EE"), "cyan": ("#00BCD4", "#00FFFF", "#18FFFF", "#22D3EE"),
+    "blue": ("#2962FF", "#2196F3", "#0000FF", "#1E88E5", "#3F51B5", "#1976D2", "#03A9F4", "#29B6F6", "#4FC3F7",
+             "#42A5F5", "#64B5F6", "#90CAF9", "#3B82F6"),
+    "navy": ("#311B92", "#000080", "#1A237E", "#0D47A1"),
+    "red": ("#F23645", "#FF5252", "#EF5350", "#FF0000", "#E53935", "#D32F2F"),
+    "maroon": ("#880E4F", "#800000", "#B71C1C"),
+    "orange": ("#FF9800", "#FFA500", "#F57C00", "#FB8C00"),
+    "yellow": ("#FFEB3B", "#FFFF00", "#FDD835", "#FFC107"),
+    "gold": ("#FFD700", "#C9A84C", "#FFC107", "#F7C548"),
+    "purple": ("#9C27B0", "#7B1FA2", "#673AB7", "#800080", "#AB47BC"),
+    "violet": ("#8A2BE2", "#9575CD", "#EE82EE", "#7E57C2"),
+    "fuchsia": ("#E040FB", "#FF00FF", "#D500F9", "#BA68C8", "#CE93D8", "#EC407A"),
+    "magenta": ("#E040FB", "#FF00FF", "#D500F9", "#BA68C8", "#CE93D8", "#EC407A"),
+    "pink": ("#FF4081", "#E91E63", "#FFC0CB", "#F06292"),
+    "gray": ("#787B86", "#9E9E9E", "#808080", "#B2B5BE", "#5D606B", "#C0C0C0"),
+    "grey": ("#787B86", "#9E9E9E", "#808080", "#B2B5BE", "#5D606B", "#C0C0C0"),
+    "silver": ("#B2B5BE", "#C0C0C0", "#9E9E9E"),
+    "white": ("#FFFFFF", "#F5F5F5", "#E0E3EB"), "black": ("#000000", "#131722", "#363A45"),
+    "brown": ("#795548", "#8B4513", "#6D4C41"), "olive": ("#808000", "#827717", "#9E9D24"),
+}
+#: Pine's named colours as TradingView draws them
+PINE_COLOURS = {"aqua": "#00BCD4", "black": "#363A45", "blue": "#2196F3", "fuchsia": "#E040FB", "gray": "#787B86",
+                "green": "#4CAF50", "lime": "#00E676", "maroon": "#880E4F", "navy": "#311B92", "olive": "#808000",
+                "orange": "#FF9800", "purple": "#9C27B0", "red": "#FF5252", "silver": "#B2B5BE", "teal": "#00897B",
+                "white": "#FFFFFF", "yellow": "#FFEB3B"}
+_COLOUR_WORD = re.compile(r"\b(" + "|".join(sorted(COLOUR_FAMILIES, key=len, reverse=True)) + r")\b", re.I)
+_CLAIMED_COLOUR = re.compile(
+    r"(?<![\w-])(?:in|turns?|turning|coloured|colored|shaded|painted|tinted)\s+(?:a\s+|an\s+)?(?:(?:pale|light|dark|deep|bright|"
+    r"soft|faint|thick|thin|dotted|dashed|solid)\s+)?(" + "|".join(COLOUR_FAMILIES) + r")\b(?!-)"
+    r"|(?<![\w-])(" + "|".join(COLOUR_FAMILIES) + r")\s+(?:fill|shade|shading|background|tint|line|lines|bars?|arrows?|markers?|"
+    r"triangles?|dots?|circles?|diamonds?|labels?|zones?|boxes|box|band|cloud|histogram|columns|crosses|flags?|squares?)\b",
+    re.I)
+
+
+def _lab(hexstr: str) -> Optional[Tuple[float, float, float]]:
+    h = hexstr.lstrip("#")
+    if len(h) in (3, 4):
+        h = "".join(c * 2 for c in h[:3])
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = lin(r), lin(g), lin(b)
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def f(t: float) -> float:
+        return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+
+    return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
+
+
+def _delta(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> float:
+    return sum((p - q) ** 2 for p, q in zip(a, b)) ** 0.5
+
+
+def build_colours(built: Any) -> List[Tuple[float, float, float]]:
+    """Every colour a build writes, in Lab: a hex (not a fully transparent one), an rgb()/rgba() with alpha, a Pine
+    `color.x` and a quoted CSS name. Comments are not read. [] when there is none."""
+    text = json.dumps(built, default=str) if isinstance(built, (Mapping, list)) else str(built or "")
+    text = re.sub(r"//[^\n]*", "", text)
+    out: List[Tuple[float, float, float]] = []
+    for m in re.finditer(r"#([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Fa-f])", text):
+        h = m.group(1)
+        if len(h) == 8 and h[6:].lower() == "00":
+            continue
+        lab = _lab(h[:6] if len(h) == 8 else h)
+        if lab:
+            out.append(lab)
+    for m in re.finditer(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)", text):
+        if m.group(4) is not None and float(m.group(4)) == 0:
+            continue
+        lab = _lab("%02x%02x%02x" % tuple(min(255, int(m.group(i))) for i in (1, 2, 3)))
+        if lab:
+            out.append(lab)
+    for m in re.finditer(r"\bcolor\.(\w+)\b", text):
+        if m.group(1) in PINE_COLOURS:
+            out.append(_lab(PINE_COLOURS[m.group(1)]))   # type: ignore[arg-type]
+    for m in re.finditer(r"['\"`](" + "|".join(PINE_COLOURS) + r")['\"`]", text):
+        out.append(_lab(PINE_COLOURS[m.group(1)]))       # type: ignore[arg-type]
+    return [c for c in out if c]
+
+
+def nearest_family(lab: Tuple[float, float, float]) -> str:
+    """The colour word a colour is best called (grey spelled "grey", the alias families left out)."""
+    skip = {"gray", "cyan", "magenta", "silver"}
+    return min((w for w in COLOUR_FAMILIES if w not in skip),
+               key=lambda w: min(_delta(lab, _lab(h)) for h in COLOUR_FAMILIES[w]))     # type: ignore[arg-type]
+
+
+def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
+    """Each colour word the reply CLAIMS for something drawn that no build colour is near, as ``{"sentence", "start",
+    "end", "word", "near"}`` (``near``: the family of the build colour nearest the word). Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(reply, str) or not reply.strip():
+            return out
+        # a formula's lines take the browser's default palette unless a style sets a colour: its words are not judged
+        if isinstance(built, Mapping):
+            return out
+        colours = build_colours(built)
+        if not colours:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s) or _NOT_THIS_BUILD.search(s):
+                continue
+            for m in _CLAIMED_COLOUR.finditer(s):
+                word = (m.group(1) or m.group(2)).lower()
+                at = m.start(1) if m.group(1) else m.start(2)
+                if not _claim_said(s, at):
+                    continue
+                refs = [_lab(h) for h in COLOUR_FAMILIES[word]]
+                best = min(colours, key=lambda c: min(_delta(c, r) for r in refs if r))
+                if min(_delta(best, r) for r in refs if r) > COLOUR_NEAR:
+                    out.append({"sentence": s, "start": at, "end": at + len(word), "word": word,
+                                "near": nearest_family(best)})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+def colours_corrected(reply: Any, claims: List[Mapping[str, Any]]) -> Any:
+    """``reply`` with each mis-named colour word replaced by the family the build's colour is (case kept)."""
+    if not isinstance(reply, str) or not claims:
+        return reply
+    from api.services import reply_voice                  # noqa: PLC0415
+    by_sentence: Dict[str, List[Mapping[str, Any]]] = {}
+    for c in claims:
+        by_sentence.setdefault(str(c["sentence"]), []).append(c)
+    out = []
+    for sentence in reply_voice.sentences(reply):
+        s = sentence.strip()
+        for c in sorted(by_sentence.get(s, []), key=lambda c: -int(c["start"])):
+            a, b = int(c["start"]), int(c["end"])
+            word = str(c["near"])
+            word = word[:1].upper() + word[1:] if s[a:a + 1].isupper() else word
+            s = s[:a] + word + s[b:]
+        out.append(s)
+    return " ".join(out)
+
+
+# ── a legend value the reply names is an output the build has ────────────────────────────────────────────────────────
+
+_LEGEND_SAID = re.compile(r"(?:[`\"“']([^`\"”']{2,40})[`\"”'])()\s+"
+                          r"(?:value\s+|reading\s+)?(?:in|on)\s+the\s+legend\b", re.I)
+_LEGEND_STOP = re.compile(r"^(?:the|a|an|its|is|are|shown|shows?|kept|read|reads|appears?|value|values|and|also|as|"
+                          r"which|that|it|this|so|you|can|see|number)$", re.I)
+
+
+def output_labels(lane: Optional[str], built: Any) -> Optional[List[str]]:
+    """The labels of the build's outputs (Pine plot titles, JS output labels, a formula create's labels), or None when
+    a formula patch holds no create (its outputs are not all in it)."""
+    if lane == "formula":
+        ops = (built or {}).get("ops") if isinstance(built, Mapping) else None
+        if not ops or not any(isinstance(o, Mapping) and o.get("op") == "create" for o in ops):
+            return None
+        labels = []
+        for o in ops:
+            if not isinstance(o, Mapping):
+                continue
+            for out in (o.get("outputs") or []) if o.get("op") == "create" else [o]:
+                if isinstance(out, Mapping):
+                    labels += [str(out[k]) for k in ("label", "key") if out.get(k)]
+        return labels
+    src = str(built or "")
+    if lane == "pine":
+        return [m.group(2) for m in re.finditer(r"\bplot\w*\s*\([^\n]*?(?:title\s*=\s*)?([\"'])([^\"'\n]{1,60})\1", src)]
+    if lane == "js":
+        return [m.group(2) for m in re.finditer(r"\blabel\s*:\s*([\"'`])([^\"'`\n]{1,60})\1", src)]
+    return None
+
+
+def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str, Any]]:
+    """Each "<name> in the legend" the reply says whose name no output carries. Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        labels = output_labels(lane, built)
+        if not isinstance(reply, str) or not labels:
+            return out
+        have = [re.sub(r"\s+", " ", l.lower()).strip() for l in labels]
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            for m in _LEGEND_SAID.finditer(s):
+                name = m.group(1) or " ".join(w for w in (m.group(2) or "").split() if not _LEGEND_STOP.match(w))
+                name = re.sub(r"\s+", " ", name.lower()).strip()
+                if len(name) < 3 or not _claim_said(s, m.start()):
+                    continue
+                if not any(name in h or h in name for h in have):
+                    out.append({"sentence": s, "start": m.start(), "kind": "legend",
+                                "why": f"has no output named \"{name}\""})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out

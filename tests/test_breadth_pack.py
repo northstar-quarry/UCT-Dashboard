@@ -33,3 +33,16 @@ def test_pack_builds_versioned_shards_and_drops_the_developing_bar(monkeypatch):
     monkeypatch.setattr(bp, "_bars_for", lambda sym, kind: _bars(6))
     assert bp.refresh()["version"] != old
     assert bp.shard(old, 0) is not None and bp.shard("bnope", 0) is None
+
+
+def test_manifest_names_its_own_series_as_the_presence_sample(monkeypatch):
+    """(2026-12-12) a browser's presence probe asks for the breadth pack's OWN series by name (never stock tickers)."""
+    monkeypatch.setattr(bp, "_today_et", lambda: "2026-10-09")
+    syms = [(f"S{i:03d}", "uct", "base") for i in range(70)] + [("EMPTY", "uct", "base")]
+    monkeypatch.setattr(bp, "_symbols", lambda: syms)
+    monkeypatch.setattr(bp, "_bars_for", lambda sym, kind: [] if sym == "EMPTY" else _bars(5))
+    bp._state.update(version=None, shards={}, manifest=None)
+    assert bp.refresh()["ok"]
+    m = bp.manifest()
+    assert m["sample"] == [f"S{i:03d}" for i in range(bp.PRESENCE_SAMPLE)]
+    assert "EMPTY" not in m["sample"]          # a series the pack did not build is never named

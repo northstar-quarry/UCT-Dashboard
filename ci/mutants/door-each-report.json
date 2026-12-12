@@ -1,0 +1,14 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "the last-earnings rule: running values restart at each report (2026-12-11, event_memory-024).",
+  "mutants": [
+    {
+      "id": "ER-1",
+      "mutant": "a running value since the last earnings is one anchor again",
+      "file": "api/services/data_catalogue.py",
+      "from": "it restarts at EACH report, read from the every-report days-since read",
+      "to": "it is anchored on ONE report, read from the latest-report read",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_h2h_earnings_anchor.py"
+    }
+  ]
+}

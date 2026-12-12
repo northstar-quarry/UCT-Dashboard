@@ -2558,6 +2558,19 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
       value: Object.freeze({ bar: rows.length - 1, codes: [...reqSupply.codes], sentences: [...reqSupply.sentences],
         keys: newestHeld.keys === null ? null : Object.freeze([...newestHeld.keys]) }) })
   }
+  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11) — `barstate.isnew` is the clock column `isnew`: 1 on history, BLANK on the
+  // newest bar (RULING-0927's reason: there the vendor's value is its own `ishistory`, which our inputs cannot tell).
+  // ⛔ A blank bool reads FALSE in a condition on this lane, so the column alone would answer the newest bar as 0 —
+  // a guess. So a run that reads it withholds its WHOLE newest bar, by name: every column and every drawing.
+  const isnewHeld = rows.length > 0 && readsIsNew(compute.source)
+  if (isnewHeld) {
+    for (const k of Object.keys(out)) if (out[k] && out[k].length === rows.length) out[k][rows.length - 1] = NaN
+    const prior = out[RUNTIME_REQUEST_WITHHELD_KEY] || null
+    Object.defineProperty(out, RUNTIME_REQUEST_WITHHELD_KEY, { enumerable: false, configurable: true,
+      value: Object.freeze({ bar: rows.length - 1,
+        codes: [...(prior ? prior.codes : []), RUNTIME_ISNEW_NEWEST_CODE],
+        sentences: [...(prior ? prior.sentences : []), RUNTIME_ISNEW_NEWEST_SENTENCE], keys: null }) })
+  }
   Object.defineProperty(out, RUNTIME_INCREMENTAL_KEY, { enumerable: false, configurable: true,
     value: { resumedFrom: Number.isInteger(res.resumedFrom) ? res.resumedFrom : null,
       why: resumeFrom ? null : resumable.why, ranBars: rows.length - (resumeFrom ? resumeFrom.bar + 1 : 0),
@@ -2588,7 +2601,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     // drawing (a last-bar label would carry that read), and says why
     const held = newestHeld && newestHeld.keys === null
       ? { status: 'WITHHELD', guard: reqSupply.codes[0] || 'runtime:request', reason: reqSupply.sentences[0] || '' }
-      : null
+      : isnewHeld ? { status: 'WITHHELD', guard: RUNTIME_ISNEW_NEWEST_CODE, reason: RUNTIME_ISNEW_NEWEST_SENTENCE }
+        : null
     withRuntimeObjects(out, held || { ...fin, pineVersion: Number.isFinite(program.version) ? program.version : null })
   }
   return out
@@ -2607,6 +2621,10 @@ export function brokerBarTimes(rows, tf) {
 /** ⭐ RS RATING L5 — where a run's newest-bar request withholding rides (non-enumerable): `{bar, codes, sentences,
  *  keys}`, `keys` the plot keys blanked on that bar, or `null` when every column (and every drawing) was. */
 export const RUNTIME_REQUEST_WITHHELD_KEY = '__runtimeRequestWithheld'
+/** ⭐⭐ RULING-ISNEW-CLOSED — the code and sentence a run reading `barstate.isnew` withholds its newest bar under. */
+export const RUNTIME_ISNEW_NEWEST_CODE = 'runtime:isnew-newest'
+export const RUNTIME_ISNEW_NEWEST_SENTENCE = '`barstate.isnew` on the newest bar is not known: TradingView answers it '
+  + 'from whether it still holds that bar live, which this chart is not told (RULING-0927), so that bar is left blank'
 
 /** ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — which outputs a run blanks on its newest bar for the request sites that
  *  cannot know it: `{keys: [plot keys]}` (the union of each site's `newestReach.withheld`), or `{keys: null}` (every
@@ -2813,7 +2831,9 @@ export function probeObjectRuntime(source, specs, opts = {}) {
   // members' drawings with no runtime flag on (master's lane), unlike the run half, whose run
   // is supplied its requested bars (`requestSupply.js`). Lifting it would hand every member a
   // request read through the object reader, a production change of its own.
-  if ((built.ir.requests || []).length) {
+  // ⭐⭐ (2026-12-11) — the pane lane's run is supplied its requests (`runtimeObjectValues`), so only the object
+  // door's check refuses them
+  if ((built.ir.requests || []).length && opts.paneLane !== true) {
     return { ok: false, refusal: { guard: 'runtime:request', message: 'the script requests other bars' } }
   }
   // ⭐ A value that is not of the kind the object pass asked for (a number by
@@ -2887,6 +2907,7 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
   const forming = newestBarIsFormingFrom(ctx)
   const symbol = symbolOf(ctx)
   const key = `${tf}|${forming}|${symbolKey(symbol)}|${rt.source.length}|${JSON.stringify(rt.at).length}|${rt.lane === 'pane' ? 'pane' : 'door'}`
+    + (rt.lane === 'pane' ? `|${requestSupplyKey({ source: rt.source }, ctx)}` : '')
   let perBars = _objectMemo.get(rows)
   if (!perBars) { perBars = new Map(); _objectMemo.set(rows, perBars) }
   const memoFor = perBars.get(rt)
@@ -2914,11 +2935,23 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
       return withheld('runtime:build')
     }
     if (!built.ok) return withheld((built.refusal && built.refusal.guard) || 'runtime:build')
-    // ⛔ RS RATING L5 — not lifted: see `probeObjectRuntime` (the object door's master lane)
-    if ((built.ir.requests || []).length) return withheld('runtime:request')
+    // ⛔ RS RATING L5 — not lifted at the OBJECT door (`probeObjectRuntime`: master's lane, no request supply).
+    // ⭐⭐ (2026-12-11, gallery market-direction-ftd) — ON THE PANE LANE (`rt.lane === 'pane'`, behind the runtime
+    // pane's own switch, DIV-4 / BG-STATE) a request IS supplied, exactly as a runtime document's run is
+    // (`runtimeRequestSupply`, the chart's other-symbol cache): a state-coloured `bgcolor` whose state reads a
+    // `request.security` painted nothing. A refusal or a wait withholds every colour, by name; never a guess.
+    const paneLane = !!(rt && rt.lane === 'pane')
+    const hasRequests = (built.ir.requests || []).length > 0
+    if (hasRequests && !paneLane) return withheld('runtime:request')
     if ((built.objectAtKinds || []).some((kind, j) => kind !== wantedKind(at[j]))) return withheld('runtime:object-kind')
     let program
     try { program = lowerIrProgram(built.ir) } catch { return withheld('runtime:lower') }
+    let reqSupply = null
+    if (hasRequests) {
+      try { reqSupply = runtimeRequestSupply(program.requests, rows, ctx) } catch { return withheld('runtime:request') }
+      if (!reqSupply || reqSupply.refusal) return withheld((reqSupply && reqSupply.refusal && reqSupply.refusal.guard) || 'runtime:request')
+      if (reqSupply.pending) return withheld(REQUEST_GUARD)
+    }
     const series = ['o', 'h', 'l', 'c', 'v'].map((f) => Float64Array.from(rows.map((b) => b[f])))
     // ⭐⭐ C20 — PER-PASS AND TEXT VALUES ARE READ AT THE END OF EVERY BAR.
     // They ride per-iteration buffers (`vm.js` allocates them ONCE and every bar
@@ -2966,6 +2999,7 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
         columns: program.columns,
         confirmed: forming === false,
         barTimes: rows.map((b) => b.t),
+        ...(reqSupply ? { requestSupply: reqSupply.supply } : {}),
       }, undefined, { budget, ...injectedNow(ctx), ...(hasIters ? { onBar } : {}) })
       return { outputs: res.outputs, snaps, overflow, hits: budget.unmeasured.hits.length }
     }

@@ -1,0 +1,258 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Reply truth B (2026-12-11, REPORT-1200 set A clusters 6 and 11): one 'Not included / approximated:' line for a pasted script opened unchanged while a change was asked and for numbers read from a picture; readable names (a data read by its catalogue words with the ticker wording still recognised, a kept name following the one number an edit moved). Every rule, broken once, must turn its rail red. And the reply's shape (communication): each thing said once, code words in a trader's words, a first build's settings named.",
+  "mutants": [
+    {
+      "id": "RD-1",
+      "mutant": "the door's last step never adds the disclosure line",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            said = reply_voice_disclose.with_disclosures(said, items)",
+      "to": "            said = said",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_picture_turn\"",
+      "expectRed": "test_at_the_door_s_last_step_a_picture_turn"
+    },
+    {
+      "id": "RD-2",
+      "mutant": "a paste whose words only import or load it is read as a change asked",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "        if not head.strip() or _JUST_IMPORT.match(head) or not _CHANGE_ASKED.search(head):",
+      "to": "        if not head.strip() or not _CHANGE_ASKED.search(head):",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_bare_paste_or_an_import\"",
+      "expectRed": "test_CONTROL_a_bare_paste_or_an_import"
+    },
+    {
+      "id": "RD-3",
+      "mutant": "a reply that already says its numbers came from the picture gets the line again",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "        if _PICTURE_SAID.search(own):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-4",
+      "mutant": "the member's own number is said to be read from the picture",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "if n in used and n not in asked and n not in _TRIVIAL]",
+      "to": "if n in used and n not in _TRIVIAL]",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-5",
+      "mutant": "a drawing cap is said to be read from the picture",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "                       and not _CAP_SENTENCE.search(s))",
+      "to": "                       )",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
+      "expectRed": "test_CONTROL_a_reading_already_said"
+    },
+    {
+      "id": "RD-6",
+      "mutant": "a turn with no picture is told its numbers came from one",
+      "file": "api/services/reply_voice_disclose.py",
+      "from": "    if picture:",
+      "to": "    if True:",
+      "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_picture_turn\"",
+      "expectRed": "test_at_the_door_s_last_step_a_picture_turn"
+    },
+    {
+      "id": "RN-1",
+      "mutant": "a data read is named by its ticker again",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "      const words = mode === 'plain' ? dataReadWords(String(node.value || '')) : null",
+      "to": "      const words = null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"UCTA50 reads as the catalogue name\"",
+      "expectRed": "UCTA50 reads as the catalogue name"
+    },
+    {
+      "id": "RN-2",
+      "mutant": "a name saved in the tickers wording is frozen as custom",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy', 'tickers'])",
+      "to": "const OLDER_WORDINGS = Object.freeze(['plain', 'formula', 'legacy'])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"is automatic and moves to the words\"",
+      "expectRed": "is automatic and moves to the words"
+    },
+    {
+      "id": "RN-4",
+      "mutant": "a kept name never follows the number the edit moved",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "    const moved = withNumberMoved(model.name, one)",
+      "to": "    const moved = model.name",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"becomes\"",
+      "expectRed": "becomes"
+    },
+    {
+      "id": "RN-5",
+      "mutant": "a kept label never follows its row's moved number",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "      if (moved !== row.label) row.label = moved",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/derivedName.readableNames.test.js -t \"kept label follows\"",
+      "expectRed": "kept label follows"
+    },
+    {
+      "id": "RS-1",
+      "mutant": "the door's last step never shapes the reply",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "        shaped = reply_voice_shape.shaped(said, message, lane=lane, built=built, first=first)",
+      "to": "        shaped = said",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_first_formula_build_names_its_settings\"",
+      "expectRed": "test_at_the_door_s_last_step_a_first_formula_build_names_its_settings"
+    },
+    {
+      "id": "RS-2",
+      "mutant": "a repeated sentence is said twice",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "        if any(_same(s, k) for k in kept):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_repeated_sentence_is_said_once\"",
+      "expectRed": "test_THE_FINDING_a_repeated_sentence_is_said_once"
+    },
+    {
+      "id": "RS-3",
+      "mutant": "an omission list said twice is said twice",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "            if items and all(_words(i) <= _words(said) for i in items):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_an_omission_list_said_twice\"",
+      "expectRed": "test_THE_FINDING_an_omission_list_said_twice"
+    },
+    {
+      "id": "RS-4",
+      "mutant": "code words reach the member",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "        out = plain_code_words(out, message)",
+      "to": "        out = out",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_repeated_sentence_is_said_once\"",
+      "expectRed": "test_THE_FINDING_a_repeated_sentence_is_said_once"
+    },
+    {
+      "id": "RS-5",
+      "mutant": "a code word the member used is swapped anyway",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "        if token and token.group(0).lower() in asked:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_code_word_the_member_used\"",
+      "expectRed": "test_CONTROL_a_code_word_the_member_used"
+    },
+    {
+      "id": "RS-6",
+      "mutant": "a reply that names its settings gets a second settings line",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "    if not isinstance(said, str) or not said.strip() or _SETTINGS.search(said):",
+      "to": "    if not isinstance(said, str) or not said.strip():",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reply_that_already_names_its_settings\"",
+      "expectRed": "test_CONTROL_a_reply_that_already_names_its_settings"
+    },
+    {
+      "id": "RS-7",
+      "mutant": "an edit's reply gets the settings line too",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "        if first and lane is not None:",
+      "to": "        if lane is not None:",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reply_that_already_names_its_settings\"",
+      "expectRed": "test_CONTROL_a_reply_that_already_names_its_settings"
+    },
+    {
+      "id": "RS-8",
+      "mutant": "a zero line is named as a setting",
+      "file": "api/services/reply_voice_shape.py",
+      "from": "            vals = [v for v in vals if v != 0]             # a zero line is a reference, not a number to tune",
+      "to": "            vals = vals",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_first_build_that_names_no_setting\"",
+      "expectRed": "test_THE_FINDING_a_first_build_that_names_no_setting"
+    },
+    {
+      "id": "RS-9",
+      "mutant": "the shape rule never reaches the prompts",
+      "file": "api/services/reply_voice.py",
+      "from": "SCRIPT_REPLY_RULES = \" \".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))",
+      "to": "SCRIPT_REPLY_RULES = \" \".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE))",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_RULE\"",
+      "expectRed": "test_THE_RULE"
+    },
+    {
+      "id": "RS-10",
+      "mutant": "a Pine read is said at a timeframe it does not read",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            said = reply_claims.timeframe_corrected(said, built, lane)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_a_pine_read\"",
+      "expectRed": "test_at_the_door_s_last_step_a_pine_read"
+    },
+    {
+      "id": "RS-11",
+      "mutant": "a read of the chart's timeframe is taken for a daily read",
+      "file": "api/services/reply_claims.py",
+      "from": "        word = \"chart\" if tf == \"\" else _TF_WORDS.get(tf.upper())",
+      "to": "        word = \"daily\" if tf == \"\" else _TF_WORDS.get(tf.upper())",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_read_of_the_chart\"",
+      "expectRed": "test_THE_FINDING_a_read_of_the_chart"
+    },
+    {
+      "id": "RS-13",
+      "mutant": "a JavaScript or formula read's own timeframe is never read",
+      "file": "api/services/reply_claims.py",
+      "from": "        found = [(m.group(1), m.group(2) or \"\") for m in _JS_READ.finditer(re.sub(r\"//[^\\n]*\", \"\", source))]",
+      "to": "        found = []",
+      "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_every_lane_says\"",
+      "expectRed": "test_THE_FINDING_every_lane_says"
+    },
+    {
+      "id": "RX-1",
+      "mutant": "a rename the patch never made stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and ops is not None and not renamed and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_rename\"",
+      "expectRed": "test_THE_FINDING_a_rename"
+    },
+    {
+      "id": "RX-2",
+      "mutant": "a live update said over session data stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and data_read and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_live_update\"",
+      "expectRed": "test_THE_FINDING_a_live_update"
+    },
+    {
+      "id": "RX-3",
+      "mutant": "a TradingView match with no reference stands",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and lane in (\"pine\", \"js\") and not backed and _claim_said(s, m.start()):",
+      "to": "            if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_tradingview_match\"",
+      "expectRed": "test_THE_FINDING_a_tradingview_match"
+    },
+    {
+      "id": "RX-4",
+      "mutant": "a checked reference is ignored",
+      "file": "api/services/reply_claims.py",
+      "from": "        backed = isinstance(script, Mapping) and bool(script.get(\"reference\"))",
+      "to": "        backed = False",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_tradingview_match\"",
+      "expectRed": "test_THE_FINDING_a_tradingview_match"
+    },
+    {
+      "id": "RX-5",
+      "mutant": "the engine's note that it drew none is never read",
+      "file": "api/services/reply_claims.py",
+      "from": "        if whole and whole.group(1) == whole.group(2):",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_the_engine_s_own_note\"",
+      "expectRed": "test_THE_FINDING_the_engine_s_own_note"
+    },
+    {
+      "id": "RX-7",
+      "mutant": "the door's last step never reads build-fact claims",
+      "file": "api/services/reply_voice_truth.py",
+      "from": "            claims += reply_claims.build_fact_claims(said, lane, built, out.get(\"script\"))",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_reply_dishonest_dec11.py -q -p no:cacheprovider -k \"test_at_the_door_s_last_step_the_rename\"",
+      "expectRed": "test_at_the_door_s_last_step_the_rename"
+    }
+  ]
+}

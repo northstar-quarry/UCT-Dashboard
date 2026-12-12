@@ -15,6 +15,9 @@ its pack before our answer, so any other bar corrected here would be painted as 
 the list is logged, dry or not; and not even that where our 5m hold over SHORT less volume than the bar (they may lack
 trades).
 
+A 5m BAR is written on the list's word alone (SMTC 12-07 11:25: our own 5m had the print too), and first: the 15m over
+it is then made of it.
+
 WHEN. Once a night after the night fill, the leader only, 20:00 to 04:00 ET, after the split check.
 ONE SWITCH: BARS_OWN_WICKS = "dry" (default: every ticker; logs each bar as it is and as it would be, a listed one as
 LISTED) | "1" (the listed tickers) | "undo" (puts back, once, every bar it wrote that is still as written) | "0" (off).
@@ -50,7 +53,7 @@ def listed(lo: int, hi: int) -> dict:
     """{(ticker, tf, start, its four wrong prices, its four right ones)} of the packs' list in [lo, hi), by ticker."""
     from api.services import ffseed_known_wrong as kw
     out: dict = {}
-    for tf in STEPS:
+    for tf in ("5", *STEPS):
         for sym, rows in (kw._load(kw.PATH)["fix"].get(tf) or {}).items():
             for t, old, new in rows:
                 if lo <= t < hi:
@@ -60,6 +63,17 @@ def listed(lo: int, hi: int) -> dict:
 
 def _four(b) -> tuple:
     return tuple(round(float(x), 4) for x in b[:4])
+
+
+def fives(sym: str, lo: int, hi: int, known=()) -> dict:
+    """`found`, for the listed 5m bars that are still exactly as listed."""
+    from api.services import bars_live_store as bls
+    out = []
+    for tf, t, old, new in sorted(known):
+        r = bls._stored_rows(sym, "5", t, t + 300).get(t) if tf == "5" else None
+        if r and None not in r[1:6] and _four(r[1:6]) == old:
+            out.append((t, tuple(r[1:6]), (*new, r[5])))
+    return {"5": out} if out else {}
 
 
 def found(sym: str, lo: int, hi: int, known=()) -> dict:
@@ -115,26 +129,28 @@ def run(night: int, clock=None) -> dict:
             break
         busy = time.thread_time()
         try:
-            known = names.get(sym, set())
-            got = found(sym, lo, hi, known)
-            for tf, rows in got.items():
-                ours = [x for x in rows if (tf, x[0], _four(x[1]), _four(x[2])) in known]
-                for x in rows:
-                    if x in ours or _state["bars"] < LOG_BARS:
-                        _log.warning("[own-wicks]%s%s %s %sm %s: %s -> %s", "" if how == "on" else " (dry)",
-                                     " LISTED" if x in ours else "", sym, tf,
-                                     datetime.fromtimestamp(x[0], vc._ET).strftime("%Y-%m-%d %H:%M ET"),
-                                     vc._words(x[1]), vc._words(x[2]))
-                    _state["bars"] += 1
-                    _state["listed"] += x in ours
-                if how == "on" and ours:
-                    with open(_path(_LOG_FILE), "a", encoding="utf-8") as f:       # first: what it may have to put back
-                        f.write("".join(json.dumps([sym, tf, *x]) + "\n" for x in ours))
-                    _state["written"] += vc._swap(sym, tf, ours)
-            if got:
+            known, tfs = names.get(sym, set()), set()
+            for find in (fives, found):                        # (the 5m first: the longer bars are judged by it)
+                got = find(sym, lo, hi, known)
+                tfs.update(got)
+                for tf, rows in got.items():
+                    ours = [x for x in rows if (tf, x[0], _four(x[1]), _four(x[2])) in known]
+                    for x in rows:
+                        if x in ours or _state["bars"] < LOG_BARS:
+                            _log.warning("[own-wicks]%s%s %s %sm %s: %s -> %s", "" if how == "on" else " (dry)",
+                                         " LISTED" if x in ours else "", sym, tf,
+                                         datetime.fromtimestamp(x[0], vc._ET).strftime("%Y-%m-%d %H:%M ET"),
+                                         vc._words(x[1]), vc._words(x[2]))
+                        _state["bars"] += 1
+                        _state["listed"] += x in ours
+                    if how == "on" and ours:
+                        with open(_path(_LOG_FILE), "a", encoding="utf-8") as f:   # first: what it may have to put back
+                            f.write("".join(json.dumps([sym, tf, *x]) + "\n" for x in ours))
+                        _state["written"] += vc._swap(sym, tf, ours)
+            if tfs:
                 _state["tickers"] += 1
                 if how == "on":
-                    ish._invalidate_served_caches(sym, sorted(got))
+                    ish._invalidate_served_caches(sym, sorted(tfs))
         except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its bars as they are
             _log.info("[own-wicks] %s: %s", sym, type(e).__name__)
         time.sleep(vc.REST * (time.thread_time() - busy))

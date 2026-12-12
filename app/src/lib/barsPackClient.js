@@ -32,9 +32,11 @@
  * total outage.
  */
 import { afterFirstChartPaint } from './firstChartPaint'
-import { idbApplyDelta, idbCountKeys } from '../utils/barsIDB'
+import { idbApplyDelta, idbCountPresent } from '../utils/barsIDB'
+import { cachedUniverseSample } from './tickerUniverse'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
+import { packsSkipped } from './lightPacks'
 // The worker client loads on the first pack job, so it stays off the page's first-open bytes.
 let _packClientP = null
 const _packClient = () => (_packClientP ||= import('./barsPackWorkerClient').then((m) => m.packWorkerClient()))
@@ -68,6 +70,18 @@ const PACK_DAILY = {
   hotVersionKey: 'barspack.hotVersion',
   ingestBatchSize: 60, ingestYield: true,
   presenceSuffix: '_D',   // one `${sym}_D` key per universe ticker — see _packDataPresent
+  // (review of #4854) the manifest's own `sample` (the server names built D series); an older server's manifest has none:
+  // then this browser's copy of the universe
+  presenceFrom: 'manifest', presenceFallback: 'universe',
+}
+// ⭐ (2026-12-10) ...AND WHAT A LIGHT BROWSER (lib/lightPacks.js) TAKES OF IT: the nightly delta, never a shard. The delta
+// keeps the tickers its member opened current; they are all it holds, so nothing is ever "missing".
+// ⛔ ITS OWN STAMPS. A browser can be light on one load and not on the next (the rule reads the connection), and a light
+// load vouches only for its delta: stamped under `barspack.version`, the next full load would read its weeks-old pack as
+// current and not download it.
+const PACK_LIGHT = {
+  base: '/api/barspack', versionKey: 'barspack.lightVersion', seedKey: 'barspack.lightSeed',
+  ingestBatchSize: 60, ingestYield: true, light: true,
 }
 // The intraday pack is a large FRESH ingest (5m+60m, whole universe) that runs
 // mid-session the first time it's enabled — so it ingests in SMALL, YIELDING batches so
@@ -81,12 +95,15 @@ const PACK_DAILY = {
 const PACK_BREADTH = {
   base: '/api/breadthpack', versionKey: 'breadthpack.version', seedKey: 'breadthpack.seed',
   ingestBatchSize: 20, ingestYield: true, replaceIfNewer: true,
-  presenceSuffix: '_D',
+  // (review of #4854, M1) its OWN series are the presence sample (the manifest's `sample`), never the stock universe: a light
+  // browser holds no daily pack, and a stock sample would call its breadth pack missing on every load
+  presenceSuffix: '_D', presenceFrom: 'manifest',
 }
 const PACK_INTRADAY = {
   base: '/api/intradaypack', versionKey: 'intradaypack.version', seedKey: 'intradaypack.seed',
   ingestBatchSize: 30, ingestYield: true,
   presenceSuffix: '_5',   // the intraday pack seeds 5m + 60m; count the 5m key per ticker
+  presenceFrom: 'manifest', presenceFallback: 'universe',
 }
 
 // A stamped pack whose stored key count is below this fraction of the manifest's
@@ -115,7 +132,9 @@ export function initBarsPack() {
   Promise.resolve(_oneWindowAtATime('uct-barspack:hot', () => _ingestHotPack(PACK_DAILY))).catch(() => {})
   // Each pack under its own lock (one window at a time, see _oneWindowAtATime), and only after the
   // page's first chart has drawn (see afterFirstChartPaint).
-  afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_DAILY), () => _run(PACK_DAILY))).catch(() => {}) }))
+  const light = packsSkipped()
+  if (light) afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_LIGHT), () => _run(PACK_LIGHT))).catch(() => {}) }))
+  else afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_DAILY), () => _run(PACK_DAILY))).catch(() => {}) }))
   afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_BREADTH), () => _run(PACK_BREADTH))).catch(() => {}) }))
   // Intraday pack RE-ENABLED (2026-08-19). An offline Playwright harness
   // (tools/intraday_repro.py) proved the client path is sound: the prior-session pack
@@ -124,7 +143,7 @@ export function initBarsPack() {
   // — it was the server 5m serve hanging under Massive saturation from over-aggressive
   // prewarming (PREWARM_5M_CAP), now dialed back so 5m serves ~0.15s. The non-blocking
   // ingest below keeps a fresh full ingest from write-locking the store.
-  afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
+  if (!light) afterFirstChartPaint(() => _whenIdle(() => { Promise.resolve(_oneWindowAtATime(packLock(PACK_INTRADAY), () => _run(PACK_INTRADAY))).catch(() => {}) }))
   // ⚡ (2026-12-02, no record read whole) records stored whole before their layout was chunked are rewritten lazily: one
   // key per input-quiet idle slice, in a worker, never at boot (lib/barsLayoutMigrate.js)
   // (a chunk of its own: the walk and the migration are not in the entry chunk)
@@ -192,18 +211,38 @@ function _connectionTooCostly() {
   return false
 }
 
-// Is the pack's pre-seed actually in IDB? The universe pack seeds one
-// `${sym}${cfg.presenceSuffix}` key per ticker, so a stored count well below the
-// manifest's ticker_count means the pre-seed is gone (a stamped-but-failed ingest, or
-// eviction) even though the localStorage version stamp still says "done". In that case
-// the caller re-ingests instead of trusting the stamp. Probe failures / no ticker_count
-// return true (don't force a needless re-download).
+// Is the pack's pre-seed actually in IDB? A stamped pack whose pre-seed is gone (a stamped-but-failed ingest, or eviction)
+// must re-ingest even though the localStorage version stamp still says "done". Probe failures / no ticker_count return true
+// (don't force a needless re-download).
+// ⭐ (2026-12-12) ASKED BY NAME: PRESENCE_SAMPLE names the pack must hold, their `${sym}${cfg.presenceSuffix}` keys counted
+// in one readonly transaction (barsIDB.idbCountPresent). Fewer than half of them present means the pre-seed is gone; half
+// or more, present. (It walked the whole store before: ~30 s of IndexedDB on a profile holding the history lake.)
+//   * every pack: its manifest's `sample` (the server names PRESENCE_SAMPLE series it built, sorted);
+//   * an older server's manifest without one: the daily and intraday packs ask for the universe's busiest tickers from
+//     what this browser already holds (cachedUniverseSample: never a fetch here); breadth asks nothing.
+// Nothing to ask by (no copy of the universe, a manifest without a sample): unverified, so present.
+export const PRESENCE_SAMPLE = 64
+/** (tests) the three packs' configs, as initBarsPack runs them */
+export function __packConfigsForTests() { return { PACK_DAILY, PACK_INTRADAY, PACK_BREADTH } }
+export function _presenceSample(cfg, manifest) {
+  if (cfg.presenceFrom === 'manifest') {
+    const m = manifest && Array.isArray(manifest.sample) ? manifest.sample.filter((x) => typeof x === 'string' && x) : []
+    if (m.length) return m.slice(0, PRESENCE_SAMPLE)
+    // (review of #4854) an older server names no sample: the daily and intraday packs fall back to the universe this browser
+    // holds; breadth (no fallback) is unverified, so present
+    if (cfg.presenceFallback !== 'universe') return []
+  }
+  return cachedUniverseSample(PRESENCE_SAMPLE)
+}
 export async function _packDataPresent(cfg, manifest) {
   const expected = Number(manifest && manifest.ticker_count) || 0
   if (!cfg.presenceSuffix || expected <= 0) return true
   try {
-    const have = await idbCountKeys(cfg.presenceSuffix)
-    return have >= expected * PACK_PRESENCE_MIN_FRACTION
+    const syms = _presenceSample(cfg, manifest)
+    if (!syms.length) return true
+    // (review of #4854) upper-cased as barsIDB `_key` writes them
+    const have = await idbCountPresent(syms.map((s) => `${String(s).toUpperCase()}${cfg.presenceSuffix}`))
+    return have >= syms.length * PACK_PRESENCE_MIN_FRACTION
   } catch { return true }
 }
 
@@ -255,6 +294,7 @@ export async function _run(cfg) {
 
   // Verify the pre-seed is ACTUALLY in IDB (not merely stamped). Computed once and reused
   // for the delta gate below, since a delta can't reconstruct a missing/evicted universe.
+  // (PACK_LIGHT names no key to count, so nothing of it is ever missing)
   const dataPresent = await _packDataPresent(cfg, manifest)
 
   // Already current (same data AND same ticker set) AND the data is really there → skip.
@@ -279,7 +319,7 @@ export async function _run(cfg) {
   const canDelta = localV && manifest.delta && !seedChanged
                    && _daysBetween(localV, version) <= MAX_DELTA_CATCHUP_DAYS
                    && dataPresent
-  const ok = canDelta ? await _ingestDelta(cfg, version) : await _ingestFull(cfg, version, manifest.shards)
+  const ok = canDelta || cfg.light ? await _ingestDelta(cfg, version) : await _ingestFull(cfg, version, manifest.shards)
 
   // Stamp version + seed ONLY on a genuinely complete ingest — _ingestFull returns
   // false on any shard download failure / quota abort / zero rows written, so a run
@@ -392,6 +432,7 @@ async function _ingestDelta(cfg, version) {
                  && Number.isInteger(had.n) && had.n > 0 && had.n < len) ? had.n : 0
   try {
     const res = await idbApplyDelta(start ? entries.slice(start) : entries, {
+      joinOnly: true,   // never across days that neither holds
       onBatch: (done) => _writeDeltaProgress(cfg.versionKey, { layout: DELTA_PROGRESS_LAYOUT, v: version, len, n: start + done }),
     })
     if (!res.aborted) _writeDeltaProgress(cfg.versionKey, null)   // done: the version stamp takes over

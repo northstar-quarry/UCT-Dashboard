@@ -1790,6 +1790,219 @@
     "sha": "d57c5d0dda266f9db7c110ee00558593c76933f8",
     "ran": false
    }
+  },
+  "high-52w-proximity": {
+   "prompt": "Plot, in its own pane, how far the close is below the highest high of the last 252 bars, as a negative percent (0 means at the high). Shade the area between 0 and -15% so names that are close to their highs are easy to spot.",
+   "lane": "formula",
+   "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
+   "graded": {
+    "run": "gallery-e72dad",
+    "score_out_of_100": 85
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "change",
+    "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead.",
+    "turn": "patch",
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "disposition": "change",
+     "ops": [
+      {
+       "op": "create",
+       "name": "Distance from 252-bar high",
+       "placement": "pane",
+       "primary": "dist",
+       "outputs": [
+        {
+         "key": "dist",
+         "label": "% below 252-bar high",
+         "tree": {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "call",
+                "name": "highest",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "num",
+                  "value": 252
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         }
+        },
+        {
+         "key": "zTop",
+         "label": "0%",
+         "tree": {
+          "type": "num",
+          "value": 0
+         },
+         "hidden": true
+        },
+        {
+         "key": "zBot",
+         "label": "-15%",
+         "tree": {
+          "type": "op",
+          "name": "u-",
+          "args": [
+           {
+            "type": "num",
+            "value": 15
+           }
+          ]
+         },
+         "hidden": true
+        }
+       ]
+      },
+      {
+       "op": "set_fill",
+       "output": "zTop",
+       "with": "zBot",
+       "color": "#089981",
+       "opacity": 0.15
+      }
+     ],
+     "assumptions": [
+      {
+       "text": "The lookback is not counting the current bar, UCT's standard. Say otherwise to change it.",
+       "by": "uct"
+      },
+      {
+       "slot": "dist#0.0.1.1",
+       "text": "The window is the last 252 bars including this one, so a bar that sets the high reads 0."
+      }
+     ],
+     "reply": "In its own pane it plots the close against the highest high of the last 252 bars as a negative percent, so 0 means right at that high and -20 means 20% below it. The band from 0 down to -15% is shaded soft green, so names hugging their highs sit inside the shading. The 252 is adjustable in the settings. Want an alert when it crosses back above -15%? Checked on 260 AAPL daily bars: 1 line plots with values and no look-ahead."
+    },
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "e72dadd28bd32c35c26fe0c9a53508b69c856bc0",
+    "ran": true
+   }
+  },
+  "anchored-vwap-earnings": {
+   "prompt": "Draw one anchored VWAP line on the price chart that starts on the bar of the most recent earnings report and runs to the latest bar; nothing is drawn before that bar, and it does not restart at older reports. If the stock has no earnings dates, anchor it once at the single largest-volume bar of the last 63 bars instead, and say which anchor it used in the label.",
+   "lane": "js",
+   "sha": "b561910c27fa9b660d3deb8b3426d7607491fb02",
+   "graded": {
+    "run": "gallery-bo5b",
+    "score_out_of_100": 82
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "js",
+    "reply": "A gold line starts on the bar the most recent earnings report becomes known and runs to the newest bar, averaging each bar's typical price weighted by its volume from that anchor onward; the bars before the anchor are empty, and older reports never restart it. On the newest bar a small tag names the anchor in use. If the symbol has no earnings at all (a fund, an index or a coin), the script instead anchors once at the single largest-volume bar of the last 63 bars and draws that run as a blue chained line with its own tag saying so; the 63-bar fallback window can be changed in the settings. Earnings are known from the session after the report date unless the report came before the open, so on this daily chart the anchor sits on that session; AAPL has earnings, so the gold line is what you will see. Not included: standard-deviation bands around the anchored VWAP. Want bands at one and two standard deviations around it?",
+    "script": {
+     "name": "Anchored VWAP · last earnings",
+     "source": "indicator({\n  name: 'Anchored VWAP · last earnings',\n  pane: 'price',\n  inputs: { fb: { type: 'int', default: 63, min: 5, max: 252, label: 'Fallback lookback (bars)' } },\n  data: ['EV-FRL-D0'],\n  symbols: [],\n  timeframes: [],\n  outputs: { avwap: { type: 'line', label: 'Anchored VWAP', color: '#f0b90b', width: 2 } },\n  compute(bar) {\n    const s = bar.state, n = bar.input.fb, src = (bar.high + bar.low + bar.close) / 3\n    if (!s.P) { s.P = []; s.V = []; s.I = [] }\n    s.P.push(src); s.V.push(bar.volume); s.I.push(bar.index)\n    if (s.P.length > n) { s.P.shift(); s.V.shift(); s.I.shift() }\n    const d = bar.data('EV-FRL-D0')\n    if (s.v === undefined && d !== null && d !== undefined) { s.pv = 0; s.v = 0 }\n    if (s.v !== undefined) { s.pv += src * bar.volume; s.v += bar.volume }\n    const vw = s.v ? s.pv / s.v : null\n    if (bar.isLast) {\n      if (s.v !== undefined) {\n        bar.label('avwap-tag', bar.index, bar.high, 'AVWAP · last earnings', { style: 'down', color: '#f0b90b', textColor: '#000000', size: 'small' })\n      } else {\n        let k = 0\n        for (let i = 1; i < s.V.length; i++) if (s.V[i] > s.V[k]) k = i\n        let pv = 0, vv = 0, prev = null\n        for (let i = k; i < s.P.length; i++) {\n          pv += s.P[i] * s.V[i]; vv += s.V[i]\n          const y = vv ? pv / vv : null\n          if (prev !== null && y !== null) bar.line('fb' + i, s.I[i - 1], prev, s.I[i], y, { color: '#2962ff', width: 2 })\n          prev = y\n        }\n        bar.label('avwap-tag', bar.index, bar.high, 'AVWAP · largest-volume bar (no earnings)', { style: 'down', color: '#2962ff', textColor: '#ffffff', size: 'small' })\n      }\n    }\n    return { avwap: vw }\n  },\n})",
+     "data": [
+      "EV-FRL-D0"
+     ],
+     "round": 0
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "A gold line starts on the bar the most recent earnings report becomes known and runs to the newest bar, averaging each bar's typical price weighted by its volume from that anchor onward; the bars before the anchor are empty, and older reports never restart it. On the newest bar a small tag names the anchor in use. If the symbol has no earnings at all (a fund, an index or a coin), the script instead anchors once at the single largest-volume bar of the last 63 bars and draws that run as a blue chained line with its own tag saying so; the 63-bar fallback window can be changed in the settings. Earnings are known from the session after the report date unless the report came before the open, so on this daily chart the anchor sits on that session; AAPL has earnings, so the gold line is what you will see. Not included: standard-deviation bands around the anchored VWAP. Want bands at one and two standard deviations around it?"
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "b561910c27fa9b660d3deb8b3426d7607491fb02",
+    "ran": false
+   }
+  },
+  "market-direction-ftd": {
+   "prompt": "Using SPY daily bars, build a market direction background with three states. A distribution day is a close down at least 0.2% on volume above the day before and above its 50-day average. Green (confirmed uptrend) from a follow-through day: day 4 or later of a rally attempt, up at least 1.25% on higher volume. Yellow (under pressure) at 5 or more distribution days in 25 sessions; show the count. Red (correction) when SPY closes below the rally-attempt low, or below its 50-day average with 6 or more distribution days. Back to green only at a new follow-through day.",
+   "lane": "js",
+   "sha": "0552261419f72d4f7b80d66bf79fa112b449f6c0",
+   "graded": {
+    "run": "gallery-bo5c",
+    "score_out_of_100": 87
+   },
+   "chart": {
+    "sym": "AAPL",
+    "tf": "D"
+   },
+   "answer": {
+    "ok": true,
+    "disposition": "answer",
+    "turn": "js",
+    "reply": "On every bar it shades the chart's background from SPY's own daily action: green for a confirmed uptrend, yellow when SPY carries 5 or more distribution days in the last 25 sessions, and red for a correction; a teal triangle under the bar marks each follow-through day, and a small table in the top right shows the current state and the distribution-day count. The state machine starts in correction, begins counting a rally attempt on SPY's first up close (its low, or the prior day's if lower, becomes the rally-attempt low), turns green only on a day 4-or-later follow-through, and drops back to red on a close under that rally-attempt low or a close under SPY's 50-day average with 6 or more distribution days — green returns only at a brand-new follow-through day. The distribution-day percent, the 25-session window, the 5 and 6 day thresholds, the follow-through day number and its 1.25% minimum are all settings you can change; the 50-day volume average and 50-day price average lengths are set to 50 and are also changeable. SPY is read at the chart's own timeframe, so keep this on a daily chart for the rules as written. Checked on 260 AAPL daily bars: `Market state` fired 260 times, most recently 3 Dec; `Follow-through day` fired 2 times, most recently 4 Aug.",
+    "script": {
+     "name": "SPY market direction",
+     "source": "indicator({\n  name: 'SPY market direction',\n  pane: 'price',\n  inputs: {\n    distPct: { type: 'float', default: 0.2, min: 0.01, max: 5, label: 'Distribution day % down' },\n    win: { type: 'int', default: 25, min: 5, max: 100, label: 'Distribution window (sessions)' },\n    distYel: { type: 'int', default: 5, min: 1, max: 20, label: 'Under pressure at' },\n    distRed: { type: 'int', default: 6, min: 1, max: 20, label: 'Correction at (with close below MA)' },\n    ftdDay: { type: 'int', default: 4, min: 2, max: 20, label: 'Follow-through day number' },\n    ftdPct: { type: 'float', default: 1.25, min: 0.1, max: 10, label: 'Follow-through % up' },\n    volLen: { type: 'int', default: 50, min: 5, max: 200, label: 'Volume average length' },\n    maLen: { type: 'int', default: 50, min: 5, max: 400, label: 'Price average length' },\n  },\n  data: [],\n  symbols: ['SPY'],\n  timeframes: [],\n  outputs: {\n    bg: { type: 'background', label: 'Market state', color: '#26a69a22' },\n    dist: { type: 'value', label: 'Distribution days' },\n    ftd: { type: 'marker', label: 'Follow-through day', position: 'below', shape: 'triangleUp', color: '#26a69a' },\n  },\n  compute(bar) {\n    const s = bar.state\n    const c = bar.symbol('SPY', 'close'), v = bar.symbol('SPY', 'volume'), lo = bar.symbol('SPY', 'low')\n    bar.set('c', c); bar.set('v', v); bar.set('lo', lo)\n    const ma = bar.ta.sma('c', bar.input.maLen), av = bar.ta.sma('v', bar.input.volLen)\n    const pc = bar.past('c', 1), pv = bar.past('v', 1), pl = bar.past('lo', 1)\n    if (c === null || v === null || lo === null) return { bg: null, dist: null, ftd: false }\n    if (s.d == null) { s.d = []; s.st = 'red'; s.att = null; s.rLow = null }\n    const chg = pc === null ? null : 100 * (c - pc) / pc\n    const hv = pv !== null && v > pv\n    const isD = chg !== null && chg <= -bar.input.distPct && hv && av !== null && v > av\n    s.d.push(isD ? 1 : 0)\n    while (s.d.length > bar.input.win) s.d.shift()\n    const n = s.d.reduce((a, b) => a + b, 0)\n    let ftd = false, justRed = false\n    if (s.st !== 'red') {\n      if ((s.rLow != null && c < s.rLow) || (ma !== null && c < ma && n >= bar.input.distRed)) {\n        s.st = 'red'; s.att = null; justRed = true\n      } else s.st = n >= bar.input.distYel ? 'yellow' : 'green'\n    }\n    if (s.st === 'red' && !justRed) {\n      if (s.att == null) {\n        if (chg !== null && chg > 0) { s.att = 1; s.rLow = Math.min(lo, pl === null ? lo : pl) }\n      } else {\n        s.att += 1\n        if (lo < s.rLow) { s.att = null; s.rLow = null }\n        else if (s.att >= bar.input.ftdDay && chg !== null && chg >= bar.input.ftdPct && hv) {\n          s.st = n >= bar.input.distYel ? 'yellow' : 'green'; s.att = null; ftd = true\n        }\n      }\n    }\n    const col = s.st === 'green' ? '#26a69a26' : s.st === 'yellow' ? '#f0b90b26' : '#ef535026'\n    const word = s.st === 'green' ? 'Confirmed uptrend' : s.st === 'yellow' ? 'Under pressure' : 'Correction'\n    if (bar.isLast) bar.table('mkt', 'top_right', [['SPY state', word], ['Distribution days', String(n)]], { bg: '#1e222d', border: '#787b86' })\n    return { bg: col, dist: n, ftd }\n  },\n})",
+     "data": [],
+     "round": 0
+    },
+    "envelope": {
+     "contract": "uct.authoring.patch/1",
+     "baseRevision": 0,
+     "ops": [],
+     "disposition": "answer",
+     "reply": "On every bar it shades the chart's background from SPY's own daily action: green for a confirmed uptrend, yellow when SPY carries 5 or more distribution days in the last 25 sessions, and red for a correction; a teal triangle under the bar marks each follow-through day, and a small table in the top right shows the current state and the distribution-day count. The state machine starts in correction, begins counting a rally attempt on SPY's first up close (its low, or the prior day's if lower, becomes the rally-attempt low), turns green only on a day 4-or-later follow-through, and drops back to red on a close under that rally-attempt low or a close under SPY's 50-day average with 6 or more distribution days — green returns only at a brand-new follow-through day. The distribution-day percent, the 25-session window, the 5 and 6 day thresholds, the follow-through day number and its 1.25% minimum are all settings you can change; the 50-day volume average and 50-day price average lengths are set to 50 and are also changeable. SPY is read at the chart's own timeframe, so keep this on a daily chart for the rules as written. Checked on 260 AAPL daily bars: `Market state` fired 260 times, most recently 3 Dec; `Follow-through day` fired 2 times, most recently 4 Aug."
+    },
+    "answered_by": "assistant",
+    "not_understood": [],
+    "unavailable": []
+   },
+   "self_verify_baseline": [],
+   "self_verify_at": {
+    "sha": "0552261419f72d4f7b80d66bf79fa112b449f6c0",
+    "ran": true
+   }
   }
  }
 }

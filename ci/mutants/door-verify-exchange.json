@@ -1,0 +1,38 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "door verify: a bare other-symbol Pine read is checked with its exchange; runtime-lane scripts get the supply (2026-12-11).",
+  "mutants": [
+    {
+      "id": "EX-1",
+      "mutant": "the headless context drops exchangeOf",
+      "file": "app/src/components/chart/engine/headlessCompute.js",
+      "from": "    ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
+    },
+    {
+      "id": "EX-2",
+      "mutant": "the server sends no exchanges with the supply",
+      "file": "api/services/door_self_verify.py",
+      "from": "\"cut\": 0, \"otherBars\": other, \"exchanges\": exchanges}) or answer",
+      "to": "\"cut\": 0, \"otherBars\": other}) or answer",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
+    },
+    {
+      "id": "EX-3",
+      "mutant": "a runtime-lane script never names the keys it needs",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "if (keys.length && !isSupplied(req)) return",
+      "to": "if (false) return",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
+    },
+    {
+      "id": "EX-4",
+      "mutant": "the runtime-lane run ignores the supply",
+      "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+      "from": "historyFromListing: true, ...window, ...supply })",
+      "to": "historyFromListing: true, ...window })",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_data_fed.py"
+    }
+  ]
+}

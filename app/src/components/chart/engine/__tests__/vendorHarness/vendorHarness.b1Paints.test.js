@@ -121,7 +121,12 @@ describe('B1 — paints graded against the captures that record them', () => {
     'supertrend-strategy-spy-1d-2026-10-02.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 notReplayed', 'plot_9 withheld'],
     'trend-targets-algoalpha-rddt-1d-2026-10-02.json': ['refused pine:state'],
     'trend-targets-algoalpha-spy-1d-2026-10-02.json': ['refused pine:state'],
-    'vw-bgcolor-barcolor-spy-1d-2026-10-02.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 listing=on', 'plot_0 agree 1800/1800 painted=975', 'plot_1 agree 1800/1800 painted=975', 'plot_4 agree 1800/1800 painted=1800', 'plot_2 agree 1800/1800 painted=975', 'plot_3 withheld', 'plot_5 agree 1800/1800 painted=1800', 'plot_6 agree 1800/1800 painted=975'],
+    // ⭐ BG-STATE (#4803): graded here with the runtime pane OFF, so B2 / B3 (computed colours) are withheld by name and
+  // B1 (a ternary of two literals over a `var` flag) is drawn by the host formula; with the pane on, all three are drawn
+  // and agree on every bar (`vendorHarness.bgStatePaints.test.js`)
+  'vw-bgcolor-state-rddt-1d-2026-12-11.json': ['supply bar0 warmup=0', 'plot_0 agree 685/685 painted=685', 'plot_1 withheld', 'plot_2 withheld'],
+  'vw-bgcolor-state-spy-1d-2026-12-11.json': ['supply bar0 warmup=0', 'plot_0 agree 8526/8526 painted=8526', 'plot_1 withheld', 'plot_2 withheld'],
+  'vw-bgcolor-barcolor-spy-1d-2026-10-02.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 listing=on', 'plot_0 agree 1800/1800 painted=975', 'plot_1 agree 1800/1800 painted=975', 'plot_4 agree 1800/1800 painted=1800', 'plot_2 agree 1800/1800 painted=975', 'plot_3 withheld', 'plot_5 agree 1800/1800 painted=1800', 'plot_6 agree 1800/1800 painted=975'],
     'vw-bgcolor-v4-default-spy-1d-2026-10-02.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 listing=on', 'plot_0 agree 1800/1800 painted=1800', 'plot_1 agree 1800/1800 painted=1800', 'plot_2 agree 1800/1800 painted=975'],
     'vw-deadband-ticks-aapl-1d-2026-09-28.json': ['refused pine:state'],
     'vw-deadband-ticks-brk-a-1d-2026-09-28.json': ['refused pine:state'],
@@ -169,8 +174,10 @@ describe('B1 — paints graded against the captures that record them', () => {
     'inside-bar-boxes-rddt-1d-2026-11-14.json': ['refused pine:reassign'],
     'kalman-psar-backquant-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'kernel-channel-backquant-rddt-1d-2026-11-14.json': ['refused pine:block'],
-    'liquidity-engulfing-displacement-msf-rddt-1d-2026-11-15.json': ['refused pine:builtin'],
-    'liquidity-engulfing-displacement-msf-spy-1d-2026-11-15.json': ['refused pine:builtin'],
+    // RULING-ISNEW-CLOSED (#4873, 2026-12-11): `barstate.isnew` is served (1 on history), so its `pine:builtin` refusal
+    // is gone and its paints agree on every bar.
+    'liquidity-engulfing-displacement-msf-rddt-1d-2026-11-15.json': ['supply bar0 warmup=0', 'plot_12 agree 666/666 painted=62'],
+    'liquidity-engulfing-displacement-msf-spy-1d-2026-11-15.json': ['supply bar0 warmup=0', 'plot_12 agree 8507/8507 painted=851'],
     'machine-learning-lorentzian-classification-21f5ec-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'machine-learning-lorentzian-classification-5c7960-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'machine-learning-moving-average-backquant-rddt-1d-2026-11-14.json': ['refused pine:reassign'],

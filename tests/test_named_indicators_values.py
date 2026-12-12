@@ -1053,6 +1053,11 @@ OTHER.update(OTHER_SWEEP)
 from tests.named_indicators_values_builtin_gaps import OTHER_BUILTIN_GAPS, REFERENCES_BUILTIN_GAPS  # noqa: E402
 REFERENCES.update(REFERENCES_BUILTIN_GAPS)
 OTHER.update(OTHER_BUILTIN_GAPS)
+# ⭐ (2026-12-11, 1,200-idea eval set A class #10) named indicators built as proxies: the WaveTrend Oscillator
+# (`tests/named_indicators_values_classes.py`)
+from tests.named_indicators_values_classes import OTHER_CLASSES, REFERENCES_CLASSES  # noqa: E402
+REFERENCES.update(REFERENCES_CLASSES)
+OTHER.update(OTHER_CLASSES)
 #: (entry, output) pairs whose reference is blank on some compared bars by definition: there the engine must be blank too
 BLANKS = frozenset(BLANKS_SWEEP)
 #: ... and at least this many of the compared bars must still have a value, so agreement is never blank == blank alone

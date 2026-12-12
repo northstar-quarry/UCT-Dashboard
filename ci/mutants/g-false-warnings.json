@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) the self-check never warns of a fault the build does not have.",
+ "mutants": [
+  {
+   "id": "FW-1",
+   "mutant": "only the first name of a const is an alias",
+   "file": "api/services/door_lints.py",
+   "from": "re.findall(r\"\\b(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*[.\\[])\", rest)",
+   "to": "re.findall(r\"\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*\\.)\", rest)",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_SETTING_THE_PROGRAM\"",
+   "expectRed": "test_A_SETTING_THE_PROGRAM"
+  },
+  {
+   "id": "FW-2",
+   "mutant": "settings handed on whole are called inert",
+   "file": "api/services/door_lints.py",
+   "from": "or re.search(rf\"[(,]",
+   "to": "or False and re.search(rf\"[(,]",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_SETTING_THE_PROGRAM\"",
+   "expectRed": "test_A_SETTING_THE_PROGRAM"
+  },
+  {
+   "id": "FW-3",
+   "mutant": "a line held from a signal is not working",
+   "file": "api/services/door_self_verify.py",
+   "from": "            if _follows_events(columns.get(key), signals):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_LINE_HELD\"",
+   "expectRed": "test_A_LINE_HELD"
+  },
+  {
+   "id": "FW-4",
+   "mutant": "any signal excuses a line with missing data",
+   "file": "api/services/door_self_verify.py",
+   "from": "all({i - 1, i, i + 1} & starts for i in begins)",
+   "to": "any({i - 1, i, i + 1} & starts for i in begins)",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_CONTROLS_a_line\"",
+   "expectRed": "test_CONTROLS_a_line"
+  },
+  {
+   "id": "FW-5",
+   "mutant": "a confirmed silence keeps the short run's numbers",
+   "file": "api/services/door_self_verify.py",
+   "from": "[seen.get((f.code, f.key), f) if f.code in SILENCE_CODES else f for f in findings",
+   "to": "[f for f in findings",
+   "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_CONFIRMED\"",
+   "expectRed": "test_A_CONFIRMED"
+  }
+ ]
+}

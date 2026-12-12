@@ -868,6 +868,10 @@
    "call": "barstate.islastconfirmedhistory"
   },
   {
+   "name": "barstate.isnew",
+   "call": "barstate.isnew"
+  },
+  {
    "name": "bbw",
    "call": "bbw(close, 14, 2)"
   },
@@ -1234,6 +1238,10 @@
   {
    "name": "rsi",
    "call": "rsi(close, 14)"
+  },
+  {
+   "name": "session.isfirstbar",
+   "call": "session.isfirstbar"
   },
   {
    "name": "session.isfirstbar_regular",
@@ -1621,7 +1629,8 @@
   "syminfo.session",
   "syminfo.ticker",
   "syminfo.tickerid",
-  "syminfo.timezone"
+  "syminfo.timezone",
+  "syminfo.type"
  ],
  "barstate": [
   "barstate.isconfirmed",
@@ -1629,12 +1638,11 @@
   "barstate.ishistory",
   "barstate.islast",
   "barstate.islastconfirmedhistory",
+  "barstate.isnew",
   "barstate.isrealtime"
  ],
  "refusedNames": [
-  "barstate.isnew",
-  "syminfo.description",
-  "syminfo.type"
+  "syminfo.description"
  ],
  "outputs": [
   {
@@ -1741,8 +1749,8 @@
   },
   {
    "id": "input-time",
-   "state": "not-yet",
-   "standing": true
+   "state": "runs",
+   "standing": false
   },
   {
    "id": "no-plot",

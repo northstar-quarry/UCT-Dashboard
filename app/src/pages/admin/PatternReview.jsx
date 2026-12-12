@@ -176,17 +176,17 @@ function VerdictReview() {
 
               <div className={styles.actions}>
                 <button className={styles.up} disabled={saving === 'feedback'}
-                  onClick={() => sendFeedback('up')}>👍 Agree</button>
+                  onClick={() => sendFeedback('up')}>Agree</button>
                 <button className={styles.down} disabled={saving === 'feedback'}
-                  onClick={() => sendFeedback('down')}>👎 Wrong</button>
+                  onClick={() => sendFeedback('down')}>Wrong</button>
                 {!drawMode ? (
                   <button className={styles.draw} onClick={() => { setDrawMode(true); setDraft([]) }}>
-                    ✏️ Draw the ideal
+                    Draw the ideal
                   </button>
                 ) : (
                   <>
                     <button className={styles.save} disabled={saving === 'exemplar'}
-                      onClick={saveExemplar}>💾 Save as ideal example</button>
+                      onClick={saveExemplar}>Save as ideal example</button>
                     <button className={styles.cancel}
                       onClick={() => { setDrawMode(false); setDraft([]) }}>Cancel</button>
                   </>
@@ -196,7 +196,7 @@ function VerdictReview() {
 
               <Textarea aria-label="Note"
                 className={styles.note}
-                placeholder="Note / insight (saved with feedback and the ideal example)…"
+                placeholder="Note or insight (saved with the feedback and the ideal example)…"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />

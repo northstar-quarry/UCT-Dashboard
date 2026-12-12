@@ -26,7 +26,7 @@
 //     status, meta, identity) and on invalidate; it is never older than the last such change.
 
 import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange } from './reducer'
-import { parseKey, isDateTf } from './types'
+import { parseKey, isDateTf, ACTION } from './types'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
@@ -291,10 +291,32 @@ export function createRegistry({
     onAcquire(fn) { acquireFns.add(fn); return () => { acquireFns.delete(fn) } },
     /** Called with `key` whenever a subscriber is added to it (any `wake`). Returns the unsubscribe. */
     onSubscribe(fn) { subscribeFns.add(fn); return () => { subscribeFns.delete(fn) } },
-    release(key) {
+    /** `soon`: what this allows to go, goes at idle (a subscriber that leaves: see `subscribe`). */
+    release(key, { soon = false } = {}) {
       const e = entries.get(key)
       if (e && e.refs > 0) e.refs--
-      _evict()
+      if (soon) _evictSoon(); else _evict()
+    },
+    /**
+     * ⛔⛔ (2026-12-10, production, after hours: NVDA, ORCL, CSCO 1h shown as ONE candle for 0.1 - 0.3 s, then filled) PIN a held
+     * key a switch is about to show, until the switch ends (the release; `ms` the backstop). Unlike `holdUntilShown`, a
+     * chart on the key already (the hidden layer, which may leave it in the very commit that shows it) changes nothing.
+     */
+    pinFor(key, ms) {
+      const e = entries.get(key)
+      if (!e) return () => {}
+      e.refs++
+      e.used = ++clock
+      let done = false
+      const end = () => {
+        if (done) return
+        done = true
+        try { clearTimer(t) } catch { /* gone */ }
+        if (e.refs > 0) e.refs--
+        _evictSoon()      // (at idle: the chart that shows it subscribes in the task that ends the switch)
+      }
+      const t = setTimer(end, ms)
+      return end
     },
     refs(key) { return entries.get(key)?.refs ?? 0 },
     /** Subscribe to one key's snapshot changes (`wake`: 'all' | 'base' | 'dev', see header).
@@ -340,6 +362,16 @@ export function createRegistry({
       _set(key, e, reduce(e.state, action, ctxFor(key, extraCtx)))
       _evict(key)
       return entries.get(key)?.state ?? null
+    },
+    /**
+     * Keep only the newest `rows` bars of intraday `key` (reducer TRIM_VIEW): a pinned row no chart shows, its deep history
+     * dropped (the neighbour hold, prefetch createNeighborHold). Never an entry a subscriber (a chart, a hidden layer) reads;
+     * the entry is not marked used. Returns whether it changed.
+     */
+    trimView(key, rows) {
+      const e = entries.get(key)
+      if (!e || e.subs.size || !(rows > 0) || e.state.depth <= rows) return false
+      return _set(key, e, reduce(e.state, { type: ACTION.TRIM_VIEW, key, rows }, ctxFor(key)))
     },
     /** Re-derive time-dependent status for every held entry (one clock tick). */
     tick(extraCtx) {
@@ -399,10 +431,39 @@ export function createRegistry({
     recentSymbols() { return recent.slice() },
     /** The bounds this registry evicts by (lib/barBudget.js's ledger reads them). */
     limits() { return { barBudget, maxKeys, recentSymbols } },
+    /**
+     * ⭐ (2026-12-11, the heap measurement: ~480 MB live after a GC on a 4-chart board, the store's rows 214 MB against a
+     * registry share of 800,000 bars, ~96 MB) WHAT THE BARS ARE HELD FOR, each entry counted ONCE, in the first class it is
+     * in: `shown` a chart the member SEES subscribes (`seen(key)`, index.js: not only a hidden layer's), `hidden` only a hidden
+     * layer's (the double buffer's shadow), `handoff` a switch target's hold until its chart subscribes (holdUntilShown),
+     * the caller's own named holds (`holds(key)`, index.js: 'keep' the habit keep, 'live' the neighbor's live watch),
+     * `pinned` every other pin (a prepare's display pin, the neighbor hold's rows and kept rows, an ensure, a read), then the
+     * idle entries no budget protects less: `recent` a recently shown symbol's, `dwell` the dwell's of a symbol no chart
+     * shows, `idle` the rest. Bars, never bytes (lib/barBudget BYTES_PER_BAR prices them). Numbers only.
+     */
+    ledger({ seen = null, holds = null } = {}) {
+      const out = { shown: 0, hidden: 0, handoff: 0, keep: 0, live: 0, pinned: 0, recent: 0, dwell: 0, idle: 0 }
+      const held = new Set()
+      for (const h of handoffs) if (!h.done) held.add(h.key)
+      for (const [key, e] of entries) {
+        let c
+        if (e.subs.size) c = seen && seen(key) === false ? 'hidden' : 'shown'
+        else if (e.refs > 0) {
+          let own = null
+          if (!held.has(key) && holds) { try { own = holds(key) } catch { own = null } }
+          c = held.has(key) ? 'handoff' : (own && own in out ? own : 'pinned')
+        } else if (e.dwell) c = 'dwell'
+        else if (e.shown && recent.includes(parseKey(key)?.sym)) c = 'recent'
+        else c = 'idle'
+        out[c] += e.state.depth
+      }
+      return out
+    },
     stats() {
-      let dwell = 0
-      for (const e of entries.values()) if (e.dwell) dwell++
-      return { keys: entries.size, bars: totalBars, dwell }
+      let dwell = 0, held = 0
+      for (const e of entries.values()) { if (e.dwell) dwell++; if (e.refs > 0 || e.subs.size) held += e.state.depth }
+      // `held`: bars of the entries no budget may drop (a pin or a chart on them); the rest are idle
+      return { keys: entries.size, bars: totalBars, dwell, held }
     },
   }
 }

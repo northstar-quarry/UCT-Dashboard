@@ -6,6 +6,7 @@ import { isHiddenDeskKey } from '../deskKeyGate'
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { useWorkspace } from '../WorkspaceContext'
+import { BoardChartsContext } from '../boardCharts'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import usePreferences from '../../../hooks/usePreferences'
@@ -161,6 +162,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // modal, and the leverage picker routes its symbol change through it so the
   // chart refocuses exactly as a search pick does.
   const paneRef = useRef(null)
+  // The earnings panel's "Show on chart": the Time Navigator's own jump, one stable function (no re-render).
+  const goToDateRef = useRef((ms) => paneRef.current?.goToDate?.(ms))
 
   // ── Multi-tab context ───────────────────────────────────────────────────────
   // A Chart widget can hold multiple INDEPENDENT chart profiles as tabs. Tab 0
@@ -720,6 +723,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           return {
             chartId: r.chartId, tabId: r.tabId, groupKey: r.activeColor,
             symbol: r.symbol, tf: r.tf, cs: r.cs, stored: r.stored ?? null,
+            // T-001: the keys this chart's STORED opts do not have, so an Agent Undo puts them back absent (never as the value
+            // they show). The main tab's tf / settings live in the widget's opts; an added chart tab's live in its own tab
+            // entry (addChartTab always writes both), so it reports only the widget's watermarkPos.
+            absent: (r.isMainTab ? ['tf', 'settings', 'watermarkPos'] : ['watermarkPos']).filter(k => !(k in (r.opts || {}))),
             watermarkPos: r.opts?.watermarkPos ?? null, canvasTheme: r.chartsTheme ?? null,
             // chartFeatures.companyPanel / earningsStrip: the widget's RAW opts.dock (null = never written). The dock is per
             // WIDGET, shared by every chart tab, so `dockTabs` says how many tabs show it.
@@ -783,7 +790,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             else if (r.activeExtra) next = { ...patchChartTab(o, r.activeExtra.id, tabPatch), ...widgetPatch }
             else return false
             if (hasDock && patch.dock == null) delete next.dock
-            r.onOptsChange?.(next)             // ONE write for everything asked of this widget
+            // T-001: an Undo puts never-stored keys back absent (a tab's tf / settings only on the main tab: an added tab reports
+            // only watermarkPos absent, so it is never asked to drop them)
+            for (const k of patch.unset || []) if (k === 'watermarkPos' || r.isMainTab) delete next[k]
+            r.onOptsChange?.(next)            // ONE write for everything asked of this widget
           }
           if (patch.symbol) r.setGroupSym?.(r.activeColor, patch.symbol)
           return true
@@ -1107,12 +1117,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // instead of switching this one. Decided once per widget: a board with no group scope (the drill, the screener), the
   // <Activity> keep-alive, the touch tier, the store off, or the board's shadows all taken -> one pane, as before.
   const boardVisAny = useContext(BoardVisibilityContext)   // any board handle (the <Activity> one too): it must be a layer
+  const boardCharts = useContext(BoardChartsContext)       // the charts THIS board shows (pages/charts/boardCharts.js): the budget
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
+    boardCharts,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
@@ -1285,9 +1297,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             replayCutoff: replayLoad || null,
             // (owner 12-08) the day shown under the step bar: StockChart filters to it; the load day above stays put
             replayViewCutoff: replayCutoff || null,
-            // the step bar (and its playback, its keys, the Agent's door) on the FRONT layer only: a hidden double-buffer
-            // layer holds another symbol, and a second driver would step the shared day from that symbol's bars
-            replayControls: layerIdx == null || layerIdx === db.front ? replayControls : null,
+            // the step bar (and its playback, its keys, the Agent's door) on the FRONT layer only WHILE A REPLAY RUNS: a hidden
+            // double-buffer layer holds another symbol, and a second driver would step the shared day from that symbol's bars.
+            // ⚡ (2026-12-11, a render probe on four linked charts: every flip rendered BOTH layers' StockChart of every widget,
+            // for this prop alone, null on one and the object on the other, swapped by the flip) with no replay running the
+            // two layers hold the same object, so a flip changes no prop. Outside a replay the controls only start one, from
+            // the toolbar's button (on the hidden layer: not on screen) or the Agent, which addresses the front pane.
+            replayControls: !replayOn || layerIdx == null || layerIdx === db.front ? replayControls : null,
             onOpenReplay: openReplay || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
             ...layerAnchorProps(layerIdx != null && layerIdx !== db.front),
@@ -1426,7 +1442,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   return (
     <PaintMemberContext.Provider value={switchMember}>
-      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings}>
+      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
       {db.on ? (
         <div className={dbStyles.slot} data-double-buffer="">
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}

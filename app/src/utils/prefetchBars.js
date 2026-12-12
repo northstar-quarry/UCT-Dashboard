@@ -22,6 +22,7 @@ import { takeBootChartBars } from '../lib/bootChartBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, fullBarsFor } from './barsBackfill'
 import { isDailyTailStale, isDailyTodayCloseProvisionalForPaint, dailyCachePaintVerdict, classifyIntradayTail, isCacheCurrentForView } from './marketSession'
 import { getTodayBar, todayPackUsable } from '../lib/todayPackClient'
+import { packsSkipped } from '../lib/lightPacks'
 
 // ── What ELSE a chart needs for a symbol whose bars are being warmed ─────────────
 // ⚰️ Measured on production 2026-11-12: scanning a warmed list drew the next symbol's
@@ -79,8 +80,9 @@ const fetcher = (url) => {
 // ONLY (no network). The pack fills those tickers into IDB; the visible chart's own
 // SWR fetch is separate and unaffected; once the pack ingests (barspack.version
 // stamped) warming resumes normally for the genuine long tail. A returning user
-// (version already stamped) is never gated.
+// (version already stamped) is never gated. Nor is a browser the pack is not coming to (lib/lightPacks.js).
 export function _packStillIngesting() {
+  if (packsSkipped()) return false
   try { return !localStorage.getItem('barspack.version') } catch { return false }
 }
 
@@ -848,6 +850,7 @@ export function _typedCachePaints(sym, tf, lastT, savedAt) {
 }
 
 function _packStamped() {
+  if (packsSkipped()) return false   // (no pack to vouch for a ticker, whatever an earlier one stamped)
   try { return !!localStorage.getItem('barspack.version') } catch { return false }
 }
 
@@ -1202,7 +1205,7 @@ export function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immedia
     prefetchTickerMeta(sym)
   }
   if (front.length) _idbQueue.unshift(...front) // caller order, at the head
-  if (immediate || (visible && _packStillIngesting())) _idbPump() // rows on screen: now
+  if (immediate || (visible && (packsSkipped() || _packStillIngesting()))) _idbPump() // rows on screen: now
   else _idbKickSoon()
 }
 
@@ -1297,7 +1300,8 @@ export function listPrewarmDisabled() {
 
 export function prewarmVisibleList(tickers, { chartTf = 'D', memTop = 24, cap = 500 } = {}) {
   if (listPrewarmDisabled()) return
-  const list = [...new Set((tickers || []).filter(isBarsSymbol))].slice(0, cap)
+  // (no pack: the rows past the screen are not on the device, and up to `cap` of them would go to the origin)
+  const list = [...new Set((tickers || []).filter(isBarsSymbol))].slice(0, packsSkipped() ? memTop : cap)
   if (!list.length) return
   // Warm ONLY the on-screen timeframe(s) for the whole list — that's what's scrolled.
   //

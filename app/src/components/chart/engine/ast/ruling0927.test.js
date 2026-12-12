@@ -7,8 +7,10 @@
 // to the capture that decides it; `docs/pine/evidence/2026-11-07-ruling-0927/EVIDENCE.md`
 // records them.
 //
-//   barstate.isnew          stays REFUSED, with the reason the captures give (newest bar
-//                           undetermined from our inputs)
+//   barstate.isnew          stayed REFUSED, with the reason the captures give (newest bar
+//                           undetermined from our inputs). ⭐ RULING-ISNEW-CLOSED (2026-12-11,
+//                           option 2) serves HISTORY (1 on every closed bar, the tail below)
+//                           and keeps the newest bar BLANK for this ruling's reason.
 //   input.time              SERVED at its default on the translator lanes (T16, every bar)
 //   ta.nvi / ta.pvi         served on the pane, refused on a screen (already ruled; pinned)
 //   time(<session>) on 1D   served on the pane, refused on a screen (already ruled; pinned)
@@ -19,6 +21,7 @@ import { translatePine } from './pine.js'
 import { interpret } from './interpret.js'
 import { parseFormula } from './parse.js'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtime/runtimeColumns.js'
+import { computeClock, BARSTATE_MODE_VENDOR } from '../../indicators.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const VENDOR = path.join(REPO, 'tests', 'fixtures', 'vendor')
@@ -61,15 +64,35 @@ describe('barstate.isnew: the captures fix history and leave the newest bar open
     expect(new Set(rows.map((r) => r.symbol + r.tf + r.chartSession)).size).toBe(1)
   })
 
-  it('so it stays refused by name on the pane, the screen and the runtime lane, citing the ruling', () => {
+  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): the history half is witnessed, so it is served; the
+  // newest bar is the half this describe block shows undetermined, so it stays BLANK.
+  it('so the pane, the screen and the runtime lane serve history as the capture reads it and blank the newest bar', () => {
+    const d = load('barstate-full-spy-1d-closed-2026-09-10.json')
+    const col = 1 + d.columns.indexOf('N25_isnew')
+    const tail = d.payload.tail
+    const bars = tail.map((r) => ({ t: r[0], o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
+    const want = tail.map((r, i) => (i < tail.length - 1 ? r[col] : null))
+    const asCol = (xs) => Array.from(xs, (x) => (Number.isNaN(x) ? null : x))
     const src = `${V5}plot(barstate.isnew ? 1 : 0)\nplot(close)\n`
     for (const t of [pane(src), screen(src)]) {
-      expect(refusalText(t)).toMatch(/barstate\.isnew[\s\S]*RULING-0927/)
-      expect(refusalText(t)).toMatch(/per-tick/)
+      expect(refusalText(t), 'isnew refused').toBe('')
+      expect(asCol(interpret(t.outputs[0].ast, bars, {}, undefined, undefined, CLOSED)), 'translator lane').toEqual(want)
     }
-    let err = null
-    try { computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), [{ t: 1700000000, o: 1, h: 1, l: 1, c: 1, v: 1 }], CLOSED) } catch (e) { err = e }
-    expect(err && String(err.message)).toMatch(/RULING-0927/)
+    const out = computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), bars, CLOSED)
+    expect(asCol(out.a), 'runtime lane').toEqual(want)
+    // non-vacuity: the capture's history really is 1 and its newest bar is the 0 we withhold
+    expect(want.slice(0, -1)).toEqual([1, 1, 1, 1])
+    expect(tail[tail.length - 1][col]).toBe(0)
+  })
+
+  it('vendor barstate mode serves the same column: history 1, the newest bar blank at every instant', () => {
+    const bars = Array.from({ length: 4 }, (_, i) => ({ t: 1788442200 + i * 86400, o: 1, h: 2, l: 0, c: 1, v: 1 }))
+    for (const historical of [false, true]) {
+      for (const confirmed of [false, true]) {
+        const c = computeClock(bars, 'D', false, { mode: BARSTATE_MODE_VENDOR, confirmed, historical })
+        expect(Array.from(c.isnew, (x) => (Number.isNaN(x) ? null : x)), `${historical}/${confirmed}`).toEqual([1, 1, 1, null])
+      }
+    }
   })
 })
 
@@ -201,9 +224,11 @@ plot(s / 86400000.0)
     // ⚰️ RULING-0927 r3 (2026-12-10): "18 May 2022 00:00", "2024-01-01", "2022-05-18T00:00:00", "… GMT+10" and
     // "… 00:00:00 +0000" stood here; each is captured now (EVIDENCE.md, 2026-12-10) and serves (below). What a
     // capture does not hold still refuses:
-    ['timestamp("2022-05-18 00:00")', /not written in the captured form/],
-    ['timestamp("2022-05-18T00:00:00Z")', /not written in the captured form/],
-    ['timestamp("18 May 2022 00:00 -0500")', /not written in the captured form/],
+    // (the spellings capture, 2026-12-10: "2022-05-18 00:00" and "18 May 2022 00:00 -0500" serve now; an ISO `Z`
+    // is a TradingView compile error, refused with that witness)
+    ['timestamp("2022-05-18 00:00-04:00")', /not written in the captured form/],
+    ['timestamp("2022-05-18T00:00:00-0400")', /not written in the captured form/],
+    ['timestamp("2022-05-18T00:00:00Z")', /does not compile/],
     // r3: a timezone argument is a TradingView COMPILE error as a default (`vw-input-time-forms-tzarg-spy-d.json`)
     ['timestamp("UTC", 2022, 5, 18, 0, 0)', /does not compile/],
     // ⚰️ C1 (engine 84, coordinator ruling 2026-11-19): `timestamp("UTC", …)` and a literal count of milliseconds

@@ -47,7 +47,7 @@ describe('PatternReview', () => {
 
   it('posts feedback when clicking 👍 Agree', async () => {
     renderWithProviders(<PatternReview />)
-    fireEvent.click(screen.getByText('👍 Agree'))
+    fireEvent.click(screen.getByText('Agree'))
     expect(global.fetch).toHaveBeenCalledWith(
       '/api/patterns/feedback',
       expect.objectContaining({ method: 'POST' }),
@@ -56,7 +56,7 @@ describe('PatternReview', () => {
 
   it('enters draw mode and offers Save as ideal example', () => {
     renderWithProviders(<PatternReview />)
-    fireEvent.click(screen.getByText('✏️ Draw the ideal'))
-    expect(screen.getByText('💾 Save as ideal example')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Draw the ideal'))
+    expect(screen.getByText('Save as ideal example')).toBeInTheDocument()
   })
 })

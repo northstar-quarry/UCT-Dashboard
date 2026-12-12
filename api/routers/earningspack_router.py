@@ -3,6 +3,9 @@
   GET /api/earningspack/manifest          which version and shards exist ({"available": false}
                                           until the worker has published one). Short cache.
   GET /api/earningspack/changed           companies whose numbers moved since the pack was built.
+  GET /api/earningspack/coverage          ADMIN: tonight's coverage report and its history.
+  GET /api/earningspack/tonight           ADMIN: the report-night board (newswire, vendor, table, late).
+  POST /api/earningspack/rebuild/{t}      ADMIN: rebuild one company now (the scorecard's automatic fix).
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
@@ -16,7 +19,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from api.bars_auth import require_bars_access
-from api.services import data_sync, earnings_live, earnings_pack
+from api.middleware.auth_middleware import require_admin
+from api.services import data_sync, earnings_coverage, earnings_flash, earnings_live, earnings_pack
 
 router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
 
@@ -52,11 +56,44 @@ def manifest(_access: dict = Depends(require_bars_access)):
     return Response(content=body, media_type="application/json", headers=_MANIFEST_HEADERS)
 
 
+@router.get("/coverage")
+def coverage(_admin: dict = Depends(require_admin)):
+    """Every company complete, noted or missing with its reason; the totals day by day."""
+    return Response(json.dumps(earnings_coverage.current()), media_type="application/json", headers=_NO_CACHE)
+
+
+@router.get("/tonight")
+def tonight(day: str | None = None, _admin: dict = Depends(require_admin)):
+    """Every company that reported on `day` (ET, default today): when each source had it, and the late."""
+    from datetime import date, datetime
+    try:
+        day = date.fromisoformat(day).isoformat() if day else datetime.now(earnings_live._ET).date().isoformat()
+    except ValueError:
+        return Response(json.dumps({"error": "day is YYYY-MM-DD"}), status_code=400, media_type="application/json")
+    return Response(json.dumps(earnings_live.board(day)), media_type="application/json", headers=_NO_CACHE)
+
+
+@router.post("/rebuild/{ticker}")
+def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
+    """ADMIN: rebuild one company's record now, from every source, and keep it if it is whole (the
+    held record stays when the build fails). The scorecard's automatic fix: a figure that disagrees
+    with the filing is rebuilt once and checked again."""
+    from api.services import earnings_intel as ei
+    sym = (ticker or "").upper().strip()
+    if not sym or len(sym) > 12 or not all(c.isalnum() or c in ".-" for c in sym):
+        return Response(json.dumps({"error": "bad ticker"}), status_code=400, media_type="application/json")
+    fresh = ei.refresh_earnings(sym)
+    body = {"ticker": sym, "rebuilt": fresh is not None,
+            "retrieved_at": ((fresh or {}).get("meta") or {}).get("retrieved_at")}
+    return Response(json.dumps(body), media_type="application/json", headers=_NO_CACHE)
+
+
 @router.get("/changed")
 def changed(since: float = 0, _access: dict = Depends(require_bars_access)):
     """{symbol: when its record was rebuilt} for every company that has reported since `since`.
-    A page asks every half minute; from memory, and almost always empty."""
-    return Response(content=json.dumps({"changed": earnings_live.changed(since)}),
+    And {symbol: preliminary quarter} for each whose result only the newswire has so far.
+    Asked several times a minute; from memory, and almost always empty."""
+    return Response(content=json.dumps({"changed": earnings_live.changed(since), "flash": earnings_flash.current()}),
                     media_type="application/json", headers=_NO_CACHE)
 
 

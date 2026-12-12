@@ -60,6 +60,15 @@ export const quartersCurrency = intel => intel?.quarters_currency ?? intel?.curr
 // symbol on EPS: EPS sources do not all state a currency, so a "$" would be a guess.
 export const epsIn = (v, ccy) => isForeignCurrency(ccy) ? fmtEps(v).replace('$', '') : fmtEps(v)
 export const salesIn = (v, ccy) => relabelDollarText(fmtSales(v), ccy)
+// Sales to the nearest $10K at any size ("$320.94M", "$391.03512B"), where a rounded figure
+// would hide the difference (a revision). Through the shared formatter: one unit grammar.
+const EXACT_SALES_TIERS = [
+  { at: 1e12, suffix: 'T', decimals: 8 },
+  { at: 1e9, suffix: 'B', decimals: 5 },
+  { at: 1e6, suffix: 'M', decimals: 2 },
+]
+export const exactSalesIn = (v, ccy) => relabelDollarText(
+  formatCompact(v, { tiers: EXACT_SALES_TIERS, prefix: '$', trim: true, fixedUnit: true, promote: false }), ccy)
 
 /** A growth percentage. Four figures and up compress to "+1.4K%" so the column
  *  never has to widen for a hypergrowth quarter. */
@@ -85,6 +94,31 @@ export function fmtDateLong(iso) {
   return Number.isNaN(d.getTime()) ? null
     : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 }
+
+/**
+ * A twice-a-year reporter's latest half, from its own release, when it is newer than the table
+ * (`intel.half_year`, earnings_half.py): one line under the reported rows, never a row of its own,
+ * because six months are not a quarter. Figures are US dollars as the release prints them; a
+ * release read without a figure we could take is still named, by its date and address.
+ */
+export function halfYearNote(intel) {
+  const h = intel?.half_year
+  if (!h?.period_end) return null
+  const parts = []
+  if (h.revenue != null) parts.push(`sales ${exactSalesIn(h.revenue, 'USD')}`)
+  if (h.eps != null) parts.push(`EPS ${fmtEps(h.eps)}`)
+  const filed = fmtDateShort(h.filed)
+  const head = `Six months to ${fmtDateLong(h.period_end)}`
+  return {
+    text: parts.length
+      ? `${head}: ${parts.join(', ')}, from the company's own release${filed ? ` (${filed})` : ''}.`
+      : `${head}: reported in the company's release${filed ? ` of ${filed}` : ''}, which prints its figures only in tables.`,
+    url: h.url || null,
+  }
+}
+
+/** The name of one period in the table's first column: a twice-a-year reporter's are halves. */
+export const periodWord = intel => (intel?.period_months === 6 ? 'Half' : 'Quarter')
 
 /** "FY2026 Q3" → "FY26 Q3" — the narrow-panel form. The fiscal year still reads
  *  unambiguously; only the century goes. */
@@ -190,15 +224,16 @@ function accelerating(q, t) {
 }
 
 /** Is there a spread of estimates behind this consensus, not one analyst's number? */
-const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1
+const hasRange = q => q.eps_analysts > 1 || q.revenue_analysts > 1 || q.guide_eps != null || q.guide_revenue != null
 
 const SHARES_TIERS = [{ at: 1e9, suffix: 'B', decimals: 2 }, { at: 1e6, suffix: 'M', decimals: 1 }]
 
 /** What the filing for a period says beyond EPS and sales. */
 function profitFacts(q, ccy) {
   const out = []
+  if (q.eps_gaap != null && q.eps_gaap !== q.eps && q.eps_gaap !== q.eps_actual) out.push({ k: 'GAAP EPS', v: epsIn(q.eps_gaap, ccy) })
   for (const [k, field] of [['Gross margin', 'gross_margin_pct'], ['Operating margin', 'operating_margin_pct'],
-    ['Net margin', 'net_margin_pct']]) {
+    ['Net margin', 'net_margin_pct'], ['Return on equity', 'roe_pct']]) {
     if (q[field] != null) out.push({ k, v: `${Number(q[field]).toFixed(1)}%` })
   }
   if (q.free_cash_flow != null) out.push({ k: 'Free cash flow', v: salesIn(q.free_cash_flow, ccy) })
@@ -217,16 +252,21 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     key: `${estimate ? 'e' : 'q'}-${q.fiscal_year}-${q.fiscal_quarter}`,
     label: q.label || '—',
     estimate,
+    preliminary: !!q.preliminary,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
     sales: salesIn(sales, ccy),
+    // Sales the company filed under no matching revenue line: flagged on the cell, with the filed figure.
+    salesFlag: !estimate && q.sales_filed != null && q.revenue_actual != null
+      ? `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}: a different definition of sales`
+      : null,
     salesGrowth,
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
-    accelerating: !estimate && growth !== 'qoq' && accelerating(q, t),
+    accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
     expandable: !estimate || hasRange(q),
     source: q,
@@ -308,12 +348,15 @@ export function buildRows(intel, mode = 'quarterly', limit = 8, growth = 'yoy') 
     return rows
   }
 
-  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b))
+  const { flash } = intel
+  // The newswire's quarter is the latest result until the record has it, so it is no longer expected.
+  const est = [...(intel.estimates || [])].sort((a, b) => at(a) - at(b)).filter(q => !flash || at(q) !== at(flash))
   const rep = intel.quarters || []
   const ctx = {
     ccy: quartersCurrency(intel), growth, t: timeline(intel),
     moves: new Map((intel.reaction?.events || []).filter(Boolean).map(e => [e.quarter, e.reaction_pct])),
   }
+  if (flash) rows.push(quarterRow(flash, { ...ctx, estimate: false }))
   rep.slice(0, limit).forEach(q => rows.push(quarterRow(q, { ...ctx, estimate: false })))
   if (est.length) {
     rows.push(section('Estimates'))
@@ -359,6 +402,61 @@ export function barsModel(intel, field) {
   return bars.map(b => ({ ...b, h: (b.v || 0) / top }))
 }
 
+// ── export ──────────────────────────────────────────────────────────────────
+const cellText = c => (c ? c.text : '')
+const asNumber = text => {
+  if (!text) return ''
+  const n = Number(String(text).replace('\u2212', '-').replace('%', '').replace('+', ''))
+  return Number.isFinite(n) ? n : ''
+}
+const round = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(d)) : '')
+
+/**
+ * The whole table as text, every period on record (not only the rows on screen).
+ *
+ * `tsv`: what the table shows, cell for cell, tab-separated, so it pastes into a spreadsheet as a
+ * table. `csv`: the same rows as plain numbers (EPS and sales unrounded, growth and surprises in
+ * percent), for working with; a growth that is a state rather than a rate (turned profitable) is
+ * its words. Estimates are marked in their own column; nothing is left for the reader to infer.
+ */
+export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
+  const annual = mode === 'annual'
+  const rows = buildRows(intel, mode, 1000, growth).filter(r => r.kind === 'row')
+  const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
+  const head = annual
+    ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
+    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
+  const type = r => (r.estimate ? 'Estimate' : r.preliminary ? 'Preliminary' : 'Reported')
+  const shown = rows.map(r => annual
+    ? [r.label, type(r), r.eps, cellText(r.epsGrowth), r.sales, cellText(r.salesGrowth)]
+    : [r.label, type(r), r.source?.report_date || '', r.eps, cellText(r.epsGrowth), r.sales,
+       cellText(r.salesGrowth), cellText(r.epsSurprise), cellText(r.salesSurprise), cellText(r.reaction)])
+  const growthNum = c => (c && c.semantic ? c.text : asNumber(cellText(c)))
+  const raw = rows.map(r => {
+    const q = r.source || {}
+    const eps = annual ? q.eps : r.estimate ? q.eps_estimate : q.eps_actual
+    const sales = annual ? q.revenue : r.estimate ? q.revenue_estimate : q.revenue_actual
+    // Growth from the record itself where the view is year over year (unrounded), else the cell.
+    const yoy = !annual && g === 'YoY'
+    const eg = yoy ? (q.eps_yoy_pct != null ? round(q.eps_yoy_pct, 2) : growthNum(r.epsGrowth)) : growthNum(r.epsGrowth)
+    const sg = yoy ? (q.rev_yoy_pct != null ? round(q.rev_yoy_pct, 2) : growthNum(r.salesGrowth)) : growthNum(r.salesGrowth)
+    return annual
+      ? [r.label, type(r), eps ?? '', eg, sales ?? '', sg]
+      : [r.label, type(r), q.report_date || '', eps ?? '', eg, sales ?? '', sg,
+         r.estimate ? '' : round(q.eps_surprise_pct, 2), r.estimate ? '' : round(q.rev_surprise_pct, 2),
+         asNumber(cellText(r.reaction))]
+  })
+  const csvCell = v => {
+    const t = String(v ?? '')
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  const currency = (annual ? intel?.currency : quartersCurrency(intel)) || ''
+  return {
+    tsv: [head, ...shown].map(r => r.map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n'),
+    csv: [[...head, 'Currency'], ...raw.map(r => [...r, currency])].map(r => r.map(csvCell).join(',')).join('\n'),
+  }
+}
+
 /** How many reported quarters exist beyond the current limit. Quarterly only —
  *  the annual history is never truncated. */
 export function hiddenCount(intel, mode, limit) {
@@ -398,6 +496,11 @@ export function qualityFacts(intel) {
   const r = accel(s.rev_accel_quarters, s.rev_trend, 'Sales acceleration')
   if (e) out.push(e)
   if (r) out.push(r)
+
+  for (const [n, what] of [[s.eps_25_quarters, 'EPS'], [s.rev_25_quarters, 'Sales']]) {
+    if (n >= 2) out.push({ key: `25-${what}`, label: `${what} up 25% or more`, value: `${n} straight`, tone: 'up',
+      hint: `Latest quarters in a row in which ${what === 'EPS' ? 'EPS' : 'sales'} grew at least 25% on the year before.` })
+  }
 
   if (s.eps_beats_of >= MIN_BEAT_SAMPLE) {
     out.push({
@@ -442,6 +545,11 @@ export function qualityFacts(intel) {
       hint: 'Change in net margin against the same fiscal quarter one year earlier, in percentage points.',
     })
   }
+  if (s.roe_pct != null) {
+    out.push({ key: 'roe', label: 'Return on equity', value: `${Number(s.roe_pct).toFixed(1)}%`,
+      tone: s.roe_pct >= 17 ? 'up' : s.roe_pct < 0 ? 'down' : 'none',
+      hint: 'Net income in the latest fiscal year over the average shareholder equity. 17% or more is the mark of a leader.' })
+  }
   for (const [label, three, five] of [['EPS growth', s.eps_cagr_3y_pct, s.eps_cagr_5y_pct],
     ['Sales growth', s.sales_cagr_3y_pct, s.sales_cagr_5y_pct]]) {
     const n = five != null ? 5 : 3
@@ -479,7 +587,22 @@ export function expansionModel(q, ccy = null) {
     spread('eps', 'EPS', q.eps_low, q.eps_high, q.eps_analysts, epsIn)
     spread('rev', 'Revenue', q.revenue_low, q.revenue_high, q.revenue_analysts, salesIn)
     const ends = fmtDateLong(q.period_end)
-    return { groups, facts: ends ? [{ k: 'Period ends', v: ends }] : [], notes: [] }
+    const facts = ends ? [{ k: 'Period ends', v: ends }] : []
+    const span = (g, fmt) => g[0] === g[1] ? fmt(g[0], ccy) : `${fmt(g[0], ccy)} to ${fmt(g[1], ccy)}`
+    for (const [k, g, was, fmt] of [['Company guides EPS', q.guide_eps, q.guide_eps_was, epsIn],
+      ['Company guides revenue', q.guide_revenue, q.guide_revenue_was, salesIn]]) {
+      if (!Array.isArray(g)) continue
+      const moved = Array.isArray(was) ? ` (${(g[0] + g[1]) > (was[0] + was[1]) ? 'raised' : 'lowered'} from ${span(was, fmt)})` : ''
+      facts.push({ k, v: span(g, fmt) + moved })
+    }
+    if (q.ebitda_estimate != null) facts.push({ k: 'EBITDA estimate', v: salesIn(q.ebitda_estimate, ccy) })
+    if (q.net_income_estimate != null) facts.push({ k: 'Net income estimate', v: salesIn(q.net_income_estimate, ccy) })
+    for (const [k, was] of [['EPS estimate 30 days ago', q.eps_30d], ['EPS estimate 90 days ago', q.eps_90d]]) {
+      if (was == null) continue
+      const pct = was ? (q.eps_estimate - was) / Math.abs(was) * 100 : null
+      facts.push({ k, v: `${epsIn(was, ccy)}${pct == null ? '' : ` (${Math.abs(pct) < 0.5 ? 'unchanged' : `${moveCell(pct).text} since`})`}` })
+    }
+    return { groups, facts, notes: [] }
   }
   if (q.eps_actual != null || q.eps_estimate != null) {
     groups.push({
@@ -505,8 +628,32 @@ export function expansionModel(q, ccy = null) {
   if (ended) facts.push({ k: 'Period ended', v: ended })
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
+  if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
+  else if (q.sales_filed != null) {
+    facts.push({ k: 'Sales', v: `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}, a different definition of sales` })
+  }
+  if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
+  if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
+  else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
+  if (q.eps_filed_checked === 'sec') facts.push({ k: 'GAAP EPS', v: 'Matches the SEC filing' })
 
   const notes = []
+  const rv = q.revised
+  if (rv && typeof rv === 'object') {
+    const on = fmtDateLong(rv.on)
+    const was = [
+      rv.eps != null && `EPS ${epsIn(rv.eps, ccy)}`,
+      rv.eps_gaap != null && `GAAP EPS ${epsIn(rv.eps_gaap, ccy)}`,
+      rv.rev != null && `sales ${exactSalesIn(rv.rev, ccy)}`,
+    ].filter(Boolean)
+    if (was.length) {
+      notes.push(`Revised since it was first shown here${on ? ` on ${on}` : ''}: it was ${was.join(', ')}. `
+        + 'A company restating, the data feed correcting itself, or a check against the filing can each do this.')
+    }
+  }
+  if (q.preliminary) {
+    notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
+  }
   if (q.eps_yoy_note === 'basis_differs') {
     notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
   }
@@ -519,8 +666,74 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.revenue_note === 'feed_repeat') {
+    notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')
+  }
+  if (q.revenue_note === 'feed_unit_slip') {
+    notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
+  }
   if (q.eps_yoy_note === 'loss_narrowing' || q.eps_yoy_note === 'loss_widening') {
     notes.push('EPS was negative in both this quarter and the year-ago quarter, so the change compares the size of the losses.')
   }
   return { groups, facts, notes }
+}
+
+// ── the chart ───────────────────────────────────────────────────────────────
+const REACTION_DAYS = 30           // the view's right edge after a report: the lead-up and the move after it
+
+/** Where "Show on chart" puts the view's right edge for a report on `day`: a month on, or today. */
+export function reportViewEnd(day, now = Date.now()) {
+  const t = Date.parse(`${String(day || '').slice(0, 10)}T12:00:00Z`)
+  if (!Number.isFinite(t)) return null
+  return Math.min(t + REACTION_DAYS * 86400000, now)
+}
+
+// ── optional columns (the column chooser) ──────────────────────────────────
+const textCell = text => (text == null ? null : { text })
+const pct1 = v => (typeof v === 'number' && Number.isFinite(v) ? `${v.toFixed(1)}%` : null)
+
+/**
+ * The columns a member may add to the quarterly table, in the order they appear. Each `cell` reads
+ * one row (a result or an estimate) and answers { text, tone? } or null for an empty cell. A
+ * column that means nothing for a kind of row (a range on a result) answers null there; nothing is
+ * filled in to make a column look complete.
+ */
+export const EXTRA_COLUMNS = [
+  { key: 'gross_margin', name: 'Gross margin', label: 'Gross mgn', title: 'Gross margin: gross profit as a share of sales.', px: 64,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.gross_margin_pct))) },
+  { key: 'operating_margin', name: 'Operating margin', label: 'Op. mgn', title: 'Operating margin: operating income as a share of sales.', px: 60,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.operating_margin_pct))) },
+  { key: 'net_margin', name: 'Net margin', label: 'Net mgn', title: 'Net margin: net income as a share of sales.', px: 60,
+    cell: r => (r.estimate ? null : textCell(pct1(r.source?.net_margin_pct))) },
+  { key: 'free_cash_flow', name: 'Free cash flow', label: 'FCF', title: 'Free cash flow for the quarter.', px: 66,
+    cell: r => (r.estimate || r.source?.free_cash_flow == null ? null
+      : { text: salesIn(r.source.free_cash_flow, r.ccy), tone: r.source.free_cash_flow < 0 ? 'down' : null }) },
+  { key: 'consensus', name: 'EPS consensus (results)', label: 'EPS est.', title: 'The EPS consensus going into the report.', px: 62,
+    cell: r => (r.estimate || r.source?.eps_estimate == null ? null : textCell(epsIn(r.source.eps_estimate, r.ccy))) },
+  { key: 'range', name: 'EPS range (estimates)', label: 'EPS range', title: 'The lowest and highest EPS estimate among the analysts.', px: 96,
+    cell: r => (!r.estimate || r.source?.eps_low == null || r.source?.eps_high == null ? null
+      : textCell(`${epsIn(r.source.eps_low, r.ccy)}–${epsIn(r.source.eps_high, r.ccy)}`)) },
+  { key: 'analysts', name: 'Analysts (estimates)', label: 'Analysts', title: 'How many analysts the EPS estimate is drawn from.', px: 58,
+    cell: r => (!r.estimate || r.source?.eps_analysts == null ? null : textCell(String(Math.round(r.source.eps_analysts)))) },
+  { key: 'revision', name: 'Estimate change, 30 days (estimates)', label: 'Est. 30d', title: 'How far the EPS estimate has moved in the last 30 days.', px: 62,
+    cell: r => {
+      const now = r.source?.eps_estimate
+      const was = r.source?.eps_30d
+      if (!r.estimate || now == null || was == null || Math.abs(was) < 0.01) return null
+      const move = (now - was) / Math.abs(was) * 100
+      return { text: fmtPct(move, 1), tone: Math.abs(move) < 0.05 ? 'none' : move > 0 ? 'up' : 'down' }
+    } },
+]
+
+/** The chosen keys a member's saved choice still names, in the table's own order. */
+export function chosenColumns(saved) {
+  const want = new Set(Array.isArray(saved) ? saved : [])
+  return EXTRA_COLUMNS.filter(c => want.has(c.key))
+}
+
+/** The grid tracks and the width the chosen columns add, for the table's --et-extra / --et-extra-w. */
+export function extraTracks(cols) {
+  // px is the columns' own width; the gap before each one is the table's --et-gap, which the
+  // CSS adds per column (n), because it changes with the panel's width.
+  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px, 0), n: cols.length }
 }

@@ -23,7 +23,7 @@
 // Real store, network, persist and facade; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch, RECHECK_MS } from './prefetch'
+import { createPrefetch, RECHECK_MS, RECHECK_UNTIL_MS, PROOF_RECHECK_UNTIL_MS } from './prefetch'
 import { COVER_ROWS } from './coverRows'
 import { TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { ACTION } from './types'
@@ -208,8 +208,19 @@ describe('a held switch looks again when its newest bar is due', () => {
   it('K1 a second after the last answer, in the first seconds after the close, and none later', async () => {
     const w = await prepared({ vt: ROLL - 60 })               // the market's minute has not landed
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity: held').toBe('proof-short')
-    for (const age of [0.2, 2.4, 4.2]) { at(ROLL + age); expect(next(w), `at ${age}`).toEqual({ inMs: RECHECK_MS, ask: true }) }
-    for (const age of [4.35, 8, 21]) { at(ROLL + age); expect(next(w), `at ${age}`).toBe(null) }
+    // (2026-12-11) 'proof-short' asks on to PROOF_RECHECK_UNTIL_MS: the proof landed 5.3-5.6 s after the close on 12-11
+    expect(PROOF_RECHECK_UNTIL_MS).toBeGreaterThan(5600 + RECHECK_MS)
+    for (const age of [0.2, 2.4, 4.2, 4.35, 5.6, 7.9]) { at(ROLL + age); expect(next(w), `at ${age}`).toEqual({ inMs: RECHECK_MS, ask: true }) }
+    for (const age of [8, 21]) { at(ROLL + age); expect(next(w), `at ${age}`).toBe(null) }
+  })
+  it("K1b the other refusals ('active') keep RECHECK_UNTIL_MS", async () => {
+    const w = await prepared({ last: ROLL - 120, vt: ROLL - 20 })   // the name prints every bar; the store lacks the newest
+    at(ROLL + 2.4)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe('active')
+    expect(next(w), 'at 2.4').toEqual({ inMs: RECHECK_MS, ask: true })
+    at(ROLL + RECHECK_UNTIL_MS / 1000 + 0.05)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'still held').toBe('active')
+    expect(next(w), 'past RECHECK_UNTIL_MS').toBe(null)
   })
   it("K2 'printing' (the store's 8 s lag) after them: a look when the lag is over, no ask", async () => {
     at(ROLL + 5)
@@ -272,6 +283,29 @@ describe('a held switch looks again when its newest bar is due', () => {
     expect(w.request.mock.calls.length - n, 'more than one request').toBe(1)
     expect(String(w.request.mock.calls.at(-1)[0]), 'the whole page was read again').toMatch(new RegExp(`[?&]since=${CLOSE - 1}(&|$)`))
     expect(w.newest()).toBe(true)
+  })
+  it('K6 TERM-033: an ABORTED re-ask resolves null and logs nothing; a real failure resolves null and is logged', async () => {
+    const w = page()
+    const abortErr = () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const fo = vi.spyOn(w.store.network, 'fetchOnce')
+      // (a) the request rejected with an AbortError, its signal not (yet) aborted: the error's name decides
+      fo.mockRejectedValueOnce(abortErr())
+      await expect(w.pf.recheckTail('QUIET', '1', { ...EXT, signal: new AbortController().signal })).resolves.toBeNull()
+      // (b) the member left: the signal is aborted, whatever the rejection says
+      const left = new AbortController(); left.abort()
+      fo.mockRejectedValueOnce(new Error('torn down'))
+      await expect(w.pf.recheckTail('QUIET', '1', { ...EXT, signal: left.signal })).resolves.toBeNull()
+      expect(fo, 'NON-VACUITY: both asks reached the network and rejected').toHaveBeenCalledTimes(2)
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes('recheckTail')), 'an abort is not a failure').toEqual([])
+      // CONTROL: a real failure is logged with its cause
+      fo.mockRejectedValueOnce(new Error('tail down'))
+      await expect(w.pf.recheckTail('QUIET', '1', EXT)).resolves.toBeNull()
+      expect(warn.mock.calls.filter((c) => /recheckTail.*tail down/.test(String(c[0])))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

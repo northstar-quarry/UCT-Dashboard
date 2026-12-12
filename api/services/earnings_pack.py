@@ -5,9 +5,9 @@ WHAT IT CARRIES. The exact `/api/earnings-intel/{sym}` payload (`earnings_intel.
 (`encode`) and unpacked to the same payload on the device. Nothing here computes an earnings
 number: one builder, one answer, two ways to receive it.
 
-WHERE IT RUNS. The worker builds and uploads to R2 (`earningspack/latest.json` +
-`earningspack/<version>/<NNN>.json.gz`); the web pod only serves. Dark until
-EARNINGS_PACK_ENABLED=1.
+WHERE IT RUNS. web's jobs process (`jobs_split`), beside the store the tables themselves read, so
+the pack and the server are one answer. It uploads to R2 (`earningspack/latest.json` +
+`earningspack/<version>/<NNN>.json.gz`). EARNINGS_PACK_ENABLED=0 stops it.
 
 ⛔ A BAD NIGHT NEVER REPLACES GOOD DATA. A record that fails `defects` is not published: the
 company keeps its last good one. A pack that lost more than a tenth of its companies is refused
@@ -15,7 +15,8 @@ whole. `latest.json` is written last, so no reader is pointed at a shard that is
 
 ⛔ VENDOR BANDWIDTH. FMP cut this account off once (150 GB in 30 days, 2026-11-13), so a night
 never rebuilds every company: only the missing, the ones around a report, and the oldest few
-(`_due`), at a fixed pace, at most NIGHT_MAX.
+(`_due`), at a fixed pace. It works in passes of PASS_MAX and publishes after each, so a web
+restart loses one pass at most and the first companies are on devices within minutes.
 """
 from __future__ import annotations
 
@@ -46,6 +47,12 @@ _NONE = "earnings_pack_none"         # asked, and the vendors hold nothing: not 
 _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night must not shelve a company
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
+_HALF_BUDGET_S = 300                 # six-month releases read a night (a few dozen quiet companies)
+_PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
+# A record that still carries figures from a source the record no longer uses
+# (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
+# while its old copy keeps serving. A kind bump would do it by emptying the pack.
+_RETIRED_SOURCES = ("yfinance", "Yahoo")
 
 
 def _int_env(name: str, default: int) -> int:
@@ -55,9 +62,11 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-NIGHT_MAX = _int_env("EARNINGS_PACK_NIGHT_MAX", 1800)
+PASS_MAX = _int_env("EARNINGS_PACK_PASS_MAX", 300)
+PASS_S = _int_env("EARNINGS_PACK_PASS_S", 420)
 PACE_S = _int_env("EARNINGS_PACK_PACE_MS", 1200) / 1000.0
-MIN_COMPANIES = _int_env("EARNINGS_PACK_MIN", 1500)
+SHED_WAIT_S = 15
+MIN_COMPANIES = _int_env("EARNINGS_PACK_MIN", 200)
 SHRINK_FLOOR = 0.9
 _START_MIN = 18 * 60                 # 18:00 ET: after the close and the evening's reports
 _POLL_S = 900
@@ -70,21 +79,39 @@ class EarningsPackError(Exception):
 # ── which companies ─────────────────────────────────────────────────────────
 #: Massive's raw types of a company that can report: common, ADR, NY registry, ordinary, GDR.
 COMPANY_TYPES = frozenset({"CS", "ADRC", "NYRS", "OS", "GDR"})
-_UNIVERSE_KIND, _UNIVERSE_KEY, _UNIVERSE_DAYS = "earnings_pack_universe", "*", 3
+# v2: app symbols (BRK-B, not the vendor's BRK.B, which no table asks for).
+_UNIVERSE_KIND, _UNIVERSE_KEY, _UNIVERSE_DAYS = "earnings_pack_universe_v2", "*", 3
 
 
 def universe(fetch=None) -> list[str]:
-    """Every listed operating company, never a fund, a warrant or a preferred. The whole listing
-    or the last one we held: a listing cut at a failed page must not drop companies."""
+    """Every listed operating company, never a fund, a warrant or a preferred, by the app's symbol, plus
+    the companies the app lists itself (`_named`): the vendor's listing has left out names members open
+    (AES, AVB, EQR measured 2026-12-11). A fund named there costs one empty build, then backs off."""
+    return sorted(set(_listing(fetch)) | _named())
+
+
+def _named() -> set:
+    here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+    out = set(_first())
+    try:
+        with open(os.path.join(here, "cap_universe.json"), encoding="utf-8") as f:
+            out |= {str(t).upper() for t in json.load(f) if t}
+    except Exception:  # noqa: BLE001
+        pass
+    return {s.replace(".", "-") for s in out if s}
+
+
+def _listing(fetch=None) -> list[str]:
+    """The vendor's listing, or the last one we held: a listing cut at a failed page must not drop companies."""
     held = snap_store.get(_UNIVERSE_KIND, _UNIVERSE_KEY)
     if held and held[1] < _UNIVERSE_DAYS * 86400:
         return held[0]
-    from api.services.vendor_symbols import marked
+    from api.services.vendor_symbols import app_symbol, marked
     if fetch is None:
         from api.services import massive
         fetch = massive.list_reference_tickers_complete
     rows = fetch("stocks")
-    syms = sorted({str(r["ticker"]).upper() for r in rows or []
+    syms = sorted({app_symbol(str(r["ticker"]).upper()) for r in rows or []
                    if r.get("ticker") and r.get("type") in COMPANY_TYPES and not marked(r["ticker"])})
     if held and len(syms) < SHRINK_FLOOR * len(held[0]):
         return held[0]
@@ -116,9 +143,13 @@ def defects(payload: dict) -> list[str]:
     for q in qs:
         if q.get("eps_actual") is None and q.get("revenue_actual") is None:
             out.append(f"{q.get('label')}: reported with no figures")
+    from api.services.earnings_sec import both_real, repeated
+    annual = (payload.get("annual") or {}).get("reported")
+    filed = payload.get("quarters_currency") in (None, payload.get("currency"))
     for a, b in zip(qs, qs[1:]):
-        rev = a.get("revenue_actual")
-        if rev and abs(rev) >= 1e6 and rev == b.get("revenue_actual"):
+        # The build blanks these (earnings_sec.repeats): one left is a record built before it, unless
+        # the filings confirm both quarters (INTU's $4,354M twice, two real quarters).
+        if repeated(a, b) and not both_real(payload.get("ticker") or "", a, b, qs, annual if filed else None, filed):
             out.append(f"{a.get('label')} repeats {b.get('label')}'s revenue")
     ekeys = [(e.get("fiscal_year"), e.get("fiscal_quarter")) for e in ests]
     if len(set(ekeys)) != len(ekeys):
@@ -275,6 +306,12 @@ def _due(sym: str, today: date):
         return None if gone and gone[1] < gone[2] else 0
     payload, age, _ttl = held
     days = age / 86400
+    if days > 0.5 and _carries_retired(payload):
+        return 2 + 1 / (1 + days)
+    if days > 0.5 and _unshowable(payload):
+        return 1.5                # a record the pack cannot show: rebuilt (a repair since may clear it)
+    if days > 0.5 and _sources_newer(sym, age):
+        return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -286,21 +323,92 @@ def _due(sym: str, today: date):
     return 2 + 1 / (1 + days) if days >= _REFRESH_DAYS else None
 
 
+# The checks a record is built against. Each is written only when its figures for the company change
+# (earnings_sec keeps a company's filed figures unless they moved, the press and half readers write
+# what they found), so one newer than the record means the record may show what the filing contradicts.
+_SOURCES = (("earnings_sec", "_KIND"), ("earnings_sec", "_EPS_KIND"), ("earnings_press", "_KIND"),
+            ("earnings_half", "_KIND"))
+
+
+def _sources_newer(sym: str, record_age: float) -> bool:
+    """A check's figures for `sym` were written after its record was built."""
+    import importlib
+    for mod, attr in _SOURCES:
+        try:
+            kind = getattr(importlib.import_module(f"api.services.{mod}"), attr, None)
+            held = snap_store.get(kind, sym) if kind else None
+        except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+            continue
+        if held and held[1] < record_age:
+            return True
+    return False
+
+
+def _unshowable(payload) -> bool:
+    try:
+        return bool(defects(payload or {}))
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
+
+
+def _carries_retired(payload) -> bool:
+    p = payload or {}
+    rows = list(p.get("quarters") or []) + list(p.get("estimates") or []) + [p.get("meta") or {}]
+    for r in rows:
+        for k in ("source", "actuals_source"):
+            v = (r or {}).get(k)
+            if isinstance(v, str) and any(s in v for s in _RETIRED_SOURCES):
+                return True
+    return False
+
+
+def _first() -> set:
+    """The companies people look at most: built before the rest."""
+    out = set()
+    here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+    try:
+        with open(os.path.join(here, "leader_universe.json"), encoding="utf-8") as f:
+            out |= set(json.load(f)["tickers"])
+        with open(os.path.join(here, "prebuilt_lists.json"), encoding="utf-8") as f:
+            for row in json.load(f):
+                if row.get("name") in ("S&P 500", "Nasdaq 100"):
+                    out |= set(row["tickers"])
+    except Exception:  # noqa: BLE001 -- an order, never a condition
+        pass
+    try:
+        from api.services import priority_tickers
+        out |= set(priority_tickers.resolve())
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def refresh_records(syms: list[str], *, today: date | None = None, sleep=time.sleep) -> dict:
     """Rebuild what is due, nearest report first, at a fixed pace."""
     from api.services import earnings_intel as ei
+    from api.services.finnhub_client import fh_budget_denied_total
     today = today or datetime.now(_ET).date()
-    due = sorted((p, s) for s in syms for p in [_due(s, today)] if p is not None)
+    first = _first()
+    due = sorted((p, s not in first, s) for s in syms for p in [_due(s, today)] if p is not None)
     done = empty = 0
-    for _, sym in due[:NIGHT_MAX]:
-        if ei.refresh_earnings(sym) is None:
+    began = time.monotonic()
+    for *_, sym in due[:PASS_MAX]:
+        if time.monotonic() - began > PASS_S:
+            break                         # a deploy restarts web every half hour or so: publish before one can
+        shed = fh_budget_denied_total()
+        fresh = ei.refresh_earnings(sym)
+        if fh_budget_denied_total() > shed:
+            # Finnhub's minute was spent (members come first): wait for it and build this one whole.
+            sleep(SHED_WAIT_S)
+            fresh = ei.refresh_earnings(sym) or fresh
+        if fresh is None:
             empty += 1
             n = ((snap_store.get(_NONE, sym) or ({}, 0, 0))[0] or {}).get("n", 0) + 1
             snap_store.put(_NONE, sym, {"n": n}, min(2 ** (n - 1), _NONE_DAYS_MAX) * 86400)
         else:
             done += 1
         sleep(PACE_S)
-    return {"due": len(due), "built": done, "empty": empty}
+    return {"due": len(due), "built": done, "empty": empty, "left": len(due) - done - empty}
 
 
 def collect(syms: list[str], bad: dict):
@@ -314,7 +422,9 @@ def collect(syms: list[str], bad: dict):
         payload = held[0]
         wrong = defects(payload)
         if not wrong:
-            snap_store.put(_GOOD, sym, payload, ei._STALE_MAX)
+            good = snap_store.get(_GOOD, sym)
+            if good is None or good[0] != payload:
+                snap_store.put(_GOOD, sym, payload, ei._STALE_MAX)
             yield sym, payload
             continue
         bad[sym] = wrong
@@ -327,18 +437,62 @@ _status: dict = {"last": None, "error": None, "running": False}
 
 
 def status() -> dict:
-    return {"enabled": os.environ.get("EARNINGS_PACK_ENABLED", "0") == "1", **_status}
+    return {"enabled": os.environ.get("EARNINGS_PACK_ENABLED", "1") != "0", **_status}
 
 
 def run_night() -> dict:
     syms = universe()
     r = refresh_records(syms)
+    _status["left"] = r["left"]
     bad: dict = {}
-    m = publish(build(collect(syms, bad)))
+    shown: dict = {}
+
+    def kept():
+        for sym, payload in collect(syms, bad):
+            shown[sym] = payload
+            yield sym, payload
+    m = publish(build(kept()))
     out = {**r, "companies": m["companies"], "version": m["version"], "flagged": len(bad),
            "flagged_sample": {s: w[:2] for s, w in list(bad.items())[:20]}}
-    _log.info("[earnings_pack] %s", out)
+    print(f"[earnings_pack] {out}", flush=True)   # the jobs process has no INFO log
+    try:
+        from api.services import earnings_coverage
+        # The vendor's listing, and a name we added only once it has a record: a fund there is not a gap.
+        listed = set(_listing())
+        c = earnings_coverage.report([s for s in syms if s in listed or s in shown or s in bad], shown, bad)
+        print(f"[earnings_coverage] {c}", flush=True)
+    except Exception as e:  # noqa: BLE001 -- the report describes the pack; it never stops it
+        _log.warning("[earnings_coverage] %s", e)
     return out
+
+
+def _check_sources() -> None:
+    """The SEC's figures, ahead of the records that are checked against them. Once a day."""
+    try:
+        from api.services import earnings_sec
+        r = earnings_sec.refresh()
+        if not r.get("skipped"):
+            print(f"[earnings_sec] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_sec] %s", e)
+    try:
+        from api.services import earnings_intel as ei
+        from api.services import earnings_press
+        held = ((s, (snap_store.get(ei._KIND, s) or [None])[0]) for s in universe())
+        r = earnings_press.refresh(held, budget_s=_PRESS_BUDGET_S)
+        if r.get("read"):
+            print(f"[earnings_press] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_press] %s", e)
+    try:                      # a company that reports twice a year: its half, from its own release
+        from api.services import earnings_intel as ei
+        from api.services import earnings_half
+        held = ((s, (snap_store.get(ei._KIND, s) or [None])[0]) for s in universe())
+        r = earnings_half.refresh(held, budget_s=_HALF_BUDGET_S)
+        if r.get("read"):
+            print(f"[earnings_half] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_half] %s", e)
 
 
 def _marker() -> str:
@@ -346,8 +500,11 @@ def _marker() -> str:
 
 
 def _loop() -> None:
-    time.sleep(180)
+    from api.services import earnings_intel as ei
+    time.sleep(120)
     while True:
+        wait = _POLL_S
+        _status["left"] = 0
         try:
             now = datetime.now(_ET)
             try:
@@ -355,15 +512,17 @@ def _loop() -> None:
                     last = f.read().strip()
             except OSError:
                 last = ""
-            # The first pack ever does not wait for the evening.
-            if (now.hour * 60 + now.minute >= _START_MIN and last != now.date().isoformat()) or not last:
+            # The first pack, and the first of a new kind of record, do not wait for the evening.
+            day, _, kind = last.partition(" ")
+            if (now.hour * 60 + now.minute >= _START_MIN and day != now.date().isoformat()) or kind != ei._KIND:
                 _status["running"] = True
+                _check_sources()
                 _status["last"] = run_night()
                 _status["error"] = None
-                # While companies are still missing the marker stays off, and the next pass goes on.
-                if _status["last"]["due"] <= NIGHT_MAX:
+                # While companies are still due the marker stays off, and the next pass starts at once.
+                if _status["left"] <= 0:
                     with open(_marker(), "w", encoding="utf-8") as f:
-                        f.write(now.date().isoformat())
+                        f.write(f"{now.date().isoformat()} {ei._KIND}")
         except EarningsPackError as e:
             _status["error"] = str(e)
             _log.warning("[earnings_pack] not published: %s", e)
@@ -372,12 +531,14 @@ def _loop() -> None:
             _log.exception("[earnings_pack] night failed")
         finally:
             _status["running"] = False
-        time.sleep(_POLL_S)
+        # A pack refused as too small part-way through a rebuild is still a rebuild to get on with.
+        time.sleep(5 if _status["left"] > 0 else wait)
 
 
-def start_earnings_pack() -> None:
-    """On the worker. No-op unless EARNINGS_PACK_ENABLED=1."""
-    if os.environ.get("EARNINGS_PACK_ENABLED", "0") != "1":
+def start_in_jobs() -> None:
+    """In web's jobs process. EARNINGS_PACK_ENABLED=0 keeps it off."""
+    if os.environ.get("EARNINGS_PACK_ENABLED", "1") == "0":
         return
-    threading.Thread(target=_loop, daemon=True, name="earnings-pack").start()
-    _log.info("[earnings_pack] started")
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-pack").start()
+    print("[earnings_pack] started", flush=True)

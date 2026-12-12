@@ -210,17 +210,15 @@ describe('⛔⛔ `barstate.*` folds for a screen and is EVALUATED for a pane', (
     })
   }
 
-  it('⛔ barstate.isnew is refused on BOTH — a pane sees no ticks either', () => {
-    // ⚰️ IT USED TO FOLD TO `close` FOR THE SCREENER, i.e. to the constant 1, on
-    // the argument that a once-per-bar model makes every evaluation "the first".
-    // That was unfalsifiable rather than true: nothing here ever observes the
-    // second tick that would make it false. It refuses by name now.
+  it('⭐ barstate.isnew is a COLUMN on BOTH — never the screener\'s constant fold', () => {
+    // ⚰️ IT USED TO FOLD TO `close` FOR THE SCREENER (the constant 1), then refused by name
+    // (RULING-0927). RULING-ISNEW-CLOSED (2026-12-11): a column, 1 on history and BLANK on
+    // the newest bar, on both contracts; the screener gets no fold because its newest bar
+    // is exactly the blank one.
     for (const opts of [{}, { strict: true }]) {
       const r = translatePine(each('isnew'), opts)
-      expect(r.ok, `isnew was served on ${JSON.stringify(opts)}`).toBe(false)
-      const why = String((r.refusal && r.refusal.message)
-        || (r.outputs || []).map((o) => o.refusal && o.refusal.message).join(' '))
-      expect(why).toMatch(/per-tick/)
+      expect(r.ok, `isnew refused on ${JSON.stringify(opts)}`).toBe(true)
+      expect(r.outputs[0].formula).toMatch(/isnew/)
     }
   })
 

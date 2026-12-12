@@ -1,0 +1,426 @@
+"""The second source: sales as filed with the SEC confirm a quarter, and never change one."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from api.services import earnings_sec as es
+from api.services import fundamentals_snapshot_store as store
+
+TODAY = date(2026, 12, 10)
+
+
+@pytest.fixture(autouse=True)
+def disk(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUNDAMENTALS_TABLES_DB_PATH", str(tmp_path / "f.db"))
+
+
+def f(cik, start, end, val):
+    return {"cik": cik, "start": start, "end": end, "val": val}
+
+
+YEAR = [f(1, "2025-01-01", "2025-03-31", 10), f(1, "2025-04-01", "2025-06-30", 20),
+        f(1, "2025-07-01", "2025-09-30", 30), f(1, "2025-01-01", "2025-12-31", 100)]
+
+
+def test_the_fourth_quarter_is_the_year_less_the_other_three():
+    assert es.quarters_of(YEAR)[1]["2025-12-31"] == 40
+
+
+def test_no_fourth_quarter_from_a_year_with_a_quarter_missing():
+    assert "2025-12-31" not in es.quarters_of(YEAR[1:])[1]
+
+
+def test_a_filed_fourth_quarter_is_not_replaced():
+    assert es.quarters_of([*YEAR, f(1, "2025-10-01", "2025-12-31", 41)])[1]["2025-12-31"] == 41
+
+
+def test_the_periods_asked_for_are_finished_ones():
+    q, y = es._periods(TODAY, 5)
+    assert q == ["CY2026Q3", "CY2026Q2", "CY2026Q1", "CY2025Q4", "CY2025Q3"] and y == ["CY2026", "CY2025"]
+
+
+def market(tag, period, n=1200):
+    if tag != es.TAGS[0] or period != "CY2026Q3":
+        return []
+    return [f(i, "2026-07-01", "2026-09-30", 1000.0 + i) for i in range(1, n + 1)]
+
+
+def test_a_read_is_kept_and_not_repeated_the_same_day():
+    assert es.refresh(TODAY, market, {"AAA": 5})["kept"]
+    assert store.get(es._KIND, "AAA")[0] == {"2026-09-30": [1005.0]}
+    assert es.refresh(TODAY, market, {"AAA": 5}) == {"skipped": True}
+
+
+def test_an_answer_from_hardly_anyone_changes_nothing():
+    assert not es.refresh(TODAY, lambda t, p: market(t, p, 50), {"AAA": 5})["kept"]
+    assert store.get(es._KIND, "AAA") is None and store.get(es._DONE, "*") is None
+
+
+def test_the_nightly_read_is_short_and_keeps_the_older_quarters():
+    store.put(es._KIND, "AAA", {"2024-09-30": [7.0]}, 9e6)
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat()}, 9e6, now=0)
+    asked = []
+    es.refresh(TODAY, lambda t, p: asked.append(p) or market(t, p), {"AAA": 5})
+    assert len(set(asked)) < 10
+    assert store.get(es._KIND, "AAA")[0] == {"2024-09-30": [7.0], "2026-09-30": [1005.0]}
+
+
+@pytest.mark.parametrize("rev,end,ok", [(100.0, "2026-09-30", True), (100.9, "2026-09-26", True),
+                                        (102.0, "2026-09-30", False), (100.0, "2026-06-30", False)])
+def test_a_quarter_is_marked_only_where_the_two_agree(rev, end, ok):
+    store.put(es._KIND, "AAA", {"2026-09-30": [55.0, 100.0]}, 9e6)
+    q = {"revenue_actual": rev, "period_end": end}
+    es.mark("AAA", [q])
+    assert (q.get("sales_checked") == "sec") is ok and q["revenue_actual"] == rev
+
+
+def _pair(a_end="2025-03-31", b_end="2024-12-31", rev=81058e6):
+    return [{"revenue_actual": rev, "period_end": a_end}, {"revenue_actual": rev, "period_end": b_end}]
+
+
+def test_the_copy_of_a_neighbours_sales_takes_the_figure_filed():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6, 2e6], "2024-12-31": [81058e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 83130e6 and qs[0]["revenue_source"] == "sec"
+    assert qs[1]["revenue_actual"] == 81058e6 and "revenue_source" not in qs[1]
+
+
+def test_of_two_filed_revenue_lines_the_nearer_is_taken():
+    store.put(es._KIND, "XOM", {"2025-03-31": [99000e6, 83130e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 83130e6
+
+
+def test_the_copy_is_found_when_the_other_quarter_has_no_filing():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6]}, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert [q["revenue_actual"] for q in qs] == [83130e6, 81058e6]
+
+
+@pytest.mark.parametrize("held", [
+    {"2025-03-31": [83130e6], "2024-12-31": [79000e6]},     # both disagree: which is the copy is unknown
+    {"2025-03-31": [81058e6], "2024-12-31": [81058e6]},     # both agree: two real quarters
+    {"2025-03-31": [300000e6]},                              # nothing filed near the repeat's size
+    {"2025-06-30": [83130e6]},                               # a filing for another quarter
+])
+def test_no_repair_unless_the_filing_names_the_copy(held):
+    store.put(es._KIND, "XOM", held, 9e6)
+    qs = _pair()
+    es.repair("XOM", qs)
+    assert [q["revenue_actual"] for q in qs] == [81058e6, 81058e6]
+
+
+def test_sales_that_differ_are_never_touched():
+    store.put(es._KIND, "XOM", {"2025-03-31": [83130e6]}, 9e6)
+    qs = [{"revenue_actual": 81058e6, "period_end": "2025-03-31"},
+          {"revenue_actual": 81059e6, "period_end": "2024-12-31"}]
+    es.repair("XOM", qs)
+    assert qs[0]["revenue_actual"] == 81058e6
+
+
+def test_a_quarter_with_no_figure_or_no_date_is_passed_over():
+    store.put(es._KIND, "AAA", {"2026-09-30": [100.0]}, 9e6)
+    qs = [{"revenue_actual": None, "period_end": "2026-09-30"}, {"revenue_actual": 100.0, "period_end": None}]
+    es.mark("AAA", qs)
+    assert not any("sales_checked" in q for q in qs)
+
+
+def test_converted_estimates_convert_every_money_figure():
+    from api.services import earnings_intel as ei
+    e = {"revenue_estimate": 3000.0, "revenue_low": 2900.0, "ebitda_estimate": 900.0, "net_income_estimate": 300.0,
+         "eps_estimate": None}
+    assert ei._rescale_estimates([e], {"rev": 30.0, "eps": 30.0}, {(2026, 3): {"revenue_actual": 95.0}})
+    assert (e["revenue_estimate"], e["ebitda_estimate"], e["net_income_estimate"]) == (100.0, 30.0, 10.0)
+
+
+def test_a_short_stub_period_is_not_a_quarter():
+    assert es.quarters_of([f(1, "2026-07-01", "2026-08-15", 9)]) == {}
+
+
+# ── a quarter tenfold off both neighbours: a unit slip in the feed ──────────
+def _three(mid, lo=1.26e6, hi=1.29e6):
+    return [{"revenue_actual": lo, "period_end": "2026-09-30"},
+            {"revenue_actual": mid, "period_end": "2026-06-30"},
+            {"revenue_actual": hi, "period_end": "2026-03-31"}]
+
+
+def test_a_slip_takes_the_figure_filed_when_it_sits_with_the_neighbours():
+    store.put(es._KIND, "MTRI", {"2026-06-30": [1.31e6, 1.1e6]}, 9e6)
+    qs = _three(2.0578e9)
+    es.slips("MTRI", qs)
+    assert qs[1]["revenue_actual"] == 1.31e6 and qs[1]["revenue_source"] == "sec"
+    assert [q["revenue_actual"] for q in (qs[0], qs[2])] == [1.26e6, 1.29e6]
+
+
+def test_a_slip_downward_takes_the_figure_filed_too():
+    store.put(es._KIND, "VICR", {"2026-06-30": [90e6]}, 9e6)
+    qs = _three(85854, 93e6, 84e6)
+    es.slips("VICR", qs)
+    assert qs[1]["revenue_actual"] == 90e6
+
+
+def test_a_filing_that_agrees_with_the_feed_keeps_the_feeds_figure():
+    # BBIO's milestone quarter: the filing says the jump was real.
+    store.put(es._KIND, "BBIO", {"2026-06-30": [211e6]}, 9e6)
+    qs = _three(211e6, 2.1e6, 1.7e6)
+    es.slips("BBIO", qs)
+    assert qs[1]["revenue_actual"] == 211e6 and "revenue_source" not in qs[1]
+
+
+def test_an_unfiled_jump_of_a_hundredfold_to_a_billion_is_blanked():
+    qs = _three(81.965e9, 101e6, 94e6)
+    es.slips("HASI", qs)
+    assert qs[1]["revenue_actual"] is None and qs[1]["revenue_note"] == "feed_unit_slip"
+
+
+@pytest.mark.parametrize("mid, lo, hi", [
+    (211e6, 2.1e6, 1.7e6),          # a milestone quarter: under a billion
+    (0.9e9, 8e6, 9e6),              # under a hundredfold
+    (55e9, 27e6, 2e6),              # the neighbours disagree with each other
+    (1.1e9, 1.27e12, 1.2e12),       # a drop: the neighbours may be the slip
+    (55e9, 0, 2e6),                 # a neighbour with no sales
+])
+def test_no_blank_unless_the_jump_is_unreadable(mid, lo, hi):
+    qs = _three(mid, lo, hi)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == mid
+
+
+# ── sales repeated to the dollar, with no filing to settle it ──────────────
+def _rep(r1=6863e6, r2=6863e6, e1=1.9, e2=2.63):
+    return [{"label": "FY2026 Q3", "fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": r1, "eps_actual": e1, "period_end": "2026-09-30"},
+            {"label": "FY2026 Q2", "fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": r2, "eps_actual": e2, "period_end": "2026-06-30"}]
+
+
+def test_an_unsettled_repeat_blanks_the_later_quarter():
+    """USB, GEV, BHP and ~90 more (2026-12-11) were left out of the pack whole for one repeated quarter."""
+    qs = _rep()
+    es.repeats("NOFILE", qs)
+    assert qs[0]["revenue_actual"] is None and qs[0]["revenue_note"] == "feed_repeat"
+    assert qs[1]["revenue_actual"] == 6863e6 and "revenue_note" not in qs[1]
+
+
+def test_a_filing_that_agrees_with_the_later_quarter_blanks_the_earlier():
+    store.put(es._KIND, "AGREE", {"2026-09-30": [6863e6]}, 9e6)
+    qs = _rep()
+    es.repeats("AGREE", qs)
+    assert qs[0]["revenue_actual"] == 6863e6 and qs[1]["revenue_actual"] is None
+    assert qs[1]["revenue_note"] == "feed_repeat"
+
+
+@pytest.mark.parametrize("pair", [
+    _rep(199e6, 199e6, 2.42, 1.01),     # AGO: rounded to millions, different EPS: two real quarters
+    _rep(6863e6, 6864e6),               # not the same figure
+    _rep(0.5e6, 0.5e6, 0.1, 0.1),       # too small to judge
+])
+def test_no_blank_where_the_quarters_are_real(pair):
+    before = [q["revenue_actual"] for q in pair]
+    es.repeats("X", pair)
+    assert [q["revenue_actual"] for q in pair] == before
+
+
+def test_a_record_with_a_blanked_repeat_passes_the_packs_check():
+    from api.services import earnings_pack as ep
+    qs = _rep()
+    assert ep.defects({"quarters": qs})
+    es.repeats("NOFILE", qs)
+    assert ep.defects({"quarters": qs}) == []
+
+
+def test_a_filing_out_of_line_with_the_neighbours_changes_nothing():
+    store.put(es._KIND, "X", {"2026-06-30": [40e6]}, 9e6)
+    qs = _three(2.0578e9)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == 2.0578e9
+
+
+def test_converted_figures_read_no_filing():
+    store.put(es._KIND, "X", {"2026-06-30": [1.31e6]}, 9e6)
+    qs = _three(50e6)
+    es.slips("X", qs, filed=False)
+    assert qs[1]["revenue_actual"] == 50e6
+
+
+def test_a_jump_under_tenfold_of_the_larger_neighbour_is_not_a_slip():
+    store.put(es._KIND, "X", {"2026-06-30": [1.5e6]}, 9e6)
+    qs = _three(15e6, 1e6, 2.5e6)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == 15e6
+
+
+def test_a_filing_with_one_line_agreeing_with_the_feed_changes_nothing():
+    store.put(es._KIND, "X", {"2026-06-30": [1.31e6, 2.0578e9]}, 9e6)
+    qs = _three(2.0578e9)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == 2.0578e9
+
+
+def test_negative_sales_are_left_to_others():
+    store.put(es._KIND, "X", {"2026-06-30": [1.31e6]}, 9e6)
+    qs = _three(-50e3)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == -50e3
+
+
+def test_a_negative_filed_line_is_not_read():
+    store.put(es._KIND, "X", {"2026-06-30": [-4e6, 1.31e6]}, 9e6)
+    qs = _three(2.0578e9)
+    es.slips("X", qs)
+    assert qs[1]["revenue_actual"] == 1.31e6
+
+
+# ── GAAP diluted EPS against the filing ─────────────────────────────────────
+def _eq(**kw):
+    q = {"period_end": "2026-06-30", "reported": True, "eps_gaap": 1.20, "eps_actual": 1.21,
+         "eps_basis": "consensus_comparable"}
+    q.update(kw)
+    return q
+
+
+@pytest.mark.parametrize("filed, shown_after, checked, source", [
+    ([1.20], 1.20, "sec", None),          # equal to the cent: checked
+    ([1.21], 1.21, "sec", "sec"),         # BAC: a cent off: the filed figure, from the filing
+    ([1.26], 1.20, None, None),           # six cents: another figure, left alone
+    ([1.22], 1.22, "sec", "sec"),         # two cents: the filed figure
+    ([1.21, 1.19], 1.20, None, None),     # two filed figures that disagree: nothing settled
+    ([15500.0], 1.20, None, None),        # another share class (BRK-A's): never taken
+])
+def test_gaap_eps_against_the_filing(filed, shown_after, checked, source):
+    store.put(es._EPS_KIND, "BAC", {"2026-06-30": filed}, 9e6)
+    qs = [_eq()]
+    es.mark_eps("BAC", qs)
+    assert qs[0]["eps_gaap"] == shown_after
+    assert qs[0].get("eps_filed_checked") == checked
+    assert qs[0].get("eps_gaap_source") == source
+    assert qs[0]["eps_actual"] == 1.21                     # the comparable EPS is never touched
+
+
+def test_a_gaap_record_compares_its_eps_actual():
+    store.put(es._EPS_KIND, "ABC", {"2026-06-30": [0.50]}, 9e6)
+    qs = [_eq(eps_gaap=None, eps_actual=0.49, eps_basis="gaap_diluted")]
+    es.mark_eps("ABC", qs)
+    assert qs[0]["eps_actual"] == 0.50 and qs[0]["eps_source"] == "sec"
+
+
+def test_a_consensus_eps_alone_is_never_compared_with_the_filing():
+    store.put(es._EPS_KIND, "ABC", {"2026-06-30": [0.50]}, 9e6)
+    qs = [_eq(eps_gaap=None, eps_actual=0.49)]
+    es.mark_eps("ABC", qs)
+    assert qs[0]["eps_actual"] == 0.49 and "eps_filed_checked" not in qs[0]
+
+
+def test_the_eps_frames_keep_quarters_and_never_subtract_a_year():
+    def frame(tag, period, url=es._URL):
+        if url != es._EPS_URL or tag != "EarningsPerShareDiluted":
+            return []
+        return [{"cik": 1, "start": "2026-04-01", "end": "2026-06-30", "val": 1.21},
+                {"cik": 1, "start": "2025-07-01", "end": "2026-06-30", "val": 4.80}]
+    assert es._eps_frames(["CY2026Q2"], frame) == {1: {"2026-06-30": [1.21]}}
+
+
+def test_a_sub_dime_eps_a_fraction_of_a_cent_off_takes_the_filed_figure():
+    store.put(es._EPS_KIND, "NHTC", {"2026-06-30": [-0.05]}, 9e6)
+    qs = [_eq(eps_gaap=-0.0448)]
+    es.mark_eps("NHTC", qs)
+    assert qs[0]["eps_gaap"] == -0.05
+
+
+def test_a_split_since_is_left_alone():
+    store.put(es._EPS_KIND, "JSPR", {"2026-06-30": [-0.10]}, 9e6)
+    qs = [_eq(eps_gaap=-3.0)]
+    es.mark_eps("JSPR", qs)
+    assert qs[0]["eps_gaap"] == -3.0 and "eps_filed_checked" not in qs[0]
+# ── the hand-checked set, 2026-12-11 ─────────────────────────────────────────
+def _intu(q4=4354e6):
+    qs = [{"label": "FY2027 Q1", "fiscal_year": 2027, "fiscal_quarter": 1, "revenue_actual": 4354e6, "eps_actual": 2.91, "period_end": "2026-10-31"},
+          {"label": "FY2026 Q4", "fiscal_year": 2026, "fiscal_quarter": 4, "revenue_actual": q4, "eps_actual": 4.03, "period_end": "2026-07-31"},
+          {"label": "FY2026 Q3", "fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": 8558e6, "eps_actual": 12.8, "period_end": "2026-04-30"},
+          {"label": "FY2026 Q2", "fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": 4650e6, "eps_actual": 3.7, "period_end": "2026-01-31"},
+          {"label": "FY2026 Q1", "fiscal_year": 2026, "fiscal_quarter": 1, "revenue_actual": 3886e6, "eps_actual": 3.3, "period_end": "2025-10-31"}]
+    return qs, [{"fiscal_year": 2026, "revenue": 21448e6}]
+
+
+def test_two_real_quarters_with_the_same_sales_are_both_kept():
+    """INTU: Q4 FY2026 ($21,448M less nine months) and Q1 FY2027 (filed) are both $4,354M."""
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, annual = _intu()
+    es.repeats("INTU", qs, annual=annual)
+    assert qs[1]["revenue_actual"] == 4354e6 and "revenue_note" not in qs[1]
+
+
+def test_a_copy_the_year_does_not_confirm_is_still_blanked():
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, annual = _intu()
+    annual[0]["revenue"] = 22500e6            # the year says Q4 was another figure: the repeat is a copy
+    es.repeats("INTU", qs, annual=annual)
+    assert qs[1]["revenue_actual"] is None and qs[1]["revenue_note"] == "feed_repeat"
+
+
+def test_without_the_year_the_repeat_is_a_copy():
+    store.put(es._KIND, "INTU", {"2026-10-31": [4354e6]}, 9e6)
+    qs, _ = _intu()
+    es.repeats("INTU", qs)
+    assert qs[1]["revenue_note"] == "feed_repeat"
+
+
+@pytest.mark.parametrize("shown, filed, taken", [
+    (18500e6, 18517e6, 18517e6),     # CSCO: the feed's $18.5B is the filed $18,517M rounded
+    (30000e6, 29958e6, 29958e6),     # BAC
+    (12874180e3, 12874176e3, 12874176e3),   # NFLX, to ten thousand
+    (18510e6, 18517e6, 18510e6),     # not a rounding of it (18,517 rounds to 18,520): kept, still checked
+    (18517e6, 18517e6, 18517e6),
+])
+def test_a_figure_printed_rounded_takes_the_filed_figure(shown, filed, taken):
+    store.put(es._KIND, "CSCO", {"2026-10-24": [filed]}, 9e6)
+    qs = [{"revenue_actual": shown, "period_end": "2026-10-24"}]
+    es.mark("CSCO", qs)
+    assert qs[0]["revenue_actual"] == taken and qs[0]["sales_checked"] == "sec"
+
+
+def test_two_filed_figures_that_both_round_to_it_leave_the_shown_one():
+    store.put(es._KIND, "CSCO", {"2026-10-24": [18517e6, 18482e6]}, 9e6)
+    qs = [{"revenue_actual": 18500e6, "period_end": "2026-10-24"}]
+    es.mark("CSCO", qs)
+    assert qs[0]["revenue_actual"] == 18500e6
+
+
+def _fdx(q4=25000e6):
+    return [{"fiscal_year": 2026, "fiscal_quarter": 4, "revenue_actual": q4},
+            {"fiscal_year": 2026, "fiscal_quarter": 3, "revenue_actual": 22175e6},
+            {"fiscal_year": 2026, "fiscal_quarter": 2, "revenue_actual": 22235e6},
+            {"fiscal_year": 2026, "fiscal_quarter": 1, "revenue_actual": 22244e6}]
+
+
+@pytest.mark.parametrize("q4, year, taken", [
+    (25000e6, 91661e6, 25007e6),     # FDX: the year less its three other quarters, which $25,000M rounds
+    (25000e6, 92661e6, 25000e6),     # the year says another figure: not a rounding, left alone
+    (25007e6, 91661e6, 25007e6),     # already whole
+])
+def test_a_fourth_quarter_printed_rounded_takes_its_years_figure(q4, year, taken):
+    qs = _fdx(q4)
+    es.rounded_from_year(qs, [{"fiscal_year": 2026, "revenue": year}])
+    assert qs[0]["revenue_actual"] == taken
+
+
+def test_a_year_missing_a_quarter_says_nothing():
+    qs = _fdx()[:3]
+    es.rounded_from_year(qs, [{"fiscal_year": 2026, "revenue": 91661e6}])
+    assert qs[0]["revenue_actual"] == 25000e6
+
+
+@pytest.mark.parametrize("filed, flag", [
+    ([23192e6], 23192e6),            # PGR: revenues beside the feed's premiums: flagged with the filed figure
+    ([22301e6], None),               # agrees: checked, no flag
+    ([99e12], None),                 # far off (units): nothing to flag beside
+])
+def test_sales_no_filed_line_agrees_with_are_flagged_never_replaced(filed, flag):
+    store.put(es._KIND, "PGR", {"2026-09-30": filed}, 9e6)
+    qs = [{"revenue_actual": 22301e6, "period_end": "2026-09-30"}]
+    es.mark("PGR", qs)
+    assert qs[0]["revenue_actual"] == 22301e6
+    assert qs[0].get("sales_filed") == flag

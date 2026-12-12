@@ -89,7 +89,7 @@ export function initialState(key, ctx = {}) {
     wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
-    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
+    gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null,
     lakeOnly: false,
     // ⭐ (review of #2721) the closed bucket (unix s) the switch painted this copy without: UPDATING until held (ACTION.AWAIT_CLOSED)
     awaitingClosed: null,
@@ -179,6 +179,8 @@ function toBar(r, tf, extra) {
   return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
+// ⛔ ROWS ARE NEVER MUTATED (2026-12-12, the incremental W/M aggregation and every memo filed by a row's identity rely on it):
+// a changed bar is a NEW frozen object, in every build
 const freezeBar = (b) => (Object.isFrozen(b) ? b : Object.freeze(b))
 
 /** store bar → liveBarMerge chart shape (time stays UNIX — see header). */
@@ -276,7 +278,8 @@ export const inSealedSpan = (state, t) => _inSpans(state, t)
 function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
-  return (finite(st.liveGapFrom) && (d == null || st.liveGapFrom < d)) ? st.liveGapFrom : d
+  const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
+  return (finite(g) && (d == null || g < d)) ? g : d
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
@@ -315,19 +318,29 @@ function _deltaFromHeld(st) {
 // a new bucket sets it.
 
 /** Is `sec` a minute of the key's session on an exchange trading day? */
-function _sessionMinute(state, sec) {
+function _sessionMinute(state, sec, session) {
   const iso = etDateOf(sec)
   const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
   if (dow === 0 || dow === 6 || isHolidayISO(iso)) return false
-  if (_sessionOf(state) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
+  if ((session ?? _sessionOf(state)) === 'eth') { const m = etMinuteOfDay(sec); return m >= 240 && m < 1200 }
   return isRthBar(sec)
 }
 function _sessionOf(state) {
   const p = parseKey(state.key)
   return p?.session === 'eth' ? 'eth' : 'rth'
 }
+/** The next time to look at after the out-of-session minute at `sec`: a closed day, and the hours before and after a
+ *  session, are stepped over whole (a clock change lands an hour off and is looked at again). */
+function _nextLook(sec, eth) {
+  const iso = etDateOf(sec)
+  const dow = new Date(iso + 'T12:00:00Z').getUTCDay()
+  const m = etMinuteOfDay(sec)
+  const open = eth ? 240 : 570
+  const closed = dow === 0 || dow === 6 || isHolidayISO(iso)
+  return sec - (sec % 60) + (!closed && m < open ? open - m : 1440 - m) * 60
+}
 /** First EXPECTED bucket start strictly between closed row `lastT` and bucket `devT`, or null. */
-export function liveGapStart(state, lastT, devT) {
+export function liveGapStart(state, lastT, devT, session = _sessionOf(state)) {
   if (isDateTf(state.tf) || !finite(lastT) || !finite(devT) || devT <= lastT) return null
   // ⭐ SERVER PROOF FIRST (bar-contract.md §verified_through). A bucket the server VOUCHED for is
   // not missing when it holds no row — it is a proven-empty bucket (a thin name's quiet minute).
@@ -335,17 +348,31 @@ export function liveGapStart(state, lastT, devT) {
   const vt = numOrNull(state.verifiedThrough)
   const floor = Math.max(bucketEnd(lastT, state), vt != null ? vt : -Infinity)
   let cur = floor
-  // Bounded walk (a long weekend is ~6k minutes): out-of-session minutes step by one minute.
+  // Bounded walk: closed days and the hours outside a session are stepped over (`_nextLook`).
   for (let n = 0; cur < devT && n < 8000; n++) {
-    if (_sessionMinute(state, cur)) {
+    if (_sessionMinute(state, cur, session)) {
       const b = bucketOf(cur, state)
       if (b < floor) { cur = bucketEnd(b, state); continue }   // vouched for by the server
       return b >= devT ? null : b
     }
-    cur += 60
+    cur = _nextLook(cur, session === 'eth')
   }
   return null
 }
+
+/**
+ * ⛔ (2026-12-10) THE SAME GAP, BEFORE AND AFTER THE REGULAR SESSION, of a key both sessions share (1m - 30m): a copy not yet
+ * answered that ends at the close, under a live candle at 17:05. Only an extended view draws those hours (prefetch and the
+ * chart ask it there). ⛔ A QUIET NAME IS NOT A GAP: 48 of 50 list names have an empty 5m bucket in the ten minutes before any
+ * moment of the pre-market, so what the server VOUCHED for (`verified_through`, kept with the copy: liveGapStart) is empty,
+ * not missing. (An answer's rows are of both sessions, whichever was asked for, and so is its proof.)
+ */
+function _extGapStart(state, bars, devT) {
+  if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
+  return liveGapStart(state, bars[bars.length - 1].t, devT, 'eth')
+}
+const _gapsUnder = (state, bars, devT) => ({ liveGapFrom: liveGapStart(state, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(state, bars, devT) })
+const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
 
 const MAX_SPANS = 16
 /** Union `[a, c]` into a sorted, disjoint span list (frozen). */
@@ -370,6 +397,12 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
+  // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
+  // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
+  // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
+  // that bucket closed (a server row that was not forming, a saved copy, a final), the store and the settle are the judges
+  // and the frame changes nothing; where it holds none, or a forming one (a reconnect's gap fill), it is taken as ever.
+  if (inc._rpc && _holdsFinal(held, state)) return false
   // ⛔ (2026-12-04, production, the wire: the stream sent IWM's closed 11:30 ET hour as `final` with open 277.48 and volume
   // 475,381; the server's /api/bars row of that hour, already held, said open 276.88 and volume 1,666,081. The frame
   // carried a `rev`, the server row none, so the frame won and the chart drew a candle built from part of its hour for
@@ -383,6 +416,15 @@ function _wins(inc, held, state) {
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
   return RANK[inc.src] >= RANK[held.src]
+}
+
+/** `held` is a CLOSED bucket's final row: a server row that was not the answer's forming bar, a saved copy of one, or a
+ *  stream final (see `_wins`, `rest_post_close`). */
+function _holdsFinal(held, state) {
+  if (held.src === 'final' || held.src === 'local') return true
+  if (held.src !== 'rest') return false
+  const nf = state.newestForming
+  return !(nf && nf.forming === true && nf.t === held.t)
 }
 
 /**
@@ -408,7 +450,7 @@ function _mergeRows(state, rows, span, skip) {
   const room = _bucketRoom(state.tf)
   const grain = !pairCandidate(state.sym)      // (a currency pair is served to every digit the vendor gave: 4 decimals show)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
-  const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
+  const strip = (r) => { if (!('_sealed' in r) && !('_rpc' in r)) return freezeBar(r); const { _sealed, _rpc, ...b } = r; return freezeBar(b) }
   if (skip) {
     const firstT = rows.length ? rows[0].t : Infinity
     const from = span ? Math.min(firstT, span[0]) : firstT
@@ -489,10 +531,31 @@ function ingestRows(raw, state, extra) {
   const pre = _preIngested.get(raw)
   if (pre) {
     _preIngested.delete(raw)
-    if (pre.sig === _ingestSig(state, extra)) return pre.rows
+    if (pre.sig === _ingestSig(state, extra)) { _ingestCount.aheadUsed += pre.rows.length; return pre.rows }
+    _ingestCount.aheadMissed += 1
   }
-  const rows = []
-  _toBars(raw, 0, raw.length, state.tf, extra, rows)
+  // ...or still being built (preIngestLocal, between two of its tasks): this dispatch takes the build over, keeps the rows
+  // built so far and builds only the rest (a chart's own hydrate landing on a background one's build, review of #4777)
+  const job = _building.get(raw)
+  let from = 0
+  let rows = []
+  if (job && job.sig === _ingestSig(state, extra)) {
+    job.taken = true
+    _building.delete(raw)
+    from = job.next
+    rows = job.rows
+    _ingestCount.aheadTaken = (_ingestCount.aheadTaken || 0) + 1
+  }
+  const n = raw.length - from
+  if (extra?.src === 'local') {
+    _ingestCount.dispatchLocal += n
+    // (2026-12-11) by source, with the biggest single build and the builds over one chunk: "no big copy in a press"
+    const src = _ingestSource || 'other'
+    _ingestCount[`local:${src}`] = (_ingestCount[`local:${src}`] || 0) + n
+    if (n > (_ingestCount[`localMax:${src}`] || 0)) _ingestCount[`localMax:${src}`] = n
+    if (n > PRE_INGEST_CHUNK) _ingestCount[`localBig:${src}`] = (_ingestCount[`localBig:${src}`] || 0) + 1
+  } else _ingestCount.dispatchOther += n
+  _toBars(raw, from, raw.length, state.tf, extra, rows)
   return _finishRows(rows, state)
 }
 function _toBars(raw, from, to, tf, extra, rows) {
@@ -529,21 +592,69 @@ export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
   `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
-/** Build a LOCAL copy's rows (a lake load, a saved copy) ahead of its dispatch. Resolves true when they were built. */
-export async function preIngestLocal(raw, state, yieldTask = null) {
-  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
-  // exactly the stamps `_applyLocal` gives a payload that carries none ({ sym, bars }: a lake load)
-  const extra = { rev: null, fin: false, src: 'local' }
-  const sig = _ingestSig(state, extra)
-  const rows = []
-  for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
-    if (i > 0 && yieldTask) await yieldTask()
-    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), state.tf, extra, rows)
-  }
-  if (yieldTask) await yieldTask()
-  _preIngested.set(raw, { sig, rows: _finishRows(rows, state) })
-  return true
+/**
+ * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
+ * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
+ */
+function _localIngest(state, p) {
+  const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
+  const ab = _stampOf(p)
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) } }
 }
+/**
+ * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
+ * built. `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
+ * ingests them with); none is a lake load's `{ sym, bars }`.
+ * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
+ * on production put 17.5 MB of every press's allocations in `_toBars` inside a local copy's dispatch (a 30k-row saved
+ * history built in the one task that also merges it). Built here, PRE_INGEST_CHUNK rows a task, the dispatch only merges.
+ */
+export async function preIngestLocal(raw, state, yieldTask = null, payload = null) {
+  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
+  const { working, extra } = _localIngest(state, payload)
+  const sig = _ingestSig(working, extra)
+  // (2026-12-11, review of #4777) the build in progress, where a dispatch of the same rows can TAKE IT OVER (ingestRows):
+  // the rows built so far are kept, only the rest is built there, and this loop stops
+  const job = { sig, rows: [], next: 0, taken: false }
+  _building.set(raw, job)
+  try {
+    for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
+      if (i > 0 && yieldTask) await yieldTask()
+      if (job.taken) return false
+      const to = Math.min(raw.length, i + PRE_INGEST_CHUNK)
+      _toBars(raw, i, to, working.tf, extra, job.rows)
+      job.next = to
+      _ingestCount.ahead += to - i
+    }
+    if (yieldTask) await yieldTask()
+    if (job.taken) return false
+    _preIngested.set(raw, { sig, rows: _finishRows(job.rows, working) })
+    return true
+  } finally { if (_building.get(raw) === job) _building.delete(raw) }
+}
+/** raw rows -> the build of them in progress ({ sig, rows, next, taken }): preIngestLocal's, taken over by a dispatch */
+const _building = new WeakMap()
+/** Forget rows built ahead for `raw` (a copy whose dispatch was refused before it ingested: nothing holds them then). */
+export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preIngested.delete(raw) }
+/**
+ * ...and BY SOURCE (2026-12-11): `local:<source>` the rows a local copy of that source built inside its dispatch
+ * (pack, idb, lake, device, mem), `localMax:<source>` the biggest single such build, `localBig:<source>` how many of them
+ * were more than one chunk (PRE_INGEST_CHUNK). `__uctIngest(true)` returns the counters and then zeroes the maxima: a
+ * harness asks it before a press and reads the maxima of that press after it.
+ *
+ * Numbers only, for a measurement harness (`window.__uctIngest()`): raw rows built INSIDE a dispatch (`dispatchLocal`: a
+ * local copy's, the number a press should keep at zero; `dispatchOther`: a server answer's), rows built AHEAD
+ * (`ahead`) and used (`aheadUsed`), and built-ahead rows a dispatch could not use (`aheadMissed`: the entry changed series,
+ * grid or stamp meanwhile). Cumulative for the page: a harness reads it before and after a press.
+ */
+let _ingestSource = null
+const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0 }
+export function ingestCounts(resetMax = false) {
+  const out = { ..._ingestCount }
+  if (resetMax === true) for (const k of Object.keys(_ingestCount)) if (k.startsWith('localMax:')) _ingestCount[k] = 0
+  return out
+}
+try { if (typeof window !== 'undefined') window.__uctIngest = ingestCounts } catch { /* locked-down host */ }
 /** Tests: whether a raw array has rows built and waiting. */
 export function __preIngestedFor(raw) { return _preIngested.has(raw) }
 
@@ -577,7 +688,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -657,11 +768,12 @@ function finalize(prev, next, ctx) {
   n.depth = n.bars.length
   // Live gap: checked only when a LIVE action opens a new developing bucket (a server answer
   // passes `liveGapFrom` explicitly — null — and so clears it; see liveGapStart).
-  if (!('liveGapFrom' in next) && devChanged && n.developing && n.liveGapFrom == null
+  if (!('liveGapFrom' in next) && devChanged && n.developing
       && n.developing.src !== DEV_SRC.SERVER && n.developing.src !== DEV_SRC.LOCAL
       && (!prev.developing || prev.developing.t !== n.developing.t) && n.bars.length) {
-    const g = liveGapStart(n, n.bars[n.bars.length - 1].t, n.developing.t)
-    if (g != null) n.liveGapFrom = g
+    const g = _gapsUnder(n, n.bars, n.developing.t)
+    n.liveGapFrom ??= g.liveGapFrom
+    n.extGapFrom ??= g.extGapFrom
   }
   n.deltaFrom = computeDeltaFrom(n)
   // ⛔ A LOCAL HOLE OLDER THAN THE DELTA START IS NEVER RE-READ by a since= delta (it asks only
@@ -1307,7 +1419,7 @@ function applyRest(state, action, ctx, kind) {
       stagedRise: Object.freeze({ ...sr, skip: sr.skip - 1 }) } : {}),
     // A full answer re-proves what it carries: a local hole it did not fill is the server's.
     localHoleFrom: kind === 'full' ? null : state.localHoleFrom,
-    liveGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
+    liveGapFrom: null, extGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
   }, ctx)
@@ -1485,8 +1597,10 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  const working = { ...state, grid: p.grid ?? state.grid }
-  let rows = ingestRows(p.bars, working, { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) })
+  const { working, extra } = _localIngest(state, p)
+  _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
+  let rows
+  try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
   if (!rows.length) return state
   // The basis of what is held, and whether this copy is PROVEN to be on it: by its stamp, or
   // (unstamped) by `basisVerdict` over the rows it shares with what is held.
@@ -1657,6 +1771,10 @@ function _applyLocal(state, action, ctx, source) {
     adjBasis: ab ?? state.adjBasis,
     sealedSpans: spans,
     localHoleFrom,
+    // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
+    // feed first, the copy after it): the other order is finalize's
+    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+      ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
     source,
@@ -1693,10 +1811,28 @@ function normFrame(ev, state) {
     ...b,
     rev: numOrNull(ev.rev ?? bar.rev),
     final: !!(ev.final ?? bar.final),
+    rpc: bar.rest_post_close === true,      // (see `_wins`)
     tradeTs: tradeTs != null ? (tradeTs > 1e11 ? tradeTs : tradeTs * 1000) : null,   // ms
   }
 }
 
+/** (applyPush) the seconds a final's bucket must have ended before its key's subscription began to be a replay */
+export const REPLAY_LAG_SEC = 45
+function _replayed(action, f, state) {
+  const since = action?.since
+  return Number.isFinite(since) && bucketEnd(f.t, state) <= Math.floor(since / 1000) - REPLAY_LAG_SEC
+}
+/** The held closed row at `t` is a server row (binary search over the ascending bars). */
+function _restRowAt(state, t) {
+  const b = state.bars
+  let lo = 0, hi = b.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (b[mid].t === t) return b[mid].src === 'rest'
+    if (b[mid].t < t) lo = mid + 1; else hi = mid - 1
+  }
+  return false
+}
 function applyPush(state, action, ctx, isFinal) {
   const ev = action.event ?? action.payload
   if (isForeign(state, ev)) return state
@@ -1735,7 +1871,15 @@ function applyPush(state, action, ctx, isFinal) {
   // inside the sealed region).
   if ((last && f.t <= last.t) || (dev && f.t < dev.t)) {
     if (_inSpans(state, f.t)) return closed ? finalize(state, closed, ctx) : state
+    // ⛔ (2026-12-11, the market-hours sweep: 45 switches saw a closed bucket of today change volume after the first paint,
+    // some DOWN, NDSN_5 1257 -> 1060 -> 1257 within one switch) A REPLAYED FINAL NEVER REPLACES A SERVER ROW. A final of a
+    // bucket that ended REPLAY_LAG_SEC or more before this key's subscription began (`action.since`, liveFeed) is not that
+    // bucket's close: it is the stream's connect-time snapshot or post-seed re-offer, built from the vendor's aggregate,
+    // while /api/bars carries the live AM sum the session shows consistently (late prints arrive with the nightly settle).
+    // It still fills a row nobody holds, or one only a local copy holds. A frame with no `since` behaves exactly as before.
+    if (_replayed(action, f, state) && _restRowAt(state, f.t)) return closed ? finalize(state, closed, ctx) : state
     const row = { t: f.t, o: f.o, h: f.h, l: f.l, c: f.c, v: f.v, rev: f.rev, fin: final, src: final ? 'final' : 'push' }
+    if (final && f.rpc) row._rpc = true
     return finalize(state, { bars: mergeRows(state, [row]), ...closed }, ctx)
   }
 
@@ -2243,8 +2387,23 @@ export function reduce(state, action, ctx = {}) {
     case ACTION.DEVICE_KILLED:
       return state.deviceRows && state.deviceThrough != null ? Object.freeze({ ...state, deviceThrough: null }) : state
     case ACTION.DEVICE_ABSENT: return applyAbsent(state, action, ctx)
+    case ACTION.TRIM_VIEW: return applyTrimView(state, action, ctx)
     default: return state
   }
+}
+
+/**
+ * ⭐ (2026-12-11, the heap rig: the registry held ~1.2M bars, all pinned, 687k of them the neighbour hold's rows, most of
+ * them rows the member had arrowed past, still as deep as their chart had made them) AN INTRADAY ENTRY KEEPS ONLY ITS NEWEST
+ * `action.rows` BARS. Through the ONE depth cap (`finalize`'s, which also moves `restFrom` / `serverFrom` to the first row
+ * kept), with the scroll-back floor dropped: the rows a scroll fetched go too, the lake brings them back. Never a D / W / M
+ * entry (a whole daily history is a few thousand bars, and its deep history is the edge's) nor a window (read once, whole).
+ * The registry refuses an entry a chart subscribes to (registry.trimView).
+ */
+function applyTrimView(state, action, ctx) {
+  const rows = Number(action.rows)
+  if (!(rows > 0) || state.bars.length <= rows || isDateTf(state.tf) || parseKey(state.key)?.window) return state
+  return finalize(state, { depthFloor: 0 }, { ...ctx, depthCap: rows })
 }
 
 /** Re-derive only the time-dependent status (a clock tick, no data change). */

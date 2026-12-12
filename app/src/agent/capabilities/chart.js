@@ -58,6 +58,11 @@ import { matchName } from '../nl/match'
 import { whenVisible } from '../frames'
 // C1-178: as app.js NAV_DELAY_MS — the receipt is on screen before Ask AI leaves Charts
 const ASK_AI_DELAY_MS = 900
+// the timeframe a chart shows when none is stored (ChartWidget/usePressedTf: `opts.tf || 'D'`)
+const DEFAULT_TF = 'D'
+// T-001: was this stored opts key ABSENT before the change? Only when the host reports it (`absent`: the keys of the chart's
+// stored opts it does not have); a host that does not report it restores as before.
+const wasAbsent = (before, k) => Array.isArray(before?.absent) && before.absent.includes(k)
 import { readFavoriteTools, writeFavoriteTools } from '../../components/chart/drawToolFavorites'
 import { normalizeDock } from '../../pages/charts/widgets/chartDock'
 import { replayDone, replaySig, replayContext, bareExitFast, exitGuard, isCutoffExit, replayStopped } from './chartReplay'
@@ -494,6 +499,8 @@ export const chartKind = {
     if (!snap) return false
     if ('settings' in patch && !sameJson(snap.stored, patch.settings)) return false
     if ('tf' in patch && snap.tf !== patch.tf) return false
+    // T-001: an Undo that puts keys back ABSENT has landed only once the chart's stored opts lack them again
+    if (Array.isArray(patch.unset) && Array.isArray(snap.absent) && patch.unset.some(k => !snap.absent.includes(k))) return false
     if ('symbol' in patch && snap.symbol !== patch.symbol) return false
     if ('goto' in patch && !viewAt(snap.view, patch.goto)) return false
     if ('replay' in patch && (snap.replay ?? null) !== patch.replay) return false
@@ -514,15 +521,29 @@ export const chartKind = {
     // C1-178: Ask AI opens a page; nothing on the chart changed, and leaving the page has no Undo (as app.open)
     if ('askAi' in item.patch && Object.keys(item.patch).length === 1) return null
     const p = {}
-    if ('settings' in item.patch) p.settings = item.before.stored ?? null
-    if ('tf' in item.patch) p.tf = item.before.tf
+    // T-001: the stored opts are put back EXACTLY. A key the chart did not store before (`before.absent`) is removed again
+    // (`unset`), never written as the value it showed: a timeframe never pinned to the default 'D' it showed (a later default
+    // still reaches it), a settings blob / watermark position never written as null. Only while the value it showed is the
+    // one an absent key shows (a timeframe pressed but not yet stored shows another: it is written as before).
+    const unset = []
+    if ('settings' in item.patch) {
+      p.settings = item.before.stored ?? null
+      if (wasAbsent(item.before, 'settings') && item.before.stored == null) unset.push('settings')
+    }
+    if ('tf' in item.patch) {
+      p.tf = item.before.tf
+      if (wasAbsent(item.before, 'tf') && item.before.tf === DEFAULT_TF) unset.push('tf')
+    }
     if ('symbol' in item.patch) p.symbol = item.before.symbol
     // Undo a date jump = jump back to where the right edge was. When that edge was never read there
     // is no Undo for the change — and the receipt says why (chart.goToDate's undoNote, F6).
     if ('goto' in item.patch) { if (item.before.view?.rightMs == null) return null; p.goto = item.before.view.rightMs }
     // Undo a replay = the cutoff as it was (off → clear it: every bar is back)
     if ('replay' in item.patch) p.replay = item.before.replay ?? null
-    if ('watermarkPos' in item.patch) p.watermarkPos = item.before.watermarkPos ?? null
+    if ('watermarkPos' in item.patch) {
+      p.watermarkPos = item.before.watermarkPos ?? null
+      if (wasAbsent(item.before, 'watermarkPos') && item.before.watermarkPos == null) unset.push('watermarkPos')
+    }
     if ('volPanePref' in item.patch) p.volPanePref = item.before.volPanePref ?? null
     if ('favoriteTools' in item.patch) p.favoriteTools = item.before.favoriteTools || []
     // chartFeatures.*: the RAW opts.dock snapshot before (a removed panel's own width, the strip's height, its tab) — never a
@@ -540,6 +561,7 @@ export const chartKind = {
       else if (op === 'replay' && item.patch.viewDo.back) p.viewDo = { op, ...item.patch.viewDo.back }
       else return null
     }
+    if (unset.length) p.unset = unset
     return p
   },
   // ⭐ round 3 (pl-exec): Undo is FIELD-SCOPED. A change is stale only when what IT touched (its timeframe, its ticker, the
@@ -554,7 +576,10 @@ export const chartKind = {
     if (sameJson(settingsOutside(now, keys), settingsOutside(item.patch.settings, keys))) return p
     const back = { ...(now || {}) }
     for (const k of keys) { if (item.before.stored && k in item.before.stored) back[k] = item.before.stored[k]; else delete back[k] }
-    return { ...p, settings: back }
+    // T-001: a blob written over the chart as it is now is never removed (only the exact blob it replaced can be absent)
+    const unset = (p.unset || []).filter(k => k !== 'settings')
+    const { unset: _drop, ...rest } = p
+    return { ...rest, settings: back, ...(unset.length ? { unset } : {}) }
   },
   fingerprint: (snap) => JSON.stringify([snap.stored ?? null, snap.tf, snap.symbol]),
   // ⛔ F6: a date jump's Undo is stale once the member has moved the view since — scrolling back
@@ -641,6 +666,55 @@ export function describeChart(snap, shortRef) {
 }
 
 const onCharts = (ctx) => ctx.surface === 'charts'
+
+// ⭐ V2 LAYOUT REFS (UCT_AGENT_V2_LAYOUT_REFS_ENABLED, admin, DARK; C:/w/pl-notes/V2-CHART-REFS-1210.md). The board's geometry, from each
+// chart's own `cell` {x, y, w, h}: ROW bands are the sorted distinct cell tops, COLUMN bands the sorted distinct cell lefts. A
+// chart's row / col is its own band; rowSpan / colSpan count the bands that start inside it. NEIGHBORS come from the same cells:
+// below(c) = the charts whose top edge is c's bottom edge and whose x-range overlaps c's (positive length), in x order — a LIST
+// (two charts under a wide one are both listed; nothing is ever picked), null when none. A board that is not one clean tiling
+// (a missing cell, two cells overlapping, or a gap inside the bounding box) has NO layout: null for every chart.
+const num = (v) => typeof v === 'number' && Number.isFinite(v)
+export function boardLayout(snaps) {
+  const cells = (snaps || []).map(s => s?.cell)
+  if (cells.length < 1 || cells.some(c => !c || !num(c.x) || !num(c.y) || !num(c.w) || !num(c.h) || c.w <= 0 || c.h <= 0)) return null
+  const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0)
+  for (let i = 0; i < cells.length; i++) {
+    for (let j = i + 1; j < cells.length; j++) {
+      const a = cells[i], b = cells[j]
+      if (overlap(a.x, a.x + a.w, b.x, b.x + b.w) > 0 && overlap(a.y, a.y + a.h, b.y, b.y + b.h) > 0) return null
+    }
+  }
+  const x0 = Math.min(...cells.map(c => c.x)), x1 = Math.max(...cells.map(c => c.x + c.w))
+  const y0 = Math.min(...cells.map(c => c.y)), y1 = Math.max(...cells.map(c => c.y + c.h))
+  if (cells.reduce((a, c) => a + c.w * c.h, 0) !== (x1 - x0) * (y1 - y0)) return null          // a gap: not one clean tiling
+  const rows = [...new Set(cells.map(c => c.y))].sort((a, b) => a - b)
+  const cols = [...new Set(cells.map(c => c.x))].sort((a, b) => a - b)
+  const side = (i, pick) => {
+    const c = cells[i]
+    const hit = cells.map((o, j) => ({ o, j })).filter(({ o, j }) => j !== i && pick(c, o)).sort((a, b) => a.o.x - b.o.x || a.o.y - b.o.y)
+    return hit.length ? hit.map(h => h.j) : null
+  }
+  const xs = (c, o) => overlap(c.x, c.x + c.w, o.x, o.x + o.w) > 0
+  const ys = (c, o) => overlap(c.y, c.y + c.h, o.y, o.y + o.h) > 0
+  return cells.map((c, i) => ({
+    grid: { row: rows.indexOf(c.y), col: cols.indexOf(c.x), rows: rows.length, cols: cols.length,
+      rowSpan: rows.filter(v => v >= c.y && v < c.y + c.h).length, colSpan: cols.filter(v => v >= c.x && v < c.x + c.w).length },
+    neighbors: {
+      above: side(i, (c, o) => o.y + o.h === c.y && xs(c, o)), below: side(i, (c, o) => o.y === c.y + c.h && xs(c, o)),
+      left: side(i, (c, o) => o.x + o.w === c.x && ys(c, o)), right: side(i, (c, o) => o.x === c.x + c.w && ys(c, o)),
+    },
+  }))
+}
+/** The context rows with `grid` and `neighbors` (refs as the model sees them), or null on a board with no clean layout. */
+export function withLayout(snaps, rows) {
+  const lay = boardLayout(snaps)
+  const refsOf = (idx) => (idx ? idx.map(j => rows[j].ref) : null)
+  return rows.map((r, i) => ({
+    ...r,
+    grid: lay ? lay[i].grid : null,
+    neighbors: lay ? { above: refsOf(lay[i].neighbors.above), below: refsOf(lay[i].neighbors.below), left: refsOf(lay[i].neighbors.left), right: refsOf(lay[i].neighbors.right) } : null,
+  }))
+}
 
 // ── fast-path phrases (agent/fastPath.js asks each capability) ──
 // ── C1-011 (pl-exec round 5): the timeframe keys' repeat-press cycle, said — one rung up or down the SAME order the keys walk
@@ -1211,7 +1285,11 @@ export function registerChartCapabilities() {
   registerTargetKind(chartKind)
   registerContextProvider({
     key: 'charts',
-    build: (host, refFor) => chartKind.list(host).map(s => describeChart(s, refFor('chart', s.ref))),
+    build: (host, refFor, opts) => {
+      const snaps = chartKind.list(host)
+      const rows = snaps.map(s => describeChart(s, refFor('chart', s.ref)))
+      return opts?.layoutRefs === true ? withLayout(snaps, rows) : rows       // V2 LAYOUT REFS (dark): master's rows otherwise
+    },
   })
   registerContextProvider({
     key: 'chartTemplates',

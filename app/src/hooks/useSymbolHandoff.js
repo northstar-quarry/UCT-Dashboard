@@ -383,7 +383,9 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // (a switch LEFT before its commit painted nothing: 'none', and it asks the worker nothing more, so a sweep's left
     // records never queue engine questions ahead of the switches that do paint)
     const left = outcome === 'left'
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
+    let bars = null
+    try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -625,7 +627,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
       const forcedWhy = () => {
         noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
-        return Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+        const why = Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
+        // (2026-12-10) ...and an old saved W / M copy it waited its whole 4 s past is what there is: shown, never an empty chart.
+        // ⛔ Never on a 'chain' (a run of fast clicks forces one as young as CHAIN_MIN_OWN_MS): its answer may still be a second
+        // away, and the old copy would paint and then change. The chart's own bound (useBarSnapshotBars) ends that wait.
+        if (BARSTORE && why === 'hang') { try { storePrefetch.releaseRefusedCopy?.(requestedSym, fetchTf(tf)) } catch { /* the chart's own bound */ } }
+        return why
       }
       clearForcedCommit(requestedSym, tf)
       // ⛔ (2026-12-09) THIS switch's outcome, never the last one's: a switch committed at once ('now', a watcher) set none, so
@@ -687,7 +694,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const g = gateRef.current
         noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
       }
-      const leaveHold = () => { stopHold(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
+      // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
+      // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its
+      // bar budget dropped them meanwhile, and the chart was shown on a key made anew, with the live feed's one candle.
+      let unpin = null
+      const pin = () => { if (!unpin) { try { unpin = storePrefetch.pinForSwitch?.(requestedSym, rv.tf, sess) ?? null } catch { unpin = null } } }
+      const leaveHold = () => { stopHold(); const u = unpin; unpin = null; if (u) u(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
       // ⭐ ONE PAINT, PANES INCLUDED (2026-11-17): every path below commits through here, and B is
       // shown only once the server columns its panes draw have landed (serverCompute.columnsReadyFor),
       // waiting at most COLUMNS_WAIT_MS. Landed (or stored in this browser) commits in the same tick.
@@ -710,6 +722,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const commit = () => {
         if (genRef.current !== gen) return
         noteDevice()
+        pin()
         // (2026-12-06) ...and a chart that says "no data" has no pane to wait for (noDataFor)
         if (columnsReadyFor(requestedSym, tf) || noDataFor(requestedSym, rv.tf, sess)) { commitNow(); return }
         whenColumnsReady(requestedSym, tf, COLUMNS_WAIT_MS).then(commitNow, commitNow)
@@ -726,6 +739,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
         route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)
       if (route === 'econ') { commitNow(); return leaveHold }
+      if (route === 'now' || route === 'flip-wait') pin()
 
       // The panes' server columns leave NOW, beside the bars (the prepare below, or the daily one), so
       // the commit's bounded wait (COLUMNS_WAIT_MS) covers only what is left of them.
@@ -884,7 +898,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           // (left, or committed meanwhile and waiting for its linked group: nothing to look for, nothing asked)
           if (!alive || genRef.current !== gen || committed) return
           if (next.ask) rechecks++
-          const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch(() => null) : null
+          // TERM-033: recheckTail never rejects; should a store's ever do, the failure is logged and the look still runs (its
+          // answer is never read: `settled` decides), so a rejected ask can never strand the switch until its hang guard.
+          // An ABORT (the member switched away) is not a failure: null, and nothing logged.
+          const asked = next.ask ? Promise.resolve(storePrefetch.recheckTail?.(requestedSym, fetchTf(tf), { ...sess, signal: prepCtl?.signal ?? null })).catch((e) => {
+            if (e?.name === 'AbortError' || prepCtl?.signal?.aborted) return null
+            try { console.warn(`[handoff] ${requestedSym} ${tf}: the tail re-ask failed (${e?.message || 'error'}); looking again anyway`) } catch { /* diagnostics only */ }
+            return null
+          }) : null
           const look = () => {
             recheckT = null
             if (!alive || genRef.current !== gen || committed) return
@@ -941,6 +962,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noData() || settled()) { stopWatchI(); commitHere() } else recheckSoon()
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
+      // ⭐ (2026-12-11, the market-hours sweep's "roll hold": 15 typed 60m presses held 75-209 ms on the switch's own request)
+      // ...AND ONE LOOK THE MOMENT IT LISTENS. The prepare's synchronous start (its urgent device read, prefetch `_deviceRead`)
+      // can join a fresh device copy from the device's recently-read cache BEFORE this watcher subscribed: no change came
+      // after it, so nothing looked until the switch's own answer landed. The same rule as every wake (`settled`).
+      else if (!committed && (noData() || settled())) { stopWatchI(); commitHere() }
 
       // ⚠️ THE BACKSTOP IS A HANG GUARD, NOT A RESULT. `prepareForDisplay` resolves
       // on success AND on failure, so the only way to reach this is a request that
