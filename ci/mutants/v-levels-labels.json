@@ -24,8 +24,8 @@
       "id": "LL-3",
       "mutant": "the level advice is never given",
       "file": "api/services/door_self_verify.py",
-      "from": "            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns))",
-      "to": "            + check_labels_overlap(meta, columns))",
+      "from": "            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)",
+      "to": "            + check_labels_overlap(meta, columns)",
       "rail": "python -m pytest tests/test_door_levels_labels_advice.py -q -p no:cacheprovider -k \"test_THE_SPLIT\"",
       "expectRed": "test_THE_SPLIT"
     },

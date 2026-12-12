@@ -1,15 +1,15 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-11, lane V) Lines whose names say different units on one own-pane scale are a finding (scale-mixed, repaired by its own pane; sizes 10x apart stay check_scale's mixed-scale, one authority); raw digits of 1e5 or more are advice for the Format setting, never a repair.",
+  "about": "(2026-12-11, lane V) Lines whose names say different units on one own-pane scale are a finding (scale-mixed, repaired by its own pane; sizes 10x apart stay check_scale's mixed-scale, one authority); raw digits of 1e5 or more are advice for the Format setting, never a repair. (2026-12-12, coordinator: scale-mixed is ADVICE, never a repair, and silent when the member asked for one pane: SU-1 re-pointed, SU-9 and SU-10 added.)",
   "mutants": [
     {
       "id": "SU-1",
-      "mutant": "the units check is never run",
+      "mutant": "the units advice is never given",
       "file": "api/services/door_self_verify.py",
-      "from": "intent) + check_units(meta, columns)",
-      "to": "intent)",
-      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_RUN_CHECKS\"",
-      "expectRed": "test_THE_RUN_CHECKS"
+      "from": "            + ([] if intent.one_pane else check_units(meta, columns)))",
+      "to": "            )",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_different_units\"",
+      "expectRed": "test_THE_ADVICE_different_units"
     },
     {
       "id": "SU-2",
@@ -73,6 +73,24 @@
       "to": "        if len(vals) >= 10:",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_a_small_line\"",
       "expectRed": "test_CONTROL_a_small_line"
+    },
+    {
+      "id": "SU-9",
+      "mutant": "different units are a repair again",
+      "file": "api/services/door_self_verify.py",
+      "from": "    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)\n",
+      "to": "    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent) + check_units(meta, columns)\n",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_different_units\"",
+      "expectRed": "test_THE_ADVICE_different_units"
+    },
+    {
+      "id": "SU-10",
+      "mutant": "an ask for one pane is remarked on",
+      "file": "api/services/door_self_verify.py",
+      "from": "            + ([] if intent.one_pane else check_units(meta, columns)))",
+      "to": "            + check_units(meta, columns))",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ASK_for_one_pane\"",
+      "expectRed": "test_THE_ASK_for_one_pane"
     }
   ]
 }

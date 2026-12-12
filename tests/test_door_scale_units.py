@@ -1,12 +1,15 @@
 """(2026-12-11, lane V, dev set A aesthetics) Different units on one scale, and raw digits on an axis.
 
 - two drawn lines in ONE own pane whose names say different units (a bar count beside a percent: event_memory-017) share
-  a scale they cannot both be read on: a FINDING (`scale-mixed`), repaired by giving the odd one its own pane; sizes
+  a scale they cannot both be read on: ADVICE since 2026-12-12 (`scale-mixed`, `run_advice`), never a repair, and silent
+  when the member asked for the lines in one pane; sizes
   10x apart stay `check_scale`'s `mixed-scale` (one authority, not restated: breadth-002 is its case);
 - an own-pane line of `RAW_DIGITS_AT` (1e5) or more prints raw digits on its axis (volume-023: 22297738.50): ADVICE,
   never a repair (rescaling the numbers would change what the member reads); the reply names the Format setting.
 """
 from __future__ import annotations
+
+import pytest
 
 from api.services import door_self_verify as v
 
@@ -59,9 +62,25 @@ def test_THE_UNITS_by_name():
         ["percent", "ratio", "count", "money", "volume", None]
 
 
-def test_THE_RUN_CHECKS_include_the_units_finding():
+def test_THE_ADVICE_different_units_are_remarked_on_and_never_repaired():
     meta = _pane(bars=("line", "Bars since"), gain=("line", "% gain since"))
-    assert "scale-mixed" in [f.code for f in v.run_checks(meta, {"bars": COUNT, "gain": PCT}, [], v.Intent())]
+    cols = {"bars": COUNT, "gain": PCT}
+    assert "scale-mixed" not in [f.code for f in v.run_checks(meta, cols, [], v.Intent())]
+    assert [f.code for f in v.run_advice(meta, cols, v.Intent())] == ["scale-mixed"]
+
+
+@pytest.mark.parametrize("words", ["bars since the cross and % gain since, all in one pane", "put both on the same panel",
+                                   "plot them together", "overlay the % gain on the bar count",
+                                   "show both in a single lower pane"])
+def test_THE_ASK_for_one_pane_is_the_members_choice_and_nothing_is_said(words):
+    meta = _pane(bars=("line", "Bars since"), gain=("line", "% gain since"))
+    assert v.run_advice(meta, {"bars": COUNT, "gain": PCT}, v.intent_of(words)) == []
+
+
+@pytest.mark.parametrize("words", ["bars since the cross and the % gain since", "show the percent gain and the bar count"])
+def test_CONTROL_an_ask_that_names_no_shared_pane_still_gets_the_advice(words):
+    meta = _pane(bars=("line", "Bars since"), gain=("line", "% gain since"))
+    assert [f.code for f in v.run_advice(meta, {"bars": COUNT, "gain": PCT}, v.intent_of(words))] == ["scale-mixed"]
 
 
 def test_THE_ADVICE_raw_digits_are_offered_a_format_never_repaired():

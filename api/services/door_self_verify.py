@@ -137,6 +137,13 @@ class Intent:
     every_bar: bool = False
     #: (2026-12-11) the ask describes states that follow one another (a market state, stages, a regime that switches)
     states: bool = False
+    #: (2026-12-12) the member asked for the lines in ONE pane: sharing a scale is their choice, never remarked on
+    one_pane: bool = False
+
+
+#: (2026-12-12, coordinator) words that ask for the lines TOGETHER ("all in one pane", "on the same panel", "overlay them")
+_ONE_PANE_RX = re.compile(r"\b(?:one|same|single|shared?)\s+(?:\w+\s+)?(?:panes?|panels?|charts?|scales?|ax[ie]s|windows?)\b|"
+                          r"\b(?:together|overla(?:y|ys|id|ying)|on\s+top\s+of)\b", re.I)
 
 
 #: ⭐ (2026-12-11, gallery market-direction-ftd graded 30) words that describe STATES FOLLOWING ONE ANOTHER: a build for
@@ -150,7 +157,7 @@ def intent_of(message: Any) -> Intent:
     """What the ask implies, by word rules only (deterministic)."""
     text = message if isinstance(message, str) else ""
     return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
-                  states=bool(_STATES_RX.search(text)),
+                  states=bool(_STATES_RX.search(text)), one_pane=bool(_ONE_PANE_RX.search(text)),
                   every_bar=bool(_EVERY_BAR_RX.search(text)))
 
 
@@ -526,7 +533,9 @@ def _size(vals: Sequence[float]) -> float:
 def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V, dev set A: event_memory-017 a bar count (57..216) beside a percent (4..40), wild-003 a print
     count beside two ratios) In ONE own pane: two drawn lines whose names say DIFFERENT UNITS share one scale they cannot
-    both be read on (`scale-mixed`; the repair gives the odd one its own pane). ⛔ Sizes far apart are NOT this check's:
+    both be read on (`scale-mixed`). ⛔ ADVICE SINCE 2026-12-12 (`run_advice`, coordinator), never a repair: which lines
+    share a pane is the member's choice, and a name is weak evidence; silent when they asked for one pane
+    (`Intent.one_pane`). ⛔ Sizes far apart are NOT this check's:
     that is `check_scale`'s `mixed-scale` (`script_js_conversation.MIXED_SCALE_RATIO`), one authority, never restated
     here. A count and a percent only 5x apart pass that one, which is why the unit has its own check. The price pane is
     `check_scale`'s."""
@@ -544,8 +553,8 @@ def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Fin
             if ua is not None and ub is not None and ua != ub:
                 return [Finding("scale-mixed", kb,
                                 f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but one is a "
-                                f"{ua} and the other a {ub}, so one of them cannot be read; give the one in the other unit "
-                                "its own pane")]
+                                f"{ua} and the other a {ub}, so one may be hard to read; the one in the other unit can have "
+                                "its own pane (ask for it)")]
     return []
 
 
@@ -909,12 +918,13 @@ def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Inte
     architecture lane's look round may act on `level-off-view` and `labels-overlap` through PRESENTATION only (pane,
     text length, size, side, colour), never a value, a condition or which bars are marked."""
     return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
-            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns))
+            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)
+            + ([] if intent.one_pane else check_units(meta, columns)))
 
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
-    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent) + check_units(meta, columns)
+    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
              + check_states(meta, columns, intent))
     if prefix is not None:
