@@ -1478,6 +1478,57 @@ class Lookup:
         return box[0] if box else default
 
 
+class ReadsLate(Exception):
+    """A JavaScript build's own reads were not in hand within the check's limit: it is not run, and nothing is said of it."""
+
+
+def within_limit(supply: Any, limit: Optional[float] = None) -> Any:
+    """⭐⭐ (2026-12-12, picture R07a: one slow screener field held the check for its whole 15 s, and the build went out unchecked)
+    ``supply`` (`js_supply`) with ONE limit, ``LOOKUP_LIMIT_S``, over everything one check reads for a JavaScript build: its UCT
+    data, other symbols and timeframes, every run together. Raises ``ReadsLate`` past it; a read still going is left to its own
+    thread, so the next ask may find it in hand. These reads may go to the store (`Lookup` reads held data only)."""
+    left = [LOOKUP_LIMIT_S if limit is None else limit]
+
+    def ask(fn: Any, *args: Any) -> Any:
+        if left[0] <= 0:
+            raise ReadsLate("the reads' time is spent")
+        box: List[Any] = []
+        failed: List[BaseException] = []
+
+        def read() -> None:
+            try:
+                box.append(fn(*args))
+            except BaseException as exc:               # noqa: BLE001 -- handed to the asking thread, as if read there
+                failed.append(exc)
+        began = time.monotonic()
+        worker = threading.Thread(target=contextvars.copy_context().run, args=(read,), name="door-js-reads", daemon=True)
+        worker.start()
+        worker.join(left[0])
+        left[0] -= time.monotonic() - began
+        if worker.is_alive():
+            left[0] = 0.0
+            logger.warning("door_self_verify: a build's own reads stopped at their limit (%s)", str(args[:1])[:60])
+            raise ReadsLate("the reads' time is spent")
+        if failed:
+            raise failed[0]
+        return box[0]
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = ask(supply, rows)
+        reads = out.get("reads")
+        if not reads:
+            return out
+
+        def read(key: str) -> Any:
+            return ask(reads["read"], key)
+        return {**out, "reads": {**reads, "read": read}}
+
+    def late() -> bool:
+        return left[0] <= 0
+    kwargs.late = late
+    return kwargs
+
+
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
 
@@ -1635,12 +1686,17 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         supply = js_supply(source, sym, tf)
         if supply is None:
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
+        supply = within_limit(supply)
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         try:
             full = ssl.run(source, rows, **supply(rows))
+        except ReadsLate:
+            return _skip(v, "supply-missing", "late")
         except ssl.ScriptRefused as refused:
+            if supply.late():                          # (a read asked for while the script ran comes back as its refusal)
+                return _skip(v, "supply-missing", "late")
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
             if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too
@@ -1655,6 +1711,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if len(longer) > len(rows):
                 try:
                     ssl.run(source, longer, **supply(longer))
+                except ReadsLate:
+                    pass                               # the cap is not judged on a history whose reads were not in hand
                 except ssl.ScriptRefused as refused:
                     if refused.guard in CAP_GUARDS:
                         return _threw(v, f"on the chart's {len(longer)} bars: {refused.sentence}", started)
@@ -1667,7 +1725,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 and len(rows) > 2 * LOOKAHEAD_CUT):
             try:
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
-            except ssl.ScriptRefused:
+            except (ssl.ScriptRefused, ReadsLate):
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.advice = run_advice(meta, cols, intent_of(message), rows)
@@ -1685,7 +1743,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
-                except ssl.ScriptRefused:
+                except (ssl.ScriptRefused, ReadsLate):
                     again = None
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)

@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12, fix lane G) one slow read does not hold the self-check.",
+ "mutants": [
+  {
+   "id": "RL-1",
+   "mutant": "a build's reads have no limit",
+   "file": "api/services/door_self_verify.py",
+   "from": "        supply = within_limit(supply)\n",
+   "to": "        supply = within_limit(supply, 60)\n",
+   "rail": "python -m pytest tests/test_door_verify_read_limit.py -q -p no:cacheprovider -k \"test_A_SLOW\"",
+   "expectRed": "test_A_SLOW"
+  },
+  {
+   "id": "RL-2",
+   "mutant": "each run has a limit of its own",
+   "file": "api/services/door_self_verify.py",
+   "from": "        left[0] -= time.monotonic() - began\n        if worker",
+   "to": "        if worker",
+   "rail": "python -m pytest tests/test_door_verify_read_limit.py -q -p no:cacheprovider -k \"test_THE_LIMIT\"",
+   "expectRed": "test_THE_LIMIT"
+  },
+  {
+   "id": "RL-3",
+   "mutant": "a read asked while the script runs is not limited",
+   "file": "api/services/door_self_verify.py",
+   "from": "        return {**out, \"reads\": {**reads, \"read\": read}}",
+   "to": "        return out",
+   "rail": "python -m pytest tests/test_door_verify_read_limit.py -q -p no:cacheprovider -k \"test_A_READ_ASKED\"",
+   "expectRed": "test_A_READ_ASKED"
+  }
+ ]
+}
