@@ -100,6 +100,15 @@
    "to": "    return configured",
    "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_an_answer_is_charged\"",
    "expectRed": "test_an_answer_is_charged"
+  },
+  {
+   "id": "DS-12",
+   "mutant": "a tool with a field the model may leave out goes out strict again (the owner's live table: no program came back)",
+   "file": "api/services/door_call_shape.py",
+   "from": "        if count[\"optional\"] or count[\"unions\"] > MAX_UNIONS:",
+   "to": "        if count[\"unions\"] > MAX_UNIONS:",
+   "rail": "python -m pytest tests/test_door_call_shape.py -q -p no:cacheprovider -k \"test_THE_PAYLOAD_no_tool_goes_out_strict\"",
+   "expectRed": "test_THE_PAYLOAD_no_tool_goes_out_strict"
   }
  ]
 }
