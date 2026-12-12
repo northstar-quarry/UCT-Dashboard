@@ -108,6 +108,37 @@ describe('one save, and it works', () => {
   }, 20000)
 })
 
+describe('the name and the words', () => {
+  const nameField = () => screen.getByPlaceholderText('Name it')
+  const posted = () => JSON.parse(global.fetch.mock.calls.find(([, i]) => i && i.method === 'POST' && /"definition"/.test(i.body || ''))[1].body)
+  it("the script's own name is filled in, and saved", async () => {
+    await open(ON_PRICE)
+    await waitFor(() => expect(nameField().value).toBe('EMA 21 Trend'), { timeout: 8000 })
+    await act(async () => { fireEvent.click(await main()) })
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1))
+    expect(posted().definition.meta.name).toBe('EMA 21 Trend')
+  })
+  it('a name the member typed stays, and is the one saved', async () => {
+    await open(ON_PRICE)
+    await waitFor(() => expect(nameField().value).toBe('EMA 21 Trend'), { timeout: 8000 })
+    fireEvent.change(nameField(), { target: { value: 'My trend' } })
+    await act(async () => { fireEvent.click(await main()) })
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1))
+    expect(posted().definition.meta.name).toBe('My trend')
+  })
+  it('a setting the script keeps is never called fixed, and no field stands there that the save ignores', async () => {
+    await open('//@version=6\nindicator("Two")\nlen = input.int(21, "Length")\nplot(ta.ema(close, len), "EMA")\n')
+    await waitFor(async () => expect((await main()).disabled).toBe(false), { timeout: 8000 })
+    expect(screen.queryByTestId('pine-settings')).toBeNull()
+    expect((screen.queryByTestId('pine-inputs-folded') || { textContent: '' }).textContent).not.toContain('Length')
+  })
+  it('speaks plainly', async () => {
+    await open(ON_PRICE)
+    await waitFor(async () => expect((await main()).disabled).toBe(false), { timeout: 8000 })
+    expect(screen.getByTestId('pine-box').textContent).not.toMatch(/this engine|Exact import|offers (one|\d+) columns?/)
+  })
+})
+
 describe('copying the code', () => {
   it('puts the script itself on the clipboard', async () => {
     const writeText = vi.fn(async () => {})

@@ -42,8 +42,8 @@
    "id": "CU-5",
    "mutant": "any script that ran is offered beside the bench",
    "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
-   "from": "js.companion === true && t === standInEntry",
-   "to": "t === standInEntry",
+   "from": "js.companion === true && t === newestJs",
+   "to": "t === newestJs",
    "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
    "expectRed": "a script that is no companion"
   },

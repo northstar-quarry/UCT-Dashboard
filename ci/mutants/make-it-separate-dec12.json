@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) 'Make this a separate indicator instead' keeps both indicators.",
+ "mutants": [
+  {
+   "id": "MS-1",
+   "mutant": "the old script is not put back first",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "    say(act.entry)\n    setChangeSeq((n) => n + 1)\n    return send(asked.text, { asNew: true })",
+   "to": "    setChangeSeq((n) => n + 1)\n    return send(asked.text, { asNew: true })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "puts the script back"
+  },
+  {
+   "id": "MS-2",
+   "mutant": "the new one is offered as the saved one's next version",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "conv.workingScript && !conv.workingScript.companion)",
+   "to": "false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "stored as its own"
+  },
+  {
+   "id": "MS-3",
+   "mutant": "the way out stands on every older answer",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "t.couldBeNew === true && ti === transcript.length - 1 && !busy",
+   "to": "t.couldBeNew === true && !busy",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.scriptEdit.test.jsx",
+   "expectRed": "an older answer"
+  },
+  {
+   "id": "MS-4",
+   "mutant": "the old script is sent along",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "if (asNew === true) { body.as_new = true; delete body.script }",
+   "to": "if (asNew === true) { body.as_new = true }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/asNew.test.js",
+   "expectRed": "no script"
+  }
+ ]
+}

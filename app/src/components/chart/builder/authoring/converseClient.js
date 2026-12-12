@@ -189,7 +189,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -247,6 +247,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     && (!(state && state.working) || !!(script && (script.replacesBench || script.companion)))
     ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
+  // ⭐⭐ (2026-12-12) "Make this a separate indicator instead": the same words, settled as a NEW indicator, with nothing carried
+  if (asNew === true) { body.as_new = true; delete body.script }
   // ⭐⭐ (2026-12-08) an EDIT carries the whole working formula, so the door runs the patched definition and checks it
   const whole = workingBlock(state && state.working)
   if (whole) body.working = whole
@@ -273,7 +275,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -281,7 +283,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script, asNew })),
       ...(signal ? { signal } : {}),
     })
   } catch {
@@ -336,6 +338,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...savedValueOf(body),
     ...secondIndicatorOf(body),
     ...nextStepOf(body),
+    // ⭐⭐ (2026-12-12) the door took the words as a change of the script, and they could have meant a new one
+    ...(body.could_be_new === true ? { couldBeNew: true } : {}),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
