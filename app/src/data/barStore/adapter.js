@@ -204,10 +204,14 @@ function _legacyCopy(bars, tf, prior) {
 }
 function legacySealed(snapshot, tf) { return _legacySlot(snapshot, tf).out }
 
+// (2026-12-12, review of #4876) ...and the developing row too in development and test builds, so an in-place write to any
+// row the store hands out throws in a test (production skips it: the row is new per developing value and read only)
+const _freezeDevRows = (() => { try { return !import.meta.env?.PROD } catch { return false } })()
 function legacyDeveloping(snapshot, tf, sealed) {
   const d = snapshot?.developing
   if (!d) return null
-  const dev = toLegacyBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }, tf)
+  const made = toLegacyBar({ t: d.t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }, tf)
+  const dev = _freezeDevRows && !Object.isFrozen(made) ? Object.freeze(made) : made
   // Store invariant S3: developing.t > last sealed t. A violating developing bar is not
   // a distinct candle; dropping it here keeps the renderer's monotonic contract.
   const last = sealed[sealed.length - 1]

@@ -633,6 +633,9 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.revenue_note === 'feed_repeat') {
+    notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')
+  }
   if (q.revenue_note === 'feed_unit_slip') {
     notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
   }
@@ -697,5 +700,7 @@ export function chosenColumns(saved) {
 
 /** The grid tracks and the width the chosen columns add, for the table's --et-extra / --et-extra-w. */
 export function extraTracks(cols) {
-  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px + 8, 0) }
+  // px is the columns' own width; the gap before each one is the table's --et-gap, which the
+  // CSS adds per column (n), because it changes with the panel's width.
+  return { tracks: cols.map(c => `${c.px}px`).join(' '), px: cols.reduce((n, c) => n + c.px, 0), n: cols.length }
 }

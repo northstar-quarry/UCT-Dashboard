@@ -804,7 +804,11 @@
 .etColsItem input { accent-color: var(--ut-gold); margin: 0; }
 /* Chosen columns past the panel's width: the table scrolls sideways, header and rows together. */
 .etHasExtra { overflow-x: auto; }
-.etHasExtra .etHead, .etHasExtra .etBody { min-width: calc(400px + var(--et-extra-w, 0px)); }
+/* --et-base-w is what the fixed columns need at each panel width (tracks, gaps and padding):
+   below it the flexible EPS and Sales columns would be squeezed to nothing by the extras. */
+.etHasExtra .etHead, .etHasExtra .etBody {
+  min-width: calc(var(--et-base-w) + var(--et-extra-w, 0px) + var(--et-extra-n, 0) * var(--et-gap));
+}
 
 /* ── the table ───────────────────────────────────────────────────────────── */
 .etTable {
@@ -814,6 +818,7 @@
      would let +1.4K% and +9% settle at different edges, which is the precise
      alignment failure this redesign exists to remove. */
   --et-cols: 66px minmax(0, 1fr) 54px minmax(0, 1fr) 54px;
+  --et-base-w: 400px;
   --et-gap: 8px;
   --et-pad: 12px;
   flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0;
@@ -1083,6 +1088,7 @@
 @container dock (min-width: 470px) {
   .etTable {
     --et-cols: minmax(112px, 1fr) minmax(0, 66px) 58px minmax(0, 76px) 58px 58px;
+    --et-base-w: 500px;   /* 428 tracks + 5 gaps of 8 + 2 x 14 padding = 496 */
     --et-gap: 8px;
     --et-pad: 14px;
   }
@@ -1098,6 +1104,7 @@
 @container dock (min-width: 680px) {
   .etTable {
     --et-cols: minmax(120px, 1fr) minmax(0, 76px) 64px minmax(0, 84px) 64px 70px 76px 66px;
+    --et-base-w: 740px;   /* 620 tracks + 7 gaps of 12 + 2 x 18 padding = 740 */
     --et-gap: 12px;
     --et-pad: 18px;
   }
