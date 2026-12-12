@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) the dock's \"Not included\" list ends at its full stop (124 of 440 saved lists were torn at a capital).",
+ "mutants": [
+  {
+   "id": "NI-1",
+   "mutant": "the list is torn at the next capital letter",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "([^\\n]+?)(?:\\.(?:\\s+(?=[A-Z`\"“])",
+   "to": "([^\\n]+?)(?:\\.?(?:\\s+(?=[A-Z`\"“])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
+   "expectRed": "ends at its full stop"
+  }
+ ]
+}
