@@ -236,12 +236,11 @@ def test_a_scan_is_refused_at_the_door():
     assert exc.value.gate == "cadence" and "last finished day" in str(exc.value)
 
 
-def test_the_alert_lane_names_the_daily_bars_it_is_not_handed():
+def test_the_alert_lane_takes_a_daily_read():
+    """(2026-12-12) its daily bars are supplied at evaluation (``alert_daily_supply``; ``tests/test_alert_daily_reads.py``)."""
     tree = O(">", S("close"), TF("D", S("close")))
-    assert aus.UNSUPPLIED_DAILY_READ in aus.unsupplied_reads(tree, {})
-    assert aus.UNSUPPLIED_DAILY_READ not in aus.unsupplied_reads(tree, {"frames": {"D": {"bars": FRAME}}})
-    assert aus.unsupplied_reads(O(">", S("close"), C("sma", S("close"), N(50))), {}) == []          # CONTROL
-    assert "holds no daily bars" in aus._unsupplied_reason(tree, [aus.UNSUPPLIED_DAILY_READ])      # noqa: SLF001
+    assert aus.unsupplied_reads(tree, {}) == []
+    assert aus.unsupplied_reads(O(">", S("close"), SYM("SPY", S("close"))), {}) == [aus.UNSUPPLIED_OTHER_SYMBOL]     # CONTROL
 
 
 # ── the conversation door ──
