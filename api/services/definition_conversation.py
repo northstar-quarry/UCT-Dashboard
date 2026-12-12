@@ -6639,10 +6639,12 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
 
 
 def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
-                        working: Any = None) -> List[str]:
+                        working: Any = None, trace: Optional[Dict[str, Any]] = None) -> List[str]:
     """The factual line of a CLEAN run (counts and dates from the run, never the model), the plain sentence that the check
     was meant to run and did not finish (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`), or nothing."""
     verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
+    if trace is not None:                          # (2026-12-12) an unfinished check is counted on this lane too (`routes_of`)
+        door_self_verify.trace_skip(trace.setdefault("formula", {}), verdict)
     line = door_self_verify.line_for(verdict) if verdict.ok or door_self_verify.unfinished(verdict) else None
     return [line] if line else []
 
@@ -16120,7 +16122,7 @@ def routes_of(trace: Any) -> Optional[str]:
         out = [k for k in ROUTE_FLAGS if trace.get(k) is True]
         if trace.get("declared_need"):
             out.append(f"need:{trace['declared_need']}")
-        for lane in ("script", "js"):
+        for lane in ("formula", "script", "js"):
             skipped = (trace.get(lane) or {}).get("verify_skipped") if isinstance(trace.get(lane), Mapping) else None
             if skipped in door_self_verify.UNFINISHED:
                 out.append("check:unfinished")
@@ -20298,7 +20300,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
-                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working))
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working, trace))
             envelope = with_partial_totals_named(envelope, chart, view)   # (2026-12-12) a part of a year is named as one
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
