@@ -983,6 +983,10 @@ export default function IndicatorStudio({
     // ⭐ (2026-12-12) every word of the reply comes from `dockText`; this component only lays it out
     const d = dockText(t, { current: t === buildEntry, words })
     const lead = d.text[0] || ''
+    // ⭐⭐ (2026-12-12) the rest of a long reply: one press away, never cut (`foldReply.js`)
+    const more = d.more ? (
+      <details className={styles.support} data-testid="create-indicator-more"><summary>More about this</summary><p className={styles.replyText}>{d.more}</p></details>
+    ) : null
     if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
       return (
         <div className={styles.reply} data-tone={d.tone} data-testid="create-indicator-refusal">
@@ -1019,7 +1023,7 @@ export default function IndicatorStudio({
     if (t.kind === 'script') {
       return (
         <div className={styles.reply} data-testid="create-indicator-script" data-runs={t.script && t.script.runs ? 'true' : 'false'}>
-          {lead && <p className={styles.replyText}>{lead}</p>}
+          {lead && <p className={styles.replyText}>{lead}</p>}{more}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {d.notes[0] && <p className={styles.replyNote}>{d.notes[0]}</p>}
           {t.script && typeof t.script.pine === 'string' && onOpenScript && (
@@ -1048,7 +1052,7 @@ export default function IndicatorStudio({
       const added = beside && besideAdded === js.definition
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
-          {lead && <p className={styles.replyText}>{lead}</p>}
+          {lead && <p className={styles.replyText}>{lead}</p>}{more}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
@@ -1081,7 +1085,7 @@ export default function IndicatorStudio({
     if (t.kind === 'answer') {
       return (
         <div className={styles.reply} data-testid="create-indicator-answer">
-          {lead && <p className={styles.replyText}>{lead}</p>}
+          {lead && <p className={styles.replyText}>{lead}</p>}{more}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {t.offer && (
             <div className={styles.cardActions}>
@@ -1104,7 +1108,7 @@ export default function IndicatorStudio({
       const current = t === buildEntry
       return (
         <div className={styles.reply}>
-          {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}
+          {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}{more}
           {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
             <p className={styles.replyNote} data-testid="create-indicator-flip-done">
               Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
