@@ -668,9 +668,10 @@ _OK = ("indicator({ name: 'S', pane: 'price', inputs: {}, data: [], symbols: [],
     (_OK.replace("{ sig: bar.close }", "{ sig: NaN }"), "`sig` has no number"),
     (_OK.replace("{ sig: bar.close }", "{ sig: undefined }"), "`sig` has no number"),
     (_OK.replace("outputs: { sig: { type: 'line' } }", "outputs: {}").replace("{ sig: bar.close }", "{}"),
-     "draws nothing"),
+     "declares no output"),
+    # ⛔ (2026-12-12) a drawing with no declared output is refused by the chart (`defSchema.js`: no plot), so it is repaired
     (_OK.replace("outputs: { sig: { type: 'line' } }", "outputs: {}").replace(
-        "return { sig: bar.close }", "bar.label('l', bar.index, bar.high, 'x'); return {}"), None),
+        "return { sig: bar.close }", "bar.label('l', bar.index, bar.high, 'x'); return {}"), "declares no output"),
     (_OK.replace("sig: { type: 'line' }", "sig: { type: 'marker' }").replace("{ sig: bar.close }", "{ sig: false }"),
      None),
 ])

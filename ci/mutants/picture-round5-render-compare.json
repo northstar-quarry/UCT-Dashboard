@@ -102,7 +102,7 @@
    "id": "P13",
    "mutant": "a program that draws nothing ships",
    "file": "api/services/script_js_conversation.py",
-   "from": "        if not outs and not drawings:",
+   "from": "        if not outs:",
    "to": "        if False:",
    "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_an_output_the_browser_would_refuse"
   },
