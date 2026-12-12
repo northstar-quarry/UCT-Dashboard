@@ -977,7 +977,7 @@ export default function IndicatorStudio({
           {d.notes.map((n, i) => <p key={i} className={styles.replyNote}>{n}</p>)}
           {d.steps.length > 0 && (
             <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
-              {t.kind !== 'stopped' && <span className={styles.nextLabel}>{d.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
+              {t.kind !== 'stopped' && d.steps.length > 1 && <span className={styles.nextLabel}>{d.tone === 'retry' ? 'Try one of these:' : 'What I can do instead:'}</span>}
               {d.steps.map((s) => (
                 <button key={s.label} type="button" className={styles.stepBtn} disabled={busy || saving}
                   data-testid="create-indicator-next-step" onClick={() => takeStep(s)}>{s.label}</button>
