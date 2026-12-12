@@ -665,15 +665,19 @@ export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s va
 /** The door's whole-turn ceiling (`definition_conversation.TURN_CEILING_S`) and the margin a repair keeps, in ms. */
 export const TURN_CEILING_MS = 90_000
 export const TURN_MARGIN_MS = 5_000
+/** ⭐⭐ (2026-12-12) How long a formula repair takes, measured on the thinking door: three in four end within this, text or
+ *  picture (`definition_conversation.CALL_SECONDS`). It used to be taken for as long as the first call, so a build this
+ *  engine refused after 43 s was never repaired. */
+export const REPAIR_MS = 23_000
 
 /**
- * (2026-12-07 diag 262168a) Does a browser-refusal repair fit the turn: the first call took `firstMs`, the repair is
- * expected to take as long, and both end inside `TURN_CEILING_MS` less `TURN_MARGIN_MS`?
+ * (2026-12-07 diag 262168a) Does a browser-refusal repair fit the turn: the first call took `firstMs`, and a repair of
+ * its own measured length (`REPAIR_MS`) ends inside `TURN_CEILING_MS` less `TURN_MARGIN_MS`?
  * @param {number} firstMs
  */
 export function repairFitsTurn(firstMs) {
   const first = Number.isFinite(firstMs) && firstMs > 0 ? firstMs : 0
-  return first * 2 + TURN_MARGIN_MS <= TURN_CEILING_MS
+  return first + REPAIR_MS + TURN_MARGIN_MS <= TURN_CEILING_MS
 }
 
 /**
@@ -855,7 +859,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // reads, except the door's own refusal of it (an allowance, the network): that says nothing
     // about the request, so the member reads this engine's refusal instead.
     // ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the repair is asked only when the turn so far
-    // plus a repair as long as the first call still ends inside the door's turn ceiling with a margin
+    // plus a repair of its measured length still ends inside the door's turn ceiling with a margin
     // (`repairFitsTurn`); otherwise this engine's own refusal is the answer, said now
     const repairable = turn.outcome === OUTCOMES.CHANGE && !browserRefusal && !(signal && signal.aborted)
       && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)

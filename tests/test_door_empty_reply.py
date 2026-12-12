@@ -124,7 +124,7 @@ def _reply(**kw):
 
 
 def test_reply_call_is_cheap_toolless_and_low_effort(client, monkeypatch):
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: True)
     got, calls = _reply()
     assert got["reply"].startswith("It marks each close") and len(calls) == 1 and calls[0]["reply_call"]
     kw = client.calls[0]
@@ -141,7 +141,7 @@ WHOLE = "It marks each close above the 20 EMA. It does not repaint."
 def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(client, monkeypatch, text, said):
     """(2026-12-12) 34 of 35 recorded reply calls ran past the old 200-token cap: the reply stopped mid-sentence"""
     import types
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: True)
     real = client.messages.create if hasattr(client, "messages") else client.create
     holder = client.messages if hasattr(client, "messages") else client
     client.text = text
@@ -161,7 +161,7 @@ def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(c
 @pytest.mark.parametrize("left,bounds", [([60.0, 60.0, 30.0, 14.0], [20.0, 11.0]), ([60.0, 60.0, 9.0], [20.0])])
 def test_the_second_ask_never_runs_past_the_turn(client, monkeypatch, left, bounds):
     """each ask is bounded by what the turn has left when it is made; with too little left there is no second one"""
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: True)
     clock = iter(left)
     monkeypatch.setattr(dconv, "turn_seconds_left", lambda: next(clock))
     seen = []
@@ -187,15 +187,15 @@ def test_the_cap_holds_every_recorded_reply():
 
 
 def test_reply_call_is_not_made_without_room(client, monkeypatch):
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
-    monkeypatch.setattr(dconv, "schema_repair_fits", lambda: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
+    monkeypatch.setattr(dconv, "schema_repair_fits", lambda *_, **__: False)
     got, calls = _reply()
     assert got["reply"] == "" and client.calls == [] and calls == []
 
 
 def test_reply_call_MUTANT_an_open_gate_would_call(client, monkeypatch):
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
-    monkeypatch.setattr(dconv, "schema_repair_fits", lambda: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
+    monkeypatch.setattr(dconv, "schema_repair_fits", lambda *_, **__: False)
     monkeypatch.setattr(sr, "call_fits", lambda s: True)
     _reply()
     assert len(client.calls) == 1
@@ -203,7 +203,7 @@ def test_reply_call_MUTANT_an_open_gate_would_call(client, monkeypatch):
 
 @pytest.mark.parametrize("text", ["", "```pine\nplot(close)\n```", "indicator(\"x\")"])
 def test_reply_call_that_says_nothing_usable_is_empty(client, monkeypatch, text):
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: True)
     client.text = text
     assert _reply()[0]["reply"] == ""
 
@@ -212,7 +212,7 @@ def test_reply_call_failure_never_raises(monkeypatch):
     def boom():
         raise RuntimeError("down")
     monkeypatch.setattr("api.services.engine._get_anthropic_client", boom, raising=True)
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: True)
     assert _reply()[0]["reply"] == ""
 
 
@@ -271,8 +271,8 @@ def test_CONTROL_a_reply_the_model_wrote_makes_no_second_call(clean_env, monkeyp
 
 
 def test_no_room_falls_back_to_the_template_with_its_repaint_note(clean_env, monkeypatch):
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
-    monkeypatch.setattr(dconv, "schema_repair_fits", lambda: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
+    monkeypatch.setattr(dconv, "schema_repair_fits", lambda *_, **__: False)
     c, r = _turn(None, monkeypatch, _script(""))
     assert len(c.calls) == 1 and sr.LAST_BAR_NOTE in r.get("reply", ""), r
 
