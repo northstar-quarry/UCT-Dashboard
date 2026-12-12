@@ -63,7 +63,7 @@
    "from": "winC[_wi] >= (_y ? stack[sp - 1] : _w.span) ? 0 : 2",
    "to": "winC[_wi] >= 1 ? 0 : 2",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
-   "expectRed": "a window over a value worked out in the run"
+   "expectRed": "a window over a value the run carries"
   },
   {
    "id": "K8",
@@ -81,7 +81,7 @@
    "from": "carC[_c] === 1 && carPlan[_c].fn === 'barssincePine' ? 0 : 2",
    "to": "carC[_c] === 1 ? 0 : 2",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/startTaintRelease.test.js",
-   "expectRed": "an average that never quite forgets"
+   "expectRed": "a decaying average of a value the run carries"
   },
   {
    "id": "K10",

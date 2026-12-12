@@ -290,7 +290,7 @@ describe('⭐⭐ a run that can settle its values from the chart\'s own bars is 
     try {
       expect(installed[0].compute.kind).toBe('runtime')
       const view = registryForChart(registry, INTRADAY)
-      view.computeFor(installed[0], BARS, {}, INTRADAY)
+      expect(view.computeFor(installed[0], BARS.map((b) => ({ ...b })), {}, INTRADAY), 'its run is not drawn').toEqual({})
       expect(ordinaryFormOf(installed[0], {})).toBe(ORDINARY_PENDING)
     } finally { registry.uninstallUserDefinition('u_lab') }
   })

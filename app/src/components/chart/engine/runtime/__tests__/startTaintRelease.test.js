@@ -61,12 +61,14 @@ const SERVED = {
   '…beside another list, filled and thrown away each morning': [`${RESET}var rs = array.new_float(0)\nif newDay\n    v = array.new_float(4, 0.0)\n    for i = 1 to 8\n        array.set(v, i % 4, array.get(v, i % 4) + close[i])\n    array.push(rs, array.max(v))\n    if array.size(rs) > 3\n        array.shift(rs)\nplot(array.size(rs) > 0 ? array.avg(rs) : na)`, 1, 3 * DAY],
   '…written as a function': [`${RESET}f(src, n) =>\n    var a = array.new_float(0)\n    if newDay\n        array.push(a, src)\n        if array.size(a) > n\n            array.shift(a)\n    array.size(a) > 0 ? array.avg(a) : na\nplot(f(close, 3))`, 1, 3 * DAY],
   'a window over a value worked out in the run': [`x = close > open ? high : low\ny = x + nz(volume) * 0\nplot(ta.sma(y, 20))\nplot(ta.highest(y, 20))`, 2, 20],
+  'a window over a value the run carries': [`${RESET}var float q = na\nq := newDay ? close : math.max(q, close)\nplot(ta.sma(q, 20))\nplot(ta.highest(q - low, 20))`, 2, DAY + 19],
   'a value kept from the last event but one': [`${RESET}x = high + 0\nplot(ta.valuewhen(newDay, x, 1))`, 1, 2 * DAY],
 }
 /** Carries something from before the chart: refused, or blank for ever. */
 const REFUSED = {
   'a total since the listing': 'var float s = 0.0\ns := s + volume\nplot(s)',
   'an average that never quite forgets': 'x = close + 0\ny = nz(x)\nplot(ta.ema(y, 10))',
+  'a decaying average of a value the run carries': `${RESET}var float q = na\nq := newDay ? close : math.max(q, close)\nplot(ta.ema(q, 10))`,
   'a list that only grows': 'var a = array.new_float(0)\nif close > open\n    array.push(a, close)\nplot(array.avg(a))',
   'a list cut to 5, and written another way too': 'var a = array.new_float(0)\nif close > open\n    array.push(a, close)\n    if array.size(a) > 5\n        array.shift(a)\nif volume < 0\n    array.unshift(a, 1.0)\nplot(array.avg(a))',
   'a list cut to 5, and written under its other name': 'var a = array.new_float(0)\nif close > open\n    array.push(a, close)\n    if array.size(a) > 5\n        array.shift(a)\nb = a\nif volume < 0\n    array.set(b, 0, 1.0)\nplot(array.avg(a))',
