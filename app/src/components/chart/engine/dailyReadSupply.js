@@ -146,6 +146,12 @@ export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs, dataCtx = 
     const series = usableEntry(e) ? freshDailySeries(s, e, own, sym) : null
     if (series) { symbols[s] = series; parts.push(`${s}#${serialOf(e.bars)}`) }
   }
+  // ⭐⭐ (2026-12-12, canary multi_timeframe-029) THE CHART'S OWN SYMBOL, NAMED: "compare with SPY" on a SPY chart reads SPY's daily
+  // bars, which are the ones in hand. ⚰️ It was taken for already supplied (it heads `needs`), never handed, and drew nothing.
+  if (treesOf(boundAt(def, inputs)).some((t) => [...dailyReadSymbols(t)].includes(needs[0]))) {
+    const series = freshDailySeries(needs[0], own, own, sym)
+    if (series) symbols[needs[0]] = series
+  }
   // ⭐⭐ E107 — UCT data a daily read names (`tf(sym('EV-FED-T0', close), 'D')`), placed on these DAILY bars by the daily
   // chart's own decision (point in time, its masks unchanged); still gathering is a wait, as the daily bars are. A read
   // refused there is simply not handed, and the daily read withholds its bars by name.
