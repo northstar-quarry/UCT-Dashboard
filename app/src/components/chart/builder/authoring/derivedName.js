@@ -626,8 +626,10 @@ export function movedNumber(beforeJson, afterJson) {
 export function withNumberMoved(text, move) {
   if (typeof text !== 'string' || !move) return text
   const [from, to] = move.map(fmtNum)
-  const re = new RegExp(`(?<![\\d.])${from.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g')
-  return text.replace(re, to)
+  // ⛔ no lookbehind (older Safari cannot parse one; `agentNoLookbehindStrings.test.js`): the character before the
+  // number is captured instead and written back
+  const re = new RegExp(`(^|[^\\d.])${from.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g')
+  return text.replace(re, (_m, before) => before + to)
 }
 
 /**

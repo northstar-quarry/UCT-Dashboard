@@ -65,6 +65,16 @@ EVERY_BAR_SHARE = 0.98
 EVERY_BAR_MIN = 20
 #: a price-pane line sits at price when it stays within these multiples of the bars' low and high
 PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
+#: ⭐⭐ (2026-12-11, REPORT-1200 aesthetics: 707 dots under event_memory-027's candles, per-bar labels overlapping in
+#: state_machine-001) a MARK on more than this share of its bars is clutter, not a signal: it goes back for the first bar
+#: of each run (`door_build_rules.ONSET_RULE`) unless the member asked for every bar. Under `EVERY_BAR_SHARE` (that
+#: finding is its own).
+CROWDED_SHARE = 0.25
+CROWDED_MIN = 40
+CROWDED_RUN = 3.0
+#: ...and a price-pane line that spends most of its bars OFF the price band shares a scale with price it does not
+#: belong on (edit_followup-029: an oscillator moved onto the price pane): this share of its values inside the band
+PRICE_BAND_SHARE = 0.5
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
 
@@ -89,6 +99,9 @@ _EVENT_RX = re.compile(r"\b(signals?|cross(?:es|ing|over|under)?|alerts?|arrows?
                        r"triggers?|fires?|breakouts?|breakdowns?|flags?|dots?|highlight\w*|when)\b", re.I)
 #: words that allow a constant line
 _FLAT_RX = re.compile(r"\b(flat|constant|level|horizontal|hline|fixed)\b", re.I)
+#: words that ask for a mark on EVERY bar of a condition (`door_build_rules.ONSET_RULE`'s exceptions)
+_EVERY_BAR_RX = re.compile(r"\b(?:while|every\s+(?:bar|day|candle|session)|each\s+(?:bar|day|candle|session)|all\s+bars|"
+                           r"whenever|as\s+long\s+as|for\s+the\s+(?:span|run)|shad\w*|colou?r\w*|paint\w*|highlight\w*)\b", re.I)
 
 
 def enabled() -> bool:
@@ -99,12 +112,15 @@ def enabled() -> bool:
 class Intent:
     events: bool = False
     constant_ok: bool = False
+    #: (2026-12-11, REPORT-1200 aesthetics) the member asked for a mark on EVERY bar of a condition ("while", "each bar")
+    every_bar: bool = False
 
 
 def intent_of(message: Any) -> Intent:
     """What the ask implies, by word rules only (deterministic)."""
     text = message if isinstance(message, str) else ""
-    return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)))
+    return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
+                  every_bar=bool(_EVERY_BAR_RX.search(text)))
 
 
 @dataclass
@@ -179,6 +195,28 @@ def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
     v.ran = True
     v.seconds = round(time.monotonic() - started, 4)
     return v
+
+
+#: (2026-12-11) the JavaScript sandbox's drawing caps (`drawingBounds.json`): a run they refuse is the build's own fault,
+#: a finding the lane's repair carries (free old drawings with bar.remove, reuse an id, or keep the newest N)
+CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
+
+
+#: ⭐ (2026-12-11, event_memory-012 rerun on #4852) the projection is a trigger for the longer run, never a verdict: a
+#: straight-line scale said 83 gap lines on 260 bars would be 479 on 1,500 (under 500), and the chart refused the build at
+#: its 1,062nd bar. Events cluster, so the longer run is made once the scaled count reaches HALF the cap.
+CAP_PROJECTION_MARGIN = 2
+
+
+def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
+    """Might ``alive`` drawings at the end of a run on ``bars`` bars, growing at that rate over the chart's history
+    (``confirm_cap(tf)`` bars), reach the sandbox's drawing cap (within ``CAP_PROJECTION_MARGIN``)? A yes only asks for
+    the run on the longer history, whose own refusal is the finding."""
+    from api.services import script_server_lane as ssl
+    if alive <= 0 or bars <= 0:
+        return False
+    scaled = alive * max(confirm_cap(tf), bars) / bars
+    return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()["maxDrawings"]
 
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
@@ -339,6 +377,30 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """A marker that fires on more than `CROWDED_SHARE` of its bars (and under `EVERY_BAR_SHARE`, whose finding is its
+    own), when the member did not ask for every bar: the chart is crowded and a run reads as one event per bar."""
+    if intent.every_bar:
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type") != "marker" or spec.get("hidden"):
+            continue
+        col = columns.get(key) or []
+        defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+        hits = _fired(col)
+        fired = len(hits)
+        runs = sum(1 for i, b in enumerate(hits) if i == 0 or b != hits[i - 1] + 1)
+        # a RUN marked bar by bar (an average run of `CROWDED_RUN` bars or more), never a pattern that is simply common
+        # (an NR4 bar fires on two bars in five, most of them alone)
+        if (defined >= CROWDED_MIN and CROWDED_SHARE * defined < fired < EVERY_BAR_SHARE * defined
+                and runs and fired / runs >= CROWDED_RUN):
+            out.append(Finding("marks-crowded", key,
+                               f"`{_label(key, spec)}` marks {fired} of {defined} bars, crowding the chart; mark the "
+                               "first bar of each run instead (one mark per occurrence)"))
+    return out
+
+
 def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
     outs = _outputs(meta)
     levels = {k: s for k, s in outs.items() if s.get("type") == "hline" and isinstance(s.get("price"), (int, float))}
@@ -379,7 +441,12 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
             if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
                 continue
             vals = _finite(columns.get(key))
-            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH):
+            # (2026-12-11, REPORT-1200 aesthetics) not only wholly off the band: mostly off it (an oscillator moved
+            # onto the price pane whose 0-100 range overlaps a low-priced stock's band only in part)
+            band_lo, band_hi = low - (high - low), high + (high - low)
+            inside = sum(1 for v in vals if band_lo <= v <= band_hi)
+            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH
+                                    or inside < PRICE_BAND_SHARE * len(vals)):
                 out.append(Finding("off-price-scale", key,
                                    f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
                                    f"while price runs {low:.4g} to {high:.4g}"))
@@ -531,7 +598,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
-             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars))
+             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
+             + check_crowded(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
@@ -579,6 +647,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    if any(f.code == "part-offered" for f in findings):
+        hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
+                 "an asked part as a next step.")
     from api.services import door_lints
     for code, repair in (("from-high-lagged", door_lints.FROM_HIGH_REPAIR),
                          ("first-event-latch", door_lints.LATEST_EVENT_REPAIR)):
@@ -665,6 +736,26 @@ def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     except Exception:                                  # noqa: BLE001 -- no bars: nothing checked, nothing said
         return []
     return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
+
+
+def read_exchange(sym: str) -> Optional[str]:
+    """(2026-12-11) Our store's exchange for a symbol, as the chart reads it (``/api/ticker-meta``, the bind's
+    ``exchangeOf``): a bare ``request.security("SPY", ...)`` is served only on a witnessed exchange spelling. None when
+    unknown (the read then stays ``other-symbol:bare``, as on the chart)."""
+    from api.services import ticker_meta
+    try:
+        got = (ticker_meta._base_meta(sym) or {}).get("exchange")
+    except Exception:                                  # noqa: BLE001 -- no exchange: the read stays refused by name
+        return None
+    return got.strip() if isinstance(got, str) and got.strip() else None
+
+
+def exchanges_of(lane: str, keys: Sequence[str]) -> Dict[str, str]:
+    """The supplied keys' exchanges, for a Pine read only (a formula's ``sym`` names the store ticker itself)."""
+    if lane != "pine":
+        return {}
+    found = {k: read_exchange(k) for k in keys}
+    return {k: e for k, e in found.items() if e}
 
 
 def confirm_cap(tf: str) -> int:
@@ -762,8 +853,21 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
+            if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too
+                return _threw(v, refused.sentence, started)
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        alive = int(((full.get("drawings") or {}).get("count")) or 0)
+        if bars is None and drawings_may_pass_cap(alive, len(rows), tf):
+            # ⭐⭐ (2026-12-11, event_memory-012) drawings still alive at the end of this short run, scaled to the chart's
+            # history, would pass the cap: the build is run on that history, and a cap refusal there is the finding
+            longer = read_history(sym, tf, confirm_cap(tf))
+            if len(longer) > len(rows):
+                try:
+                    ssl.run(source, longer, **supply(longer))
+                except ssl.ScriptRefused as refused:
+                    if refused.guard in CAP_GUARDS:
+                        return _threw(v, f"on the chart's {len(longer)} bars: {refused.sentence}", started)
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
         # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
@@ -839,6 +943,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
         supplied_keys: List[str] = []
+        exchanges: Dict[str, str] = {}
         needs = (answer or {}).get("needs")
         if answer and not answer.get("ok") and isinstance(needs, list) and needs and len(needs) <= SUPPLY_MAX_KEYS:
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
@@ -849,8 +954,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
                 supplied_keys = list(other)
+                exchanges = exchanges_of(lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
-                                  "cut": 0, "otherBars": other}) or answer
+                                  "cut": 0, "otherBars": other, "exchanges": exchanges}) or answer
             else:
                 return _skip(v, "supply-missing", ",".join(k for k in needs if k not in other)[:120])
         if answer and not answer.get("ok") and lane == "pine" and answer.get("withheld"):
@@ -882,6 +988,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 if supplied_keys:
                     extra["otherBars"] = {k: dve.chart_bars(read_history(k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
+                    extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
                                 "rerunMs": 0, **extra})
                 if ans2 and ans2.get("ok"):
@@ -923,8 +1030,61 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
-    """`_verify_formula`, with the patch's lint findings (`with_lints`)."""
-    return with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
+    v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
+    offered = offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
+    if offered:
+        v.findings = list(v.findings) + offered
+        v.ran = True
+    return v
+
+
+# ------------------------------------------------------------------------------------- an asked part only offered
+#: ⭐⭐ (2026-12-11, consistency study, 3 blind samples of the 40 class ids: the biggest flip cause) a part the member
+#: asked for OFFERED as a next step instead of built: volatility_regime-021 "daily range vs expected range" offered
+#: "a line for the ratio of actual to expected" in one sample and built it in the next (`EVERY_PART_RULE`,
+#: `COMPARISON_OUTPUT_RULE` state it; this checks it). An offer is the reply's question that proposes to ADD something.
+_OFFER = re.compile(r"(?:^|(?<=[.!?]\s))(?:want|would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want)\b[^?]*\?",
+                    re.I | re.M)
+#: an offer of a change to what is built (a variation, an alert), never a missing part
+_OFFER_NOT_A_PART = re.compile(r"\b(?:alerts?|notif\w*|instead|changed?|switch\w*|move[ds]?\s+(?:it|the|them)|"
+                               r"tighten\w*|loosen\w*|lengthen\w*|shorten\w*|use\s+the|window|lookback|length|"
+                               r"period|colou?r|style)\b", re.I)
+#: an ask that compares two things: the comparison itself is a part
+_VS_ASK = re.compile(r"\b(?:vs\.?|versus|compared\s+(?:to|with)|relative\s+to|against)\b", re.I)
+#: what a comparison output is called in an offer
+_COMPARISON_OUT = re.compile(r"\b(?:ratios?|divided|spread|difference|gap|relative|percent(?:age)?|z-?scores?)\b", re.I)
+#: the parts an ask names and an offer may name back
+_PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", "percentage", "table", "label",
+               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline")
+
+
+def _named(text: str, noun: str) -> bool:
+    return re.search(rf"\b{re.escape(noun)}s?\b", text, re.I) is not None
+
+
+def offered_parts(reply: Any, message: Any) -> List[Finding]:
+    """A finding when the reply OFFERS, as a next step, a part the member's words already asked for: the comparison of
+    a "vs" ask, or a part noun the ask names. [] otherwise. Never raises."""
+    try:
+        said, words = (reply if isinstance(reply, str) else ""), (message if isinstance(message, str) else "")
+        for m in _OFFER.finditer(said):
+            offer = m.group(0)
+            if _OFFER_NOT_A_PART.search(offer):
+                continue
+            built_before = said[:m.start()]
+            hit = None
+            if _VS_ASK.search(words) and _COMPARISON_OUT.search(offer) and not _COMPARISON_OUT.search(built_before):
+                hit = _COMPARISON_OUT.search(offer).group(0)
+            for noun in _PART_NOUNS:
+                if hit is None and _named(offer, noun) and _named(words, noun) and not _named(built_before, noun):
+                    hit = noun
+            if hit:
+                return [Finding("part-offered", hit, f"the {hit} the member asked for was offered as a next step "
+                                                     f"instead of built")]
+        return []
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        return []
 
 
 def _verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,

@@ -1080,3 +1080,37 @@ def test_a_row_of_another_session_still_refuses_the_whole_answer(client, monkeyp
     monkeypatch.setattr(dh, "MARKET", 1)                 # (a fixture answer, not a whole market)
     with pytest.raises(ValueError, match="a bar of"):
         dh.read_session(20261210)
+
+
+# ── review of #4712: the weeks / months rewritten from the daily are made of the daily AS STORED ──────────────────
+
+@pytest.fixture
+def ledger(env, tmp_path, monkeypatch):
+    """A published correction of XLP's 11-20 high (the store's read door lays it over the row)."""
+    from api.services import bars_corrections as K
+    sq, v = env
+    seed(sq)
+    d = 20261120
+    o, h, l, c, _v = bar(d)
+    e = {"tf": "D", "src": "store", "d": iso(d), "op": "set", "f": {"h": [h, round(h - 0.4, 4)]}, "chk": {"c": c}}
+    (tmp_path / "bars_corrections" / "v2").mkdir(parents=True)
+    (tmp_path / "bars_corrections" / "v2" / "XLP.json.gz").write_bytes(K.encode_payload("XLP", 2, [e]))
+    (tmp_path / "bars_corrections" / "manifest.json").write_text(json.dumps({"version": 2, "symbols": ["XLP"]}))
+    monkeypatch.delenv(K.ENV_SERVE, raising=False)
+    K._state.update(version=0, symbols=frozenset(), retired=frozenset(), loaded=False)
+    K._cache.clear()
+    assert K.load_local()
+    yield sq, d, h
+    K._state.update(version=0, symbols=frozenset(), retired=frozenset(), loaded=False)
+    K._cache.clear()
+
+
+def test_the_rewritten_week_is_made_of_the_daily_as_stored_never_a_correction(ledger):
+    sq, d, h = ledger
+    served = {int(r[0]): r for r in bf.read_newest("XLP", "D", 60000)}
+    assert served[d][2] == round(h - 0.4, 4), "NON-VACUITY: the store's read door lays the correction over the row"
+    sq.put_bars("XLP", "W", _periods(sq, "W", [x for x in CAL if x not in HOLE]), date_tf=True)
+    plan = dh.period_plan("XLP", {x: bar(x) for x in HOLE})
+    new, changed = plan["W"]
+    week = next(p for p, _held in changed if p["t"] == "2026-11-20")
+    assert week["h"] == h, "the week of 11-20 holds the stored high, not the corrected one (it is written back)"

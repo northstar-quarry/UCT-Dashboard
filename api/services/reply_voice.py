@@ -45,7 +45,9 @@ EDIT_SHORT_RULE = (
     "For a change to an existing script, the reply says only what changed and its new value, in one or two sentences "
     "(then the one offer); it does not restate the parts that stayed the same.")
 #: the reply rules of both script lanes and the reply-only call, in one string
-SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE))
+#: ⭐⭐ (2026-12-11, REPORT-1200 communication) ...and the SHAPE every lane's reply takes (`reply_voice_shape`)
+from api.services.reply_voice_shape import REPLY_SHAPE_RULE  # noqa: E402 -- a pure constant, no import cycle
+SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))
 #: what a script lane's `not_built` list may hold
 NOT_BUILT_RULE = (
     "ONLY parts the member's OWN words asked for that this build leaves out (a message it cannot send, data it cannot "
@@ -575,6 +577,11 @@ PLUMBING = re.compile(r"\bhidden\s+(?:dummy\s+|session-code\s+|helper\s+|referen
                       r"\bthat\s+lane\b|\bthe\s+(?:Pine|JavaScript|JS|formula)\s+lane\b", re.I)
 
 
+#: a thing the chart draws, named (never "bars", which a defect's history also speaks of)
+_DRAWN_THING = re.compile(r"\b(?:lines?|histogram|columns|markers?|triangles?|arrows?|dots?|labels?|tables?|boxes|box|"
+                          r"fill|shad\w+|background|band|cloud|guide|step\s+line|candles?)\b", re.I)
+
+
 def _repair_kind(sentence: str, fix_asked: bool, first: bool = False) -> bool:
     """A sentence that narrates a hidden repair (its lead or the defect it had), the member not having asked for one."""
     return bool(not fix_asked and (REPAIR_LEAD.search(sentence) or REPAIR_DEFECT.search(sentence))
@@ -599,8 +606,10 @@ def cut_repair_talk(text: Any, message: Any = "", first: bool = False) -> Any:
                 continue
             if _repair_kind(s, fix_asked):
                 head, colon, tail = s.partition(": ")
-                if not (colon and tail.strip() and len(tail) > 40 and not REPAIR_DEFECT.search(tail)
-                        and not PLUMBING.search(head)):
+                if REPAIR_DEFECT.search(tail):             # keep what the tail says of the build, not its defect,
+                    tail = _clause_cut(tail, REPAIR_DEFECT)  # and only when what is left says what is drawn
+                    tail = tail if _DRAWN_THING.search(tail) else ""
+                if not (colon and tail.strip() and len(tail) > 40 and not PLUMBING.search(head)):
                     continue
                 s = tail[:1].upper() + tail[1:]
             if first and FIRST_LEAD.search(s):

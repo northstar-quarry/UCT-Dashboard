@@ -4,8 +4,8 @@
    "scripts": 1046,
    "admitted": 838,
    "runtimeLane": 237,
-   "hostLane": 367,
-   "refused": 234,
+   "hostLane": 368,
+   "refused": 233,
    "coreOnly": 51
   },
   "committed": {
@@ -10154,9 +10154,9 @@
   },
   {
    "capture": "vw-hs2-v3-highestbars-spy-1d-2026-11-16",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
    "caps": [
     "core"
    ]
