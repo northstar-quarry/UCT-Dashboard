@@ -3720,18 +3720,22 @@ def one_sided_ask(message: Any) -> bool:
 
 def _abs_of_a_distance(node: Any) -> bool:
     """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
-    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
-    def walk(n: Any):
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one. ⛔⛔ (2026-12-12, canary state_machine-007: 3 of 3
+    hits in four arms were false) Nor is abs(state): a running value (`accum`) HOLDS a state built from a distance, it
+    is not one, so abs(trend) < 1 ("neutral") is never read through to the price inside it."""
+    def walk(n: Any, into_state: bool = True):
         if isinstance(n, Mapping):
             yield n
+            if not into_state and n.get("type") == "call" and n.get("name") == "accum":
+                return
             for v in n.values():
-                yield from walk(v)
+                yield from walk(v, into_state)
         elif isinstance(n, list):
             for v in n:
-                yield from walk(v)
+                yield from walk(v, into_state)
     for n in walk(node):
         if n.get("type") == "call" and n.get("name") == "abs":
-            inner = list(walk(n.get("args") or []))
+            inner = list(walk(n.get("args") or [], into_state=False))
             has_price = any(x.get("type") == "series" for x in inner)
             has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
             if has_price and has_line:
@@ -17194,13 +17198,27 @@ def _bench_output_words(view: Any) -> set:
 
 
 def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
-    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's, or
+    one of its lines or settings more fully than any line of the bench?
+
+    ⭐⭐ (2026-12-12) "make the histogram slope line orange", for a slope drawn beside a MACD: "histogram" is also a line of
+    the bench, and "slope" may still be in the bench's NAME, so the words reached the formula, which has no such line.
+    The title the words say most of is the one meant; a tie stays with the bench."""
     if not isinstance(message, str):
         return False
     said = _vocab_words(message)
     names, _words = _script_vocabulary(prior)
     bench = _bench_output_words(view)
-    return bool((said & names) - bench) and not (said & bench)
+    if (said & names) - bench and not (said & bench):
+        return True
+    _titles, captions = _script_strings(str(prior.get("source") or ""))
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    lines = [o.get("label") for o in (d or {}).get("outputs") or [] if isinstance(o, Mapping) and not o.get("role")]
+
+    def most(labels: List[Any]) -> int:
+        plain = [x.get("untrusted_text") if isinstance(x, Mapping) else x for x in labels]
+        return max((len(said & {w for w in _vocab_words(str(x or "")) if w not in _NAME_STOP}) for x in plain), default=0)
+    return most(captions) > most(lines)
 
 
 def _picture_compare(picture: Any, built: Any, chart: Any, **kw: Any) -> Any:

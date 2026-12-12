@@ -23,6 +23,7 @@ def test_IT_RUNS_a_formula_reading_another_symbol_is_checked_with_its_bars(engin
         return list(_bars(cap))
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(_bars(260)))
     monkeypatch.setattr(dsv, "read_history", store)
+    monkeypatch.setattr(dsv, "read_other", store)
     v = dsv.verify_formula(RATIO, "plot the ratio of AAPL to SPY", AAPL)
     assert v.ran and not v.skipped and v.facts.get("lines") == 1, (v.skipped, v.findings)
     assert "SPY" in asked
@@ -31,6 +32,7 @@ def test_IT_RUNS_a_formula_reading_another_symbol_is_checked_with_its_bars(engin
 def test_CONTROL_a_symbol_the_store_does_not_hold_stays_a_named_skip(engine, monkeypatch):
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(_bars(260)))
     monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: [] if sym == "SPY" else list(_bars(cap)))
+    monkeypatch.setattr(dsv, "read_other", lambda sym, tf, cap: [] if sym == "SPY" else list(_bars(cap)))
     v = dsv.verify_formula({**RATIO, "baseRevision": 0, "reply": "x"}, "plot the ratio to SPY please", AAPL)
     assert not v.ran and v.skipped == "supply-missing"
 
@@ -49,6 +51,7 @@ BARE_RUNTIME = ('//@version=6\nindicator("SPY low since start")\ns = request.sec
 def _store(monkeypatch, exchange):
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(_bars(260)))
     monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(_bars(cap)))
+    monkeypatch.setattr(dsv, "read_other", lambda sym, tf, cap: list(_bars(cap)))
     monkeypatch.setattr(dsv, "read_exchange", lambda sym: exchange)
 
 

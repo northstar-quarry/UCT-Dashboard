@@ -35,7 +35,10 @@ export function fmtEps(v) {
 const SALES_TIERS = [
   { at: 1e12, suffix: 'T', decimals: 2 },
   { at: 1e9, suffix: 'B', decimals: 2 },
-  { at: 1e6, suffix: 'M', decimals: 0 },
+  // Under $100M a whole-million figure hides real change ($11M and $11.4M read the same) and
+  // disagrees with the release it sits beside ("$9.85M"): two decimals, as billions get. The
+  // cut is where two decimals would print "100.00M".
+  { at: 1e6, suffix: 'M', decimals: m => (m < 99_995_000 ? 2 : 0) },
   { at: 1e3, suffix: 'K', decimals: 0 },
 ]
 const GROWTH_TIERS = [{ at: 1000, suffix: 'K', decimals: 1 }]
@@ -257,6 +260,10 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
     sales: salesIn(sales, ccy),
+    // Sales the company filed under no matching revenue line: flagged on the cell, with the filed figure.
+    salesFlag: !estimate && q.sales_filed != null && q.revenue_actual != null
+      ? `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}: a different definition of sales`
+      : null,
     salesGrowth,
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
@@ -625,9 +632,13 @@ export function expansionModel(q, ccy = null) {
   const reported = fmtDateLong(q.report_date)
   if (reported) facts.push({ k: 'Reported', v: reported })
   if (q.sales_checked === 'sec') facts.push({ k: 'Sales', v: 'Match the SEC filing' })
+  else if (q.sales_filed != null) {
+    facts.push({ k: 'Sales', v: `The SEC filing's revenue line is ${exactSalesIn(q.sales_filed, ccy)}, a different definition of sales` })
+  }
   if (q.sales_checked === 'press_release') facts.push({ k: 'Sales', v: "Match the company's press release" })
   if (q.eps_checked === 'press_release') facts.push({ k: 'EPS', v: "Matches the company's press release" })
   else if (q.eps_gaap_checked === 'press_release') facts.push({ k: 'GAAP EPS', v: "Matches the company's press release" })
+  if (q.eps_filed_checked === 'sec') facts.push({ k: 'GAAP EPS', v: 'Matches the SEC filing' })
 
   const notes = []
   const rv = q.revised

@@ -83,6 +83,7 @@ function scriptLaneUnavailable(def) {
   for (const o of (def && def.plots) || []) if (o && o.key) errs[o.key] = { guard: 'script:sandbox-unavailable', message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
   return withColumnErrors({}, errs)
 }
+import { withScriptReadings } from './jsLane/scriptReadings.js'
 import {
   validateDefinition,
   validateSourceReferents,
@@ -217,6 +218,7 @@ import { FIRST_PAGE_CODE, FIRST_PAGE_NOTE } from './firstPage.js'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 // ⭐⭐ HOST WORKER — a chart's costly host document, computed off the main thread.
 import { hostLaneColumns, isHostLanePending } from './hostLaneAsync.js'
+import { scriptWindowNoteOf } from './jsLane/scriptWindow.js'
 export {
   columnErrors, registerRuntimeErrorStop, RUNTIME_ERROR_GUARD, runtimeErrorStopOf, lowerTfFor, lowerTfReport,
   otherSymbolsFor, otherSymbolReport, withheldBarsReport, chartClockReport, PINE_RECURRENCE_ORIGIN,
@@ -2329,6 +2331,8 @@ export function runtimeObjectsWithheld(def, cols) {
  * @returns {{guard: string, sentence: string} | null}
  */
 export function runtimeRunStopOf(def, cols) {
+  // ⭐⭐ (2026-12-12) a JavaScript indicator's refusal is said on the same strip (`jsLane/scriptStops.js`)
+  if (def && def.compute && def.compute.kind === 'script') return _scriptLane && _scriptLane.stopOf ? _scriptLane.stopOf(def, cols) : null
   if (!def || !def.compute || def.compute.kind !== 'runtime' || !cols) return null
   // ⭐ (e85) a wait is not a stop (`runtimeRunWaitingOf` says it)
   if (cols[RUNTIME_WAITING_KEY]) return null
@@ -2408,6 +2412,9 @@ function dataFreshnessNotices(other, held) {
 export function externalReadNotices(def, columns) {
   if (!def || !columns) return []
   const out = []
+  // ⭐⭐ (2026-12-12) a JavaScript indicator calculated on the newest bars of a longer chart says where it starts
+  const win = scriptWindowNoteOf(columns)
+  if (win) out.push(win)
   // ⭐⭐ (the first-draw unit, 2026-11-23) — a pane showing its FIRST PAGE (`firstPage.js`): every plot carries
   // `FIRST_PAGE_CODE` per bar until the full answer replaces the page; the member reads why, once
   if (Object.values(withheldBarsReport(columns) || {}).some((codes) => codes && codes[FIRST_PAGE_CODE])) {
@@ -4035,7 +4042,7 @@ export function validateUserDefinitions(rawDefs) {
     }
     // ⭐⭐ THE SCRIPT LANE (2026-11-29): its own clause, like the runtime lane's (`SUPPORTED_KINDS` stays the lane partition)
     if (kind === 'script') {
-      defs.push(def)
+      defs.push(withScriptReadings(def))   // its lines are named and valued in their pane, like any indicator's
       continue
     }
     if (!SUPPORTED_KINDS.includes(kind)) {
