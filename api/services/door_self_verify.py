@@ -46,7 +46,8 @@ INTRADAY_CAP = 400
 #: percentile, a streak table, a breakout line after its first breakout): on 260 bars they read "has no value on any
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
-SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat")
+SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
+                 "state-stuck")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -104,6 +105,27 @@ _EVERY_BAR_RX = re.compile(r"\b(?:while|every\s+(?:bar|day|candle|session)|each\
                            r"whenever|as\s+long\s+as|for\s+the\s+(?:span|run)|shad\w*|colou?r\w*|paint\w*|highlight\w*)\b", re.I)
 
 
+#: words that make an ask a STATE MACHINE: named states or stages the build moves between
+_STATES_RX = re.compile(r"\b(?:stages?|states?|phases?|cycles?|machine|transitions?)\b", re.I)
+
+#: ⭐⭐ (2026-12-11, 600 set A: state_machine-001/-003/-004, style_heavy-005) A STATE MACHINE THAT NEVER LEAVES A STATE IS
+#: NOT WORKING. A strict 1-2-3-4 cycle read Stage 3 for the whole of a strong uptrend; "Extended" had no exit and held
+#: 1,322 of 1,499 bars; a follow-through count measured from the wrong low sat in "Rally Attempt" on 1,347. A state
+#: output (a background or bar colour, or a code with at most `STATE_MAX_STATES` values) whose LONGEST SINGLE RUN in
+#: one state covers this share of its defined bars, after it has been in another state at least once, is a finding,
+#: confirmed on the chart's longer history (`SILENCE_CODES`) and only with at least `STATE_MIN_BARS` defined bars.
+STATE_STUCK_SHARE = 0.6
+STATE_MIN_BARS = 200
+#: ...and a machine of three or more states that spends this share of the chart's longer history (at least
+#: `STATE_DOMINANT_MIN_BARS` defined bars) in ONE of them is stuck too, even when it flickers out and back (the
+#: follow-through count of state_machine-003: "Rally Attempt" on 90% of 1,499 bars). Measured on the 600 set A's
+#: passing state machines: at most 66%.
+STATE_DOMINANT_SHARE = 0.85
+STATE_DOMINANT_MIN_BARS = 500
+STATE_MAX_STATES = 8
+STATE_TYPES = ("background", "barcolor")
+
+
 def enabled() -> bool:
     return os.environ.get("DOOR_SELF_VERIFY", "1").strip().lower() not in ("0", "false", "off", "no")
 
@@ -114,13 +136,15 @@ class Intent:
     constant_ok: bool = False
     #: (2026-12-11, REPORT-1200 aesthetics) the member asked for a mark on EVERY bar of a condition ("while", "each bar")
     every_bar: bool = False
+    #: (2026-12-11) the member asked for a machine of states or stages (`check_state_stuck`)
+    states: bool = False
 
 
 def intent_of(message: Any) -> Intent:
     """What the ask implies, by word rules only (deterministic)."""
     text = message if isinstance(message, str) else ""
     return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
-                  every_bar=bool(_EVERY_BAR_RX.search(text)))
+                  every_bar=bool(_EVERY_BAR_RX.search(text)), states=bool(_STATES_RX.search(text)))
 
 
 @dataclass
@@ -595,11 +619,57 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
         return {"outputs": outs, "drawings": None}
 
 
+def _state_code(vals: Sequence[float]) -> bool:
+    """Do these values read as a state code: whole numbers, at most `STATE_MAX_STATES` of them?"""
+    return (bool(vals) and all(abs(v - round(v)) < 1e-9 for v in vals[:2000])
+            and len({round(v) for v in vals[:2000]}) <= STATE_MAX_STATES)
+
+
+def check_state_stuck(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """A state output of a state-machine ask whose longest run in ONE state holds `STATE_STUCK_SHARE` of its defined
+    bars, once it has left that state's start at least once (a machine that moved, then locked)."""
+    if not intent.states:
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        col = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in (columns.get(key) or [])]
+        vals = [v for v in col if v is not None]
+        if len(vals) < STATE_MIN_BARS:
+            continue
+        kind = spec.get("type", "line")
+        if kind not in STATE_TYPES and not (kind in LINE_TYPES and _state_code(vals)):
+            continue
+        if len({round(v, 9) for v in vals}) < 2:
+            continue                                   # one value only: `plots-flat` / a constant paint, not a lock
+        best, run, prev, held = 0, 0, None, None
+        for v in col:
+            if v is None:
+                continue
+            run = run + 1 if prev is not None and abs(v - prev) < 1e-9 else 1
+            prev = v
+            if run > best:
+                best, held = run, v
+        counts: Dict[float, int] = {}
+        for v in vals:
+            counts[round(v, 9)] = counts.get(round(v, 9), 0) + 1
+        most = max(counts.values())
+        if best >= STATE_STUCK_SHARE * len(vals):
+            out.append(Finding("state-stuck", key,
+                               f"`{_label(key, spec)}` stays in one state for {best} bars in a row of its {len(vals)} "
+                               f"(it never leaves that state once it enters it)"))
+        elif (len(counts) >= 3 and len(vals) >= STATE_DOMINANT_MIN_BARS
+              and most >= STATE_DOMINANT_SHARE * len(vals)):
+            out.append(Finding("state-stuck", key,
+                               f"`{_label(key, spec)}` is in one state on {most} of its {len(vals)} bars (the other "
+                               f"states almost never hold)"))
+    return out
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
-             + check_crowded(meta, columns, intent))
+             + check_crowded(meta, columns, intent) + check_state_stuck(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
@@ -647,6 +717,10 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
+    if any(f.code == "state-stuck" for f in findings):
+        hint += (" Every state needs a way OUT as well as in: give each state its own exit condition (a stage returns to "
+                 "an earlier one when its condition comes back, an extended trade resets when it closes or stops), "
+                 "count a rule's bars from the state's own start, and never lock a strict one-way cycle.")
     if any(f.code == "part-offered" for f in findings):
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
@@ -769,6 +843,13 @@ def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[F
     return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
+def with_long_states(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
+    """``findings`` with each `state-stuck` finding of the run on the chart's longer history (``again``) added: a state
+    machine is judged on that history (a lock shows over years, never on the check's one short year). Never raises."""
+    return ([f for f in findings if f.code != "state-stuck"]
+            + [f for f in (again or []) if f.code == "state-stuck"])
+
+
 # ----------------------------------------------------------------------------------------------------- the JS lane
 
 _LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
@@ -882,7 +963,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -896,8 +977,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                 except ssl.ScriptRefused:
                     again = None
-            v.findings = confirmed(v.findings, again if again is not None else
-                                   (list(v.findings) if len(longer) <= len(rows) else None))
+            v.findings = with_long_states(confirmed(v.findings, again if again is not None else
+                                                    (list(v.findings) if len(longer) <= len(rows) else None)), again)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")
@@ -979,7 +1060,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
-        if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -999,8 +1080,9 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, ans2.get("drawings"))
-            v.findings = confirmed(v.findings, again if again is not None else
-                                   ([f for f in v.findings] if len(longer) <= len(rows) else None))
+            v.findings = with_long_states(confirmed(v.findings, again if again is not None else
+                                                    ([f for f in v.findings] if len(longer) <= len(rows) else None)),
+                                          again)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)
