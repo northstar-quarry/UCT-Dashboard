@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { applyPatch } from './index'
 import { modelOf, buildFromModel, fidelityResidual } from './model'
-import { settingsFindings } from './settingsLint'
+import { outputTrees } from './slots'
 import { plotColorRule } from './colorRules'
 import { restorableRowFields } from '../presentationPreserve'
 import { validateDefinition } from '../../engine/defSchema'
@@ -13,6 +13,49 @@ import { resolvePlotForInstance, columnColorsForPlot } from '../../engine/pool'
 import { plotColorEditable } from '../../engine/presentation'
 import { styleInputKeys } from '../../indicatorRegistry'
 import { parseFormula } from '../../engine/ast/parse'
+
+// ─── ONE EXPOSED SETTING PER DRAWN COLOUR, THRESHOLD AND WINDOW ─────────────────────────────────────────────────
+// Two ways a settings list lies, read off a stored document: an input nothing on a shown line reads, and a drawn literal
+// that repeats an input's value. This rail holds what the conversation engine writes to none; nothing runs it on a
+// member's document. The script lanes' half is `api/services/door_lints.py`.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+const COLOUR_FIELDS = ['color', 'colorUp', 'colorDown', 'fillColor']
+
+/** Every `$key` and every series name inside `v`. */
+function namesIn(v, out) {
+  if (typeof v === 'string') { if (v.startsWith('$')) out.add(v.slice(1)); return out }
+  if (Array.isArray(v)) { v.forEach((x) => namesIn(x, out)); return out }
+  if (!isObj(v)) return out
+  if (v.type === 'series' && typeof v.name === 'string') out.add(v.name)
+  for (const x of Object.values(v)) namesIn(x, out)
+  return out
+}
+const sameColour = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+
+/** `[{code: 'unread-input' | 'literal-beside-input', key, where?}]`; [] when every setting moves what it names.
+ *  `def` is the STORED document (references unresolved). */
+function settingsFindings(def) {
+  const inputs = (def && Array.isArray(def.inputs) ? def.inputs : []).filter((s) => s && typeof s.key === 'string')
+  const plots = (def && Array.isArray(def.plots) ? def.plots : []).filter(isObj)
+  const shown = plots.filter((p) => p.hidden !== true)
+  const read = namesIn([shown, def && def.paints, def && def.objects, outputTrees(def || {}).map((o) => o.tree)], new Set())
+  for (const s of inputs) if (s.activeWhen) namesIn(`$${s.activeWhen.key}`, read)
+  const out = inputs.filter((s) => !read.has(s.key)).map((s) => ({ code: 'unread-input', key: s.key }))
+  for (const s of inputs) {
+    const hit = (where) => out.push({ code: 'literal-beside-input', key: s.key, where })
+    if (s.type === 'color') {
+      if (!read.has(s.key)) continue
+      for (const p of shown) {
+        // a line coloured by a full set of states never draws its own colour
+        const full = Array.isArray(p.colorPalette) && p.colorPalette.some((c) => String(c).startsWith('$'))
+        for (const f of COLOUR_FIELDS) if (!(f === 'color' && full) && sameColour(p[f], s.default)) hit(`plots.${p.key}.${f}`)
+      }
+    } else if (Number.isFinite(s.default)) {
+      for (const p of shown) if (p.style === 'hlines' && Array.isArray(p.levels) && p.levels.includes(s.default)) hit(`plots.${p.key}.levels`)
+    }
+  }
+  return out
+}
 
 const P = (s) => parseFormula(s).ast
 const run = (def, ops) => {
