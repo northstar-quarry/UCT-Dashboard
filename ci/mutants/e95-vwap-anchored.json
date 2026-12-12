@@ -123,7 +123,7 @@
    "id": "VA14",
    "mutant": "the anchor is read raw, not as this chart can know it (Python twin)",
    "file": "api/services/ast_interpret.py",
-   "from": "                first = _first_anchor_bar([NAN if v is None else v for v in known], n)",
+   "from": "                first = _first_anchor_bar(known(args[1]), n)",
    "to": "                first = _first_anchor_bar(col_of(args[1]), n)",
    "rail": "python -m pytest -q -p no:warnings tests/test_vwap_anchor_parity.py",
    "expectRed": "failed"

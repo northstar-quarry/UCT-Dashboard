@@ -1291,19 +1291,19 @@ def _cum_extreme_since_col(series: Sequence[float], condition: Sequence[float], 
     most recent bar where ``condition`` was true (that bar included). ``na`` before the first true bar; an ``na``
     condition is not a restart; an ``na`` source is held. MIRROR OF ``interpret.js::cumExtremeSinceCol``."""
     out = [NAN] * len(series)
-    anchored, best = False, NAN
+    anchored, top = False, NAN
     for i, v in enumerate(series):
         c = condition[i] if i < len(condition) else NAN
         if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:
-            anchored, best = True, NAN
+            anchored, top = True, NAN
         if not anchored:
             continue                       # before the first anchor: no extreme
         if not (isinstance(v, (int, float)) and math.isfinite(v)):
             continue                       # out[i] stays NaN AND the anchored extreme is held
         v = float(v)
-        if math.isnan(best) or (v > best if higher else v < best):
-            best = v
-        out[i] = best
+        if math.isnan(top) or (v > top if higher else v < top):
+            top = v
+        out[i] = top
     return out
 
 

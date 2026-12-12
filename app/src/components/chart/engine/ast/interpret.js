@@ -3375,15 +3375,15 @@ function cumSinceCol(series, condition) {
 function cumExtremeSinceCol(series, condition, higher) {
   const out = nan(series.length)
   let anchored = false
-  let best = NaN
+  let held = NaN
   for (let i = 0; i < series.length; i++) {
     const c = condition[i]
-    if (Number.isFinite(c) && c !== 0) { anchored = true; best = NaN }
+    if (Number.isFinite(c) && c !== 0) { anchored = true; held = NaN }
     if (!anchored) continue                // before the first anchor: no extreme
     const v = series[i]
     if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held
-    if (Number.isNaN(best) || (higher ? v > best : v < best)) best = v
-    out[i] = best
+    if (Number.isNaN(held) || (higher ? v > held : v < held)) held = v
+    out[i] = held
   }
   return out
 }

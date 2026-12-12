@@ -6,7 +6,7 @@
       "id": "S1",
       "mutant": "JS: the event does not start the extreme fresh",
       "file": "app/src/components/chart/engine/ast/interpret.js",
-      "from": "    if (Number.isFinite(c) && c !== 0) { anchored = true; best = NaN }",
+      "from": "    if (Number.isFinite(c) && c !== 0) { anchored = true; held = NaN }",
       "to": "    if (Number.isFinite(c) && c !== 0) anchored = true",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
       "expectRed": "starts fresh"
@@ -34,7 +34,7 @@
       "mutant": "JS: a hole drops the extreme",
       "file": "app/src/components/chart/engine/ast/interpret.js",
       "from": "    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND the anchored extreme is held",
-      "to": "    if (!Number.isFinite(v)) { best = NaN; continue }",
+      "to": "    if (!Number.isFinite(v)) { held = NaN; continue }",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremesSince.test.js",
       "expectRed": "a hole draws nothing"
     },
@@ -42,7 +42,7 @@
       "id": "S5",
       "mutant": "Python: the event does not start the extreme fresh",
       "file": "api/services/ast_interpret.py",
-      "from": "            anchored, best = True, NAN",
+      "from": "            anchored, top = True, NAN",
       "to": "            anchored = True",
       "rail": "python -m pytest -q tests/test_running_extremes_since.py",
       "expectRed": "test_the_years_high_and_low_so_far"
@@ -60,8 +60,8 @@
       "id": "S7",
       "mutant": "Python: an unknown condition restarts it",
       "file": "api/services/ast_interpret.py",
-      "from": "        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:\n            anchored, best = True, NAN",
-      "to": "        if isinstance(c, (int, float)) and c != 0:\n            anchored, best = True, NAN",
+      "from": "        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:\n            anchored, top = True, NAN",
+      "to": "        if isinstance(c, (int, float)) and c != 0:\n            anchored, top = True, NAN",
       "rail": "python -m pytest -q tests/test_running_extremes_since.py",
       "expectRed": "unknown_condition"
     },
