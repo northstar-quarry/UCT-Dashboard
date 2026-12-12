@@ -175,8 +175,9 @@ export const INTERNAL = "That didn't work on our side and nothing was changed. T
 // ⭐ 2026-11-18 (ruling): a whole turn passed its wall-clock ceiling (`TURN_CEILING_S` in the door).
 // The member is told what happened, by name; the door's `internal:timeout` reason is this sentence.
 // ⭐⭐ (2026-12-09, communication audit D10) in the first person with a way forward: a retry of a turn that ran out of
-// time likely runs out again, so the member is told to ask for the main part first.
-export const TOOK_TOO_LONG = "I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll build that, then add the rest."
+// time likely runs out again, so the member is told to ask for the main part first. (2026-12-12) Most timed-out requests HAVE
+// one part, and a second try can get through: that is what is said, and the dock's button sends it again.
+export const TOOK_TOO_LONG = "I ran out of time building that, so nothing changed. Try it again: a second try can get through."
 
 /**
  * The member sentence for a refused conversation turn, or the server's own reason

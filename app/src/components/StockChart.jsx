@@ -147,8 +147,9 @@ import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
 import { createObjectLayer } from './chart/engine/objectLayer'
 import { createScaleWatch } from './chart/priceScaleWatch.js'
+import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { makeRoomForLabels } from './chart/labelRoom'
-import { resolvePlacement, resolvePreset, objectPriceHost } from './chart/engine/placement'
+import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
 // dead — it keeps its own suite in `engine/instances.test.js` — but StockChart's
@@ -211,6 +212,8 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // header, a row's `card` opens a three-line About page in the same popover,
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
+import { notifyColumnsLanded } from './chart/engine/serverCompute'
+import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -2116,6 +2119,12 @@ const useChartBars = BARSTORE ? useBarSnapshotBars : useLegacyChartBars
 engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
   ? import('./chart/engine/runtime/runtimeAsync.js').then((m) => m.ensureRuntimeLane())
   : Promise.reject(new Error('the runtime pane is switched off'))))
+
+// ⭐⭐ (2026-12-12) HOW SUCH A DOCUMENT GETS THE FORM A CHART WITHOUT THE LISTING DRAWS (`engine/ordinaryForm.js`): the
+// member door's own build of its script, in the door's worker, asked only when a chart needs it.
+registerOrdinaryFormBuilder(
+  (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
+  () => notifyColumnsLanded('ordinary:form'))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
@@ -15062,7 +15071,7 @@ function StockChartBody({
         // because two copies of one indicator are two independent lifetimes.
         createObjectLayer: (inst) => {
           let layer = null
-          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() })
+          const scaleWatch = createScaleWatch(() => { if (layer) layer.repaint() }, chart)
           layer = createObjectLayer({
           onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
@@ -15118,8 +15127,9 @@ function StockChartBody({
             let pane = null
             let mainPane = null
             // ⭐ PIN TO SCALE — an instance on a scale of its own ("No scale", or a 3-07 own scale)
-            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'.
-            let priceHost = series
+            // places its labels and dots on THAT scale's map (`placement.objectPriceHost`), not the candles'. One in a
+            // pane of its own places them there, by that pane's scale (`objectPriceMap.js`).
+            let maps = { own: { toY: (p) => series.priceToCoordinate(p), band: null }, over: null, follow: [series] }
             try {
               const rectOf = (lwPane) => {
                 const pel = lwPane?.getHTMLElement?.()
@@ -15133,13 +15143,15 @@ function StockChartBody({
               const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
-              priceHost = objectPriceHost(mine, series)
-            } catch { pane = null; mainPane = null; priceHost = series }
-            // …and follows that scale: a paint is owed whenever it moves (`priceScaleWatch.js`)
-            scaleWatch.follow(priceHost)
+              maps = drawingMaps(mine, series, rectOf)
+            } catch { pane = null; mainPane = null }
+            // …and follows those scales: a paint is owed whenever one moves (`priceScaleWatch.js`)
+            scaleWatch.follow(...maps.follow)
             return {
               timeToX: (t) => ts.timeToCoordinate(adjustTime(t)),
-              priceToY: (p) => priceHost.priceToCoordinate(p),
+              priceToY: maps.own.toY,
+              band: maps.own.band,
+              over: maps.over ? { priceToY: maps.over.toY, band: maps.over.band } : null,
               width: el ? el.clientWidth : 0,
               height: el ? el.clientHeight : 0,
               rightInset,
