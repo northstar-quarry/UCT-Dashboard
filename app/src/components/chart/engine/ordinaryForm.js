@@ -39,8 +39,11 @@ export function chartWantsOrdinaryForm(ctx) {
 }
 
 const _drawn = new WeakMap()              // the saved document -> ordinary definition -> the one the chart draws
+// (a lone plot with no title of its own is labelled by the indicator's name, which a member may have changed)
+const byName = (def, p) => !!(p.label && def.meta && (p.label === def.meta.name || p.label === def.meta.shortName))
+const labelIn = (def, p) => (byName(def, p) ? { name: true } : p.label || null)
 const pictureOf = (def) => JSON.stringify([
-  (def.plots || []).filter((p) => isObj(p) && p.hidden !== true).map((p) => [p.key, p.style || 'line', p.label || null]),
+  (def.plots || []).filter((p) => isObj(p) && p.hidden !== true).map((p) => [p.key, p.style || 'line', labelIn(def, p)]),
   (def.paints || []).map((p) => [p.kind, p.line ?? null]),
   def.placement || null,
 ])
@@ -136,8 +139,11 @@ function drawnAs(def, form) {
   if (!by) { by = new WeakMap(); _drawn.set(def, by) }
   if (by.has(form)) return by.get(form)
   const same = pictureOf(def) === pictureOf(form)
-  const out = same ? { ...form, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
-    meta: { ...form.meta, ...(def.meta && def.meta.name ? { name: def.meta.name } : {}) } } : null
+  const labels = new Map((def.plots || []).filter((p) => isObj(p) && p.label).map((p) => [p.key, p.label]))
+  const plots = (form.plots || []).map((p) => (isObj(p) && byName(form, p) && labels.has(p.key) ? { ...p, label: labels.get(p.key) } : p))
+  const out = same ? { ...form, plots, id: def.id, version: def.version, compute: { ...form.compute, rev: def.compute.rev },
+    meta: { ...form.meta, ...(def.meta && def.meta.name ? { name: def.meta.name } : {}),
+      ...(def.meta && def.meta.shortName ? { shortName: def.meta.shortName } : {}) } } : null
   by.set(form, out)
   return out
 }
