@@ -18356,7 +18356,8 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
         (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
-    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    (A formula's background shade is always drawn translucent: `SIGNAL_BG_OPACITY` for an opaque colour, else the
+    colour's own alpha floored at `SIGNAL_BG_MIN_OPACITY`, never the two multiplied -- `authoringIntent.signalBgPaintOf`.)
     Returns a NEW result; never raises (the result as it came)."""
     from api.services import reply_claims
     out = dict(result)

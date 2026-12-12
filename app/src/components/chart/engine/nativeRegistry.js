@@ -217,6 +217,7 @@ import { FIRST_PAGE_CODE, FIRST_PAGE_NOTE } from './firstPage.js'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 // ⭐⭐ HOST WORKER — a chart's costly host document, computed off the main thread.
 import { hostLaneColumns, isHostLanePending } from './hostLaneAsync.js'
+import { scriptWindowNoteOf } from './jsLane/scriptWindow.js'
 export {
   columnErrors, registerRuntimeErrorStop, RUNTIME_ERROR_GUARD, runtimeErrorStopOf, lowerTfFor, lowerTfReport,
   otherSymbolsFor, otherSymbolReport, withheldBarsReport, chartClockReport, PINE_RECURRENCE_ORIGIN,
@@ -2408,6 +2409,9 @@ function dataFreshnessNotices(other, held) {
 export function externalReadNotices(def, columns) {
   if (!def || !columns) return []
   const out = []
+  // ⭐⭐ (2026-12-12) a JavaScript indicator calculated on the newest bars of a longer chart says where it starts
+  const win = scriptWindowNoteOf(columns)
+  if (win) out.push(win)
   // ⭐⭐ (the first-draw unit, 2026-11-23) — a pane showing its FIRST PAGE (`firstPage.js`): every plot carries
   // `FIRST_PAGE_CODE` per bar until the full answer replaces the page; the member reads why, once
   if (Object.values(withheldBarsReport(columns) || {}).some((codes) => codes && codes[FIRST_PAGE_CODE])) {

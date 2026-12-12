@@ -962,6 +962,11 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noData() || settled()) { stopWatchI(); commitHere() } else recheckSoon()
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
+      // ⭐ (2026-12-11, the market-hours sweep's "roll hold": 15 typed 60m presses held 75-209 ms on the switch's own request)
+      // ...AND ONE LOOK THE MOMENT IT LISTENS. The prepare's synchronous start (its urgent device read, prefetch `_deviceRead`)
+      // can join a fresh device copy from the device's recently-read cache BEFORE this watcher subscribed: no change came
+      // after it, so nothing looked until the switch's own answer landed. The same rule as every wake (`settled`).
+      else if (!committed && (noData() || settled())) { stopWatchI(); commitHere() }
 
       // ⚠️ THE BACKSTOP IS A HANG GUARD, NOT A RESULT. `prepareForDisplay` resolves
       // on success AND on failure, so the only way to reach this is a request that

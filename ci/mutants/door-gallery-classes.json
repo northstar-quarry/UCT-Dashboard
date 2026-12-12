@@ -6,8 +6,8 @@
       "id": "GC-1",
       "mutant": "the stuck-state check is never run",
       "file": "api/services/door_self_verify.py",
-      "from": "             + check_states(meta, columns, intent)\n",
-      "to": "",
+      "from": "             + check_states(meta, columns, intent))",
+      "to": "             )",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gallery_classes.py"
     },
     {

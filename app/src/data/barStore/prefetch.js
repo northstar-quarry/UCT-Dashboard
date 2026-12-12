@@ -1214,7 +1214,14 @@ export function createPrefetch(o = {}) {
       Promise.resolve(p).then((v) => fin(v), () => fin(undefined))
     })
   }
-  /** Wait `ms`, or until the copy of `key` is no longer behind (any change of its entry: an answer, a push frame), or `signal`. */
+  /** Wait `ms`, or until the copy of `key` is no longer behind (any change of its entry: an answer, a push frame), or `signal`.
+   *  ⭐ (2026-12-11, the market-hours sweep's "roll hold": 15 typed 60m presses held 75-209 ms, GOOGL 174, IONQ 116, LYB 106)
+   *  ...JUDGED ON THE ENTRY AS IT STANDS WHEN THE WAIT BEGINS, TOO. The prepare decides "behind" on the snapshot its hydrate
+   *  returned (`s0`), and the switch's own device read (`_deviceRead`, the vouched one) can join a fresh device copy onto that
+   *  saved / lake copy in the same task, from the device's recently-read cache, BEFORE this wait subscribes: no change ever
+   *  came after it, and the hold sat on the switch's own request with today's bars already in the entry.
+   *  ⛔ "No longer behind" is `_closedHeld`: the clock's rule AND the device rule (`_deviceRefusal`: a device copy is
+   *  complete through the current bucket's start, so no closed bucket is missing from it), never the clock's alone. */
   function _untilCurrent(key, ms, signal, showExtended) {
     return new Promise((resolve) => {
       let done = false
@@ -1230,10 +1237,17 @@ export function createPrefetch(o = {}) {
       const t = setTimer(fin, Math.max(0, ms))
       if (signal?.aborted) { fin(); return }
       signal?.addEventListener?.('abort', fin, { once: true })
+      const look = () => { if (_closedHeld(key, S().peek(key), showExtended)) fin() }
       try {
-        off = S().registry?.subscribe?.(key, () => { const cur = S().peek(key); if (cur && !_behindClock(key, cur, showExtended)) fin() }) ?? null
+        off = S().registry?.subscribe?.(key, look) ?? null
       } catch { off = null }
+      look()
     })
+  }
+  /** Does `cur` hold every closed bucket of `key`'s view: not behind the clock (`_behindClock`), and, holding a device copy's
+   *  rows, one the device rule paints (`_deviceRefusal`: fresh, and complete through the current bucket's start)? */
+  function _closedHeld(key, cur, showExtended) {
+    return !!cur && !_behindClock(key, cur, showExtended) && !_deviceRefusal(cur, showExtended)
   }
   /** The one full re-ask (see _askOwn), or null when the answer `s1` needs none. */
   function _reaskWhole(key, s1, { signal = null, showExtended } = {}) {
