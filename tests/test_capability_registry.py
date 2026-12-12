@@ -286,7 +286,8 @@ def test_CONTROL_the_pine_lane_lets_a_true_limit_stand(pine_model):
     pine_model["answers"] += [{"disposition": "unsupported", "reply": "UCT cannot predict tomorrow's close.",
                                "not_built": []}]
     trace: dict = {}
-    r = _pine("pine script predicting tomorrow's close", trace)
+    # (2026-12-11, #4917) not "pine script ...": a request that NAMES Pine earns its own one repair, another rule's
+    r = _pine("a script predicting tomorrow's close", trace)
     assert len(pine_model["messages"]) == 1 and not r["ok"] and "false_limit" not in trace.get("script", {})
 
 

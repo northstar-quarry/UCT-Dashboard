@@ -52,8 +52,8 @@
       "id": "F3-R6",
       "mutant": "a Pine decline is the last word again (A0272 / A0600)",
       "file": "api/services/definition_conversation.py",
-      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
-      "to": "        if (False and not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n                and another_call_fits()):\n",
+      "to": "        if (False and not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n                and another_call_fits()):\n",
       "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
       "expectRed": "test_THE_CASE"
     },
@@ -61,8 +61,8 @@
       "id": "F3-R7",
       "mutant": "a strategy's Pine decline is handed to the JavaScript lane",
       "file": "api/services/definition_conversation.py",
-      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
-      "to": "        if (True and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n                and another_call_fits()):\n",
+      "to": "        if (True and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n                and another_call_fits()):\n",
       "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_CONTROL_a_strategy_decline\"",
       "expectRed": "test_CONTROL_a_strategy_decline"
     },
