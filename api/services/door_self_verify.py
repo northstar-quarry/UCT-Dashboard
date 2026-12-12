@@ -14,7 +14,7 @@ THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test
 * ``check_plots``     every visible line plots a value, and not one constant value unless the ask names a flat line.
 * ``check_events``    a signal the ask or the build implies fires at least once, and not on (nearly) every bar.
 * ``check_levels``    every horizontal level sits within its pane's series range.
-* ``check_scale``     a price-pane line sits at price; own-pane lines share one scale (the lane's ``mixed_scale_hint``).
+* ``check_scale``     a price-pane line sits at price; an own pane's lines are ``check_one_scale``'s (advice).
 * ``check_lookahead`` the run on the bars minus the newest ``LOOKAHEAD_CUT`` gives the same values on every shared bar.
 * ``check_drawings``  (Pine lane, 2026-12-09) the chart draws the labels, lines, boxes and tables the script makes: the
   engine's own drawing-loss note, or a drawing program that leaves nothing on these bars, is a finding. Its repair names
@@ -89,6 +89,9 @@ PRICE_BAND_SHARE = 0.5
 LEVEL_SLACK = 0.5
 #: ...and an own-pane line this large prints its raw digits on the axis (volume-023: 22297738.50); it reads in K / M / B
 RAW_DIGITS_AT = 1e5
+#: two lines of one own pane this many times apart: the smaller one reads as flat (Deepvue IM177 drew a trade count beside
+#: a profit factor of about 1)
+MIXED_SCALE_RATIO = 10.0
 #: ⭐⭐ (2026-12-11, lane V) A LEVEL is a line whose value changes on at most this share of its bars (a flat or stepped
 #: price level: an opening-range high, a 52-week high, a pivot). A level at price size that sits off the bars in view is
 #: a CORRECT value the member cannot see (the price axis fits the candles: "Scale price chart only", ON by the owner's
@@ -631,31 +634,39 @@ def _size(vals: Sequence[float]) -> float:
     return mags[min(len(mags) - 1, int(0.9 * len(mags)))] if mags else 0.0
 
 
-def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
-    """⭐⭐ (2026-12-11, lane V, dev set A: event_memory-017 a bar count (57..216) beside a percent (4..40), wild-003 a print
-    count beside two ratios) In ONE own pane: two drawn lines whose names say DIFFERENT UNITS share one scale they cannot
-    both be read on (`scale-mixed`). ⛔ ADVICE SINCE 2026-12-12 (`run_advice`, coordinator), never a repair: which lines
-    share a pane is the member's choice, and a name is weak evidence; silent when they asked for one pane
-    (`Intent.one_pane`). ⛔ Sizes far apart are NOT this check's:
-    that is `check_scale`'s `mixed-scale` (`script_js_conversation.MIXED_SCALE_RATIO`), one authority, never restated
-    here. A count and a percent only 5x apart pass that one, which is why the unit has its own check. The price pane is
-    `check_scale`'s."""
+def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, lanes V and G) THE ONE CHECK OF LINES SHARING A PANE'S SCALE, ADVICE ONLY (`run_advice`): in one
+    own pane, the largest and the smallest drawn line ``MIXED_SCALE_RATIO`` or more apart by their largest size on the
+    chart's own bars, or two lines whose names say different units (event_memory-017's bar count beside a percent, only
+    5x apart). It replaces three: the formula lane's `envelope:mixed-scale` gate (sizes on probe bars), this module's
+    own-pane finding with the JavaScript lane's `[js:scale]` repair, and `scale-mixed` by name.
+    ⛔ NEVER A REPAIR. On the Opus 5.5 canary every repair made things worse: of 6 (all multi_part-008), 4 hid the line the
+    member asked for and 2 multiplied its values. Silent when the member asked for one pane (`Intent.one_pane`). The
+    price pane's scale is `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
     drawn = []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
-        vals = _finite(columns.get(key))
-        if len(vals) >= 10:
-            drawn.append((key, spec, unit_of(spec.get("label"))))
-    for i, (ka, sa, ua) in enumerate(drawn):
-        for kb, sb, ub in drawn[i + 1:]:
+        size = max((abs(x) for x in _finite(columns.get(key))), default=0)
+        if len(_finite(columns.get(key))) >= 10 and size > 0:
+            drawn.append((size, key, spec))
+    if len(drawn) < 2:
+        return []
+    drawn.sort(key=lambda d: d[0])
+    (small, sk, ss), (big, _bk, bs) = drawn[0], drawn[-1]
+    if big / small >= MIXED_SCALE_RATIO:
+        return [Finding("mixed-scale", sk,
+                        f"`{_label(sk, ss)}` (up to {small:.3g}) shares a pane with `{_label(_bk, bs)}` (up to {big:.3g}), "
+                        "so it looks almost flat there; it can have a pane of its own if you ask")]
+    units = [(unit_of(spec.get("label")), key, spec) for _size_, key, spec in drawn]
+    for i, (ua, ka, sa) in enumerate(units):
+        for ub, kb, sb in units[i + 1:]:
             if ua is not None and ub is not None and ua != ub:
-                return [Finding("scale-mixed", kb,
-                                f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but one is a "
-                                f"{ua} and the other a {ub}, so one may be hard to read; the one in the other unit can have "
-                                "its own pane (ask for it)")]
+                return [Finding("mixed-scale", kb,
+                                f"`{_label(ka, sa)}` (a {ua}) and `{_label(kb, sb)}` (a {ub}) share one scale in the same "
+                                "pane, so one may be hard to read; either can have a pane of its own if you ask")]
     return []
 
 
@@ -789,9 +800,7 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
                                    f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
                                    f"while price runs {low:.4g} to {high:.4g}"))
         return out
-    from api.services import script_js_conversation as sjs
-    hint = sjs.mixed_scale_hint(meta, columns)
-    return [Finding("mixed-scale", "", hint)] if hint else []
+    return []                                                # (an own pane's scale: `check_one_scale`, advice)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -1072,7 +1081,7 @@ def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Inte
     text length, size, side, colour), never a value, a condition or which bars are marked."""
     return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
             + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)
-            + ([] if intent.one_pane else check_units(meta, columns)))
+            + ([] if intent.one_pane else check_one_scale(meta, columns)))
 
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
