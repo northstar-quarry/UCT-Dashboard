@@ -1079,6 +1079,11 @@ def _build(sym: str) -> dict:
         try:
             from api.services import earnings_sec
             earnings_sec.fill(sym, ordered)
+            filed = earnings_sec.newest(sym, ordered, cal)
+            if filed:             # the quarter the company filed and the feed has not carried yet
+                ordered.insert(0, filed)
+                quarters.insert(0, filed)
+                del quarters[_QUARTERS_BACK:]
         except Exception as e:  # noqa: BLE001 -- a repair is an extra
             _log.debug("SEC fill failed for %s: %s", sym, e)
     for q in quarters:
