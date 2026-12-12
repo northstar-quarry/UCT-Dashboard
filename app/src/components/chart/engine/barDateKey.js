@@ -1,6 +1,8 @@
-// app/src/components/chart/barDateKey.js
+// app/src/components/chart/engine/barDateKey.js
 //
-// ⛔ NO IMPORT HERE: `engine/mtfProjection.js` is run by a bare `node` (tests/test_ast_daily_read.py), which cannot load the
+// ⭐ IN `engine/`, which every service that runs the engine watches whole (`railway.web.json`,
+// `services/pine_runtime/railway.json`): a change here always redeploys them.
+// ⛔ NO IMPORT HERE: `mtfProjection.js` is run by a bare `node` (tests/test_ast_daily_read.py), which cannot load the
 // JSON calendar `indicators.js` reads.
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 

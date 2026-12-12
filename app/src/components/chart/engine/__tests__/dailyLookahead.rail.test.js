@@ -8,6 +8,7 @@ import { projectFrameColumns, frameKey } from '../mtfProjection.js'
 import { dailyReadSupplyFor } from '../dailyReadSupply.js'
 import { sessionKeyedRowsOf } from '../otherSymbols.js'
 import { parseFormula } from '../ast/parse.js'
+import { interpret } from '../ast/interpret.js'
 import { createBinder } from '../binder'
 import { createFakeChart } from './fakeChart'
 import * as registry from '../nativeRegistry'
@@ -70,6 +71,27 @@ describe.each(Object.entries(SOURCES))('%s', (_name, { stamp, every }) => {
   })
   it('the bar-by-bar lane keys each daily row by its own date', () => {
     expect(sessionKeyedRowsOf(daily).map((r) => r.t)).toEqual(all.map(iso))
+  })
+})
+
+describe('⛔ one bad row never changes how a symbol is read (RUT\'s vendor history holds a Saturday, a flat copy of Friday\'s)', () => {
+  const sat = Date.UTC(2025, 10, 15) / 1000
+  const all = days(FROM, COUNT)
+  const chart = all.slice(5).flatMap((d) => fives(d).map((t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1, d })))
+  const of = (list) => ({ v: list.map((b) => b.c), dow: Array.from(interpret(parseFormula('dayofweek').ast, list, {}, undefined, undefined, { tf: 'D' })) })
+  it.each([['an index (midnight UTC)', (d) => d], ['a stock (an ISO date)', iso]])('%s with that row: every bar still reads the last day before its own', (_n, stamp) => {
+    const dates = [...all, sat].sort((a, b) => a - b)
+    const rows = dates.map((d, i) => ({ t: stamp(d), o: 1, h: 1, l: 1, c: 100 + i, v: 1 }))
+    const got = projectFrameColumns(rows, of(rows), 'D', chart, '5', { newestFinal: true })
+    chart.forEach((b, i) => {
+      const prev = dates.filter((d) => d < b.d).at(-1)
+      expect(got.columns.v[i], iso(b.d)).toBe(100 + dates.indexOf(prev))
+      expect(got.columns.dow[i], iso(b.d)).toBe(new Date(prev * 1000).getUTCDay() + 1)
+    })
+  })
+  it('CONTROL: a market that trades every day, stamped midnight UTC, still opens at midnight', () => {
+    const rows = days(FROM, COUNT, true).map((d) => ({ t: d, o: 1, h: 1, l: 1, c: 1, v: 1 }))
+    expect(Array.from(interpret(parseFormula('time').ast, rows, {}, undefined, undefined, { tf: 'D' }))).toEqual(rows.map((b) => b.t))
   })
 })
 

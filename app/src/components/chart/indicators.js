@@ -56,7 +56,7 @@
  */
 
 import { tradingViewCloseMinute } from '../../lib/marketClock/tradingViewSession.js'
-import { barDateKey } from './barDateKey.js'
+import { barDateKey } from './engine/barDateKey.js'
 
 export { barDateKey }
 

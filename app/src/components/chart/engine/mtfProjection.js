@@ -40,7 +40,7 @@
  * own: a holiday is simply a day with no bar, a short week is a week with four.
  */
 
-import { barDateKey } from '../barDateKey.js'
+import { barDateKey } from './barDateKey.js'
 
 // ─── dates ──────────────────────────────────────────────────────────────────
 

@@ -31,7 +31,7 @@
     {
       "id": "L4",
       "mutant": "JS: a midnight stamp is an instant again",
-      "file": "app/src/components/chart/barDateKey.js",
+      "file": "app/src/components/chart/engine/barDateKey.js",
       "from": "  if (typeof t !== 'number' || !Number.isInteger(t) || t % 86400 !== 0) return null\n",
       "to": "  if (typeof t !== 'string') return null\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
@@ -40,7 +40,7 @@
     {
       "id": "L5",
       "mutant": "JS: an intraday bar at 00:00 UTC is read as a date",
-      "file": "app/src/components/chart/barDateKey.js",
+      "file": "app/src/components/chart/engine/barDateKey.js",
       "from": "  if (tf !== 'D' && tf !== 'W' && tf !== 'M') return null\n  if (typeof t === 'string') return ISO",
       "to": "  if (typeof t === 'string') return ISO",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
@@ -117,6 +117,15 @@
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
       "expectRed": "one stray weekend row"
+    },
+    {
+      "id": "L14",
+      "mutant": "an index's weekend row is kept",
+      "file": "api/index_bars.py",
+      "from": "    return [b for b in rows if (int(b[\"t\"]) // 86400 + 3) % 7 < 5]\n",
+      "to": "    return list(rows)\n",
+      "rail": "python -m pytest -q tests/test_index_bars_fmp_primary.py",
+      "expectRed": "a_weekend_row_is_dropped"
     }
   ]
 }
