@@ -9,6 +9,7 @@ import { __allowEveryRuntimeScriptForTests } from '../runtimeKill'
 import { __setHeldWithholdsForTests, __ignoreHeldWithholdsForTests } from '../heldWithholds'
 import { sha256Hex } from '../ast/parse'
 import { hostLaneRunsOffThread } from '../hostLaneAsync'
+import { astLaneColumns } from '../astColumns'
 import { createBinder } from '../binder'
 import { addInstance } from '../instanceControls'
 import { mergeChartSettings } from '../../chartDefaults'
@@ -49,6 +50,22 @@ else if inside
     lo := math.min(lo, low)
 plot(hi, "High")
 plot(lo, "Low")`
+const FIRST_HOUR = `//@version=5
+indicator("First hour", overlay=true)
+sess = input.session("0930-1600", "Session")
+inside = not na(time(timeframe.period, sess))
+var int start = na
+var float hi = na
+var float lo = na
+if inside and not inside[1]
+    start := time
+    hi := high
+    lo := low
+else if inside and time - start < 3600000
+    hi := math.max(hi, high)
+    lo := math.min(lo, low)
+plot(not na(start) ? hi : na, "High")
+plot(not na(start) ? lo : na, "Low")`
 /** `days` regular sessions of 5-minute bars (78 a day from 09:30 New York, June), weekdays only; each bar's high is its own. */
 const DAYS = 12
 const BARS = (() => {
@@ -194,6 +211,27 @@ describe('the saved document on a 5-minute chart', () => {
     expect(ordinaryFormOf(saved, {})).not.toBe(ORDINARY_PENDING)
   })
 })
+
+it('⭐⭐ a first-hour range is drawn on a long 5-minute history as on a short one', () => {
+  // ⚰️ the proof that the bar before the chart does not matter was priced in advance (12,000,000 steps), and past it every bar
+  // was withheld: the same script drew on 5,000 bars and nothing on 12,000
+  const form = memberPaneDefinition({ source: FIRST_HOUR }).costRoute.ordinary
+  const drawn = (days) => {
+    const bars = []
+    for (let d = 0, day = Date.UTC(2025, 5, 2); d < days; day += 86400000) {
+      if (new Date(day).getUTCDay() % 6 === 0) continue
+      for (let i = -6; i < 84; i++) {                          // half an hour either side of the session too
+        const c = 500 + Math.sin(d + i / 9)
+        bars.push({ t: day / 1000 + 13.5 * 3600 + i * 300, o: c, h: c + 1, l: c - 1, c, v: 9 })
+      }
+      d += 1
+    }
+    const cols = astLaneColumns(form, bars, {}, { ...INTRADAY, bars })
+    return Object.values(cols).map((c) => bars.length - Array.from(c).filter(Number.isFinite).length)
+  }
+  expect(drawn(130)).toEqual(drawn(30))                         // the same first bars wait, and no others
+  expect(drawn(30)[0]).toBeLessThan(300)
+}, 60000)
 
 describe('on the chart itself (the real binder)', () => {
   const chart = () => {

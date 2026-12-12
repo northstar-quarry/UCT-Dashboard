@@ -9,7 +9,7 @@
    "from": "    if (marks.every((m) => m === true || m[j] === 1)) newest = j",
    "to": "    if (marks.some((m) => m === true || m[j] === 1)) newest = j",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
-   "expectRed": "nor where one starts again and the other"
+   "expectRed": "nor where each starts again on a bar of its own"
   },
   {
    "id": "F2",
@@ -53,8 +53,8 @@
    "file": "app/src/components/chart/engine/ast/interpret.js",
    "from": "let _twoStartCeiling = Infinity",
    "to": "let _twoStartCeiling = MAX_RECURRENCE_STEPS",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
-   "expectRed": "is drawn on a long history as on a short one"
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ordinaryForm.test.js",
+   "expectRed": "a first-hour range is drawn on a long 5-minute history"
   },
   {
    "id": "F7",
