@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-12, lane V) JavaScript indicators run in a background worker over every loaded bar; an alert says when its number depends on where the history starts.",
+  "mutants": [
+    {
+      "id": "JW-1",
+      "mutant": "the worker reads only the newest 5,000 bars",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS",
+      "to": "SCRIPT_PAGE_BARS",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "reads every bar"
+    },
+    {
+      "id": "JW-2",
+      "mutant": "the chart goes blank while a run computes",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "    return pendingPicture(pane, list)\n  }\n  const finish",
+      "to": "    return {}\n  }\n  const finish",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "keeps the last picture"
+    },
+    {
+      "id": "JW-3",
+      "mutant": "another symbol keeps the old picture",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "inputs || {}, ctx && ctx.sym, ctx && ctx.tf])",
+      "to": "inputs || {}, ctx && ctx.tf])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "keeps the last picture"
+    },
+    {
+      "id": "JW-4",
+      "mutant": "waiting runs pile up",
+      "file": "app/src/components/chart/engine/jsLane/jsWorkerClient.js",
+      "from": "        if (at >= 0) queue.splice(at, 1)[0].resolve({ superseded: true })\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "never piles up"
+    },
+    {
+      "id": "JW-5",
+      "mutant": "the clock is not tried again",
+      "file": "app/src/components/chart/engine/jsLane/jsWorkerClient.js",
+      "from": "    if (job.tries === 0) return again(job)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "the clock is tried once more"
+    },
+    {
+      "id": "JW-6",
+      "mutant": "a silent worker is never stopped",
+      "file": "app/src/components/chart/engine/jsLane/jsWorkerClient.js",
+      "from": "if (busy === job) { stop(); clockStopped(job) }",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "a worker that never answers"
+    },
+    {
+      "id": "JW-7",
+      "mutant": "a script may work for ever",
+      "file": "app/src/components/chart/engine/jsLane/jsRun.js",
+      "from": "    if (ticks > lim.ticks) { overworked = true; return true }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "its work is said"
+    },
+    {
+      "id": "JW-8",
+      "mutant": "the work limit ignores the bars",
+      "file": "app/src/components/chart/engine/jsLane/scriptLimits.js",
+      "from": "Math.max(25000, 5 * n)",
+      "to": "25000",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "the limits grow"
+    },
+    {
+      "id": "JW-9",
+      "mutant": "a running total is never noted",
+      "file": "api/services/script_server_lane.py",
+      "from": "                return True\n    return False",
+      "to": "                return False\n    return False",
+      "rail": "python -m pytest tests/test_script_start_note.py -q -p no:cacheprovider -k RUNNING",
+      "expectRed": "test_A_RUNNING"
+    },
+    {
+      "id": "JW-10",
+      "mutant": "every script is noted",
+      "file": "api/services/alert_user_series.py",
+      "from": "return ssl.STARTS_NOTE if ssl.depends_on_start(probe, later) else None",
+      "to": "return ssl.STARTS_NOTE",
+      "rail": "python -m pytest tests/test_script_start_note.py -q -p no:cacheprovider -k CONTROL",
+      "expectRed": "test_CONTROL"
+    },
+    {
+      "id": "JW-11",
+      "mutant": "a prepared neighbour takes the visible chart's place in the queue",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])\n    client",
+      "to": "JSON.stringify([ctx && ctx.hostPane])\n    client",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWorker.test.js",
+      "expectRed": "a neighbour prepared"
+    }
+  ]
+}

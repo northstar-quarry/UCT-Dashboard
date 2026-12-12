@@ -66,11 +66,12 @@ describe('WS1 the lists', () => {
 // the reads on, as a source built with W / M in its list (what the switch makes the app's)
 const WM_ON = new Set([...STORED_TFS, 'W', 'M'])
 
-describe('WS1b the read switch: OFF by default until parity is read (review of #3716)', () => {
-  it('the default is off; this browser can turn the reads on (uct.deviceWM = 1) or force them off (0)', () => {
-    expect(DEVICE_WM_READS_DEFAULT).toBe(false)
-    expect(DEVICE_WM_FROM_PACKS).toBe(false)                               // (the test page has no such key)
-    expect(resolveDeviceWmReads({ read: () => null })).toBe(false)
+describe('WS1b the read switch: ON by default since the exceptions packs', () => {
+  it('the default is on; this browser can force the reads off (uct.deviceWM = 0)', () => {
+    expect(DEVICE_WM_READS_DEFAULT).toBe(true)
+    expect(DEVICE_WM_FROM_PACKS).toBe(true)                                // (the test page has no such key)
+    expect(resolveDeviceWmReads({ read: () => null })).toBe(true)
+    expect(resolveDeviceWmReads({ dflt: false, read: () => null })).toBe(false)
     expect(resolveDeviceWmReads({ read: (k) => (k === DEVICE_WM_STORAGE_KEY ? '1' : null) })).toBe(true)
     expect(resolveDeviceWmReads({ dflt: true, read: () => '0' })).toBe(false)
     expect(resolveDeviceWmReads({ dflt: true, read: () => 'yes' })).toBe(true)
@@ -78,7 +79,7 @@ describe('WS1b the read switch: OFF by default until parity is read (review of #
   })
   it('off: the app source answers W / M with null and asks the device NOTHING, even with a good pack held', async () => {
     const client = clientOf({ W: weekPack(), M: weekPack(), D: dailyCols('2026-08-03', '2026-11-18') })
-    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18) })
+    const src = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: new Set(STORED_TFS) })
     for (const tf of ['W', 'M']) {
       expect(src.peek('AAA', tf)).toBeNull()
       expect(await src.read('AAA', tf, { urgent: true })).toBeNull()
@@ -89,6 +90,15 @@ describe('WS1b the read switch: OFF by default until parity is read (review of #
     // CONTROL: the same client behind a source with the reads on answers
     const on = createDeviceSource({ load: async () => client, current: () => client, now: () => et('2026-11-18', 18), tfs: WM_ON, wholePacks: true })
     expect(on.peek('AAA', 'W').n).toBe(30)
+  })
+})
+
+describe('WS1c packsHere: does this browser hold W / M packs at all', () => {
+  it('no only when the client says so; not loaded, not said yet, or ready: yes', () => {
+    const at = (client) => createDeviceSource({ load: async () => client, current: () => client }).packsHere('W')
+    for (const ds of ['ready', 'gap', 'starting', undefined]) expect(at({ dsOf: () => ds }), String(ds)).toBe(true)
+    expect([at(null), at({})]).toEqual([true, true])
+    for (const ds of ['seeding', 'no-quota', 'no-opfs', 'no-worker', 'off:stored-0']) expect(at({ dsOf: () => ds }), ds).toBe(false)
   })
 })
 

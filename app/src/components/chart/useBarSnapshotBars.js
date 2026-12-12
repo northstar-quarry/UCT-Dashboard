@@ -20,6 +20,7 @@
 //   D, local copy only (no server answer yet): painted only when the ONE daily paint authority
 //   (`marketSession.dailyCachePaintVerdict`, savedAt = the record persist hydrated) says 'ok' —
 //   the rule the legacy selector applied to its IDB / mem layers.
+//   W / M, the same, where the device serves them (a 2W / 3M on a timeframe press): deviceStore/fresh.savedWmBehind.
 //
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
@@ -29,16 +30,17 @@ import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { listingStartOf } from './engine/listingSeed'
-import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
+import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
+import { savedWmBehind } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -139,6 +141,8 @@ export const FIRST_NOTE_DELAY_MS = 800
 export const CUT_SHORT_GIVE_UP_MS = 15000
 /** How long a chart must rest on (symbol, timeframe) before its older history starts loading. */
 export const DEEP_ARM_MS = 250
+/** (2026-12-10) How long a chart must rest on a DAILY chart before its W and M are read from the device (below). */
+export const WM_IDLE_READ_MS = 150
 /** How often one older-history window is asked again after an error / a `filling` answer. */
 export const DEEP_RETRIES = 3
 
@@ -434,6 +438,25 @@ export function useBarSnapshotBars({
     // younger than it was on a clock that far off, and the two rules disagreed)
     dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
     || lastDailyBarInsane(all))
+  // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
+  // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
+  // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its
+  // newest candle must hold (savedWmBehind, the one rule) is not chosen: a press keeps the timeframe on screen (the empty
+  // hold, below), a first load its loading state, until the device's copy or the server's answer lands. Only in a browser
+  // whose device serves W / M (persist.wmRefuses): any other paints it as it always did.
+  // ⛔ A CUSTOM WEEKLY OR MONTHLY TIMEFRAME, drawn from that copy, ONLY ON A TIMEFRAME PRESS: a symbol switch on one is not
+  // held (useSymbolHandoff sameTaskRoute: 'now'), so a refusal there would blank the chart.
+  // ⛔ Never a blank: a chart already SHOWING this key keeps what it shows (a copy that ages while its answer is out).
+  // ⛔ NO ANSWER NEVER MEANS NO CHART: once the request failed, or the wait ran out (the effect below), it paints.
+  const _shown = _shownTfRef?.current || null
+  const _fromOtherTf = !_hasOverride && !replayCutoff && !!key
+    && !!_shown && _shown.sym === sym && String(_shown.tf) !== String(resolvedTf)
+  const _wmTf = _isCustomTf ? _customBaseTf : resolvedTf
+  const _wmBehind = (_wmTf === 'W' || _wmTf === 'M') && _localOnly && !!all?.length && !breadthSeries && !_replayCovered
+    && snap.error == null && store.persist?.wmRefuses?.(key) === true && savedWmBehind(savedAt, serverNow())
+  const _wmShownRef = useRef({ key: null, agg: false })   // what this chart has painted of the key (written after the commit)
+  const _wmShown = _wmBehind && _wmShownRef.current.key === key ? (_wmShownRef.current.agg ? 'agg' : 'key') : null
+  const _wmRefused = _wmBehind && !_wmShown && (!_isCustomTf || _fromOtherTf)
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
   const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null
@@ -451,7 +474,7 @@ export function useBarSnapshotBars({
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
   // (or holds the live feed's forming candle alone: no bar, no answer)
   const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle))
+  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -501,9 +524,9 @@ export function useBarSnapshotBars({
   // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
   // daily's weeks and months (below), anything else shows nothing
   else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
-  else if (_isCustomTf) chosen = _customBars
+  else if (_isCustomTf) chosen = _wmRefused ? null : _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _cutShort) ? null : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
     // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
     else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
@@ -546,9 +569,6 @@ export function useBarSnapshotBars({
   // ⭐ (B3, 2026-11-28) EVERY timeframe press of one symbol, not only D / W / M -> intraday: intraday -> D on a cold D
   // key, intraday -> W / M, and a CUSTOM timeframe (`_customBars` is null until its native base key loads) handed the
   // chart nothing too, and the empty arm cleared it (StockChart.tfSwitchFromDaily C4-C7).
-  const _shown = _shownTfRef?.current || null
-  const _fromOtherTf = !_hasOverride && !replayCutoff && !!key
-    && !!_shown && _shown.sym === sym && String(_shown.tf) !== String(resolvedTf)
   const _answered = useSyncExternalStore(
     useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
       [store, key, _isTfSwitch, _fromOtherTf]),
@@ -677,7 +697,7 @@ export function useBarSnapshotBars({
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
-      answeredAt: _answeredAt, unanswered: () => _behindUnanswered(snap, tail, f) })
+      answeredAt: _answeredAt == null ? null : (store.network.answeredTime?.(key) ?? _answeredAt), unanswered: () => _behindUnanswered(snap, tail, f) })
   })()
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
@@ -854,9 +874,18 @@ export function useBarSnapshotBars({
     if (!_emptyHold) return undefined
     const sw = _emptySwitchRef.current
     const left = Math.max(0, TF_SWITCH_EMPTY_HOLD_MS - (Date.now() - sw.t0))
-    const id = setTimeout(() => { sw.done = true; _noteTfHoldBound(key, _holdWhyRef.current, Date.now() - sw.t0); _setLakeTick((n) => n + 1) }, left + 1)
+    const id = setTimeout(() => { sw.done = true; _noteTfHoldBound(key, _holdWhyRef.current, Date.now() - sw.t0); store.persist?.releaseWm?.(key); _setLakeTick((n) => n + 1) }, left + 1)
     return () => clearTimeout(id)
   }, [_emptyHold, key])
+  // ⛔ (2026-12-10) A REFUSED W / M COPY WAITS NO LONGER THAN A PRESS DOES, on a page load too: then it is shown (above). The
+  // device's own copy, refused for its age, is asked for a newer one at once.
+  useEffect(() => {
+    if (!_wmRefused || !key) return undefined
+    if (snap?.deviceRows === true) { try { store.persist?.refreshDevice?.(key, { urgent: true, newer: true })?.catch?.(() => {}) } catch { /* the answer is out too */ } }
+    const id = setTimeout(() => { store.persist?.releaseWm?.(key); _setLakeTick((n) => n + 1) }, TF_SWITCH_EMPTY_HOLD_MS)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [_wmRefused, key, store])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
   // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
@@ -1041,6 +1070,8 @@ export function useBarSnapshotBars({
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
   useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
+  const _paintedAgg = !!_paintedKey && bars === _aggBars
+  useLayoutEffect(() => { if (_paintedKey) _wmShownRef.current = { key: _paintedKey, agg: _paintedAgg } }, [_paintedKey, _paintedAgg])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
   // during the render (review of #2558, P4-L1): a render React throws away (a transition something else suspends, an
   // interrupted render) would otherwise mark a view as shown that never was, and the next render, possibly after the bucket
@@ -1352,6 +1383,35 @@ export function useBarSnapshotBars({
       try { ac?.abort() } catch { /* ignore */ }
     }
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ⭐ (2026-12-10) A DAILY CHART ON SCREEN READS ITS TICKER'S W AND M FROM THE DEVICE, so a press onto them paints the right bars
+  // at once: with neither held, the press drew the weeks of the held daily, then the device's own a moment later (the
+  // server's bars that differ), two paints. Two on-device reads, one after the other, each in the browser's own idle time;
+  // any switch drops what is left. No request. Nothing where the device does not serve W / M (persist.wmHere), on a
+  // hidden layer, in a grid cell (backgroundWarm off), or without a real idle signal (Safari).
+  const _wmIdle = resolvedTf === 'D' && !!sym && !!backgroundWarm && !breadthSeries && !_hasOverride && !replayCutoff && !!bars?.length
+  useEffect(() => {
+    if (!_wmIdle || typeof requestIdleCallback !== 'function') return undefined
+    return whileBoardShown(_askBoard, () => {
+      let left = false
+      let idle = null
+      const read = (tfs) => {
+        idle = requestIdleCallback(() => {
+          idle = null
+          if (left) return
+          let k = null
+          try { k = keyOf({ sym, tf: tfs[0] }) } catch { return }
+          if (!store.persist?.wmHere?.(k)) return
+          const next = () => { if (!left && tfs.length > 1) read(tfs.slice(1)) }
+          const held = store.peek(k)
+          if (held && (held.restSeen || held.deviceRows)) { next(); return }   // (held already: the answer, or the device's)
+          deviceWarm(sym, tfs[0], { background: true, dwell: true }).then(next, () => {})
+        })
+      }
+      const id = setTimeout(() => read(['W', 'M']), WM_IDLE_READ_MS)
+      return () => { left = true; clearTimeout(id); if (idle != null) { try { cancelIdleCallback(idle) } catch { /* gone */ } } }
+    })
+  }, [sym, _wmIdle, store])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     bars, data, error, mutate, retry, isValidating, compareData, idbReadyForRef, idbBarsRef,

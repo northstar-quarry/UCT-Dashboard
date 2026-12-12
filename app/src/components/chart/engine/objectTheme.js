@@ -17,9 +17,10 @@
 //     (an object's `{c:'lit'}` literal, a plot's `color` / `colorUp` /
 //     `colorDown` / palette entry), so no channel grows a new shape;
 //   · it is RESOLVED WHERE IT IS DRAWN, against the chart's own settings
-//     (`chartThemeOf`): foreground = the chart's text colour, background = its
-//     solid background;
-//   · ⛔ NEVER TradingView's theme colours. A vendor capture records what
+//     (`chartThemeOf`): foreground = the chart's text colour where it reads on
+//     the background (`foregroundOn`), background = its solid background;
+//   · ⛔ NEVER TradingView's theme colours in place of ones that read here (an
+//     unreadable foreground is the manual's: `foregroundOn`). A vendor capture records what
 //     TradingView drew on ITS theme (`#0f0f0f` text on white, measured on
 //     trend-duration-forecast 2026-09-28); our chart is a different chart, and
 //     the same script is CORRECT here when it wears our chart's colours. The
@@ -40,6 +41,8 @@
 // One authority: the translator (`pine.js`), the object runtime
 // (`objectProgram.js::withObjectTransparency`), the render state and the plot
 // pool all ask THIS file what a reference is and what it resolves to.
+
+import { contrastRatio } from './oklab.js'
 
 /** The two Pine names, which are also the reference strings. */
 export const THEME_FG = 'chart.fg_color'
@@ -93,13 +96,27 @@ function plainHex(c) {
  *        carrying `textColor`, `background`, `bgMode`)
  * @returns {{fg: string|null, bg: string|null, reason: string|null}}
  */
+/** ⭐⭐ (2026-12-12, lane V) `chart.fg_color` READS AGAINST THE BACKGROUND. TradingView's manual (concepts/chart-information):
+ *  "Stores a grayscale color that provides high contrast with most chart background colors. For dark backgrounds, the color
+ *  is `#dbdbdb`. For light backgrounds, the color is `#0f0f0f`"; the light half is witnessed (capture
+ *  `vw-theme-colours-spy-1d-2026-10-01`, 15/15/15 on white), a dark capture is still owed. ⚰️ Ours was the axis's text colour
+ *  as it stands: a quiet grey at 3.3:1 on the default dark chart, worn by every script's text. The member's colour is kept
+ *  wherever it reads (4.5:1, WCAG AA); else whichever of the manual's two reads better. */
+const READS = 4.5
+const PINE_FG = Object.freeze(['#DBDBDB', '#0F0F0F'])
+function foregroundOn(fg, bg) {
+  if (!fg || !bg || contrastRatio(fg, bg) >= READS) return fg
+  return contrastRatio(PINE_FG[0], bg) >= contrastRatio(PINE_FG[1], bg) ? PINE_FG[0] : PINE_FG[1]
+}
+
 export function chartThemeOf(settings) {
   const s = settings && typeof settings === 'object' ? settings : {}
   const fg = plainHex(s.textColor)
   // ⛔ A gradient background has no one colour, and the value Pine returns for it
   // is documented, not witnessed (Q-T1) — unresolved, by name.
   if (s.bgMode === 'gradient') return { fg, bg: null, reason: 'theme:gradient-background' }
-  return { fg, bg: plainHex(s.background), reason: null }
+  const bg = plainHex(s.background)
+  return { fg: foregroundOn(fg, bg), bg, reason: null }
 }
 
 /**

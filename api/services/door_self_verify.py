@@ -27,12 +27,14 @@ finding. ⛔ NEVER RAISES. Kill switch ``DOOR_SELF_VERIFY=0`` (read per call); o
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as _dt
 import json
 import logging
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -56,7 +58,7 @@ CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
 SUPPLY_MAX_KEYS = 8
 #: the skips a lint still speaks on: the build was not run only because of a read this check cannot supply
-LINT_ON_SKIPS = ("declares-reads", "supply-missing")
+LINT_ON_SKIPS = ("declares-reads", "supply-missing", "ceiling")
 SUPPLY_LEAD = 60
 CONFIRM_INTRADAY_CAP = 1500
 #: the look-ahead check re-runs on the bars minus this many of the newest
@@ -200,7 +202,7 @@ class Verdict:
 
 
 #: ⭐⭐ (2026-12-10) every skip, by reason, since this process started (`skips()`). A reason is a short code: `off`,
-#: `no-chart`, `no-engine`, `few-bars`, `declares-reads`, `edit-unsent`, `engine:<the engine's own skip>`, `error`.
+#: `no-chart`, `no-engine`, `few-bars`, `declares-reads`, `edit-unsent`, `ceiling`, `engine:<the engine's own skip>`, `error`.
 SKIPS: Dict[str, int] = {}
 
 
@@ -210,6 +212,59 @@ def _skip(v: Verdict, reason: str, detail: str = "") -> Verdict:
     SKIPS[reason] = SKIPS.get(reason, 0) + 1
     logger.info("[self-verify] skipped: %s%s", reason, f" ({detail})" if detail else "")
     return v
+
+
+#: ⭐⭐ (2026-12-11, canary A0 breadth-004, lane L) THE LONGEST A CHECK MAY HOLD A TURN. The check reads the series a build
+#: declares (`js_supply`), and a read whose source does not answer retries for as long as its client likes: a script
+#: written 22 s into the turn was lost to the 120 s ceiling while its check waited. Past this the build ships unchecked.
+CHECK_CEILING_S = 15.0
+#: checks left behind at the ceiling that have not ended yet; at this many, the next check is not started
+ABANDONED_MAX = 4
+_ABANDONED: List[tuple] = []                           # (thread, what it checks)
+
+#: ⭐⭐ (2026-12-12, coordinator's ruling) the skips where a check was meant to run and did not finish: past the ceiling, a
+#: crash, the engine's process timed out or died (`door_verify_engine.run` answered nothing). The member is told; every
+#: other skip is a build this check does not apply to, and nothing is said.
+UNFINISHED = ("ceiling", "error", "engine:no-answer")
+SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that the signals look right."
+
+
+def unfinished(verdict: Any) -> bool:
+    """Was this check meant to run, and did it not finish?"""
+    return isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped in UNFINISHED
+
+
+def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
+    """``check(*args)`` answered within `CHECK_CEILING_S`, else a `ceiling` skip; its thread is left to end by itself. The
+    same build asked again while that thread still waits is answered at once (the formula lane asks three times a turn).
+    Every verdict carries its ``seconds``, a skip's included, and a skip's are logged."""
+    started = time.monotonic()
+
+    def closed(v: Verdict) -> Verdict:
+        if not v.ran:
+            v.seconds = round(time.monotonic() - started, 4)
+            if v.skipped:
+                logger.info("[self-verify] not run: reason=%s ms=%d", v.skipped, int(v.seconds * 1000))
+        return v
+
+    built = args[0].get("ops") if args and isinstance(args[0], Mapping) else args[:1]
+    key = (getattr(check, "__name__", ""), repr(built), repr(args[1:3]))
+    _ABANDONED[:] = [(t, k) for t, k in _ABANDONED if t.is_alive()]
+    if any(k == key for _t, k in _ABANDONED):
+        return closed(_skip(Verdict(), "ceiling", "the same check has not ended"))
+    if len(_ABANDONED) >= ABANDONED_MAX:
+        return closed(_skip(Verdict(), "ceiling", "earlier checks have not ended"))
+    got: List[Verdict] = []
+    worker = threading.Thread(target=contextvars.copy_context().run, name="door-self-verify", daemon=True,
+                              args=(lambda: got.append(check(*args, **kw)),))
+    worker.start()
+    worker.join(CHECK_CEILING_S)
+    if got:
+        return closed(got[0])
+    if worker.is_alive():
+        _ABANDONED.append((worker, key))
+        return closed(_skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s"))
+    return closed(_skip(Verdict(), "error"))
 
 
 def skips() -> Dict[str, int]:
@@ -315,9 +370,11 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
 
 
 def trace_skip(trace: Any, verdict: Any) -> None:
-    """Put a verdict's skip reason in a lane's trace (``verify_skipped``). Never raises."""
+    """Put a verdict's skip reason, and how long it took, in a lane's trace (``verify_skipped``, ``verify_skipped_ms``).
+    Never raises."""
     if isinstance(trace, dict) and isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped:
         trace["verify_skipped"] = verdict.skipped
+        trace["verify_skipped_ms"] = int(verdict.seconds * 1000)
 
 
 # ---------------------------------------------------------------------------------------------------------- helpers
@@ -1061,6 +1118,8 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    if unfinished(verdict):
+        return SELF_CHECK_UNFINISHED_LINE
     if verdict is None or not verdict.ran:
         return None
     if verdict.findings:
@@ -1099,6 +1158,19 @@ def read_history(sym: str, tf: str, cap: int) -> List[Dict[str, Any]]:
     try:
         rows = local_bars.read_bars(sym, tf, cap) or []
     except Exception:                                  # noqa: BLE001 -- no bars: nothing checked, nothing said
+        return []
+    return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
+
+
+def read_other(key: str, tf: str, cap: int) -> List[Dict[str, Any]]:
+    """(2026-12-12) ``cap`` bars of ANOTHER symbol, resolved as the chart's own request is (``routers.bars.held_series``):
+    an index under its exchange name (``CBOE:VIX``), a breadth series (``NYSE:NETHL``), a stock. [] when this server does
+    not hold it: the check is then skipped by name (``supply-missing``), never answered."""
+    from api.routers import bars as bars_route
+    try:
+        rows = bars_route.held_series(key, tf, cap) or []
+    except Exception:                                  # noqa: BLE001 -- not read: not checked
+        logger.warning("door_self_verify: %s could not be read", key, exc_info=True)
         return []
     return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-cap:]
 
@@ -1165,7 +1237,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
 
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
-    return with_lints(_verify_js(source, message, chart, bars), "js", source, message)
+    return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
@@ -1336,7 +1408,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-11) data-fed: the other symbols the chart would fetch, read from the store, and asked again
             other = {}
             for key in needs:
-                got = read_history(str(key), tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
+                got = read_other(key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
             if len(other) == len(needs):
@@ -1374,7 +1446,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             if len(longer) > len(rows):
                 extra = {}
                 if supplied_keys:
-                    extra["otherBars"] = {k: dve.chart_bars(read_history(k, tf, len(longer) + SUPPLY_LEAD))
+                    extra["otherBars"] = {k: dve.chart_bars(read_other(k, tf, len(longer) + SUPPLY_LEAD))
                                           for k in supplied_keys}
                     extra["exchanges"] = exchanges
                 ans2 = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(longer), "sym": sym, "tf": tf, "cut": 0,
@@ -1420,7 +1492,7 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
-    v = _verify_formula(envelope, message, chart, view, **kw)
+    v = _bounded(_verify_formula, envelope, message, chart, view, **kw)
     # ⛔ (2026-12-12) A COPY, never the kept run: the run is kept by the ops and the ask (`_FORMULA_RUNS`) and asked about
     # up to three times a turn, so adding to it repeated a finding each time, and a part the FIRST reply only offered stayed
     # a finding on the next reply to the same ops, which did not offer it
@@ -1652,7 +1724,7 @@ def answer_admission(source: str) -> Optional[Dict[str, Any]]:
 def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                 runtime_permitted: bool = False) -> Verdict:
     """`_verify_pine`, with the script's lint findings (`with_lints`)."""
-    return with_lints(_verify_pine(source, message, chart, bars, runtime_permitted), "pine", source, message)
+    return with_lints(_bounded(_verify_pine, source, message, chart, bars, runtime_permitted), "pine", source, message)
 
 
 def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,

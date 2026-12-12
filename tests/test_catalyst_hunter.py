@@ -4,7 +4,15 @@ import types
 
 import pytest
 
-from api.services.catalyst import hunter
+from api.services.catalyst import hunter, store
+
+
+@pytest.fixture(autouse=True)
+def _own_ledger(tmp_path, monkeypatch):
+    """Each test gets its own cost ledger. ⚰️ The file used the process-wide path and passed only after another test had
+    created `catalyst_cost_log` there: alone, every hunt that reads or records its cost found no table."""
+    monkeypatch.setattr(store, "_DB_PATH", str(tmp_path / "catalysts.db"))
+    store._init_db()
 
 
 def test_coerce_drops_bad_tickers_and_coerces_type():
