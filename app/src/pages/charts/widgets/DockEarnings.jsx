@@ -37,7 +37,7 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
-  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed,
 } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -553,7 +553,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
               {/* Results, then how the market answered, then the
                   quality of the run. Reaction sits BEFORE Quality because it
                   belongs to the events in the table above it. */}
-              {mode === 'quarterly' && <EarningsReaction reaction={intel?.reaction} />}
+              {mode === 'quarterly' && <EarningsReaction reaction={reactionNamed(intel)} />}
 
               <Quality facts={quality} />
 
