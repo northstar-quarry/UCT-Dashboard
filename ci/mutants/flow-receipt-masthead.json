@@ -1,0 +1,86 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "note": "The receipt's masthead (a CALL/PUT chip, the expiry and its DTE on one line), the average-fill cell, and the page moving onto the house palette. These mutants prove the rails that pin all three can fail. M9 is the one worth reading twice: the rail it breaks ALREADY SHIPPED VACUOUS once, passing on the contract name it found in <title> while the <h1> it named had changed shape underneath it.",
+  "mutants": [
+    {
+      "id": "M1",
+      "mutant": "every contract is a call, so a put wears the green chip and reads CALL",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    return str(cp).upper().startswith(\"C\")",
+      "to": "    return True",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k CALL_wears_the_GREEN_chip"
+    },
+    {
+      "id": "M2",
+      "mutant": "the chip's WORD and its COLOUR disagree -- a green pill reading PUT",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "            f\"${_esc(k)} {'CALL' if call else 'PUT'}</span>\")",
+      "to": "            f\"${_esc(k)} {'PUT' if call else 'CALL'}</span>\")",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k COLOUR_and_the_chip_WORD"
+    },
+    {
+      "id": "M3",
+      "mutant": "count DTE from TODAY, so an old receipt's expiry shrinks every time it is re-opened",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        dte = (date.fromisoformat(str(x)) - date.fromisoformat(str(d))).days",
+      "to": "        dte = (date.fromisoformat(str(x)) - date.today()).days",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k DTE_is_counted_from_the_SESSION"
+    },
+    {
+      "id": "M4",
+      "mutant": "print a NEGATIVE DTE beside real numbers instead of dropping the clause",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    return dte if dte >= 0 else None",
+      "to": "    return dte",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k expiry_BEFORE_its_own_session"
+    },
+    {
+      "id": "M5",
+      "mutant": "drop the contract multiplier, printing $3,106.00 where the tape read $31.06",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        avg = float(sm.get(\"premium\") or 0.0) / (size * 100.0)",
+      "to": "        avg = float(sm.get(\"premium\") or 0.0) / size",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k CONTRACT_MULTIPLIER"
+    },
+    {
+      "id": "M6",
+      "mutant": "compute an average on a zero-volume session -- the band's only division, unguarded",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if size > 0:",
+      "to": "    if True:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ZERO_VOLUME_session"
+    },
+    {
+      "id": "M7",
+      "mutant": "drift the card off --signature-panel onto a hex tokens.css does not declare",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".card{background:#111214;border:1px solid #2a2c31;border-radius:14px;",
+      "to": ".card{background:#141518;border:1px solid #2a2c31;border-radius:14px;",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k house_palette"
+    },
+    {
+      "id": "M8",
+      "mutant": "put the chart's BB side ink on the PUT chip, so the pill claims a direction",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".cp-p{background:#281819;color:#f24b42}",
+      "to": ".cp-p{background:#281819;color:#ff8b78}",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SIDE_INK_palette_is_EXEMPT"
+    },
+    {
+      "id": "M9",
+      "mutant": "move the expiry and DTE OUT of the <h1> -- the shape change that made the old rail vacuous",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "            f\"<span class='when'>{' &middot; '.join(meta)}</span></h1>\")",
+      "to": "            f\"</h1><span class='when'>{' &middot; '.join(meta)}</span>\")",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k renders_the_band_and_a_TEASER"
+    },
+    {
+      "id": "M10",
+      "mutant": "let markup into the browser tab title, where no stylesheet can render it",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    label = _contract_label(s, cp1, k, x)",
+      "to": "    label = _render_head(s, cp1, k, x, d)",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k TAB_TITLE"
+    }
+  ]
+}
