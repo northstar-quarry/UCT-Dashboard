@@ -155,6 +155,13 @@ test('Trader Archive: the archive is not a sidebar route', () => {
   expect(NAV_ITEMS.some((i) => i.to === '/desk')).toBe(true)              // control: its new home is
 })
 
+test('hidden by the owner 2026-12-10: AI Search, UCT 20, Catalysts History, Formula Reference are not rail entries', () => {
+  for (const to of ['/ai-search', '/uct-20', '/catalysts/history', '/formulas/reference']) {
+    expect(NAV_ITEMS.some((i) => i.to === to)).toBe(false)
+  }
+  expect(NAV_ITEMS.some((i) => i.to === '/screener')).toBe(true)          // control: neighbours stay
+})
+
 test.each([
   ['on', true],
   ['off', false],

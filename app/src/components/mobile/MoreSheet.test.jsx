@@ -33,7 +33,7 @@ beforeEach(() => { mockPlan = 'pro'; mockRole = null; mockArchiveOn = false; moc
 
 test('renders the full directory for a paid user', () => {
   renderSheet()
-  ;['Morning Wire', 'UCT 20', 'Breadth', 'Charts', 'UCT Terminal',
+  ;['Morning Wire', 'Breadth', 'Charts', 'UCT Terminal',
     // ⚰️ 'Patterns' REMOVED — the page was retired (15.7% precision) and
     // `MoreSheet.jsx` stopped listing it; this expectation was left behind, so
     // the directory test failed on a row the product deliberately dropped.
@@ -53,7 +53,14 @@ test('free users see every tool; paid ones render locked (not hidden)', () => {
   expect(screen.getByText('Settings')).toBeInTheDocument()
   // Paid tools now render (locked → upgrade) instead of being hidden
   expect(screen.getByText('Morning Wire')).toBeInTheDocument()
-  expect(screen.getByText('UCT 20')).toBeInTheDocument()
+  expect(screen.getByText('Options Flow')).toBeInTheDocument()
+})
+
+test('menu entries hidden by the owner (2026-12-10) stay off the menu', () => {
+  renderSheet()
+  ;['UCT 20', 'AI Search', 'Formula reference', 'Catalysts History'].forEach((label) =>
+    expect(screen.queryByText(label)).not.toBeInTheDocument(),
+  )
 })
 
 test('admin sees the Admin link', () => {

@@ -21,7 +21,7 @@ const NAV_SECTIONS = [
     items: [
       // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
       { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
-      { to: '/uct-20', label: 'UCT 20', icon: 'star' },
+      // ⚰️ UCT 20 hidden from the menu (owner 2026-12-10), route + page kept — see NavBar.jsx.
     ],
   },
   {
@@ -37,7 +37,7 @@ const NAV_SECTIONS = [
     label: 'Research',
     items: [
       { to: '/charts', label: 'Charts', icon: 'chart' },
-      { to: '/ai-search', label: 'AI Search', icon: 'search' },
+      // ⚰️ AI Search hidden from the menu (owner 2026-12-10), route + page kept.
       { to: '/screener', label: 'Screener', icon: 'screener' },
       { to: '/terminal', label: 'UCT Terminal', icon: 'calendar' },
     ],
@@ -58,7 +58,8 @@ const NAV_SECTIONS = [
       // typing the URL until this entry existed — and a page a member has to
       // already know about is not a reference. `/formulas/reference` is derived
       // wholly from the engine's manifest, so it can never be out of date.
-      { to: '/formulas/reference', label: 'Formula reference', icon: 'library' },
+      // ⚰️ Formula reference hidden from the menu (owner 2026-12-10), route + page kept:
+      // { to: '/formulas/reference', label: 'Formula reference', icon: 'library' },
       // ⭐⭐ AND WHAT OTHER MEMBERS PUBLISHED. A library nobody can find is
       // the same defect as a reference nobody can find, one shelf over — and
       // worse, because an empty-looking library reads as "nobody uses this"
