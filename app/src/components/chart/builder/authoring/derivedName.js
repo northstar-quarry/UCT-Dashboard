@@ -303,6 +303,7 @@ export function nameOfTree(node, parentPrec = 0, mode = 'plain') {
         const dir = node.name === 'crossOver' ? 'above' : 'below'
         return `${sub(args[0], 9)} crosses ${dir} ${sub(args[1], 9)}`
       }
+      if (node.name === 'crossAny' && args.length === 2) return `${sub(args[0], 9)} crosses ${sub(args[1], 9)}`
       // A call whose name is a camel-case phrase reads as words in plain mode
       // ("Supertrend direction 3,10", not "SUPERTRENDDIRECTION 3,10"); the
       // formula wording keeps the upper-case convention byte for byte.

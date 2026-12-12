@@ -58,7 +58,9 @@ def test_the_job_runs_exactly_the_tools_list_and_cannot_run_empty():
     assert "set -euo pipefail" in run
     assert 'files="$(python tools/bars_gate_rails.py)"' in run
     assert 'test -n "$files"' in run                      # an empty list fails, never "pytest" with no paths
-    assert "python -m pytest $files" in run
+    # (2026-12-12) the same files, four processes at once; the runner fails the job when a collected test did not run
+    assert run.strip().splitlines()[-1].strip() == (
+        'python tools/ci_side_by_side.py pytest --groups 4 --serial "$(python tools/bars_gate_rails.py --serial)" -- $files')
 
 
 def test_the_job_installs_what_a_clean_runner_installs():

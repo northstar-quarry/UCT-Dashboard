@@ -72,12 +72,21 @@ jobs:
         id: deps
         run: python -m pip install --quiet pytest httpx numpy pillow pyyaml
 
+      # 2026-12-12: these checks took 10 to 13.5 minutes one after another. This step runs them four at a time; each step
+      # below then prints its own log and its own result (`tools/ci_side_by_side.py`). A check that measures the machine's
+      # memory keeps its turn alone: it has no `shell`.
+      - name: Run the checks below side by side
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: python tools/ci_side_by_side.py checks .github/workflows/gate-static-rails-pr.yml static --workers 4
+
       - name: Line endings match the stored blobs
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python tools/check_repo_hygiene.py
 
       - name: Secret scan (files this push changed)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: |
           # ⛔ TWO EMPTY RESULTS, TWO DIFFERENT FACTS. `--diff-filter=d` EXCLUDES
           # deletions, so a commit that only DELETES files yields an empty list while the
@@ -104,10 +113,12 @@ jobs:
 
       - name: CI cost rails
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_ci_cost_rails.py tests/test_promote_decision.py -q -p no:cacheprovider
 
       - name: Every backend test file is in the nightly's shard plan
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_every_backend_test_file_is_in_the_shard_plan.py -q -p no:cacheprovider
 
       - name: Memory observer file-cache probe (Linux)
@@ -116,36 +127,43 @@ jobs:
 
       - name: The saved-script engine number parses (offline)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_script_engine_version_gate.py -q
 
       - name: No module shadows its own definitions
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_no_shadowed_definitions.py -q
 
       # 2026-11-22: left to the gate at first (68 s on the gate runner). #1658 then merged using a flag nothing
       # declared, every PR check green, and the gate went red for an hour (run 44128410568): no PR job ran this.
       - name: Visibility flags are declared (offline)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_visibility_flag_ledger.py -q
 
       # Not in the gate (yet): both went red on master on 2026-11-20 with no PR job running them.
       - name: Tools that import api.* pin the shared-data-root census
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_tools_pin_the_root.py -q -p no:cacheprovider
 
       - name: The capture queue's reviewed dispositions
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_queue_dispositions.py -q -p no:cacheprovider
 
       # Red on master from 2026-09-29 to 2026-11-20 (13 unregistered sites), and only the report-only nightly ran it.
       - name: Every corporate-action site is registered with a state
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_corp_actions_census.py -q -p no:cacheprovider
 
       # 2026-11-20: 2,741 of 3,450 test files ran in no lane; tools/domain_test_census.py maps every one to a
       # domain by its own imports and this rail holds that each lands in a lane, a queued domain, or EXEMPT
       - name: Every test file lands in a lane, a queued domain, or EXEMPT
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_domain_test_census.py -q -p no:cacheprovider
 
       # 2026-11-22 (#2501): these three files hold the Agent CI workflows, the merge-queue verdict and the evidence
@@ -156,6 +174,7 @@ jobs:
       # with 554 tests at 8b39c3aef6; the workflow-tree scan's rails are most of the difference.
       - name: The Agent CI workflows, queue verdict and evidence tools keep their rails
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_ci_agent_merge_ref.py tests/test_agent_ci_required.py tests/test_agent_ci_evidence.py -q -p no:cacheprovider
 
       # 2026-11-23: ci/mutants/*.json are the mutant manifests tools/ci_mutant_runner.py runs, and a manifest is run only
@@ -166,6 +185,7 @@ jobs:
       # it reads about a hundred files (a second or two).
       - name: Every CI mutant manifest still names text that exists
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_ci_mutant_manifests.py -q -p no:cacheprovider
 
       # 2026-11-23: app/src/components/chart/supportLoop/refusalCodes.json is GENERATED from the refusal-guard literals
@@ -175,10 +195,12 @@ jobs:
       # in the merge queue. Standard library, reads app/src only, a second or two.
       - name: The refusal codes the client writes are on the list the server stores
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python tools/support_loop/refusal_codes.py --check
 
       - name: This job mirrors the gate's static steps
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: python tools/ci_side_by_side.py step {0}
         run: python -m pytest tests/test_gate_static_rails_pr.py -q -p no:cacheprovider
 
       - name: Explain a failure

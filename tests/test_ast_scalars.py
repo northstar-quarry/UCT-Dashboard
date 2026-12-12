@@ -967,7 +967,7 @@ def test_the_scalar_floor_is_ITS_OWN_and_folding_it_in_ABORTS_the_recorder():
     # E1 (2026-12-02): the bar half 152 -> 155 (`cummax`, `cummin`, `cumSince`); the scalar half untouched.
     # RULING-ISNEW-CLOSED (2026-12-11): the bar half 155 -> 156 (the clock leaf `isnew`).
     # (2026-12-12) `cummaxSince`, `cumminSince`: 156 -> 158.
-    assert len(parts["bar"]) == 158 and len(parts["scalar"]) == 149
+    assert len(parts["bar"]) == 159 and len(parts["scalar"]) == 149
     # +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     # +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     assert not (parts["bar"] & parts["scalar"])
