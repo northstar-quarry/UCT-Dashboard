@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from api import flow_alert_link as fal            # noqa: E402
 from api import flow_print_conditions as fpc      # noqa: E402
 from api.routers import flow_alert_receipt as far  # noqa: E402
+from api import oi_snapshots as _oi            # noqa: E402
 
 SECRET = "unit-test-alert-link-secret"
 PUSH = "unit-test-push-secret"
@@ -75,6 +76,17 @@ def _env(monkeypatch):
     monkeypatch.delenv("PUSH_SECRET", raising=False)
     # A key, so `fpc.enabled()` is True; every test stubs the fetch itself.
     monkeypatch.setattr(fpc, "API_KEY", "unit-test-key", raising=False)
+    # ⛔ NO LOCAL OI DATABASE MAY REACH THIS SUITE. `prior_oi` reads a real file
+    # (`/data/oi_snapshots.db`), so on any box that happens to HAVE one the band
+    # would grow Open interest and Volume / OI cells and these pages would stop
+    # matching CI's. Pinned to a path that cannot exist, so the default is
+    # always "no snapshot"; the OI rails set their own value over this.
+    # ⚠️ Pinning DB_PATH rather than stubbing `far.prior_oi`, because
+    # `test_prior_oi_NEVER_RAISES_and_never_authors_a_database` calls the real
+    # function and a blanket stub would have it testing the stub.
+    monkeypatch.setattr(_oi, "DB_PATH",
+                        os.path.join(os.sep, "uct-tests", "no-such-oi.db"),
+                        raising=False)
 
 
 @pytest.fixture
@@ -276,7 +288,10 @@ def test_the_page_renders_the_band_and_a_TEASER_for_an_unpaid_caller(
     assert r.headers["content-type"].startswith("text/html")
     body = r.text
     assert "NVDA $950 Call" in body
-    assert "Spread-leg premium" in body
+    # ⚰️ This asserted "Spread-leg premium" until 2026-12-11, when the owner
+    # struck the whole stat row and the paragraph under it. The band's free-page
+    # content is now the session's own volume; see `_render_band`.
+    assert "Session volume" in body
     assert "Sign in" in body
     # ⛔ The print table must not be on an unpaid page at all.
     assert "<table" not in body
@@ -756,29 +771,150 @@ def test_only_the_PEAK_bar_is_labelled():
     assert len([e for e in out.split("<em>")[1:] if not e.startswith("</em>")]) == 1
 
 
-def test_the_chart_bars_carry_NO_SIDE_COLOUR():
-    """⛔ ONE MEASURE, SO NO HUE.
+def _bar_leans(out):
+    """Every lean token actually on a bar, in render order.
 
-    Painting a bar green or red would invite reading it as a direction, which is
-    the exact inference the ladder's own footnote refuses to support: only AA
-    and BB mean anything directional, and a time bucket is neither.
+    ⚰️ THE MUTANT HARNESS WROTE THIS, 2026-12-11. These rails used to check
+    substrings -- `"class='b up'" not in out` and `"down" not in out` -- and the
+    mutant that folds AT-THE-ASK premium into the bullish lean SURVIVED them,
+    twice over:
+
+      * the leaning bar in `_spread()` is the PEAK bar, so its class is
+        `b pk up` and the literal `class='b up'` never appears in it; and
+      * the side INKS are in the stylesheet, not in this markup, so every
+        `ink not in out` assertion was vacuously true and proved nothing.
+
+    ⛔ So a lean is read as a CLASS TOKEN on a parsed bar. A rail that pattern
+    matches rendered HTML is guessing at the markup's shape; this one asks it.
+    """
+    import re as _re
+    return [t
+            for cls in _re.findall(r"<span class='([^']+)'", out)
+            for t in cls.split()
+            if t in ("up", "down")]
+
+
+def test_an_UNSIDED_bucket_draws_GREY_whatever_else_it_carries():
+    """⛔ GREY IS A CLAIM AND IT HAS TO STAY TRUE: "this premium was not priced".
+
+    ⚰️ Until 2026-12-11 the bars carried no hue at all, on the argument that
+    colouring a time bucket invites reading it as a direction. The owner asked
+    for the lean, so the rule narrowed rather than vanished -- and the half that
+    survives is this one. `_spread()` is a tape with no `side` on any print,
+    which is exactly the FREE tier, and not one bar may be painted.
+
+    ⛔ IT READS CLASS TOKENS, NOT SUBSTRINGS. See `_bar_leans`.
+    """
+    leans = _bar_leans(far._render_session_chart(fpc.bucket_premium(_spread())))
+    assert leans == [], f"an unsided session leaned anyway: {leans}"
+    # ⛔ AND THE PAGE MUST SAY WHY IT IS GREY. Without the sentence a reader
+    # takes an unsided chart for a balanced one, which is a confident wrong
+    # answer rather than a missing one.
+    assert "no side here" in far._render_session_chart(fpc.bucket_premium(_spread()))
+
+
+def _sided_spread(aa_at=(11, 22), bb_at=(14, 45)):
+    """`_spread()`, with a side on each print: one AA bucket, one BB bucket."""
+    rows = _spread(peak_at=aa_at, quiet_at=bb_at)
+    rows[0]["side"] = "AA"
+    rows[1]["side"] = "BB"
+    return rows
+
+
+def test_a_bucket_LEANS_by_its_own_AA_versus_BB_premium():
+    """⛔ THE SAME PAIR THE LADDER WILL CALL A DIRECTION, AND NO OTHER.
+
+    The fixture's two buckets lean opposite ways, so one rail catches both a
+    missing colour and a colour applied to every bar regardless of side.
+    """
+    out = far._render_session_chart(fpc.bucket_premium(_sided_spread()))
+    assert sorted(_bar_leans(out)) == ["down", "up"]
+    assert far._SIDE_INK["AA"] in far._CSS and far._SIDE_INK["BB"] in far._CSS
+    # the hover text names the direction in words, never colour alone
+    assert "above the ask" in out and "below the bid" in out
+
+
+def test_A_and_B_and_MID_premium_LEAN_NOTHING():
+    """⛔⛔ THE INFERENCE THIS CHART IS NOT ALLOWED TO MAKE.
+
+    A print at the ask is not a buy and one at the bid is not a sell -- the
+    ladder's own footnote refuses to count them, and folding them in here would
+    paint nearly every bar green while the page below says it cannot say that.
+    A session that is ENTIRELY at the ask must still draw grey.
+    """
+    for a, b in (("A", "B"), ("A", "MID"), ("MID", "B")):
+        rows = _spread()
+        rows[0]["side"] = a
+        rows[1]["side"] = b
+        leans = _bar_leans(far._render_session_chart(fpc.bucket_premium(rows)))
+        assert leans == [], f"{a}/{b} premium leaned {leans}"
+    # ...and a TIE between the two directional rungs is grey too, not a coin flip
+    assert far._bucket_lean({"by_side": {"AA": 5.0, "BB": 5.0}}) == ""
+
+
+def test_the_LEAN_RULES_OUTRANK_the_peak_ink_in_the_stylesheet():
+    """⛔⛔ ORDER IS THE WHOLE MECHANISM, and nothing else in this file reads it.
+
+    `.pk` and `.up` have identical specificity, so the LAST rule wins. The peak
+    bar is the busiest quarter hour of the session; if `.pk` were moved back
+    below the lean rules it would silently repaint itself neutral and lose the
+    one direction a reader most wants from it. A control pins that all three
+    rules are actually present, so the check cannot pass by finding nothing.
+    """
+    css = far._CSS
+    pk, up, down = (css.index(".chart .b.pk i"), css.index(".chart .b.up i"),
+                    css.index(".chart .b.down i"))
+    assert pk < up and pk < down, "the peak ink would override the lean"
+    # ⛔ And the neutral ink is still the default, so an unsided bar has one.
+    chart_css = " ".join(l for l in css.splitlines() if ".chart" in l)
+    assert "#3a3c42" in chart_css, "the neutral bar ink is gone; re-point this rail"
+
+
+def test_the_PAID_chart_leans_from_the_ANNOTATED_copy_of_the_tape(
+        client, tape, monkeypatch):
+    """⛔⛔ THE WIRING THE RENDERER CANNOT PROVE ON ITS OWN.
+
+    `annotate` returns a NEW list and leaves the original untouched, so the page
+    only leans if `build_receipt` buckets the annotated copy. Every other chart
+    rail here calls `_render_session_chart` with hand-built buckets and would
+    stay green while the real page drew all-grey bars -- which would read as
+    "this session had no direction", a confident wrong answer, not a blank.
+    """
+    rows = _spread()
+    tape["prints"] = rows
+    aa_ns, bb_ns = rows[0]["ts_ns"], rows[1]["ts_ns"]
+
+    def quote(_occ, ns):
+        # 9.56 prints ABOVE a 9.50 ask; 1.00 prints BELOW a 1.50 bid.
+        return (9.00, 9.50) if ns == aa_ns else (1.50, 2.00)
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", quote)
+    # ⚠️ The side cache is module state keyed on (occ, session) and this suite
+    # reuses one contract and one date, so a neighbouring test's answers would
+    # be served here instead of the stub above.
+    monkeypatch.setattr(fpc, "_SIDE_CACHE", {}, raising=False)
+    _paid(monkeypatch, True)
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "up'" in body, "the paid chart drew no bullish lean"
+    assert "down'" in body, "the paid chart drew no bearish lean"
+    assert far._SIDE_INK["AA"] in body or far._SIDE_INK["AA"] in far._CSS
+
+
+def test_the_chart_carries_a_PREMIUM_SCALE_pinned_to_the_bars():
+    """⚠️ Only the peak bar prints a figure, so without a scale every other bar
+
+    is a shape with no number. Three rungs: the peak, half of it, and zero.
+
+    ⛔ The scale is a SIBLING of the chart, so its height has to be set with the
+    chart's at every breakpoint or the rungs float away from the bars they
+    measure. The phone block is checked here because that is the one place the
+    two can drift apart.
     """
     out = far._render_session_chart(fpc.bucket_premium(_spread()))
-    for ink in far._SIDE_INK.values():
-        assert ink not in out, f"a side colour {ink} reached the session chart"
-
-    # ⛔⛔ AND THE BAR COLOURS LIVE IN THE STYLESHEET, NOT IN THAT MARKUP.
-    # ⚰️ This rail checked the rendered markup ONLY, so repainting the peak bar
-    # green in _CSS sailed straight past it -- found by the CI mutant harness,
-    # not by this test, which is the wrong way round.
-    # a space joins them: the check is substring presence, so the
-    # separator is irrelevant and a literal newline is one more thing
-    # a heredoc can mangle.
-    chart_css = " ".join(l for l in far._CSS.splitlines() if ".chart" in l)
-    assert chart_css, "no .chart rules found: this check would pass by finding nothing"
-    assert "#3a3c42" in chart_css, "the neutral bar ink is gone; re-point this rail"
-    for ink in far._SIDE_INK.values():
-        assert ink not in chart_css, f"a side colour {ink} paints the session chart"
+    assert "class='scale'" in out
+    assert out.count("<span>") >= 3
+    phone = far._CSS.split("@media (max-width:560px)")[1]
+    assert ".chart,.scale" in phone, "the scale detaches from the bars on a phone"
 
 
 def test_a_single_bucket_draws_NO_chart():
@@ -803,68 +939,129 @@ def test_a_session_of_ZERO_premium_draws_no_chart_instead_of_dividing_by_it():
     assert far._render_session_chart(fpc.bucket_premium(rows)) == ""
 
 
-def test_the_ladder_legend_names_each_rung_so_colour_is_never_the_only_cue():
-    """⛔ The rows say "above the ask"; without the word here nothing on the
+def test_the_LADDER_IS_GONE_and_stays_gone(client, tape, monkeypatch):
+    """⚰️ THREE LADDER RAILS STOOD HERE UNTIL 2026-12-11.
 
-    page maps that to AA. It is also what makes the deep shades legal: a reader
-    who cannot separate the two greens still has the code and the amount.
+    They pinned the stacked AA/A/MID/B/BB bar: that its legend named every rung
+    in words, that its segments summed to exactly 100%, and that a rung of zero
+    drew no segment. The owner removed the section outright -- "we do not need
+    both" -- because the session chart above it now leans each bucket by the
+    same AA-versus-BB comparison, so the ladder restated the chart's own finding
+    in a second grammar directly underneath it.
+
+    ⛔ THIS RAIL REPLACES THEM RATHER THAN LEAVING THE SLOT EMPTY, because the
+    thing to protect has inverted: the risk is no longer "the ladder renders
+    badly", it is "the ladder quietly comes back" -- as a renderer, as dead CSS,
+    or as a reader restoring it from git without the reason it went.
     """
-    out = far._render_ladder({"by_side": {"AA": 1.0, "A": 2.0, "MID": 3.0,
-                                          "B": 4.0, "BB": 5.0},
-                              "sided_premium": 15.0, "ambiguous_premium": 9.0})
-    for code, word in far._SIDE_WORD.items():
-        assert code in out and word in out
+    assert not hasattr(far, "_render_ladder"), "the ladder renderer is back"
+    for sel in (".stack", ".legend"):
+        assert sel not in far._CSS, f"dead ladder CSS {sel} is still shipped"
 
-
-def test_the_stacked_ladder_sums_to_ONE_HUNDRED_percent():
-    """⚰️ Built from the rounded percentages the legend prints, the bar came to
-    101% and overflowed. The segments use the exact shares."""
-    def widths(by, sided):
-        out = far._render_ladder({"by_side": by, "sided_premium": sided,
-                                  "ambiguous_premium": sided / 2})
-        # ⚠️ `min-width:` contains "width:", so a plain split counts it too.
-        return [float(w) for w in re.findall(r"(?<!min-)width:([\d.]+)%", out)]
-
-    # ⚰️ THIS RAIL USED ONLY THE REAL NVDA SPLIT AND A ROUNDED IMPLEMENTATION
-    # SURVIVED IT: those five shares are 5, 48, 39, 8 and 0 to the nearest
-    # point, which sum to exactly 100 by luck, so the rounding bug the rail
-    # exists to catch was invisible. These five round UP to 101.
-    assert sum(widths({"AA": 207, "A": 207, "MID": 207, "B": 207, "BB": 172},
-                      1000.0)) == 100.0
-    # and the real session, which is the case that was actually shipped broken
-    assert abs(sum(widths({"AA": 1.44, "A": 12.91, "MID": 10.45,
-                           "B": 2.11, "BB": 0.0945}, 27.0045)) - 100.0) < 0.05
-
-
-def test_a_rung_with_NO_premium_draws_no_segment_at_all():
-    """⛔ A minimum-width floor keeps a 0.35% rung visible; applied blindly it
-
-    also puts a 4px mark on the bar for a rung that traded nothing, which reads
-    as real premium. Zero draws nothing; the legend still lists it at $0.
-    """
-    out = far._render_ladder({"by_side": {"AA": 0.0, "A": 10.0, "MID": 0.0,
-                                          "B": 0.0, "BB": 0.05},
-                              "sided_premium": 10.05, "ambiguous_premium": 10.0})
-    widths = re.findall(r"(?<!min-)width:([\d.]+)%", out)
-    assert len(widths) == 2, f"a zero rung drew a segment: {widths}"
-    # the tiny one survives and is floored so it cannot read as an artefact
-    assert out.count("min-width:4px") == 2
-    # every rung is still NAMED, including the ones with nothing in them
-    for code in far._SIDE_WORD:
-        assert code in out
-
-
-def test_ORDERS_is_on_the_paid_band_and_absent_from_the_free_one(
-        client, tape, monkeypatch):
-    """⚠️ Clustering happens on the paid branch, so an unpaid page has no order
-
-    count. Printing 0 there would state a false fact about the session.
-    """
     tape["prints"] = _spread()
     _paid(monkeypatch, True)
-    assert "Orders" in client.get("/flow/alert", params=_qs()).text
-    _paid(monkeypatch, False)
-    assert "Orders" not in client.get("/flow/alert", params=_qs()).text
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "Where the premium hit the quote" not in body
+
+
+def test_what_the_LADDER_CARRIED_still_reaches_the_page(client, tape, monkeypatch):
+    """⛔ A DELETION HAS TO PROVE IT DROPPED NOTHING LOAD-BEARING.
+
+    The ladder was the only place three facts appeared TOGETHER, and each one
+    had to survive somewhere or its removal is a regression wearing a tidy-up's
+    clothes. All three are checked on a real paid render:
+
+      * the rung-to-WORDS mapping -- the Side column still spells it out, which
+        is what keeps colour from being the only cue anywhere on the page;
+      * how much of the tape carries a side at all -- the coverage sentence in
+        `_render_order_note`, so dashes never read as missing data;
+      * "only AA and BB mean a direction" -- the session chart's own footnote.
+    """
+    rows = _spread()
+    tape["prints"] = rows
+    aa_ns = rows[0]["ts_ns"]
+    monkeypatch.setattr(fpc, "_fetch_quote_at",
+                        lambda _o, n: (9.00, 9.50) if n == aa_ns else (1.50, 2.00))
+    monkeypatch.setattr(fpc, "_SIDE_CACHE", {}, raising=False)
+    _paid(monkeypatch, True)
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "above the ask" in body and "below the bid" in body
+    assert "Side is filled for the" in body
+    assert "no side" in body, "the ambiguity caveat left the page with the ladder"
+
+
+def test_NO_OI_SNAPSHOT_drops_the_cells_instead_of_printing_a_zero(
+        client, tape, monkeypatch):
+    """⛔⛔ A FABRICATED 0 HERE WOULD MANUFACTURE THE STRONGEST SIGNAL ON THE PAGE.
+
+    ⚰️ This slot held `test_ORDERS_is_on_the_paid_band_and_absent_from_the_free_one`
+    until 2026-12-11, when the owner struck the Orders cell with the rest of the
+    stat row. The fact it protected -- the band never states a count it did not
+    measure -- is the same one, so the rail follows it to the cell that now
+    carries the risk rather than being deleted with the old one.
+
+    Volume against an open interest of zero is a position that did not exist
+    yesterday. "We have no snapshot for this contract" renders identically to
+    that if a missing lookup is allowed to fall back to 0, and the 5:30 ET job
+    misses exactly the dormant names where the reading would be most dramatic.
+    So no OI means no OI cells at all: volume alone, which is honest.
+    """
+    tape["prints"] = _spread()
+    monkeypatch.setattr(far, "prior_oi", lambda *a, **k: None)
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "Session volume" in body
+    assert "Open interest" not in body
+    assert "Volume / OI" not in body
+
+    # ...and with one, all three cells appear, so the check above cannot pass by
+    # finding nothing. 25,493 + 4,000 contracts against a prior OI of 10,000.
+    monkeypatch.setattr(far, "prior_oi",
+                        lambda *a, **k: {"oi": 10_000, "source": "massive",
+                                         "snap_date": DAY, "stale": False})
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "Open interest" in body and "10,000" in body
+    assert "2.95x" in body, "volume / OI is not being divided"
+
+
+def test_a_STALE_OI_SNAPSHOT_says_which_day_it_came_from(
+        client, tape, monkeypatch):
+    """⛔ TWO DIFFERENT FACTS MUST NOT RENDER IDENTICALLY.
+
+    A contract with no row for its own session falls back to an earlier capture.
+    That is still worth showing, and it is NOT this session's opening OI, so the
+    date rides in the label where a reader cannot miss it.
+    """
+    tape["prints"] = _spread()
+    monkeypatch.setattr(far, "prior_oi",
+                        lambda *a, **k: {"oi": 10_000, "source": "massive",
+                                         "snap_date": "2026-11-28", "stale": True})
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "as of Nov 28" in body
+
+
+def test_prior_oi_NEVER_RAISES_and_never_authors_a_database(monkeypatch, tmp_path):
+    """⛔ OI IS A GARNISH; THE RECEIPT IS THE PAGE. Every failure path returns None.
+
+    ⛔⛔ AND THE EXISTENCE CHECK IS NOT BELT-AND-BRACES. `sqlite3.connect`
+    CREATES a missing file, so without it a pod with no OI volume -- and every
+    run of this suite -- would author an empty /data/oi_snapshots.db and then
+    read confident zeros out of it. The rail proves no file appears.
+    """
+    from api import oi_snapshots as oi
+    # ⚠️ The PARENT EXISTS on purpose. Point this at a missing directory and
+    # `sqlite3.connect` fails for that reason instead, so the rail would pass
+    # with the existence check deleted -- it would be proving the wrong thing.
+    missing = tmp_path / "oi_snapshots.db"
+    monkeypatch.setattr(oi, "DB_PATH", str(missing), raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is None
+    assert not missing.exists(), "a missing OI database was created by a read"
+
+    def _boom(*a, **k):
+        raise RuntimeError("oi db is on fire")
+
+    monkeypatch.setattr(oi, "DB_PATH", str(tmp_path), raising=False)  # exists
+    monkeypatch.setattr(oi, "get_snapshot_asof", _boom, raising=False)
+    assert far.prior_oi(SYM, CP, K, X, DAY) is None
 
 
 def test_the_page_SHOUTS_at_nobody():

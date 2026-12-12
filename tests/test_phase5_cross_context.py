@@ -231,12 +231,12 @@ def test_P5_an_intraday_tf_inside_a_formula_is_authored_below_it_and_refused_by_
         with pytest.raises(conv._Refused) as exc:
             conv.check_intraday_reads(got, chart)
         assert exc.value.gate == "envelope:intraday-read-placement"
-    # ⛔ a code the schema never offers stays a schema fault
+    # ⛔ a code the schema never offers is refused at the same door, by the timeframe's own name (#4943, 2026-12-12)
     bad = env(1, [{"op": "set_output_tree", "output": "value",
                    "tree": {"type": "tf", "value": "45", "args": [CLOSE]}}])
     with pytest.raises(conv._Refused) as exc:
         conv.check_envelope(bad, 1)
-    assert exc.value.gate == "envelope:schema"
+    assert exc.value.gate == "unsupported:timeframe"
 
 
 def test_P5_a_daily_tf_inside_a_formula_is_authored_below_a_day_and_refused_by_name_on_a_daily_chart(conv):
@@ -305,9 +305,9 @@ def test_P5_SPY_to_QQQ_is_an_authored_change(conv, model):
     ("use VIX", {"sym": "AAPL", "tf": "D"}, None),          # (2026-12-02: the CBOE:VIX read)
     ("use weekly RSI", {"sym": "AAPL", "tf": "D"}, None),
     ("Show the daily EMA 20 on this chart", {"sym": "AAPL", "tf": "5m"}, None),
-    ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),
-    ("use the 2 hour bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),
-    ("use weekly RSI", {"sym": "AAPL", "tf": "M"}, "unsupported:other-timeframe"),
+    ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, None),   # (2026-12-11 lane L: reaches the model)
+    ("use the 2 hour bars", {"sym": "AAPL", "tf": "5m"}, None),   # (2026-12-11 lane L: reaches the model)
+    ("use weekly RSI", {"sym": "AAPL", "tf": "M"}, None),   # (2026-12-11 lane L: reaches the model)
 ])
 def test_P5_preflight_verdicts(message, chart, gate):
     got = cp.check(message, chart)

@@ -28,6 +28,7 @@ finding. ⛔ NEVER RAISES. Kill switch ``DOOR_SELF_VERIFY=0`` (read per call); o
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import logging
 import math
 import os
@@ -390,6 +391,13 @@ def _fill_edges(meta: Mapping[str, Any]) -> set:
     return edges
 
 
+#: ⭐⭐ (2026-12-11, flip study house_gallery-011, 2 of 3 samples) a guide line the build NAMES by its own value or role
+#: ("0", "-15", "Zero line", "midline") is flat by design: the check called `0` "the same value on every bar", the
+#: repair then had the reply say "a flat zero line can't be plotted" (a false limit) and drop the asked zero line
+_GUIDE_NAME = re.compile(r"^\s*(?:[-+]?\d+(?:\.\d+)?\s*%?|(?:zero|mid|centre|center|guide|reference|baseline)"
+                         r"(?:\s*line)?|(?:upper|lower|over\w*|under\w*)?\s*(?:level|threshold|band\s+edge))\s*$", re.I)
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     edges = _fill_edges(meta)
@@ -405,7 +413,7 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
-              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals)))):
+              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
 
@@ -834,6 +842,19 @@ def pine_cannot_draw(tags: Any) -> bool:
     return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
 
 
+#: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
+#: chart's refusal (any guard: one still standing after the lane's repair), its run stopping, its drawings lost or
+#: empty, a part it withholds (`chart_cannot_draw`)
+CANNOT_DRAW_CODES = ("chart-refuses", "runtime-error", "drawings-lost", "drawings-none", PAINT_WITHHELD)
+
+
+def chart_cannot_draw(tags: Any) -> bool:
+    """(2026-12-11) Do the finding tags of the script AS SHIPPED say the member's chart cannot draw it, or a part of it?
+    The door then hands a NEW build to the JavaScript lane (`definition_conversation.handed_on`). Wider than
+    `pine_cannot_draw`, which decides whether a Pine REPAIR is worth a call: this is asked after that repair."""
+    return any(str(t).split(":", 1)[0] in CANNOT_DRAW_CODES for t in (tags or []))
+
+
 def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     """The engine's drawing facts for a Pine script (``doorVerifyDrawings.js::drawingsOf``): its own drawing-loss note
     (`drawingLossOf`, the question the dock's paste check asks), or a drawing program that leaves nothing on these bars.
@@ -978,19 +999,28 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    if any(f.code == "plots-flat" and re.search(r"\((?:0|100)\)", f.sentence) for f in findings):
+        # ⭐ (2026-12-11, flip study stats_table-023: a hold rate of 100 on every bar, the touch bar's own close) a rate
+        # stuck at 0 or 100 is an outcome read on its own event bar
+        from api.services import door_build_rules
+        hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
+    if any(f.code == "condition-missing" for f in findings):
+        hint += (" Every condition the member named is in the build, with the number they gave (or a setting whose "
+                 "default is that number): add the missing one, leave the rest exactly as it is.")
     if any(f.code == "part-offered" for f in findings):
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
     from api.services import door_lints
-    for code, repair in (("from-high-lagged", door_lints.FROM_HIGH_REPAIR),
-                         ("first-event-latch", door_lints.LATEST_EVENT_REPAIR),
-                         ("anchor-moves", door_lints.ANCHOR_LATEST_REPAIR)):
-        if any(f.code == code for f in findings):
+    said_repairs: List[str] = []
+    for f in findings:                                 # each lint's own repair, once (`door_lints.REPAIRS`)
+        repair = door_lints.REPAIRS.get(f.code)
+        if repair and repair not in said_repairs:
+            said_repairs.append(repair)
             hint += f" {repair}"
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
@@ -1390,7 +1420,9 @@ def working_of(working: Any) -> Optional[Dict[str, Any]]:
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None, **kw: Any) -> Verdict:
     """`_verify_formula`, with the patch's lint findings (`with_lints`) and an asked part its reply only offers."""
     v = with_lints(_verify_formula(envelope, message, chart, view, **kw), "formula", envelope, message)
-    offered = offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
+    offered = (offered_parts(envelope.get("reply") if isinstance(envelope, Mapping) else None, message)
+               + missing_conditions(envelope.get("ops") if isinstance(envelope, Mapping) else None, message,
+                                    (chart_of(chart) or (None, None))[1]))
     if offered:
         v.findings = list(v.findings) + offered
         v.ran = True
@@ -1419,6 +1451,113 @@ _PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", 
 
 def _named(text: str, noun: str) -> bool:
     return re.search(rf"\b{re.escape(noun)}s?\b", text, re.I) is not None
+
+
+# ---------------------------------------------------------------------------------- a named condition left out
+#: ⭐⭐ (2026-12-11, gallery bo5c blind grade, sample s3) EVERY NAMED CONDITION MUST APPEAR: a distribution-day test
+#: dropped "on volume above its 50-day average" (red on 877 bars where four agreeing samples had 549). A number the
+#: member gave WITH ITS UNIT, and an average of volume, are checked against the build's text in their spellings.
+_NAMED_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:-\s*)?(%|(?:percent|pct|days?|bars?|sessions?|weeks?|"
+                           r"months?|years?|periods?)\b)", re.I)
+#: volume COMPARED with its average ("volume above its 50-day average", "average volume"), never "On Balance Volume with
+#: its 20 EMA" (an average of another series)
+_VOLUME_AVG_ASK = re.compile(r"(?<!balance\s)\bvolume\b\s+(?:is\s+|was\s+)?(?:above|below|over|under|greater|less|higher|"
+                             r"lower|at\s+least|more\s+than)\b[^.;]{0,80}(?<!not\s)\b(?:average|avg|sma|ema|mean)\b|"
+                             r"\baverage\s+(?:daily\s+)?volume\b(?!\s+per\b)", re.I)   # ("average volume PER trade": another measure)
+#: a number the member is moving AWAY from ("12% instead of 8%", "from 8% to 12%"): never required
+_OLD_VALUE = re.compile(r"(?:instead\s+of|rather\s+than|\bfrom|\bwas|\bnot)\s+$", re.I)
+_VOLUME_AVG_BUILT = re.compile(r"(?:sma|ema|rma|wma|average|avg|mean)\w*\s*\(\s*['\"]?(?:bar\.)?volume\b|"
+                               r"\"name\":\s*\"(?:sma|ema|rma|wma)\",\s*\"args\":\s*\[\{\"type\":\s*\"series\",\s*"
+                               r"\"name\":\s*\"volume\"", re.I)
+
+
+def _volume_alias_averaged(text: str) -> bool:
+    """(the FTD build: `v = bar.symbol('SPY', 'volume')` then `bar.ta.sma('v', ...)`) an average of a NAME the build
+    gave to volume, in Pine (`vol = volume`, `ta.sma(vol, 50)`) or JavaScript (`bar.ta.sma('v', ...)`)."""
+    names = set(re.findall(r"\b([A-Za-z_]\w*)\s*:?=\s*[^=\n;]{0,60}?\bvolume\b", text))
+    # a JavaScript series the build stores volume under (`bar.set('sv', v)`, then `bar.ta.sma('sv', 50)`)
+    for key, expr in re.findall(r"bar\.set\(\s*['\"](\w+)['\"]\s*,\s*([^)]*)\)", text):
+        if re.search(r"\bvolume\b", expr) or any(re.search(rf"\b{re.escape(n)}\b", expr) for n in names):
+            names.add(key)
+    for name in names:
+        if re.search(rf"(?:sma|ema|rma|wma|average|avg|mean)\w*\s*\(\s*['\"]?{re.escape(name)}\b", text, re.I):
+            return True
+    return False
+
+
+#: (2026-12-12, #4890 review) bars per DAY on a chart's own timeframe, for a number of days built as that chart's bars
+_DAY_BARS = {"W": 1 / 5, "1W": 1 / 5, "M": 1 / 21, "1M": 1 / 21}
+
+
+def _day_bars(tf: Any) -> Optional[float]:
+    """How many of the chart's bars one trading day is (a weekly chart: a fifth; an hourly chart: 6.5), or None for a
+    daily chart or one not known."""
+    t = str(tf or "").strip().upper()
+    if t in _DAY_BARS:
+        return _DAY_BARS[t]
+    m = re.fullmatch(r"(\d+)\s*(?:M|MIN)?", t)
+    if m and t not in ("D", "1D") and int(m.group(1)) > 0:
+        return 390 / int(m.group(1))                 # minutes in a regular session over the bar's minutes
+    m = re.fullmatch(r"(\d+)\s*H", t)
+    if m and int(m.group(1)) > 0:
+        return 6.5 / int(m.group(1))
+    return None
+
+
+def _number_spellings(value: float, unit: str, tf: Any = None) -> List[str]:
+    """How a build may write the member's number: as given, as a fraction or a multiplier for a percent, as daily
+    bars for weeks, months and years, and (``tf``, the chart's timeframe) a number of days as that chart's bars."""
+    def fmt(x: float) -> str:
+        t = f"{x:.6f}".rstrip("0").rstrip(".")
+        return t or "0"
+    u = unit.lower()
+    out = {fmt(value)}
+    if u in ("%", "percent", "pct"):
+        out |= {fmt(value / 100), fmt(1 + value / 100), fmt(1 - value / 100)}
+    elif u.startswith("week"):
+        # (event_memory-019 "52-week high" written as highest(high, 252): weeks as trading-year bars, too)
+        out |= {fmt(value * 5), fmt(round(value * 252 / 52))}
+    elif u.startswith("month"):
+        out.add(fmt(value * 21))
+    elif u.startswith("year"):
+        # (2026-12-11, session_seasonal-029 "the last 20 years" written as a start year, 2006) daily bars or the year
+        out |= {fmt(value * 252), fmt(_dt.date.today().year - value)}
+    if u.startswith(("day", "session")):
+        per = _day_bars(tf)
+        if per:
+            # (#4890 review: "the 200 day simple average" on a weekly chart built as sma(close, 40)) the chart's bars
+            out |= {fmt(round(value * per)), fmt(int(value * per)), fmt(-(-value * per // 1))}
+    return sorted(out)
+
+
+def missing_conditions(built: Any, message: Any, tf: Any = None) -> List[Finding]:
+    """A finding for the first condition the member named that the build does not hold: a number with its unit in none
+    of its spellings, or an average of volume. [] otherwise, for a build that names a setting by key only, and for
+    NOTHING BUILT (no ops, an empty script: a question or a decline holds no condition). ``tf`` is the chart's
+    timeframe, for a number of days built as its bars. Never raises."""
+    try:
+        words = message if isinstance(message, str) else ""
+        if built is None or (isinstance(built, (list, tuple, dict)) and not built) or \
+                (isinstance(built, str) and not built.strip()):
+            return []                                  # (#4890 review) ops == [] read as the text "[]"
+        text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+        if not words or not text:
+            return []
+        if _VOLUME_AVG_ASK.search(words) and not (_VOLUME_AVG_BUILT.search(text) or _volume_alias_averaged(text)):
+            return [Finding("condition-missing", "volume-average", "the average of volume the member named in a "
+                                                                   "condition is not in the build")]
+        for m in _NAMED_NUMBER.finditer(words):
+            if _OLD_VALUE.search(words[max(0, m.start() - 16):m.start()]):
+                continue
+            value, unit = float(m.group(1)), m.group(2)
+            spellings = _number_spellings(value, unit, tf)
+            # a spelling stands as its own number token: `50` in `sma(volume, 50)`, never inside `150` or `0.50`
+            if not any(re.search(rf"(?<![\d.]){re.escape(sp)}(?![\d])", text) for sp in spellings):
+                named = m.group(0).strip()
+                return [Finding("condition-missing", named, f"the {named} the member named is not in the build")]
+        return []
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        return []
 
 
 def offered_parts(reply: Any, message: Any) -> List[Finding]:

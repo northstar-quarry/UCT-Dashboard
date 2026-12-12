@@ -21,7 +21,7 @@
 // (`user_definitions.decide_semantics`), never the engine's.
 
 import {
-  buildDefinition, dataPlotDefs, storedSourceFor, chipName, isUntouchedRow, DEFAULT_PLOT1_LABEL, PANE_PLACEMENT,
+  buildDefinition, dataPlotDefs, storedSourceFor, chipName, isUntouchedRow, DEFAULT_PLOT1_LABEL, isPlot1NameLabel, PANE_PLACEMENT,
   LEVELS_PLOT_KEY,
 } from '../BuilderSheet'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from '../builderInputs'
@@ -106,7 +106,8 @@ export function modelOf(def) {
     try { if (stored && astHash(stored) === astHash(ev.ast)) tree = stored } catch { /* fidelity reports it */ }
     const row = {
       key: p.key,
-      label: (typeof p.label === 'string' && p.label !== derived) ? p.label : '',
+      label: (typeof p.label === 'string' && p.label !== derived
+        && !(i === 0 && isPlot1NameLabel(p.label, def.meta && def.meta.name))) ? p.label : '',
       style: typeof p.style === 'string' ? p.style : 'line',
       color: (colorSpec && typeof colorSpec.default === 'string' && colorSpec.default) ? colorSpec.default : BUILDER_INPUTS[0].default,
       width: (widthSpec && Number.isFinite(widthSpec.default)) ? widthSpec.default : BUILDER_INPUTS[1].default,

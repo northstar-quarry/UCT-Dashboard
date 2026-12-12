@@ -52,6 +52,20 @@ export const PANE_PLACEMENT = () => ({ target: 'pane', pane: { height: 0.15 } })
 export const DEFAULT_PLOT1_LABEL = (short) => short || 'Value'
 
 /**
+ * ⭐⭐ (2026-12-11, dev set A, fix lane U: legends and settings read "ATR Extensio", "Rate of", "Volume" for
+ * "ATR Extension Gauge", "Rate of change, 3 months", "Volume Dry-Up") AN UNLABELLED PLOT 1 OF A V2 DOCUMENT WEARS THE
+ * WHOLE NAME. The chip cut is a display for the narrow chip (`labelText.js`: "a short label is a display, never the
+ * name"), and the legend chip already undoes it; a plot label is read whole in the settings, the data window and an
+ * alert, where the cut read as a typo. The schema-1 body keeps the cut (its byte identity is the contract there).
+ */
+export const PLOT1_NAME_LABEL = (name) => String(name || '').trim() || 'Value'
+
+/** Is `label` what an unlabelled plot 1 of a definition named `name` was saved with: the whole name (v2, since
+ *  2026-12-11) or its chip cut (schema 1, and every v2 document before)? Then it follows the name. */
+export const isPlot1NameLabel = (label, name) => typeof label === 'string'
+  && (label === DEFAULT_PLOT1_LABEL(chipName(String(name || '').trim())) || label === PLOT1_NAME_LABEL(name))
+
+/**
  * ⛔⛔ THE SCHEMA-1 DOCUMENT, MOVED HERE VERBATIM AND NOT RETYPED.
  *
  * `buildDefinition` grew a second shape in W1b.5 (many plots, many trees), and
@@ -224,7 +238,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // document opened with an empty name would have restored or saved a
       // DIFFERENT default depending only on which function wrote it — an
       // unreachable divergence is still two authorities over one fact.
-      label: r.label || (i === 0 ? DEFAULT_PLOT1_LABEL(short) : r.key),
+      label: r.label || (i === 0 ? PLOT1_NAME_LABEL(trimmed) : r.key),   // (lane U) the whole name, never the chip cut
       style: r.style || 'line',
       color: `$${keys.color}`,
       width: `$${keys.width}`,

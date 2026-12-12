@@ -122,11 +122,22 @@ export function metaOf(def) {
 
 const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** ⭐⭐ (2026-12-11, lane G) THE CHART'S SYMBOL AS THE CHART BINDS IT: its ticker AND our store's exchange for it
+ *  (`chartExchange`, what the chart reads from `/api/ticker-meta`). The bind settles `syminfo.mintick`, `syminfo.prefix`,
+ *  the listing fields and a strategy's own symbol fields from that exchange (`ast/bind.js::symbolConstantsWith`); a run
+ *  given the ticker alone refuses such a script `interpret:bind-time-text` where the member's chart draws it. No
+ *  exchange known: the ticker alone, as before. ⛔ The ONE authority: the drawing pass (`doorVerifyDrawings.js`) reads
+ *  this, so the self-check's columns and its drawings bind the same symbol. */
+export function symbolOf({ sym, exchange } = {}) {
+  const ticker = typeof sym === 'string' ? sym : ''
+  return typeof exchange === 'string' && exchange.trim() ? { ticker, exchange: exchange.trim() } : { ticker }
+}
+
 /** The run's columns `{key: (number|null)[]}`, or a skip naming the engine's refusal code. */
-export function columnsOf(def, bars, { sym, tf } = {}) {
+export function columnsOf(def, bars, { sym, tf, exchange } = {}) {
   let out
   try {
-    out = computeHeadless(def, bars, { tf, symbol: { ticker: sym }, events: true })
+    out = computeHeadless(def, bars, { tf, symbol: symbolOf({ sym, exchange }), events: true })
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
@@ -144,7 +155,8 @@ export function answer(req) {
   try {
     const r = isObj(req) ? req : {}
     const bars = Array.isArray(r.bars) ? r.bars : []
-    const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D' }
+    const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D',
+      exchange: typeof r.chartExchange === 'string' ? r.chartExchange : '' }
     const built = r.lane === 'formula'
       ? formulaDefinition(r.envelope, where, { working: r.working === undefined ? null : r.working, revision: r.revision })
       : r.lane === 'pine' ? pineDefinition(r.source) : { skip: 'unknown-lane' }

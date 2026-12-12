@@ -80,6 +80,18 @@ SCOPE_MISMATCH = "SCOPE_MISMATCH"
 #: changed policy drains out in a fortnight without a migration.
 DEFAULT_TTL_SECONDS = 14 * 24 * 3600
 
+#: The words on the description link. Owner's call, 2026-12-11: caps and bold,
+#: one label for every card.
+#:
+#: ⛔ CAPS HERE IS NOT A HOUSE-STYLE VIOLATION, AND THE DIFFERENCE MATTERS. The
+#: receipt page is sentence case and railed that way
+#: (`test_the_page_SHOUTS_at_nobody` reads `_CSS` for `text-transform`). This
+#: string is not on that page: it is one call-to-action inside somebody else's
+#: chat client, where it is competing with the card's own bold field names for a
+#: thumb. Do not "fix" it to sentence case, and do not borrow it back onto the
+#: page as a precedent.
+LINK_LABEL = "SEE DETAILS"
+
 
 def _secret() -> str:
     return (os.environ.get("FLOW_ALERT_LINK_SECRET") or "").strip()
@@ -362,15 +374,21 @@ def description_link_line(item: dict, session_date=None,
     the bot took a 403 on this surface (hence FLOW_CMD_WEBHOOK_URL). The title
     link and a description link are the only two click targets a webhook has,
     and on a phone the description line is the larger tap target of the two.
+
+    ⛔ ONE FIXED LABEL, CAPS AND BOLD (owner's call, 2026-12-11). It replaced a
+    pair of labels that named the print count ("See all 329 prints, side by
+    side" / "See the prints behind this"), so `hits` is deliberately no longer
+    read here. If the count is ever wanted back it belongs OUTSIDE the link
+    text, because the count is a fact about the alert and this line is a verb.
+
+    ⚠️ AND THE COLOUR IS NOT OURS TO SET. The owner asked for the link to stop
+    reading dull blue; Discord gives no way to do it. A masked link renders in
+    the client's own link colour, embeds carry no inline-text colour, and the
+    one ANSI surface that can colour text (a code block) cannot hold a link at
+    all. Caps and bold are the whole of the available lever here; the other one
+    is the embed's accent bar, which belongs to the card builder, not to this.
     """
     url = alert_detail_url(item, session_date=session_date, now=now)
     if not url:
         return None
-    top = item.get("topContract") or {}
-    hits = top.get("hits") if top.get("hits") is not None else top.get("H")
-    try:
-        count = int(hits or 0)
-    except (TypeError, ValueError):
-        count = 0
-    label = f"See all {count} prints, side by side" if count > 0 else "See the prints behind this"
-    return f"\n[{label}]({url})"
+    return f"\n[**{LINK_LABEL}**]({url})"
