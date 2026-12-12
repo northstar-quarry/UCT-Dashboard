@@ -138,7 +138,9 @@ describe('a watermark move survives the chart storing its anchor (about 300 ms l
     const u = await offAct(() => undoEntry(host, res.undo))
     expect(u.reason).toBeUndefined()
     expect(u.ok).toBe(true)
-    expect(api.opts.watermarkPos).toBe(null)
+    // T-001: the chart never stored a position, so the Undo puts the key back ABSENT (exactly as before), never as null
+    expect('watermarkPos' in api.opts).toBe(false)
+    expect(adapter().read().watermarkPos).toBe(null)                      // centred, as it showed before
   })
   test('Undo after the migration: a hand-placed mark gets its own x/y and its own anchor back, and nothing re-derives it', async () => {
     const placed = { x: 0.8, y: 0.3, anchor: { ax: 'right', dx: 12, ay: 'top', dy: 20 } }
