@@ -287,6 +287,20 @@ COMPUTE_THREW = ("compute-threw", "runtime:compute-threw")
 #: engine's own sentence) and the lane's one repair. Gates about WHO may draw it (the runtime lists, admission) are
 #: not a rewrite's to fix and stay a skip.
 REPAIRABLE_REFUSALS = ("budget:", "pine:")
+#: ⭐⭐ (2026-12-12, coordinator's ruling) the builder's own refusals of a formula patch that are NOT the build's fault: the view
+#: moved on, or the member's own definition holds something the builder cannot reproduce. Every other one is a real fault of the
+#: build, and is sent back here, while a repair is still possible, instead of costing the member the build in the browser.
+NOT_THE_BUILDS_FAULT = ("patch:stale", "patch:empty", "authoring:", "definition:none", "engine:error")
+_PATCH_ERROR = re.compile(r'"code":"([^"]+)"(?:,"message":"((?:[^"\\]|\\.)*))?')
+
+
+def builder_refusal(why: Any) -> Optional[Tuple[str, str]]:
+    """``(code, message)`` of the builder's refusal of a formula patch (`doorVerifyEntry.formulaDefinition`, its errors as JSON,
+    possibly cut), or None when it names nothing the build did wrong."""
+    for code, message in _PATCH_ERROR.findall(why if isinstance(why, str) else ""):
+        if not code.startswith(NOT_THE_BUILDS_FAULT):
+            return code, message.replace('\\"', '"')
+    return None
 #: what a budget repair is told (`ALL_HISTORY_RULE`, the lanes' build rule, in the repair's words)
 BUDGET_REPAIR_HINT = (
     "A value over all history (\"ever\", \"all-time\", \"since listing\") is a running value kept from the first bar "
@@ -1457,6 +1471,10 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
             return _threw(v, answer.get("why"), started)
         guard = str((answer or {}).get("guard") or "")
+        if lane == "formula" and (answer or {}).get("skip") == "patch-refused":
+            hit = builder_refusal(answer.get("why"))
+            if hit:
+                return _refused(v, hit[0], hit[1], started)
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
         if lane == "pine" and runtime_refusal((answer or {}).get("skip")):
