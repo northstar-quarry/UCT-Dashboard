@@ -17013,7 +17013,9 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
                         "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
-BENCH_SCRIPT_GATES = frozenset({RELEASE_AVERAGE_GATE})
+#: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L) every refusal an EMPTY bench hands to the script lanes (`SCRIPT_LANE_GATES`,
+#: `beyond_a_formula`) is a script's on the bench too: one door, whatever was built before.
+BENCH_SCRIPT_GATES = SCRIPT_LANE_GATES | frozenset({RELEASE_AVERAGE_GATE})
 
 
 #: (2026-12-04, Set D D0001) "calculate it on the weekly timeframe" (or monthly): the calculation timeframe asked.
@@ -17045,6 +17047,16 @@ def _calc_timeframe_stand_in(result: Mapping[str, Any], words: Any, view: Any) -
         return False
 
 
+def _asks_unheld_data(words: Any) -> bool:
+    """Does the request ask for data no lane here reads (`data_catalogue.impossible_asked` / `unheld_markets`)? Never
+    raises (True: the decline stands, as before this rule)."""
+    from api.services import data_catalogue
+    try:
+        return bool(data_catalogue.impossible_asked(words) or data_catalogue.unheld_markets(words))
+    except Exception:                              # noqa: BLE001 -- the formula's decline stands
+        return True
+
+
 def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = None, view: Any = None) -> bool:
     """Did the formula lane decline an edit on the bench because only a script can hold it: a refusal or repair at
     `BENCH_SCRIPT_GATES`, or (D0001) a calculation timeframe asked for an indicator that reads another series, which the
@@ -17058,6 +17070,16 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
         return _calc_timeframe_stand_in(result, words, view)
     if (words is not None and _ASKS_CALC_TIMEFRAME.search(str(words)) and _bench_reads_another_series(view)
             and result.get("disposition") in ("unsupported", "answer", None)):
+        return True
+    # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: stats_table-002 "add median", edit_followup-012 "alert message with the
+    # ticker and close", session_seasonal-009 "median time of the high over 20 days") THE FORMULA LANE'S OWN DECLINE OF
+    # AN EDIT IS A SCRIPT LANE'S TO BUILD, as it is on an empty bench (`result.disposition != "unsupported"` hands on
+    # there). Each was answered "a formula can't hold that ... want it rewritten as a script?" and nothing was built,
+    # while the JavaScript lane writes the bench again with the change (`js_rewrite_of_bench`). Read off the turn's
+    # DISPOSITION (the model's own "a formula cannot"), never its words; when the rewrite does not build, the formula's
+    # decline stands exactly as it was. Not for data nobody serves here (the order book, the future, a market UCT holds
+    # no bars for: `data_catalogue`'s own readers): no lane builds those, and a second call would only say so again.
+    if result.get("ok") is True and result.get("disposition") == "unsupported" and not _asks_unheld_data(words):
         return True
     gates = {result.get("gate"), (trace or {}).get("repair_gate")}
     gates |= {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
