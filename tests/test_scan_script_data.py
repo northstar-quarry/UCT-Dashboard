@@ -166,11 +166,38 @@ def test_what_a_formula_scan_reads_a_script_scan_is_admitted_with(ids):
     assert scan_definition.assert_scannable(script(*ids))["plot"] == "hit"
 
 
-def test_the_two_kinds_of_data_together_and_another_stocks_figure_are_refused(world):
-    for ids in (["SCR:IV_RANK", "EV-FED-Q0"], ["EV-FRA-D0@NVDA"]):
-        with pytest.raises(scan_definition.ScanRefused) as exc:
-            scan_definition.assert_scannable(script(*ids))
-        assert exc.value.gate == "cadence"
+@pytest.mark.parametrize("ids", [["EV-FRA-D0@NVDA"], ["EV-FED-Q0@NVDA"], ["SCR:IV_RANK@NVDA"],
+                                 ["SCR:IV_RANK", "EV-FED-Q0@NVDA"]])
+def test_another_stocks_figure_is_still_refused(world, ids):
+    # ⛔ a scan asks each stock about ITSELF: a read pinned to one stock answers the same for every symbol. The unpinned
+    # `EV-FED-Q0` and `SCR:IV_RANK` are admitted (above), so this refusal is the pin's, and the lifted mix does not carry it
+    with pytest.raises(scan_definition.ScanRefused) as exc:
+        scan_definition.assert_scannable(script(*ids))
+    assert exc.value.gate == "cadence" and "@NVDA" in exc.value.detail
+
+
+def test_the_two_kinds_of_data_together_are_each_parts_own_column(world, monkeypatch):
+    """⭐ (2026-12-12, #5074) a UCT series and a company's filings in one script were refused (``data-read:mixed-venues``)
+    while the chart refused the mix. They are read now, each placed on its own: the script's hits are exactly the stocks
+    each part's own scan hits, and a stock either part cannot answer for is that part's named refusal, never a "no"."""
+    from api.services import pine_financial
+    at = datetime.datetime(2026, 11, 28, 5, 0, tzinfo=ev._ET).timestamp()
+    copies = {"AAA": dict(filings(iso(DAYS[1]), 2.5), symbol="AAA", familyState="ok", refreshedAt=at),
+              "BBB": dict(filings(iso(DAYS[1]), 0.5), symbol="BBB", familyState="ok", refreshedAt=at),
+              "CCC": dict(filings(iso(DAYS[1]), 9.0), symbol="CCC", familyState="ok", refreshedAt=at - 3 * 86400)}
+    monkeypatch.setattr(pine_financial, "stage", lambda: "admins")
+    monkeypatch.setattr(pine_financial, "held", lambda s, **k: copies.get(s))
+    monkeypatch.setattr(pine_financial, "read", lambda s, *a, **k: pytest.fail("a scan gathered filings for %s" % s))
+    mix = script("SCR:IV_RANK", "EV-FED-Q0", test="v > 50 && w > 1")
+    assert scan_definition.assert_scannable(mix)["plot"] == "hit"
+    iv, eps = run(script("SCR:IV_RANK")), run(script("EV-FED-Q0", test="v > 1"))
+    assert iv["hits"] == ["AAA", "CCC"] and eps["hits"] == ["AAA"]              # each part's own column
+    got = run(mix)
+    assert got["hits"] == sorted(set(iv["hits"]) & set(eps["hits"])) == ["AAA"]
+    # BBB answers "no" (IV 20, EPS 0.5); CCC's filings are too old to speak, DDD holds neither: named, not a "no"
+    assert (got["answered"], got["not_computable"]) == (2, 2)
+    why = {d["ticker"]: d["detail"] for d in got["dropped_symbols"]}
+    assert set(why) == {"CCC", "DDD"} and why["CCC"].startswith(fds.UNAVAILABLE)
 
 
 # --------------------------------------------------------------------------- the night
