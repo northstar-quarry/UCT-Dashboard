@@ -909,16 +909,23 @@ _tail_verified: dict = {}
 _tail_verified_lock = _threading.Lock()
 
 
-def _mark_tail_verified(ticker: str, tf: str, checked_at: float) -> None:
+def _mark_tail_verified(ticker: str, tf: str, through: float, checked_at: float | None = None) -> None:
+    """Record "the provider had nothing newer through `through`", asked at `checked_at` (None = at `through`).
+    ⛔ PASS THE ASK INSTANT whenever the proof reaches less far than it (a heal capped at what was published): the
+    store voids a proof whose ASK predates a delete, and judged by `through` alone a re-ask after a post-close delete
+    could never prove the closed session again (`bars_sqlite` `verified_checked_at`)."""
     key = (ticker.upper(), tf)
     with _tail_verified_lock:
         if len(_tail_verified) >= _TAIL_VERIFIED_MAX_KEYS and key not in _tail_verified:
             _tail_verified.clear()          # bounded; a cleared map costs one re-verify
         prev = _tail_verified.get(key)
-        if prev is None or checked_at > prev:
-            _tail_verified[key] = checked_at
+        if prev is None or through > prev:
+            _tail_verified[key] = through
     try:
-        _sqlite.record_verified(ticker, tf, checked_at)
+        if checked_at is None:
+            _sqlite.record_verified(ticker, tf, through)
+        else:
+            _sqlite.record_verified(ticker, tf, through, checked_at)
     except Exception:                      # noqa: BLE001 — the in-process copy still holds
         pass
 
@@ -1184,8 +1191,10 @@ def _heal_intraday_tail(ticker_up: str, tf: str, last_ts: int, tail_only: bool =
         # one-short tail current. Now: never past `checked_at - TAIL_PROOF_LAG_S`, and only as far as this answer's
         # own newest bar or the market's publication watermark reaches. Neither = no proof.
         _reach = max((x for x in (_newest_returned_end(tf, new), market_through) if x is not None), default=None)
+        # ⭐ The ASK instant travels with it: after the close `_reach` is the session's end however late the heal
+        # asked, and a delete since the close (a later floor) must not void this re-ask (`verified_checked_at`).
         if _reach is not None:
-            _mark_tail_verified(ticker_up, tf, min(checked_at - TAIL_PROOF_LAG_S, float(_reach)))
+            _mark_tail_verified(ticker_up, tf, min(checked_at - TAIL_PROOF_LAG_S, float(_reach)), checked_at)
         # ⭐ BAR CONTRACT seal: the provider rewrote the series from `window_start`
         # through `checked_at`, and those rows are in the store — so every bucket that
         # ended by `checked_at - SEAL_LAG_S` is FINAL (`complete_through` rests on this).

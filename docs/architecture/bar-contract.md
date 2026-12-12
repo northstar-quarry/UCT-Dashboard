@@ -205,6 +205,11 @@ from every process on that store.
   answer that did not raise and whose rows were persisted.
 - Invalidated: a DELETE of the series' rows clears it and refuses any later write of a
   proof taken before the delete (`proof_floor`); a wholesale change voids all proofs.
+  "Taken before" is judged by when the proof was ASKED (`series_meta.verified_checked_at`),
+  never by the instant it proves through: a proof reaches only as far as the provider had
+  published, so after a close every re-ask proves the session's end, and judged by that
+  value a delete made after the close refused every later re-ask until the next session
+  (AEHR 5m, 2026-12-12).
 - Never derived from the stored tail.
 - On the wire this is the value `tail_status` uses: for a 5m series the universe live
   stream covers it also includes the stream's proof (`bars_live_store.proven_through_s`).
