@@ -17655,6 +17655,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # member was told no. Structural, never read off the decline's words: a Pine decline (`sc.DECLINED_GATE`) of
         # anything but a strategy hands the turn to the JavaScript lane, whose build stands; when it does not build,
         # the formula hand-off below and the Pine decline stand exactly as before.
+        # ⭐⭐ (2026-12-11, lane L) never for a request that NAMES Pine (`asks_for_pine`): the lane the member named is
+        # never swapped silently. Its decline stands, saying why, with the JavaScript build offered (`NAMED_LANE_OFFER`)
+        named_pine = asks_for_pine(words)
+        if (not strategy and js_open and not scripted.get("ok") and scripted.get("gate") == sc.DECLINED_GATE
+                and named_pine):
+            trace["named_pine_kept"] = True
+            return {**scripted, "reason": sc.said_with_line(scripted.get("reason"), NAMED_LANE_OFFER)}
         if (not strategy and js_open and not scripted.get("ok") and scripted.get("gate") == sc.DECLINED_GATE
                 and another_call_fits()):
             trace["pine_declined_to_js"] = True
@@ -17751,8 +17758,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # the chart's Pine lanes yet (`paint:colour`; the runtime lane draws no `bgcolor`), so the member saw no
             # background under a reply describing one. The JavaScript lane holds that state (`bar.state`) and paints a
             # background; its build stands, and when it does not build the Pine answer stands with its honest line.
-            if (js_open and scripted.get("ok")
-                    and door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+            # ⭐⭐ (2026-12-11, lane L: lane_specific-006, volatility_regime-005) NEVER FOR A REQUEST THAT NAMES PINE: the
+            # member asked for Pine and got "written as a UCT JavaScript indicator, not Pine". The Pine build stands, with
+            # its honest line about what the chart withholds and the JavaScript build offered (`NAMED_LANE_OFFER`).
+            withheld = door_self_verify.pine_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+            if js_open and scripted.get("ok") and withheld and asks_for_pine(words):
+                trace["named_pine_kept"] = True
+                said = sc.said_with_line(scripted.get("reply"), NAMED_LANE_OFFER)
+                env = scripted.get("envelope")
+                scripted = {**scripted, "reply": said,
+                            **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+            elif (js_open and scripted.get("ok") and withheld
                     and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
                 trace["withheld_to_js"] = True
                 written = js()
@@ -18300,6 +18316,26 @@ def asks_for_javascript(message: Any) -> bool:
     try:
         return (isinstance(message, str) and _NAMES_JAVASCRIPT.search(message) is not None
                 and _DECLINES_JAVASCRIPT.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
+
+
+_NAMES_PINE = re.compile(r"(?<![\w-])(?:[Pp]ine|PINE(?=\s*(?:SCRIPT|V\d)))(?:\s*script)?(?![\w-])")  # case kept: PINE alone is a ticker
+_DECLINES_PINE = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:a\s+)?pine\b", re.I)
+
+
+#: (2026-12-11) said when a request named Pine and this chart does not draw (part of) it: the switch is the member's.
+NAMED_LANE_OFFER = ("You asked for Pine, so this stays a Pine script; say \"write it in JavaScript\" if you want a "
+                    "version this chart draws in full.")
+
+
+def asks_for_pine(message: Any) -> bool:
+    """⭐⭐ (2026-12-11, 600-idea dev set A, lane L) Does the member name the Pine lane ("in Pine", "Pine:", "the Pine
+    version", "a Pine script")? A bare all-caps PINE is a ticker, never the lane; a negated mention ("not in Pine",
+    "rather than Pine") names nothing. Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_PINE.search(message) is not None
+                and _DECLINES_PINE.search(message) is None)
     except Exception:                              # noqa: BLE001 -- the ordinary routing decides
         return False
 
