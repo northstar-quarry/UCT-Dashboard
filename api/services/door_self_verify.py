@@ -67,7 +67,8 @@ EVERY_BAR_MIN = 20
 PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
 #: ⭐⭐ (2026-12-11, REPORT-1200 aesthetics: 707 dots under event_memory-027's candles, per-bar labels overlapping in
 #: state_machine-001) a MARK on more than this share of its bars is clutter, not a signal: it goes back for the first bar
-#: of each run (`door_build_rules.ONSET_RULE`) unless the member asked for every bar. Under `EVERY_BAR_SHARE` (that
+#: of each run (`door_build_rules.ONSET_RULE`) unless the member asked for every bar. ⛔ (2026-12-11, lane V) It is ADVICE
+#: (`Verdict.advice`), said as an offer and never repaired: a repair rewrote the member's signal on edits that never asked. Under `EVERY_BAR_SHARE` (that
 #: finding is its own).
 CROWDED_SHARE = 0.25
 CROWDED_MIN = 40
@@ -154,6 +155,12 @@ class Verdict:
     #: (2026-12-10) WHY it did not run ('' when it ran): counted (`SKIPS`), logged and put in each lane's trace, so a
     #: skip is never silent (the rig's empty bar store skipped every check for a week, unseen)
     skipped: str = ""
+    #: ⭐⭐ (2026-12-11, lane V; attribution of #4870) ADVICE, NOT A FINDING: what the check noticed about the LOOK
+    #: (`check_crowded`) that is the member's choice to take. It is said in the reply as an offer (`advice_line`) and is
+    #: NEVER a repair: a repair note carried "marks N bars, crowding the chart; mark the first bar of each run" back to the
+    #: model, which then rewrote the SIGNAL on edits that never asked (multi_timeframe-013: 117 fires to 9;
+    #: edit_followup-005 "Squeeze off": 217 to 4). A style check never changes what a signal means.
+    advice: List[Finding] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -422,8 +429,9 @@ def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: I
         if (defined >= CROWDED_MIN and CROWDED_SHARE * defined < fired < EVERY_BAR_SHARE * defined
                 and runs and fired / runs >= CROWDED_RUN):
             out.append(Finding("marks-crowded", key,
-                               f"`{_label(key, spec)}` marks {fired} of {defined} bars, crowding the chart; mark the "
-                               "first bar of each run instead (one mark per occurrence)"))
+                               f"`{_label(key, spec)}` marks {fired} of {defined} bars, in runs; if the chart reads as "
+                               "crowded, it can mark only the first bar of each run instead (ask for one mark per "
+                               "occurrence)"))
     return out
 
 
@@ -654,12 +662,16 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`)."""
+    return check_crowded(meta, columns, intent)
+
+
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
-             + check_states(meta, columns, intent)
-             + check_crowded(meta, columns, intent))
+             + check_states(meta, columns, intent))
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
@@ -762,10 +774,20 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     return DROPPED_LINE.format(what=what)
 
 
+def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
+    """(2026-12-11, lane V) the ONE offer a clean run makes about the look (`Verdict.advice`), or None."""
+    if verdict is None or not verdict.ran or not verdict.advice:
+        return None
+    return f"A choice for you: {verdict.advice[0].sentence}."
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran:
         return None
-    return off_line(verdict.facts, verdict.findings) if verdict.findings else verified_line(verdict.facts)
+    if verdict.findings:
+        return off_line(verdict.facts, verdict.findings)
+    offer = advice_line(verdict)
+    return verified_line(verdict.facts) + (f" {offer}" if offer else "")
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
@@ -944,6 +966,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             except ssl.ScriptRefused:
                 prefix = None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        v.advice = run_advice(meta, cols, intent_of(message))
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and any(f.code in SILENCE_CODES for f in v.findings):
@@ -1045,6 +1068,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         cols = answer.get("columns") or {}
         prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
         v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        v.advice = run_advice(meta, cols, intent_of(message))
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
@@ -1254,4 +1278,5 @@ def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
     if verdict is None or not verdict.ran:
         return None
     return {**verdict.facts, "ok": verdict.ok, "findings": [f.code for f in verdict.findings],
+            "advice": [f.code for f in verdict.advice],
             "line": line_for(verdict), "ms": int(verdict.seconds * 1000)}
