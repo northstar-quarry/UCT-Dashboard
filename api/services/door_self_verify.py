@@ -576,6 +576,19 @@ def pine_cannot_draw(tags: Any) -> bool:
     return any(t == PAINT_WITHHELD or str(t).startswith("chart-refuses:pine:") for t in (tags or []))
 
 
+#: ⭐⭐ (2026-12-11) the findings that say the member's chart does not draw the build, or a part of it, as written: the
+#: chart's refusal (any guard: one still standing after the lane's repair), its run stopping, its drawings lost or
+#: empty, a part it withholds (`chart_cannot_draw`)
+CANNOT_DRAW_CODES = ("chart-refuses", "runtime-error", "drawings-lost", "drawings-none", PAINT_WITHHELD)
+
+
+def chart_cannot_draw(tags: Any) -> bool:
+    """(2026-12-11) Do the finding tags of the script AS SHIPPED say the member's chart cannot draw it, or a part of it?
+    The door then hands a NEW build to the JavaScript lane (`definition_conversation.handed_on`). Wider than
+    `pine_cannot_draw`, which decides whether a Pine REPAIR is worth a call: this is asked after that repair."""
+    return any(str(t).split(":", 1)[0] in CANNOT_DRAW_CODES for t in (tags or []))
+
+
 def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     """The engine's drawing facts for a Pine script (``doorVerifyDrawings.js::drawingsOf``): its own drawing-loss note
     (`drawingLossOf`, the question the dock's paste check asks), or a drawing program that leaves nothing on these bars.
