@@ -356,8 +356,13 @@ function labelLifts(ctx, state, { xy, priceToY, height, dx }) {
     ctx.save()
     ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
     const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], anchor)
+    // the bar's far side, where the label stands at the bar's near one (a label at a price of its own has no other side)
+    const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
+    const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
+    const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p.y) <= 3 ? far : null
+    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], { ...anchor, dy: -anchor.dy })
+    of.push({ lb, x: p.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, farY, other: o ? { y0: o.by, y1: o.by + o.h } : null })
     ctx.restore()
-    of.push({ lb, x: p.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy })
   }
   const bars = state.labelBars || []
   const step = dx && dx.dx > 0 ? dx.dx : 0
@@ -374,7 +379,7 @@ function labelLifts(ctx, state, { xy, priceToY, height, dx }) {
     return out
   }
   const moves = spreadLabels(of, { height, blocks })
-  return new Map(of.map((b, i) => [b.lb, moves[i]]))
+  return new Map(of.map((b, i) => [b.lb, { ...moves[i], y: b.farY }]))
 }
 
 /**
@@ -630,7 +635,8 @@ export function paintObjects(ctx, state, m) {
     const p = xy(lb.x, lb.y, lb.bx)
     if (!p) { skipped.label += 1; continue }
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
-    const y = p.y !== null ? p.y
+    const moved = (lifts && lifts.get(lb)) || null
+    const y = moved && moved.flip ? moved.y : p.y !== null ? p.y
       : (lb.yloc === 'abovebar' ? height * 0.12 : height * 0.88)
     const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
@@ -643,7 +649,8 @@ export function paintObjects(ctx, state, m) {
     const text = lb.text || ''
     const lines = text ? labelLines(text) : []
     const n = lines.length
-    const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const given = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const anchor = moved && moved.flip ? { ...given, dy: -given.dy } : given
     // ⭐⭐ UIE PHASE 2 (M5) — `dy` IS PINE'S SENSE (+1 = the body sits BELOW the anchor,
     // `label_up`'s pointer pointing up at it), and SCREEN y GROWS DOWNWARD, so the body's
     // y moves by +dy. ⚰️ It moved by −dy: every `label_down` (the "sell" callout above a
@@ -699,7 +706,7 @@ export function paintObjects(ctx, state, m) {
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
     const { w, h, pointed, pv, ph, bx, by: by0 } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
-    const lift = (lifts && lifts.get(lb)) || 0
+    const lift = moved ? moved.dy : 0
     const by = by0 + lift
     if (lb.color) {
       ctx.fillStyle = lb.color
