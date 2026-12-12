@@ -87,8 +87,8 @@
       "id": "CK-4",
       "mutant": "no lane reads the keep-the-signal rule",
       "file": "api/services/door_build_rules.py",
-      "from": "RULES += (SIGNAL_KEEP_RULE,)",
-      "to": "RULES += ()",
+      "from": "- \" + EDIT_SCOPE_RULE + \"\\n\" + \"\\n\".join(",
+      "to": "\" + \"\\n\".join(",
       "rail": "python -m pytest tests/test_aesthetics_dec11.py -q -p no:cacheprovider -k \"test_THE_RULE_an_edit\"",
       "expectRed": "test_THE_RULE_an_edit"
     }
