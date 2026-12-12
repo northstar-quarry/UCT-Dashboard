@@ -1,0 +1,31 @@
+//@version=6
+indicator("UCTPROBE_VW_INDEX_NAMES", overlay = false)
+
+// PROVENANCE: written 2026-12-12. QUESTION: which spellings of one index carry the same daily closes on the same dates
+// (VIX, S&P 500, Dow, Nasdaq 100 and Composite, Russell 2000), and what do the NYSE advance / decline counts read?
+// A name TradingView does not know answers na (`ignore_invalid_symbol`). CAPTURE: AMEX:SPY 1D.
+
+f(s) => request.security(s, "D", close, ignore_invalid_symbol = true)
+plot(close, title = "A00_spy_close_CONTROL")
+plot(f("CBOE:VIX"), title = "N01_CBOE_VIX")
+plot(f("TVC:VIX"), title = "N02_TVC_VIX")
+plot(f("SP:SPX"), title = "N03_SP_SPX")
+plot(f("SPCFD:SPX"), title = "N04_SPCFD_SPX")
+plot(f("TVC:SPX"), title = "N05_TVC_SPX")
+plot(f("CBOE:SPX"), title = "N06_CBOE_SPX")
+plot(f("DJ:DJI"), title = "N07_DJ_DJI")
+plot(f("DJCFD:DJI"), title = "N08_DJCFD_DJI")
+plot(f("TVC:DJI"), title = "N09_TVC_DJI")
+plot(f("NASDAQ:NDX"), title = "N10_NASDAQ_NDX")
+plot(f("TVC:NDX"), title = "N11_TVC_NDX")
+plot(f("NASDAQ:IXIC"), title = "N12_NASDAQ_IXIC")
+plot(f("TVC:IXIC"), title = "N13_TVC_IXIC")
+plot(f("TVC:RUT"), title = "N14_TVC_RUT")
+plot(f("RUSSELL:RUT"), title = "N15_RUSSELL_RUT")
+plot(f("CBOE:RUT"), title = "N16_CBOE_RUT")
+plot(f("INDEX:ADVN"), title = "N17_INDEX_ADVN")
+plot(f("INDEX:DECN"), title = "N18_INDEX_DECN")
+plot(f("USI:ADVN.NY"), title = "N19_USI_ADVN_NY")
+plot(f("USI:DECL.NY"), title = "N20_USI_DECL_NY")
+plot(f("USI:ADV"), title = "N21_USI_ADV")
+plot(f("USI:DECL"), title = "N22_USI_DECL")
