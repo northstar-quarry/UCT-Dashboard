@@ -157,6 +157,8 @@ export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}
   if (!live.length) return null
   const notes = formingIds.length ? { [SCRIPT_FORMING_NOTE_KEY]: formingDrawingsSentence(formingIds) } : null
   return { live, withheld: {}, reason: null, status: 'ok', pineVersion: null, formingIds,
+    // ⭐ (2026-12-12) text with no colour of its own is drawn readable, never in Pine's default (`objectTextContrast.js`)
+    readableText: true,
     ...(notes ? { notes } : {}),
     // the binder's repaint signature: the drawings themselves, so a change at the same bar count still repaints
     stats: { nextId: hashText(JSON.stringify(list)) } }

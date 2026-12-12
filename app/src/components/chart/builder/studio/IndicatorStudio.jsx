@@ -83,6 +83,7 @@ import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPL
 import useHistoryUserId from '../../useHistoryUserId'
 import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
 import { setInstanceVisibility } from '../../engine/instanceControls'
+import CopyCode from '../CopyCode'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -724,8 +725,9 @@ export default function IndicatorStudio({
   const openScript = useCallback((pine) => {
     if (!onOpenScript) return
     clearPreview()
-    onOpenScript({ pine, ...(editsSavedPine(open, editRow) ? { editRow } : {}) })
-  }, [onOpenScript, clearPreview, open, editRow])
+    onOpenScript({ pine, ...(editsSavedPine(open, editRow) ? { editRow } : {}),
+      ...(pineIsAnother && editRow ? { replaces: { defId: editRow.def_id, name: (open.def.meta && open.def.meta.name) || null } } : {}) })
+  }, [onOpenScript, clearPreview, open, editRow, pineIsAnother])
   const submit = useCallback(async (text) => {
     const picked = pictureRef.current
     const words = String(text ?? message).trim() || (picked ? PICTURE_ONLY_WORDS : '')
@@ -1017,15 +1019,16 @@ export default function IndicatorStudio({
             <div className={styles.cardActions}>
               <button type="button" className={styles.gold} data-testid="create-indicator-open-script" disabled={busy || saving}
                 onClick={() => openScript(t.script.pine)}>{t.script.runs
-                  ? (pineIsAnother ? 'Open it to add as its own indicator' : scriptEdit ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
+                  ? (pineIsAnother ? 'Open it to put it on my chart' : scriptEdit ? `Open it to save as version ${open.version + 1}` : 'Draw it on my chart')
                   : 'Open it to fix it'}</button>
+              <CopyCode text={t.script.pine} className={styles.ghost} testId="create-indicator-copy-script" />
             </div>
           )}
           {t.script && typeof t.script.pine === 'string' && (
             <details className={styles.support} data-testid="create-indicator-script-text"><summary>View code</summary><pre className={styles.code}>{t.script.pine}</pre></details>
           )}
           {t.script && t.script.runs && pineIsAnother && (
-            <p className={styles.replyNote} data-testid="create-indicator-pine-beside">Your JavaScript indicator stays on the chart. Remove it if you only want the Pine one.</p>
+            <p className={styles.replyNote} data-testid="create-indicator-pine-beside">It can take your JavaScript indicator’s place, or be added as its own.</p>
           )}
           {t.script && t.script.runs && notMeant(t, lead, 'pine')}
         </div>

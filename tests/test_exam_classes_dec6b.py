@@ -116,9 +116,10 @@ def test_E_a_capital_M_is_months_never_a_minute_chart(ask):
 
 
 @pytest.mark.parametrize("ask", ["plot RSI on 5m bars", "use the 5m high", "use 15 min bars", "plot the 5 minute high"])
-def test_E_CONTROL_minutes_are_still_another_timeframe(ask):
+def test_E_minutes_reach_the_model_too(ask):
+    # ⭐⭐ (2026-12-11, lane L) was a CONTROL pinning the word-matched lower-timeframe refusal (the bug)
     from api.services import conversation_preflight as cp
-    assert cp.check(ask, {"sym": "AAPL", "tf": "D"})["gate"] == cp.GATE_TIMEFRAME
+    assert cp.check(ask, {"sym": "AAPL", "tf": "D"}) is None
 
 
 # 2026-12-07 diag 262168a: a bare lowercase m is ambiguous (months or minutes); only words that say minutes refuse

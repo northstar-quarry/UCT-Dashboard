@@ -42,6 +42,8 @@
 // high are SCREENSHOT questions and are owed against the real chart.
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { refusalWords, refusedBecause } from '../scriptRefusalWords'
 import ChartPane from '../../pane/ChartPane'
 import * as engineRegistry from '../../engine/nativeRegistry'
 import { addInstance } from '../../engine/instanceControls'
@@ -107,12 +109,18 @@ export default function MemberPane({
   onAttachCopy = null,
   copyLabel = null,
   onDocument = null,
+  // ⭐⭐ (2026-12-12) `{save, why}`, two elements of the host's footer: this pane's own save is drawn THERE. ⚰️ It sat under the
+  // chart, 480px below the window's bottom edge, while the footer showed another save that was always grey. `null`: in place.
+  foot = null,
+  // told whether this pane draws the script at all: the host never reads the flag a second time
+  onLive = null,
 }) {
   // ⛔ FIRST, AND BEFORE ANY BUILD. Reading the flag after `memberPaneDefinition`
   // would translate a member's script on a build that may not show it — work
   // nobody asked for, on the render path.
   const enabled = memberPaneEnabled()
   const live = !!(enabled && sym && tf && source)
+  useEffect(() => { if (typeof onLive === 'function') onLive(live) }, [live, onLive])
 
   // ⭐⭐ THE BAR COUNT IS A DISCLOSURE, NOT DIAGNOSTICS.
   // `_requirement_tags.window_dependent.why_the_pane_may` is the reason the pane
@@ -399,17 +407,122 @@ export default function MemberPane({
   const checking = building ? (
     <p data-testid="pine-member-pane-building" role="status" className={styles.building}><CheckingLine elapsedMs={buildingFor} /></p>
   ) : null
+  // ── THE SAVE: what stands beside it (the repaint tick, what "kept drawn bar by bar" means, an error), and the buttons ──
+  const notReady = attach.state === 'busy' || !addReady({ built, building, doorSource, source })
+  const refused = !!(built && !built.ok)
+  const cannotKeep = !!(built && built.ok && built.saveable !== false && oversize && !oversize.saveAs)
+  const offered = !!(onAttach && built && built.ok && keptForAdd(built))
+  // ⛔ WHY IT CANNOT BE PRESSED, beside it. One of these is said whenever the button is grey.
+  const whyNot = refused ? refusedBecause(built.reason)
+    : cannotKeep ? null
+      : (!built || building || !stored) ? 'Checking this script…'
+        : !offered ? 'This script can be previewed here, but not saved.'
+          : (needsAck && !acked) ? 'Tick the box to add it.' : null
+  const saveNotes = (
+    <>
+      {/* ⭐⭐ ITEM 2 — A PREVIEW THE STORE CANNOT HOLD: Add refused up front, by name, and no control to press. */}
+      {onAttach && cannotKeep && (
+        <p data-testid="pine-member-pane-keep-refusal" role="status">{withoutGuardIds(oversize.refusal)}</p>
+      )}
+      {offered && (
+        <>
+          {/* ⭐⭐ ITEM 2 — …or kept drawn bar by bar, and what that means said BEFORE the member confirms. */}
+          {oversize && oversize.saveAs && (
+            <div data-testid="pine-member-pane-keep">
+              <p>{oversize.saveAs.lead}</p>
+              <ul className={styles.notes}>
+                {(oversize.saveAs.notes || []).map((n) => <li key={n.name}>{withoutGuardIds(n.note)}</li>)}
+                {oversize.saveAs.forming && <li key="forming">{oversize.saveAs.forming}</li>}
+                {oversize.saveAs.budget && <li key="budget" data-testid="pine-member-pane-keep-budget">{oversize.saveAs.budget}</li>}
+              </ul>
+            </div>
+          )}
+          {needsAck && (
+            <>
+              <p data-testid="pine-member-pane-repaint-note">This script can repaint recent signals.</p>
+              <label className={sheetStyles.ack}>
+                <input
+                  type="checkbox"
+                  checked={acked}
+                  onChange={(e) => setAcked(e.target.checked)}
+                  data-testid="pine-member-pane-repaint-ack"
+                />
+                <span>I understand this indicator may repaint</span>
+              </label>
+            </>
+          )}
+        </>
+      )}
+    </>
+  )
+  const buttons = (
+    <>
+          <button
+            type="button"
+            className={foot ? sheetStyles.saveBtn : styles.attach}
+            data-testid="pine-member-pane-attach-button"
+            disabled={notReady || (needsAck && !acked)}
+            onClick={doAttach}
+          >
+            {attach.state === 'busy' ? (onAttachCopy ? 'Saving…' : 'Adding…') : attachLabel}
+          </button>
+          {onAttachCopy && copyLabel && (
+            <button
+              type="button"
+              className={foot ? sheetStyles.ghostBtn : styles.attach}
+              data-testid="pine-member-pane-attach-copy"
+              disabled={notReady || (needsAck && !acked)}
+              onClick={doAttachCopy}
+            >
+              {copyLabel}
+            </button>
+          )}
+    </>
+  )
+  const saveStatus = (
+    <>
+          {attach.state === 'busy' && attach.checking && (
+            <span className={styles.attachOk} role="status" data-testid="pine-member-pane-attach-checking">
+              Checking this script before it is added…
+            </span>
+          )}
+          {attach.state === 'done' && (
+            <span className={styles.attachOk} role="status">
+              {doneLabel}
+            </span>
+          )}
+          {attach.state === 'error' && attach.error && (
+            <span className={styles.attachErr} role="alert">{attach.error}</span>
+          )}
+    </>
+  )
+  const inFoot = foot && foot.save && onAttach ? (
+    <>
+      {createPortal(
+        <div className={styles.foot} {...(offered ? { 'data-testid': 'pine-member-pane-attach' } : {})}>
+          {saveNotes}
+          {saveStatus}
+          <div className={styles.footButtons}>
+            {offered ? buttons
+              : <button type="button" className={sheetStyles.saveBtn} data-testid="pine-member-pane-attach-button" disabled>{attachLabel}</button>}
+          </div>
+        </div>, foot.save)}
+      {foot.why && whyNot && createPortal(<span data-testid="pine-member-pane-why-not">{whyNot}</span>, foot.why)}
+    </>
+  ) : null
+
   // ⭐ A REFUSAL IS A SENTENCE, NEVER A BLANK. `paneGate` already produced one;
   // this renders it verbatim rather than inventing a second wording.
   if (built && !built.ok) {
     return (
       <>
-        <div data-testid="pine-member-pane-refusal" role="status">{withoutGuardIds(built.reason)}</div>
+        <div data-testid="pine-member-pane-refusal" role="status">{refusalWords(withoutGuardIds(built.reason))}</div>
         {checking}
+        {inFoot}
       </>
     )
   }
-  if (!stored) return checking
+  if (!stored) return inFoot ? <>{checking}{inFoot}</> : checking
 
   return (
     <div data-testid="pine-member-pane" data-def-id={defId}>
@@ -447,70 +560,11 @@ export default function MemberPane({
           door for it (`api/services/runtime_definitions.py`), and while that door
           is switched off its refusal sentence is rendered verbatim below.
           `saveable: false` still hides the button for any document that says so. */}
-      {/* ⭐⭐ ITEM 2 — A PREVIEW THE STORE CANNOT HOLD: Add refused up front, by name, and no control to press. */}
-      {onAttach && built && built.saveable !== false && oversize && !oversize.saveAs && (
-        <p data-testid="pine-member-pane-keep-refusal" role="status">{withoutGuardIds(oversize.refusal)}</p>
-      )}
-      {onAttach && keptForAdd(built) && (
-        <div data-testid="pine-member-pane-attach">
-          {/* ⭐⭐ ITEM 2 — …or kept drawn bar by bar, and what that means said BEFORE the member confirms. */}
-          {oversize && oversize.saveAs && (
-            <div data-testid="pine-member-pane-keep">
-              <p>{oversize.saveAs.lead}</p>
-              <ul className={styles.notes}>
-                {(oversize.saveAs.notes || []).map((n) => <li key={n.name}>{withoutGuardIds(n.note)}</li>)}
-                {oversize.saveAs.forming && <li key="forming">{oversize.saveAs.forming}</li>}
-                {oversize.saveAs.budget && <li key="budget" data-testid="pine-member-pane-keep-budget">{oversize.saveAs.budget}</li>}
-              </ul>
-            </div>
-          )}
-          {needsAck && (
-            <>
-              <p data-testid="pine-member-pane-repaint-note">This script can repaint recent signals.</p>
-              <label className={sheetStyles.ack}>
-                <input
-                  type="checkbox"
-                  checked={acked}
-                  onChange={(e) => setAcked(e.target.checked)}
-                  data-testid="pine-member-pane-repaint-ack"
-                />
-                <span>I understand this indicator may repaint</span>
-              </label>
-            </>
-          )}
-          <button
-            type="button"
-            className={styles.attach}
-            disabled={attach.state === 'busy' || !addReady({ built, building, doorSource, source }) || (needsAck && !acked)}
-            onClick={doAttach}
-          >
-            {attach.state === 'busy' ? (onAttachCopy ? 'Saving…' : 'Adding…') : attachLabel}
-          </button>
-          {onAttachCopy && copyLabel && (
-            <button
-              type="button"
-              className={styles.attach}
-              data-testid="pine-member-pane-attach-copy"
-              disabled={attach.state === 'busy' || !addReady({ built, building, doorSource, source }) || (needsAck && !acked)}
-              onClick={doAttachCopy}
-            >
-              {copyLabel}
-            </button>
-          )}
-          {attach.state === 'busy' && attach.checking && (
-            <span className={styles.attachOk} role="status" data-testid="pine-member-pane-attach-checking">
-              Checking this script before it is added…
-            </span>
-          )}
-          {attach.state === 'done' && (
-            <span className={styles.attachOk} role="status">
-              {doneLabel}
-            </span>
-          )}
-          {attach.state === 'error' && attach.error && (
-            <span className={styles.attachErr} role="alert">{attach.error}</span>
-          )}
-        </div>
+      {inFoot || (
+        <>
+          {saveNotes}
+          {offered && <div data-testid="pine-member-pane-attach">{buttons}{saveStatus}</div>}
+        </>
       )}
     </div>
   )
