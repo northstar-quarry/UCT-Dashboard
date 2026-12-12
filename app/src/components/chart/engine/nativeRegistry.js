@@ -2330,6 +2330,8 @@ export function runtimeObjectsWithheld(def, cols) {
  * @returns {{guard: string, sentence: string} | null}
  */
 export function runtimeRunStopOf(def, cols) {
+  // ⭐⭐ (2026-12-12) a JavaScript indicator's refusal is said on the same strip (`jsLane/scriptStops.js`)
+  if (def && def.compute && def.compute.kind === 'script') return _scriptLane && _scriptLane.stopOf ? _scriptLane.stopOf(def, cols) : null
   if (!def || !def.compute || def.compute.kind !== 'runtime' || !cols) return null
   // ⭐ (e85) a wait is not a stop (`runtimeRunWaitingOf` says it)
   if (cols[RUNTIME_WAITING_KEY]) return null
