@@ -1603,7 +1603,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
-            parts = picture_parts.parts_of(answer) if picture else []
+            parts = picture_parts.parts_of(answer)   # (2026-12-11, fix lane G) every build's ledger
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                     **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},

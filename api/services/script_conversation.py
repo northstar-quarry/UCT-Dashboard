@@ -1143,7 +1143,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
         facts = door_self_verify.public_facts(verdict)
-        parts = picture_parts.parts_of(answer) if picture else []
+        parts = picture_parts.parts_of(answer)   # (2026-12-11, fix lane G) every build's ledger, not only a picture's
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                 **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
                 "script": script_out,
