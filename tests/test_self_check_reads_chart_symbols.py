@@ -24,12 +24,16 @@ def rows(n=40, t0=1_750_000_000, px=10.0):
 
 @pytest.fixture
 def no_vendor(monkeypatch):
+    asked = []          # ⛔ recorded, not only raised: `read_other` takes any failure as "not read", an alarm included
+
     def boom(*a, **k):
+        asked.append(a)
         raise AssertionError("a self-check called a vendor")
     for name in ("_refresh", "_refresh_in_request", "_kick_bg_refresh"):
         monkeypatch.setattr(index_bars, name, boom)
     from api.services.cache import cache
     monkeypatch.setattr(cache, "get", lambda k: None)
+    return asked
 
 
 @pytest.mark.parametrize("spelled", ["CBOE:VIX", "VIX", "^VIX"])
@@ -43,6 +47,7 @@ def test_an_index_is_read_under_every_name_the_chart_takes(monkeypatch, no_vendo
 def test_an_index_this_server_does_not_hold_is_not_read_and_no_vendor_is_asked(monkeypatch, no_vendor):
     monkeypatch.setattr(index_bars, "_load_disk", lambda sym, tf: None)
     assert dsv.read_other("CBOE:VIX", "D", 30) == []
+    assert no_vendor == [], "a check asked the vendor"
 
 
 def test_a_uct_breadth_series_is_the_published_record_an_indicator_reads(monkeypatch):
