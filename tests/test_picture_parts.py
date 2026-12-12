@@ -29,6 +29,13 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, LINE_ONLY, ask, model  # noqa: F401
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def the_older_picture_steps(monkeypatch):
+    """This file holds the older picture steps, kept behind `DOOR_PICTURE_SIMPLE=0`."""
+    from api.services import picture_parts
+    monkeypatch.setattr(picture_parts, "SIMPLE", False)
+
 BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
          "bar.box('g', bar.index - 2, bar.high, bar.index, bar.low, { border: '#26a69a', extend: 'right' }); "
          "return { a: bar.close } } })")
@@ -105,9 +112,7 @@ def test_both_script_lanes_read_the_shape_rule_and_the_formula_lane_does_not():
     assert door_build_rules.SHAPE_RULE in sjs.system_blocks()[0]["text"]
 
 
-def test_both_script_tools_take_parts_and_the_picture_note_says_core_first():
-    assert sc.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
-    assert sjs.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
+def test_the_picture_note_says_core_first():
     assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
 
 
@@ -896,3 +901,31 @@ def test_the_formula_lane_reads_the_named_note_off_the_plan_it_was_handed():
     from api.services import definition_conversation as dconv
     src = inspect.getsource(dconv._converse_turn)
     assert "named_note(picture.get(\"plan\") or trace.get(\"picture_plan_read\"))" in src
+
+
+def test_the_simple_path_makes_the_ordinary_build_call_alone(conv, clean_env, model, vision_on, lane, monkeypatch):
+    """The default: no parts call, no review, no compare, no repair of the parts, and no "Not drawn yet" line."""
+    monkeypatch.setattr(pp, "SIMPLE", True)
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, TABLE, LABELS_LATER])])      # a table said drawn and not drawn
+    r = ask(conv, image=PICTURE)
+    assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
+    assert client.plan_calls == [] and client.compare_calls == []
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"] and "next_step" not in r
+    assert pp.PICTURE_CORE_RULE not in sc.script_picture_note() and pp.PICTURE_FIDELITY_RULE in sc.script_picture_note()
+    monkeypatch.setattr(pp, "SIMPLE", False)
+    assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
+
+
+@pytest.mark.parametrize("setting, simple", [(None, True), ("", True), ("1", True), ("0", False), (" 0 ", False)])
+def test_the_simple_path_is_the_default_and_only_0_brings_the_older_steps_back(setting, simple):
+    """Read at import, where the two script tools' schemas are built: only the older steps ask for `parts`."""
+    import os
+    import subprocess
+    import sys
+    code = ("from api.services import picture_parts as pp, script_js_conversation as j, script_conversation as s\n"
+            "print(pp.SIMPLE, *['parts' in m.TOOL['input_schema']['properties'] for m in (j, s)])")
+    env = {k: v for k, v in os.environ.items() if k != "DOOR_PICTURE_SIMPLE"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         env=env if setting is None else {**env, "DOOR_PICTURE_SIMPLE": setting})
+    assert out.stdout.split()[-3:] == [str(simple), str(not simple), str(not simple)], (out.stdout[-200:], out.stderr[-400:])

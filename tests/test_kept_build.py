@@ -21,6 +21,13 @@ from tests.test_ai_edit_script_indicators import (ACCEPTS_JS, RANGE_JS, ask, lan
 from tests.test_p2_truth_server import conv, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def the_older_picture_steps(monkeypatch):
+    """This file holds the older picture steps, kept behind `DOOR_PICTURE_SIMPLE=0`."""
+    from api.services import picture_parts
+    monkeypatch.setattr(picture_parts, "SIMPLE", False)
+
 BUILT = {"ok": True, "reply": "A line.", "turn": "patch"}
 RAN = dsv.Verdict(ran=True)
 FAILS = dsv.Verdict(ran=True, findings=[dsv.Finding("runtime-error", "It stops on your chart.", "it raised")])
