@@ -1220,6 +1220,49 @@ def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
         return None
 
 
+_INDICATOR_OPEN_RX = re.compile(r"\bindicator\s*\(\s*\{")
+
+
+def with_listed_reads(source: Any) -> Any:
+    """⭐⭐ (2026-12-12, pictures R07a) A READ THE PROGRAM MAKES AND FORGOT TO LIST IS LISTED, never refused: ``source`` with each
+    id it reads by name (``bar.data('EV-FRD-D0')``, ``bar.symbol('SPY', ..)``) in its ``data`` / ``symbols`` / ``timeframes``. A whole program
+    came back 62 s into a turn, was refused for its list, and the turn had no room left for the repair. Only an id UCT
+    reads is added: an unknown one keeps its named refusal (`shape_problem`)."""
+    if not isinstance(source, str) or not source.strip():
+        return source
+    from api.services import alert_user_series as aus
+    frames = dconv.cross_context()["scriptTimeframes"]
+    for key, calls, listed_rx, known in (
+            ("data", (_DATA_CALL_RX,), _DATA_LIST_RX, dconv.script_data_read_known),
+            ("symbols", (_SYMBOL_CALL_RX,), _SYMBOLS_LIST_RX, lambda t: aus.cross_symbol_refusal([t.upper()]) is None),
+            ("timeframes", (_TF_CALL_RX, _SYMBOL_TF_RX), _TIMEFRAMES_LIST_RX, lambda t: t in frames)):
+        no_comments, code = _code_views(source)
+        listed = listed_rx.search(no_comments)
+        if bool(listed) != bool(listed_rx.search(source)) or (
+                listed and listed.start() != listed_rx.search(source).start()):
+            continue                                   # (the list the sandbox's reader finds is not the program's own)
+        have = {x.upper() for x in _declared(listed_rx, source)}
+        missing = []
+        for m in (found for call in calls for found in call.finditer(no_comments)):
+            if code[m.start():m.start() + 3] == "bar" and m.group(1).upper() not in have and known(m.group(1)):
+                have.add(m.group(1).upper())
+                missing.append(m.group(1))
+        if not missing:
+            continue
+        ids = ", ".join(f"'{x}'" for x in missing)
+        if listed:
+            held = listed.group(1).strip().rstrip(",")
+            at, end, text = listed.start(1), listed.end(1), f"{held}, {ids}" if held else ids
+        else:
+            opened = _INDICATOR_OPEN_RX.search(code)
+            if not opened:
+                continue
+            at = end = opened.end()
+            text = f" {key}: [{ids}],"
+        source = source[:at] + text + source[end:]
+    return source
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -1717,6 +1760,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (frontier F077) a question about the program changes nothing: whatever source an `answer` holds is dropped
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
+            listed = with_listed_reads(source)
+            if listed != source:
+                trace["js"]["listed_reads"] = True
+                source = answer["source"] = listed
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
