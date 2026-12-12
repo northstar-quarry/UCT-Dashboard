@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Panel controls for per-bar colours, gradient fill and bgcolor / barcolor (visual step 17, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "PG-1",
+      "mutant": "the per-bar switch does not reach the drawn output",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (oneColour) delete next.colorMode\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-2",
+      "mutant": "the member gradient does not reach the band",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "  if (ownGradient) next.fill = { ...plot.fill, gradient: ownGradient }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-3",
+      "mutant": "the gradient span ignores the band opacity",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "    topColor: fillPaint(g.topColor, opacity) || g.topColor,",
+      "to": "    topColor: g.topColor,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-4",
+      "mutant": "the gradient span reads only the upper edge",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "  for (const col of [upper, lower]) {",
+      "to": "  for (const col of [upper]) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-5",
+      "mutant": "paint opacity is not applied",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "  if (!look || look.opacity === null || !Array.isArray(colours)) return colours",
+      "to": "  return colours",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-6",
+      "mutant": "paint opacity turns na into a colour",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "(c == null || isNaColour(c) ? c : (withAlphaByte(c, look.opacity) || c))",
+      "to": "(withAlphaByte(c, look.opacity) || c)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-7",
+      "mutant": "the paint writer accepts any opacity",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "field === 'opacity' ? (v) => PAINT_OPACITY_CHOICES.includes(v) : null",
+      "to": "field === 'opacity' ? (v) => typeof v === 'number' : null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-8",
+      "mutant": "the paint writer ignores which kinds the script paints",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "  if (!def || !Array.isArray(def.paints) || !def.paints.some((p) => p && p.kind === kind)) return cs\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-9",
+      "mutant": "gradient accepts a malformed colour",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "    && isPlotColor(v.top) && isPlotColor(v.bottom))",
+      "to": "    && typeof v.top === 'string' && typeof v.bottom === 'string')",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-10",
+      "mutant": "the gradient switch starts opaque at the bottom",
+      "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+      "from": "{ top: base, bottom: `${base}00` }",
+      "to": "{ top: base, bottom: base }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    },
+    {
+      "id": "PG-11",
+      "mutant": "presentedPlot allocates when nothing is stored",
+      "file": "app/src/components/chart/engine/presentation.js",
+      "from": "    && !oneColour && !ownGradient) return plot",
+      "to": "    && !oneColour && !ownGradient && false) return plot",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/paintsGradientInspector.test.jsx",
+      "expectRed": "failed"
+    }
+  ]
+}

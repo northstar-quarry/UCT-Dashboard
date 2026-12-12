@@ -85,7 +85,9 @@ import { PLOT_STYLES, resolvePlotStyle, DOT_SIZES, DEFAULT_DOT_SIZE, storedDotSi
          DEFAULT_LINE_WIDTH_CHOICE, DEFAULT_LINE_STYLE_CHOICE, plotLineStyleEditable,
          plotLineWidthEditable, plotOpacityEditable, PLOT_OPACITY_CHOICES,
          plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES, isMarkerText,
-         isPlotColor, plotColorEditable, PLOT_PRECISION_CHOICES, PLOT_VALUE_FORMAT_CHOICES } from './presentation'
+         isPlotColor, plotColorEditable, PLOT_PRECISION_CHOICES, PLOT_VALUE_FORMAT_CHOICES,
+         plotPerBarColorEditable, plotFillGradientEditable, isFillGradientChoice,
+         PAINT_LOOK_KINDS, PAINT_OPACITY_CHOICES } from './presentation'
 import { CALC_TIMEFRAMES, normalizeVisibility } from './instanceTimeframe'
 import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
@@ -1487,7 +1489,7 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
 }
 
 export function setInstancePlotLook(cs, instanceId, plotKey, field, value, registry) {
-  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow'].includes(field)) return cs
+  if (!['lineWidth', 'opacity', 'markerShape', 'markerPosition', 'color', 'precision', 'hidden', 'valueFormat', 'markerText', 'glow', 'perBarColor', 'fillGradient'].includes(field)) return cs
   return writePlotEntry(cs, instanceId, plotKey, field, value, registry)
 }
 
@@ -1505,6 +1507,47 @@ const PLOT_ENTRY_RULES = {
   markerPosition: { ok: (v) => MARKER_POSITION_CHOICES.includes(v), editable: (def, plot) => plotMarkerEditable(def, plot) },
   markerText: { ok: (v) => isMarkerText(v), editable: (def, plot) => plotMarkerEditable(def, plot) },
   opacity: { ok: (v) => PLOT_OPACITY_CHOICES.includes(v), editable: (def, plot) => plotOpacityEditable(def, plot) },
+  // ⭐ visual step 17 — only `false` is stored (per-bar colours on is the absent key)
+  perBarColor: { ok: (v) => v === false, editable: (def, plot) => plotPerBarColorEditable(def, plot) },
+  fillGradient: { ok: (v) => isFillGradientChoice(v), editable: (def, plot) => plotFillGradientEditable(def, plot) },
+}
+
+/**
+ * ⭐ visual step 17 — the member's Show / Opacity for an instance's `bgcolor` or `barcolor` paints
+ * (`presentation.paints[kind]`). `field` is `hidden` (only `true` is stored) or `opacity` (one of
+ * `PAINT_OPACITY_CHOICES`); `null` clears it. Nothing stored is the script's own painting, exactly.
+ */
+export function setInstancePaintLook(cs, instanceId, kind, field, value, registry) {
+  if (!cs || typeof cs !== 'object' || !PAINT_LOOK_KINDS.includes(kind)) return cs
+  const okField = field === 'hidden' ? (v) => v === true : field === 'opacity' ? (v) => PAINT_OPACITY_CHOICES.includes(v) : null
+  if (!okField) return cs
+  const clear = value === null || value === undefined || value === ''
+  if (!clear && !okField(value)) return cs
+  const inst = findInstance(cs, instanceId)
+  if (!inst) return cs
+  const def = resolveRegistry(registry)(inst.defId)
+  if (!def || !Array.isArray(def.paints) || !def.paints.some((p) => p && p.kind === kind)) return cs
+  const presentation = { ...(inst.presentation || {}) }
+  const paints = { ...(presentation.paints || {}) }
+  const entry = { ...(paints[kind] || {}) }
+  if (clear) {
+    if (!Object.prototype.hasOwnProperty.call(entry, field)) return cs
+    delete entry[field]
+  } else {
+    if (entry[field] === value) return cs
+    entry[field] = value
+  }
+  if (Object.keys(entry).length) paints[kind] = entry
+  else delete paints[kind]
+  if (Object.keys(paints).length) presentation.paints = paints
+  else delete presentation.paints
+  const next = cs.indicatorInstances.map((i) => {
+    if (!i || i.instanceId !== instanceId) return i
+    if (Object.keys(presentation).length) return { ...i, presentation }
+    const { presentation: _drop, ...rest } = i
+    return rest
+  })
+  return withInstances(cs, next, registry)
 }
 
 function writePlotEntry(cs, instanceId, plotKey, field, value, registry) {

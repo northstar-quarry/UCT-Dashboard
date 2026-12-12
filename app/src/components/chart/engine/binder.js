@@ -71,7 +71,7 @@ import { paneMode, paneStretchPlan, paneHeightMismatch } from './paneLayout'
 import { createFillPrimitive, createFillLayerGroup } from './fillPrimitive'
 import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, applyAxisTenancy } from './placement'
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
-import { opaqueOf } from '../designTokens'
+import { opaqueOf, withAlphaByte } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
 import { createGlowPrimitive } from './glowPrimitive'
@@ -116,7 +116,7 @@ import { economicMeta } from './economicSeries'
 import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundamentalFormat'
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
-import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
+import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotFillGradientOverride, paintLookOf } from './presentation'
 import { splitGapRuns, hasPitLineage, isConnectedPool, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
@@ -618,6 +618,13 @@ export function paintRenderColours(paint, colours, n) {
     out[j] = from >= 0 && from < n ? colours[from] : null
   }
   return out
+}
+
+/** ⭐ visual step 17 — a paint's colours under the member's Opacity (`paintLookOf`): each colour's
+ *  alpha multiplied; `na` stays `na`. No opacity stored ⇒ the very same array. */
+export function memberPaintColours(colours, look) {
+  if (!look || look.opacity === null || !Array.isArray(colours)) return colours
+  return colours.map((c) => (c == null || isNaColour(c) ? c : (withAlphaByte(c, look.opacity) || c)))
 }
 
 export function paintColoursFor(paint, instanceId, columns, n, { unknownNone = false } = {}) {
@@ -1568,7 +1575,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const computed = paintColoursFor(withPackedTheme(p, chartThemeOf(ctx.cs)), inst.instanceId, columns, n,
           { unknownNone: unknownColourRule(def) })
         if (!computed) return
-        const colours = paintRenderColours(p, computed, n)
+        // ⭐ visual step 17 — the member's Show / Opacity for this instance's backgrounds or bar colours
+        const look = paintLookOf(inst, p.kind)
+        if (look && look.hidden) return
+        const colours = memberPaintColours(paintRenderColours(p, computed, n), look)
         if (p.kind === 'bgcolor') {
           if (!host || typeof host.attachPrimitive !== 'function') return
           const key = `${inst.instanceId}#${i}`
@@ -3586,7 +3596,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           h.setOptions({
             upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: hc.color, opacity: hc.opacity,
-            gradient: (hp.fill && hp.fill.gradient) || null,
+            gradient: plotFillGradientOverride(b.inst, hp) || (hp.fill && hp.fill.gradient) || null,
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
             colors: displacedColumn(bandColoursFor(hp, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs)),
@@ -3918,7 +3928,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         h.setOptions({
           upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
           color: hc.color, opacity: hc.opacity,
-          gradient: (hp.fill && hp.fill.gradient) || null,
+          gradient: plotFillGradientOverride(inst, hp) || (hp.fill && hp.fill.gradient) || null,
           colors: displacedColumn(bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, def, inst.inputs)),
         })
         kept.set(hp.key, h)
