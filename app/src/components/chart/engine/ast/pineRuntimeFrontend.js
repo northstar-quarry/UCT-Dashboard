@@ -4976,6 +4976,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  qualify — but routing it there needs the graph-vs-runtime differential to
    *  cover the seam, so correctness comes first and the classification is kept
    *  ready rather than acted on. */
+  /** Slots made by the twin rule at the ordinary binding (a top-level `ta.barssince` / `ta.valuewhen` / `fixnan`), and
+   *  whether the question being asked looks past them (`drawnByHost`, below). */
+  const twinSlots = new Set()
+  let pastTwinSlots = false
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     // ⭐ engine 83 (WS-C M5) — a constant offset past the columnar lane's lookback cap is read here
@@ -4996,7 +5000,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const lenNode = given.length === 2 ? given[1] : (given.length === 1 ? given[0] : null)
       if (lenNode && given.length === 2 && !constValueOf(lenNode, scope)) return true
     }
-    if (node.type === 'name' && scope.lookup(node.name) !== null) return true
+    if (node.type === 'name' && scope.lookup(node.name) !== null && !(pastTwinSlots && twinSlots.has(scope.lookup(node.name)))) return true
     // Inside a function, a GLOBAL mutable name must also reach the runtime path
     // — only so it can be refused precisely there.
     if (node.type === 'name' && guardOuter && guardOuter.lookup(node.name) !== null) return true
@@ -16818,8 +16822,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // RT5: under `objectsInRun` a TOP-LEVEL binding that carries history is a
         // SLOT, evaluated on every bar where it is written, never a macro that a
         // block would expand (and so evaluate) only on the bars the block runs.
-        if (!mutable && !isCollection && !readsSlot(value, scope) && !holdsRunObject(value)
-          && !topLevelHistory(value)) {
+        // ⛔⛔ 2026-12-12 — AND IN EVERY BUILD, A BINDING THAT HOLDS A CALL THIS LANE STEPS ITSELF (`holdsPineTwin`:
+        // `ta.barssince`, `ta.valuewhen`, `fixnan`) IS A SLOT. ⚰️ LIVE FAULT: `n = ta.barssince(newDay)` at the top, read
+        // only in `if c` / `v := n`, was a macro, so each read in the block was a call of its own that stepped only on the
+        // bars the block ran: it never saw the event, and the column was blank or wrong with nothing said (RDDT 1D:
+        // `ta.barssince` 24 of 324 runs, `ta.valuewhen` 109, `fixnan` 140). A `ta.sma` macro is safe: it becomes a column,
+        // which holds every bar's value wherever it is read.
+        // ⛔ a drawing the HOST object pass owns (`b = c ? box.new(bar_index[n], …) : na`, with `n` such a slot) stays the
+        // macro it was: this build never lowers it, and asking for its value is `runtime:object-op`
+        const drawnByHost = () => {
+          if (!objectPassOwnsDrawing || !holdsObjectCall(value)) return false
+          pastTwinSlots = true
+          try { return !readsSlot(value, scope) } finally { pastTwinSlots = false }
+        }
+        if (!mutable && !isCollection && !holdsRunObject(value) && !topLevelHistory(value)
+          && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
           // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
           const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
@@ -16828,6 +16845,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           continue
         }
         const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))
+        if (!mutable && holdsPineTwin(value)) twinSlots.add(slot)
         // ⭐ W6-T3a — typed at the binding, as the `var` branch is (`bindSlotTy`).
         bindSlotTy(slot, value, scope, toks, eq)
         // ⭐⭐ W4-T9 — a frame local bound once to arithmetic over the frame is
