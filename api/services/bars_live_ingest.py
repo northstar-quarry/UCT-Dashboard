@@ -8,7 +8,9 @@ when `BARS_UNIVERSE_STREAM_ENABLED=1` and hands every AM event to `on_am` here.
 
 Cost on the shared event loop: `on_am` is a dict update per event (~10k events a
 minute in a busy session, arriving as one burst at each minute's close). The flush is
-an async HTTP POST every `BARS_LIVE_FLUSH_S`, never a thread and never a DB write.
+an async HTTP POST, never a thread and never a DB write: it leaves as soon as a new minute's
+bars arrive (FLUSH_SETTLE_S after the first one, then every FLUSH_GAP_S while more land), else
+every `BARS_LIVE_FLUSH_S` as a heartbeat (see `_wait_turn`).
 
 A bucket is forwarded as a row only if the stream saw it from its FIRST minute. The
 one bucket the socket connected inside (the BOUNDARY bucket) is forwarded as its
@@ -84,6 +86,22 @@ _repair_inflight: set[tuple[str, int]] = set()
 REPAIR_MAX_PER_PUSH = 500
 #: Buckets carried by the flush in flight (not prunable until it is acknowledged).
 _inflight: set[tuple[str, int]] = set()
+
+# ── (2026-12-11) THE PUSH LEAVES WHEN THE MINUTE'S BARS ARRIVE, NOT ON A FIXED 3 s CLOCK ─────────────────────────────────
+#: Measured on production 2026-12-11 (AM): the vendor's minute bars reach this socket 0.5-1.6 s after the minute closes,
+#: but the flush slept a FIXED FLUSH_S after every POST, so they waited 0-3 s more before leaving, and a 1m chart switch
+#: waited on the server's proof of the minute (`proof-short`) for ~5.3-5.6 s. Now the first bar of a NEW minute wakes the
+#: flush: it posts FLUSH_SETTLE_S later (the burst's first part), then, for FLUSH_FOLLOW_S, again whenever more bars are
+#: waiting, at least FLUSH_GAP_S after the previous answer. ⛔ Never flooded: one POST in flight at a time (as before), at
+#: most ~FLUSH_FOLLOW_S / FLUSH_GAP_S extra posts a minute and only while bars keep landing; after a failure, an
+#: `in_progress` answer or a CAPPED push (a backlog draining: PUSH_MAX_ROWS) the next try waits the full FLUSH_S (exactly
+#: as before); outside the window a straggler rides the FLUSH_S heartbeat (exactly as before).
+FLUSH_SETTLE_S = float(os.environ.get("BARS_LIVE_FLUSH_SETTLE_S", "0.25"))
+FLUSH_GAP_S = float(os.environ.get("BARS_LIVE_FLUSH_GAP_S", "0.25"))
+FLUSH_FOLLOW_S = float(os.environ.get("BARS_LIVE_FLUSH_FOLLOW_S", "3"))
+#: `minute_mono`: when the first bar of the newest minute arrived; `armed`: the flush is waiting inside that minute's
+#: window, so any bar wakes it; `event`/`loop`: the flush's wake (created by `_flush_loop` on its own loop).
+_wake: dict = {"minute_mono": None, "armed": False, "event": None, "loop": None, "capped": False}
 
 # ── PR B (2026-11-30 open: +2,659 late rows) ─────────────────────────────────────────────────────────────────────────
 #: The flush's HTTP read timeout. ⛔ ABOVE the bars-api follower's own forward to its leader
@@ -188,6 +206,10 @@ def on_am(sym: str, bar: dict) -> None:
         return
     if t_ms > _watermark_ms:
         _watermark_ms = t_ms
+        _wake["minute_mono"] = time.monotonic()   # a new minute's bars are arriving: the flush goes (FLUSH_SETTLE_S)
+        _signal_flush()
+    elif _wake["armed"]:
+        _signal_flush()
     _stats["events"] += 1
     if bucket < _first_full_bucket_s:
         if bucket == _b0_bucket_s:
@@ -321,6 +343,7 @@ def take_payload(max_rows: Optional[int] = None) -> dict:
     else:
         dirty = ordered
     complete = len(dirty) == len(ordered)
+    _wake["capped"] = not complete
     _send_seq += 1
     rows = []
     for sym, bucket in dirty:
@@ -494,6 +517,62 @@ def push_answered(payload: dict, reply: Optional[dict]) -> bool:
     return True
 
 
+def _signal_flush() -> None:
+    """Wake the flush (`_wait_turn`). Free when it is already woken; safe from another thread (its own loop sets it)."""
+    ev, loop = _wake["event"], _wake["loop"]
+    if ev is None or ev.is_set():
+        return
+    try:
+        here = asyncio.get_running_loop()
+    except RuntimeError:
+        here = None
+    if here is loop:
+        ev.set()
+        return
+    try:
+        loop.call_soon_threadsafe(ev.set)
+    except RuntimeError:
+        pass   # (its loop is closed: no flush to wake)
+
+
+def _has_unsent() -> bool:
+    return bool(_dirty or _b0_dirty or _repair)
+
+
+async def _wait_turn(last_end: float, backoff: bool) -> None:
+    """Return when the next push is due (see FLUSH_SETTLE_S). `last_end`: monotonic time the previous POST ended;
+    `backoff`: it failed, the tier was still applying it, or it was capped, so the next try waits the full FLUSH_S, as
+    before."""
+    if backoff:
+        await asyncio.sleep(FLUSH_S)
+        return
+    ev = _wake["event"]
+    while True:
+        now = time.monotonic()
+        m = _wake["minute_mono"]
+        follow = m is not None and now - m < FLUSH_FOLLOW_S
+        if follow and _has_unsent():
+            wait = max(0.0, m + FLUSH_SETTLE_S - now, last_end + FLUSH_GAP_S - now)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            return
+        beat = last_end + FLUSH_S - now
+        if beat <= 0:
+            return
+        if ev is None:
+            await asyncio.sleep(beat)
+            return
+        timeout = min(beat, m + FLUSH_FOLLOW_S - now) if follow else beat
+        ev.clear()
+        _wake["armed"] = follow
+        try:
+            await asyncio.wait_for(ev.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            _wake["armed"] = False
+
+
 async def _flush_loop() -> None:
     import httpx
     from api.bars_auth import bars_service_headers
@@ -502,9 +581,13 @@ async def _flush_loop() -> None:
         _log.warning("[bars-live-ingest] BARS_ORIGIN_URL unset; universe bars not forwarded")
         return
     url = f"{origin}/internal/live-bars"
+    _wake["event"] = asyncio.Event()
+    _wake["loop"] = asyncio.get_running_loop()
+    last_end, backoff = time.monotonic(), False
     async with httpx.AsyncClient(timeout=httpx.Timeout(FLUSH_TIMEOUT_S, connect=3.0)) as client:
         while True:
-            await asyncio.sleep(FLUSH_S)
+            await _wait_turn(last_end, backoff)
+            backoff = True   # (until this push is acknowledged)
             payload = next_payload()
             if payload is None:
                 continue
@@ -531,9 +614,11 @@ async def _flush_loop() -> None:
                 status = getattr(getattr(e, "response", None), "status_code", None)
                 push_failed(payload, status)
                 _note_flush_failure(e, time.monotonic() - t_post, payload)
+                last_end = time.monotonic()
                 continue
             _note_flush_ok(time.monotonic() - t_post, payload)
-            push_answered(payload, reply)
+            backoff = not push_answered(payload, reply) or bool(_wake["capped"])
+            last_end = time.monotonic()
 
 
 def start_flusher(loop: asyncio.AbstractEventLoop) -> None:
@@ -567,6 +652,7 @@ def _reset_for_tests() -> None:
     global _epoch_ms, _first_full_bucket_s, _watermark_ms, _b0_bucket_s, _epoch_flushes, _pending, _send_seq
     _pending = None
     _send_seq = 0
+    _wake.update(minute_mono=None, armed=False, event=None, loop=None, capped=False)
     _epoch_ms = _first_full_bucket_s = _b0_bucket_s = None
     _watermark_ms = 0
     _epoch_flushes = 0
