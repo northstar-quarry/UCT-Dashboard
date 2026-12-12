@@ -171,7 +171,7 @@ REPAIR1_WORKERS = int(os.environ.get("BARS_LIVE_1M_WORKERS", "4"))
 RETRY1_S = float(os.environ.get("BARS_LIVE_1M_RETRY_S", "30"))
 _s1 = {"m1_last_push_mono": None, "m1_watermark_ms": None, "m1_pushes": 0,
        "m1_rows_written": 0, "repairs_done": 0, "repairs_failed": 0, "repairs_full": 0,
-       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0}
+       "repairs_gap": 0, "repairs_tail": 0, "feed_lost": 0, "m1_unchanged": 0}
 #: Tickers repaired for tf=1 in the CURRENT epoch (covered while stream + m1 are alive).
 _covered1: set[str] = set()
 #: Tickers whose 1m history a depth repair returned in full (see LIVE_HISTORY_MAX_BARS).
@@ -183,6 +183,16 @@ _gap1_from: dict[str, int] = {}
 #: drops whole minutes in O(1) and a ticker's minutes are a walk over <= RECENT1_S/60.
 _recent1: dict[int, dict[str, tuple]] = {}
 _recent1_meta = {"n": 0, "newest": None}
+#: ⭐ (2026-12-11) THE ROW A PUSH LAST WROTE for a covered ticker's minute: minute_s -> sym -> row, the ring's own tuple
+#: (no copy). The forwarder re-sends EVERY minute of a dirty 5m bucket with each push (m1_rows: a minute lost or written
+#: over comes back with the next one), so on production 2026-12-11 the push at a bucket's 4th minute wrote 7,766 1m rows
+#: (2.2 s), ~3/4 of them byte-identical to what the previous pushes had written, and the 1m proof (`m1_watermark_ms`,
+#: set after the write) waited on all of them. A covered minute identical to the one this tier last WROTE (committed, not
+#: refused) is not written again. Still written: a changed minute, a refused one (never recorded), one whose write
+#: failed (never recorded), and every minute after the ticker's coverage ends (`_uncover1_locked` clears it, so a repair
+#: and the first push after it write in full, as before). Pruned with the ring (a minute the ring forgot is written
+#: again, as before). The 5m row (the bucket's whole OHLCV) is written on every push exactly as before.
+_written1: dict[int, dict[str, tuple]] = {}
 #: Bumped whenever an UNCOVERED ticker's stream minutes change (the repair race guard).
 _m1_ver: dict[str, int] = {}
 _urgent1: list[str] = []        # tickers a member read found uncovered
@@ -796,6 +806,8 @@ def _prune1_locked() -> None:
         if k >= floor and _recent1_meta["n"] <= RECENT1_MAX:
             break
         _recent1_meta["n"] -= len(_recent1.pop(k))
+    for k in [k for k in _written1 if k not in _recent1]:
+        del _written1[k]
 
 
 def _recent_rows1_locked(sym: str) -> list[tuple]:
@@ -845,6 +857,9 @@ def _ingest_m1_locked(payload: dict, parsed=False) -> Optional[list]:
     for sym, mts, row in parsed:
         _remember1_locked(sym, mts, row)
         if sym in _covered1:
+            if (_written1.get(mts) or {}).get(sym) == row:
+                _s1["m1_unchanged"] += 1       # this tier already wrote this exact minute (see _written1)
+                continue
             out.append((sym, mts) + row)
         elif sym in _repairing1:
             _m1_ver[sym] = _m1_ver.get(sym, 0) + 1
@@ -861,7 +876,19 @@ def _write_m1(rows: list, epoch) -> int:
         with _lock:
             if _state["epoch_ms"] != epoch:
                 return 0
-        return _write_rows("1", rows)
+        refused: set = set()
+        n = _write_rows("1", rows, refused_out=refused)
+        with _lock:
+            if _state["epoch_ms"] == epoch and None not in refused:
+                for sym, mts, *_r in rows:
+                    if sym in refused or sym not in _covered1:
+                        continue
+                    slot = _recent1.get(mts)
+                    held = slot.get(sym) if slot is not None else None
+                    # the ring's tuple, only while it still IS the row written (a newer minute since: not recorded)
+                    if held is not None and held == tuple(_r):
+                        _written1.setdefault(mts, {})[sym] = held
+        return n
 
 
 def _rewrite1(sym: str, epoch) -> int:
@@ -887,6 +914,7 @@ def _uncover1_locked() -> None:
             _gap1_from[sym] = stop if prev is None else min(prev, stop)
     again = _covered1 | _repairing1
     _covered1.clear()
+    _written1.clear()
     _s1["m1_watermark_ms"] = None
     for sym in sorted(again):
         if sym not in _queued1:
@@ -1321,9 +1349,10 @@ def _late_repair_loop() -> None:
         _late_repair_run(item)
 
 
-def _write_rows(tf: str, rows: list[tuple]) -> int:
+def _write_rows(tf: str, rows: list[tuple], refused_out: Optional[set] = None) -> int:
     """One transaction for the whole batch, through the store's own write path so the
-    impossible-bar gate still applies."""
+    impossible-bar gate still applies. `refused_out` gets the tickers the store refused a row of (None in it: the store
+    could not name them and took fewer rows than given, so no row is known written)."""
     from api.services import bars_sqlite
     from api.services.bars_fetch import _px
     by_sym: dict[str, list[dict]] = {}
@@ -1344,16 +1373,22 @@ def _write_rows(tf: str, rows: list[tuple]) -> int:
             with _lock:
                 _late["refused_tickers"] += len(refused)
         _note_written(tf, rows, skip=refused)
+        if refused_out is not None:
+            refused_out.update(refused)
         return n
     n = put(tf, by_sym)
+    whole = False
     try:
         if int(n or 0) >= len(rows):
+            whole = True
             _note_written(tf, rows)
         else:
             with _lock:
                 _late["unnamed_batches"] += 1
     except (TypeError, ValueError):
         pass
+    if refused_out is not None and not whole:
+        refused_out.add(None)
     return n
 
 
@@ -3944,7 +3979,7 @@ def _reset_for_tests() -> None:
             _state[k] = 0
         for k in _s1:
             _s1[k] = None if k in ("m1_last_push_mono", "m1_watermark_ms") else 0
-        for coll in (_covered1, _history1_complete, _gap1_from, _recent1, _m1_ver, _urgent1,
+        for coll in (_covered1, _history1_complete, _gap1_from, _recent1, _written1, _m1_ver, _urgent1,
                      _recover1, _seed1, _cov_hist, _queued1, _repairing1, _retry1_after, _eth_minute):
             coll.clear()
         _recent1_meta.update(n=0, newest=None)
