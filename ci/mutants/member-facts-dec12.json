@@ -33,8 +33,8 @@
    "id": "MF-4",
    "mutant": "the assistant is never told what to do",
    "file": "api/services/door_self_verify.py",
-   "from": "    hint = scale + (",
-   "to": "    hint = \"\" + (",
+   "from": "{hint}{_scale_hint(findings)}",
+   "to": "{hint}",
    "rail": "python -m pytest tests/test_member_facts_dec12.py -q -p no:cacheprovider -k \"THE_FINDING\"",
    "expectRed": "test_THE_FINDING_a_mixed_scale_is_told_as_a_fact_and_the_repair_still_gets_its_instruction"
   },

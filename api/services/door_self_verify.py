@@ -862,6 +862,12 @@ def member_sentence(f: Finding) -> str:
     return NOT_AS_EXPECTED
 
 
+def _scale_hint(findings: Sequence[Finding]) -> str:
+    """What the assistant is told about lines of very different sizes in one pane; "" when no check found any."""
+    from api.services import script_js_conversation as sjs
+    return f" {sjs.MIXED_SCALE_REPAIR}" if any(f.code == "mixed-scale" for f in findings) else ""
+
+
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     """The one honest line when a finding stands: what looked off, on which bars. ⭐ (2026-12-09) A drawings finding is
     ALWAYS said, in its own sentence, whatever else was found: the reply may describe a drawing the member will not see."""
@@ -876,9 +882,7 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
-    from api.services import script_js_conversation as sjs
-    scale = f" {sjs.MIXED_SCALE_REPAIR}" if any(f.code == "mixed-scale" for f in findings) else ""
-    hint = scale + (f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else "")
+    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
     if any(f.code == "state-stuck" for f in findings):
@@ -896,7 +900,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     lead = (f"UCT ran this on {_where(facts)} and it" if all(k in facts for k in ("bars", "sym", "tf"))
             else "UCT checked this against what was asked and it")    # (2026-12-10) a spec finding with no run
     return (f"[{lane}:verify] {lead} does not do what was asked: {said}. Fix exactly "
-            f"that and keep everything else.{hint}")
+            f"that and keep everything else.{hint}{_scale_hint(findings)}")
 
 
 #: (2026-12-10) the line naming what the engine could not reproduce, in the engine's own member sentences
