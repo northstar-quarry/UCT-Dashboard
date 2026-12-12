@@ -29,7 +29,7 @@ describe('the corner nobody chose', () => {
     expect(cornerFor({ size, area, marks: newest, avoid: [legend, low] })).toBe('top_center')
   })
   it('it moves only for a clear gain', () => {
-    const few = [{ x: 700, top: 20, bottom: 40 }, ...Array.from({ length: 10 }, (_, i) => ({ x: 300 + i, top: 200, bottom: 210 }))]
+    const few = [...Array.from({ length: 5 }, (_, i) => ({ x: 700 + i, top: 20, bottom: 40 })), ...Array.from({ length: 10 }, (_, i) => ({ x: 300 + i, top: 200, bottom: 210 }))]
     expect(cornerFor({ size, area, marks: few, current: 'top_right' })).toBe('top_right')
     expect(cornerFor({ size, area, marks: few })).toBe('bottom_right')
     expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), current: 'top_right' })).toBe('bottom_right')
