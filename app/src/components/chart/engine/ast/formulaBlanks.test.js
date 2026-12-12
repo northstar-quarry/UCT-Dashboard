@@ -32,11 +32,11 @@ const lowAt = (i) => {
   return s
 }
 const CASES = [
-  { name: 'days since a condition that holds a running value', tf: 'W', tree: call('cumSince', N(1), op('<=', S('close'), LOW)),
+  { name: 'days since a running value', tf: 'W', tree: call('cumSince', N(1), op('<=', S('close'), LOW)),
     want: since((i) => i >= 30 && !Number.isNaN(lowAt(i)) && BARS[i].c <= lowAt(i)) },
   { name: 'the longest wait so far', tf: 'W', tree: call('cummax', op('-', SINCE_HIGH, N(1))),
     want: (() => { let m = null; return since(high10).map((v) => { if (v !== null) m = Math.max(m ?? -Infinity, v - 1); return m }) })() },
-  { name: 'the chart\'s own week is the bar before', tf: 'W', tree: { type: 'tf', value: 'W', args: [op('*', S('close'), N(2))] },
+  { name: 'own week is the bar before', tf: 'W', tree: { type: 'tf', value: 'W', args: [op('*', S('close'), N(2))] },
     want: BARS.map((_, i) => (i ? BARS[i - 1].c * 2 : null)) },
 ]
 const run = ({ tree, tf }, over = {}) => Array.from(interpret(tree, BARS, {}, undefined, undefined, { tf, newestBarIsForming: false, ...over }), (v) => (Number.isNaN(v) ? null : v))

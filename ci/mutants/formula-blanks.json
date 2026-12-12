@@ -9,7 +9,7 @@
    "from": "node.args.forEach((a, k) => { if (!bodies.has(k)) stack.push(a) })\n  }\n  return false\n}\n\n/** ⭐⭐ C45",
    "to": "node.args.forEach((a) => { stack.push(a) })\n  }\n  return false\n}\n\n/** ⭐⭐ C45",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/formulaBlanks.test.js",
-   "expectRed": "days since a condition that holds a running value"
+   "expectRed": "days since a running value"
   },
   {
    "id": "B2",
@@ -63,7 +63,7 @@
    "from": "            stack.extend(a for k, a in enumerate(args) if k not in bodies)\n",
    "to": "            stack.extend(args)\n",
    "rail": "python -m pytest -q -p no:warnings tests/test_formula_blanks.py",
-   "expectRed": "days since a condition"
+   "expectRed": "days since a running value"
   },
   {
    "id": "B8",

@@ -1284,7 +1284,7 @@
  ],
  "cases": [
   {
-   "name": "days since a condition that holds a running value",
+   "name": "days since a running value",
    "tf": "W",
    "tree": {
     "type": "call",
@@ -1748,7 +1748,7 @@
    ]
   },
   {
-   "name": "the chart's own week is the bar before",
+   "name": "own week is the bar before",
    "tf": "W",
    "tree": {
     "type": "tf",
