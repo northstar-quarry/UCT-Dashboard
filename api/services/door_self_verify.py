@@ -78,6 +78,12 @@ CROWDED_RUN = 3.0
 PRICE_BAND_SHARE = 0.5
 #: a level may sit this share of its pane's span beyond the series' own range
 LEVEL_SLACK = 0.5
+#: ⭐⭐ (2026-12-11, lane V, dev set A aesthetics: event_memory-017 a bar count beside a percent, breadth-002 an oscillator
+#: beside its summation index, wild-003 a print count beside two ratios) two lines in ONE pane whose typical sizes differ by
+#: this factor or more share a scale they cannot both be read on: the smaller one is flattened to a line along zero
+SCALE_SPREAD = 10.0
+#: ...and an own-pane line this large prints its raw digits on the axis (volume-023: 22297738.50); it reads in K / M / B
+RAW_DIGITS_AT = 1e5
 
 #: ⭐⭐ (2026-12-10, local rig) A LINE WITH ALMOST NO VALUES IS NOT WORKING. VOL:UDR and VOL:TRIN had 3 finite values
 #: in 1,500 bars and the door said the line "plots with values". Under this share of its bars (on at least
@@ -463,6 +469,76 @@ def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequ
     return out
 
 
+#: the UNIT a line's own name says it is in, by word rules only (deterministic); None when the name does not say
+_UNIT_RX = (
+    ("percent", re.compile(r"%|\bper\s*cent\w*|\bpct\b", re.I)),
+    ("ratio", re.compile(r"\bratio\b|\b\d+(?:\.\d+)?x\b", re.I)),
+    ("count", re.compile(r"\b(?:count|number of|bars? since|days? since|sessions? since|streak|prints|tally)\b", re.I)),
+    ("money", re.compile(r"\$|\b(?:dollars?|turnover|notional)\b", re.I)),
+    ("volume", re.compile(r"\b(?:volume|shares)\b", re.I)),
+)
+
+
+def unit_of(label: Any) -> Optional[str]:
+    """The unit a line's name says (`percent`, `ratio`, `count`, `money`, `volume`), or None. The first rule that matches
+    wins, so "% of volume" is a percent and "volume per point of range" a volume."""
+    text = label if isinstance(label, str) else ""
+    for unit, rx in _UNIT_RX:
+        if rx.search(text):
+            return unit
+    return None
+
+
+def _size(vals: Sequence[float]) -> float:
+    """A line's typical size on its axis: the 90th percentile of its absolute values (robust to a spike, and an
+    oscillator around zero still has a size)."""
+    mags = sorted(abs(v) for v in vals)
+    return mags[min(len(mags) - 1, int(0.9 * len(mags)))] if mags else 0.0
+
+
+def check_units(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) In ONE own pane: two drawn lines whose names say different units (a count and a percent),
+    or whose typical sizes differ by `SCALE_SPREAD` or more, share one scale they cannot both be read on
+    (`scale-mixed`; the repair gives the odd one its own pane). The price pane is `check_scale`'s."""
+    if not isinstance(meta, Mapping) or meta.get("pane") == "price":
+        return []
+    drawn = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
+            continue
+        vals = _finite(columns.get(key))
+        if len(vals) >= 10:
+            drawn.append((key, spec, unit_of(spec.get("label")), _size(vals)))
+    for i, (ka, sa, ua, za) in enumerate(drawn):
+        for kb, sb, ub, zb in drawn[i + 1:]:
+            units_differ = ua is not None and ub is not None and ua != ub
+            big, small = max(za, zb), min(za, zb)
+            spread = big >= SCALE_SPREAD * small if small > 0 else big > 0
+            if units_differ or spread:
+                why = (f"one is a {ua} and the other a {ub}" if units_differ
+                       else f"one runs to about {big:.3g} and the other to about {small:.3g}")
+                return [Finding("scale-mixed", kb,
+                                f"`{_label(ka, sa)}` and `{_label(kb, sb)}` share one scale in the same pane but {why}, so "
+                                "one of them cannot be read; give the one in the other unit its own pane")]
+    return []
+
+
+def check_raw_digits(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-11, lane V) An own-pane line of `RAW_DIGITS_AT` or more prints its raw digits on the axis: ADVICE
+    (`Verdict.advice`), never a repair, because rescaling the numbers would change what the member reads."""
+    if not isinstance(meta, Mapping) or meta.get("pane") == "price":
+        return []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
+            continue
+        vals = _finite(columns.get(key))
+        if len(vals) >= 10 and _size(vals) >= RAW_DIGITS_AT:
+            return [Finding("raw-digits", key,
+                            f"`{_label(key, spec)}` runs to about {_size(vals):.3g}; its axis can read in K / M / B "
+                            "(the output's Format setting: Volume)")]
+    return []
+
+
 def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
     outs = _outputs(meta)
     if meta.get("pane") == "price":
@@ -664,12 +740,12 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
 
 def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`)."""
-    return check_crowded(meta, columns, intent)
+    return check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
 
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
-    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
+    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent) + check_units(meta, columns)
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
              + check_states(meta, columns, intent))
     if prefix is not None:

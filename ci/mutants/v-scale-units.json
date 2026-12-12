@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-11, lane V) Different units or sizes 10x apart on one own-pane scale are a finding (scale-mixed, repaired by its own pane); raw digits of 1e5 or more are advice for the Format setting, never a repair. Every rule, broken once, turns its rail red.",
+  "mutants": [
+    {
+      "id": "SU-1",
+      "mutant": "the units check is never run",
+      "file": "api/services/door_self_verify.py",
+      "from": "intent) + check_units(meta, columns)",
+      "to": "intent)",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_RUN_CHECKS\"",
+      "expectRed": "test_THE_RUN_CHECKS"
+    },
+    {
+      "id": "SU-2",
+      "mutant": "different units are not read as mixed",
+      "file": "api/services/door_self_verify.py",
+      "from": "            units_differ = ua is not None and ub is not None and ua != ub",
+      "to": "            units_differ = False",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_count\"",
+      "expectRed": "test_THE_FINDING_a_count"
+    },
+    {
+      "id": "SU-3",
+      "mutant": "sizes far apart are not read as mixed",
+      "file": "api/services/door_self_verify.py",
+      "from": "            spread = big >= SCALE_SPREAD * small if small > 0 else big > 0",
+      "to": "            spread = False",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_FINDING_sizes\"",
+      "expectRed": "test_THE_FINDING_sizes"
+    },
+    {
+      "id": "SU-4",
+      "mutant": "any spread at all is mixed",
+      "file": "api/services/door_self_verify.py",
+      "from": "SCALE_SPREAD = 10.0",
+      "to": "SCALE_SPREAD = 1.0",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_same_unit or test_CONTROL_the_spread\"",
+      "expectRed": "test_CONTROL_the_spread"
+    },
+    {
+      "id": "SU-5",
+      "mutant": "the price pane is checked for units",
+      "file": "api/services/door_self_verify.py",
+      "from": "    if not isinstance(meta, Mapping) or meta.get(\"pane\") == \"price\":\n        return []\n    drawn = []",
+      "to": "    drawn = []",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_the_price_pane\"",
+      "expectRed": "test_CONTROL_the_price_pane"
+    },
+    {
+      "id": "SU-6",
+      "mutant": "a percent name is not a unit",
+      "file": "api/services/door_self_verify.py",
+      "from": "    (\"percent\", re.compile(r\"%|\\bper\\s*cent\\w*|\\bpct\\b\", re.I)),\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_UNITS or test_THE_FINDING_a_count\"",
+      "expectRed": "test_THE_UNITS"
+    },
+    {
+      "id": "SU-7",
+      "mutant": "raw digits are never offered a format",
+      "file": "api/services/door_self_verify.py",
+      "from": "    return check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)",
+      "to": "    return check_crowded(meta, columns, intent)",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_raw\"",
+      "expectRed": "test_THE_ADVICE_raw"
+    },
+    {
+      "id": "SU-8",
+      "mutant": "a small line is read as raw digits",
+      "file": "api/services/door_self_verify.py",
+      "from": "        if len(vals) >= 10 and _size(vals) >= RAW_DIGITS_AT:",
+      "to": "        if len(vals) >= 10:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_a_small_line\"",
+      "expectRed": "test_CONTROL_a_small_line"
+    }
+  ]
+}
