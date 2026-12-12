@@ -687,7 +687,8 @@ rows of BOTH sessions at 1 / 5 / 15 / 30 / 60 minutes, in this same format (the 
 manifest says `"session": "eth"`, and its 60 is the extended clock grid, the chart's `60e`).
 
 - Their own manifest, `ffseed/eth/latest.json`, and builds, `ffseed/eth/<build>/<tf>.ffs` (and `.delta.ffs`, section 10).
-  `ffseed/latest.json` is not touched. Built once a session, after the main build is published.
+  `ffseed/latest.json` is not touched. Built once a session, after the main build is published, and again (2026-12-12,
+  `rebuild_due`) when the 1m post-market of their symbols is read after them or the main packs are rebuilt.
 - Only symbols proven complete for the as-of day: every entry says `complete.proven`, and a device reads no other.
 - A device takes them only with `localStorage uct.deviceStore.eth = 1` and the account showing extended hours
   (`app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).

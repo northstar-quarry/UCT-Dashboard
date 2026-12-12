@@ -7,7 +7,8 @@ included: `FFSEED_ETH_DEPTH` (1000) a symbol, for the `FFSEED_ETH_SYMBOLS` (1500
 ⛔ THEY NEVER TOUCH TODAY'S PACKS. `run_due` is called from the builder loop after its tick, does nothing until the main
 build of the session is published, and writes only under its own prefix with its own manifest (`ffseed/eth/latest.json`):
 `ffseed/latest.json` is read here and never written. The rows are read in clean child processes (as the nightly packs
-are: `ffseed_parallel`) for at most `FFSEED_ETH_DEADLINE_S` (270 s); what was not reached is left out and counted. A failed build is tried `MAX_TRIES` times a session.
+are: `ffseed_parallel`) for at most `FFSEED_ETH_DEADLINE_S` (270 s); what was not reached is left out and counted. A failed build is tried `MAX_TRIES` times a session; a
+build is made again when its rows have moved since (BUILT AGAIN, below).
 
 THE ROWS ARE THE SERVER'S. 1 / 5 / 15 / 30 are the serve path's own read and formatter (`ffseed.store_read`); the
 extended 60m is the hourly resample of the 15m rows `/api/bars` itself answers it from (`routers/bars._serve_eth_hourly`:
@@ -79,6 +80,18 @@ def universe(asof: date) -> List[str]:
 
 def deadline_s() -> int:
     return ffseed._int_env("FFSEED_ETH_DEADLINE_S", 270)
+
+
+def pack_symbols(asof: date) -> List[str]:
+    """The symbols these packs are built from (`universe`, most traded first), for the 1m post-market pass to read first
+    (ffseed_onemin THE EXTENDED PACKS' SYMBOLS FIRST); [] when off or unknown (an order only: never a reason not to read)."""
+    if not enabled():
+        return []
+    try:
+        return [str(s).upper() for s in universe(asof) if s]
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-eth] the packs' symbols could not be read (the 1m pass keeps its own order)")
+        return []
 
 
 # ── LATE REPORTS (2026-12-11): the previous session is read ONCE more ───────────────────────────────────────────────────
@@ -314,14 +327,19 @@ def _put(key: str, data: bytes, kind: str) -> bool:
     return bool(data_sync.put_bytes(key, data, kind))
 
 
-def publish(asof: date, main: dict) -> dict:
+def publish(asof: date, main: dict, need: Iterable[str] = ()) -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
-    manifest, then drop old builds. Raises when nothing is fit to publish."""
+    manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
+    the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded."""
     t0 = time.monotonic()
     base = _held()
     m, packs = build(asof)
     if not packs:
         raise ffseed.SeedBuildError("no extended-hours pack is fit to publish")
+    short = sorted(set(need) - set(packs))
+    if short:
+        raise ffseed.SeedBuildError(f"the rebuild holds no {short} pack: the packs devices hold stay")
+    m["main_build"] = main.get("build")         # the main build these follow (`rebuild_due`)
     if isinstance(main.get("splits"), dict):
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
     for tf, data in packs.items():
@@ -357,9 +375,50 @@ def prune(current: str) -> List[str]:
     return gone
 
 
+# ── BUILT AGAIN (2026-12-12): when what they were built from has moved ──────────────────────────────────────────────────
+# The packs are built once, right after the main build (about 23:00 ET). Two things then change the rows they hold, and
+# both happened to the 12-11 session, whose packs (20261212T0400Z) stayed the night's first build all weekend:
+#   * the 1m post-market. The build's own 1m pass is bounded at 21:00 ET; what it leaves is read after the packs
+#     (ffseed_onemin `pass_due`): on 12-11 from 04:31Z to 06:19Z, while the 1m pack had been refused at 04:00Z with 822
+#     symbols (floor 1,000), its rows short of the proven 5m post-market (`minutes_whole`).
+#   * a rebuild of the main packs of the same session (a force or a gated retry, after the night's pack reconcile wrote
+#     the vendor's bars into this store): 15:23Z, 17:52Z and 21:31Z on 12-12. The extended packs kept the rows before it.
+# So, in the same quiet gap, the packs are built once more (`main` once per main build, `1m` once a session, in this
+# process): `1m` when the held build has no 1m pack and the 1m post-market of every pack symbol is whole now
+# (ffseed_onemin.post_market_whole), and `main` when the main build named in the manifest (`main_build`; an older
+# manifest: any main build later than its own) is not the one published. Every proof and floor is the first build's,
+# unchanged; a rebuild that would drop a timeframe devices hold publishes nothing, and one for the 1m alone publishes
+# only with a 1m pack. Off: FFSEED_ETH_REBUILD=0.
+_rebuilt: set = set()
+
+
+def rebuild_enabled() -> bool:
+    return os.environ.get("FFSEED_ETH_REBUILD", "1").strip() != "0"
+
+
+def rebuild_due(asof: date, main: dict, held: dict, *, whole: Optional[Callable[[date, List[str]], bool]] = None
+                ) -> Optional[Tuple[str, List[str]]]:
+    """(why, the timeframes the rebuild must hold) when the held packs of `asof` are to be built again, else None."""
+    if not rebuild_enabled() or str(held.get("asof") or "") != asof.isoformat():
+        return None
+    tfs, mb = sorted((held.get("tfs") or {}).keys()), str(main.get("build") or "")
+    followed = held.get("main_build")
+    if mb and (mb != followed if followed else mb > str(held.get("build") or "")):
+        key = f"{asof.isoformat()}/main/{mb}"
+        if key not in _rebuilt:
+            return "main", tfs
+    if "1" not in tfs and f"{asof.isoformat()}/1m" not in _rebuilt:
+        from api.services import ffseed_onemin
+        whole = whole or ffseed_onemin.post_market_whole
+        if whole(asof, pack_symbols(asof)):
+            return "1m", tfs + ["1"]
+    return None
+
+
 def run_due(now: Optional[datetime] = None) -> Optional[dict]:
     """After a builder tick: build and publish the extended-hours packs of the session whose MAIN packs are published and
-    whose own are not. Only in that session's quiet gap (after it, the proofs are being written over). Never raises."""
+    whose own are not, or are to be built again (`rebuild_due`). Only in that session's quiet gap (after it, the proofs
+    are being written over). Never raises."""
     if not enabled():
         return None
     try:
@@ -370,10 +429,23 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
         return None
     try:
         ts = (now or datetime.now(timezone.utc)).timestamp()
-        if ffseed_intraday.cannot_run(asof, ts) or _tries.get(asof.isoformat(), 0) >= MAX_TRIES:
+        if ffseed_intraday.cannot_run(asof, ts):
             return None
         held = _held()
         if held and str(held.get("asof") or "") >= asof.isoformat():
+            due = rebuild_due(asof, main, held)
+            if due is None:
+                return None
+            why, need = due
+            _rebuilt.add(f"{asof.isoformat()}/{why}" + (f"/{main.get('build')}" if why == "main" else ""))
+            log.info("[ffseed-eth] building %s again (%s): held %s, main %s", asof, why, held.get("build"),
+                     main.get("build"))
+            try:
+                return publish(asof, main, need=need)
+            except ffseed.SeedBuildError as e:
+                log.warning("[ffseed-eth] not built again (%s): %s", why, e)
+                return None
+        if _tries.get(asof.isoformat(), 0) >= MAX_TRIES:
             return None
         _tries[asof.isoformat()] = _tries.get(asof.isoformat(), 0) + 1
         return publish(asof, main)
