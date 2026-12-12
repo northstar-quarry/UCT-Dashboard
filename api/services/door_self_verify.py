@@ -218,25 +218,51 @@ def _skip(v: Verdict, reason: str, detail: str = "") -> Verdict:
 CHECK_CEILING_S = 15.0
 #: checks left behind at the ceiling that have not ended yet; at this many, the next check is not started
 ABANDONED_MAX = 4
-_ABANDONED: List[threading.Thread] = []
+_ABANDONED: List[tuple] = []                           # (thread, what it checks)
+
+#: ⭐⭐ (2026-12-12, coordinator's ruling) the skips where a check was meant to run and did not finish: past the ceiling, a
+#: crash, the engine's process timed out or died (`door_verify_engine.run` answered nothing). The member is told; every
+#: other skip is a build this check does not apply to, and nothing is said.
+UNFINISHED = ("ceiling", "error", "engine:no-answer")
+SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that the signals look right."
+
+
+def unfinished(verdict: Any) -> bool:
+    """Was this check meant to run, and did it not finish?"""
+    return isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped in UNFINISHED
 
 
 def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
-    """``check(*args)`` answered within `CHECK_CEILING_S`, else a `ceiling` skip. Its thread is left to end by itself."""
-    _ABANDONED[:] = [t for t in _ABANDONED if t.is_alive()]
+    """``check(*args)`` answered within `CHECK_CEILING_S`, else a `ceiling` skip; its thread is left to end by itself. The
+    same build asked again while that thread still waits is answered at once (the formula lane asks three times a turn).
+    Every verdict carries its ``seconds``, a skip's included, and a skip's are logged."""
+    started = time.monotonic()
+
+    def closed(v: Verdict) -> Verdict:
+        if not v.ran:
+            v.seconds = round(time.monotonic() - started, 4)
+            if v.skipped:
+                logger.info("[self-verify] not run: reason=%s ms=%d", v.skipped, int(v.seconds * 1000))
+        return v
+
+    built = args[0].get("ops") if args and isinstance(args[0], Mapping) else args[:1]
+    key = (getattr(check, "__name__", ""), repr(built), repr(args[1:3]))
+    _ABANDONED[:] = [(t, k) for t, k in _ABANDONED if t.is_alive()]
+    if any(k == key for _t, k in _ABANDONED):
+        return closed(_skip(Verdict(), "ceiling", "the same check has not ended"))
     if len(_ABANDONED) >= ABANDONED_MAX:
-        return _skip(Verdict(), "ceiling", "earlier checks have not ended")
+        return closed(_skip(Verdict(), "ceiling", "earlier checks have not ended"))
     got: List[Verdict] = []
     worker = threading.Thread(target=contextvars.copy_context().run, name="door-self-verify", daemon=True,
                               args=(lambda: got.append(check(*args, **kw)),))
     worker.start()
     worker.join(CHECK_CEILING_S)
     if got:
-        return got[0]
+        return closed(got[0])
     if worker.is_alive():
-        _ABANDONED.append(worker)
-        return _skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s")
-    return _skip(Verdict(), "error")
+        _ABANDONED.append((worker, key))
+        return closed(_skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s"))
+    return closed(_skip(Verdict(), "error"))
 
 
 def skips() -> Dict[str, int]:
@@ -342,9 +368,11 @@ def with_lints(v: Verdict, lane: str, built: Any, message: Any) -> Verdict:
 
 
 def trace_skip(trace: Any, verdict: Any) -> None:
-    """Put a verdict's skip reason in a lane's trace (``verify_skipped``). Never raises."""
+    """Put a verdict's skip reason, and how long it took, in a lane's trace (``verify_skipped``, ``verify_skipped_ms``).
+    Never raises."""
     if isinstance(trace, dict) and isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped:
         trace["verify_skipped"] = verdict.skipped
+        trace["verify_skipped_ms"] = int(verdict.seconds * 1000)
 
 
 # ---------------------------------------------------------------------------------------------------------- helpers
@@ -1075,6 +1103,8 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    if unfinished(verdict):
+        return SELF_CHECK_UNFINISHED_LINE
     if verdict is None or not verdict.ran:
         return None
     if verdict.findings:
