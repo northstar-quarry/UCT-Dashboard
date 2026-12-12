@@ -18,6 +18,7 @@ by the pattern) rails all of it: the job, its place in the verdict, and `problem
 Usage:
     python tools/bars_gate_rails.py            # the gated files, space-separated (exit 1 on a problem)
     python tools/bars_gate_rails.py --check    # the problems, one per line (exit 1 if any)
+    python tools/bars_gate_rails.py --serial   # of those files, the ones that run alone afterwards (usually none)
 Pure stdlib: it reads file names only and never imports `api.*`.
 """
 from __future__ import annotations
@@ -40,6 +41,9 @@ REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.
 #: bars-reader call site and the count of modules walked, so an unrelated edit made it stale. Since schema 2 it records
 #: only which modules call the bars family and how they read it (`bars_ordinal_census.stable`), and it is gated.
 EXCLUDED: dict[str, str] = {}
+#: path -> why it runs ALONE, after the files that run side by side (`tools/ci_side_by_side.py`, 2026-12-12): it clashes with
+#: another file on the same machine. Still gated, still required to pass.
+SERIAL: dict[str, str] = {}
 
 
 def _rel(p: pathlib.Path, root: pathlib.Path) -> str:
@@ -78,6 +82,11 @@ def problems(root: pathlib.Path = REPO, excluded: dict[str, str] | None = None) 
             out.append(f"stale exclusion (no such bars rail): {path}")
         if not (isinstance(why, str) and why.strip()):
             out.append(f"an exclusion without a reason: {path}")
+    for path, why in SERIAL.items():
+        if path not in files and root == REPO:
+            out.append(f"a SERIAL file is not gated: {path}")
+        if not (isinstance(why, str) and why.strip()):
+            out.append(f"a SERIAL file without a reason: {path}")
     return out
 
 
@@ -91,7 +100,7 @@ def main(argv: list[str]) -> int:
         for p in found:
             print(f"bars_gate_rails: {p}", file=sys.stderr)
         return 1
-    print(" ".join(gated()))
+    print(" ".join(sorted(SERIAL) if "--serial" in argv else gated()))
     return 0
 
 

@@ -87,4 +87,4 @@ jobs:
           files="$(python tools/bars_gate_rails.py)"
           test -n "$files"
           echo "bars rails: $(echo "$files" | wc -w) files"
-          python -m pytest $files -q -p no:cacheprovider
+          python tools/ci_side_by_side.py pytest --groups 4 --serial "$(python tools/bars_gate_rails.py --serial)" -- $files
