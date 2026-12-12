@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Ordinary strategies on a stock whose older prices fall between ticks (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).",
+  "mutants": [
+    {
+      "id": "OG-1",
+      "mutant": "the bar is walked at its raw prices",
+      "from": "rule('B-TICK-PRICES'); return roundToTick(p) } : (p) => p",
+      "to": "rule('B-TICK-PRICES'); return p } : (p) => p",
+      "expectRed": "a stop and a target placed with the entry",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-2",
+      "mutant": "an exit already past at the entry's open waits for the path",
+      "from": "if (past.length === 1) { rule('B-PAST-AT-ENTRY')",
+      "to": "if (past.length === 9) { rule('B-PAST-AT-ENTRY')",
+      "expectRed": "a stop and a target placed with the entry",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-3",
+      "mutant": "a percent size reads the raw close",
+      "from": "      rule('B-ROUND-QTY')\n      px = roundToTick(px)\n",
+      "to": "      rule('B-ROUND-QTY')\n",
+      "expectRed": "adding to a position",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-4",
+      "mutant": "a stop entry is sized from the close",
+      "from": "let px = atLevel ? level : C[bar]",
+      "to": "let px = C[bar]",
+      "expectRed": "a breakout stop entry",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-5",
+      "mutant": "a slipped entry is sized from the close alone",
+      "from": "px = roundToTick(px + dir * slipTicks * mintick)",
+      "to": "px = roundToTick(px)",
+      "expectRed": "slippage with a percent size",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-6",
+      "mutant": "a percent commission is left out of the size",
+      "from": "px * (pctFee ? 1 + comm.value / 100 : 1)",
+      "to": "px * (pctFee ? 1 : 1)",
+      "expectRed": "leaves room for a percent commission",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-7",
+      "mutant": "an order the open fell back past fills at that open",
+      "from": "        rule('B-IMMEDIATE-MISS'); e.immediate = false\n",
+      "to": "        rule('B-IMMEDIATE-MISS')\n",
+      "expectRed": "a breakout stop entry",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-8",
+      "mutant": "the entry beside a close at one open is dropped",
+      "from": "        fresh = fillEntry(markets[0], fpx, bar, true) || null\n",
+      "to": "        fresh = null\n",
+      "expectRed": "a close and an opposite entry at one open",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-9",
+      "mutant": "a stop entry does not slip",
+      "from": "    if (o.type === 'stop') return slipped(price, o.dir)\n",
+      "to": "",
+      "expectRed": "a stop slips and a limit does not",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-10",
+      "mutant": "a stop-loss does not slip",
+      "from": "'stop'); price = slipped(price, -lo.t.dir) }",
+      "to": "'stop') }",
+      "expectRed": "slippage with a percent size",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-11",
+      "mutant": "a level a hair above a tick is the next tick",
+      "from": "    if (at !== lo.level) { rule('B-LEVEL-TICK'); lo.level = at }\n",
+      "to": "    if (at !== lo.level) rule('B-LEVEL-TICK')\n",
+      "expectRed": "a stop and a target placed with the entry",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-12",
+      "mutant": "the close fills at its raw price",
+      "from": "rule('B-TICK-PRICES'); c = roundToTick(c) }",
+      "to": "rule('B-TICK-PRICES') }",
+      "expectRed": "orders filled on the close",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-13",
+      "mutant": "the size reads the equity in the order it is shown in",
+      "from": "    return pts + capital()\n",
+      "to": "    return eq\n",
+      "expectRed": "adding to a position",
+      "file": "app/src/components/chart/engine/runtime/broker.js",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-14",
+      "mutant": "strategy values are graded at the floor for an unknown tick",
+      "from": "({ rel: REL_TOL, abs: ABS_TICK_FRACTION * tick })",
+      "to": "({ rel: REL_TOL, abs: ABS_FLOOR_UNKNOWN_SCALE })",
+      "expectRed": "a stop and a target placed with the entry",
+      "file": "tools/vendor_harness/compare.mjs",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    },
+    {
+      "id": "OG-15",
+      "mutant": "strategy values are graded loosely",
+      "from": "({ rel: REL_TOL, abs: ABS_TICK_FRACTION * tick })",
+      "to": "({ rel: REL_TOL, abs: tick })",
+      "expectRed": "a hundredth of a cent",
+      "file": "tools/vendor_harness/compare.mjs",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
+    }
+  ]
+}
