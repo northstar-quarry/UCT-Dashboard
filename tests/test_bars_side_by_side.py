@@ -74,3 +74,44 @@ def test_an_empty_list_or_an_unknown_serial_file_fails(tmp_path):
     assert _tool().run_pytest([], 4, []) == 1
     code, said = _run(tmp_path, GREEN, "--serial", "test_zzz.py")
     assert code == 1 and "test_zzz.py" in said
+
+
+# ── the second form: a job's named steps, run ahead side by side ─────────────────────────────────────────────
+
+WORKFLOW = """jobs:
+  static:
+    steps:
+      - name: setup
+        run: echo setup
+      - name: good
+        shell: python tools/ci_side_by_side.py step {0}
+        run: echo fine
+      - name: bad
+        shell: python tools/ci_side_by_side.py step {0}
+        run: |
+          echo this one is wrong
+          exit 3
+"""
+
+
+@pytest.mark.skipif(not __import__("shutil").which("bash"), reason="the runner's shell")
+def test_each_step_reports_the_result_of_its_own_command(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    (tmp_path / "w.yml").write_text(WORKFLOW, encoding="utf-8")
+    tool = _tool()
+    assert tool.run_checks(str(tmp_path / "w.yml"), "static", 4) == 0
+    said = capsys.readouterr().out
+    assert "RED " in said and "bad" in said and "2 checks in" in said and "setup" not in said
+    for text, code, word in (("echo fine\n", 0, "fine"), ("echo this one is wrong\nexit 3\n", 3, "this one is wrong")):
+        (tmp_path / "s.sh").write_text(text, encoding="utf-8")
+        assert tool.run_step(str(tmp_path / "s.sh")) == code
+        got = capsys.readouterr().out
+        assert word in got and "ran ahead" in got
+    # a command nobody ran ahead runs now, and its own failure counts
+    (tmp_path / "s.sh").write_text("exit 5\n", encoding="utf-8")
+    assert tool.run_step(str(tmp_path / "s.sh")) == 5
+
+
+def test_a_job_with_no_marked_step_fails(tmp_path):
+    (tmp_path / "w.yml").write_text("jobs:\n  static:\n    steps:\n      - name: x\n        run: echo x\n", encoding="utf-8")
+    assert _tool().run_checks(str(tmp_path / "w.yml"), "static", 4) == 1

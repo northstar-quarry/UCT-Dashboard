@@ -4,8 +4,14 @@ WHY (2026-12-12). A standard runner of a public repository has four processors a
 used one: the bars rails ran 189 test files in a row (10 to 14 minutes). The same files now run in four processes at once.
 
     python tools/ci_side_by_side.py pytest --groups 4 [--serial "a.py b.py"] -- FILE...
+    python tools/ci_side_by_side.py checks WORKFLOW.yml JOB --workers 4      # then, as each step's own shell:
+    python tools/ci_side_by_side.py step {0}
 
-WHAT IT HOLDS
+THE SECOND FORM is for a job whose checks are separate named steps (`gate-static-rails-pr.yml`). One step first runs, side by
+side, every later step whose `shell` is this tool. Each of those steps keeps its name, its command, its log and its red or
+green: its shell looks up the result of its own command text and prints it, or runs the command itself when there is none.
+
+WHAT THE FIRST FORM HOLDS
   * WHOLE FILES. A test file is never split: its tests run in one process, in their own order.
   * THE SAME TESTS. The files are first collected together, exactly as one run would collect them. Every test id in that
     list must have a result from some group, and no other id may; a difference fails the job by name.
@@ -16,6 +22,7 @@ Standard library only (pytest itself runs in the child processes)."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -94,10 +101,13 @@ def run_pytest(files: list[str], groups: int, serial: list[str]) -> int:
         (root / f"{RECORDER_NAME}.py").write_text(RECORDER, encoding="utf-8")
         everything = _child(files, root / "collect.json", tmp, ("--collect-only",))
         kids = [(f"group {n}", g, root / f"g{n}.json", _child(g, root / f"g{n}.json", tmp)) for n, g in enumerate(lists, 1)]
-        codes = {}
-        for name, g, out, kid in kids:
-            codes[name] = kid.wait()
-            print(f"{name}: {len(g)} files, exit {codes[name]}, {time.time() - started:.0f} s", flush=True)
+        codes: dict[str, int] = {}
+        while len(codes) < len(kids):
+            for name, g, _out, kid in kids:
+                if name not in codes and kid.poll() is not None:
+                    codes[name] = kid.returncode
+                    print(f"{name}: {len(g)} files, exit {codes[name]}, {time.time() - started:.0f} s", flush=True)
+            time.sleep(0.2)
         collect_code = everything.wait()
         if serial:
             out = root / "serial.json"
@@ -135,6 +145,64 @@ def run_pytest(files: list[str], groups: int, serial: list[str]) -> int:
     return 1 if red or wrong else 0
 
 
+STEP_SHELL = "python tools/ci_side_by_side.py step {0}"
+
+
+def _results() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "ci-side-by-side"
+
+
+def _key(text: str) -> str:
+    return hashlib.sha256(text.replace("\r\n", "\n").strip().encode("utf-8")).hexdigest()[:32]
+
+
+def marked_steps(doc: dict, job: str) -> list[tuple[str, str]]:
+    """``(name, command)`` of the job's steps that are run ahead: the ones whose `shell` is this tool."""
+    return [(str(s.get("name")), s["run"]) for s in doc["jobs"][job]["steps"] if "run" in s and s.get("shell") == STEP_SHELL]
+
+
+def run_checks(workflow: str, job: str, workers: int) -> int:
+    """Run the marked steps' commands side by side and keep each result for its own step. Fails only when there is nothing
+    to run: a red check is reported by the step that carries its name."""
+    import yaml
+    steps = marked_steps(yaml.safe_load(pathlib.Path(workflow).read_text(encoding="utf-8")), job)
+    if not steps:
+        print(f"::error::no step of {workflow} {job!r} runs through this tool")
+        return 1
+    root = _results()
+    root.mkdir(parents=True, exist_ok=True)
+    started, waiting, running = time.time(), list(steps), []
+    while waiting or running:
+        while waiting and len(running) < workers:
+            name, text = waiting.pop(0)
+            script = root / f"{_key(text)}.sh"
+            script.write_text(text, encoding="utf-8", newline="\n")
+            log = open(script.with_suffix(".log"), "wb")
+            running.append((name, script, time.time(), subprocess.Popen(["bash", "-e", str(script)], stdout=log, stderr=subprocess.STDOUT)))
+        for item in list(running):
+            name, script, began, kid = item
+            if kid.poll() is not None:
+                running.remove(item)
+                script.with_suffix(".json").write_text(json.dumps({"code": kid.returncode, "seconds": time.time() - began}), encoding="utf-8")
+                print(f"{'ok  ' if kid.returncode == 0 else 'RED '} {time.time() - began:5.0f} s  {name}", flush=True)
+        time.sleep(0.2)
+    print(f"{len(steps)} checks in {time.time() - started:.0f} s; each one's log and result are in its own step below")
+    return 0
+
+
+def run_step(script: str) -> int:
+    """The shell of one named step: its command's kept result, or the command itself when none was kept."""
+    text = pathlib.Path(script).read_text(encoding="utf-8")
+    kept = _results() / f"{_key(text)}.json"
+    if not kept.exists():
+        print("(not run ahead: running it now)", flush=True)
+        return subprocess.call(["bash", "-e", script])
+    result = json.loads(kept.read_text(encoding="utf-8"))
+    print(kept.with_suffix(".log").read_text(encoding="utf-8", errors="replace"))
+    print(f"(ran ahead, side by side with the other checks: {result['seconds']:.0f} s, exit {result['code']})")
+    return int(result["code"])
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="mode", required=True)
@@ -142,7 +210,17 @@ def main(argv: list[str]) -> int:
     p.add_argument("--groups", type=int, default=4)
     p.add_argument("--serial", default="", help="files that run alone afterwards, space-separated")
     p.add_argument("files", nargs="*")
+    k = sub.add_parser("checks")
+    k.add_argument("workflow")
+    k.add_argument("job")
+    k.add_argument("--workers", type=int, default=4)
+    t = sub.add_parser("step")
+    t.add_argument("script")
     a = ap.parse_args(argv)
+    if a.mode == "checks":
+        return run_checks(a.workflow, a.job, a.workers)
+    if a.mode == "step":
+        return run_step(a.script)
     return run_pytest(a.files, a.groups, re.split(r"\s+", a.serial.strip()) if a.serial.strip() else [])
 
 
