@@ -115,6 +115,17 @@ def test_it_is_offered_and_each_reason_it_cannot_be_checked_is_its_own(held):
     assert "fewer than it reads" in short.withheld(BARS, {}, "5", "AAPL")
 
 
+def test_days_are_counted_in_days_and_nothing_is_read_twice(held, monkeypatch):
+    """A 9 day high needs nine DAYS, not nine of the alert's bars; a symbol read only inside a daily read is not loaded
+    at the alert's own timeframe as well."""
+    tree = {"type": "tf", "value": "D", "args": [{"type": "call", "name": "highest", "args": [
+        {"type": "series", "name": "high"}, {"type": "num", "value": 9}]}]}
+    assert column(fn_of({"tree": tree}), BARS[-4:])[-1] == max(r["h"] for r in DAILY["AAPL"][-10:-1])
+    case = CASES["another symbol's prior close"]
+    monkeypatch.setattr(aus, "_symbol_bars", lambda *a: pytest.fail("read %s at the alert's own timeframe" % (a,)))
+    assert column(fn_of(case))[-1] == pytest.approx(case["expect"][-1])
+
+
 def test_arming_takes_a_symbol_whose_day_is_not_confirmed_yet_and_the_first_check_waits(held):
     held["asked"] = None
     fn = fn_of(CROSS)
