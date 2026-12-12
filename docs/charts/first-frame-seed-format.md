@@ -682,15 +682,15 @@ together, and the page's synchronous cache is bounded by bytes as well as keys (
 ## 12. The extended-hours packs (2026-12-10)
 
 Section 1's packs hold the regular session only, so an intraday chart showing extended hours waits for the server.
-`api/services/ffseed_eth.py` (worker, `FFSEED_ETH_ENABLED=1`, dark) also builds, for the 1,500 most traded symbols (`FFSEED_ETH_SYMBOLS`) of the main universe, the newest 1000
+`api/services/ffseed_eth.py` (worker, `FFSEED_ETH_ENABLED=1`) also builds, for the 1,500 most traded symbols (`FFSEED_ETH_SYMBOLS`) of the main universe, the newest 1000
 rows of BOTH sessions at 1 / 5 / 15 / 30 / 60 minutes, in this same format (the trailer's `grid` still says `rth`; the
 manifest says `"session": "eth"`, and its 60 is the extended clock grid, the chart's `60e`).
 
 - Their own manifest, `ffseed/eth/latest.json`, and builds, `ffseed/eth/<build>/<tf>.ffs` (and `.delta.ffs`, section 10).
   `ffseed/latest.json` is not touched. Built once a session, after the main build is published.
 - Only symbols proven complete for the as-of day: every entry says `complete.proven`, and a device reads no other.
-- A device takes them only with `localStorage uct.deviceStore.eth = 1` and the account showing extended hours
-  (`app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).
+- A device takes them only when the account shows extended hours (`localStorage uct.deviceStore.eth = 0`: not this browser;
+  `ETH_PACKS_DEFAULT`, `app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).
 - A browser's FIRST download of them starts at a moment of its own, 0 to 10 minutes after a page that wants them settled (kept
   across reloads), once the member pauses, and after the main packs (`app/src/data/deviceStore/ethFirst.js`, `client.js`).
   `uct.deviceStore.eth = 1` (by hand) does not wait.

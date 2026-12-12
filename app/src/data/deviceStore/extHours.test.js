@@ -1,6 +1,6 @@
 // @vitest-environment node
-// THE EXTENDED-HOURS PACKS' SWITCH (2026-12-10, extHours.js): dark unless this browser turned it on AND the account shows
-// extended hours. Who reads what, who downloads, and when an extended copy is fresh.
+// THE EXTENDED-HOURS PACKS' SWITCH (2026-12-10, extHours.js): on unless this browser turned it off, and only for an account
+// that shows extended hours. Who reads what, who downloads, and when an extended copy is fresh.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
 import { deviceTfOf, noteChartSession, ethPacksWanted, ethSwitchOn, onEthPacksWanted, setAccountHours, _resetExtHours, ETH_PACKS_DEFAULT } from './extHours'
@@ -17,9 +17,19 @@ beforeEach(reset)
 afterEach(() => { reset(); vi.unstubAllGlobals() })
 
 describe('the switch', () => {
-  it('is off by default, and the account alone turns nothing on', () => {
-    expect(ETH_PACKS_DEFAULT).toBe(false)
+  it('is on by default, but nothing is wanted until the account is known to show extended hours', () => {
+    expect(ETH_PACKS_DEFAULT).toBe(true)
     vi.stubGlobal('localStorage', { getItem: () => null })
+    setViewShowExtended(true)
+    expect([ethSwitchOn(), ethPacksWanted()]).toEqual([true, false])
+    expect(['1', '5', '15', '30', '60', 'D', '60e'].map((t) => deviceTfOf(t))).toEqual(['1', '5', '15', '30', '60', 'D', null])
+    setAccountHours(true)
+    expect(ethPacksWanted()).toBe(true)
+    expect(['1', '5', '15', '30', '60', 'D', '60e'].map((t) => deviceTfOf(t))).toEqual(['e1', 'e5', 'e15', 'e30', '60', 'D', 'e60'])
+  })
+
+  it('this browser set to 0 turns it off, whatever the account shows', () => {
+    vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceStore.eth' ? '0' : null) })
     setViewShowExtended(true)
     setAccountHours(true)
     expect([ethSwitchOn(), ethPacksWanted()]).toEqual([false, false])
