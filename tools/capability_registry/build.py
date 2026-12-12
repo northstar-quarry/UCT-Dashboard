@@ -384,6 +384,13 @@ def lane_needs() -> List[Dict[str, Any]]:
         {"id": "kept_list", "what": "a list kept bar to bar, a median or a rank of past events, a loop over history",
          "gates": [], "formula": _cell(NO, "no lists and no loops"), "js": yes("arrays in `bar.state`"),
          "pine": yes("arrays and for loops")},
+        # held by the Pine lane alone (`door_build_rules.JS_HANDOFF_RULE` states the same two as the JavaScript lane's own)
+        {"id": "named_choices", "what": "a setting that is a list of named choices (a dropdown)", "gates": [],
+         "formula": _cell(NO, "number settings only"), "js": _cell(NO, "int, float and bool inputs only"),
+         "pine": yes("input.string(options=...)")},
+        {"id": "shifted_back", "what": "a line drawn shifted back in time (the Ichimoku lagging span)", "gates": [],
+         "formula": _cell(NO, "an output draws on its own bar"), "js": _cell(NO, "an output draws on its own bar"),
+         "pine": yes("plot(offset = -N)")},
         # held by a formula: named so that a decline of one is known to be wrong
         {"id": "restyle", "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or "
          "added now", "gates": [], "formula": yes("set_style, set_marker, set_color_states, set_placement"),
