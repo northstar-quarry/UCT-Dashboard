@@ -1,0 +1,77 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "EN-1",
+   "mutant": "an indicator that only draws is not listed",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "if (!pushNameOnly(inst)) pushInstanceChips(inst)",
+   "to": "pushInstanceChips(inst)",
+   "rail": "cd app && npx vitest run src/components/StockChart.everyIndicatorNamed.test.jsx"
+  },
+  {
+   "id": "EN-2",
+   "mutant": "two of one name read alike",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "withNamesakesApart(withInstanceSuffixes(out), get)",
+   "to": "withInstanceSuffixes(out)",
+   "rail": "cd app && npx vitest run src/components/StockChart.everyIndicatorNamed.test.jsx"
+  },
+  {
+   "id": "EN-3",
+   "mutant": "one of UCT's own is named this way",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "!String(def.id).startsWith('u_') ||",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-4",
+   "mutant": "a plot that says to say nothing is named anyway",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false",
+   "to": ") return false",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-5",
+   "mutant": "a placeholder plot reads as switched off",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " && p.legend && !plotHiddenAt(p, def, inputs))",
+   "to": " && p.legend)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-6",
+   "mutant": "they are numbered though what they are written in differs",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "const apart = new Set(words).size === rows.length",
+   "to": "const apart = false",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-7",
+   "mutant": "two written alike get one word",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "const apart = new Set(words).size === rows.length",
+   "to": "const apart = true",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-8",
+   "mutant": "a run-in-full Pine script is called a formula",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": " || (def.compute && def.compute.kind === 'runtime')",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-9",
+   "mutant": "one alone is suffixed",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "if (byInstance.size < 2) continue\n    const rows",
+   "to": "const rows",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  }
+ ]
+}

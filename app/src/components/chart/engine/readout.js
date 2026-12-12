@@ -1030,7 +1030,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
 }
 
 /** The chip of an indicator that only draws carries no plot's key. */
-export const PANE_NAME_KEY = 'pane-name'
+export const NAME_ONLY_KEY = 'name-only'
 
 /**
  * The chips the LEGEND renders — one per *(live instance, chip-declaring plot)*.
@@ -1099,27 +1099,27 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     // SuperTrend says nothing). At least one chip per instance always survives,
     // so a hidden instance still has its chip to be shown from.
     const start = out.length
-    if (!pushPaneName(inst)) pushInstanceChips(inst)
+    if (!pushNameOnly(inst)) pushInstanceChips(inst)
     const mine = out.splice(start)
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
     out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
   }
-  return withInstanceSuffixes(out)
+  return withNamesakesApart(withInstanceSuffixes(out), get)
 
-  /** ⭐ (2026-12-12) A MEMBER'S INDICATOR THAT ONLY DRAWS IS STILL NAMED IN ITS PANE. A chip comes from a plotted value, so
-   *  one that draws lines, boxes or a table and plots nothing had a pane with no name: nothing to recognise it by, and no
-   *  way to hide, open or remove it from its corner. It gets its name and no value. ⚰️ A Pine script of drawings
-   *  had a chip from its placeholder plot, hidden by design, so it read as switched off. ⛔ Only in a pane of its own, and
-   *  only where no plot the member can see says anything about a legend (a declared `hide` is an answer).
+  /** ⭐ (2026-12-12) A MEMBER'S INDICATOR IS LISTED WHATEVER IT DRAWS. A chip comes from a plotted value, so one that draws
+   *  lines, boxes, a table, a background or bar colours and plots nothing had no row: nothing to recognise it by, and no way
+   *  to hide, open or remove it. ⚰️ Beside a Pine copy of the same name, the legend listed only the copy, so a member told to
+   *  remove one would have removed the wrong one. It gets its name and no value. ⚰️ A Pine script of drawings had a chip from
+   *  its placeholder plot, hidden by design, so it read as switched off. ⛔ Only where no plot the member can see says
+   *  anything about a legend (a declared `hide` is an answer).
    *  @returns {boolean} named, so its plots' chips are not asked */
-  function pushPaneName(inst) {
+  function pushNameOnly(inst) {
     if (!inst || typeof inst.instanceId !== 'string' || inst.deleted === true || typeof inst.hiddenBy === 'string') return false
     const def = get(inst.defId)
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
     if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
-    if (((inst.placement && inst.placement.target) || (def.placement && def.placement.target)) !== 'pane') return false
-    const label = chipLabel(def, { key: PANE_NAME_KEY }, inputs, legendName(inst))
-    out.push({ defId: def.id, plotKey: PANE_NAME_KEY, instanceId: inst.instanceId, label, text: label, value: null,
+    const label = chipLabel(def, { key: NAME_ONLY_KEY }, inputs, legendName(inst))
+    out.push({ defId: def.id, plotKey: NAME_ONLY_KEY, instanceId: inst.instanceId, label, text: label, value: null,
       decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) })
     return true
   }
@@ -1230,6 +1230,41 @@ function withInstanceSuffixes(chips) {
     if (c.text === c.label) c.text = label
     c.label = label
     c.suffix = suffix
+  }
+  return chips
+}
+
+/** What a member's indicator is written in, as the product says it. */
+const writtenIn = (def) => (def.compute && def.compute.kind === 'script' ? 'JavaScript'
+  : (def.meta && def.meta.recurrenceOrigin === 'pine') || (def.compute && def.compute.kind === 'runtime') ? 'Pine' : 'formula')
+
+/**
+ * ⭐ (2026-12-12) TWO OF A MEMBER'S INDICATORS WITH ONE NAME ARE TOLD APART. `disambiguateSiblings` numbers two copies of ONE
+ * definition; a Pine version made beside the JavaScript one is another definition with the same name, and their rows read
+ * alike over two different remove buttons. What they are written in says which is which; where that is the same, a number
+ * does. The suffix is kept on the chip, so a pane's longer name takes it too.
+ */
+function withNamesakesApart(chips, get) {
+  const groups = new Map()
+  for (const c of chips) {
+    if (!String(c.defId).startsWith('u_') || (typeof c.suffix === 'string' && c.suffix)) continue
+    if (!groups.has(c.label)) groups.set(c.label, new Map())
+    const byInstance = groups.get(c.label)
+    byInstance.set(c.instanceId, [...(byInstance.get(c.instanceId) || []), c])
+  }
+  for (const byInstance of groups.values()) {
+    if (byInstance.size < 2) continue
+    const rows = [...byInstance.values()]
+    const words = rows.map(([c]) => writtenIn(get(c.defId) || {}))
+    const apart = new Set(words).size === rows.length
+    rows.forEach((mine, n) => {
+      const suffix = apart ? ` (${words[n]})` : ` #${n + 1}`
+      for (const c of mine) {
+        c.text = typeof c.text === 'string' && c.text.startsWith(c.label) ? `${c.label}${suffix}${c.text.slice(c.label.length)}` : c.text
+        c.label = `${c.label}${suffix}`
+        c.suffix = suffix
+      }
+    })
   }
   return chips
 }

@@ -47,6 +47,13 @@ const { legendAlways } = await import('./chart/engine/__tests__/legendProbe')
 
 const BARS = Array.from({ length: 120 }, (_, i) => { const c = 100 + 8 * Math.sin(i / 7); return { t: 1_700_000_000 + i * 86400, o: c - 0.4, h: c + 1, l: c - 1.2, c, v: 1e6 } })
 
+/** The crosshair on the newest bar, as every reader of it is told. */
+async function hoverNewestBar() {
+  const series = H.charts.at(-1).panes().flatMap((p) => p.getSeries()).find((x) => x.seriesType() === 'Candlestick')
+  const bar = series.data().at(-1)
+  for (let i = 0; i < 4; i += 1) await act(async () => { for (const fn of H.moves) fn({ time: bar.time, point: { x: 400, y: 100 }, logical: BARS.length - 1, seriesData: new Map([[series, bar]]) }); await new Promise((r) => setTimeout(r, 60)) })
+}
+
 /** The pane-name rows of the mounted chart: `[text, shown]`. */
 async function namesOf(body) {
   const door = memberPaneDefinition({ source: `//@version=5\nindicator("Only draws")\n${body}`, id: 'u_only-draws-name', name: 'Only draws' })
@@ -55,11 +62,27 @@ async function namesOf(body) {
   try {
     const view = render(<StockChart sym="AAPL" tf="D" barsOverride={BARS} settingsOverride={legendAlways(addInstance(mergeChartSettings(null), def.id, registry.getDefinition))} />)
     await act(async () => { await new Promise((r) => setTimeout(r, 1500)) })
-    const series = H.charts.at(-1).panes().flatMap((p) => p.getSeries()).find((x) => x.seriesType() === 'Candlestick')
-    const bar = series.data().at(-1)
-    for (let i = 0; i < 4; i += 1) await act(async () => { for (const fn of H.moves) fn({ time: bar.time, point: { x: 400, y: 100 }, logical: BARS.length - 1, seriesData: new Map([[series, bar]]) }); await new Promise((r) => setTimeout(r, 60)) })
+    await hoverNewestBar()
     return [...view.container.querySelectorAll('[class*="paneLegend"]')].filter((e) => e.textContent.includes('Only draws')).map((e) => e.style.display !== 'none' && e.style.top !== '')
   } finally { registry.uninstallUserDefinition(def.id) }
+}
+
+/** What the price chart's own legend lists of these indicators, in order: each row's name. */
+async function listedOnPrice(...scripts) {
+  const defs = scripts.map(({ id, name = 'Opening range', body, more }) => {
+    const door = memberPaneDefinition({ source: `//@version=5\nindicator("${name}", overlay=true)\n${body}`, id, name })
+    expect(door.ok, door.guard).toBe(true)
+    return { ...door.definition, ...(more ? more(door.definition) : {}) }
+  })
+  const { installed, errors } = registry.installUserDefinitions(defs); expect(errors).toEqual([])
+  try {
+    const settings = installed.reduce((cs, d) => addInstance(cs, d.id, registry.getDefinition), mergeChartSettings(null))
+    const view = render(<StockChart sym="AAPL" tf="D" barsOverride={BARS} settingsOverride={legendAlways(settings)} />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 1500)) })
+    await hoverNewestBar()
+    const legend = view.container.querySelector('[class*="_legend_"]')
+    return [...legend.querySelectorAll('[data-instance-id], [data-testid]')].map((e) => e.textContent).filter((t) => t.includes('Opening range'))
+  } finally { for (const d of installed) registry.uninstallUserDefinition(d.id) }
 }
 
 describe('a pane is named for the member, not only in the page', () => {
@@ -68,5 +91,18 @@ describe('a pane is named for the member, not only in the page', () => {
   }, 30000)
   it('CONTROL: and where it plots', async () => {
     expect(await namesOf('plot(close - open)')).toEqual([true])
+  }, 30000)
+})
+
+describe('the price chart lists a member\'s indicator whatever it draws', () => {
+  const BOX = 'if bar_index % 10 == 0\n    box.new(bar_index - 3, high, bar_index, low)'
+  // as a JavaScript indicator is stored: its values are hidden and say nothing about a legend
+  const silent = (d) => ({ plots: d.plots.map(({ legend: _l, ...p }) => ({ ...p, hidden: true })) })
+  it('one that draws boxes and plots nothing', async () => {
+    const rows = await listedOnPrice({ id: 'u_boxes-only', body: BOX, more: silent }); expect(rows.length, JSON.stringify(rows)).toBeGreaterThan(0)
+  }, 30000)
+  it('beside another of the same name, each row says which it is', async () => {
+    const rows = await listedOnPrice({ id: 'u_boxes-a', body: BOX, more: silent }, { id: 'u_boxes-b', body: 'plot(close)' })
+    expect(rows.some((t) => t.includes('Opening range #1')), JSON.stringify(rows)).toBe(true); expect(rows.some((t) => t.includes('Opening range #2')), JSON.stringify(rows)).toBe(true)
   }, 30000)
 })
