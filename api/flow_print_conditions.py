@@ -643,10 +643,20 @@ def bucket_premium(prints: Optional[list[dict]],
         b = tally.get(start)
         if b is None:
             b = tally[start] = {"start_ns": start, "label": label,
-                                "premium": 0.0, "size": 0, "prints": 0}
+                                "premium": 0.0, "size": 0, "prints": 0,
+                                "by_side": {}}
         b["premium"] += float(p.get("premium") or 0.0)
         b["size"] += int(p.get("size") or 0)
         b["prints"] += 1
+        # ⭐ SIDE IS TALLIED ONLY IF IT IS ALREADY ON THE PRINT. This function
+        # never looks a quote up -- `annotate` does, on the paid branch, under
+        # SIDE_LOOKUP_CAP -- so an unannotated call costs exactly what it did
+        # before and `by_side` comes back empty. That empty dict is what makes
+        # the chart's "no sided premium here, so no colour" branch reachable
+        # without a second code path for the free tier.
+        side = p.get("side")
+        if side in SIDE_CODES:
+            b["by_side"][side] = b["by_side"].get(side, 0.0) + float(p.get("premium") or 0.0)
 
     first, last = min(tally), max(tally)
     out: list[dict] = []
@@ -659,7 +669,7 @@ def bucket_premium(prints: Optional[list[dict]],
         b = tally.get(start)
         if b is None:
             b = {"start_ns": start, "label": label,
-                 "premium": 0.0, "size": 0, "prints": 0}
+                 "premium": 0.0, "size": 0, "prints": 0, "by_side": {}}
         if start not in placed:
             out.append(b)
             placed.add(start)
