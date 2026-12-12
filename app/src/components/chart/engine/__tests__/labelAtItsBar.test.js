@@ -57,6 +57,10 @@ describe('a label above or below its bar', () => {
     expect(b[1][1]).toBeLessThan(b[0][0]); expect(b[2][1]).toBeLessThan(b[1][0])
     expect(b[3]).toEqual(bodies(state(label(0, 'belowbar')))[0]); expect(b[4]).toEqual(bodies(state(label(1, 'abovebar')))[0])
   })
+  it('below a bar the second stands under the first, its pointer not over it', () => {
+    const s = state(label(0, 'belowbar'), { ...label(0, 'belowbar'), id: 7 }); const b = bodies(s)
+    expect(b[1][0]).toBeGreaterThan(b[0][1]); expect(tips(s)[1][1]).toBeGreaterThan(b[0][1])
+  })
   it('text alone and a glyph are stood outside too', () => {
     for (const style of ['none', 'triangledown']) {
       const s = state(label(0, 'abovebar', { style }), { ...label(0, 'abovebar'), id: 9 })
