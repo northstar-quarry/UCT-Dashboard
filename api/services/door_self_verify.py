@@ -587,8 +587,14 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
                                    f"while price runs {low:.4g} to {high:.4g}"))
         return out
     from api.services import script_js_conversation as sjs
-    hint = sjs.mixed_scale_hint(meta, columns)
-    return [Finding("mixed-scale", "", hint)] if hint else []
+    hit = sjs.mixed_scale(meta, columns)
+    if hit is None:
+        return []
+    (b_key, big, s_key, small), outs = hit, _outputs(meta)
+    return [Finding("mixed-scale", s_key,
+                    f"`{_label(b_key, outs.get(b_key) or {})}` runs up to {big:.4g} and "
+                    f"`{_label(s_key, outs.get(s_key) or {})}` only up to {small:.4g} in the same pane, so the smaller one "
+                    f"looks nearly flat")]
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -809,9 +815,51 @@ def verified_line(facts: Mapping[str, Any]) -> str:
 REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
 
 
+#: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
+#: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant
+#: should do about it lives in `repair_note` alone. Every code a check can raise is listed here, with the member's words for
+#: the ones whose sentence carries an engine's reason (None: the sentence as found). A code that is not listed is a red test
+#: (`tests/test_member_facts_dec12.py`), never a surprise in a reply.
+MEMBER_FACTS: Dict[str, Any] = {
+    "chart-refuses": REFUSED_SAID,
+    "runtime-error": "it stops with an error on these bars, so some or all of it may not draw",
+    "part-offered": lambda f: f"the {f.key} you asked for is offered above as a next step and is not built yet",
+    "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],
+    "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
+    **{code: None for code in (
+        "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest",
+        # advice: the look the member may choose to change
+        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "scale-mixed")},
+}
+#: said in place of a fact that still reads like a note to the assistant
+NOT_AS_EXPECTED = "one part of it did not come out as expected"
+#: ⛔ what no member text may hold: a field of the assistant's answer, a patch op, a refusal's code, an engine read's name, the
+#: member spoken of as someone else, or an order
+NOT_FOR_MEMBERS = re.compile(
+    r"`(?:reply|not_built|outputs?|ops?|envelope|symbols|inputs?)`|\b(?:set|add|remove|rename)_[a-z]+\b|"
+    r"\b(?:pine|js|runtime|budget|envelope|formula|objects?|script|lane)[a-z-]*:[a-z]|\bEV-[A-Z]|\bUCT_[A-Z]|TO UNBLOCK|"
+    r"\bthe member\b|\b(?:draw only|leave it out|say so|fix exactly|make it an input|never offer|return the)\b", re.I)
+
+
+def member_safe(text: Any) -> bool:
+    """Is this text fit for a member: words, and none of `NOT_FOR_MEMBERS`?"""
+    return isinstance(text, str) and bool(text.strip()) and not NOT_FOR_MEMBERS.search(text)
+
+
 def member_sentence(f: Finding) -> str:
-    """A finding as the MEMBER is told it: a refusal in plain words, any other finding as found."""
-    return REFUSED_SAID if f.code == "chart-refuses" else f.sentence
+    """⛔ THE ONLY WAY a finding's words reach a member: the plain fact (`MEMBER_FACTS`), never an instruction. A text that
+    still reads like a note to the assistant is replaced by `NOT_AS_EXPECTED` and counted by its code. Never raises."""
+    try:
+        said = MEMBER_FACTS.get(f.code)
+        text = said(f) if callable(said) else said or f.sentence
+    except Exception:                                  # noqa: BLE001
+        text = ""
+    if member_safe(text):
+        return text
+    logger.warning("[self-verify] a finding's words were not for a member: %s", f.code)
+    return NOT_AS_EXPECTED
 
 
 def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
@@ -822,7 +870,7 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
     parts = [f"UCT's check on {_where(facts)}: {member_sentence(plain[0])}."] if plain else []
     if drawn:
         lead = "UCT's check" if plain else f"UCT's check on {_where(facts)}"
-        parts.append(f"{lead}: {drawn[0].sentence}, so any such drawing described here is not shown on the chart.")
+        parts.append(f"{lead}: {member_sentence(drawn[0])}, so any such drawing described here is not shown on the chart.")
     return " ".join(parts)
 
 
@@ -834,6 +882,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
+    if any(f.code == "mixed-scale" for f in findings):
+        from api.services import script_js_conversation as sjs
+        hint += f" {sjs.MIXED_SCALE_REPAIR}"
     if any(f.code == "part-offered" for f in findings):
         hint += (" Every part the member named is built in this turn: build it now (as its own output), and never offer "
                  "an asked part as a next step.")
@@ -875,7 +926,7 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     notes: List[str] = []
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
-        if note and note not in notes:
+        if note and note not in notes and member_safe(note):
             notes.append(note)
     if not notes:
         return None
@@ -890,7 +941,7 @@ def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
     """(2026-12-11, lane V) the ONE offer a clean run makes about the look (`Verdict.advice`), or None."""
     if verdict is None or not verdict.ran or not verdict.advice:
         return None
-    return f"A choice for you: {verdict.advice[0].sentence}."
+    return f"A choice for you: {member_sentence(verdict.advice[0])}."
 
 
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
