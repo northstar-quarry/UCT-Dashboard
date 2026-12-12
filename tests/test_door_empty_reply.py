@@ -128,9 +128,62 @@ def test_reply_call_is_cheap_toolless_and_low_effort(client, monkeypatch):
     got, calls = _reply()
     assert got["reply"].startswith("It marks each close") and len(calls) == 1 and calls[0]["reply_call"]
     kw = client.calls[0]
-    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 200 and "tools" not in kw
+    assert kw["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS <= 4000 and "tools" not in kw
     assert kw.get("output_config", {"effort": "low"})["effort"] == "low"
     assert "request.security" in kw["messages"][0]["content"] and "20 EMA" in kw["messages"][0]["content"]
+
+
+WHOLE = "It marks each close above the 20 EMA. It does not repaint."
+
+
+@pytest.mark.parametrize("text,said", [(WHOLE + " You can change the len", WHOLE), (WHOLE, WHOLE),
+                                       ("It marks each close above the", "")])
+def test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence(client, monkeypatch, text, said):
+    """(2026-12-12) 34 of 35 recorded reply calls ran past the old 200-token cap: the reply stopped mid-sentence"""
+    import types
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    real = client.messages.create if hasattr(client, "messages") else client.create
+    holder = client.messages if hasattr(client, "messages") else client
+    client.text = text
+
+    def capped(**kw):
+        msg = real(**kw)
+        msg.stop_reason = "max_tokens"
+        return msg
+    monkeypatch.setattr(holder, "create", types.MethodType(lambda self, **kw: capped(**kw), holder), raising=False)
+    got, calls = _reply()
+    # asked once more with room, then whatever is whole is said; both asks are charged on the one ledger row
+    assert got["reply"] == said and [k["max_tokens"] for k in client.calls] == [sr.REPLY_CALL_MAX_TOKENS,
+                                                                                sr.REPLY_CALL_MORE_TOKENS]
+    assert calls[0]["output_tokens"] == 80
+
+
+@pytest.mark.parametrize("left,bounds", [([60.0, 60.0, 30.0, 14.0], [20.0, 11.0]), ([60.0, 60.0, 9.0], [20.0])])
+def test_the_second_ask_never_runs_past_the_turn(client, monkeypatch, left, bounds):
+    """each ask is bounded by what the turn has left when it is made; with too little left there is no second one"""
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: True)
+    clock = iter(left)
+    monkeypatch.setattr(dconv, "turn_seconds_left", lambda: next(clock))
+    seen = []
+    real = client.create
+
+    def with_options(**kw):
+        seen.append(kw["timeout"])
+        assert kw["max_retries"] == 0
+        return client
+
+    def capped(**kw):
+        msg = real(**kw)
+        msg.stop_reason = "max_tokens"
+        return msg
+    monkeypatch.setattr(client, "with_options", with_options, raising=False)
+    monkeypatch.setattr(client, "create", capped, raising=False)
+    _reply()
+    assert seen == bounds
+
+
+def test_the_cap_holds_every_recorded_reply():
+    assert sr.REPLY_CALL_MAX_TOKENS >= 4 * 545           # the longest of the 35 recorded replies, and room to think
 
 
 def test_reply_call_is_not_made_without_room(client, monkeypatch):
