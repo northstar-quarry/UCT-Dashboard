@@ -803,8 +803,11 @@ def _same(a: Any, b: Any) -> bool:
 
 
 def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Mapping[str, Any]) -> List[Finding]:
-    """Every value the run on the shorter history gave must be the value the full run gave on that bar."""
-    out = []
+    """Every value the run on the shorter history gave must be the value the full run gave on that bar. ⭐ (2026-12-12) A
+    hidden output (a colour helper, a table's value) is said only when nothing drawn changes its past: it repeated the
+    drawn line's own finding (state_machine-017's `state colour rule` beside its `Swing state`)."""
+    drawn: List[Finding] = []
+    hidden: List[Finding] = []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES + EVENT_TYPES:
             continue
@@ -812,11 +815,12 @@ def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Ma
         long_ = list(full.get(key) or [])[:len(short)]
         for i, (a, b) in enumerate(zip(short, long_)):
             if not _same(a, b):
-                out.append(Finding("lookahead", key,
-                                   f"`{_label(key, spec)}` changes its past values when newer bars arrive "
-                                   f"(look-ahead: bar {i} reads {b!r} with the newer bars and {a!r} without them)"))
+                (hidden if spec.get("hidden") else drawn).append(
+                    Finding("lookahead", key, f"`{_label(key, spec)}` changes its past values when newer bars arrive "
+                                              f"(look-ahead: bar {i} reads {b!r} with the newer bars and {a!r} without "
+                                              "them)"))
                 break
-    return out
+    return drawn or hidden
 
 
 #: the Pine calls that make a drawing, by family (a ``//`` comment is not read)
@@ -951,32 +955,6 @@ STATE_STUCK_SHARE = 0.9
 STATE_STUCK_MIN_BARS = 100
 #: the state colours a JavaScript build paints bar by bar (packed colour words in the run's columns)
 STATE_COLOUR_TYPES = ("background", "barcolor")
-#: ⭐⭐ (2026-12-11, 600 set A state_machine-004, fix lane G) ...or ONE UNBROKEN RUN in one state over at least this share of
-#: its bars: "Extended" with no exit held 1,322 of 1,499 AAPL bars (88%, under the share above) in a single run. The
-#: set's passing state machines' longest runs stay well under it; a balanced 300/400 split is 57%.
-STATE_LONGEST_RUN_SHARE = 0.6
-#: ...and a STATE CODE is a state too: a line or value of whole numbers with at most this many values (a Pine stage
-#: machine plots its stage number, state_machine-001 / style_heavy-005), not only a colour
-STATE_CODE_MAX_VALUES = 8
-
-
-def _state_code(vals: Sequence[float]) -> bool:
-    """Do these values read as a state code: whole numbers, at most `STATE_CODE_MAX_VALUES` of them?"""
-    head = vals[:2000]
-    return bool(head) and all(abs(v - round(v)) < 1e-9 for v in head) and len({round(v) for v in head}) <= STATE_CODE_MAX_VALUES
-
-
-def _longest_run(col: Any) -> int:
-    """The longest run of one value over the defined bars of ``col`` (an undefined bar neither breaks nor counts)."""
-    best = run = 0
-    prev = None
-    for v in col or []:
-        if not (isinstance(v, (int, float)) and math.isfinite(v)):
-            continue
-        run = run + 1 if prev is not None and v == prev else 1
-        prev = v
-        best = max(best, run)
-    return best
 
 
 def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
@@ -984,17 +962,19 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     build painted red on 715 of 735 coloured bars: the distribution days of the earlier decline stayed in its 25-bar
     window, so each follow-through turned red on the next bar and red then held through whole uptrends. For an ask that
     describes states following one another, a state colour with two or more colours on one of them for nearly every
-    coloured bar is a finding (the stage-scoped counter repair: `door_build_rules.STAGE_COUNTER_RULE`)."""
+    coloured bar is a finding (the stage-scoped counter repair: `door_build_rules.STAGE_COUNTER_RULE`). Judged on the
+    chart's longer history only (`with_long_states`): one year can be mostly warm-up. (2026-12-12) The 60% unbroken run
+    and the plotted state code of #4945 are gone: they found nothing in 130 Opus 5.5 runs."""
     if not intent.states:
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        kind = spec.get("type", "line")
-        coloured = _finite(columns.get(key))
-        if len(coloured) < STATE_STUCK_MIN_BARS:
+        if spec.get("type") not in STATE_COLOUR_TYPES or spec.get("hidden"):
             continue
-        if not (kind in STATE_COLOUR_TYPES and not spec.get("hidden")
-                or kind in LINE_TYPES and _state_code(coloured)):
+        # 0 is "nothing painted" on that bar (a formula's paint, `doorVerifyEntry.js`), never a state: a highlight that
+        # is rarely on would read as stuck in it (state_machine-020's "Coiling", off on 1,493 of 1,499 bars)
+        coloured = [v for v in _finite(columns.get(key)) if v]
+        if len(coloured) < STATE_STUCK_MIN_BARS:
             continue
         counts: Dict[float, int] = {}
         for v in coloured:
@@ -1006,10 +986,6 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
             out.append(Finding("state-stuck", key,
                                f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
                                f"once entered it almost never leaves"))
-        elif (run := _longest_run(columns.get(key))) >= STATE_LONGEST_RUN_SHARE * len(coloured):
-            out.append(Finding("state-stuck", key,
-                               f"`{_label(key, spec)}` stays in one state for {run} bars in a row of its {len(coloured)}, "
-                               f"so once entered it never leaves"))
     return out
 
 
