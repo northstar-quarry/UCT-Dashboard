@@ -17,7 +17,7 @@ Deterministic: `is_heavy` reads the request words and the size of the script bei
 from __future__ import annotations
 
 import re
-from typing import Any, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 #: ⭐⭐ (2026-12-07 diag 262168a) a HARD target: successful heavy calls still ran 4-6k output tokens at 3k, so the
 #: target is about half of what a call reaches inside its 60 s bound (~5k)
@@ -182,6 +182,64 @@ _NULL_CLAUSE = re.compile(r"\b(?:plot|show|draw|display|return|leave)\s+(?:nothi
 _RULE_WORDS = re.compile(r"\b(?:when|whenever|if|until|while|unless|first|each\s+time|every\s+time)\b", re.I)
 
 
+#: ⭐⭐ (2026-12-12, the 300 round: wild-005, 24 parts in one line) AN ASK TOO BIG FOR ONE TURN IS BUILT MAIN PART FIRST. The
+#: formula call spent its 30 s box, the script call was still writing after 57 s, and the member got nothing. From this many
+#: parts on, the turn starts with the JavaScript writer, which is told to build the parts that matter most and to name the
+#: rest (`later`); the door says which are missing and offers them as one press (`next_parts`). (idea: #4478, plan D2)
+BIG_ASK_PARTS = 9
+BIG_ASK_BUILT_NOW = 8
+LATER_MAX = 12
+LATER_FIELD = {
+    "type": "array", "maxItems": LATER_MAX, "items": {"type": "string", "maxLength": 80},
+    "description": ("ONLY for an ask too big for one answer: the parts of it you CAN build but left for the next turn, each in "
+                    "the few plain words the member used (\"OBV\", \"52 week high line\"). UCT names them under your reply and "
+                    "offers them as one button. Never a part that cannot be built here (that is `not_built`). Empty or left out "
+                    "when everything asked was built.")}
+BIG_ASK_NOTE = (
+    "THIS ASK NAMES ABOUT {parts} PARTS, more than one answer can hold in the time it has. Build the {now} or so that matter most "
+    "to what the member is after, complete and working together, and put EVERY other part in `later`, in the member's own short "
+    "words. If all of them really fit in a compact program, build all and leave `later` empty. Do not list the missing parts in the "
+    "reply: UCT says them and offers them. Say in the reply what is drawn and how to read it.")
+LATER_LINE = "Not added yet: {parts}."
+NEXT_PARTS_LABEL = "Add the rest"
+NEXT_PARTS_MESSAGE = "Add these to it, keeping everything it has now: {parts}."
+NEXT_PARTS_MAX_CHARS = 600
+
+
+def big_ask(message: Any) -> bool:
+    """Does this ask name more parts than one turn can build (`BIG_ASK_PARTS`)? Never raises (False)."""
+    try:
+        return parts_asked(message) >= BIG_ASK_PARTS
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def later_parts(answer: Any) -> List[str]:
+    """The tool answer's ``later`` parts, cleaned: text only, one short line each, none twice. Never raises ([])."""
+    out: List[str] = []
+    try:
+        given = answer.get("later") if isinstance(answer, Mapping) else None
+        for part in given if isinstance(given, list) else []:
+            text = re.sub(r"\s+", " ", part).strip(" .;,")[:80] if isinstance(part, str) else ""
+            if text and text.lower() not in {o.lower() for o in out}:
+                out.append(text)
+    except Exception:                              # noqa: BLE001
+        return []
+    return out[:LATER_MAX]
+
+
+def next_parts(result: Dict[str, Any], answer: Any, with_line: Any) -> Dict[str, Any]:
+    """A script build with the parts it left for later said in one plain line and offered as ONE press (the dock's
+    ``next_step`` button). Unchanged when it left none. ``with_line(reply, line)`` is the lane's own way to add UCT's line."""
+    parts = later_parts(answer)
+    if not parts:
+        return result
+    said = with_line(result.get("reply"), LATER_LINE.format(parts=", ".join(parts)))
+    env = result.get("envelope")
+    return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {}),
+            "next_step": {"label": NEXT_PARTS_LABEL, "message": NEXT_PARTS_MESSAGE.format(parts=", ".join(parts))[:NEXT_PARTS_MAX_CHARS]}}
+
+
 def many_part_rule_ask(message: Any) -> bool:
     """A many-part ask with a rule (`HEAVY_FORMULA_PARTS` parts and a `_RULE_WORDS` condition). Never raises (False)."""
     try:
@@ -266,6 +324,8 @@ def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_ou
     ran out its time is always budgeted, and told to build the first parts only (`CORE_ONLY_NOTE`)."""
     if core_only:
         return "\n\n" + budget_note() + "\n\n" + CORE_ONLY_NOTE
+    if big_ask(message):
+        return "\n\n" + budget_note() + "\n\n" + BIG_ASK_NOTE.format(parts=parts_asked(message), now=BIG_ASK_BUILT_NOW)
     return ("\n\n" + budget_note()) if is_heavy(message, prior, view_outputs, turns, handoff) else ""
 
 

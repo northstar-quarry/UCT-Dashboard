@@ -18824,6 +18824,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
             # (the JavaScript hand-off of a Pine build the chart cannot draw is `handed_on`'s, for every script route)
             return core_retry(handed_on(script()))
+    # ⭐⭐ (2026-12-12, the 300 round: wild-005) AN ASK TOO BIG FOR ONE TURN STARTS WITH THE SCRIPT WRITER, main part first
+    # (`output_budget.big_ask`): the formula call could only spend its box on it. When no script comes, the routes below run.
+    from api.services import output_budget as _big
+    if (js_open and not own and not picture and not asks_for_formula(words) and not asks_for_pine(words) and _big.big_ask(words)
+            and not (cancelled is not None and cancelled.is_set())):
+        trace["big_ask_to_js"] = True
+        written = js()
+        if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
+            return written
     # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.
     # Never for the member's own data or a formula asked for by name, which only the formula lane answers.
     box = formula_box_s() if js_open and not own and not asks_for_formula(words) else None

@@ -83,6 +83,7 @@ TOOL = {
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
             "parts": picture_parts.PARTS_FIELD,
+            "later": output_budget.LATER_FIELD,    # (2026-12-12) a very big ask: the parts left for one more press
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -1581,12 +1582,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
-            return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                    **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
-                    "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
-                    "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
-                                 "disposition": "answer", "reply": said},
-                    "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+            return output_budget.next_parts(
+                {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                 **({"verified": facts} if facts else {}), **({"parts": parts} if parts else {}),
+                 "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
+                 "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
+                              "disposition": "answer", "reply": said},
+                 "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()},
+                None if picture else answer, lambda reply, line: _sc.said_with_line(reply, line, REPLY_MAX_CHARS))
 
         def hold(answer: Any, reply: str, source: str) -> None:
             kept_build.hold(lambda: kept_build.restored(trace, "js", lambda: ship(answer, reply, source, held=True)), "js",
