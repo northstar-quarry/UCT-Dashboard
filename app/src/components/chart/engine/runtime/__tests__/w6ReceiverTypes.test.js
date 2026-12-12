@@ -219,7 +219,10 @@ describe('⛔ 5. what still refuses, by name', () => {
   // ⚰️ The two rails here asserted the refusals that capture lifts; they now assert what it shows.
   it('W6-U1 — a script\'s overload beside a built-in member that takes the same call: the script\'s runs', () => {
     expect(run('method clear(array<string> id) =>\n    array.size(id) * 0\nmethod clear(array<bool> id) =>\n    array.size(id) * 0 + 7\n'
-      + 'var array<bool> f = array.new<bool>()\nf.push(true)\nplot(f.clear() + f.size())\n')[0]).toEqual(Array(N).fill(8))
+      + 'var array<bool> f = array.new<bool>()\nf.push(true)\nplot(f.clear() + f.size())\n')[0])
+      // the script's `clear` returns 7 and empties nothing, so the `var` array keeps one more element each bar: 7 + 1, 7 + 2, …
+      // (the built-in `clear` would empty it and return nothing to add)
+      .toEqual(Array.from({ length: N }, (_, i) => 8 + i))
   })
   it('N2 — an `array<int>` receiver runs the `array<float>` overload (U08), as an `array<float>` does', () => {
     const OV = 'method clr(array<string> id) =>\n    array.size(id) * 0 + 1\nmethod clr(array<float> id) =>\n    array.size(id) * 0 + 2\n'
