@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a read a JavaScript program makes and forgot to list is listed by code.",
+ "mutants": [
+  {
+   "id": "LR-1",
+   "mutant": "a forgotten read is refused again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            listed = with_listed_reads(source)\n",
+   "to": "            listed = source\n",
+   "rail": "python -m pytest tests/test_js_listed_reads.py -q -p no:cacheprovider -k \"test_THE_TURN\"",
+   "expectRed": "test_THE_TURN"
+  },
+  {
+   "id": "LR-2",
+   "mutant": "an id UCT does not read is listed",
+   "file": "api/services/script_js_conversation.py",
+   "from": "and m.group(1).upper() not in have and known(m.group(1)):",
+   "to": "and m.group(1).upper() not in have:",
+   "rail": "python -m pytest tests/test_js_listed_reads.py -q -p no:cacheprovider -k \"test_AN_UNKNOWN\"",
+   "expectRed": "test_AN_UNKNOWN"
+  },
+  {
+   "id": "LR-3",
+   "mutant": "a read in a text counts",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if code[m.start():m.start() + 3] == \"bar\" and m.group(1).upper() not in have",
+   "to": "            if m.group(1).upper() not in have",
+   "rail": "python -m pytest tests/test_js_listed_reads.py -q -p no:cacheprovider -k \"test_NOTHING_ELSE\"",
+   "expectRed": "test_NOTHING_ELSE"
+  },
+  {
+   "id": "LR-4",
+   "mutant": "the program's own list is dropped",
+   "file": "api/services/script_js_conversation.py",
+   "from": "text = listed.start(1), listed.end(1), f\"{held}, {ids}\" if held else ids",
+   "to": "text = listed.start(1), listed.end(1), ids",
+   "rail": "python -m pytest tests/test_js_listed_reads.py -q -p no:cacheprovider -k \"test_A_FORGOTTEN\"",
+   "expectRed": "test_A_FORGOTTEN"
+  }
+ ]
+}
