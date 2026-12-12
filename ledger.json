@@ -45527,6 +45527,56 @@
     "VLOS",
     "BURU"
    ]
+  },
+  {
+   "id": "cloud/49007905038-1/COV-def-dd-arrows",
+   "at": "2026-12-12T18:08:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GDS",
+    "BLTE",
+    "AZTA",
+    "ABTS",
+    "MTCH",
+    "CBLL",
+    "QTWO",
+    "IMRX",
+    "PDM",
+    "BPAC",
+    "AUR",
+    "ERO",
+    "EPOW"
+   ],
+   "reused": [
+    "GDS",
+    "BLTE",
+    "AZTA",
+    "ABTS",
+    "MTCH",
+    "CBLL",
+    "QTWO",
+    "IMRX",
+    "PDM",
+    "BPAC",
+    "AUR",
+    "ERO",
+    "EPOW"
+   ]
+  },
+  {
+   "id": "cloud/49007905038-1/COV-def-tabs",
+   "at": "2026-12-12T18:08:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MMA",
+    "NHC",
+    "PFLT"
+   ],
+   "reused": [
+    "MMA",
+    "NHC",
+    "PFLT"
+   ]
   }
  ]
 }
