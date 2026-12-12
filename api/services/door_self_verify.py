@@ -362,6 +362,13 @@ def _fill_edges(meta: Mapping[str, Any]) -> set:
     return edges
 
 
+#: ⭐⭐ (2026-12-11, flip study house_gallery-011, 2 of 3 samples) a guide line the build NAMES by its own value or role
+#: ("0", "-15", "Zero line", "midline") is flat by design: the check called `0` "the same value on every bar", the
+#: repair then had the reply say "a flat zero line can't be plotted" (a false limit) and drop the asked zero line
+_GUIDE_NAME = re.compile(r"^\s*(?:[-+]?\d+(?:\.\d+)?\s*%?|(?:zero|mid|centre|center|guide|reference|baseline)"
+                         r"(?:\s*line)?|(?:upper|lower|over\w*|under\w*)?\s*(?:level|threshold|band\s+edge))\s*$", re.I)
+
+
 def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
     out: List[Finding] = []
     edges = _fill_edges(meta)
@@ -377,7 +384,7 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
-              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals)))):
+              and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
     return out
 
@@ -705,6 +712,11 @@ def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
     hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    if any(f.code == "plots-flat" and re.search(r"\((?:0|100)\)", f.sentence) for f in findings):
+        # ⭐ (2026-12-11, flip study stats_table-023: a hold rate of 100 on every bar, the touch bar's own close) a rate
+        # stuck at 0 or 100 is an outcome read on its own event bar
+        from api.services import door_build_rules
+        hint += f" {door_build_rules.OUTCOME_AFTER_EVENT_RULE}"
     if any(f.code == "chart-refuses" and str(f.key).startswith("budget:") for f in findings):
         hint += f" {BUDGET_REPAIR_HINT}"
     if any(f.code == "state-stuck" for f in findings):
