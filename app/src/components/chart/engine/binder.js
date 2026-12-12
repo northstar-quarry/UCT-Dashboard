@@ -1816,7 +1816,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           attempt(() => rlayer.set(null, '')); continue
         }
         const rstate0 = attempt(() => toRenderState(payload.live,
-          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion })).value
+          { bars, tf: ctx.tf, theme, pineVersion: payload.pineVersion, readableText: payload.readableText })).value
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
