@@ -940,7 +940,10 @@ export function runtimeBuildInputs(def, values) {
   const inputs = {}
   const inputDefaults = {}
   const byKey = new Map((def && Array.isArray(def.inputs) ? def.inputs : []).map((s) => [s && s.key, s]))
-  for (const [k, v] of Object.entries(values || {})) {
+  for (const [k, raw] of Object.entries(values || {})) {
+    // ⭐ (2026-12-12) a checkbox is 1 / 0 to the build. The chart hands it so (`runtimeInputValues`); the server lanes
+    // (alerts, scans) hand the stored `true` / `false`, which was refused as "not a number"
+    const v = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw
     const spec = byKey.get(k)
     if (spec && (spec.type === 'color' || spec.source === true)) inputDefaults[k] = v
     else inputs[k] = v

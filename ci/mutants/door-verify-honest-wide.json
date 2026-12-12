@@ -6,8 +6,8 @@
       "id": "HW-1",
       "mutant": "a silence is said unconfirmed",
       "file": "api/services/door_self_verify.py",
-      "from": "    return [f for f in findings if f.code not in SILENCE_CODES or (f.code, f.key) in seen]",
-      "to": "    return list(findings)",
+      "from": "            if f.code not in SILENCE_CODES or (f.code, f.key) in seen]",
+      "to": "            ]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
     },
     {
@@ -54,8 +54,8 @@
       "id": "HW-7",
       "mutant": "a withheld Pine build stays on Pine",
       "file": "api/services/definition_conversation.py",
-      "from": "                trace[\"withheld_to_js\"] = True\n                written = js()\n",
-      "to": "                trace[\"withheld_to_js\"] = True\n                written = {}\n",
+      "from": "            trace[\"withheld_to_js\"] = True\n            written = js()\n",
+      "to": "            trace[\"withheld_to_js\"] = True\n            written = {}\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_confirm_lints.py tests/test_door_withheld_to_js.py tests/test_door_verify_data_fed.py tests/test_house_gallery.py"
     },
     {
