@@ -32,8 +32,8 @@ def test_THE_FINDING_a_machine_that_flickers_but_lives_in_one_state_is_stuck():
 def test_THE_UNPROVEN_RULES_ARE_GONE_a_long_run_and_a_plotted_state_code_say_nothing():
     run = [float(i // 20 % 2) for i in range(400)] + [3.0] * 30 + [2.0] * 1070                     # 71% in one run
     assert dsv.check_states(_meta(), {"st": run}, STATES) == []
-    assert dsv.check_states(_meta("value"), {"st": [0.0] * 50 + [2.0] * 1450}, STATES) == []      # 97%, not a colour
-    assert dsv.check_states(_meta("line"), {"st": [0.0] * 50 + [2.0] * 1450}, STATES) == []
+    assert dsv.check_states(_meta("value"), {"st": [1.0] * 50 + [2.0] * 1450}, STATES) == []      # 97%, not a colour
+    assert dsv.check_states(_meta("line"), {"st": [1.0] * 50 + [2.0] * 1450}, STATES) == []
 
 
 def test_CONTROL_a_bar_with_nothing_painted_is_no_state():
