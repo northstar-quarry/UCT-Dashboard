@@ -69,6 +69,9 @@ export function plainText(input) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** A reply that may hold a short list: each line plain, the breaks kept. */
+export const plainParagraphs = (text) => String(text == null ? '' : text).split('\n').map((l) => plainText(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+
 /** Several lines, each plain, empty ones and repeats dropped. */
 export function plainLines(lines) {
   const out = []
@@ -229,6 +232,16 @@ export function rephrasings(words) {
   return out.slice(0, 3)
 }
 
+/** The door's sentence without its closing "Ask again ...": the button under it says that. */
+const withoutAskAgain = (s) => clean(s).replace(/\s*(?:Ask again\b|Asking again\b|Try (?:it )?again\b)[^.]*\.?$/i, '').trim()
+
+/** The first parts of a request that NAMES several, as asks of their own; [] for a request with one part. */
+function partsOf(words) {
+  if (/minervini|trend template/i.test(words || '')) return rephrasings(words).slice(0, 2).map((a) => ({ label: a, message: a }))
+  const parts = clean(words).split(/\s*(?:,\s*(?:and\s+)?|;|\band then\b|\bplus\b|\bwith\b)\s*/i).map((c) => c.trim()).filter((c) => c.split(/\s+/).length >= 3)
+  return parts.length >= 2 ? [{ label: `Just this first: ${titleOf(parts[0])}`, message: cap(parts[0]) }] : []
+}
+
 /**
  * Rule 2 + 3: a refusal entry, as what the member reads and what they can press.
  * @param {object} p
@@ -272,9 +285,13 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
     return { tone: 'cant', text: 'Today’s assistant allowance is used up. It renews each day, and nothing on your chart changed.',
       steps: [{ label: 'Browse UCT’s built-in indicators', action: 'library' }, { label: 'Write the formula yourself', action: 'formula' }] }
   }
+  // ⭐⭐ (2026-12-12) EVERY FAILED BUILD CAN BE SENT AGAIN IN ONE PRESS, and one that ran out of time says so: a turn that worked
+  // for 90 seconds was told as "briefly unavailable"
+  const again = words ? [{ label: 'Try again', message: words }] : []
+  if (g === 'internal:timeout') return { tone: 'retry', text: withoutAskAgain(first) || 'I ran out of time on that one, so nothing changed.', steps: [...again, ...partsOf(words)] }
   if (g === 'network' || g === 'model:transport' || g === 'model:unavailable' || /^http:(0|5\d\d)$/.test(g) || /^internal:/.test(g)) {
     return { tone: 'retry', text: 'The assistant is briefly unavailable, so nothing on your chart changed.',
-      steps: [...(words ? [{ label: 'Try again', message: words }] : []), { label: 'Browse UCT’s built-in indicators', action: 'library' }] }
+      steps: [...again, { label: 'Browse UCT’s built-in indicators', action: 'library' }] }
   }
   if (g === 'http:429') {
     return { tone: 'retry', text: first || 'You’ve sent a lot of requests this hour. Try again in a few minutes.',
@@ -282,12 +299,11 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
   }
   if (/^(envelope|model|schema|converse):/.test(g) || kind === 'refusal') {
     // a build that failed (the assistant's change did not hold, or this engine refused it): what to change, and asks to send
-    const asks = words ? rephrasings(words) : []
-    const tooMuch = /\ball\s+\d+|\band\b.*\band\b|,.*,/i.test(words)
-    return { tone: 'retry',
-      text: g === 'converse:too-large' && first ? first
-        : `I couldn’t build that in one go${tooMuch ? ': it asks for several things at once' : ''}. Try one part at a time, then add the rest.`,
-      steps: [...asks.map((a) => ({ label: a, message: a })), ...(asks.length ? [] : [{ label: 'Describe it a different way', action: 'describe' }])] }
+    // ⭐⭐ (2026-12-12) in the door's own words when it has them (`first`, always a member's sentence), never a canned "one part at
+    // a time" over a request that has one part; a smaller ask is offered only where the request itself names parts
+    // (a refusal with no gate is this window's own builder speaking of keys and columns: under "Details for support" only)
+    return { tone: 'retry', text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time, so nothing changed.',
+      steps: [...(g === 'converse:too-large' ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
   }
   // unsupported (a symbol, a timeframe, data a formula cannot read): the door's own sentence, made plain
   return { tone: 'cant', text: first || 'I can’t build that here, so nothing on your chart changed.',
@@ -313,12 +329,14 @@ export function consolidatedNotes(reply, notes, { gate = null } = {}) {
  * ⭐⭐ (2026-12-09, communication audit D5) shown under "Not included:", so an item never opens with "No" (a double
  * negative: "Not included: No stop-loss price"). */
 export function splitDoesNot(text) {
-  const t = plainText(text)
-  const m = t.match(/^(.*?)\s*(?:This does not|Not included):?\s*(.+)$/i)
+  const t = plainParagraphs(text)
+  // ⭐⭐ (2026-12-12, 13 of 433 saved answers) the list is ONE sentence that OPENS with its label and a colon. "A total line is
+  // not included yet. Want ...?" was read as a list, and whatever followed a real one (the question, UCT's check) went into it.
+  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.?(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
   if (!m) return { lead: t, doesNot: [] }
   const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
-  return { lead: m[1].trim(), doesNot: items }
+  return { lead: `${m[1].trim()} ${(m[3] || '').trim()}`.trim(), doesNot: items }
 }
 
 /** A message that is a pasted script from another platform (Pine, thinkScript), not a description. */

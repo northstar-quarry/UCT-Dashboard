@@ -563,8 +563,8 @@ DAYS_BELOW_A_DAY_MEMBER = (
     "finished day")
 #: ⭐⭐ (2026-12-09, communication audit D10) a whole turn past its ceiling, in the first person with a way forward: the
 #: window says this same sentence (`memberWords.TOOK_TOO_LONG`, held word for word by `tests/test_turn_guards.py`)
-TOOK_TOO_LONG = ("I ran out of time on the full build, so nothing changed. Ask me for just the main part first and I'll "
-                 "build that, then add the rest.")
+#: (2026-12-12: never "just the main part first" over a request that has one part; a second try can get through)
+TOOK_TOO_LONG = "I ran out of time building that, so nothing changed. Try it again: a second try can get through."
 #: ⭐⭐ (2026-12-09, communication audit D10) TWO VOICES. `GUARD_AUDIT` is each gate's audit sentence, in the third person
 #: ("the assistant looked back one bar more ..."): the repair turn and the log read it (`_Refused.for_model`). The member
 #: reads `GUARD_REFUSALS`, the same sentence in the FIRST person with a way forward (`member_voice`), derived from the
@@ -911,7 +911,7 @@ _REFUSALS_AUDIT: Mapping[str, str] = {
 }
 
 #: what the member reads after the first-person sentence of a refused build: the way forward
-REFUSAL_WAY_FORWARD = "Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
+REFUSAL_WAY_FORWARD = "Ask again: a second try can get it right."
 #: the audit sentence's own words that read wrongly once "the assistant" is "I"
 _FIRST_PERSON_FIXES = (
     ("the assistant's ", "my "), ("the UCT Agent's ", "my "), (" its reply", " my reply"), (" its change", " my change"),
