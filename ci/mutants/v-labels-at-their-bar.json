@@ -72,6 +72,22 @@
    "from": "      takes(lb, Math.min(gy0, text ? y + g.glyphTop - (n - 1) * g.pitch : gy0), gy1)\n",
    "to": "",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-10",
+   "mutant": "a vertical line is a diagonal again",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const upright = x1 === x2\n",
+   "to": "const upright = false\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/verticalLineExtends.test.js"
+  },
+  {
+   "id": "LB-11",
+   "mutant": "it goes the wrong way past its end",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const [far, near] = down ? [height, 0] : [0, height]",
+   "to": "const [far, near] = down ? [0, height] : [height, 0]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/verticalLineExtends.test.js"
   }
  ]
 }

@@ -507,11 +507,19 @@ export function paintObjects(ctx, state, m) {
     // ⭐ EXTENDING A LINE KEEPS ITS SLOPE. Snapping the endpoint to the pane
     // edge without following the slope turns a trend line into a horizontal
     // one, which is a different claim about the market.
-    if (l.extend === 'right' || l.extend === 'both') {
+    // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
+    // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
+    const upright = x1 === x2
+    if (upright && l.extend && l.extend !== 'none') {
+      const down = y2 >= y1
+      const [far, near] = down ? [height, 0] : [0, height]
+      if (l.extend === 'right' || l.extend === 'both') y2 = far
+      if (l.extend === 'left' || l.extend === 'both') y1 = near
+    } else if (l.extend === 'right' || l.extend === 'both') {
       if (x2 !== x1) { y2 += ((RIGHT - x2) * (y2 - y1)) / (x2 - x1) }
       x2 = RIGHT
     }
-    if (l.extend === 'left' || l.extend === 'both') {
+    if (!upright && (l.extend === 'left' || l.extend === 'both')) {
       if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
       x1 = LEFT
     }
