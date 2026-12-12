@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "RENKO-OWN (feat/renko-own-daily): `request.security(ticker.renko(<this chart's symbol>, \"Traditional\", box), <the chart's own daily timeframe>, open|close)` served over `requestSupply.js::renkoRows`, graded on every bar of vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11 (#4882) R01/R02; \"ATR\" and every ungraded shape refused by name. Each rule and gate broken once must turn the rail red.",
+  "mutants": [
+    {
+      "id": "K1",
+      "mutant": "the grid starts at the floored first close",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "  const base = Math.round(q)",
+      "to": "  const base = Math.floor(q)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K2",
+      "mutant": "a reversal needs one box, not two",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "      if (up ? c <= (o - 1) * box : c >= (o + 1) * box) {",
+      "to": "      if (up ? c <= (cl - 1) * box : c >= (cl + 1) * box) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K3",
+      "mutant": "a bar shows the newest brick",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "    const back = i === n - 1 && newestShowsLast ? 1 : 2",
+      "to": "    const back = 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K4",
+      "mutant": "the newest bar of a finished history shows the brick before",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "    const back = i === n - 1 && newestShowsLast ? 1 : 2",
+      "to": "    const back = 2",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K5",
+      "mutant": "\"ATR\" is served as Traditional",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "        if (style !== 'Traditional') {",
+      "to": "        if (style !== 'Traditional' && style !== 'ATR') {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K6",
+      "mutant": "a history off the listing is served",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "        if (!(ctx && ctx.historyFromListing === true)) {",
+      "to": "        if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K7",
+      "mutant": "a forming newest bar is not withheld",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "        if (!finished && n) {",
+      "to": "        if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K8",
+      "mutant": "any value is read over the bricks",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      && !(valueNode && valueNode.type === 'name' && (valueNode.name === 'close' || valueNode.name === 'open'))) {",
+      "to": "      && false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K9",
+      "mutant": "a weekly renko read is served",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (renkoOwn && code !== this.basePeriod) return null",
+      "to": "      if (renkoOwn && false) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K10",
+      "mutant": "request_wicks = true is accepted",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null",
+      "to": "      if (!w) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    },
+    {
+      "id": "K11",
+      "mutant": "another symbol is read as the chart's",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (this.ownSymbolNameOf(given.symbol) === null) return null\n    if (given.source",
+      "to": "    if (given.source",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/renkoOwnDaily.test.js",
+      "expectRed": "renko"
+    }
+  ]
+}

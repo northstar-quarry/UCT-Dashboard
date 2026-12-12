@@ -1870,7 +1870,47 @@ def _et_wall_instant(d: date, minute_of_day: int) -> float:
                               minute_of_day % 60, tzinfo=_et_zone()).timestamp()))
 
 
-def bar_open_instant(t, tf: Optional[str] = None) -> Optional[float]:
+def bar_date_key(t, tf: Optional[str] = None) -> Optional[str]:
+    """⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date, or, for a bar stamped
+    at MIDNIGHT UTC exactly, that UTC date (``api/index_bars.py`` keys a cash index's bars so). ``None`` for any other
+    ``t`` and on every intraday chart. Read as an instant, an index's Friday was Thursday evening in New York: every date
+    field, and every alert on one, was a day early. MIRROR OF ``indicators.js::barDateKey``, which tells the rest."""
+    if tf not in ("D", "W", "M") or isinstance(t, bool):
+        return None
+    if isinstance(t, str):
+        return t if _ISO_DATE_RE.match(t) else None
+    if not isinstance(t, (int, float)) or not isfinite(float(t)) or float(t) % 86400 != 0:
+        return None
+    try:
+        d = date(1970, 1, 1) + timedelta(days=int(t) // 86400)
+    except OverflowError:
+        return None
+    return d.isoformat() if d.year >= 1000 else None
+
+
+def keeps_midnight_instants(bars, tf: Optional[str] = None) -> bool:
+    """⛔ ...except in a market that trades every day, whose daily bar really opens at 00:00 UTC: its series keeps its
+    instants. Weekends are a regular part of it: it holds Saturdays and Sundays, and more than half of those between its
+    first bar and its last (one stray weekend row, as RUT's history holds, never speaks for a series). MIRROR OF
+    ``indicators.js::keepsMidnightInstants``, which tells the rest."""
+    if tf != "D":
+        return False
+    days: List[int] = []
+    for bar in bars or []:
+        t = bar.get("t") if isinstance(bar, dict) else None
+        if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None:
+            return False
+        days.append(int(t) // 86400)
+    held = {d for d in days if (d + 3) % 7 >= 5}              # 0 = Monday (1970-01-01 was a Thursday)
+    if {(d + 3) % 7 for d in held} != {5, 6}:
+        return False
+
+    def up_to(d: int) -> int:                                 # the weekend days up to a day number
+        return (d + 3) // 7 * 2 + max(0, (d + 3) % 7 - 4)
+    return len(held) * 2 > up_to(max(days)) - up_to(min(days) - 1)
+
+
+def bar_open_instant(t, tf: Optional[str] = None, midnight_instants: bool = False) -> Optional[float]:
     """A bar's ``t`` as unix seconds, or ``None`` when it is not readable as one.
 
     A number passes the unit gate as it always has. An ISO date on a ``"D"``
@@ -1881,13 +1921,12 @@ def bar_open_instant(t, tf: Optional[str] = None) -> Optional[float]:
     """
     if isinstance(t, bool):
         return None
-    if isinstance(t, (int, float)):
+    key = None if midnight_instants and not isinstance(t, str) else bar_date_key(t, tf)
+    if key is None:
+        if not isinstance(t, (int, float)):
+            return None
         return float(t) if isfinite(float(t)) and t >= VWAP_MIN_INSTANT else None
-    if tf not in ("D", "W", "M") or not isinstance(t, str):
-        return None
-    m = _ISO_DATE_RE.match(t)
-    if not m:
-        return None
+    m = _ISO_DATE_RE.match(key)
     try:
         day: Optional[date] = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     except ValueError:
@@ -1978,8 +2017,9 @@ def compute_period_calendar(bars: List[dict], tf: Optional[str] = None) -> Optio
             memo[key] = hit
         return hit
 
+    instants = keeps_midnight_instants(bars, tf)
     for i, bar in enumerate(bars):
-        t = bar_open_instant((bar or {}).get("t") if isinstance(bar, dict) else None, tf)
+        t = bar_open_instant((bar or {}).get("t") if isinstance(bar, dict) else None, tf, instants)
         if t is None:
             return None
         day = _et_from_ts(t, zone).date()
@@ -2182,8 +2222,9 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     # instant, so bare ``time``, ``hour``, ``dayofweek`` and the session clock
     # built on them cannot disagree.
     opens: List[float] = []
+    instants = keeps_midnight_instants(bars, tf)
     for bar in bars:
-        t = bar_open_instant(bar.get("t") if isinstance(bar, dict) else None, tf)
+        t = bar_open_instant(bar.get("t") if isinstance(bar, dict) else None, tf, instants)
         if t is None:
             return cols
         opens.append(t)

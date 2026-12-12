@@ -12,6 +12,7 @@ import {
   growthCell, surpriseCell,
   barsModel, buildRows, headline, hiddenCount, nextReportNote, qualityFacts, expansionModel, tableExport,
   EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord,
+  reactionNamed,
 } from './earningsRows'
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -811,5 +812,32 @@ describe('sales the SEC files under another definition', () => {
     expect(r.salesFlag).toBe("The SEC filing's revenue line is $23.192B: a different definition of sales")
     const plain = buildRows({ quarters: [quarter(2026, 3, { revenue_actual: 22301e6 })], estimates: [] }, 'quarterly').find(x => x.kind === 'row')
     expect(plain.salesFlag).toBeNull()
+  })
+})
+
+describe('a half-year reporter\'s reactions', () => {
+  it('finds the reaction by report date when the event still carries the quarter label', () => {
+    const intel = {
+      period_months: 6,
+      quarters: [{ fiscal_year: 2026, fiscal_quarter: 2, label: 'FY2026 H1', reported: true, report_date: '2026-07-28', eps_actual: 4.21 }],
+      reaction: { events: [{ quarter: 'FY2026 Q2', report_date: '2026-07-28', reaction_pct: 2.2 }] },
+    }
+    const row = buildRows(intel).find(r => r.kind === 'row')
+    expect(row.reaction).not.toBeNull()
+    expect(JSON.stringify(row.reaction)).toContain('2.2')
+  })
+
+  it('names the reaction chart\'s events as the table names the rows', () => {
+    const intel = {
+      quarters: [{ label: 'FY2026 H1', report_date: '2026-07-28T00:00:00' }, { label: 'FY2025 H2', report_date: '2026-02-19' }],
+      reaction: { avg_abs_move_pct: 2.6, events: [
+        { quarter: 'FY2025 Q4', report_date: '2026-02-19', reaction_pct: -2.6 },
+        { quarter: 'FY2026 Q2', report_date: '2026-07-28', reaction_pct: 2.2 },
+        { quarter: 'FY2019 Q4', report_date: '2019-02-20', reaction_pct: 1.0 }] },
+    }
+    const r = reactionNamed(intel)
+    expect(r.events.map(e => e.quarter)).toEqual(['FY2025 H2', 'FY2026 H1', 'FY2019 Q4'])
+    expect(r.avg_abs_move_pct).toBe(2.6)
+    expect(intel.reaction.events[0].quarter).toBe('FY2025 Q4')       // the record itself is left alone
   })
 })
