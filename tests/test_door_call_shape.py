@@ -207,3 +207,26 @@ def test_the_turns_own_cut_is_not_re_asked(auto, monkeypatch):
 def test_the_deadline_is_off_by_default(monkeypatch):
     monkeypatch.delenv(shape.DEADLINE_ENV, raising=False)
     assert shape.deadline_share() == 0.0
+
+
+# -- a thinking door follows the prompt's rules literally (re-drives 2026-12-11, six runs per shape)
+
+def test_every_lane_reads_ONE_edit_rule_at_the_head_of_the_build_rules():
+    """auto + Opus 5 took a pasted script's `if barstate.islast` out and added a hidden plot in 5 of 6 runs, citing the
+    rules for writing a new script; the forced call did neither."""
+    from api.services import door_build_rules as rules, script_conversation as sc
+    for lane in ("formula", "script", "js"):
+        block = rules.text(lane)
+        assert block.split("\n")[1] == "- " + rules.EDIT_SCOPE_RULE and block.count(rules.EDIT_SCOPE_RULE) == 1
+    for part in ("IN THIS MESSAGE", "`if barstate.islast` of theirs stays", "a hidden plot", "the exact bars it fires on",
+                 "a script the member pasted"):
+        assert part in rules.EDIT_SCOPE_RULE, part
+    assert "WHAT THESE RULES APPLY TO" in sc.EDIT_TASK
+
+
+def test_a_cross_with_no_direction_is_both_directions_in_every_lane():
+    """auto + Opus 5 set only the up-cross for "RSI crossing 50" in 6 of 6 runs (the member counted three alerts)."""
+    from api.services import door_build_rules as rules
+    for lane in ("formula", "script", "js"):
+        assert "A CROSS WITH NO DIRECTION IS BOTH" in rules.text(lane)
+    assert "unless their words or the setup imply one side" in rules.DIRECTION_RULE
