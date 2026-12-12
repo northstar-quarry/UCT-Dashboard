@@ -682,16 +682,19 @@ def unchanged(prior: Any, new: Any) -> bool:
     return script_lines(prior) == script_lines(new)
 
 
-def scope_findings(prior: Any, new: Any, lane: str, answer: Any, message: Any) -> List[Dict[str, str]]:
+def scope_findings(prior: Any, new: Any, lane: str, answer: Any, message: Any,
+                   repaired: bool = False) -> List[Dict[str, str]]:
     """⭐⭐ (2026-12-12) What differs between the two versions that the edit did not declare, or declared wrongly
     (`edit_scope.findings`)."""
-    return edit_scope.findings(edit_scope.script_changes(prior, new, lane), edit_scope.declared_of(answer), message)
+    return edit_scope.findings(edit_scope.script_changes(prior, new, lane), edit_scope.declared_of(answer), message,
+                               repaired)
 
 
-def rewrite_note(prior: Any, new: Any, label: str, answer: Any = None, message: Any = None) -> Optional[str]:
+def rewrite_note(prior: Any, new: Any, label: str, answer: Any = None, message: Any = None,
+                 repaired: bool = False) -> Optional[str]:
     """The repair note for an edit that reached past what it declares (`scope_findings`), or that rewrote most of the
     member's script, or None."""
-    past = scope_findings(prior, new, "js" if label == "js" else "pine", answer, message)
+    past = scope_findings(prior, new, "js" if label == "js" else "pine", answer, message, repaired)
     if past:
         return edit_scope.repair_text(past, message)
     kept, total = kept_lines(prior, new)
@@ -787,14 +790,15 @@ def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping
 
 
 def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trace: Optional[Dict[str, Any]] = None,
-                   cap: Optional[int] = None, *, answer: Any = None, message: Any = None, lane: str = "pine") -> str:
+                   cap: Optional[int] = None, *, answer: Any = None, message: Any = None, lane: str = "pine",
+                   repaired: bool = False) -> str:
     """The reply of a changed script (unchanged for a new indicator). ⭐⭐ (2026-12-09, communication audit D4) UCT's
     count of what was kept goes to the TRACE (``trace["kept"]``, `KEPT_LINE`); the member reads `REWROTE_LINE` only
     when the edit kept less than half of the working lines."""
     if not prior:
         return str(said or "")
     # ⭐⭐ (2026-12-12) the edit still reaches past its declaration after the one repair: the member is told what, off the diff
-    past = scope_findings(prior.get("source"), new, lane, answer, message)
+    past = scope_findings(prior.get("source"), new, lane, answer, message, repaired)
     if isinstance(trace, dict):
         trace["scope"] = ("undeclared" if edit_scope.declared_of(answer) is None else [f["part"] for f in past])
     if past:
@@ -1144,7 +1148,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         bench = dconv.chart_is_benchmark_line(pine_authoring.relative_symbols(pine), chart)
         if bench and bench not in said:
             said = f"{said} {bench}".strip()
-        said = with_kept_line(said, prior, pine, trace["script"], answer=answer, message=message)
+        said = with_kept_line(said, prior, pine, trace["script"], answer=answer, message=message,
+                              repaired=attempts > 1)
         # (F025) a namespaced call the built-in list does not hold is said, never refused
         unconfirmed = pine_authoring.unconfirmed_calls(pine)
         if unconfirmed:
@@ -1333,7 +1338,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
-            note = rewrite_note(prior.get("source"), pine, "script", answer, message)
+            note = rewrite_note(prior.get("source"), pine, "script", answer, message, attempts > 1)
             if note:
                 rewrite_repaired = True
                 fallback = (answer, reply, pine)

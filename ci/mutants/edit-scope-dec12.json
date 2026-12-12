@@ -24,8 +24,8 @@
    "id": "SD-3",
    "mutant": "the quoted words are never looked up in the message",
    "file": "api/services/edit_scope.py",
-   "from": "            elif not any(_plain(d[\"asked\"]) and f\" {_plain(d['asked'])} \" in words for d in mine):",
-   "to": "            elif False:",
+   "from": "                         or (_plain(d[\"asked\"]) and f\" {_plain(d['asked'])} \" in words) for d in mine):",
+   "to": "                         or True for d in mine):",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"member_never_asked_for\"",
    "expectRed": "test_a_declaration_the_member_never_asked_for_is_found"
   },
@@ -69,7 +69,7 @@
    "id": "SD-8",
    "mutant": "the formula door never diffs the edit",
    "file": "api/services/definition_conversation.py",
-   "from": "    past = edit_scope.findings(edit_scope.formula_changes(envelope.get(\"ops\"), view), declared, message)",
+   "from": "    past = edit_scope.findings(edit_scope.formula_changes(envelope.get(\"ops\"), view), declared, message, repaired)",
    "to": "    past = []",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_formula_edit\"",
    "expectRed": "test_at_the_door_a_formula_edit_past_its_declaration_goes_back_once_then_says_so"
@@ -91,6 +91,15 @@
    "to": "    if False:\n        said = said_with_line(said, edit_scope.shipped_line(past), cap)",
    "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"at_the_door_a_script_edit\"",
    "expectRed": "test_at_the_door_a_script_edit_past_its_declaration_goes_back_once_then_says_so"
+  },
+  {
+   "id": "SD-11",
+   "mutant": "any change may call itself a check's, with no check sent back",
+   "file": "api/services/edit_scope.py",
+   "from": "(repaired and _plain(d[\"asked\"]) == _plain(CHECK_ASKED))",
+   "to": "(_plain(d[\"asked\"]) == _plain(CHECK_ASKED))",
+   "rail": "python -m pytest tests/test_edit_scope_dec12.py -q -p no:cacheprovider -k \"check_required\"",
+   "expectRed": "test_a_change_a_check_required_may_say_so_only_after_a_check_sent_it_back"
   }
  ]
 }

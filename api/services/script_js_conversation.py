@@ -1593,7 +1593,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
             said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS, answer=answer,
-                                      message=message, lane="js")
+                                      message=message, lane="js", repaired=extra_state["attempts"] > 1)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
@@ -1784,7 +1784,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
-                note = _edit.rewrite_note(prior.get("source"), source, "js", answer, message)
+                note = _edit.rewrite_note(prior.get("source"), source, "js", answer, message, extra_state["attempts"] > 1)
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
