@@ -56,6 +56,7 @@ describe('the community corpus, by name', () => {
     // `plotcandle`, which was filed as paint because one of its four series is a
     // quarter of a candle. It now yields FOUR columns — open, high, low, close —
     // and `close > open` on them is the screen the script exists for.
+    '07-hull-suite.pine',   // 2026-12-12: its `_length / 2` is cut to 27, as captured (fracLength.test.js)
     '08-smoothed-heiken-ashi-candles.pine',
     // ⭐⭐ THE 2-POLE FILTER FAMILY, AND IT WAS TWO WALLS AGAIN. Ehlers'
     // Instantaneous Trendline is
