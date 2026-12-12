@@ -617,7 +617,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}

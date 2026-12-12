@@ -145,6 +145,11 @@ function supplyOf(def, otherBars, inputs, tf) {
   return secondary.size ? secondary : null
 }
 
+/** ⭐⭐ (2026-12-12) THE CONTEXT A RUN OF THIS MODULE BINDS, for a caller that also reads the document's DRAWINGS
+ *  (`hostObjects.js::hostObjectReaderOpts(headlessContextOf(def, opts))`): the same symbol, other-symbol supply,
+ *  exchanges and history its columns were computed with, so the two can never read different data. */
+export function headlessContextOf(def, opts) { return contextOf(def, opts || {}) }
+
 function contextOf(def, opts) {
   const ctx = {
     ...(typeof opts.tf === 'string' && opts.tf ? { tf: opts.tf } : {}),
