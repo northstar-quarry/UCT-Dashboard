@@ -601,7 +601,7 @@ export const SOURCE_BAR_FIELDS = Object.freeze([
  * swatch) still reads `color` only — a chip is one swatch, and the plot keeps a
  * `color` for it.
  */
-export const SUBSTITUTABLE_PLOT_FIELDS = Object.freeze(['color', 'width', 'levels', 'lineStyle', 'colorUp', 'colorDown'])
+export const SUBSTITUTABLE_PLOT_FIELDS = Object.freeze(['color', 'width', 'levels', 'lineStyle', 'colorUp', 'colorDown', 'colorPalette'])
 
 // ─── Grammar ─────────────────────────────────────────────────────────────────
 
@@ -3215,6 +3215,17 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // ⚰️ This said "NOT substitutable … the spec locks at color/width/levels"
   // — true until UCT RS's Phase preset needed a member-pickable pair.
   // ⭐ An N-way palette: two or more colours, each validated like `color`.
+  // ⭐⭐ (2026-12-12, lane U) EACH ENTRY IS SUBSTITUTABLE, per element as `levels[i]` is: one colour setting per state.
+  if (Array.isArray(plot.colorPalette)) {
+    const refs = plot.colorPalette.map(refKeyOf)
+    if (refs.some(Boolean)) {
+      const colours = plot.colorPalette.map((v, i) => substitute(v, inputsByKey, `${path}.colorPalette[${i}]`, errors, null))
+      if (!colours.includes(REF_FAILED)) {
+        noteRef(plot, 'colorPalette', refs)
+        plot.colorPalette = colours
+      }
+    }
+  }
   if (plot.colorPalette !== undefined) {
     const pal = plot.colorPalette
     if (!Array.isArray(pal) || pal.length < 2 || !pal.every(isNonEmptyString)) {

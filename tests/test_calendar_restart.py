@@ -185,7 +185,7 @@ def test_the_instructions_say_a_restart_is_the_bars_own_calendar_and_a_date_is_f
     assert "is built from the bar's OWN calendar and NEVER from a date" in restart
     for piece in ("`year != offset 1 of year` for a year", "`monthfirst` for a month", "`weekfirst` for a week",
                   "valuewhen(year != offset 1 of year, offset 1 of close, 300)",
-                  "accum(high, year != offset 1 of year ? high : max(self, high), 300)",
+                  "cummaxSince(high, year != offset 1 of year)",
                   "is a WINDOW in bars and must reach back past the event", "never 1, which is blank on every bar but the event's own",
                   "These need no date, so never ask for one", "are for an ANCHOR only"):
         assert piece in restart, piece

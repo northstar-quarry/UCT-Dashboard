@@ -99,4 +99,4 @@ def repair_text(lost: List[str]) -> str:
 
 
 #: what the member reads when the last attempt still took something away
-SHIPPED_LINE = "Note: this change also took away {what}, which you did not ask to remove; say the word and I'll put it back."
+SHIPPED_LINE = "Note: this change also took away {what}; say the word and I'll put it back."

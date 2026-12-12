@@ -120,7 +120,8 @@ def test_scale_flags_an_oscillator_on_the_price_pane_and_mixed_own_pane():
     assert codes(dsv.check_scale(meta, {"rsi": [5.0 + i % 3 for i in range(N)]}, BARS)) == ["off-price-scale"]
     mixed = {"pane": "own", "outputs": {"pf": {"type": "line"}, "n": {"type": "line"}}}
     cols = {"pf": [1 + 0.01 * i for i in range(N)], "n": [float(i * 10) for i in range(N)]}
-    assert codes(dsv.check_scale(mixed, cols, BARS)) == ["mixed-scale"]
+    assert dsv.check_scale(mixed, cols, BARS) == []                   # an own pane's scale is advice (2026-12-12)
+    assert codes(dsv.run_advice(mixed, cols, dsv.Intent())) == ["mixed-scale"]
 
 
 def test_scale_passes_a_price_line_at_price():
