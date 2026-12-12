@@ -1,6 +1,8 @@
 {
  "engines": {
-  "106": "46ece1736bb2d975"
+  "106": "46ece1736bb2d975",
+  "107": "2674d0b33bf100d0",
+  "108": "9e3539770f1d5e32"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -196,7 +198,7 @@
    "refused:runtime:request-with-state"
   ],
   "committed/cpr-with-mas-super-trend-vwap-by-guruprasadmeduri__htrxxqBqNz.pine": [
-   "64b848154c7de551",
+   "c94badd6fb853b7d",
    "51d9bc444604ed54"
   ],
   "committed/cumulative-volume-delta__K07lTKE3tP.pine": [
@@ -696,7 +698,7 @@
    "df44835720649e9e"
   ],
   "committed/qqe-signals__EhBrwQPjZ1.pine": [
-   "94754d6f35110780",
+   "cf6e1aff09dcc683",
    "936530c72f5e6152"
   ],
   "committed/range-filter-bs-signals__eCVFctFlqp.pine": [
@@ -1282,6 +1284,18 @@
   "e96GetterArith/13_conditional_ta_inside_a_constant_switch.pine": [
    "073c8caf2b2052cc",
    "e281a6b3de6ef9cd"
+  ],
+  "probe/top-level-call-in-block": [
+   "55a15d06b33acbce",
+   "edf7e5e597e875eb"
+  ],
+  "probe/cross": [
+   "refused:pine:state",
+   "6e94b187286c9616"
+  ],
+  "probe/block-name-in-a-loop": [
+   "refused:pine:reassign",
+   "refused:runtime:conditional-history"
   ],
   "probe/block-local-history": [
    "refused:pine:state",

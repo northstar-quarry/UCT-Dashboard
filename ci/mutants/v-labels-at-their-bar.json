@@ -1,0 +1,93 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "LB-1",
+   "mutant": "the labels go back to the edge of the pane",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)\n",
+   "to": "p.y !== null ? p.y\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-2",
+   "mutant": "above and below are swapped",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "num(yloc === 'abovebar' ? b.h : b.l)",
+   "to": "num(yloc === 'abovebar' ? b.l : b.h)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-3",
+   "mutant": "a label past the newest bar has no bar",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "|| (last && x > last.t ? last : null)",
+   "to": "|| null",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-4",
+   "mutant": "it covers the bar's own extreme",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "Math.min(y - BAR_GAP,",
+   "to": "Math.min(y,",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-5",
+   "mutant": "two on one bar cover each other",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "used - STACK_GAP",
+   "to": "Infinity",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-6",
+   "mutant": "two below one bar cover each other",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "used + STACK_GAP",
+   "to": "-Infinity",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-7",
+   "mutant": "an own pane is read as the candles'",
+   "file": "app/src/components/chart/engine/objectLayer.js",
+   "from": "ownPane: !!map.over",
+   "to": "ownPane: false",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-8",
+   "mutant": "text alone takes no room",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "      takes(lb, Math.min(y, top), Math.max(y, top + (text ? n * g.pitch : 0)))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-9",
+   "mutant": "a glyph takes no room",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "      takes(lb, Math.min(gy0, text ? y + g.glyphTop - (n - 1) * g.pitch : gy0), gy1)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/labelAtItsBar.test.js"
+  },
+  {
+   "id": "LB-10",
+   "mutant": "a vertical line is a diagonal again",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const upright = x1 === x2\n",
+   "to": "const upright = false\n",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/verticalLineExtends.test.js"
+  },
+  {
+   "id": "LB-11",
+   "mutant": "it goes the wrong way past its end",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const [far, near] = down ? [height, 0] : [0, height]",
+   "to": "const [far, near] = down ? [0, height] : [height, 0]",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/verticalLineExtends.test.js"
+  }
+ ]
+}

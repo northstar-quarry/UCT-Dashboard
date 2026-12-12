@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a JavaScript step line blank on every bar is found by the door's own check.",
+ "mutants": [
+  {
+   "id": "BS-1",
+   "mutant": "a step blank on every bar is not found",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if (spec.get(\"type\", \"line\") not in LINE_TYPES and not stepped) or",
+   "to": "        if (spec.get(\"type\", \"line\") not in LINE_TYPES) or",
+   "rail": "python -m pytest tests/test_js_blank_step.py -q -p no:cacheprovider -k \"test_A_STEP\"",
+   "expectRed": "test_A_STEP"
+  },
+  {
+   "id": "BS-2",
+   "mutant": "an event's short level is a finding",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if stepped and vals:\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_js_blank_step.py -q -p no:cacheprovider -k \"test_A_STEP\"",
+   "expectRed": "test_A_STEP"
+  }
+ ]
+}

@@ -259,3 +259,43 @@ def test_nothing_installed_is_held_false(monkeypatch):
     monkeypatch.delenv("CHART_IQ_V6_PACK_ENABLED", raising=False)
     monkeypatch.setattr(D, "_CACHE", {})
     assert D.at_trigger()["held"] is False and D.overnight(["AAA"])["held"] is False and D.cells(["AAA"]) == {}
+
+
+# ── the paid gate: its own function, the same answer as Chart IQ's for every viewer ──────────────────────────
+
+@pytest.mark.parametrize("viewer", [
+    {"id": "1", "role": "user", "plan": None},
+    {"id": "1", "role": "user", "plan": "free"},
+    {"id": "1", "role": "user", "plan": "pro", "subscription_status": "active"},
+    {"id": "1", "role": "user", "plan": "pro", "status": "active"},
+    {"id": "1", "role": "user", "plan": "pro", "status": "canceled"},
+    {"id": "1", "role": "member", "plan": "lifetime", "status": "active"},
+    {"id": "1", "role": "admin", "plan": None},
+    {},
+])
+def test_the_daily_paid_gate_answers_every_viewer_as_chart_iqs_own_gate_does(viewer):
+    from fastapi import HTTPException
+    from api.routers import chart_iq, chart_iq_daily
+
+    def answer(gate):
+        try:
+            return gate(dict(viewer)), None
+        except HTTPException as exc:
+            return None, (exc.status_code, exc.detail)
+
+    (ours, refused), (theirs, their_refusal) = answer(chart_iq_daily.require_paid), answer(chart_iq.require_paid)
+    assert ours == theirs and (refused is None) == (their_refusal is None)
+    if refused:
+        assert refused[0] == their_refusal[0] == 402 and refused[1] != their_refusal[1]
+
+
+def test_the_parity_above_sees_both_a_refused_and_an_allowed_viewer():
+    from api.middleware.auth_middleware import is_paid_user
+    assert is_paid_user({"id": "1", "role": "admin", "plan": None}) and not is_paid_user({"id": "1", "role": "user", "plan": None})
+
+
+def test_every_daily_route_is_behind_the_paid_gate():
+    from api.routers import chart_iq_daily
+    assert len(chart_iq_daily.router.routes) == 3
+    for r in chart_iq_daily.router.routes:
+        assert chart_iq_daily.require_paid in [d.call for d in r.dependant.dependencies], r.path

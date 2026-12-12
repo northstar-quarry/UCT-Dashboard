@@ -65,7 +65,7 @@ const SYNTH = [
     ['dv', 'dev(close, 20)'], ['md', 'median(close, 20)'], ['ch', 'change(close)']]),
   formulaDef('bars_back', [['hb', 'highestbars(high, 20)'], ['lb', 'lowestbars(low, 50)'], ['ri', 'rising(close, 3)'], ['fa', 'falling(close, 3)']]),
   formulaDef('bounded_state', [['bs', 'barssince(close > open * 1.03, 20)'], ['vw', 'valuewhen(close > open * 1.03, low, 20)'],
-    ['xo', 'crossOver(close, sma(close, 10))'], ['xu', 'crossUnder(close, sma(close, 10))']]),
+    ['xo', 'crossOver(close, sma(close, 10))'], ['xu', 'crossUnder(close, sma(close, 10))'], ['xa', 'crossAny(close, sma(close, 10))']]),
   formulaDef('math', [['ab', 'abs(close - open)'], ['mn', 'min(open, close)'], ['mx', 'max(open, close)'], ['sg', 'sign(close - open)'],
     ['ro', 'round(close / 7)'], ['fl', 'floor(close / 7)'], ['ce', 'ceil(close / 7)'], ['sq', 'sqrt(close - open)'],
     ['ln', 'ln(close - 60)'], ['lg', 'log10(close)'], ['si', 'sin(close)'], ['co', 'cos(close)'], ['ta', 'tan(close / 100)'],

@@ -551,15 +551,8 @@ export const RUNTIME_COLOUR_OUTPUTS = Object.freeze(new Set(['bgcolor', 'barcolo
 /** ⭐ The cross family this lane serves over RUNTIME state, Pine spelling ->
  *  the `CARRIED2` member.
  *
- *  ⚰️ `ta.cross` WAS LEFT OUT OF THIS TABLE AND THE REASONING WAS WRONG. It
- *  looked like a name with no authority — `closedTable.json` declares
- *  `crossOver` and `crossUnder` and no `cross` — so serving it here seemed like
- *  inventing a ruling. Measured instead of assumed: `pine.js` rewrites
- *  `cross(a, b)` to `crossOver(a, b) || crossUnder(a, b)`, `ta.cross` over PURE
- *  arguments COMPILES today, and `BINARY['||']` propagates NaN so the warm-up
- *  shape matches `crossover`'s exactly. Leaving it out would have created the
- *  very asymmetry the exclusion was meant to avoid — pure compiles, stateful
- *  refuses — in 28 sites across 8 scripts. */
+ *  `ta.cross` steps `CARRIED2.crossAny`, the same rule its column reads (`FN.crossAny`): the side changed, a tie keeping
+ *  the last side. ⚰️ Both were `crossover or crossunder` until 2026-12-12. */
 export const RUNTIME_CROSS_CARRIED = Object.freeze({
   'ta.crossover': 'crossOver',
   crossover: 'crossOver',
@@ -3655,6 +3648,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const copy = newSlot(`${name} (at the call)`, false)
     // the copy is the BODY's, never a block's, wherever its first read stands
     slotDepth[copy] = 0
+    slotR4[copy] = 0
     if (slotTy(g)) setSlotTy(copy, slotTy(g))
     fn.prologue.push(declare(copy, readGlobal(g)))
     fn.globalCopies.set(g, copy)
@@ -3763,6 +3757,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ...(index === undefined ? {} : { index }),
     })
     slotDepth.push(condDepth)
+    slotR4.push(r4Level())
     return slots.length - 1
   }
 
@@ -3811,6 +3806,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // and its own measurements. Refused by name, never approximated.
   let condDepth = 0
   const slotDepth = []
+  /** Each slot's `r4Level` where it was declared: above 0, its name belongs to a block that may skip bars, or to a loop. */
+  const slotR4 = []
   // ⭐ L4 — AN `if` ARM WHOSE TEST IS A SCRIPT CONSTANT (`invariantTest`: inputs at
   // their values, literals, `timeframe.isweekly`…) runs on EVERY bar or on NONE, so a
   // `ta.*` inside it keeps the history of an unconditional call, or never runs. Such
@@ -3988,6 +3985,27 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!spec || !isPointwise(spec)) return true
     }
     return (n.args || []).some((a) => statefulTree(a, frame))
+  }
+  /**
+   * ⛔ (2026-12-12; the engine agent's review of #5061) `a[k]`, `a` DECLARED IN A BLOCK THAT MAY SKIP BARS (or in a loop), `k` only
+   * known while the bar runs. Pine answers what the name held k BARS back, a skipped bar carrying the last run's value
+   * (#5018's capture). Neither store here holds that: a block slot's ring is blank on a skipped bar, and a formula's column has
+   * every bar's value. ⚰️ The constant offset asked (`slotHistoryGuard`, `blockLocalRunsBack`); a loop's counter never did, and
+   * read 136 or 383 where TradingView has 354, with nothing said. Refused by name until the bars form is built.
+   * A `var` keeps its value over a skipped bar and is served. An `(expression)[k]` written in such a block is the same case.
+   */
+  const blockNameAtCounterGuard = (arg, at, scope) => {
+    let what = null
+    if (arg && arg.type === 'name') {
+      const s = scope ? scope.lookup(arg.name) : null
+      const b = s === null ? env.get(arg.name) : null
+      if (s !== null ? (slotR4[s] > 0 && slots[s].kind !== SLOT.PERSIST && !loopRanges.has(s)) : !!(b && b.kind === 'expr' && b.r4 > 0)) what = `\`${arg.name}\``
+    } else if (r4Cond > 0) what = 'the value of an expression'
+    if (what === null) return
+    note('runtime:conditional-history')
+    throw new RuntimeRefusal('runtime:conditional-history',
+      `${what} is read a varying number of bars back, and it is given its value inside a block that does not have to run on `
+      + 'every bar. Pine reads what it held that many bars back, through the bars the block skipped', at)
   }
   const conditionalHistoryGuard = (what, at) => {
     // WS-C / R4 on the plot lane: a built-in's own state (`OP.CARRIED`, a `skip`
@@ -4976,6 +4994,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  qualify — but routing it there needs the graph-vs-runtime differential to
    *  cover the seam, so correctness comes first and the classification is kept
    *  ready rather than acted on. */
+  /** Slots made by the twin rule at the ordinary binding (a top-level `ta.barssince` / `ta.valuewhen` / `fixnan`), and
+   *  whether the question being asked looks past them (`drawnByHost`, below). */
+  const twinSlots = new Set()
+  let pastTwinSlots = false
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     // ⭐ engine 83 (WS-C M5) — a constant offset past the columnar lane's lookback cap is read here
@@ -4996,7 +5018,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const lenNode = given.length === 2 ? given[1] : (given.length === 1 ? given[0] : null)
       if (lenNode && given.length === 2 && !constValueOf(lenNode, scope)) return true
     }
-    if (node.type === 'name' && scope.lookup(node.name) !== null) return true
+    if (node.type === 'name' && scope.lookup(node.name) !== null && !(pastTwinSlots && twinSlots.has(scope.lookup(node.name)))) return true
     // Inside a function, a GLOBAL mutable name must also reach the runtime path
     // — only so it can be refused precisely there.
     if (node.type === 'name' && guardOuter && guardOuter.lookup(node.name) !== null) return true
@@ -11142,6 +11164,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           } catch (err) {
             // ⭐⭐ RT3 — a runtime offset this lane can BOUND is read from a ring
             // sized to the bound; anything else keeps its refusal.
+            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') blockNameAtCounterGuard(node.arg, at, scope)
             return boundedSlotOffset(varSlot, node.n, at, scope, err)
           }
           // ⭐ `x[0]` IS `x`. Pine says so, and routing it through the ring would
@@ -11227,6 +11250,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // WS-C / R4: a call-owned `bar_index[k]` is the call site's (C48 H05).
             if (!objectsInRun) functions[owner].rt5Lex = true
             r4Guard('a call-owned `bar_index[…]`', offAt)
+          }
+          if (!inRequestValue) blockNameAtCounterGuard(node.arg, offAt, scope)
+          // …and a formula of a FUNCTION's own body, read at a counter there, is each call's history (as a constant offset's
+          // is, `lexCondHistory`): marked here, judged where the function is called
+          if (owner !== null && !inRequestValue) {
+            const own = node.arg && node.arg.type === 'name' ? env.get(node.arg.name) : null
+            if (node.arg && (node.arg.type !== 'name' || (own && own.kind === 'expr' && own.owner !== null && own.owner !== undefined))) {
+              functions[owner].rt5Lex = true       // asked by the plot build
+              functions[owner].rt5History = true   // and by the drawing build
+            }
           }
           const hd = mbbDyn(histDyn(column(columnOf(node.arg, offAt)), lowerExpr(offExpr, scope)))
           // ⭐ A1 — inside a copy that reads a parameter per bar (`frameSeries`), a column's dynamic read is STRICT
@@ -16818,8 +16851,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // RT5: under `objectsInRun` a TOP-LEVEL binding that carries history is a
         // SLOT, evaluated on every bar where it is written, never a macro that a
         // block would expand (and so evaluate) only on the bars the block runs.
-        if (!mutable && !isCollection && !readsSlot(value, scope) && !holdsRunObject(value)
-          && !topLevelHistory(value)) {
+        // ⛔⛔ 2026-12-12 — AND IN EVERY BUILD, A BINDING THAT HOLDS A CALL THIS LANE STEPS ITSELF (`holdsPineTwin`:
+        // `ta.barssince`, `ta.valuewhen`, `fixnan`) IS A SLOT. ⚰️ LIVE FAULT: `n = ta.barssince(newDay)` at the top, read
+        // only in `if c` / `v := n`, was a macro, so each read in the block was a call of its own that stepped only on the
+        // bars the block ran: it never saw the event, and the column was blank or wrong with nothing said (RDDT 1D:
+        // `ta.barssince` 24 of 324 runs, `ta.valuewhen` 109, `fixnan` 140). A `ta.sma` macro is safe: it becomes a column,
+        // which holds every bar's value wherever it is read.
+        // ⛔ a drawing the HOST object pass owns (`b = c ? box.new(bar_index[n], …) : na`, with `n` such a slot) stays the
+        // macro it was: this build never lowers it, and asking for its value is `runtime:object-op`
+        const drawnByHost = () => {
+          if (!objectPassOwnsDrawing || !holdsObjectCall(value)) return false
+          pastTwinSlots = true
+          try { return !readsSlot(value, scope) } finally { pastTwinSlots = false }
+        }
+        if (!mutable && !isCollection && !holdsRunObject(value) && !topLevelHistory(value)
+          && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
           // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
           const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
@@ -16828,6 +16874,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           continue
         }
         const slot = scope.declare(nameTok.value, newSlot(nameTok.value, declarationPersists(toks)))
+        if (!mutable && holdsPineTwin(value)) twinSlots.add(slot)
         // ⭐ W6-T3a — typed at the binding, as the `var` branch is (`bindSlotTy`).
         bindSlotTy(slot, value, scope, toks, eq)
         // ⭐⭐ W4-T9 — a frame local bound once to arithmetic over the frame is

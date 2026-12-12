@@ -6243,6 +6243,12 @@
       }
     },
     {
+      "id": "crossany_whole_close_vs_ema",
+      "source": "crossAny(round(close), round(ema(close, 5)))",
+      "why": "(2026-12-12) Pine's `ta.cross`: the SIDE changed. Over whole numbers the two tie often, and `crossOver || crossUnder` fires on leaving a tie to the side it came from, where this does not.",
+      "ast": {"type": "call", "name": "crossAny", "args": [{"type": "call", "name": "round", "args": [{"type": "series", "name": "close"}]}, {"type": "call", "name": "round", "args": [{"type": "call", "name": "ema", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 5}]}]}]}
+    },
+    {
       "id": "cummaxsince_high_since_new_low",
       "source": "cummaxSince(high, low <= cummin(low))",
       "why": "(2026-12-12) The highest high since the last bar that made a new low, starting fresh on it.",

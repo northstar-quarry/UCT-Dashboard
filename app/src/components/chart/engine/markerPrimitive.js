@@ -39,20 +39,56 @@ export const GLYPH_OF = Object.freeze({
 /** A glyph's side in px at `size` 1, and the gap between a bar's high/low and an above/below glyph. */
 export const GLYPH_PX = 12
 export const GLYPH_GAP = 4
-const isNative = (m) => LWC_MARKER_SHAPES.includes(m.shape)
+const NATIVE_GLYPH = Object.freeze({ circle: 'circle', square: 'square', arrowUp: 'arrowup', arrowDown: 'arrowdown' })
+// a mark at the pane's edge is never LWC's: its markers have no such place
+const isNative = (m) => !m.edge && LWC_MARKER_SHAPES.includes(m.shape)
+
+/**
+ * ⭐ (2026-12-12, lane V) WHERE A MARK AT THE PANE'S EDGE STANDS: its centre's y. Pine's `location.top` / `location.bottom` put
+ * a `plotshape` in one row along the edge, whatever the bars do. ⚰️ The chart stood it on its bar, so a row of squeeze dots
+ * ran up and down with the histogram under it.
+ * The row stands in the empty margin the price scale keeps at that edge, next to the data: on the price chart the very top
+ * belongs to the toolbar. With no margin it stands at the edge itself.
+ * @param side    'top' | 'bottom'   @param s the mark's height in px
+ * @param height  the pane's height  @param margins the scale's `scaleMargins`, or null
+ */
+export function edgeRowY(side, s, height, margins) {
+  const share = margins && Number.isFinite(margins[side]) ? margins[side] : 0
+  const off = Math.max(GLYPH_GAP + s / 2, share * height - GLYPH_GAP - s / 2)
+  return side === 'top' ? off : height - off
+}
+
+function glyphText(ctx, mk, x, cy, s, under) {
+  ctx.font = '11px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = under ? 'top' : 'bottom'
+  ctx.fillStyle = mk.color || '#2962FF'
+  ctx.fillText(String(mk.text), x, under ? cy + s / 2 + 2 : cy - s / 2 - 2)
+}
 
 /**
  * Paint the extended-shape markers onto `ctx` (media coordinates). Pure over its inputs, so the render rail draws
  * through exactly this function.
- * @param {object} m `{ timeToX(t), priceToY(p), barAt(t) }`; `barAt` answers `{high, low, value}` for a bar time
+ * @param {object} m `{ timeToX(t), priceToY(p), barAt(t), height, margins }` (the pane's height and its scale's margins); `barAt` answers `{high, low, value}` for a bar time
  *   (a candle host has high/low, a line host only value) or null.
  */
 export function paintGlyphMarkers(ctx, markers, m) {
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
-    const glyph = GLYPH_OF[mk.shape]
+    const glyph = GLYPH_OF[mk.shape] || (mk.edge ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
     const x = m.timeToX(mk.time)
+    if (mk.edge) {
+      if (x == null || !Number.isFinite(m.height)) continue
+      const side = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+      const y = edgeRowY(mk.edge, side, m.height, m.margins || null)
+      ctx.save()
+      drawShape(ctx, glyph, x, y, side, mk.color || '#2962FF')
+      // its words go inward, where there is room
+      if (mk.text) glyphText(ctx, mk, x, y, side, mk.edge === 'top')
+      ctx.restore()
+      continue
+    }
     const bar = m.barAt(mk.time)
     if (x == null || !bar) continue
     const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
@@ -64,13 +100,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
     ctx.save()
     drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
-    if (mk.text) {
-      ctx.font = '11px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = pos === 'belowBar' ? 'top' : 'bottom'
-      ctx.fillStyle = mk.color || '#2962FF'
-      ctx.fillText(String(mk.text), x, pos === 'belowBar' ? cy + s / 2 + 2 : cy - s / 2 - 2)
-    }
+    if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar')
     ctx.restore()
   }
 }
@@ -100,6 +130,15 @@ function paintPineArrow(ctx, mk, m) {
   ctx.restore()
 }
 
+/** The marks between the chart's first and last visible time, one comparison each. A mark on nearly every bar (the dots of a
+ *  squeeze that is off) is thousands of marks on a long history, and each one placed costs a search. Every mark where the
+ *  range is unknown or of another kind than the marks' own times. */
+export function marksInView(markers, range) {
+  const t = range && typeof range.from
+  if ((t !== 'number' && t !== 'string') || typeof range.to !== t) return markers
+  return markers.filter((m) => typeof m.time !== t || (m.time >= range.from && m.time <= range.to))
+}
+
 /** A series primitive drawing the extended-shape markers on the series it is attached to. */
 export function createGlyphPrimitive() {
   let markers = []
@@ -124,7 +163,12 @@ export function createGlyphPrimitive() {
         if (!series || !chart || !markers.length) return
         const ts = chart.timeScale()
         const map = barMap()
-        target.useMediaCoordinateSpace(({ context }) => paintGlyphMarkers(context, markers, {
+        let margins = null
+        try { margins = series.priceScale().options().scaleMargins || null } catch { margins = null }
+        let range = null
+        try { range = ts.getVisibleRange() } catch { range = null }
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(markers, range), {
+          height: mediaSize ? mediaSize.height : null, margins,
           timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
           barAt: (t) => map.get(t) || null,
@@ -219,6 +263,8 @@ export function markersFor({ column, times, marker, color,
       shape: marker.shape,
       color: c,
     }
+    // `location.top` / `bottom`: the one case the translator flags as not standing on its bar (`pine.js::PINE_MARKER_LOCATIONS`)
+    if (marker.positionApprox === true && marker.position !== 'inBar') m.edge = marker.position === 'belowBar' ? 'bottom' : 'top'
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
@@ -259,8 +305,10 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       if (sig === last) return
       last = sig
       // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
-      const markers = all.filter(isNative)
-      const extended = all.filter((m) => !isNative(m))
+      // (a host that cannot hold the primitive keeps an edge mark on its bar, as before, rather than losing it)
+      const native = typeof attachGlyphs === 'function' ? isNative : (m) => LWC_MARKER_SHAPES.includes(m.shape)
+      const markers = all.filter(native)
+      const extended = all.filter((m) => !native(m))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
         glyphs = createGlyphPrimitive()
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }

@@ -152,6 +152,18 @@ describe('the timeline', () => {
 })
 
 
+describe('a fund or an index', () => {
+  it('says why in words and draws no empty table', async () => {
+    mockApi({ intel: { ticker: 'QQQ', not_applicable: 'fund', reason: 'QQQ is a fund; a fund does not report company earnings',
+      quarters: [], estimates: [], annual: { reported: [], estimates: [] }, summary: {} } })
+    render(<DockEarnings sym="QQQ" />)
+    expect(await screen.findByText('QQQ is a fund; a fund does not report company earnings')).toBeInTheDocument()
+    expect(screen.queryByText('EPS surp.')).toBeNull()
+    expect(screen.queryByText(/No earnings history/)).toBeNull()
+  })
+})
+
+
 describe('the value language', () => {
   it('golds triple-digit growth and reds a decline', async () => {
     mockApi({ intel: payload({

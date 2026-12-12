@@ -399,6 +399,8 @@ def create(call: Callable[..., Any], request: Dict[str, Any],
            seconds_left: Optional[Callable[[], Optional[float]]] = None) -> Any:
     """ONE door model call in the configured shape (`_auto`), stepping down when the API rejects the shape itself. A call
     with no tool has no shape to lose but its model. Every other error is the caller's, at once."""
+    from api.services import door_call_times
+    call = door_call_times.timed(call)                  # every request really sent leaves its seconds (`usage.call_times`)
     tools = bool(request.get("tools"))
     if not is_auto():
         if tools and (request.get("tool_choice") or {}).get("type") in ("tool", "any"):

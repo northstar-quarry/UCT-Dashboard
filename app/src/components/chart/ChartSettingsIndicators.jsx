@@ -46,6 +46,7 @@
 // 3. A VISIBILITY toggle that is not a REMOVE. See `rowVisible` below — the two
 //    verbs were the same control on this tab, which is why turning an indicator
 //    off used to make its settings vanish.
+import { shownPlotLabel } from './engine/labelText'
 import { setInstanceNumbers } from './engine/instanceControls'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
@@ -249,7 +250,8 @@ import {
 } from './engine/displayTarget'
 import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceTable, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { labelSpacingOn } from './engine/objectLabelSpread.js'
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -3381,7 +3383,7 @@ export default function ChartSettingsIndicators({
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
     const titles = plotTitlesOf(def)
-    const nameOf = (plot) => titles.get(plot.key) || plot.label || 'Plot'
+    const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
       const n = nameOf(plot)
@@ -3516,6 +3518,46 @@ export default function ChartSettingsIndicators({
               className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
               onClick={() => {
                 const next = setInstanceAvoidLabelOverlap(settings, row.instanceId, !avoid)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ (2026-12-12) a JavaScript indicator's labels kept off each other and the candles (`engine/objectLabelSpread.js`)
+    if (def.compute && def.compute.kind === 'script' && /\.label\s*\(/.test(def.compute.source || '')) {
+      const spaced = labelSpacingOn(def, inst)
+      rows.push(
+        <div className={styles.insField} data-field="__labelSpacing__" data-measure="compact" key="label-spacing">
+          <span className={styles.insFieldLabel}>Label spacing</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={spaced} aria-label={`${row.label} label spacing`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceLabelSpacing(settings, row.instanceId, !spaced)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+          </span>
+        </div>,
+      )
+    }
+    // ⭐ (2026-12-12) the fixed lines of a member's own indicator, on by default (`houseLines.js` may have put them there)
+    const guideLevels = def.compute && ['ast', 'script'].includes(def.compute.kind)
+      ? (def.plots || []).filter((p) => p && p.style === 'hlines').flatMap((p) => p.levels || []).filter((v) => typeof v === 'number') : []
+    if (guideLevels.length) {
+      const guides = !(inst.presentation && inst.presentation.guideLines === false)
+      rows.push(
+        <div className={styles.insField} data-field="__guideLines__" data-measure="compact" key="guide-lines">
+          <span className={styles.insFieldLabel}>{`Guide lines (${guideLevels.slice(0, 5).join(', ')})`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={guides} aria-label={`${row.label} guide lines`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstanceGuideLines(settings, row.instanceId, !guides)
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             />
@@ -3954,7 +3996,7 @@ export default function ChartSettingsIndicators({
       if (!isHist) continue
       const sign = resolveSignColors(inst, plot, (settings && settings.candles) || null)
       if (!sign) continue
-      const suffix = single ? '' : ` · ${plot.label || plot.key}`
+      const suffix = single ? '' : ` · ${shownPlotLabel(def, plot)}`
       out.push(
         <div className={styles.insField} data-field={`__sign__:${plot.key}`} data-measure="bare"
           key={`sign-${plot.key}`}>
