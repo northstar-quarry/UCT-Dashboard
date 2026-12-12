@@ -4,6 +4,10 @@
 // `warmup` bars back and step forward. Synthetic 5-minute-like bars.
 import { describe, expect, it } from 'vitest'
 import { interpret, MAX_RECURRENCE_STEPS } from '../ast/interpret.js'
+import { DEFAULT_BUDGET } from '../ast/budget.js'
+import { hostLaneRunsOffThread } from '../hostLaneAsync.js'
+import { MAIN_THREAD_RECURRENCE_STEPS } from '../hostLaneCost.js'
+import { fullBarsFor } from '../../../../utils/barsBackfill.js'
 
 const mk = (n) => Array.from({ length: n }, (_, i) => {
   const c = 100 + 8 * Math.sin(i / 19) + 3 * Math.sin(i / 5.3) + ((i * 7919) % 13) / 17
@@ -88,22 +92,40 @@ describe('the merged windows are the naive ones, bit for bit', () => {
   })
 })
 
-describe('the cost grows with the bars, not with bars × window', () => {
+describe('more history never refuses a running value', () => {
+  const DEEPEST = Math.max(...['1', '5', '15', '30', '60', 'D', 'W', 'M'].map((tf) => fullBarsFor(tf)))
+  const DEPTH = DEFAULT_BUDGET.maxLookback
   const walk = (shape, bars, W) => run(shape, bars, W).walked
-  it('a 900-bar total that resets on an event draws on 30,000 bars, past the ceiling\'s worst case', () => {
-    expect(30000 * 900, 'CONTROL: refused before').toBeGreaterThan(MAX_RECURRENCE_STEPS)
-    const { col } = run(SHAPES['a total that resets on an event'], mk(30000), 900)
+  it('the ceiling is the deepest chart at the longest warm-up, so no chart can pass it', () => {
+    expect(MAX_RECURRENCE_STEPS).toBe(DEEPEST * DEPTH)
+  })
+  it('a total that resets once a YEAR, 900 bars back, draws on 30,000 five-minute bars (session_seasonal-006, refused before)', () => {
+    const YEAR = op('!=', S('year'), { type: 'offset', value: 1, args: [S('year')] })
+    const pct = op('*', op('-', op('/', S('close'), S('open')), N(1)), N(100))
+    const sink = []
+    const col = Array.from(interpret(call('accum', pct, op('?:', YEAR, pct, op('+', self, pct)), N(900)), mk(30000), {}, undefined, undefined, { tf: '5', stepSink: sink }))
     expect(Number.isFinite(col[29999])).toBe(true)
+    expect(sink[0].exceeded).toBe(false)
   })
   it.each(['a total that resets on an event', 'a high that resets on an event', 'a count of up bars', 'a ratcheting stop'])(
-    '%s walks a few dozen steps a bar', (name) => {
+    '%s: the cost grows with the bars, not with bars × window', (name) => {
       expect(walk(SHAPES[name], mk(30000), 900)).toBeLessThan(30000 * 160)
     })
-  it('⛔ the ceiling stands: a value that never merges is refused by name, before it has cost anything', () => {
+  it('whatever the page could not compute before is the worker\'s, never the page\'s', () => {
+    const doc = (W) => ({ id: 'u_w', compute: { kind: 'ast', fn: 'x', trees: { a: call('accum', N(0), op('+', self, S('volume')), N(W)) } } })
+    const past = Math.floor(MAIN_THREAD_RECURRENCE_STEPS / DEEPEST) + 1     // the shortest warm-up the old ceiling refused on the deepest chart
+    for (const W of [past, 600, DEPTH]) expect(hostLaneRunsOffThread(doc(W), DEEPEST), `${W} bars back`).toBe(true)
+    expect(hostLaneRunsOffThread(doc(past - 1), DEEPEST), 'CONTROL: a shorter one is still this tab\'s to measure').toBe(false)
+  })
+  it('a value whose windows merge is priced by what it walks, so it draws past that depth too', () => {
+    const { col } = run(SHAPES['a high that resets on an event'], mk(DEEPEST + 500), DEPTH)
+    expect(Number.isFinite(col[DEEPEST + 499])).toBe(true)
+  })
+  it('⛔ still a bound: one bar deeper is refused by name, before it has cost anything', () => {
     const sink = []
     const shape = SHAPES['a total that never resets']
-    expect(() => interpret(call('accum', shape[0], shape[1], N(900)), mk(30000), {}, undefined, undefined, { tf: '5', stepSink: sink }))
-      .toThrow(/27000000 steps and the ceiling is 12000000/)
-    expect(sink[0].walked).toBeLessThan(130 * 900)
+    expect(() => interpret(call('accum', shape[0], shape[1], N(DEPTH)), mk(DEEPEST + 1), {}, undefined, undefined, { tf: '5', stepSink: sink }))
+      .toThrow(/30720960 steps and the ceiling is 30720000/)
+    expect(sink[0].walked).toBeLessThan(130 * DEPTH)
   })
 })

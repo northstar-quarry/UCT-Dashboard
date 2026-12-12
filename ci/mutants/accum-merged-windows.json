@@ -36,7 +36,7 @@
       "from": "    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS\n",
       "to": "    const worstIsOver = length * warmup > MAX_RECURRENCE_STEPS\n    if (worstIsOver) refuse('interpret:steps', '')\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
-      "expectRed": "draws on 30,000 bars"
+      "expectRed": "draws past that depth too"
     },
     {
       "id": "W6",
@@ -64,6 +64,24 @@
       "to": "        if (x.name === '-') return (j, h) => b(j, h) - a(j, h)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
       "expectRed": "bit for bit"
+    },
+    {
+      "id": "W9",
+      "mutant": "a request past the page's own limit is computed on the page",
+      "file": "app/src/components/chart/engine/hostLaneAsync.js",
+      "from": "  return c.over === true || c.stepsPerBar * rows > MAIN_THREAD_RECURRENCE_STEPS",
+      "to": "  return c.over === true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "is the worker's"
+    },
+    {
+      "id": "W10",
+      "mutant": "the ceiling is the old one again",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "export const MAX_RECURRENCE_STEPS = 32000 * 960",
+      "to": "export const MAX_RECURRENCE_STEPS = 12000000",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/accumMergedWindows.test.js",
+      "expectRed": "refused before"
     },
     {
       "id": "W11",

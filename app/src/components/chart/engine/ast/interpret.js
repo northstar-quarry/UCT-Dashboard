@@ -998,7 +998,14 @@ function refuse(guard, detail) {
  *  reach is `5,000 × 960 = 4,800,000` steps — BELOW both the old ceiling's
  *  intent and this one. This guard has never been what bounds that lane; its own
  *  bar cap is. Measured cost is recorded in the derivation test. */
-export const MAX_RECURRENCE_STEPS = 12000000
+/** ⭐⭐ (2026-12-12, canary session_seasonal-006) RE-DERIVED: THE MOST A CHART CAN ASK. 12,000,000 -> 30,720,000 = the deepest
+ *  chart (32,000 bars, `barsBackfill.fullBarsFor`) × the longest warm-up the grammar admits (960), so no formula a member
+ *  saved is drawn on the first bars and refused when the older ones load. ⚰️ The old number was a TIME bound, and a step
+ *  costs at least 3.5 times less since (`directStep`, one value carried instead of a list; measured on 30,000 five-minute
+ *  SPY bars: 48-158 ns a step became 13-23), so the worst case is no dearer than the old one was: ~0.7 s, ~2.7 s at a
+ *  quarter of the speed. Anything past the old number is the worker's, never the page's (`hostLaneAsync.js::
+ *  hostLaneRunsOffThread`, railed in `accumMergedWindows.test.js`). ⛔ Still a bound: one bar deeper at the longest warm-up refuses by name. */
+export const MAX_RECURRENCE_STEPS = 32000 * 960
 /** (2026-12-12) How many windows of a running value past that ceiling in the WORST case are walked before the rest is priced
  *  from them (`runRecurrence`): enough to tell a value whose windows merge from one whose never do, at most 128 × 960 steps. */
 const STEP_SAMPLE = 128

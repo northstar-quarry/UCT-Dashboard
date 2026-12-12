@@ -894,7 +894,7 @@ REFUSALS: Mapping[str, str] = {
 #: this ceiling either way. The note above says the low number existed to bound
 #: THIS lane; the measurement says this lane was already bounded by its own bar
 #: cap, and that is why the number could move without moving the risk.
-MAX_RECURRENCE_STEPS = 12000000
+MAX_RECURRENCE_STEPS = 30720000   # 32,000 x 960, re-derived 2026-12-12 (``interpret.js::MAX_RECURRENCE_STEPS``)
 
 #: How far back a running value may read its OWN past -- ``self[k]``.
 #:
