@@ -320,6 +320,15 @@ function SectionHead({ row }) {
 
 /* Earnings Quality — a label/value list, not a card grid. Two columns where
    there is room, one where there is not; the container query does the switch. */
+/** "4:36 PM ET" for a filing's acceptance (epoch seconds), on that day if it was not today. */
+export function filedClock(at, now = Date.now()) {
+  const opts = { timeZone: 'America/New_York' }
+  const d = new Date(at * 1000)
+  const time = d.toLocaleTimeString('en-US', { ...opts, hour: 'numeric', minute: '2-digit' })
+  const day = (x) => x.toLocaleDateString('en-US', { ...opts, month: 'short', day: 'numeric' })
+  return day(d) === day(new Date(now)) ? `${time} ET` : `${time} ET ${day(d)}`
+}
+
 function Quality({ facts }) {
   if (!facts.length) return null
   return (
@@ -482,6 +491,15 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
 
   return (
     <div className={styles.earn}>
+      {intel?.filed && (
+        <p className={styles.etFiled} data-testid="earnings-filed">
+          <span className={styles.etFiledDot} aria-hidden="true" />
+          <span>Earnings release filed with the SEC at <b>{filedClock(intel.filed.at)}</b></span>
+          {intel.filed.url && (
+            <a href={intel.filed.url} target="_blank" rel="noreferrer">Read the release</a>
+          )}
+        </p>
+      )}
       {intel && rows.length > 0 && (
         <div className={styles.etTop}>
           <p className={styles.etFactsLine}>
