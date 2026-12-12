@@ -126,3 +126,22 @@ def test_resolve_cik_finds_a_mapped_ticker_through_the_real_transform(monkeypatc
     monkeypatch.setattr(ed, "_fetch_cik_ticker_map", lambda: {"320193": "AAPL"})
     monkeypatch.setattr(ed, "_fmp_cik", lambda *a, **k: pytest.fail("paid tier reached"))
     assert ed.resolve_cik("AAPL") == "0000320193"
+
+
+# ── every ticker of a company resolves, not only the last one the file lists (TSGB, 2026-12-12) ──
+SEC_FILE = {"0": {"cik_str": 1905956, "ticker": "TSGB", "title": "Treasure Global Inc"},
+            "1": {"cik_str": 1905956, "ticker": "TSGBW", "title": "Treasure Global Inc"},
+            "2": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}}
+
+
+def test_every_ticker_a_company_lists_resolves(monkeypatch, ed):
+    class _R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return SEC_FILE
+    monkeypatch.setattr(ed._requests, "get", lambda url, **kw: _R())
+    bulk = ed._ticker_to_cik_bulk()
+    assert bulk["TSGB"] == bulk["TSGBW"] == "0001905956" and bulk["AAPL"] == "0000320193"
+    assert ed._fetch_cik_ticker_map()["1905956"] == "TSGB", "a company is named by its first ticker"
