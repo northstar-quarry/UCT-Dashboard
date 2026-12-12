@@ -1421,5 +1421,7 @@ def test_arm_exits_NONZERO_WHEN_ITS_OWN_VERIFY_REFUSES(tmp_db, monkeypatch, caps
 
 
 @pytest.fixture(autouse=True)
-def _symbols_are_listed(every_symbol_is_listed):
+def _symbols_are_listed(monkeypatch):
     """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

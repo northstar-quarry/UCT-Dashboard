@@ -216,5 +216,7 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _symbols_are_listed(every_symbol_is_listed):
+def _symbols_are_listed(monkeypatch):
     """(2026-12-12) The voice tool asks whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

@@ -420,5 +420,7 @@ def test_the_ta_row_lives_in_files_the_rollback_keeps_and_the_runbook_names_it()
 
 
 @pytest.fixture(autouse=True)
-def _symbols_are_listed(every_symbol_is_listed):
+def _symbols_are_listed(monkeypatch):
     """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
+    from api.services import price_alert_evaluator
+    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)

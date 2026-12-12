@@ -919,12 +919,3 @@ def _isolate_bars_series_meta():
     _clear()
     yield
     _clear()
-
-
-@pytest.fixture
-def every_symbol_is_listed(monkeypatch):
-    """For a file that creates alerts and is not about WHICH symbols can carry one: the price service lists them all.
-    ⛔ Opt in per file (`usefixtures`), never autouse here: `alert_checkability` answers "try again" with no price service,
-    and a suite-wide stub would hide a create door that stopped asking (tests/test_alert_checkability.py)."""
-    from api.services import price_alert_evaluator
-    monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)
