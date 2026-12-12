@@ -15864,7 +15864,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           carried=script, kept=refused_patch_rule(browser_refusal),
                                           picture=picture),
                     message, view=view, working=working, script=script, user_id=user_id, cap_usd=cap_usd, calls=calls,
-                    trace=trace, cancelled=cancelled)),
+                    trace=trace, cancelled=cancelled, chart=chart)),
                 cancelled)
             # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
             result = move_keeps_the_bench(result, message, view)

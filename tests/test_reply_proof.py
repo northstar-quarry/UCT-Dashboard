@@ -73,7 +73,7 @@ def test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true(
         return [_c(sentence=said, evidence='plot(volume, "Volume"', corrected=true)]
 
     monkeypatch.setenv(rp.FLAG_ENV, "1")
-    monkeypatch.setattr(rp, "_ask", ask)
+    monkeypatch.setattr(rp, "corrections_for", ask)
     model([writes(PINE, name="Vol", reply=f"Volume is drawn as green columns. {said}")])
     r = _turn(conv)
     assert r["ok"] is True and said in seen["reply"] and "color=color.green" in seen["facts"], r
@@ -83,16 +83,49 @@ def test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true(
 def test_the_call_is_charged_and_its_answer_is_read(conv, clean_env, model, monkeypatch):
     client = model([_proof(_c())])
     calls = []
-    got = rp._ask(REPLY, "volume", "facts", user_id="u1", cap_usd=5.0, calls=calls, trace={})
+    got = rp.corrections_for(REPLY, "volume", "facts", user_id="u1", cap_usd=5.0, calls=calls, trace={})
     assert got == [_c()] and len(client.calls) == 1 and calls[0]["reply_proof"] is True
     trace = {}
-    assert rp._ask(REPLY, "volume", "facts", user_id="u1", cap_usd=0.0, calls=calls, trace=trace) is None
+    assert rp.corrections_for(REPLY, "volume", "facts", user_id="u1", cap_usd=0.0, calls=calls, trace=trace) is None
     assert trace["reply_proof"] == "cap" and len(client.calls) == 1
+
+
+@pytest.mark.parametrize("built,edit,confirmed,ask", [
+    (PINE, False, True, False), (PINE, True, True, True), (PINE, False, False, True),
+    (PINE + 'v = request.security("CBOE:VIX", "D", close)', False, True, True),
+    (PINE + "t = table.new(position.top_right, 1, 1)", False, True, True),
+    ("const v = bar.data('EV-FRD-D0')", False, True, True),
+    ({"ops": [{"op": "create", "outputs": [{"tree": {"type": "sym", "value": "SPY"}}]}]}, False, False, True),
+])
+def test_it_is_asked_only_where_a_build_can_surprise_its_writer(built, edit, confirmed, ask):
+    assert rp.worth_asking(built, edit=edit, confirmed=confirmed) is ask
+
+
+def test_a_clean_first_build_is_settled_with_no_call(conv, monkeypatch):
+    monkeypatch.setenv(rp.FLAG_ENV, "1")
+    monkeypatch.setattr(rp, "corrections_for", lambda *a, **k: pytest.fail("asked"))
+    trace = {}
+    result = {"ok": True, "turn": "script", "reply": REPLY, "script": {"pine": PINE}, "verified": {"ok": True}}
+    assert rp.proofread(result, "x", user_id="u1", cap_usd=5.0, calls=[{}], trace=trace) is result
+    assert trace["reply_proof"] == "settled"
+
+
+def test_CONTROL_no_call_when_the_turn_is_short_of_time_and_a_cut_answer_is_none(conv, clean_env, model, monkeypatch):
+    client = model([_proof(_c()), _proof(_c())])
+    monkeypatch.setattr(conv, "another_call_fits", lambda: True)
+    monkeypatch.setattr(conv, "turn_seconds_left", lambda: rp.MIN_LEFT_S - 1)
+    trace = {}
+    assert rp.corrections_for(REPLY, "v", "f", user_id="u1", cap_usd=5.0, calls=[], trace=trace) is None
+    assert trace["reply_proof"] == "no-room" and not client.calls
+    monkeypatch.setattr(conv, "turn_seconds_left", lambda: 80.0)
+    monkeypatch.setattr(rp.capped_call, "is_cut", lambda msg: True)
+    assert rp.corrections_for(REPLY, "v", "f", user_id="u1", cap_usd=5.0, calls=[], trace=trace) is None
+    assert trace["reply_proof"] == "cut" and trace["reply_proof_call"]["output"] > 0
 
 
 def test_CONTROL_no_call_is_made_while_the_flag_is_unset(conv, clean_env, model, lane, monkeypatch):
     monkeypatch.delenv(rp.FLAG_ENV, raising=False)
-    monkeypatch.setattr(rp, "_ask", lambda *a, **k: pytest.fail("asked"))
+    monkeypatch.setattr(rp, "corrections_for", lambda *a, **k: pytest.fail("asked"))
     client = model([writes(PINE, name="Vol", reply=REPLY)])
     trace = {}
     result = {"ok": True, "turn": "script", "reply": REPLY, "script": {"pine": PINE}}

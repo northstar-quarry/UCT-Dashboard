@@ -306,11 +306,11 @@ DOORS: dict[str, Door] = {
     "api/services/reply_proof.py": Door(
         "operator", "the reply check of a built turn inside POST /api/user-definitions/converse "
         "(definition_conversation.converse -> reply_proof.proofread), made only when DOOR_REPLY_PROOF is 1 and a model "
-        "wrote the build",
+        "wrote a build worth asking about (reply_proof.worth_asking: an edit, an unconfirmed run, other data, a table)",
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call, spend "
         "recorded after it; ONE call per turn, only while the turn has room (definition_conversation.another_call_fits); "
-        "model definition_concierge.MODEL, max_tokens 700, effort low, 0 HTTP retries, timeout 15 s cut to the turn's "
+        "model definition_concierge.MODEL, max_tokens 4000 (once more at 8000 when cut off), effort low, 0 HTTP retries, timeout 15 s cut to the turn's "
         "time left (>= 3 s)",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
     "api/services/uct_agent/turn.py": Door(

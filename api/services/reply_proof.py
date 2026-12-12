@@ -11,6 +11,11 @@ final program or patch, what its run drew on the chart's own bars, and for an ed
   * it quotes its evidence, and that text must be in the facts;
   * it is never a refusal and never touches the build. No room, no budget, a failed call: the reply ships as written.
 
+IT IS ASKED ONLY WHERE A BUILD CAN SURPRISE ITS WRITER (`worth_asking`, read off the build, never off the words): an edit,
+a script or patch its run could not confirm, another symbol's data, a table. A first formula build that ran clean is not
+asked about. On the 80 runs of canary A0 that is 57% of turns instead of 90%, and 25 of the 30 runs with an untrue reply
+are still looked at. ``corrections_for`` + ``applied`` are the two steps any other caller (a submit step) needs.
+
 Behind ``DOOR_REPLY_PROOF`` (unset = off): it is a paid call on every build, so a canary arm decides. ⛔ NEVER RAISES."""
 from __future__ import annotations
 
@@ -21,13 +26,17 @@ import re
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
-from api.services import edit_scope
+from api.services import capped_call, edit_scope
 
 logger = logging.getLogger(__name__)
 
 FLAG_ENV = "DOOR_REPLY_PROOF"
 TOOL_NAME = "correct_reply"
-MAX_TOKENS = 700
+#: the cap holds what the model thinks too; only tokens used are paid for (`capped_call`)
+MAX_TOKENS = 4000
+MORE_TOKENS = 8000
+#: the turn must have this left, or the reply ships as it is
+MIN_LEFT_S = 25.0
 EFFORT = "low"
 TIMEOUT_S = 15.0
 BUILD_CHARS = 14000
@@ -86,6 +95,17 @@ def facts_text(lane: str, built: Any, *, record: Any = None, before: Any = None,
     return "\n\n".join(out)
 
 
+_OTHER_DATA = re.compile(r"\"sym\"|request\.\w+\s*\(|\bbar\.(?:data|symbol|tf)\s*\(")
+_TABLE = re.compile(r"\btable\.(?:new|cell)\b|\bbar\.(?:table|cell)\s*\(|\"set_table\"")
+
+
+def worth_asking(built: Any, *, edit: bool, confirmed: bool) -> bool:
+    """Could this build differ from what its writer believes? ``confirmed``: its run on the chart's bars found nothing
+    wrong."""
+    body = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False, default=str)
+    return bool(edit or not confirmed or _OTHER_DATA.search(body) or _TABLE.search(body))
+
+
 def _flat(text: Any) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
@@ -111,45 +131,67 @@ def applied(reply: str, corrections: Any, facts: str) -> "tuple[str, List[Dict[s
     return (" ".join(s for s in sentences if s), made) if made else (reply, [])
 
 
-def _ask(reply: str, message: Any, facts: str, *, user_id: Any, cap_usd: float, calls: List[Dict[str, Any]],
+def corrections_for(reply: str, message: Any, facts: str, *, user_id: Any, cap_usd: float, calls: List[Dict[str, Any]],
          trace: Dict[str, Any]) -> Any:
+    """The one call: the corrections the model proposes (`applied` holds them to the facts), or None when it was not
+    made or not finished. Charged in the turn's ledger; what it took is on ``trace["reply_proof_call"]``."""
     from api.services.catalyst import cost_guard
     from api.services import definition_concierge as dc
     from api.services import definition_conversation as dconv
     market_date = dc._market_date()
-    if not dconv.another_call_fits():
+    left = dconv.turn_seconds_left()
+    if not dconv.another_call_fits() or (left is not None and left < MIN_LEFT_S):
         trace["reply_proof"] = "no-room"
         return None
     if not cost_guard.may_member_spend(market_date) or dc.spend_for(user_id, market_date) >= cap_usd:
         trace["reply_proof"] = "cap"
         return None
     from api.services.engine import _get_anthropic_client
-    left = dconv.turn_seconds_left()
-    timeout = TIMEOUT_S if left is None else max(3.0, min(TIMEOUT_S, left - dconv.TURN_MARGIN_S))
-    client = _get_anthropic_client().with_options(max_retries=0, timeout=timeout)
+    client = _get_anthropic_client()
+
+    def send(**request: Any) -> Any:                    # each ask is bounded by what the turn has left THEN
+        now = dconv.turn_seconds_left()
+        bound = TIMEOUT_S if now is None else max(3.0, min(TIMEOUT_S, now - dconv.TURN_MARGIN_S))
+        return client.with_options(max_retries=0, timeout=bound).messages.create(**request)
     effort = {"output_config": {"effort": EFFORT}} if dc.door_effort_kwargs() else {}
     asked = (f"THE MEMBER ASKED:\n{str(message)[:1500]}\n\nFACTS\n{facts}\n\nTHE REPLY TO CHECK:\n{reply}")
     started = time.monotonic()
     try:
-        msg = client.messages.create(model=dc.MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=[TOOL],
-                                     tool_choice={"type": "tool", "name": TOOL_NAME},
-                                     messages=[{"role": "user", "content": asked}], **effort)
+        msg = capped_call.call(send, dict(model=dc.MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=[TOOL],
+                                          tool_choice={"type": "tool", "name": TOOL_NAME},
+                                          messages=[{"role": "user", "content": asked}], **effort),
+                               dconv.turn_seconds_left, cap=MORE_TOKENS, min_left_s=MIN_LEFT_S)
     finally:
-        dconv.note_call_seconds(time.monotonic() - started)
+        took = time.monotonic() - started
+        dconv.note_call_seconds(took)
     usage = getattr(msg, "usage", None)
     ins, outs = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
     spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL, ins, outs)
     dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": 0, "cache_creation_tokens": 0,
                   "usd": round(spent, 6), "reply_proof": True})
+    trace["reply_proof_call"] = {"seconds": round(took, 2), "usd": round(spent, 6), "input": ins, "output": outs}
+    if capped_call.is_cut(msg):                         # half a list of corrections is none
+        trace["reply_proof"] = "cut"
+        return None
     got = next((getattr(b, "input", None) for b in (getattr(msg, "content", None) or [])
                 if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == TOOL_NAME), None)
     return got.get("corrections") if isinstance(got, Mapping) else None
 
 
+def confirmed(result: Mapping[str, Any], lane: str, built: Any, message: Any, chart: Any, view: Any,
+              working: Any) -> bool:
+    """Did the build's own run on the chart's bars come back clean? (A formula's run is the one its gate made, kept.)"""
+    if lane != "formula":
+        v = result.get("verified")
+        return isinstance(v, Mapping) and v.get("ok") is True
+    from api.services import door_self_verify
+    return door_self_verify.verify_formula(built, message, chart, view, working=working).ok
+
+
 def proofread(result: Any, message: Any, *, view: Any = None, working: Any = None, script: Any = None, user_id: Any,
               cap_usd: float, calls: List[Dict[str, Any]], trace: Optional[Dict[str, Any]] = None,
-              cancelled: Any = None) -> Any:
+              cancelled: Any = None, chart: Any = None) -> Any:
     """The answer, its reply corrected where the finished build contradicts it. A NEW result, or the one given."""
     trace = trace if isinstance(trace, dict) else {}
     try:
@@ -163,12 +205,17 @@ def proofread(result: Any, message: Any, *, view: Any = None, working: Any = Non
         lane, built, base = reply_voice_truth.built_of(result, view, working)
         if lane is None:
             return result
+        prior = script.get("source") if isinstance(script, Mapping) else None
+        edit = bool(prior) or (lane == "formula" and bool(edit_scope.formula_changes((built or {}).get("ops"), view)))
+        if not worth_asking(built, edit=edit, confirmed=confirmed(result, lane, built, message, chart, view, working)):
+            trace["reply_proof"] = "settled"
+            return result
         facts = facts_text(lane, built, record=trace.get("run_record"), base=base, view=view,
-                           before=script.get("source") if isinstance(script, Mapping) else None)
+                           before=prior)
         if not facts:
             return result
-        said, made = applied(reply, _ask(reply, message, facts, user_id=user_id, cap_usd=cap_usd, calls=calls,
-                                         trace=trace), facts)
+        said, made = applied(reply, corrections_for(reply, message, facts, user_id=user_id, cap_usd=cap_usd, calls=calls,
+                                                    trace=trace), facts)
         trace.setdefault("reply_proof", {"corrected": len(made)})
         if not made or not said.strip():
             return result

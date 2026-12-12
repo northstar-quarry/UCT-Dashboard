@@ -55,6 +55,24 @@
    "to": "        return result",
    "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"at_the_door\"",
    "expectRed": "test_THE_FINDING_at_the_door_a_rule_the_build_does_not_compute_is_made_true"
+  },
+  {
+   "id": "RP-8",
+   "mutant": "every build is asked about",
+   "file": "api/services/reply_proof.py",
+   "from": "    return bool(edit or not confirmed or ",
+   "to": "    return bool(True or not confirmed or ",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"surprise_its_writer\"",
+   "expectRed": "test_it_is_asked_only_where_a_build_can_surprise_its_writer"
+  },
+  {
+   "id": "RP-9",
+   "mutant": "the call is made with no time left",
+   "file": "api/services/reply_proof.py",
+   "from": "left is not None and left < MIN_LEFT_S):",
+   "to": "False):",
+   "rail": "python -m pytest tests/test_reply_proof.py -q -p no:cacheprovider -k \"short_of_time\"",
+   "expectRed": "test_CONTROL_no_call_when_the_turn_is_short_of_time_and_a_cut_answer_is_none"
   }
  ]
 }
