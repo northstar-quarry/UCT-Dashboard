@@ -801,6 +801,8 @@ export function createDeviceClient({
      *   'no-quota'      the pack is not held for want of room    'seeding'    the pack is not held yet
      *   'gap'           held, but the minute feed has a regular-session hole today (no intraday copy is served)
      *   'ready'         held, no hole
+     *   'held:no-room'  held, but a "no room" stands for it (P5, 2026-12-12): its next build cannot land, so what it
+     *                   paints may be an older build's (before 'gap': the room is what to count)
      * Field data only: read by no decision.
      */
     dsOf(tf) {
@@ -812,6 +814,7 @@ export function createDeviceClient({
       if (f.supported === false) return 'no-opfs'
       const T = String(tf)
       if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
+      if (f.noRoom.has(T)) return 'held:no-room'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up

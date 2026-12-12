@@ -12,7 +12,8 @@
 //   {id, op:'ds'}                       → {id, ok, res: {supported, held, noRoom, gap} | {supported: false} | null}
 //   {id, op:'ingest', manifestUrl, recheck?, inView?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
 //                                         status: 'started' | 'running' (one ingest at a time) | 'fresh' (a RE-CHECK
-//                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
+//                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5;
+//                                         P5: only while the room is still short at this ask)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
 //   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
@@ -63,6 +64,8 @@ import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
  * The feed stops then (its overlay cleared), on the next visibility report or ingest, and starts again once a seed
  * that serves lands (engine.serves).
  * ⭐ NO ROOM (M5): while the engine's "no room" marker stands, an ingest asks NOTHING, not even the manifest.
+ * ⭐ ...ONLY WHILE THE ROOM IS SHORT (P5, 2026-12-12): each ask the marker would stop first measures the room again
+ * (engine.recheckRoom, no network); room back, the marker goes and this ask reads the manifest as any other.
  */
 export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
 /**
@@ -397,7 +400,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   }
 
   /** ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS (client.dsOf): the main packs held, those not held for want of
-   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'), and whether the minute feed has a
+   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'; P5: HELD ones too, whose next build
+   *  cannot land: client.dsOf 'held:no-room'), and whether the minute feed has a
    *  regular-session hole today (live.js `gapRth`: the overlay then serves no intraday copy). Small on purpose: the page
    *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only. */
   function _dsFacts() {
@@ -405,7 +409,6 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     const held = Object.keys(tfs)
     const noRoom = []
     for (const tf of FILE_TFS) {
-      if (tfs[tf]) continue
       let blocked = false
       try { blocked = !!engine.ingestBlocked(tf) } catch { blocked = false }
       if (blocked || (lastIngest || []).some((r) => r && r.status === 'no-room' && r.ext !== true && String(r.tf) === tf)) noRoom.push(tf)
@@ -431,6 +434,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
     const firstEth = eth && !ethManifest
     if (recheck && !firstEth && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
+    // ⭐ P5 (2026-12-12): a "no room" marker whose room is back ends HERE, at this (re-)check, not days on
+    // (engine.recheckRoom: the free-space measure, no network); still short, it stands and nothing is asked
+    if (engine.ingestBlocked()) {
+      try { await engine.recheckRoom() } catch { /* the marker stands */ }
+      if (!engine) return { status: 'unsupported' }
+      if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
+    }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
