@@ -1104,7 +1104,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
     out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
   }
-  return withNamesakesApart(withInstanceSuffixes(out), get)
+  return withNamesakesApart(withInstanceSuffixes(out), get, instances)
 
   /** ⭐ (2026-12-12) A MEMBER'S INDICATOR IS LISTED WHATEVER IT DRAWS. A chip comes from a plotted value, so one that draws
    *  lines, boxes, a table, a background or bar colours and plots nothing had no row: nothing to recognise it by, and no way
@@ -1242,9 +1242,10 @@ const writtenIn = (def) => (def.compute && def.compute.kind === 'script' ? 'Java
  * ⭐ (2026-12-12) TWO OF A MEMBER'S INDICATORS WITH ONE NAME ARE TOLD APART. `disambiguateSiblings` numbers two copies of ONE
  * definition; a Pine version made beside the JavaScript one is another definition with the same name, and their rows read
  * alike over two different remove buttons. What they are written in says which is which; where that is the same, a number
- * does. The suffix is kept on the chip, so a pane's longer name takes it too.
+ * does. Copies of ONE definition still here (one of them hidden, or drawing only) are worded as `disambiguateSiblings` words
+ * them: by the setting that differs, else a number, so a name does not change when a copy is hidden. The suffix is kept on the chip, so a pane's longer name takes it too.
  */
-function withNamesakesApart(chips, get) {
+function withNamesakesApart(chips, get, instances) {
   const groups = new Map()
   for (const c of chips) {
     if (!String(c.defId).startsWith('u_') || (typeof c.suffix === 'string' && c.suffix)) continue
@@ -1257,8 +1258,10 @@ function withNamesakesApart(chips, get) {
     const rows = [...byInstance.values()]
     const words = rows.map(([c]) => writtenIn(get(c.defId) || {}))
     const apart = new Set(words).size === rows.length
+    const one = new Set(rows.map(([c]) => c.defId)).size === 1 ? get(rows[0][0].defId) : null
+    const copies = one ? siblingSuffixes(rows.map(([c]) => resolvedInputsOf(one, ((instances || []).find((i) => i && i.instanceId === c.instanceId) || {}).inputs))) : null
     rows.forEach((mine, n) => {
-      const suffix = apart ? ` (${words[n]})` : ` #${n + 1}`
+      const suffix = copies ? copies[n] : apart ? ` (${words[n]})` : ` #${n + 1}`
       for (const c of mine) {
         c.text = typeof c.text === 'string' && c.text.startsWith(c.label) ? `${c.label}${suffix}${c.text.slice(c.label.length)}` : c.text
         c.label = `${c.label}${suffix}`

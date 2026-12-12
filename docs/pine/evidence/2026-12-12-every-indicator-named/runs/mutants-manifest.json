@@ -13,7 +13,7 @@
    "id": "EN-2",
    "mutant": "two of one name read alike",
    "file": "app/src/components/chart/engine/readout.js",
-   "from": "withNamesakesApart(withInstanceSuffixes(out), get)",
+   "from": "withNamesakesApart(withInstanceSuffixes(out), get, instances)",
    "to": "withInstanceSuffixes(out)",
    "rail": "cd app && npx vitest run src/components/StockChart.everyIndicatorNamed.test.jsx"
   },
@@ -71,6 +71,14 @@
    "file": "app/src/components/chart/engine/readout.js",
    "from": "if (byInstance.size < 2) continue\n    const rows",
    "to": "const rows",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
+  },
+  {
+   "id": "EN-10",
+   "mutant": "copies of one indicator are numbered though a setting tells them apart",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "const suffix = copies ? copies[n] : apart",
+   "to": "const suffix = apart",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/nameOnlyChip.test.js"
   }
  ]

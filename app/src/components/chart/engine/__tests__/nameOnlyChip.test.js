@@ -48,4 +48,9 @@ describe('two with one name are told apart', () => {
     expect(list([js], [{ instanceId: 'a', defId: 'u_js', inputs: {} }, { instanceId: 'b', defId: 'u_js', inputs: {} }])).toEqual(['RSI line #1', 'RSI line #2'])
     expect(list([js])).toEqual(['RSI line'])
   })
+  it('copies that differ in a setting say the setting, hidden or not', () => {
+    const d = { ...js, inputs: [{ key: 'len', label: 'Length', type: 'int', default: 14 }] }
+    const at = (hidden) => list([d], [{ instanceId: 'a', defId: 'u_js', inputs: {} }, { instanceId: 'b', defId: 'u_js', inputs: { len: 50 }, hidden }])
+    expect(at(false)).toEqual(['RSI line (len 14)', 'RSI line (len 50)']); expect(at(true)).toEqual(at(false))
+  })
 })
