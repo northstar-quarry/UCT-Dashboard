@@ -2177,6 +2177,8 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
         budget = ScriptBudget(scan_script.ON_DEMAND_BUDGET_S if mode == ON_DEMAND else scan_script.sweep_budget_s())
     # the alert lane's own value function, built once per document (its declared reads are built here too)
     fn = aus._make_script_value_fn(def_hash, plot, definition)
+    # ⭐ (2026-12-12) its UCT data reads, from the formula scan's supplies: each stock's own figure is THAT stock's
+    data = scan_script.ScanData(scan_script.data_ids(definition), tf_code)
 
     hits: list = []
     hit_rows: list = []
@@ -2210,7 +2212,12 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
             continue
         rows = list(bars[:index + 1])
         try:
-            column = fn.column(rows, None, tf_code)
+            read, why = data.columns(sym, rows)
+            if why is not None:
+                not_computable += 1
+                note(sym, NOT_COMPUTABLE_REASON, f"{why[0]}: {why[1]}"[:400])
+                continue
+            column = fn.column(rows, None, tf_code, sym, data=read)
         except ssl.ScriptRefused as exc:
             not_computable += 1
             note(sym, NOT_COMPUTABLE_REASON, f"{exc.guard}: {exc.sentence}"[:160])
@@ -2218,6 +2225,12 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
         except AssertionError as exc:
             not_computable += 1
             note(sym, NOT_COMPUTABLE_REASON, f"{ssl.GUARD_RUN}: {exc}"[:160])
+            continue
+        except Exception as exc:                             # noqa: BLE001
+            # one symbol's failure is that symbol's, named and counted, as in a formula scan
+            dropped += 1
+            note(sym, "refused", f"{type(exc).__name__}: {exc}"[:160])
+            log.warning("[scan] %s %s failed: %s", def_hash[:30], sym, exc)
             continue
         value = column[-1] if column else None
         odd = next((x for x in column if x is not None and x not in (0.0, 1.0)), None)
@@ -2234,6 +2247,7 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
             hits.append(sym)
             hit_rows.append({"symbol": sym, "value": 1.0, "bar_time": rows[-1].get("t")})
 
+    data.close()
     withheld = limit_withheld + budget_withheld
     _assert_coverage_closes(evaluated=evaluated, answered=answered, dropped=dropped,
                             not_computable=not_computable, withheld=withheld, universe=len(universe))
@@ -2284,6 +2298,8 @@ def _evaluate_script(definition: Any, tf: str, *, universe: Optional[Sequence[st
         "mode": mode,
         "tick": tick,
         "persisted": persisted,
+        # the per-stock reads' account, as a formula scan's envelope carries it
+        **({"data_reads": data.summary()} if data.per_symbol else {}),
     }
 
 
@@ -3127,7 +3143,7 @@ def _resolve_entries(definitions: Sequence[Any], on_refused: Any = None) -> tupl
         except scan_definition.ScanRefused as exc:
             refused += 1
             refusals.append({"gate": exc.gate, "detail": str(exc)[:200]})
-            if on_refused is not None:
+            if on_refused is not None and not exc.passing:
                 on_refused(definition, exc.gate, str(exc)[:200])
             continue
         except Exception as exc:                             # noqa: BLE001
