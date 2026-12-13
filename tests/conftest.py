@@ -169,6 +169,14 @@ def _workspace_prune_inline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _door_best_of_2_off(monkeypatch):
+    """Best of two builds for a hard ask (`door_best_of_2`) is ON in production; the suite runs one build, exactly as
+    before, because door tests script their model answers call by call (a second parallel build would take the next
+    one). tests/test_door_best_of_2.py turns it on for itself."""
+    monkeypatch.setenv("DOOR_BEST_OF_2", "off")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_fmp_response_cache(tmp_path, monkeypatch):
     """The on-disk FMP response cache is OFF in the suite (a stored body would answer the next test's
     mocked GET) and, if a test turns it on, points at a per-test file, never /data."""

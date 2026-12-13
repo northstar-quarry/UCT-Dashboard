@@ -14,8 +14,9 @@ import json
 import logging
 import pathlib
 import re
+import threading
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
@@ -25,6 +26,7 @@ from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
+from api.services import door_best_of_2
 from api.services import kept_build
 from api.services import output_budget
 from api.services import script_reply
@@ -1402,7 +1404,7 @@ AFTER_PINE_NOTE = (
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               handoff: bool = False, core_only: bool = False, after_pine: bool = False,
-              picture: Optional[Mapping[str, str]] = None) -> List[dict]:
+              picture: Optional[Mapping[str, str]] = None, variant: str = "") -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
@@ -1414,6 +1416,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
+    out[0]["content"] += variant          # ⭐⭐ (2026-12-13, `door_best_of_2`) the second build's checklist framing
     out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
@@ -1681,6 +1684,133 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                             verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
+        # ⭐⭐ (2026-12-13, `door_best_of_2`) A HARD NEW ASK IS BUILT TWICE AT ONCE, the second from a checklist framing, and the
+        # better build goes on through this loop as if it were the only one. ``pair_next``: the second build's label for
+        # the next call (None: one build). A build that fails its self-check gets the second reading beside its repair.
+        best: Dict[str, Any] = {}
+        pair_next: Optional[str] = None
+        if door_best_of_2.enabled() and not prior and not refused:
+            best["reasons"] = door_best_of_2.hard_reasons(message, picture=picture)
+            pair_next = door_best_of_2.CHECKLIST if best["reasons"] else None
+        items = door_best_of_2.checklist(message) if best.get("reasons") is not None else []
+        probe_lock = threading.Lock()
+
+        def objective(msg: Any) -> Tuple[Tuple[int, int, float], Optional[str]]:
+            """(runs 0/1/2, -findings, checklist coverage) for one answer, and its program (`door_best_of_2.choose`)."""
+            _id, answer = _tool_use(msg)
+            if answer is None:
+                from api.services import script_conversation as _scs
+                answer = _scs.salvaged_answer(msg, "source")
+            if not (isinstance(answer, dict) and answer.get("disposition") == "script"
+                    and isinstance(answer.get("source"), str) and answer["source"].strip()):
+                return (0, 0, 0.0), None
+            src = with_listed_reads(answer["source"])
+            said = answer.get("reply") if isinstance(answer.get("reply"), str) else ""
+            cov = door_best_of_2.coverage(items, src, said)
+            from api.services import script_conversation as _scut
+            problem = (shape_problem(src) or fund_financial_problem(src, chart) or timeframe_problem(src, chart)
+                       or _scut.cut_problem(msg, "program"))
+            if problem is None:
+                with probe_lock:
+                    probe, _scale = program_check(src)
+                problem = None if probe is None or blank_on_probe(probe, src) else probe
+            if problem is not None:
+                return (1, 0, cov), src
+            verdict = verified(src)
+            found = (len(verdict.findings) + len(door_self_verify.offered_parts(said, message))
+                     + len(door_self_verify.missing_conditions(src, message,
+                                                               (door_self_verify.chart_of(chart) or (None, None))[1])))
+            return (2, -found, cov), src
+
+        def charge_side(side: Any, request_of_side: Dict[str, Any]) -> None:
+            """The build that did not win is charged like any door call (its tokens, or its worst case when unreported)."""
+            if side.error is not None or side.value is None:
+                spent = side.ctx.run(dc.charge_unreported, side.error, user_id, market_date, dc.MODEL, dc.MAX_TOKENS,
+                                     request_of_side)
+                extra_state["cost"] += spent
+                return
+            msg_, i_, o_ = side.value[0]
+            usage_ = getattr(msg_, "usage", None)
+            cr_ = int(getattr(usage_, "cache_read_input_tokens", 0) or 0)
+            cw_ = int(getattr(usage_, "cache_creation_input_tokens", 0) or 0)
+            if not (i_ or o_ or cr_ or cw_):
+                spent = side.ctx.run(dc.charge_unreported, None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS,
+                                     request_of_side)
+            else:
+                from api.services import door_call_shape
+                spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg_, dc.MODEL),
+                                          i_, o_, cache_read_tokens=cr_, cache_creation_tokens=cw_)
+                dc._record_spend(user_id, market_date, spent)
+            extra_state["cost"] += spent
+            extra_state["tokens"]["input"] += i_
+            extra_state["tokens"]["output"] += o_
+            calls.append({"input_tokens": i_, "output_tokens": o_, "cache_read_tokens": cr_, "cache_creation_tokens": cw_,
+                          "usd": round(spent, 6), "js": True, "best_of_2": side.label})
+
+        def paired_call(first_messages: List[dict], first_label: str, request: Dict[str, Any]) -> Tuple[Any, ...]:
+            """Two builds at once: ``first_messages`` and a fresh checklist build. -> (msg, in, out, the winner's messages).
+            One build (``first_messages``) when both do not fit the member's allowance. Raises the first's error when both
+            calls fail."""
+            alt = _messages(message, chart, None, turns, prior, kept,
+                            handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
+                            core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
+                            after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
+                            picture=picture, variant=door_best_of_2.variant_note(message, picture))
+            from api.services import definition_conversation as _dcp
+            alt_request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcp.priced_messages(alt)}
+            record: Dict[str, Any] = {"reasons": best.get("reasons") or [], "pair": [first_label, door_best_of_2.CHECKLIST],
+                                      "at_attempt": extra_state["attempts"]}
+            if not door_best_of_2.admits(user_id, cap_usd,
+                                         [dict(request, model=dc.MODEL, max_tokens=dc.MAX_TOKENS),
+                                          dict(alt_request, model=dc.MODEL, max_tokens=dc.MAX_TOKENS)]):
+                door_best_of_2.STATS["no_room"] += 1
+                record["winner"], record["why"] = first_label, "no-room"
+                best.setdefault("rounds", []).append(record)
+                trace["js"]["best_of_2"] = best
+                door_best_of_2.log(record)
+                return _call_model(first_messages) + (first_messages,)
+
+            def build(msgs: List[dict]) -> Callable[[], Any]:
+                def go() -> Any:
+                    got = _call_model(msgs)
+                    try:
+                        score, src = objective(got[0])
+                    except Exception:                  # noqa: BLE001 -- an unscored build ranks last, never raises
+                        logger.exception("[door-best-of-2] scoring failed")
+                        score, src = (0, 0, 0.0), None
+                    return got, score, src
+                return go
+
+            a, b, wall = door_best_of_2.run_pair(build(first_messages), build(alt), (first_label, door_best_of_2.CHECKLIST))
+            sides = {a.label: a, b.label: b}
+            scores = {s.label: (s.value[1] if s.value is not None else (-1, 0, 0.0)) for s in (a, b)}
+            winner, why = door_best_of_2.choose(scores, [a.label, b.label])
+            record.update({"wall_s": wall, "seconds": {a.label: a.seconds, b.label: b.seconds},
+                           "scores": {k: list(v) for k, v in scores.items()}})
+            if (why == "tie" and scores[a.label][0] == 2 and a.value is not None and b.value is not None
+                    and door_best_of_2.materially_differ(a.value[2], b.value[2])):
+                verdict = door_best_of_2.judge(message, picture, a.value[2] or "", b.value[2] or "", user_id=user_id,
+                                               cap_usd=cap_usd, calls=calls)
+                extra_state["cost"] += verdict["usd"]
+                record["judge"] = {k: verdict[k] for k in ("winner", "why", "seconds")}
+                if verdict["winner"] == "B":
+                    winner, why = b.label, "judge"
+                elif verdict["winner"] == "A":
+                    why = "judge"
+                else:
+                    why = "judge-fallback"
+            loser = b if winner == a.label else a
+            chosen = sides[winner]
+            charge_side(loser, request if loser is a else alt_request)
+            record["winner"], record["why"] = winner, why
+            best.setdefault("rounds", []).append(record)
+            trace["js"]["best_of_2"] = best
+            door_best_of_2.log(record)
+            door_best_of_2.adopt(chosen)
+            if chosen.value is None:                   # both failed: the first's error, through the loop's own handler
+                raise a.error if a.error is not None else (b.error or RuntimeError("no build"))
+            return chosen.value[0] + ((first_messages if chosen is a else alt),)
+
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -1695,7 +1825,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             try:
                 call_started = time.monotonic()
                 try:
-                    msg, in_tokens, out_tokens = _call_model(messages)
+                    if pair_next is not None:
+                        first_label = door_best_of_2.PLAIN if extra_state["attempts"] == 1 else door_best_of_2.REPAIR
+                        pair_next = None
+                        msg, in_tokens, out_tokens, messages = paired_call(messages, first_label, request)
+                    else:
+                        msg, in_tokens, out_tokens = _call_model(messages)
                 finally:
                     from api.services import definition_conversation as _dcn
                     _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
@@ -1911,6 +2046,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    # ⭐⭐ (2026-12-13, `door_best_of_2`) a NEW build that fails its self-check: its repair and a fresh
+                    # checklist build run side by side, once a turn (not after a first call that was already a pair)
+                    if best and "rounds" not in best and not prior:
+                        pair_next = door_best_of_2.CHECKLIST
+                        best["reasons"] = list(best.get("reasons") or []) + ["self_check_failed"]
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
