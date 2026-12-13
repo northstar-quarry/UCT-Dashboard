@@ -190,12 +190,13 @@ def test_THE_FORMULA_GATE_on_an_EDIT_repairs_once_then_ships_with_the_honest_lin
 
 
 def test_the_working_formula_reaches_the_door_from_the_route_through_every_call():
-    """The route's body field, `converse`, `_converse_turn` and the three verify sites all hand ``working`` on."""
+    """The route's body field (read in the route's `_converse_turn`), `converse`, `_converse_turn` and the three verify sites all hand ``working`` on."""
     import inspect
     from api.routers import user_definitions as ud
     from api.services import definition_conversation as dconv
     assert "working" in ud.ConverseIn.model_fields
-    assert "working=body.working" in inspect.getsource(ud.converse_definition)
+    assert "_converse_turn(body, user)" in inspect.getsource(ud.converse_definition)
+    assert "working=body.working" in inspect.getsource(ud._converse_turn)
     assert "working" in inspect.signature(dconv.converse).parameters
     assert "working" in inspect.signature(dconv._converse_turn).parameters
     assert "readings=readings, working=working)" in inspect.getsource(dconv.converse)
