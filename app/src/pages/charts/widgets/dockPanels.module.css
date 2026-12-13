@@ -917,8 +917,8 @@
 }
 .etSubEst { color: var(--text-muted, #cfcac0); white-space: nowrap; }
 .etSub .pos, .etSub .neg, .etSub .muted { white-space: nowrap; }
-.etSub .pos { color: var(--dock-up-text, #3fc885); }
-.etSub .neg { color: var(--dock-down-text, #f1696e); }
+/* The surprise's colour is `.pos` / `.neg` (top of this file): the span carries only that class, and no later rule
+   colours it, so a second `.etSub .pos` / `.etSub .neg` with the same ink changed nothing on screen. */
 .etVal.neg .etSubEst { color: var(--text-muted, #cfcac0); }
 
 /* GROWTH — the payload of this table, so it takes the weight and the colour. */
