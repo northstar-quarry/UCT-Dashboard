@@ -1456,7 +1456,7 @@
         "tests/test_chart_field_digest.py::test_D3_at_target_or_too_few_switches_raises_nothing"
       ],
       "proof": {
-        "commit": "bf21df9671",
+        "commit": "d7e06e5b20",
         "quote": "the field digest's alert condition inverted in step (2 red: test_D2_off_by_default_then_one_warning_per_day_under_target_never_a_page, test_D3_at_target_or_too_few_switches_raises_nothing)"
       },
       "wire": {

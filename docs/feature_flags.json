@@ -4441,6 +4441,7 @@
       "read_at": "api/services/runtime_definitions.py::service_missing, asked by server_lane_refusal step 5 (read per call; blank counts as unset). The client that connects to it (T11, api/services/pine_runtime_client.py) reads the same name.",
       "kind": "config",
       "status": "pending",
+      "since": "2026-12-12",
       "where": [],
       "default": "unset (no runtime service configured: every server lane refuses by name, runtime:server-unavailable)",
       "owner": "pine parity programme",
