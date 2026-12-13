@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "_doc": "THE ONE TYPED INPUT SCHEMA of the JavaScript lane (plan-beat-deepvue S1). Read by: the writer's contract (script_js_conversation.input_table renders `types` as a table, never prose), the prelude's strict check of a new build (jsRun.js / script_server_lane.py hand it as IN.inputSchema), the stored definition (jsScriptAnswer.definitionFromScript maps each type to `stored`, the settings panel's own vocabulary, so the formula and Pine lanes' panel renders it), and the settings pass (script_settings_pass.py). A row of `types` is [type, the declaration a program writes, what bar.input.<key> holds]. `stored` is the definition's input type the panel renders; `read` marks an input whose value is a read the chart fetches before the run.",
+  "types": [
+    ["int", "len: { type: 'int', default: 14, min: 1, max: 500, step: 1, label: 'Length' }", "a whole number"],
+    ["float", "ob: { type: 'float', default: 70, min: 0, max: 100, step: 0.5, label: 'Overbought', group: 'Levels', tooltip: 'Marks the bars above it' }", "a number"],
+    ["bool", "showSignals: { type: 'bool', default: true, label: 'Show signals' }", "true or false"],
+    ["source", "src: { type: 'source', default: 'close', label: 'Source' }", "a series name: bar.ta.ema(bar.input.src, 9)"],
+    ["select", "avgType: { type: 'select', default: 'EMA', options: ['EMA', 'SMA', 'WMA'], label: 'Average' }", "the chosen option"],
+    ["color", "upColor: { type: 'color', default: '#26a69a', label: 'Rising colour', group: 'Colours', inline: 'trend' }", "'#RRGGBB' or '#RRGGBBAA'"],
+    ["symbol", "vs: { type: 'symbol', default: 'SPY', label: 'Compare with' }", "a ticker: bar.symbol(bar.input.vs, 'close')"],
+    ["timeframe", "htf: { type: 'timeframe', default: 'W', label: 'Higher timeframe' }", "a timeframe code: bar.tf(bar.input.htf, 'close')"],
+    ["session", "rth: { type: 'session', default: '0930-1600', label: 'Session' }", "'HHMM-HHMM' New York time: bar.inSession(bar.input.rth)"],
+    ["text", "note: { type: 'text', default: 'Breakout', label: 'Label text' }", "the text"]
+  ],
+  "stored": {
+    "int": "int", "float": "float", "bool": "bool", "source": "enum", "select": "enum", "color": "color",
+    "symbol": "string", "timeframe": "enum", "session": "session", "text": "string"
+  },
+  "read": { "symbol": "symbol", "timeframe": "timeframe" },
+  "aliases": { "number": "float", "boolean": "bool", "colour": "color", "options": "select", "enum": "select", "string": "text" },
+  "fields": ["type", "default", "label", "group", "inline", "tooltip", "min", "max", "step", "options"],
+  "sources": ["open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "volume"],
+  "sourceLabels": { "open": "Open", "high": "High", "low": "Low", "close": "Close", "hl2": "HL2", "hlc3": "HLC3", "ohlc4": "OHLC4", "volume": "Volume" },
+  "timeframeLabels": { "D": "1 day", "W": "1 week", "M": "1 month", "30": "30 minutes", "60": "1 hour", "120": "2 hours", "240": "4 hours" },
+  "textMaxLength": 64
+}

@@ -56,7 +56,7 @@ import { createPortal } from 'react-dom'
 import {
   NOT_WIRED, readEnabled, indTarget, signTarget, drawnTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
   fieldsForInstance, sectionize, initialCollapsed, evalActiveWhen,
-  visiblePresets, isPlotHidden, textInputCommit, textInputDraft,
+  visiblePresets, isPlotHidden, textInputCommit, textInputDraft, sessionInputCommit,
 } from './indicatorRegistry'
 import { plotTitlesOf } from './engine/pinePresentation.js'
 // ⭐ UCT RS Phase 3, unit 3-02b — what the LIVE server row declares, read the way
@@ -2741,6 +2741,16 @@ export default function ChartSettingsIndicators({
               onCommit={(next) => onRowPatch?.(row, { [f.key]: next })}
             />
           )}
+          {/* ⭐⭐ (2026-12-12, plan S1) a SESSION (a pasted Pine script's or a JavaScript indicator's): the same text box,
+              committing only a session TradingView writes (`sessionInputCommit`); it rendered no control before */}
+          {f.type === 'session' && (
+            <InspectorTextBox
+              key={`${row.id}::${f.key}`}
+              field={{ ...f, placeholder: '0930-1600', maxLength: 64 }} value={val} inert={inert} styles={styles}
+              idBase={`ins-session-${resultIdSafe(row.id)}-${resultIdSafe(f.key)}`}
+              onCommit={(next) => onRowPatch?.(row, { [f.key]: next })}
+            />
+          )}
           {/* ⭐ 2026-11-12 — a server-owned list (`optionsSource`, the RS "Pick a
               theme" benchmark): the shared searchable chooser, one write per pick. */}
           {f.type === 'pick' && (
@@ -4774,9 +4784,11 @@ function InspectorTextBox({ field, value, inert, styles, idBase, onCommit }) {
     setDraft(null)
     setMiss(null)
   }
+  // (plan S1) a session box takes a session; every other box its declared text rules
+  const judge = (text) => (field.type === 'session' ? sessionInputCommit(text) : textInputCommit(field, text))
   const commit = () => {
     if (draft === null) return
-    const c = textInputCommit(field, draft)
+    const c = judge(draft)
     if (!c.ok) { setMiss(c.hint); return }
     setDraft(null)
     setMiss(null)
@@ -4802,7 +4814,7 @@ function InspectorTextBox({ field, value, inert, styles, idBase, onCommit }) {
         onChange={(e) => {
           const text = textInputDraft(field, e.target.value)
           setDraft(text)
-          if (miss && textInputCommit(field, text).ok) setMiss(null)
+          if (miss && judge(text).ok) setMiss(null)
         }}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }}

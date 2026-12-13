@@ -55,6 +55,7 @@
     ["day", "{open, high, low, close, prevOpen, prevHigh, prevLow, prevClose, date, prevDate, isToday, tag}", "this New York regular session so far and the last finished one (daily: this bar and the one before)"],
     ["pct(part, whole)", "number", "part / whole * 100"],
     ["size({account, riskPct, stop, entry = close, side = 'long'})", "number", "whole shares that lose riskPct% of account at the stop"],
-    ["rows(id, position, [[label, value, format]], {label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a"]
+    ["rows(id, position, [[label, value, format]], {label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a"],
+    ["inSession(session)", "boolean", "this bar inside a 'HHMM-HHMM[,HHMM-HHMM][:days]' New York session (days 1 Sunday .. 7 Saturday); a daily bar: its day"]
   ]
 }

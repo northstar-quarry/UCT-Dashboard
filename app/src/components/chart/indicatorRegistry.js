@@ -104,7 +104,7 @@ import {
 // the twin this phase retires, in the file whose header is about retiring them.
 import { legacyInstanceId } from './engine/instances'
 // ⭐ UCT RS PHASE 3 (unit 3-01) — the ONE reader of an enum option's gate marker.
-import { enumOptionRequiresServer, validateInputValue, activeWhenShape } from './engine/defSchema'
+import { enumOptionRequiresServer, validateInputValue, activeWhenShape, isSessionString } from './engine/defSchema'
 // ⭐ e98 E2 — a Pine input's `active =` greys by the ONE knob evaluator `hiddenWhen` and `lineStyleWhen` use
 import { knobTestAt } from './engine/knobBind.js'
 // ⭐ RS split U1 — the definition-level gate (`meta.requiresServer`).
@@ -304,6 +304,14 @@ function fieldOfInput(input) {
 }
 
 const TEXT_FIELD_KEYS = ['pattern', 'maxLength', 'case', 'placeholder', 'hint']
+
+/** ⭐⭐ (2026-12-12, plan S1) what a SESSION box would commit for `raw` (the inspector's text box, which the settings dialog's
+ *  own session box mirrors): a session TradingView writes (`defSchema.isSessionString`, the one reader), else its hint. */
+export const SESSION_INPUT_HINT = 'A session such as 0930-1600, or 0930-1600:23456 for weekdays only'
+export function sessionInputCommit(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : (raw == null ? '' : String(raw).trim())
+  return isSessionString(value) ? { ok: true, value, hint: null } : { ok: false, value, hint: SESSION_INPUT_HINT }
+}
 
 /** ⭐ 3-02 — the line a text box shows under itself when a typed value is refused:
  *  the input's own declared `hint`, else a generic sentence. */

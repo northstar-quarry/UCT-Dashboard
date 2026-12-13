@@ -692,7 +692,8 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
               // ⭐⭐ COLOUR + OPACITY for a PINE script's colour: a pick is the whole
               // colour, alpha included, as TradingView's style colour is. A native
               // indicator keeps the plain picker (its `opacity` is its own multiplier).
-              withOpacity={!!(def && def.meta && def.meta.recurrenceOrigin === 'pine')}
+              // ⭐⭐ (plan S1/S3) and a JavaScript indicator's colour setting, whose '#RRGGBBAA' carries its opacity too
+              withOpacity={!!(def && ((def.meta && def.meta.recurrenceOrigin === 'pine') || (def.compute && def.compute.kind === 'script')))}
               // ⭐ the EFFECTIVE colour: an old-shape default shows its stored alpha
               value={effectiveColourFor(def, field.key, value)} title={field.label} disabled={!active}
               onChange={(hex) => { setDraft((d) => ({ ...d, [field.key]: hex })); schedule(field.key, hex) }}

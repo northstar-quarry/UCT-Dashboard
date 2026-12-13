@@ -10,6 +10,7 @@
 import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
+import { strictInputSchema } from './inputSchema.js'
 import { barTimeMs } from './packBars.js'
 import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
@@ -53,12 +54,14 @@ export class ScriptLaneError extends Error {
  *   declaration) and the host's reader of ONE read (`scriptReads.js::readKey`), asked by the script the first time it
  *   reads it. Its time is not counted against the deadline (the formula lane's compute, not the script's); a refusal it
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
+ *   `strict` (2026-12-12, plan S1): the builder's check of a new build; its `inputs` declaration is held to the typed schema
+ *   (`inputSchema.json`) and refused by name (`script:input`).
  * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
  *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
-export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null }, limits = null) {
+export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null, strict = false }, limits = null) {
   if (typeof source !== 'string' || source.length > MAX_SOURCE_CHARS) {
     throw new ScriptLaneError('script:too-long', `a script is at most ${MAX_SOURCE_CHARS} characters`)
   }
@@ -133,6 +136,8 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     const payload = {
       bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
+      // ⭐⭐ (plan S1) a NEW build's check: its settings are held to the one typed schema (a saved indicator's run never is)
+      ...(strict ? { inputSchema: strictInputSchema() } : {}),
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
     }
     const json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')

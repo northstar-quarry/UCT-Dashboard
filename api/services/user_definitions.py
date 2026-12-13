@@ -1758,6 +1758,7 @@ def refresh_from_door_stamps(definition: Any, rules: Optional[Mapping] = None) -
 # left exactly as this store has always treated it (nothing here reads one), so no stored
 # document's shape is judged differently: no client ever minted these two types before WS-D.
 RUNTIME_INPUT_TYPES = ("time", "session")
+SCRIPT_RESERVED_INPUT_TYPES = ("session",)
 TIME_INPUT_MAX_ABS_MS = 8_640_000_000_000_000
 # ⛔ `[0-9]` + `re.ASCII` + `fullmatch`, never a bare `\d`: Python's `\d` matches ANY Unicode
 # digit (Arabic-Indic, fullwidth, Devanagari) where JavaScript's matches 0-9 only, so a
@@ -1794,11 +1795,14 @@ def validate_input_specs(definition: dict) -> None:
         return
     compute = definition.get("compute") if isinstance(definition.get("compute"), dict) else {}
     runtime_doc = compute.get("kind") == "runtime"
+    # ⭐⭐ (2026-12-12, plan S1) a JavaScript document may declare a session setting too (`defSchema.js`
+    # SCRIPT_RESERVED_INPUT_TYPES): the run reads it with `bar.inSession`
+    script_doc = compute.get("kind") == "script"
     for i, spec in enumerate(inputs):
         if not isinstance(spec, dict) or spec.get("type") not in RUNTIME_INPUT_TYPES:
             continue
         kind = spec["type"]
-        if not runtime_doc:
+        if not runtime_doc and not (script_doc and kind in SCRIPT_RESERVED_INPUT_TYPES):
             raise ValueError(
                 f"inputs[{i}].type: {kind!r} is declared only by a pasted Pine script run bar by bar "
                 "(a runtime document) — nothing else reads it")
