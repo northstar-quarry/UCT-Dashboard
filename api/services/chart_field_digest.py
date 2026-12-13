@@ -1,0 +1,306 @@
+"""THE DAILY FIELD DIGEST OF REAL MEMBERS' CHART SWITCHES (2026-12-12; docs/charts/ROADMAP-100.md section 4, P1).
+FLAG: CHART_FIELD_DIGEST_ENABLED = 0 (the default: nothing is written, no alert) | 1.
+
+WHY. The field-switches read (`GET /api/admin/perf/field-switches`) answers "how fast were members' switches" only when
+someone opens it. P1 asks for the answer every trading day without anyone running anything, and for a day under target
+to RAISE AN ALERT with its slowest switches.
+
+WHAT A DAY'S DIGEST IS. Read only from what perf_beacon already stores for that ET day (members only: the rig's reports
+are in no `perf_switch_days` row): the share of switches under GOAL_MS (press to every chart of the group drawn with
+bars; the store's buckets split AT 60 ms with 60 itself above, the same share the field-switches page shows) in total
+and by client (browser / desktop), trigger, timeframe class, route, device store on / off and in-session / extended;
+the SLOWEST_N slowest switches; the switches counted under the device store's `held:no-room` state (#5113); and the day's
+no-sample counters.
+  * THE SLOWEST. Nothing per switch is stored (perf_beacon keeps merged histograms only), so the slowest switches are
+    read from the top of the histogram down: groups of switches in one bucket (`lo_ms`..`hi_ms`) and one combination
+    (client, tf, store, trigger, route, rth), until SLOWEST_N switches are covered. Each group carries the causes
+    recorded beside it: the device-store states (`ds`) the same client and timeframe class recorded in THAT bucket that
+    day, and for a `daily-hold` route the hold rules recorded for that trigger with their switches over GOAL_MS. These are
+    the causes in the same bucket, not a per-switch join (none exists).
+  * NO ROOM. `ds` is counted per switch, so the digest counts SWITCHES made while their device stood in `held:no-room`
+    (and of them over GOAL_MS). Devices are not counted: no report carries a device id, by design (perf_beacon's
+    docstring), so a device count does not exist to read.
+  * TARGET. CHART_FIELD_DIGEST_TARGET_PCT (default 100: ROADMAP-100 section 1, every switch). A day with fewer than
+    CHART_FIELD_DIGEST_MIN_SWITCHES switches (default 50) is `insufficient`: digested, never alerted.
+
+WHEN. `step()` from perf_beacon's housekeeping beat (every HOUSEKEEP_EVERY_S, one thread per web process): with the flag
+on, every TRADING day of the last DAYS_BACK days that is over (ET) and not yet digested is digested and stored
+(`chart_field_digest.json` in DATA_DIR, the newest KEEP_DAYS days, replaced atomically). A day under target raises ONE
+alert through the ops alert sink (`chart_health_alerts.emit`, key `chart_field_digest_under_target:<day>`, severity
+WARNING, email off): it lands in the admin alert feed (`GET /api/admin/bars/alerts`). ⛔ A warning never pages: that
+sink pages its webhook and emails ONLY a critical, so nothing here reaches Discord, email or any member-facing channel.
+The feed is in memory per process, so the alert is ALSO kept in the stored digest (`alert`), which is the durable copy:
+`GET /api/admin/charts/daily` reads it. `read()` gives the same digests for days not stored (computed now, `stored`
+false, `alert` as it WOULD be, not sent) and today so far. Aggregate counts only. Never raises.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+from api.services import perf_beacon as pb
+
+FLAG = "CHART_FIELD_DIGEST_ENABLED"
+TARGET_FLAG = "CHART_FIELD_DIGEST_TARGET_PCT"
+MIN_FLAG = "CHART_FIELD_DIGEST_MIN_SWITCHES"
+TARGET_PCT_DEFAULT = 100.0
+MIN_SWITCHES_DEFAULT = 50
+STORE_FILE = "chart_field_digest.json"
+VERSION = 1
+KEEP_DAYS = 90
+DAYS_BACK = 7
+SLOWEST_N = 20
+ALERT_KEY = "chart_field_digest_under_target"
+NO_ROOM = "held:no-room"
+
+_NB = len(pb.SWITCH_BUCKET_EDGES_MS) + 1
+_GOAL = pb.SWITCH_BUCKET_EDGES_MS.index(pb.GOAL_MS) + 1
+_lock = threading.Lock()
+
+
+def enabled() -> bool:
+    return (os.environ.get(FLAG) or "").strip() == "1"
+
+
+def target_pct() -> float:
+    try:
+        v = float(os.environ.get(TARGET_FLAG) or TARGET_PCT_DEFAULT)
+        return v if 0.0 <= v <= 100.0 else TARGET_PCT_DEFAULT
+    except ValueError:
+        return TARGET_PCT_DEFAULT
+
+
+def min_switches() -> int:
+    try:
+        return max(1, int(os.environ.get(MIN_FLAG) or MIN_SWITCHES_DEFAULT))
+    except ValueError:
+        return MIN_SWITCHES_DEFAULT
+
+
+def _path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR") or "/data", STORE_FILE)
+
+
+def _bounds(i: int) -> tuple:
+    edges = pb.SWITCH_BUCKET_EDGES_MS
+    return (0 if i == 0 else edges[i - 1]), (edges[i] if i < len(edges) else None)
+
+
+def _share(counts: List[int]) -> Dict[str, Any]:
+    total, goal = sum(counts), sum(counts[:_GOAL])
+    return {"switches": total, "under_60": goal, "over_60": total - goal,
+            "under_60_pct": round(100 * goal / total, 1) if total else None}
+
+
+def _add(acc: Dict[str, List[int]], key: str, counts: List[int]) -> None:
+    cur = acc.setdefault(key, [0] * _NB)
+    for i, n in enumerate(counts):
+        cur[i] += n
+
+
+def build_day(day: str, *, conn=None) -> Dict[str, Any]:
+    """The digest of ET day `day` (YYYY-MM-DD) from perf_beacon's store. READ ONLY."""
+    own = conn is None
+    c = pb._connect() if own else conn
+    try:
+        rows = c.execute(
+            f"SELECT client, tf, dev_store, trig, route, rth, {', '.join(f'b{i}' for i in range(_NB))}, reports, senders"
+            " FROM perf_switch_days WHERE day = ?", (day,)).fetchall()
+        counters = {name: int(n) for name, n in c.execute(
+            "SELECT name, SUM(n) FROM perf_switch_counters WHERE day = ? GROUP BY name", (day,)).fetchall()}
+        ds_rows = [r for r in pb._ds_read(c, day)["members"] if r["day"] == day]
+    finally:
+        if own:
+            c.close()
+    total = [0] * _NB
+    dims: Dict[str, Dict[str, List[int]]] = {d: {} for d in ("client", "trigger", "tf", "route", "store", "session")}
+    cells, reports, senders = [], 0, 0
+    for client, tf, store, trig, route, rth, *rest in rows:
+        counts = [int(x) for x in rest[:_NB]]
+        reports += int(rest[_NB])
+        senders += int(rest[_NB + 1])
+        cell = {"client": client, "tf": pb.SWITCH_TF[tf], "store": bool(store), "trigger": pb.SWITCH_TRIGGER[trig],
+                "route": pb.SWITCH_ROUTE[route], "rth": bool(rth), "senders": int(rest[_NB + 1]), "n": counts}
+        cells.append(cell)
+        for i, n in enumerate(counts):
+            total[i] += n
+        _add(dims["client"], client, counts)
+        _add(dims["trigger"], cell["trigger"], counts)
+        _add(dims["tf"], cell["tf"], counts)
+        _add(dims["route"], cell["route"], counts)
+        _add(dims["store"], "on" if store else "off", counts)
+        _add(dims["session"], "rth" if rth else "extended", counts)
+    ds_at: Dict[tuple, Dict[str, int]] = {}
+    for r in ds_rows:
+        for i, n in enumerate(r["n"]):
+            if n:
+                ds_at.setdefault((r["client"], r["tf"], i), {})[r["ds"]] = ds_at.get((r["client"], r["tf"], i), {}).get(r["ds"], 0) + n
+    holds = pb._holds_of(counters)
+
+    def causes(cell: dict, i: int) -> dict:
+        got = ds_at.get((cell["client"], cell["tf"], i), {})
+        out: Dict[str, Any] = {"ds": [{"ds": k, "switches": v} for k, v in sorted(got.items(), key=lambda kv: (-kv[1], kv[0]))]}
+        if cell["route"] == "daily-hold":
+            out["hold"] = [{"rule": k.split(":", 1)[1], "over_60": v["all"] - v["under60"]}
+                           for k, v in sorted(holds.items()) if k.split(":", 1)[0] == cell["trigger"]
+                           and v["all"] - v["under60"] > 0]
+        return out
+
+    slowest, left = [], SLOWEST_N
+    for i in range(_NB - 1, -1, -1):
+        if left <= 0:
+            break
+        for cell in sorted((x for x in cells if x["n"][i]), key=lambda x: -x["n"][i]):
+            if left <= 0:
+                break
+            k = min(left, cell["n"][i])
+            lo, hi = _bounds(i)
+            slowest.append({"lo_ms": lo, "hi_ms": hi, "switches": k,
+                            **{f: cell[f] for f in ("client", "tf", "store", "trigger", "route", "rth", "senders")},
+                            **causes(cell, i)})
+            left -= k
+    ds_over = sorted(({"client": r["client"], "tf": r["tf"], "ds": r["ds"], "switches": r["switches"],
+                       "over_60": r["switches"] - r["under_60"]} for r in ds_rows),
+                     key=lambda x: (-x["over_60"], x["client"], x["tf"], x["ds"]))
+    no_room = [x for x in ds_over if x["ds"] == NO_ROOM]
+    share = _share(total)
+    tgt, floor = target_pct(), min_switches()
+    insufficient = share["switches"] < floor
+    under = (not insufficient) and share["under_60_pct"] is not None and share["under_60_pct"] < tgt
+    return {
+        "v": VERSION, "day": day, "trading_day": _trading(day), "goal_ms": pb.GOAL_MS, "target_pct": tgt,
+        "min_switches": floor, **share, "reports": reports, "senders_at_most": senders,
+        "by": {d: {k: _share(v) for k, v in sorted(acc.items())} for d, acc in dims.items()},
+        "slowest": slowest, "ds_over_60": [x for x in ds_over if x["over_60"]][:40],
+        "no_room": {"switches": sum(x["switches"] for x in no_room), "over_60": sum(x["over_60"] for x in no_room),
+                    "by_client_tf": no_room, "devices": None},
+        "counters": {k: counters.get(k, 0) for k in pb.SWITCH_COUNTERS},
+        "insufficient": insufficient, "under_target": under,
+        "alert": _alert_text(day, share, tgt, slowest) if under else None,
+    }
+
+
+def _trading(day: str) -> bool:
+    from api.services.rth_calendar import is_trading_day
+    try:
+        return is_trading_day(date.fromisoformat(day))
+    except ValueError:
+        return False
+
+
+def _alert_text(day: str, share: dict, tgt: float, slowest: List[dict]) -> Dict[str, Any]:
+    top = "; ".join(
+        f"{g['switches']}x {g['lo_ms']}{'+' if g['hi_ms'] is None else '-' + str(g['hi_ms'])} ms {g['client']} "
+        f"{g['tf']} {g['trigger']} route={g['route']} store={'on' if g['store'] else 'off'}"
+        + (f" ds={','.join(d['ds'] for d in g['ds'][:3])}" if g.get("ds") else "")
+        + (f" hold={','.join(h['rule'] for h in g['hold'])}" if g.get("hold") else "")
+        for g in slowest[:5])
+    msg = (f"Chart field digest {day}: {share['under_60_pct']}% of {share['switches']} member switches under "
+           f"{pb.GOAL_MS} ms (target {tgt:g}%), {share['over_60']} over. Slowest: {top}")
+    return {"key": f"{ALERT_KEY}:{day}", "severity": "warning", "message": msg[:1500], "sent": False, "at": None}
+
+
+def stored() -> Dict[str, dict]:
+    try:
+        with open(_path(), encoding="ascii") as f:
+            got = json.load(f)
+        days = got.get("days") if isinstance(got, dict) else None
+        return days if isinstance(days, dict) else {}
+    except Exception:  # noqa: BLE001 - absent or unreadable: nothing stored
+        return {}
+
+
+def _write(days: Dict[str, dict]) -> None:
+    path = _path()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="ascii") as f:
+        json.dump({"v": VERSION, "days": dict(sorted(days.items())[-KEEP_DAYS:])}, f, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def _send(alert: Dict[str, Any], digest: Dict[str, Any], now: float) -> bool:
+    """The ops alert sink, WARNING only (never pages: see the module doc), email off."""
+    from api.services import chart_health_alerts
+    return bool(chart_health_alerts.emit(
+        alert["key"], "warning", alert["message"],
+        {"day": digest["day"], "under_60_pct": digest["under_60_pct"], "switches": digest["switches"],
+         "target_pct": digest["target_pct"]}, email=False))
+
+
+def _due_days(now: float) -> List[str]:
+    today = datetime.fromtimestamp(now, pb._ET).date()
+    return [d.isoformat() for d in (today - timedelta(days=k) for k in range(DAYS_BACK, 0, -1)) if _trading(d.isoformat())]
+
+
+def step(now: Optional[float] = None) -> List[str]:
+    """perf_beacon's housekeeping beat. The days digested and stored by this call (oldest first). Off: nothing."""
+    try:
+        if not enabled():
+            return []
+        now = time.time() if now is None else now
+        with _lock:
+            days = stored()
+            todo = [d for d in _due_days(now) if d not in days]
+            if not todo:
+                return []
+            for d in todo:
+                dg = build_day(d)
+                if dg["alert"] is not None:
+                    dg["alert"]["sent"] = _send(dg["alert"], dg, now)
+                    dg["alert"]["at"] = round(now, 1)
+                dg["stored_at"] = round(now, 1)
+                days[d] = dg
+            _write(days)
+        for d in todo:
+            a = days[d].get("alert")
+            print(f"[field-digest] {d}: {days[d]['under_60_pct']}% of {days[d]['switches']} under {pb.GOAL_MS} ms"
+                  f"{' UNDER TARGET (alert raised)' if a else ''}")
+        return todo
+    except Exception as e:  # noqa: BLE001 - a measurement's digest never takes the housekeeping thread down
+        print(f"[field-digest] step failed (non-fatal): {type(e).__name__}")
+        return []
+
+
+def read(days: int = 14, now: Optional[float] = None) -> Dict[str, Any]:
+    """The admin read: per trading day of the last `days` (newest first) the stored digest, or one computed now
+    (`stored` false; its `alert` is what WOULD be raised, never sent), and today so far. READ ONLY."""
+    now = time.time() if now is None else now
+    n = max(1, min(int(days), pb.SWITCH_RETENTION_DAYS))
+    st = stored()
+    today = datetime.fromtimestamp(now, pb._ET).date()
+    out = []
+    conn = pb._connect()
+    try:
+        for k in range(1, n + 1):
+            d = (today - timedelta(days=k)).isoformat()
+            if d in st:
+                out.append({**st[d], "stored": True})
+            elif _trading(d):
+                out.append({**build_day(d, conn=conn), "stored": False})
+        cur = {**build_day(today.isoformat(), conn=conn), "stored": False, "partial": True}
+    finally:
+        conn.close()
+    return {"enabled": enabled(), "target_pct": target_pct(), "min_switches": min_switches(), "goal_ms": pb.GOAL_MS,
+            "today": cur, "days": out, "alerts": [{"day": x["day"], **x["alert"]} for x in out if x.get("alert")],
+            "legend": LEGEND}
+
+
+LEGEND: Dict[str, str] = {
+    "under_60": "members' switches UNDER 60 ms, press to every chart of the group drawn with bars (the store's buckets "
+                "split at 60 with 60 itself above: the field-switches page's share)",
+    "by": "the same share by client, trigger, timeframe class, route, device store (on/off) and session (rth/extended)",
+    "slowest": "the slowest switches read from the top of the merged histogram down, grouped by bucket and combination "
+               "until 20 are covered; ds / hold are the causes recorded for the same client + timeframe class in that "
+               "bucket (ds) and the trigger's hold rules with switches over 60 ms (daily-hold route). Not a per-switch "
+               "join: nothing per switch is stored",
+    "no_room": "switches made while the device store stood in held:no-room (#5113). devices: null, because no report "
+               "carries a device id",
+    "alert": "a day under target_pct with at least min_switches switches: one WARNING in the admin alert feed "
+             "(GET /api/admin/bars/alerts; never paged or emailed) and kept here. stored false: computed now, not sent",
+    "days": "trading days only; today is so far (partial) and never alerted",
+}

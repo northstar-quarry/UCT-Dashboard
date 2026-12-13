@@ -3585,6 +3585,11 @@ def _settle_loop() -> None:
             _ymd_due = _own.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _own.run(_ymd_due)
+            # (2026-12-13) then each settled 15m that is not its own 5m, and the 30m / 60m over it (BARS_15M_FROM_5M: off)
+            from api.services import bars_15m_from_5m as _f15
+            _ymd_due = _f15.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _f15.run(_ymd_due)
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
             from api.services import spike_share as _share
             _share.republish_step()
@@ -3594,6 +3599,9 @@ def _settle_loop() -> None:
             # (2026-12-12) this store against the rows the packs were built from (ONE_WRITER_INSTALL: off; dry measures)
             from api.services import one_writer as _one_writer
             _one_writer.install_step()
+            # (2026-12-12) one row per as-of session of the numbers above (CHART_DATA_INVARIANT_ENABLED: off; reads files only)
+            from api.services import chart_data_invariant as _invariant
+            _invariant.step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))

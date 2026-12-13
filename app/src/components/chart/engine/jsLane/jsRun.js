@@ -144,7 +144,10 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     for (const [k, col] of Object.entries(parsed.columns || {})) {
       columns[k] = Float64Array.from(col, (v) => (typeof v === 'number' ? v : NaN))
     }
-    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [] }
+    // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
+    // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
+    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+      alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
     vm.dispose()
     runtime.dispose()

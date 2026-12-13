@@ -307,6 +307,7 @@ OK_SCRIPT = "//@version=5\nindicator(\"x\", overlay=true)\nplot(close, \"Close\"
 @pytest.mark.parametrize("pine,why", [
     (None, "no script was written"), ("   ", "no script was written"),
     ("//@version=6\nindicator('x')\nplot(close, 'c')\n", "the first line must be `//@version=5`"),
+    ("//@version=4\nstudy('x')\nplot(close, 'c')\n", "the first line must be `//@version=5`"),
     ("indicator('x')\nplot(close, 'c')\n", "the first line must be `//@version=5`"),
     ("//@version=5\nstrategy('x')\nplot(close, 'c')\n", "the script must declare `indicator(...)` (not a strategy or a library)"),
     (LIBRARY_SCRIPT, "the script must declare `indicator(...)` (not a strategy or a library)"),

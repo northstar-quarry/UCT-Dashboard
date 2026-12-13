@@ -268,6 +268,9 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
+    // What was expected going into the report, shown under the result beside its surprise.
+    epsEst: estimate || q.eps_estimate == null ? null : epsIn(q.eps_estimate, ccy),
+    salesEst: estimate || q.revenue_estimate == null ? null : salesIn(q.revenue_estimate, ccy),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
     accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
@@ -444,12 +447,14 @@ export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
   const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
   const head = annual
     ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
-    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
+    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`,
+       'EPS estimate', 'EPS surprise', 'Sales estimate', 'Sales surprise', 'Reaction']
   const type = r => (r.estimate ? 'Estimate' : r.preliminary ? 'Preliminary' : 'Reported')
   const shown = rows.map(r => annual
     ? [r.label, type(r), r.eps, cellText(r.epsGrowth), r.sales, cellText(r.salesGrowth)]
     : [r.label, type(r), r.source?.report_date || '', r.eps, cellText(r.epsGrowth), r.sales,
-       cellText(r.salesGrowth), cellText(r.epsSurprise), cellText(r.salesSurprise), cellText(r.reaction)])
+       cellText(r.salesGrowth), r.epsEst || '', cellText(r.epsSurprise), r.salesEst || '', cellText(r.salesSurprise),
+       cellText(r.reaction)])
   const growthNum = c => (c && c.semantic ? c.text : asNumber(cellText(c)))
   const raw = rows.map(r => {
     const q = r.source || {}
@@ -462,7 +467,8 @@ export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
     return annual
       ? [r.label, type(r), eps ?? '', eg, sales ?? '', sg]
       : [r.label, type(r), q.report_date || '', eps ?? '', eg, sales ?? '', sg,
-         r.estimate ? '' : round(q.eps_surprise_pct, 2), r.estimate ? '' : round(q.rev_surprise_pct, 2),
+         r.estimate ? '' : q.eps_estimate ?? '', r.estimate ? '' : round(q.eps_surprise_pct, 2),
+         r.estimate ? '' : q.revenue_estimate ?? '', r.estimate ? '' : round(q.rev_surprise_pct, 2),
          asNumber(cellText(r.reaction))]
   })
   const csvCell = v => {
@@ -685,6 +691,9 @@ export function expansionModel(q, ccy = null) {
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
   }
+  if (q.rev_surprise_note === 'definition_differs') {
+    notes.push('Sales and the sales estimate are too far apart to measure the same thing (fee revenue against total revenue, or a half year against a quarter), so no sales surprise is shown or counted.')
+  }
   if (q.revenue_note === 'feed_repeat') {
     notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')
   }
@@ -727,8 +736,6 @@ export const EXTRA_COLUMNS = [
   { key: 'free_cash_flow', name: 'Free cash flow', label: 'FCF', title: 'Free cash flow for the quarter.', px: 66,
     cell: r => (r.estimate || r.source?.free_cash_flow == null ? null
       : { text: salesIn(r.source.free_cash_flow, r.ccy), tone: r.source.free_cash_flow < 0 ? 'down' : null }) },
-  { key: 'consensus', name: 'EPS consensus (results)', label: 'EPS est.', title: 'The EPS consensus going into the report.', px: 62,
-    cell: r => (r.estimate || r.source?.eps_estimate == null ? null : textCell(epsIn(r.source.eps_estimate, r.ccy))) },
   { key: 'range', name: 'EPS range (estimates)', label: 'EPS range', title: 'The lowest and highest EPS estimate among the analysts.', px: 96,
     cell: r => (!r.estimate || r.source?.eps_low == null || r.source?.eps_high == null ? null
       : textCell(`${epsIn(r.source.eps_low, r.ccy)}–${epsIn(r.source.eps_high, r.ccy)}`)) },

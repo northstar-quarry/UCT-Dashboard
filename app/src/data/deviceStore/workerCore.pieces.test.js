@@ -145,15 +145,30 @@ describe('one symbol from the edge (piece.js)', () => {
     expect((await A.ask({ op: 'info' })).pieces).toMatchObject({ asked: 2, held: 2, miss: 0, failed: 0 })
   })
 
-  it('P2 off unless the page asked piece: true, and never for a background read', async () => {
+  it('P2 off unless the page asked piece: true; never for a readMany', async () => {
     const edge = edgeOf(siteOf(B1, ASOF, { extTfs: [] }))
     const A = tab(new Map(), edge, FRI())
     await A.ingest()
     expect(await A.ask({ op: 'read', urgent: true, sym: 'SMALL', tf: '5' })).toBeNull()
-    expect(await A.ask({ op: 'read', piece: true, sym: 'SMALL', tf: '5' })).toBeNull()
+    expect(await A.ask({ op: 'read', sym: 'SMALL', tf: '5' })).toBeNull()
     expect(await A.ask({ op: 'readMany', piece: true, urgent: true, syms: ['SMALL'], tf: '5' })).toEqual([null])
     expect(edge.pieces()).toEqual([])
     expect((await A.ask({ op: 'info' })).pieces).toBeUndefined()
+  })
+
+  it('⭐ P5 a BACKGROUND read (a list neighbour, a hovered row) answers null at once and only STARTS the piece; the next urgent read finds it held', async () => {
+    const edge = edgeOf(siteOf(B1, ASOF, { extTfs: [] }))
+    const A = tab(new Map(), edge, FRI())
+    await A.ingest()
+    expect(await A.ask({ op: 'read', piece: true, sym: 'SMALL', tf: '5' })).toBeNull()
+    await settle()
+    expect(edge.pieces()).toEqual([`${B1}/5/sym/${encodeSymbol('SMALL')}`])
+    const lowAsked = edge.mock.calls.find((c) => String(c[0]).includes('/sym/'))[1]
+    expect(lowAsked.priority).toBe('low')
+    const got = await A.ask({ ...URGENT, sym: 'SMALL', tf: '5' })
+    expect(got?.piece).toBe(true)
+    expect(edge.pieces().length).toBe(1)
+    expect((await A.ask({ op: 'info' })).pieces).toMatchObject({ bg: 1, held: 1 })
   })
 
   it('P2 a symbol a held pack answers never fetches; a symbol a HELD ext pack lacks never fetches', async () => {

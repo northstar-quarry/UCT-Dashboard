@@ -2575,9 +2575,10 @@ def share_steps() -> None:
     (no late-wick rule), so in one pass it must never land AFTER the spike repair's high / low (settle_share also keeps
     the worker's high / low on a repaired key). (2026-12-11) THE PACK RECONCILE FIRST: bars-api's stored rows where
     the packs differ (PACK_RECONCILE); the settle's and the spike repair's own rows land after it."""
-    from api.services import pack_reconcile, settle_share, spike_share
+    from api.services import one_writer, pack_reconcile, settle_share, spike_share
     pack_reconcile.run_due()    # bars-api's rows where the published packs differ from its store (PACK_RECONCILE)
     settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
+    one_writer.reread_due()     # (2026-12-12) the vendor re-read of bars-api's proposals (ONE_WRITER_REREAD; off)
     spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
 

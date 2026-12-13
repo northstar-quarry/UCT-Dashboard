@@ -144,8 +144,11 @@ describe('C25 (3) — a helper\'s `var` carried in its loop is one variable, acr
     expect(got).toEqual(want)
   })
 
-  it('⭐ the per-bar RUNTIME lane, running the helper as written, agrees value for value', () => {
-    // the runtime lane's own record of each pass — a trace array the helper fills
+  it('⛔ (engine 113) the per-bar RUNTIME lane does not serve the helper from no capture: it stops and names it', () => {
+    // (2026-12-13) 66b96cf213 (#5110, engine 113): an own function whose body branches and keeps history (`lvl` is a `var`,
+    // its loop holds an `if`), called in a block that does not run on every bar, is not served from no capture. This
+    // rail used to demand the runtime lane's values equal a hand replay; no vendor capture backs that replay, so the lane
+    // now draws nothing for it and says why, and the host lane (the test above) keeps its labels.
     const src = `${V6}var array<float> tr = array.new<float>()
 ${SCALAR.replace('        if not na(lvl)\n            label.new(bar_index + i, lvl, "x")',
     '        array.push(tr, na(lvl) ? -1 : lvl)')}
@@ -155,17 +158,17 @@ ${Array.from({ length: 9 }, (_, k) => `plot(array.size(tr) > ${k} ? array.get(tr
     expect(built.ok, JSON.stringify(built.refusal)).toBe(true)
     const program = lowerIrProgram(built.ir)
     const series = ['o', 'h', 'l', 'c', 'v'].map((f) => Float64Array.from(BARS.map((b) => b[f])))
-    const res = execute(program, { bars: BARS.length, series, columns: program.columns, confirmed: true })
-    const last = BARS.length - 1
-    const trace = res.outputs.map((o) => o[last])
-    // nine passes (3 bars × 3); a pass with `lvl` still `na` recorded -1
-    const want = []
-    let lvl = NaN
-    for (let b = 5; b <= 7; b += 1) for (let i = 0; i <= 2; i += 1) { if (i === 1) lvl = BARS[b].h; want.push(Number.isNaN(lvl) ? -1 : lvl) }
-    expect(trace).toEqual(want)
-    // …and the host lane's labels are exactly the passes where it was not `na`
-    const r = run(tr(SCALAR))
-    expect(of(r, 'label').map((l) => l.props.y)).toEqual(want.filter((v) => v !== -1))
+    let stop = null
+    try {
+      execute(program, { bars: BARS.length, series, columns: program.columns, confirmed: true })
+    } catch (e) {
+      stop = e
+    }
+    expect(stop && stop.name, 'the runtime lane served an own function no capture shows').toBe('CallSiteRunsStop')
+    expect(String(stop.message)).toMatch(/^`draw`, a function whose body keeps history/)
+    // …and the host lane's labels are still exactly the passes where `lvl` was not `na`
+    const want = replayScalar().map(([, y]) => y)
+    expect(of(run(tr(SCALAR)), 'label').map((l) => l.props.y)).toEqual(want)
   })
 
   it('⛔ a write this program would not make (`+=`) refuses the variable, and names why', () => {
