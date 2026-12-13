@@ -39,11 +39,13 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import collections
 import heapq
 import io
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -408,14 +410,15 @@ def _write(sym: str, tf: str, held: Dict[int, list], out: List[list], at: float)
         _rb._log_changes(sym, tf, {t: tuple(r) for t, r in held.items()}, [int(a[0]) for a in out], CORRECT_REASON)
     except _rb.UndoLogFull as e:
         raise Stop(str(e)) from e
-    n = int(bars_sqlite.put_bars(sym, tf, [_bar(a) for a in out], checked_at=at) or 0)
+    with authority_bypass():                 # an earlier install's marker never stops the authority's own rows
+        n = int(bars_sqlite.put_bars(sym, tf, [_bar(a) for a in out], checked_at=at) or 0)
     _invalidate(sym, tf)
     return n
 
 
 def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, diffs: Optional[Top] = None,
                write_at: Optional[float] = None, proposals: Optional[list] = None,
-               written: Optional[set] = None) -> Tuple[dict, Top]:
+               written: Optional[set] = None, marks: Optional[list] = None) -> Tuple[dict, Top]:
     """bars-api's store against one closed-rows object: (counts, the largest differing rows as {sym, tf, t, worker, ours,
     dv, flagged}). With `write_at` (`1`, a WRITE_TFS timeframe): each symbol's differing and missing rows are written
     (`_write`) and the symbol added to `written`; a row bars-api holds that the worker does not (`extra`) is NEVER
@@ -477,6 +480,8 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
             st["rejected"] += len(out) - n
             if written is not None:
                 written.add(sym)
+        if write_at is not None and marks is not None and not basis:
+            marks.append(sym)                # the worker's rows ARE bars-api's here now: the yield gate keeps them
     return st, diffs
 
 
@@ -507,6 +512,7 @@ def install_step(now: Optional[datetime] = None, *, get=None, put=None, conn=Non
     index of the build devices hold now (`ffseed/latest.json`). The build it started, or None. Off (the default):
     nothing is read. Never raises."""
     try:
+        flush_yielded()                       # the gate's dropped writes, kept for the worker (cheap when none)
         m = install_mode()
         if m == "0" or _running.is_set():
             return None
@@ -602,7 +608,7 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
             return out
         t0 = time.monotonic()
         before, diffs = _measure(idx, blobs, conn=conn)
-        out.update(tfs=before, total=_total(before))
+        out.update(tfs=before, total=_total(before), yield_gate=yield_stats())
         if m == "1":
             at = float(now if now is not None else time.time())
             cap = max_pct()
@@ -618,25 +624,33 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
             written: set = set()
             proposals: list = []
             installed: Dict[str, dict] = {}
+            marked: Dict[str, int] = {}
             stopped = None
             try:
                 for tf in sorted(ok):
                     e = idx["tfs"][tf]
                     windows = [[int(lo), int(hi)] for lo, hi in (e.get("windows") or idx["windows"])]
-                    installed[tf], _ = compare_tf(ok[tf], tf, windows, conn=conn, write_at=at, proposals=proposals,
-                                                  written=written)
+                    marks: list = []
+                    try:
+                        installed[tf], _ = compare_tf(ok[tf], tf, windows, conn=conn, write_at=at,
+                                                      proposals=proposals, written=written, marks=marks)
+                    finally:
+                        marked[tf] = mark(marks, tf, windows, str(idx["build"]), at)
             except Stop as e:
                 stopped = str(e)
             after, _ = _measure(idx, {tf: blobs[tf] for tf in installed}, conn=conn)
             out.update(at=at, max_pct=cap, refused=refused, stopped=stopped, installed=installed,
                        installed_total=_total(installed), after=_total(after), symbols_written=len(written))
-            out["proposals"] = len(proposals)
-            if proposals and put is not None:
-                body = json.dumps({"build": idx["build"], "at": at, "extra": proposals}, separators=(",", ":"))
+            out["marked"] = marked
+            yielded = take_yielded()
+            out["proposals"], out["yielded"] = len(proposals), len(yielded)
+            if (proposals or yielded) and put is not None:
+                body = json.dumps({"build": idx["build"], "at": at, "extra": proposals, "yielded": yielded},
+                                  separators=(",", ":"))
                 out["proposals_published"] = bool(put(PROPOSALS_KEY.format(build=idx["build"]),
                                                       gzip.compress(body.encode("ascii"), 6, mtime=0),
                                                       "application/gzip"))
-            if written:
+            if written or any(marked.values()):
                 hist = _read_json(_INSTALLS_FILE).get("installs") or []
                 hist = (hist + [{"build": idx["build"], "at": at, "symbols": sorted(written)}])[-INSTALLS_KEEP:]
                 _write_json(_INSTALLS_FILE, {"installs": hist})
@@ -674,9 +688,11 @@ def undo(build: Optional[str] = None) -> dict:
     it = next((h for h in reversed(hist) if build is None or str(h.get("build")) == str(build)), None)
     if it is None:
         return {"build": build, "error": "no install recorded"}
-    res = {"build": it["build"], "at": it["at"], "restored": {}, "skipped": {}, "refused": {}}
+    res = {"build": it["build"], "at": it["at"], "restored": {}, "skipped": {}, "refused": {},
+           "markers_cleared": unmark(str(it["build"]))}     # FIRST: the yield gate must not keep what is put back
     for sym in it.get("symbols") or ():
-        r = _rb.restore_changes(sym, since=float(it["at"]))
+        with authority_bypass():
+            r = _rb.restore_changes(sym, since=float(it["at"]))
         if r.get("refused"):
             res["refused"][sym] = r["refused"]
             continue
@@ -688,3 +704,208 @@ def undo(build: Optional[str] = None) -> dict:
     log.warning("[one-writer] undo of %s at %s: %d symbols restored, %d refused", it["build"], it["at"],
                 len(res["restored"]), len(res["refused"]))
     return res
+
+
+# ── bars-api: the yield gate (slice 3) ────────────────────────────────────────────────────────────────────────────
+#
+# ONE_WRITER_YIELD = 0 (the default) | 1, read per write by `bars_sqlite._one_writer_yield` (put_bars and put_bars_many,
+# their one door). On, a replacing write is DROPPED for a row that is ALL of:
+#   * 5m / 15m / 30m / 60m (WRITE_TFS), of a session before today's ET date (so never the forming bar, never today's
+#     stream, never a late rebuild of today), regular hours;
+#   * of a (ticker, tf, ET day) an install marked (`one_writer_authority`; only an install writes markers, `undo` deletes
+#     them), and held: a key the store does not hold is an add and passes;
+#   * a change on the SAME basis: a write whose open or close moves beyond BASIS_TOL is a split repair's rescale and
+#     passes (split repairs that write raw SQL, `apply_split_basis` / `replace_ticker_tf_rows` / bars_split_repair,
+#     never reach this gate at all), and so does a wick-only narrowing (the spike repair: open, close and volume
+#     unchanged, the high not above ours, the low not below), as the install keeps it (`_kept_hl`).
+# A dropped row is kept for the worker (`_yielded`, flushed to `one_writer_yielded` each minute, published with the next
+# install's proposals). Not gated by construction: snapshot installs and the delta merge (raw SQL, the worker's own rows),
+# the vendor check / own wicks swaps (raw UPDATE; both `dry` by default), `INSERT OR IGNORE` writes (they replace nothing),
+# daily / weekly / monthly rows. A store without the markers table (fresh, or a snapshot swapped in) gates nothing.
+
+AUTHORITY_DDL = ("CREATE TABLE IF NOT EXISTS one_writer_authority (ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+                 "ymd INTEGER NOT NULL, build TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, ymd)) WITHOUT ROWID")
+YIELDED_DDL = ("CREATE TABLE IF NOT EXISTS one_writer_yielded (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, "
+               "o REAL, h REAL, l REAL, c REAL, v INTEGER, at REAL NOT NULL, src TEXT, PRIMARY KEY (ticker, tf, ts)) "
+               "WITHOUT ROWID")
+#: markers older than this are pruned at each install (no pack reaches back further at 60m)
+MARK_KEEP_DAYS = 220
+YIELD_BUFFER = 50_000
+_yielded_buf: "collections.deque" = collections.deque(maxlen=YIELD_BUFFER)
+_yield_stats = {"dropped": 0, "basis": 0, "wick": 0, "gated_writes": 0}
+_bypass = threading.local()
+
+
+def yield_mode() -> str:
+    """"0" (off, the default) or "1". Read per write (bars_sqlite)."""
+    return "1" if os.environ.get("ONE_WRITER_YIELD", "0").strip() == "1" else "0"
+
+
+class authority_bypass:
+    """`with authority_bypass():` the install's own writes and `undo`'s restores on this thread pass the gate."""
+
+    def __enter__(self):
+        _bypass.n = getattr(_bypass, "n", 0) + 1
+        return self
+
+    def __exit__(self, *exc):
+        _bypass.n = getattr(_bypass, "n", 1) - 1
+        return False
+
+
+def _et_midnight(now: Optional[float] = None) -> int:
+    d = datetime.fromtimestamp(float(now if now is not None else time.time()), _ET)
+    return int(datetime(d.year, d.month, d.day, tzinfo=_ET).timestamp())
+
+
+def _rth_ymd(ts: int) -> Optional[int]:
+    from api.services.rth_calendar import rth_close_min
+    d = datetime.fromtimestamp(int(ts), _ET)
+    ymd = d.year * 10000 + d.month * 100 + d.day
+    m = d.hour * 60 + d.minute
+    return ymd if 9 * 60 + 30 <= m < rth_close_min(ymd) else None
+
+
+def _caller() -> str:
+    f = sys._getframe(2)
+    while f is not None and os.path.basename(f.f_code.co_filename) in ("bars_sqlite.py", "one_writer.py"):
+        f = f.f_back
+    return f"{os.path.basename(f.f_code.co_filename)}:{f.f_code.co_name}" if f is not None else "?"
+
+
+def gate(c, tf: str, rows: list) -> list:
+    """`rows` ((ticker, tf, ts, o, h, l, c, v), inside the writer's transaction on `c`) without the ones the one writer
+    keeps (the block above). READ ONLY on the store; never raises into the write (the caller fails open)."""
+    if tf not in WRITE_TFS or not rows or getattr(_bypass, "n", 0):
+        return rows
+    from api.services import spike_share
+    midnight = _et_midnight()
+    cand: Dict[str, Dict[int, List[int]]] = {}
+    for i, r in enumerate(rows):
+        if int(r[2]) >= midnight:
+            continue                          # today: the forming bar and its session are bars-api's
+        ymd = _rth_ymd(int(r[2]))
+        if ymd is not None:
+            cand.setdefault(str(r[0]).upper(), {}).setdefault(ymd, []).append(i)
+    if not cand:
+        return rows
+    drop = set()
+    for tk, days in cand.items():
+        q = ",".join("?" * len(days))
+        try:
+            held_days = {int(x[0]) for x in c.execute(
+                f"SELECT ymd FROM one_writer_authority WHERE ticker=? AND tf=? AND ymd IN ({q})",
+                (tk, tf, *days)).fetchall()}
+        except Exception:  # noqa: BLE001 - no markers table: nothing was installed in this store
+            return rows
+        idxs = [i for y in held_days for i in days[y]]
+        if not idxs:
+            continue
+        ts = [int(rows[i][2]) for i in idxs]
+        stored = {int(x[0]): x for x in c.execute(
+            "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+            (tk, tf, min(ts), max(ts))).fetchall()}
+        for i in idxs:
+            r, st = rows[i], stored.get(int(rows[i][2]))
+            if st is None or None in st[1:5]:
+                continue                      # an add: the authority holds no row here
+            a = [int(r[2]), r[3], r[4], r[5], r[6], int(r[7] or 0)]
+            if _same(a, st):
+                continue                      # no change
+            if not (spike_share._near(a[1], st[1]) and spike_share._near(a[4], st[4])):
+                _yield_stats["basis"] += 1
+                continue                      # a rescale (split repair): it applies
+            if (round(float(a[1]), 4) == round(float(st[1]), 4) and round(float(a[4]), 4) == round(float(st[4]), 4)
+                    and a[5] == int(st[5] or 0) and float(a[2]) <= float(st[2]) and float(a[3]) >= float(st[3])):
+                _yield_stats["wick"] += 1
+                continue                      # only a narrower wick (the spike repair): it applies
+            drop.add(i)
+    if not drop:
+        return rows
+    _yield_stats["dropped"] += len(drop)
+    _yield_stats["gated_writes"] += 1
+    src, at = _caller(), time.time()
+    for i in sorted(drop):
+        r = rows[i]
+        _yielded_buf.append((str(r[0]).upper(), tf, int(r[2]), r[3], r[4], r[5], r[6], int(r[7] or 0), at, src))
+    return [r for i, r in enumerate(rows) if i not in drop]
+
+
+def flush_yielded() -> int:
+    """The gate's dropped rows into `one_writer_yielded` (the newest per key), outside every writer's transaction. The
+    rows flushed. Never raises."""
+    if not _yielded_buf:
+        return 0
+    from api.services import bars_sqlite
+    rows = []
+    while _yielded_buf:
+        rows.append(_yielded_buf.popleft())
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(YIELDED_DDL)
+            c.executemany("INSERT OR REPLACE INTO one_writer_yielded (ticker, tf, ts, o, h, l, c, v, at, src) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            c.commit()
+        return len(rows)
+    except Exception:  # noqa: BLE001
+        log.warning("[one-writer] could not keep %d yielded rows", len(rows))
+        return 0
+
+
+def take_yielded(limit: int = PROPOSALS_MAX) -> List[list]:
+    """The kept proposals ([sym, tf, ts, [ts, o, h, l, c, v], at, src]), removed from the table. Never raises."""
+    flush_yielded()
+    from api.services import bars_sqlite
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            got = c.execute("SELECT ticker, tf, ts, o, h, l, c, v, at, src FROM one_writer_yielded ORDER BY at LIMIT ?",
+                            (int(limit),)).fetchall()
+            c.executemany("DELETE FROM one_writer_yielded WHERE ticker=? AND tf=? AND ts=?",
+                          [(g[0], g[1], g[2]) for g in got])
+            c.commit()
+    except Exception:  # noqa: BLE001 - no table: nothing kept
+        return []
+    return [[g[0], g[1], int(g[2]), [int(g[2]), g[3], g[4], g[5], g[6], int(g[7] or 0)], float(g[8]), g[9]] for g in got]
+
+
+def mark(symbols: Iterable[str], tf: str, windows: List[List[int]], build: str, at: float) -> int:
+    """(`1`) The (symbol, tf, ET day) of each window as INSTALLED (the yield gate keeps their rows); markers older than
+    MARK_KEEP_DAYS pruned. The markers written. Never raises."""
+    syms = sorted({str(s).upper() for s in symbols})
+    if not syms or tf not in WRITE_TFS:
+        return 0
+    ymds = sorted({int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d")) for lo, _hi in windows})
+    from api.services import bars_sqlite
+    floor = int((datetime.fromtimestamp(float(at), _ET) - timedelta(days=MARK_KEEP_DAYS)).strftime("%Y%m%d"))
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            c.execute(AUTHORITY_DDL)
+            c.executemany("INSERT OR REPLACE INTO one_writer_authority (ticker, tf, ymd, build, at) VALUES (?, ?, ?, ?, ?)",
+                          [(s, tf, y, build, float(at)) for s in syms for y in ymds])
+            c.execute("DELETE FROM one_writer_authority WHERE ymd < ?", (floor,))
+            c.commit()
+        return len(syms) * len(ymds)
+    except Exception:  # noqa: BLE001
+        log.warning("[one-writer] could not mark %d symbols of tf %s", len(syms), tf)
+        return 0
+
+
+def unmark(build: str) -> int:
+    """Delete the markers an install of `build` wrote. The markers deleted. Never raises."""
+    from api.services import bars_sqlite
+    try:
+        with bars_sqlite._WRITE_LOCK:
+            c = bars_sqlite._conn()
+            n0 = c.total_changes
+            c.execute("DELETE FROM one_writer_authority WHERE build=?", (str(build),))
+            c.commit()
+            return c.total_changes - n0
+    except Exception:  # noqa: BLE001 - no table: nothing marked
+        return 0
+
+
+def yield_stats() -> dict:
+    return dict(_yield_stats, buffered=len(_yielded_buf), mode=yield_mode())

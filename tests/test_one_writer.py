@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -75,8 +76,10 @@ def sq(tmp_path, monkeypatch):
     from api.services import bars_sqlite as sq
     monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "worker.db"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    for k in ("ONE_WRITER_PUBLISH", "ONE_WRITER_INSTALL", "ONE_WRITER_TFS", "ONE_WRITER_SESSIONS"):
+    for k in ("ONE_WRITER_PUBLISH", "ONE_WRITER_INSTALL", "ONE_WRITER_TFS", "ONE_WRITER_SESSIONS", "ONE_WRITER_YIELD",
+              "ONE_WRITER_INSTALL_MAX_PCT"):
         monkeypatch.delenv(k, raising=False)
+    ow._yielded_buf.clear()
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
     _use(sq, tmp_path / "worker.db")
     yield sq
@@ -469,4 +472,85 @@ def test_another_split_basis_is_counted_and_never_written(sq, r2, tmp_path, monk
     st = got["installed"]["5"]
     assert got["tfs"]["5"]["basis"] == 77 and got["tfs"]["5"]["missing"] == 1 and got["tfs"]["5"]["differs"] == 0
     assert st["basis_symbols"] == 1 and st["written"] == 0
+    assert got["marked"]["5"] == 2, "AAA and EXT are the authority's now; BBB (another basis) is not"
     assert _row(sq, "BBB", "5", GONE) is None and _row(sq, "BBB", "5", ONE) == before, "one series, one basis"
+
+
+# ── the yield gate (slice 3) ───────────────────────────────────────────────────────────────────────────────────────
+
+def _rewrite(sq, sym, tf, t, dv=0, **ch):
+    """A bars-api writer (the settle, a heal) rewriting one bar of (sym, tf)."""
+    b = next(b for b in WORLD[sym][tf] if b["t"] == t)
+    return sq.put_bars(sym, tf, [dict(b, v=b["v"] + dv, **ch)])
+
+
+def _markers(sq):
+    return sq._conn().execute("SELECT ticker, tf, ymd, build FROM one_writer_authority ORDER BY 1, 2").fetchall()
+
+
+def test_an_install_marks_the_days_it_holds_and_the_gate_is_off_by_default(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["marked"] == {"15": 2, "30": 2, "5": 3, "60": 2}
+    assert ("AAA", "5", 20261208, "B1") in _markers(sq) and len(_markers(sq)) == 9
+    assert _rewrite(sq, "AAA", "5", BIG, dv=999) == 1
+    assert _row(sq, "AAA", "5", BIG)[5] == _worker_row("AAA", "5", BIG)[5] + 999, "off: every writer writes, as today"
+
+
+def test_the_gate_keeps_the_authoritys_row_and_proposes_the_rewrite(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    mine = _row(sq, "AAA", "5", BIG)
+    assert _rewrite(sq, "AAA", "5", BIG, dv=999) == 0 and _row(sq, "AAA", "5", BIG) == mine
+    # the live store's door too; another ticker in the same write (never installed) is written
+    out_b = next(b for b in WORLD["OUT"]["5"] if b["t"] == BIG)
+    aaa_b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+    assert sq.put_bars_many("5", {"AAA": [dict(aaa_b, v=aaa_b["v"] + 7)], "OUT": [dict(out_b, v=out_b["v"] + 7)]}) == 1
+    assert _row(sq, "AAA", "5", BIG) == mine and _row(sq, "OUT", "5", BIG)[5] == out_b["v"] + 7
+    got = ow.take_yielded()
+    assert [(g[0], g[1], g[2], g[3][5]) for g in got] == [("AAA", "5", BIG, aaa_b["v"] + 7)], "the newest per key"
+    assert got[0][5].startswith("test_one_writer.py:"), got[0][5]
+    assert ow.take_yielded() == []
+    # the install's own rows pass (`authority_bypass`)
+    held = {BIG: mine}
+    assert ow._write("AAA", "5", held, [[BIG, mine[1], mine[2], mine[3], mine[4], mine[5] + 3]], time.time()) == 1
+    assert _row(sq, "AAA", "5", BIG)[5] == mine[5] + 3
+
+
+def test_the_gate_never_stops_today_an_unmarked_day_extended_hours_a_rescale_or_a_wick_repair(sq, r2, tmp_path,
+                                                                                             monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    mon, pre = _ts(MON, 10, 30), _ts(TUE, 8, 0)
+    assert _rewrite(sq, "AAA", "5", mon, dv=5) == 1, "a day no install marked"
+    assert _rewrite(sq, "AAA", "5", pre, dv=5) == 1, "extended hours are not the packs' rows"
+    b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+    assert _rewrite(sq, "AAA", "5", BIG, o=b["o"] * 2, h=b["h"] * 2, l=b["l"] * 2, c=b["c"] * 2) == 1,         "a split repair's rescale applies"
+    w = next(b for b in WORLD["AAA"]["5"] if b["t"] == ONE)
+    assert _rewrite(sq, "AAA", "5", ONE, h=max(w["o"], w["c"])) == 1, "a spike repair's narrower wick applies"
+    monkeypatch.setattr(ow, "_et_midnight", lambda now=None: _ts(TUE, 0, 0))     # TUE is today: its forming session
+    t = _ts(TUE, 13, 0)
+    assert _rewrite(sq, "AAA", "5", t, dv=5) == 1, "today's bars are the stream's"
+    assert ow.take_yielded() == []
+
+
+def test_undo_clears_the_markers_it_set(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    res = ow.undo()
+    assert res["markers_cleared"] == 9 and _markers(sq) == []
+    assert _rewrite(sq, "AAA", "5", BIG, dv=5) == 1
+
+
+def test_a_store_without_markers_gates_nothing(sq, r2, tmp_path, monkeypatch):
+    """A snapshot swapped in (or a fresh store) holds no `one_writer_authority`: the gate fails open."""
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    c = sq._conn()
+    c.execute("DROP TABLE one_writer_authority")
+    c.commit()
+    assert _rewrite(sq, "AAA", "5", BIG, dv=5) == 1
