@@ -1,6 +1,8 @@
 """(2026-12-12, fix lane G) every script-lane repair says why, in codes only (`door_repair_log`). Scripted model calls."""
 from __future__ import annotations
 
+import pytest
+
 import logging
 
 from api.services import door_repair_log as log
@@ -11,6 +13,14 @@ from tests.test_p2_truth_server import _B, conv, emits, empty_view  # noqa: F401
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_picture_script_lanes import DECLINE, ask, model  # noqa: F401
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
 
 JS = "indicator({ name: 'A', outputs: { a: { type: 'line', label: 'A' } }, compute(bar) { return { a: bar.close } } })"
 PINE = "//@version=5\nindicator(\"A\", overlay=true)\nplot(close, \"A\")\n"

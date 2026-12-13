@@ -17,11 +17,21 @@ No paid calls: every model call is a scripted stub.
 """
 from __future__ import annotations
 
+import pytest
+
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as sjs
 from tests.test_p2_truth_server import _B, conv, emits, env, empty_view, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 -- `lane` is a fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
 
 MONTHLY = "FRED:PCEC96"
 DAILY = {"sym": "AAPL", "tf": "D"}

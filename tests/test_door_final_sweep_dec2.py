@@ -27,6 +27,13 @@ from tests.test_door_sweep_dec2 import (DAILY, N, S, call, create, empty_view, l
                                         route, sym)
 
 
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 # ═══ T047 / T224 / T013: UCT's standard length is never the member's ═══════════════════════════════════════════════
 
 @pytest.mark.parametrize("words", ["volume weighted macd", "broad trade weighted dollar index from fred",

@@ -51,8 +51,8 @@
       "id": "TB-6",
       "mutant": "a formula asked for by name is boxed",
       "file": "api/services/definition_conversation.py",
-      "from": "if js_open and not own and not asks_for_formula(words) else None",
-      "to": "if js_open and not own else None",
+      "from": "if js_open and not own and not asks_for_formula(words) and not one_js_lane() else None",
+      "to": "if js_open and not own and not one_js_lane() else None",
       "rail": "python -m pytest tests/test_door_formula_time_box.py -q -p no:cacheprovider -k \"test_no_box_where_only_the_formula_lane_answers\"",
       "expectRed": "test_no_box_where_only_the_formula_lane_answers"
     },
