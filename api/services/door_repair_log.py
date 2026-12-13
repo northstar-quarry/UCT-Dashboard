@@ -91,3 +91,17 @@ def came_back(lane: str, answer: Any, problem: Any, schema: Any) -> None:
                     sum(1 for k in got if k not in known), "" if isinstance(answer, Mapping) else " | no tool answer")
     except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
         logger.debug("[door-repair-log] failed", exc_info=True)
+
+
+def refused(lane: str, gate: str, trace: Any) -> None:
+    """(2026-12-12, coordinator) A script turned down FOR GOOD, with no repair after it: the gate, the problem's code and the
+    checks that spoke, in the log and the trace. No member text, no program text. Never raises."""
+    try:
+        keys = {k: v for k, v in (trace or {}).items() if k not in _NOT_A_REASON and k != "shape" and v not in (None, False)}
+        entry = {"gate": gate, "code": problem_code((trace or {}).get("shape")),
+                 "checks": [k + (":" + "+".join(c) if (c := _codes(keys[k])) else "") for k in sorted(keys)]}
+        if isinstance(trace, dict):
+            trace["refused"] = entry
+        logger.info("[converse:%s] script refused for good: %s %s %s", lane, gate, entry["code"], ",".join(entry["checks"]) or "-")
+    except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
+        logger.debug("[door-repair-log] failed", exc_info=True)

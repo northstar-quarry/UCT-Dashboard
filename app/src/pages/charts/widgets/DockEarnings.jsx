@@ -5,10 +5,13 @@
  * mini-app: one persistent header, one grid geometry shared by the header and
  * every row, one row per period.
  *
- *   Quarter   EPS   YoY   Sales   YoY  | EPS surp.  Sales surp.  Reaction
+ *   Quarter   EPS   YoY   Sales   YoY  | Reaction
+ *             +7.6% · $2.49 est.   (under every result: its surprise, then the estimate)
  *
- * The last three are always in the document; the container query shows the reaction from
- * 470px and all three from 680px, so widening the dock never re-renders.
+ * Reaction is always in the document; the container query shows it from 470px, so widening the
+ * dock never re-renders. The surprise and the estimate ride UNDER each result at every width
+ * (owner, 2026-12-12: "we like to see estimates and surprises for each earnings"): as columns they
+ * appeared only past 680px, so a phone and most docked panels showed neither.
  *
  * WHY A TABLE (what the previous version got wrong)
  * Each quarter used to be a small stacked block that re-emitted its own EPS and
@@ -37,7 +40,8 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
-  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed, GOLD_THRESHOLD } from './earningsRows'
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed, GOLD_THRESHOLD,
+  fmtEps, fmtSales } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import EarningsReaction from './EarningsReaction'
@@ -80,6 +84,17 @@ function Growth({ cell, projected }) {
 }
 
 /** A figure in one of the wider columns. `at` is the class that decides the width it appears from. */
+/** Under a result: how far it beat or missed, then what was expected. Wraps to two lines when narrow. */
+function Expected({ surprise, est }) {
+  if (!surprise && !est) return null
+  return (
+    <span className={styles.etSub}>
+      {surprise && <span className={TONE[surprise.tone] || ''}>{surprise.text}</span>}
+      {est && <span className={styles.etSubEst}>{est} est.</span>}
+    </span>
+  )
+}
+
 function Move({ cell, at }) {
   return (
     <span className={`${styles.etGrowth} ${styles.etMove} ${at} ${cell ? TONE[cell.tone] || '' : styles.etEmpty}`}>
@@ -165,17 +180,16 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
             title="From the newswire, moments after the release. The verified figures replace it as they arrive.">NEW</span>}
           {row.reportedOn && !row.preliminary && <span className={styles.etOn}>{row.reportedOn}</span>}
         </span>
-        <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>{row.eps}</span>
+        <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>
+          {row.eps}<Expected surprise={row.epsSurprise} est={row.epsEst} />
+        </span>
         <Growth cell={row.epsGrowth} projected={row.projectedGrowth} />
         <span className={styles.etVal} title={row.salesFlag || undefined}>
           {row.sales}{row.salesFlag && <span className={styles.etFlag} aria-label={row.salesFlag}>*</span>}
+          <Expected surprise={row.salesSurprise} est={row.salesEst} />
         </span>
         <Growth cell={row.salesGrowth} projected={row.projectedGrowth} />
-        {!annual && (row.estimate ? <><span className={styles.etWide} /><span className={styles.etWide} /><span className={styles.etMid} /></> : <>
-          <Move cell={row.epsSurprise} at={styles.etWide} />
-          <Move cell={row.salesSurprise} at={styles.etWide} />
-          <Move cell={row.reaction} at={styles.etMid} />
-        </>)}
+        {!annual && (row.estimate ? <span className={styles.etMid} /> : <Move cell={row.reaction} at={styles.etMid} />)}
         {extras.map(c => <Extra key={c.key} cell={c.cell(row)} />)}
       </div>
       {open && <Detail q={row.source} ccy={row.ccy} sym={sym} onGoToDate={annual ? null : onGoToDate} />}
@@ -320,6 +334,19 @@ function SectionHead({ row }) {
 
 /* Earnings Quality — a label/value list, not a card grid. Two columns where
    there is room, one where there is not; the container query does the switch. */
+/** What the release proves, in words: sales against the estimate, and GAAP EPS (the release's
+ *  income statement prints GAAP; the table's EPS column is the adjusted figure analysts forecast). */
+export function filedFigures(filed) {
+  const out = []
+  if (filed?.revenue_actual != null) {
+    const est = filed.revenue_estimate
+    out.push({ k: `${filed.quarter?.label ? filed.quarter.label + ' ' : ''}sales`, v: fmtSales(filed.revenue_actual),
+      after: est ? `vs ${fmtSales(est)} est.` : '' })
+  }
+  if (filed?.eps_gaap != null) out.push({ k: 'GAAP EPS', v: fmtEps(filed.eps_gaap) })
+  return out
+}
+
 /** "4:36 PM ET" for a filing's acceptance (epoch seconds), on that day if it was not today. */
 export function filedClock(at, now = Date.now()) {
   const opts = { timeZone: 'America/New_York' }
@@ -422,6 +449,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
     return {
       gold: shown.some(r => r.epsGrowth?.tone === 'gold' || r.salesGrowth?.tone === 'gold'),
       faster: shown.some(r => r.accelerating),
+      expected: shown.some(r => r.epsEst || r.salesEst || r.epsSurprise || r.salesSurprise),
     }
   }, [rows])
   const bars = useMemo(() => [barsModel(intel, 'eps'), barsModel(intel, 'sales')], [intel])
@@ -495,6 +523,9 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         <p className={styles.etFiled} data-testid="earnings-filed">
           <span className={styles.etFiledDot} aria-hidden="true" />
           <span>Earnings release filed with the SEC at <b>{filedClock(intel.filed.at)}</b></span>
+          {filedFigures(intel.filed).map(f => (
+            <span key={f.k} className={styles.etFiledFig}>{f.k} <b>{f.v}</b>{f.after ? ` ${f.after}` : ''}</span>
+          ))}
           {intel.filed.url && (
             <a href={intel.filed.url} target="_blank" rel="noreferrer">Read the release</a>
           )}
@@ -535,13 +566,11 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         style={extras.length ? { '--et-extra': extraGrid.tracks, '--et-extra-w': `${extraGrid.px}px`, '--et-extra-n': extraGrid.n } : undefined}>
         <div className={styles.etHead}>
           <span>{annual ? 'Year' : periodWord(intel)}</span>
-          <span className={styles.etHeadR}>EPS</span>
+          <span className={styles.etHeadR} title="Under each result: how far it beat or missed the consensus, then the consensus.">EPS</span>
           <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
-          <span className={styles.etHeadR}>Sales</span>
+          <span className={styles.etHeadR} title="Under each result: how far it beat or missed the consensus, then the consensus.">Sales</span>
           <span className={styles.etHeadR} title={growthTitle}>{growthLabel}</span>
           {!annual && <>
-            <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far EPS came in above or below the consensus.">EPS surp.</span>
-            <span className={`${styles.etHeadR} ${styles.etWide}`} title="How far sales came in above or below the consensus.">Sales surp.</span>
             <span className={`${styles.etHeadR} ${styles.etMid}`} title="The stock's move, close to close, in the session that reacted to the report.">Reaction</span>
           </>}
           {extras.map(c => <span key={c.key} className={styles.etHeadR} title={c.title}>{c.label}</span>)}
@@ -585,8 +614,11 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
 
               {rows.filter(r => r.kind === 'section' || r.estimate).map(row)}
 
-              {(marks.gold || marks.faster) && (
+              {(marks.gold || marks.faster || marks.expected) && (
                 <p className={styles.etKey} data-testid="earnings-key">
+                  {marks.expected && <span className={styles.etKeyItem}>
+                    Under each result: the surprise, then the estimate
+                  </span>}
                   {marks.faster && <span className={styles.etKeyItem}>
                     <span className={styles.etKeyBar} aria-hidden="true" />EPS growth sped up two quarters in a row
                   </span>}

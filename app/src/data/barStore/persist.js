@@ -406,8 +406,37 @@ export function createPersist({
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
   // the device client then never answers it from its recently-read cache with a copy no newer than that one.
   const _devRead = (p, tf, urgent, newerThan = null) => {
-    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf)
-    return DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    const r = !Number.isFinite(newerThan) ? (urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf))
+      : DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    // (2026-12-12, `dWaits`) the device has answered for this daily key, a copy or none
+    if (String(tf) === 'D') { const done = () => _dAnswer(p.sym); try { r?.then?.(done, done) } catch { done() } }
+    return r
+  }
+  /**
+   * ⭐ (2026-12-12, the extended-hours sweep: SF's daily chart drew a copy saved in this browser, then the device's copy joined
+   * and changed 77 candles by half-cents: the saved copy predated the server's 4-decimal history) A SAVED DAILY COPY WAITS
+   * FOR THE DEVICE'S ANSWER, the D twin of `_savedWm`. Where the device serves D and will be asked beside the saved copy
+   * (`_deviceMay`), the chart (useBarSnapshotBars) and the switch (prefetch.dailyCopyRefused) do not paint the saved copy
+   * until the device has answered for the symbol (a copy, which joins or replaces it by the rules below, or none): the
+   * device's copy is the server's own rows, proven that night, and a read is a few ms. ⛔ Never for a symbol the device names
+   * absent, a copy a chart already shows (the chart's rule), or a key released (`releaseWm`: NO ANSWER NEVER MEANS NO CHART).
+   */
+  const _dAnswered = new Set()
+  const _dAnswer = (sym) => {
+    const S = String(sym || '').toUpperCase()
+    if (!S || _dAnswered.has(S)) return
+    _dAnswered.add(S)
+    if (_dAnswered.size > 5000) _dAnswered.delete(_dAnswered.values().next().value)
+  }
+  const _dWaits = (key) => {
+    const p = parseKey(key)
+    if (!DEV || !p || p.window || p.tf !== 'D' || !_devKey(p) || deviceStoreKillSeen()) return false
+    if (_dAnswered.has(String(p.sym).toUpperCase())) return false
+    const s = registry.peek(key)
+    if (!s || s.restSeen || s.source === 'device' || s.deviceRows === true || _empty(s) || !_deviceMay(s)) return false
+    try { if (DEV.isAbsent?.(p.sym, 'D') === true) return false } catch { /* asked as any other */ }
+    const at = _wmReleased.get(key)
+    return !(at != null && now() - at < WM_RELEASE_MS)
   }
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
@@ -627,18 +656,41 @@ export function createPersist({
    * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
    * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
-   * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
+   * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out) |
+   * 'replaced:<source>/<invalidatedFor>' (2026-12-13: a saved copy's dispatch took the key from the device copy; `saved`, _savedOf). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
   const trail = DEV && deviceDiagOn() ? new Map() : null
-  const _note = (key, why, got = null, before = null, vouched = false) => {
+  const _note = (key, why, got = null, before = null, vouched = false, saved = null) => {
     if (!trail) return
     const list = trail.get(key) || []
     trail.delete(key)
-    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null })
+    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null, ...(saved ? { saved } : {}) })
     if (list.length > 6) list.shift()
     trail.set(key, list)
     if (trail.size > 300) trail.delete(trail.keys().next().value)
+  }
+  /**
+   * (2026-12-13, diagnostics) WHAT A SAVED COPY IS, on the note that names it (`saved`): where its rows start and end, how
+   * many, its stamp (cacheKey / historyRev / completeThrough), its sealed spans ([count, first start, last end]) and its own
+   * forming bar ({t, src}), its source, and whether the device's rows are still in it (`deviceRows`: a join keeps them). The 12-12 extended-hours sweeps: 54 typed switches whose device copy joined,
+   * then lost the key to a saved copy ('stamped') that ended on the same row; no rail made from what the trail said
+   * reproduces it. Null without a tester's trail. Decides nothing.
+   */
+  const _savedOf = (s) => {
+    if (!trail || !s) return null
+    const sp = s.sealedSpans && s.sealedSpans.length ? s.sealedSpans : null
+    return { source: s.source ?? null, deviceRows: s.deviceRows === true, first: s.bars?.length ? s.bars[0].t : null, last: s.bars?.length ? s.bars[s.bars.length - 1].t : null,
+      n: s.bars?.length ?? 0, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, completeThrough: s.completeThrough ?? null,
+      sealed: sp ? [sp.length, sp[0][0], sp[sp.length - 1][1]] : null, forming: s.developing ? { t: s.developing.t, src: s.developing.src ?? null } : null }
+  }
+  /** (diagnostics) A saved copy's dispatch (`kind`: 'mem' | 'idb') took away a key the DEVICE copy held: noted as
+   *  `replaced:<source>/<invalidatedFor>`, with what the key holds now (`saved`). */
+  const _noteReplaced = (key, before, kind) => {
+    if (!trail || !before || before.source !== 'device' || before.restSeen) return
+    const after = registry.peek(key)
+    if (!after || after === before || after.source === 'device') return
+    _note(key, `replaced:${after.source ?? kind}/${after.invalidatedFor ?? '-'}`, null, before, false, _savedOf(after))
   }
   /** key → `through` (unix s) of the device copy the entry holds: how far it is complete (deviceStore
    *  fresh.js / prefetch.devicePaints read it). Bounded, oldest out. */
@@ -706,6 +758,7 @@ export function createPersist({
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
+    if (p.tf === 'D') _dAnswer(p.sym)   // (`dWaits`: a copy in hand, peeked or read, is the device's answer)
     // ⛔ A DEVICE W / M COPY IS ONLY EVER A WHOLE ONE (zero-network PR 3.3; the source derives them only from a whole D
     // copy whose period in progress is known, deviceStore/resample.deriveServed). Held here too, by the copy's own
     // `wholeFrom`: a W / M copy that does not say it is whole is never applied (the H1 behaviour of #2537).
@@ -743,7 +796,7 @@ export function createPersist({
     // (_savedHeld), asked again now: a chart that subscribed while the read was out keeps its first paint
     if (vouched && !_deviceMay(before) && !_savedHeld(before)) { _note(key, 'shown', got, before, vouched); return false }
     const refused = _joinRefused(before, p, got, ownDev, vouched)
-    if (refused) { _note(key, refused, got, before, vouched); return false }
+    if (refused) { _note(key, refused, got, before, vouched, refused === 'stamped' ? _savedOf(before) : null); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -1056,7 +1109,9 @@ export function createPersist({
         // reducer ingestRows): applied once, not again
         if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
           const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+          const was = trail ? registry.peek(key) : null
           registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
+          _noteReplaced(key, was, 'mem')
           const n = _memAppliedOf(key, m) + 1
           _memApplied.delete(key)
           _memApplied.set(key, { tok: _memTok(m), n })
@@ -1192,7 +1247,10 @@ export function createPersist({
         // (held0 is read after the rows were built ahead: the entry as the dispatch would find it)
         const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
           && !(tail.history_rev > held0.historyRev)
-        if (!overWm) registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+        if (!overWm) {
+          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+          _noteReplaced(key, held0, 'idb')
+        }
         // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
         // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
         // OWN stamp and envelope, never now (every age rule still judges it by its write
@@ -1299,11 +1357,13 @@ export function createPersist({
     },
     /** Does this browser's device serve the W / M `key`? */
     wmHere(key) { return _wmHere(parseKey(key)) },
+    /** (2026-12-12) Must a saved daily copy of `key` wait for the device's answer before it is painted (`_dWaits`)? */
+    dWaits(key) { try { return _dWaits(key) } catch { return false } },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {
       const p = parseKey(key)
-      if (!p || !(p.tf === 'W' || p.tf === 'M')) return
+      if (!p || !(p.tf === 'W' || p.tf === 'M' || p.tf === 'D')) return   // (D: `dWaits`)
       _wmReleased.delete(key)
       _wmReleased.set(key, now())
       if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)

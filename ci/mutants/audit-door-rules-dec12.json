@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) round 300's audit: Pine v6 stays v6, and an entry price nobody gave is a setting.",
+ "mutants": [
+  {
+   "id": "AD-1",
+   "mutant": "a v6 request is written in v5",
+   "file": "api/services/pine_authoring.py",
+   "from": "        return \"6\" if asked[-1] == \"6\" else \"5\"",
+   "to": "        return \"5\"",
+   "rail": "python -m pytest -q tests/test_audit_door_rules_dec12.py",
+   "expectRed": "version_is_the_members"
+  },
+  {
+   "id": "AD-2",
+   "mutant": "a pasted v6 script is rewritten, not taken as written",
+   "file": "api/services/script_conversation.py",
+   "from": "    if pine_authoring.script_problem(pine, strategy=True, versions=pine_authoring.MEMBER_VERSIONS) is not None:     # the member's own",
+   "to": "    if pine_authoring.script_problem(pine, strategy=True) is not None:     # the member's own",
+   "rail": "python -m pytest -q tests/test_audit_door_rules_dec12.py",
+   "expectRed": "taken_as_written"
+  },
+  {
+   "id": "AD-3",
+   "mutant": "a change to a v6 script is told to become v5",
+   "file": "api/services/script_conversation.py",
+   "from": "edit_text(prior, \"pine\", version)",
+   "to": "edit_text(prior, \"pine\")",
+   "rail": "python -m pytest -q tests/test_audit_door_rules_dec12.py",
+   "expectRed": "stay_v6"
+  },
+  {
+   "id": "AD-4",
+   "mutant": "the entry price is asked again",
+   "file": "api/data/clarify_questions.json",
+   "from": "      \"standard\": \"Make it a setting I type in\",\n",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_audit_door_rules_dec12.py",
+   "expectRed": "setting_not_a_question"
+  }
+ ]
+}

@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -59,6 +60,8 @@ def _rth(rows):
 #: AAA / BBB are in every main pack, EXT only in the ext 5m pack, OUT is stored and in no pack
 WORLD = {s: _series(_fives(MON, i) + _fives(TUE, i + 1)) for i, s in enumerate(("AAA", "BBB", "EXT", "OUT"))}
 MAIN, EXT = ("AAA", "BBB"), ("EXT",)
+DAILY = {s: [{"t": d, "o": 40.0 + i, "h": 41.0 + i, "l": 39.0 + i, "c": 40.5 + i, "v": 1_000_000 + i}
+             for d in ("2026-12-07", "2026-12-08")] for i, s in enumerate(MAIN)}
 
 
 def _use(sq, path):
@@ -73,8 +76,11 @@ def sq(tmp_path, monkeypatch):
     from api.services import bars_sqlite as sq
     monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "worker.db"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    for k in ("ONE_WRITER_PUBLISH", "ONE_WRITER_INSTALL", "ONE_WRITER_TFS", "ONE_WRITER_SESSIONS"):
+    for k in ("ONE_WRITER_PUBLISH", "ONE_WRITER_INSTALL", "ONE_WRITER_TFS", "ONE_WRITER_SESSIONS", "ONE_WRITER_YIELD",
+              "ONE_WRITER_INSTALL_MAX_PCT", "ONE_WRITER_REREAD", "ONE_WRITER_REREAD_DAYS", "ONE_WRITER_CARRY_DAYS",
+              "ONE_WRITER_REREAD_RATE", "ONE_WRITER_REREAD_MAX_S"):
         monkeypatch.delenv(k, raising=False)
+    ow._yielded_buf.clear()
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
     _use(sq, tmp_path / "worker.db")
     yield sq
@@ -103,16 +109,29 @@ def _io(r2, order=None, refuse=()):
     return r2.get, put
 
 
-def _packs(r2, build="B1"):
-    """The packs devices hold (regular hours), and `ffseed/latest.json` naming them."""
+def _load_daily(sq, daily=None):
+    for sym, rows in (daily or DAILY).items():
+        sq.put_bars(sym, "D", rows, date_tf=True)
+
+
+def _packs(r2, build="B1", daily=False, world=None):
+    """The packs devices hold (regular hours, built from `world`, default WORLD), and `ffseed/latest.json` naming them."""
+    world = world or WORLD
     m = {"kind": fmt.KIND, "build": build, "asof": ASOF, "tfs": {}, "ext": {}}
+    if daily:
+        pb = fmt.PackBuilder("D", asof=ASOF, build=build, depth=10_000)
+        for s in MAIN:
+            pb.add_served(s, [dict(b) for b in DAILY[s]])
+        data = pb.finish()
+        r2[f"ffseed/{build}/D.ffs"] = data
+        m["tfs"]["D"] = {"key": f"ffseed/{build}/D.ffs", "sha256": hashlib.sha256(data).hexdigest()}
     for tf in ("5", "15", "30", "60"):
         for where, syms in (("tfs", MAIN), ("ext", EXT)):
             if where == "ext" and tf != "5":
                 continue
             pb = fmt.PackBuilder(tf, asof=ASOF, build=build, depth=10_000)
             for s in syms:
-                pb.add_served(s, _rth(WORLD[s][tf]))
+                pb.add_served(s, _rth(world[s][tf]))
             data = pb.finish()
             key = f"ffseed/{build}/{'ext-' if where == 'ext' else ''}{tf}.ffs"
             r2[key] = data
@@ -227,16 +246,26 @@ def test_the_seed_loop_publishes_right_after_the_build(sq, monkeypatch):
 
 # ── bars-api measures ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def _measured(sq, r2, tmp_path, monkeypatch, *, skip_worker=(), skip_bars_api=(), tweak=None, mode="dry"):
+def _setup(sq, r2, tmp_path, monkeypatch, *, skip_worker=(), skip_bars_api=(), tweak=None, daily=None):
+    """The worker's store and packs, its publish, then bars-api's store (the active one on return)."""
     monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
     _load(sq, WORLD, skip=skip_worker)
-    _packs(r2)
+    if daily is not None:
+        _load_daily(sq)
+    _packs(r2, daily=daily is not None)
     idx = _publish(sq, r2)
     assert idx
     _use(sq, tmp_path / "bars-api.db")
     _load(sq, WORLD, skip=skip_bars_api)
+    if daily is not None:
+        _load_daily(sq, daily)
     if tweak:
         tweak(sq)
+    return idx
+
+
+def _measured(sq, r2, tmp_path, monkeypatch, *, mode="dry", **kw):
+    _setup(sq, r2, tmp_path, monkeypatch, **kw)
     monkeypatch.setenv("ONE_WRITER_INSTALL", mode)
     before = _all_rows(sq)
     assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1"
@@ -306,10 +335,364 @@ def test_bars_api_never_measures_inside_the_session_nor_on_a_follower(sq, r2, mo
     assert asked == []
 
 
-def test_install_1_is_only_a_measurement_in_this_slice(sq, r2, tmp_path, monkeypatch):
+# ── bars-api installs (slice 2) ────────────────────────────────────────────────────────────────────────────────────
+
+BIG, ONE, GONE, EXTRA = _ts(TUE, 10, 30), _ts(TUE, 11, 0), _ts(TUE, 12, 0), _ts(TUE, 14, 0)
+
+
+def _differ(s):
+    """bars-api's own rows: AAA's 5m 10:30 +4,500, BBB's 5m 11:00 +1 share."""
+    s.put_bars("AAA", "5", [dict(b, v=b["v"] + 4500) for b in WORLD["AAA"]["5"] if b["t"] == BIG])
+    s.put_bars("BBB", "5", [dict(b, v=b["v"] + 1) for b in WORLD["BBB"]["5"] if b["t"] == ONE])
+
+
+DIFFER = dict(tweak=_differ, skip_bars_api={("BBB", "15", GONE)}, skip_worker={("AAA", "30", EXTRA)})
+
+
+def _row(sq, sym, tf, t):
+    r = sq._conn().execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts=?", (sym, tf, t)).fetchone()
+    return None if r is None else list(r)
+
+
+def _worker_row(sym, tf, t):
+    b = next(b for b in WORLD[sym][tf] if b["t"] == t)
+    return [b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]]
+
+
+def _install(sq, r2, monkeypatch, *, expect="B1"):
     monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
-    assert ow.install_mode() == "dry"
-    big = _ts(TUE, 10, 30)
-    got = _measured(sq, r2, tmp_path, monkeypatch, mode="1", tweak=lambda s: s.put_bars(
-        "AAA", "5", [dict(b, v=b["v"] + 4500) for b in WORLD["AAA"]["5"] if b["t"] == big]))
-    assert got["stats"]["mode"] == "dry" and got["stats"]["total"]["flagged"] == 1
+    get, put = _io(r2)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == expect
+    path = Path(os.environ["DATA_DIR"]) / ow._INSTALL_FILE["1"]
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def test_install_1_makes_bars_apis_rows_the_workers_and_never_deletes_one(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    extra_row = _row(sq, "AAA", "30", EXTRA)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["total"]["differs"] == 2 and got["total"]["missing"] == 1 and got["total"]["extra"] == 1, "before"
+    assert got["installed_total"]["written"] == 3 and got["refused"] == {} and got["stopped"] is None
+    assert got["after"]["differs"] + got["after"]["missing"] == 0, "the proof, measured right after the writes"
+    assert got["after"]["extra"] == 1
+    for sym, tf, t in (("AAA", "5", BIG), ("BBB", "5", ONE), ("BBB", "15", GONE)):
+        assert _row(sq, sym, tf, t) == _worker_row(sym, tf, t), f"{sym} {tf}: the worker's row"
+    assert _row(sq, "AAA", "30", EXTRA) == extra_row, "a row the worker lacks is NEVER deleted"
+    prop = json.loads(gzip.decompress(r2[ow.PROPOSALS_KEY.format(build="B1")]))
+    assert prop["extra"] == [["AAA", "30", EXTRA, extra_row]] and got["proposals_published"] is True
+    logged = sq._conn().execute("SELECT sym, tf, ts, reason FROM reseal_changes ORDER BY 1, 2, 3").fetchall()
+    assert logged == [("AAA", "5", BIG, "one-writer"), ("BBB", "15", GONE, "insert"), ("BBB", "5", ONE, "one-writer")], \
+        "the undo log first, every key (a key bars-api lacked as an insert)"
+    installs = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALLS_FILE).read_text())["installs"]
+    assert [(i["build"], i["symbols"]) for i in installs] == [("B1", ["AAA", "BBB"])]
+    # once a build; the measurement next night reads zero
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "dry")
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1"
+    tot = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALL_DRY_FILE).read_text())["stats"]["total"]
+    assert tot["differs"] + tot["missing"] == 0 and tot["extra"] == 1
+
+
+def test_undo_puts_bars_apis_rows_back(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    before = _all_rows(sq)
+    _install(sq, r2, monkeypatch)
+    assert _all_rows(sq) != before
+    res = ow.undo()
+    assert res["build"] == "B1" and sorted(res["restored"]) == ["AAA", "BBB"] and res["refused"] == {}
+    assert _all_rows(sq) == before, "every row as it was, the inserted one deleted"
+
+
+def test_the_breaker_refuses_a_timeframe_too_far_from_the_workers(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    monkeypatch.setenv("ONE_WRITER_INSTALL_MAX_PCT", "0.5")    # 5m: 2 of 234 rows differ (0.85%); 15m: 1 of 52 (1.9%)
+    before5, before15 = _row(sq, "AAA", "5", BIG), _row(sq, "BBB", "15", GONE)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert sorted(got["refused"]) == ["15", "5"]
+    assert before15 is None
+    assert _row(sq, "AAA", "5", BIG) == before5 and _row(sq, "BBB", "15", GONE) is None
+    assert got["installed_total"].get("written", 0) == 0
+
+
+def test_install_waits_for_the_build_devices_hold_the_settle_and_the_reconcile(sq, r2, tmp_path, monkeypatch):
+    from api.services import pack_reconcile as pr
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
+    before = _all_rows(sq)
+    held = json.loads(r2[ow.MAIN_MANIFEST])
+    r2[ow.MAIN_MANIFEST] = json.dumps(dict(held, build="B2")).encode()       # devices hold a newer build
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    r2[ow.MAIN_MANIFEST] = json.dumps(held).encode()
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    pr._running.set()
+    try:
+        assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    finally:
+        pr._running.clear()
+    assert _all_rows(sq) == before
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1" and _all_rows(sq) != before
+
+
+def test_a_wick_bars_apis_spike_repair_removed_stays_removed(sq, r2, tmp_path, monkeypatch):
+    from api.services import spike_repair
+    b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+
+    def repaired(s):
+        s.put_bars("AAA", "5", [dict(b, h=max(b["o"], b["c"]))])               # bars-api cut the wick
+        spike_repair.record_keys("AAA", "5", [BIG], float(_ts(TUE, 20, 30)))
+    _setup(sq, r2, tmp_path, monkeypatch, tweak=repaired)
+    mine = _row(sq, "AAA", "5", BIG)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["tfs"]["5"]["repaired"] == 1 and got["tfs"]["5"]["differs"] == 0
+    assert _row(sq, "AAA", "5", BIG) == mine
+
+
+def test_daily_is_measured_never_written(sq, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_TFS", "5,D")
+    theirs = {s: [dict(b, v=b["v"] + 50_000) if b["t"] == "2026-12-08" else b for b in rows] for s, rows in DAILY.items()}
+    idx = _setup(sq, r2, tmp_path, monkeypatch, daily=theirs)
+    assert idx["tfs"]["D"]["windows"] == [[20261208, 20261209]]
+    assert sorted(_object(r2, idx, "D")) == ["AAA", "BBB"]
+    assert _object(r2, idx, "D")["AAA"][0][0] == 20261208
+    before = _all_rows(sq)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["tfs"]["D"]["differs"] == 2 and got["tfs"]["D"]["flagged"] == 2
+    assert "D" not in got["installed"] and _all_rows(sq) == before
+
+
+def test_another_split_basis_is_counted_and_never_written(sq, r2, tmp_path, monkeypatch):
+    lo, hi = _ts(TUE, 9, 30), _ts(TUE, 16, 0)
+
+    def doubled(s):                                 # bars-api's BBB 5m on another basis (a split one side applied)
+        s.put_bars("BBB", "5", [dict(b, o=b["o"] * 2, h=b["h"] * 2, l=b["l"] * 2, c=b["c"] * 2)
+                                for b in WORLD["BBB"]["5"] if lo <= b["t"] < hi and b["t"] != GONE])
+    _setup(sq, r2, tmp_path, monkeypatch, tweak=doubled, skip_bars_api={("BBB", "5", GONE)})
+    before = _row(sq, "BBB", "5", ONE)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    st = got["installed"]["5"]
+    assert got["tfs"]["5"]["basis"] == 77 and got["tfs"]["5"]["missing"] == 1 and got["tfs"]["5"]["differs"] == 0
+    assert st["basis_symbols"] == 1 and st["written"] == 0
+    assert got["marked"]["5"] == 2, "AAA and EXT are the authority's now; BBB (another basis) is not"
+    assert _row(sq, "BBB", "5", GONE) is None and _row(sq, "BBB", "5", ONE) == before, "one series, one basis"
+
+
+# ── the yield gate (slice 3) ───────────────────────────────────────────────────────────────────────────────────────
+
+def _rewrite(sq, sym, tf, t, dv=0, **ch):
+    """A bars-api writer (the settle, a heal) rewriting one bar of (sym, tf)."""
+    b = next(b for b in WORLD[sym][tf] if b["t"] == t)
+    return sq.put_bars(sym, tf, [dict(b, v=b["v"] + dv, **ch)])
+
+
+def _markers(sq):
+    return sq._conn().execute("SELECT ticker, tf, ymd, build FROM one_writer_authority ORDER BY 1, 2").fetchall()
+
+
+def test_an_install_marks_the_days_it_holds_and_the_gate_is_off_by_default(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["marked"] == {"15": 2, "30": 2, "5": 3, "60": 2}
+    assert ("AAA", "5", 20261208, "B1") in _markers(sq) and len(_markers(sq)) == 9
+    assert _rewrite(sq, "AAA", "5", BIG, dv=999) == 1
+    assert _row(sq, "AAA", "5", BIG)[5] == _worker_row("AAA", "5", BIG)[5] + 999, "off: every writer writes, as today"
+
+
+def test_the_gate_keeps_the_authoritys_row_and_proposes_the_rewrite(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    mine = _row(sq, "AAA", "5", BIG)
+    assert _rewrite(sq, "AAA", "5", BIG, dv=999) == 0 and _row(sq, "AAA", "5", BIG) == mine
+    # the live store's door too; another ticker in the same write (never installed) is written
+    out_b = next(b for b in WORLD["OUT"]["5"] if b["t"] == BIG)
+    aaa_b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+    assert sq.put_bars_many("5", {"AAA": [dict(aaa_b, v=aaa_b["v"] + 7)], "OUT": [dict(out_b, v=out_b["v"] + 7)]}) == 1
+    assert _row(sq, "AAA", "5", BIG) == mine and _row(sq, "OUT", "5", BIG)[5] == out_b["v"] + 7
+    got = ow.take_yielded()
+    assert [(g[0], g[1], g[2], g[3][5]) for g in got] == [("AAA", "5", BIG, aaa_b["v"] + 7)], "the newest per key"
+    assert got[0][5].startswith("test_one_writer.py:"), got[0][5]
+    assert ow.take_yielded() == []
+    # the install's own rows pass (`authority_bypass`)
+    held = {BIG: mine}
+    assert ow._write("AAA", "5", held, [[BIG, mine[1], mine[2], mine[3], mine[4], mine[5] + 3]], time.time()) == 1
+    assert _row(sq, "AAA", "5", BIG)[5] == mine[5] + 3
+
+
+def test_the_gate_never_stops_today_an_unmarked_day_extended_hours_a_rescale_or_a_wick_repair(sq, r2, tmp_path,
+                                                                                             monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    mon, pre = _ts(MON, 10, 30), _ts(TUE, 8, 0)
+    assert _rewrite(sq, "AAA", "5", mon, dv=5) == 1, "a day no install marked"
+    assert _rewrite(sq, "AAA", "5", pre, dv=5) == 1, "extended hours are not the packs' rows"
+    b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+    assert _rewrite(sq, "AAA", "5", BIG, o=b["o"] * 2, h=b["h"] * 2, l=b["l"] * 2, c=b["c"] * 2) == 1,         "a split repair's rescale applies"
+    w = next(b for b in WORLD["AAA"]["5"] if b["t"] == ONE)
+    assert _rewrite(sq, "AAA", "5", ONE, h=max(w["o"], w["c"])) == 1, "a spike repair's narrower wick applies"
+    monkeypatch.setattr(ow, "_et_midnight", lambda now=None: _ts(TUE, 0, 0))     # TUE is today: its forming session
+    t = _ts(TUE, 13, 0)
+    assert _rewrite(sq, "AAA", "5", t, dv=5) == 1, "today's bars are the stream's"
+    assert ow.take_yielded() == []
+
+
+def test_undo_clears_the_markers_it_set(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    res = ow.undo()
+    assert res["markers_cleared"] == 9 and _markers(sq) == []
+    assert _rewrite(sq, "AAA", "5", BIG, dv=5) == 1
+
+
+def test_a_store_without_markers_gates_nothing(sq, r2, tmp_path, monkeypatch):
+    """A snapshot swapped in (or a fresh store) holds no `one_writer_authority`: the gate fails open."""
+    _setup(sq, r2, tmp_path, monkeypatch)
+    _install(sq, r2, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_YIELD", "1")
+    c = sq._conn()
+    c.execute("DROP TABLE one_writer_authority")
+    c.commit()
+    assert _rewrite(sq, "AAA", "5", BIG, dv=5) == 1
+
+
+# ── slice 4: older days carried, the proposals re-read ─────────────────────────────────────────────────────────────
+
+MON_T = _ts(MON, 10, 30)
+
+
+def _bumped(world, sym, tf, t, dv):
+    w = {s: {k: [dict(b) for b in rows] for k, rows in ser.items()} for s, ser in world.items()}
+    w[sym][tf] = [dict(b, v=b["v"] + dv) if b["t"] == t else b for b in w[sym][tf]]
+    return w
+
+
+def _lines_of(r2, idx, tf):
+    blob = r2[idx["tfs"][tf]["key"]]
+    return {x[0]: x for x in (json.loads(l) for l in gzip.decompress(blob).splitlines() if l.strip())}
+
+
+def test_the_next_object_carries_an_older_bar_the_build_changed(sq, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _packs(r2, build="B1")
+    assert _publish(sq, r2)["build"] == "B1"
+    # the worker rewrote Monday's AAA 5m 10:30 after B1 (a re-read, a share); B2's packs hold it
+    w2 = _bumped(WORLD, "AAA", "5", MON_T, 777)
+    sq.put_bars("AAA", "5", [b for b in w2["AAA"]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B2", world=w2)
+    idx = _publish(sq, r2)
+    assert idx["build"] == "B2" and idx["version"] == 2
+    lines = _lines_of(r2, idx, "5")
+    mon = [_ts(MON, 9, 30), _ts(MON, 16, 0)]
+    assert lines["AAA"][2] == [mon, idx["windows"][0]], "Monday's window beside the as-of session's"
+    assert any(r[0] == MON_T and r[5] == w2["AAA"]["5"][[b["t"] for b in w2["AAA"]["5"]].index(MON_T)]["v"]
+               for r in lines["AAA"][1])
+    assert len(lines["BBB"]) == 2 and len(lines["EXT"]) == 2, "nothing changed for them: the index's windows"
+    assert idx["tfs"]["5"]["carried"] == 1 and idx["tfs"]["15"]["carried"] == 0
+    # bars-api (as before the rewrite) measures that Monday bar, and an install marks Monday for AAA 5m
+    _use(sq, tmp_path / "bars-api.db")
+    _load(sq, WORLD)
+    got = _install(sq, r2, monkeypatch, expect="B2")["stats"]
+    assert got["tfs"]["5"]["differs"] == 1 and got["after"]["differs"] == 0
+    assert _row(sq, "AAA", "5", MON_T)[5] == WORLD["AAA"]["5"][[b["t"] for b in WORLD["AAA"]["5"]].index(MON_T)]["v"] + 777
+    assert ("AAA", "5", 20261207, "B2") in _markers(sq) and ("BBB", "5", 20261207, "B2") not in _markers(sq)
+
+
+def _proposals(r2, build, extra=(), yielded=()):
+    r2[ow.INDEX_KEY] = json.dumps({"kind": ow.KIND, "version": 2, "build": build, "tfs": {}, "windows": []}).encode()
+    r2[ow.PROPOSALS_KEY.format(build=build)] = gzip.compress(json.dumps(
+        {"build": build, "at": 1.0, "extra": list(extra), "yielded": list(yielded)}).encode())
+
+
+def _vendor(world, scale=None):
+    """A vendor answering from `world`: (5m, NATIVE 15m) of the ET day; `scale` {sym: k}: on another basis."""
+    calls = []
+
+    def read(sym, ymd):
+        calls.append((sym, ymd))
+        lo, hi = _ts((ymd // 10000, ymd // 100 % 100, ymd % 100), 4, 0), _ts((ymd // 10000, ymd // 100 % 100, ymd % 100), 20, 0)
+        k = (scale or {}).get(sym, 1.0)
+        f = lambda rows: [dict(b, o=b["o"] * k, h=b["h"] * k, l=b["l"] * k, c=b["c"] * k)
+                          for b in rows if lo <= b["t"] < hi]
+        return f(world[sym]["5"]), f(world[sym]["15"]), 1_900_000_000.0
+    read.calls = calls
+    return read
+
+
+SAT = datetime(2026, 12, 12, 22, 0, tzinfo=ET)
+
+
+def _due(monkeypatch):
+    from api.services import spike_share
+    monkeypatch.setattr(spike_share, "due", lambda now=None: SAT.date())
+
+
+def test_reread_is_off_by_default_and_reads_nothing(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [MON_T, 1, 1, 1, 1, 1], 1.0, "x"]])
+    read = _vendor(WORLD)
+    assert ow.reread_mode() == "0" and ow.reread_due(SAT, get=r2.get, read=read, sleep=lambda s: None) is None
+    assert read.calls == []
+
+
+def test_reread_writes_the_vendors_day_on_the_same_basis_and_carries_it(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "1")
+    _load(sq, WORLD)                                     # the worker's store
+    vendor_world = _bumped(WORLD, "AAA", "5", MON_T, 500)
+    vendor_world["AAA"] = _series(vendor_world["AAA"]["5"])              # its native 15m agrees with its 5m
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [MON_T, 1, 1, 1, 1, 1], 1.0, "settle"]],
+               extra=[["BBB", "15", _ts(TUE, 12, 0), [0, 1, 1, 1, 1, 1]]])
+    read = _vendor(vendor_world, scale={"BBB": 2.0})                     # BBB's answer: another basis
+    naps = []
+    st = ow.reread_due(SAT, get=r2.get, read=read, sleep=naps.append)
+    assert sorted(read.calls) == [("AAA", 20261207), ("BBB", 20261208)] and st["calls"] == 4 and len(naps) == 2
+    assert _row(sq, "AAA", "5", MON_T)[5] == _worker_row("AAA", "5", MON_T)[5] + 500, "the vendor's bar"
+    q = next(b for b in vendor_world["AAA"]["15"] if b["t"] == MON_T)
+    assert _row(sq, "AAA", "15", MON_T)[5] == q["v"]
+    h = next(b for b in vendor_world["AAA"]["60"] if b["t"] == MON_T)
+    assert _row(sq, "AAA", "60", MON_T)[5] == h["v"], "30m / 60m re-derived from the stored 15m"
+    assert st["wrote_days"] == 1 and st["basis_days"] == 1
+    assert _row(sq, "BBB", "5", ONE) == _worker_row("BBB", "5", ONE), "another basis: never written"
+    carry = json.loads((Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE).read_text())
+    assert carry == {"AAA": {"15": [20261207], "30": [20261207], "5": [20261207], "60": [20261207]}}
+    assert ow.reread_due(SAT, get=r2.get, read=read, sleep=naps.append) is None and len(read.calls) == 2, "once a build"
+    # the next object carries Monday for AAA (5m), and the carry file is spent
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _packs(r2, build="B2")
+    idx = _publish(sq, r2)
+    assert _lines_of(r2, idx, "5")["AAA"][2][0] == [_ts(MON, 9, 30), _ts(MON, 16, 0)]
+    assert json.loads((Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE).read_text()) == {}
+
+
+def test_reread_budget_trading_days_and_the_memorial_day_rule(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "1")
+    monkeypatch.setenv("ONE_WRITER_REREAD_DAYS", "1")
+    _load(sq, WORLD)
+    memorial = _ts((2026, 5, 25), 10, 0)                 # Memorial Day: no session, never read
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"], ["AAA", "5", MON_T + 300, [0] * 6, 1.0, "s"],
+                                  ["BBB", "5", ONE, [0] * 6, 1.0, "s"], ["CCC", "5", memorial, [0] * 6, 1.0, "s"]])
+    empty = lambda sym, ymd: ([], [], 1.0)
+    calls = []
+    st = ow.reread_due(SAT, get=r2.get, read=lambda s, y: calls.append((s, y)) or empty(s, y), sleep=lambda s: None)
+    assert calls == [("AAA", 20261207)], "the largest group first, the budget of 1 day"
+    assert st["over_budget"] == 1 and st["empty"] == 1 and st["days"] == 2
+    _proposals(r2, "B2", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"]])
+    calls.clear()
+    st = ow.reread_due(SAT, get=r2.get, read=lambda s, y: calls.append((s, y)) or empty(s, y), sleep=lambda s: None)
+    assert calls == [] and st["cooldown"] == 1, "an empty answer is not asked again within the cooldown"
+
+
+def test_reread_dry_lists_and_reads_nothing(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "dry")
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"]])
+    read = _vendor(WORLD)
+    st = ow.reread_due(SAT, get=r2.get, read=read, sleep=lambda s: None)
+    assert read.calls == [] and st["days"] == 1
+    got = json.loads((Path(os.environ["DATA_DIR"]) / "one_writer_reread_dry.json").read_text())
+    assert got["listed"] == [["AAA", 20261207, 1]]
