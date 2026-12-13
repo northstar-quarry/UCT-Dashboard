@@ -43,7 +43,7 @@ import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, d
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
@@ -214,6 +214,19 @@ export const PRESS_TARGET_MS = 1500
 // the first pass; it is a bound only for a row that never draws (no data): its few updates stay in input-quiet tasks.
 export const RETARGET_PROMPT_MS = 8000
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+// ⭐⭐ (2026-12-13, the low-end rig: 172 of 197 symbol presses refused 'shadow-other-row' with 1.8-5 s between presses, a
+// normal PC flipping ~90%) A HIDDEN RE-TARGET THAT CANNOT COMMIT AS A TRANSITION COMMITS AS A PLAIN UPDATE. The lane's
+// re-target is a transition: React renders it interruptibly and starts it again after every more urgent update of the
+// root. On a slow CPU its render (the hidden pane, hundreds of ms) never got to its commit before the next lake join or
+// live frame restarted it, so the layer stayed on the old row until React expired the transition (~5 s). A transition
+// still uncommitted RETARGET_STARVE_MS after it was issued is committed again as a plain update (the typed name's urgent
+// write, `set()`: React renders it without yielding, so nothing can restart it) in a task of its own once input is quiet,
+// and from then on every re-target on this page commits that way (the CPU that starved one starves the next).
+// ⛔ Only the HIDDEN layer moves (the overlay `ovl`: the front's props do not change, its pane is memo'd), and the flip's
+// proof (`decide` / flipDecision) is untouched: the layer is flippable only after its chart reports the row.
+// (fast PC: the transition commits within the next task or two, long before RETARGET_STARVE_MS: nothing changes)
+/** How long a re-target's transition may stay uncommitted before it is committed as a plain update. */
+export const RETARGET_STARVE_MS = 250
 /** The typed name's expiry re-plan waits this long past TYPED_NEXT_MS (typedNextFor reads `<=`: at the very ms it stands). */
 export const TYPED_EXPIRY_PAD_MS = 20
 /** (2026-12-03) How long a pressed timeframe button names its timeframe for the hidden layer (`prepareTf`): its click lands
@@ -291,6 +304,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // when each layer was last set to a row / last reported; (2026-12-02, the stage clocks) `ask`: when its re-target was
   // issued; `sched`: when the re-target was scheduled (the press's commit, a list publishing); `press`: the last press
   const timesRef = useRef({ set: IDX.map(() => null), report: IDX.map(() => null), ask: IDX.map(() => null), sched: null, press: null })
+  // (2026-12-13, the rig) per hidden layer: the log record of its last re-target ({ rec, at: issued }), stamped at its
+  // commit (`toSet`) and at its chart's report of the row (`toReport`), ms after the issue (doubleBufferStats().retargetLog)
+  const stageRef = useRef(IDX.map(() => null))
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
   const firstRetargetRef = useRef(false)    // the widget's first retarget has been scheduled
   const retargetWantRef = useRef(null)      // [{s, sym, tf}]: the layers of the re-target holding the lane (doubleBuffer `requestRetarget`)
@@ -722,7 +738,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // commit (the new row cold: no newer pass cancelled it) reports the old symbol after the hold ended; ending the
     // window on it sent the new row's first pass to idle time, the very wait the window exists to remove.
     // ...at the widget's date
-    if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) handles[i].promptUntil = 0
+    if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) {
+      handles[i].promptUntil = 0
+      const st = stageRef.current[i]
+      if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) { st.rec.toReport = Math.round(_now() - st.at); stageRef.current[i] = null }
+    }
     // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
     // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.
     const want = retargetWantRef.current
@@ -787,6 +807,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     let alive = true
     let pending = null
     let typedTimer = 0  // the re-plan at the expiry of the typed name the last plan was made under (one per widget)
+    let starve = null   // the cancel of the starved re-target's plain commit (RETARGET_STARVE_MS), one per widget
     // (returns true when it issued a re-target: it then holds the page's re-target lane until its layer reports)
     const run = (urgent = false) => {
       if (!alive) return false
@@ -827,6 +848,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (!targets.length) return false
       const plan = planRetarget(b, targets)
       if (!plan.length) return false
+      // (a new re-target supersedes the last one's starve watch: it is planned on the state that one left)
+      if (starve) { starve(); starve = null }
+      // (RETARGET_STARVE_MS) how this re-target commits: the typed name's and a starved page's as a plain update
+      const plain = urgent || retargetCommitsPlain()
+      const holds = []
       for (const [i, tg] of plan) {
         // ⛔⛔ (review of #3704, F1) THE LAYER'S REPORT GOES WHEN THE RE-TARGET IS ISSUED, never later. The report proves
         // what the canvas drew, not what the chart COMPONENT holds: the re-target is a transition, and React renders the
@@ -836,9 +862,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // crosshair and drawings used the new row's refs. From here the layer is flippable to nothing until its chart
         // reports again.
         issuedRef.current[i] = holdFor(i, tg, b)
+        holds.push([i, issuedRef.current[i]])
         reportsRef.current[i] = null
         timesRef.current.report[i] = null   // (its `set` time is stamped when the retarget COMMITS: LOW-4, below)
         timesRef.current.ask[i] = _now()
+        // (the rig) this re-target's own stage clocks: issued -> committed -> reported (doubleBufferStats().retargetLog)
+        stageRef.current[i] = { rec: noteRetargetIssued({ sym: tg.sym, tf: tg.tf, mode: urgent ? 'urgent' : plain ? 'plain' : 'transition',
+          sinceSched: timesRef.current.sched != null ? Math.round(_now() - timesRef.current.sched) : null }), at: _now() }
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
         handles[i].hot = hotTarget(full, tg)
@@ -868,8 +898,26 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // ⛔ (review of #3719, L2) the urgent write is no transition, and its updater may move NOTHING (the state it lands on
       // already differs): then neither `buf` nor `retPending` changes, and the hold issued above would wait for the next
       // press to be healed. The kick makes the heal effect look again in this same render batch.
-      if (urgent) { set(); setHealKick((k) => k + 1) }
-      else startRet(set)
+      const commitPlain = () => { set(); setHealKick((k) => k + 1) }
+      if (plain) commitPlain()
+      else {
+        startRet(set)
+        // ⭐⭐ (RETARGET_STARVE_MS) a transition still uncommitted then is committed as a plain update, once input is quiet,
+        // and this page's re-targets commit plainly from here on. "Uncommitted": a layer still holds THIS re-target's own
+        // hold object (its commit, or its row's report, takes it away; a press re-plans and drops this watch) and the
+        // COMMITTED layers (prevSymsRef / prevTfsRef, written in the commit) do not hold its row: a hold left on a row the
+        // layer already shows is the heal's (below), not a starved transition.
+        const starving = () => alive && holds.some(([i, h]) => issuedRef.current[i] === h
+          && !(prevSymsRef.current[i] === h.sym && String(prevTfsRef.current[i]) === String(h.tf)))
+        let quiet = null
+        const timer = setTimeout(() => {
+          if (!starving()) return
+          noteRetargetStarved()   // (doubleBuffer: from here every re-target on this page commits plainly)
+          for (const [i] of holds) { const st = stageRef.current[i]; if (st) st.rec.starved = true }
+          quiet = whenInputQuiet(() => { quiet = null; if (starving()) commitPlain() })
+        }, RETARGET_STARVE_MS)
+        starve = () => { clearTimeout(timer); if (quiet) quiet() }
+      }
       return true
     }
     // ⭐ (2026-11-28) through the page's re-target lane: two widgets of a group never re-target in the same task
@@ -918,7 +966,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       } else schedule()
     })
     return () => {
-      alive = false; clearTimeout(typedTimer); typedTimer = 0; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
@@ -940,7 +988,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     prevTfsRef.current = buf.tfs
     for (const i of IDX) {
       const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i]
-      if (i !== buf.front && buf.syms[i] != null && moved) timesRef.current.set[i] = _now()
+      if (i !== buf.front && buf.syms[i] != null && moved) {
+        timesRef.current.set[i] = _now()
+        const st = stageRef.current[i]
+        if (st && st.rec.toSet == null && st.rec.sym === buf.syms[i]) st.rec.toSet = Math.round(_now() - st.at)
+      }
       // the re-target COMMITTED (or the layer is the front): from here the flip rule's own row checks refuse a late pass
       // of the old row ('sym' / 'tf' / 'session'), and the layer's chart reports the row it is set to
       if (moved || i === buf.front) issuedRef.current[i] = null

@@ -647,11 +647,33 @@ export function noteDecision(d, sym, extra = {}) {
   try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
+// ⭐ (2026-12-13, the low-end rig) EACH RE-TARGET'S OWN STAGE CLOCKS, readable from the page before any press (the object is
+// on `window.__uctDoubleBuffer` from this module's load, not from the first decision): `retargetLog[]` = { sym, tf, mode
+// ('transition' | 'plain' | 'urgent'), sinceSched (scheduled -> issued), toSet (issued -> committed), toReport (issued -> its
+// chart reported the row), starved (a transition still uncommitted at useDoubleBuffer RETARGET_STARVE_MS, then committed
+// plainly) }, ms, null = not (yet). `starvedRetargets`: how many starved. Rows and clocks only: no member data.
+_stats.retargetLog = []
+_stats.starvedRetargets = 0
+/** A re-target was issued: its log record (the caller stamps `toSet` / `toReport` / `starved` on it). */
+export function noteRetargetIssued({ sym = null, tf = null, mode = 'transition', sinceSched = null } = {}) {
+  const rec = { sym, tf: tf == null ? null : String(tf), mode, sinceSched, toSet: null, toReport: null, starved: false }
+  _stats.retargetLog.push(rec)
+  if (_stats.retargetLog.length > 64) _stats.retargetLog.splice(0, _stats.retargetLog.length - 64)
+  return rec
+}
+let _plainRetarget = false
+/** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted, and every later re-target on this page
+ *  commits as a plain update (the CPU that starved one starves the next). */
+export function noteRetargetStarved() { _stats.starvedRetargets += 1; _plainRetarget = true }
+/** Has a re-target transition starved on this page? (useDoubleBuffer: its re-targets then commit plainly) */
+export function retargetCommitsPlain() { return _plainRetarget }
+try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
 /** (2026-12-06) a press applied the rest of a hidden pass's split in its own task (StockChart finishSplit). */
 export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
 export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.retargetLog.length = 0; _stats.starvedRetargets = 0; _plainRetarget = false
 }
 
 // ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────
