@@ -25,6 +25,7 @@ from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
+from api.services import js_declaration, js_edit_parts
 from api.services import kept_build
 from api.services import script_settings_pass as settings_pass
 from api.services import output_budget
@@ -1494,6 +1495,39 @@ def own_units_problem(answer: Any) -> List[str]:
     return own_data_units.js_problems(source, name=answer.get("name"), pane=declared_pane(source))
 
 
+def with_approximation_said(reply: Any, message: Any) -> str:
+    """The reply with the door's own sentence that a proprietary indicator's build is UCT's approximation (the reply of a
+    program whose repair for it did not fit). The reply as it was when it says so or names none."""
+    said = str(reply or "")
+    from api.services import indicator_names
+    for rid in indicator_names.names_in(message):
+        owner = indicator_names.proprietary_of(rid)
+        if not owner or dconv._APPROXIMATION_SAID.search(said):
+            continue
+        name = indicator_names.name_of(rid) or rid
+        owners = [o.strip() for o in re.split(r"[()]", owner) if o.strip()]
+        line = f"This is UCT's approximation of {name}, not {owners[-1] if owners else owner}'s own formula, which is not published."
+        return f"{said} {line}".strip()
+    return said
+
+
+#: ⭐⭐ (2026-12-12, plan J4) the self-check's findings that mean the chart draws NOTHING of the program on the member's bars
+RUN_BREAKS = ("runtime-error", "chart-refuses")
+#: ⭐⭐ (2026-12-12, plan C; set A picture-013 and state_machine-023: a finished program refused with 21-27 s of the turn
+#: left) a program the door would otherwise REFUSE is repaired while at least this much of the turn is left after the
+#: margin: the 16 measured JavaScript repairs took 14-26 s, and without the repair the turn builds nothing
+SHORT_REPAIR_MIN_S = 15.0
+
+
+def short_repair_fits() -> bool:
+    """Is there real room for the ONE repair of a program that is otherwise refused (`SHORT_REPAIR_MIN_S` after the
+    turn's margin)? True outside a bounded turn."""
+    left = dconv.turn_seconds_left()
+    if left is None:
+        return True
+    return left >= dconv.CALL_MIN_SECONDS and left - dconv.TURN_MARGIN_S >= SHORT_REPAIR_MIN_S
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -1587,6 +1621,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["reply_fidelity_soft"] = True
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
+            # ⭐⭐ (2026-12-12, plan C) THE SETTINGS ARE SAID FROM THE PROGRAM'S OWN DECLARATION: a sentence naming a setting
+            # the program does not declare is cut and the door's line says what the settings are (`js_declaration`)
+            said, false_settings = js_declaration.with_true_settings(said, source)
+            if false_settings:
+                trace["js"]["settings_claim_cut"] = false_settings[:3]
+                said = said or door_reply(source)
+            # ⭐⭐ (2026-12-12, plan D) a part this edit still lost after its repair is said, never silent
+            if prior:
+                gone = js_edit_parts.lost_parts(prior.get("source"), source, message)
+                if gone:
+                    trace["js"]["parts_still_lost"] = [f"{x['kind']}:{x['name']}" for x in gone]
+                    said = f"{said} {js_edit_parts.lost_line(gone)}".strip()
             from api.services import script_conversation as _sc
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
@@ -1647,6 +1693,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                             verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
+        shape_repaired = False                      # (2026-12-12, plan C) a refused program's one repair was sent
+        hints: List[Tuple[str, str, Any]] = []
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -1672,6 +1720,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 gate = dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
                 dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
+                if fallback is None and shape_repaired and trace["js"].get("shape"):
+                    return _refused(SHAPE_GATE, js_declaration.refusal_reason(trace["js"]["shape"], True, out_of_time=True),
+                                    repair_cut=gate, **extra())
                 return ship(*fallback) if fallback is not None else _refused(gate, **extra())
             usage = getattr(msg, "usage", None)
             cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
@@ -1700,7 +1751,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
             # gets its repair while a call is left: the series, by id, and the order to build with it
             claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
-            if claims and extra_state["attempts"] < MAX_CALLS:
+            # ⭐⭐ (2026-12-12, plan C; set A volume-005, picture-020) A WORDING HINT ON A FINISHED PROGRAM NEVER LOSES THE
+            # PROGRAM: for a script answer the false claim, the unsaid approximation and the TTM quarter wait until the
+            # program is checked (`hints`, below), and their repair keeps this program as its fallback, with the reply
+            # corrected by the door when no repair fits. A decline keeps its immediate repair.
+            hints: List[Tuple[str, str, Any]] = []
+            is_script = (isinstance(answer, dict) and answer.get("disposition") == "script"
+                         and isinstance(answer.get("source"), str))
+            if claims and is_script:
+                trace["js"]["false_claim"] = claims[0]["ticker"]
+                hints.append(("false_claim", "[js:data] " + data_catalogue.repair_note(claims),
+                              lambda said: data_catalogue.corrected(said)[0]))
+            elif claims and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
@@ -1730,17 +1792,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # weekly", "use the 4h") ended in an internal error instead of its repair (`shape_problem`, `cut_problem`)
             owned = (proprietary_problem(message, reply)
                      if isinstance(answer, dict) and answer.get("disposition") == "script" else None)
-            if owned and extra_state["attempts"] < MAX_CALLS:
+            if owned:
                 trace["js"]["proprietary"] = True
-                messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
-                continue
+                hints.append(("proprietary", "[js:proprietary] " + owned,
+                              lambda said: with_approximation_said(said, message)))
             # ⭐⭐ (live verify 2026-12-02, T211) never a quarter's value from TTM reads; the last attempt fails soft
             quarter = ttm_quarter_problem(answer)
-            if quarter and extra_state["attempts"] < MAX_CALLS:
+            if quarter:
                 trace["js"]["ttm_quarter"] = True
-                messages = _with_repair(messages, tool_use_id, answer,
-                                        "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
-                continue
+                hints.append(("ttm_quarter", "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter),
+                              lambda said: said))
             # ⭐⭐ (2026-12-02, hidden set H14) a member's own journal series is never a price (a UNIT gate: hard). The
             # repair while a call is left; on the last call the program is refused, never shipped
             as_price = own_units_problem(answer)
@@ -1775,6 +1836,21 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested
                     trace["js"]["blank_on_probe"] = True
                     problem = None
+                # ⭐⭐ (2026-12-12, plan C) A CERTAIN BUILD MISTAKE IS FIXED BY THE DOOR, with no call: the fixed program
+                # passes the same check or it is not used (`js_declaration.mechanical_fix`)
+                fixed = js_declaration.mechanical_fix(source, problem) if problem else None
+                if fixed is not None:
+                    again, again_scale = program_check(fixed)
+                    if again is None or blank_on_probe(again, fixed):
+                        trace["js"]["mechanical_fix"] = door_repair_log.problem_code(problem)
+                        source, problem, scale = fixed, None, again_scale
+                # ⭐⭐ (2026-12-12, plan J3) the typed declaration's own build mistakes (a setting read, never declared):
+                # where the run also stopped, the declaration's finding is the more precise one and leads the repair
+                if (problem is None or door_repair_log.problem_code(problem) == "throws") and isinstance(source, str):
+                    found = js_declaration.problems(source)
+                    if found:
+                        problem = found[0] + (f" (running it: {problem.split(': ', 1)[-1].splitlines()[0][:160]})"
+                                              if problem else "")
             # ⭐⭐ (2026-12-12, plan S4 then S2 / S3) an edit keeps each earlier setting's key (a renamed one gets it back),
             # then every tunable constant becomes a setting with the same default (`script_settings_pass`); the writer's
             # own program decides "unchanged" and "rewrote most of it" (`raw_source`)
@@ -1798,6 +1874,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if fallback is not None and (declined or answered or problem is not None
                                          or (prior is not None and _edit.unchanged(prior.get("source"), raw_source))):
                 trace["js"]["rewrite_fallback"] = True
+                return ship(*fallback)
+            if (fallback is not None and prior and trace["js"].get("parts_lost") and isinstance(source, str)
+                    and len(js_edit_parts.lost_parts(prior.get("source"), source, message))
+                    > len(js_edit_parts.lost_parts(prior.get("source"), fallback[2], message))):
+                trace["js"]["parts_fallback"] = True     # the repair lost more than the edit it repaired
                 return ship(*fallback)
             # ⭐⭐ (2026-12-06, JS explain repaint) AN EXPLAIN THAT HANDS THE MEMBER'S PROGRAM BACK UNCHANGED IS AN EXPLAIN
             # TOO: the JavaScript writer answers "explain it, does it repaint?" with the same program and its reply, which
@@ -1830,6 +1911,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
                 hold(answer, reply, source)
+            if problem is None and hints:
+                corrected = reply
+                for _, _, fix in hints:
+                    corrected = fix(corrected)
+                if fallback is None and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                    fallback = (answer, corrected, source)
+                    trace["js"]["hint_fallback"] = [h[0] for h in hints]
+                    messages = _with_repair(messages, tool_use_id, answer, " ".join(h[1] for h in hints))
+                    continue
+                reply = corrected
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), raw_source, "js")
                 if note:
@@ -1842,10 +1933,23 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # call is left (the member's chosen value would be lost); this program is the fallback
             lost = (settings_pass.lost_settings(prior.get("source"), source, message)
                     if problem is None and prior and fallback is None else [])
-            if lost and extra_state["attempts"] < MAX_CALLS and hint_fits:
+            # ⭐⭐ (2026-12-12, plan D) ...and every earlier output, pane, drawing and alert (`js_edit_parts`): one repair
+            # for all of it, while another call fits the turn (a part lost is a broken edit, never a hint)
+            parts_lost = (js_edit_parts.lost_parts(prior.get("source"), source, message)
+                          if problem is None and prior and fallback is None else [])
+            if lost and js_edit_parts.ask_removed_parts(prior.get("source"), source, message):
+                trace["js"]["settings_went_with_parts"] = [x["key"] for x in lost]
+                lost = []                            # the settings of parts the ask removed go with them
+            if (lost or parts_lost) and extra_state["attempts"] < MAX_CALLS and (
+                    dconv.another_call_fits() if parts_lost else hint_fits):
                 fallback = (answer, reply, source)
-                trace["js"]["settings_lost"] = [x["key"] for x in lost]
-                messages = _with_repair(messages, tool_use_id, answer, settings_pass.lost_settings_repair(lost))
+                if lost:
+                    trace["js"]["settings_lost"] = [x["key"] for x in lost]
+                if parts_lost:
+                    trace["js"]["parts_lost"] = [f"{x['kind']}:{x['name']}" for x in parts_lost]
+                notes = ([settings_pass.lost_settings_repair(lost)] if lost else []) + (
+                    [js_edit_parts.repair_note(parts_lost)] if parts_lost else [])
+                messages = _with_repair(messages, tool_use_id, answer, " ".join(notes))
                 continue
             # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
             # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
@@ -1886,8 +1990,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
+                # ⭐⭐ (2026-12-12, plan J4) a program that THROWS on the member's own bars, or that the chart refuses,
+                # draws nothing there: its repair has a refused program's budget, never a hint's
+                broken = any(f.code in RUN_BREAKS for f in found)
                 if (found and not verify_repaired and fallback is None
-                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                        and extra_state["attempts"] < MAX_CALLS
+                        and (hint_fits or (broken and (dconv.refused_repair_fits() or short_repair_fits())))):
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
@@ -1910,13 +2018,28 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
-            if not dconv.refused_repair_fits():
-                # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
-                trace["js"]["no_room_for_repair"] = True
+            if extra_state["attempts"] >= MAX_CALLS:
                 break
-            messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
+            if not dconv.refused_repair_fits():
+                # ⭐⭐ (2026-12-12, plan C; set A picture-013, state_machine-023) A PROGRAM THAT IS OTHERWISE REFUSED GETS ITS
+                # ONE REPAIR WHILE ANY REAL ROOM IS LEFT (`short_repair_fits`): without it the turn builds nothing, so a
+                # repair that runs out its time costs no build. Only with less than that left is it refused unrepaired.
+                if not short_repair_fits():
+                    # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+                    trace["js"]["no_room_for_repair"] = True
+                    break
+                trace["js"]["short_repair"] = True
+            shape_repaired = True
+            hint_notes = " ".join(h[1] for h in hints)
+            messages = _with_repair(messages, tool_use_id, answer,
+                                    f"[js:shape] {problem}." + (f" {hint_notes}" if hint_notes else ""))
         if fallback is not None:
             return ship(*fallback)
+        # ⭐⭐ (2026-12-12, plan J5) A PROGRAM STILL REFUSED SAYS PRECISELY WHY: what is wrong with it, with the sandbox's
+        # own error, and whether its one repair was tried (`js_declaration.refusal_reason`)
+        last = trace["js"].get("shape")
+        if last:
+            return _refused(SHAPE_GATE, js_declaration.refusal_reason(last, shape_repaired), **extra())
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed: %s", dc.crash_site())

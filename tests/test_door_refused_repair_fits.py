@@ -61,6 +61,7 @@ def test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no(do
 def test_CONTROL_no_repair_is_started_that_cannot_end_in_the_turn(door, monkeypatch):
     client = door(js_writes("var x = 1"), js_writes())
     monkeypatch.setattr(dc, "refused_repair_fits", lambda: False)
+    monkeypatch.setattr(sjs, "short_repair_fits", lambda: False)    # (plan C) and not even the short repair's room
     r, js = js_call(monkeypatch)
     assert r["ok"] is False and r["gate"] == sjs.SHAPE_GATE and len(client.calls) == 1 and js["no_room_for_repair"] is True
 

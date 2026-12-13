@@ -63,6 +63,8 @@ _PROBLEMS = (("empty", "source is empty"), ("empty", "no script was written"), (
              # what running it said (`program_check`): a program that throws had no code of its own (picture N02, 3 of 3)
              ("throws", "stops with an error when UCT runs it"), ("output-breaks", "an output breaks when UCT runs it"),
              ("draws-nothing", "draws nothing when UCT runs"), ("draws-nothing", "no number on any of UCT's"), ("draws-nothing", "it shows nothing"),
+             # (2026-12-12, plan S1 / J3) a setting outside the typed table, a setting read and never declared
+             ("settings-table", "outside UCT's settings table"), ("undeclared-setting", "which `inputs` does not declare"),
              ("cut-off", "output limit"), ("cut-off", "stopped at"), ("cut-off", "the script was cut off"),
              ("version", "//@version"), ("wrong-declaration", "the script must declare"), ("unknown-function", "which the script never defines"),
              ("outer-reassignment", "declared outside it"), ("brackets", "its brackets do not match"), ("does-not-compile", "does not compile"),
