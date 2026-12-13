@@ -5,8 +5,8 @@
 //
 // The server answers ONE condition per run (`POST /scans/run`, a job on one worker thread, polled): several
 // conditions are several runs, one after another, combined here with AND / OR (`scanConditions.combineRuns`), where
-// a refusal is never read as a "no". A saved scan holds one condition (`POST /scans`), and runs nightly over the
-// whole universe; a combined scan is run here, and saving it says plainly that it cannot be kept yet.
+// a refusal is never read as a "no". A saved scan (`POST /scans`) holds every condition and its AND / OR, and the
+// nightly run joins them per symbol by the same rule (`indicator_scan.combine`).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ConditionRow from './ConditionRow'
 import ScanResults from './ScanResults'
@@ -40,7 +40,7 @@ function defaultUniverseKind(resultSymbols, lists) {
  * @param {Function} [props.onSaved] `(scan) => void`
  * @param {Function} [props.onShowSaved] opens the saved scans
  * @param {Function} [props.onAddColumn] `({kind: 'value'|'condition', ...}) => {ok, why?}`; absent: no column door
- * @param {object} [props.initial] a saved scan to open (`{def_id, output, test, params}`)
+ * @param {object} [props.initial] a saved scan to open (`{def_id, output, test, params, conditions?, op?}`)
  * @param {object} [props.api] `{fetcher, sleep, intervalMs, timeoutMs}` (tests)
  */
 export default function IndicatorScanBuilder({
@@ -49,8 +49,13 @@ export default function IndicatorScanBuilder({
 }) {
   const [defId, setDefId] = useState(initial ? initial.def_id : '')
   const [values, setValues] = useState(initial && initial.params ? { ...initial.params } : {})
-  const [conds, setConds] = useState(() => (initial ? [fromTest(initial.output, initial.test)] : []))
-  const [op, setOp] = useState(OP_AND)
+  const [conds, setConds] = useState(() => {
+    if (!initial) return []
+    const saved = Array.isArray(initial.conditions) && initial.conditions.length
+      ? initial.conditions : [{ output: initial.output, test: initial.test }]
+    return saved.map((c) => fromTest(c.output, c.test))
+  })
+  const [op, setOp] = useState(initial && initial.op === OP_OR ? OP_OR : OP_AND)
   const [uKind, setUKind] = useState(() => defaultUniverseKind(resultSymbols, lists))
   const [pickedList, setListId] = useState('')
   // the lists can arrive after the builder opens: the first one is chosen until the member picks
@@ -119,6 +124,7 @@ export default function IndicatorScanBuilder({
     if (!ready || running) return
     const items = conds.map((c) => ({ defId, output: c.output, test: toTest(c), params }))
     const labels = conds.map((c) => describeCondition(c, labelOf))
+    const reads = conds.map((c) => ({ label: labelOf(c.output), kind: c.kind }))
     setRun({ phase: 'running', i: 0, n: items.length })
     const got = await runConditions(items, universe, {
       ...api,
@@ -133,15 +139,15 @@ export default function IndicatorScanBuilder({
     const rec = got.runs[0] && got.runs[0].universe
     const uLabel = uKind === 'results' ? 'the screener results'
       : (rec && rec.label) || (uKind === 'list' ? (lists.find((l) => l.value === listId) || {}).label : 'the symbols you typed')
-    setRun({ phase: 'done', combined: combineRuns(got.runs.map((r) => r.result), op), labels, universeLabel: uLabel || null })
+    setRun({ phase: 'done', combined: combineRuns(got.runs.map((r) => r.result), op), labels, reads, universeLabel: uLabel || null })
   }
 
   const doSave = async () => {
     setAsked(true)
-    if (conds.length !== 1 || condProblems[0]) return
+    if (!conds.length || condProblems.some(Boolean)) return
     setSave({ phase: 'saving' })
-    const got = await saveScan({ defId, output: conds[0].output, test: toTest(conds[0]), params, name: saveName },
-      { fetcher: api.fetcher })
+    const got = await saveScan({ defId, conditions: conds.map((c) => ({ output: c.output, test: toTest(c) })), op,
+      params, name: saveName }, { fetcher: api.fetcher })
     if (!alive.current) return
     if (!got.ok) { setSave({ phase: 'refused', gate: got.gate, why: got.why }); return }
     setSave({ phase: 'saved' })
@@ -279,27 +285,27 @@ export default function IndicatorScanBuilder({
             </div>
           )}
           {run.phase === 'done' && (
-            <ScanResults combined={run.combined} conditionLabels={run.labels} universeLabel={run.universeLabel} />
+            <ScanResults combined={run.combined} conditionLabels={run.labels} reads={run.reads} universeLabel={run.universeLabel} />
           )}
 
           <section className={styles.section} aria-labelledby="isb-save-h">
             <h3 id="isb-save-h" className={styles.h3}>Save</h3>
-            {conds.length === 1 ? (
-              <div className={styles.saveRow}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Name (optional)</span>
-                  <Input type="text" className={styles.input} maxLength={80} value={saveName}
-                    onChange={(e) => setSaveName(e.target.value)} placeholder={describeCondition(conds[0], labelOf)} />
-                </label>
-                <button type="button" className={styles.btn} onClick={doSave} disabled={save.phase === 'saving'} data-testid="scan-save">
-                  {save.phase === 'saving' ? 'Saving…' : 'Save scan'}
-                </button>
-              </div>
-            ) : (
-              <p className={styles.muted} data-testid="scan-save-one-condition">
-                A saved scan holds one condition today, so this {op === OP_OR ? 'OR' : 'AND'} scan can be run here but not saved. Save each condition on its own to have it run every night.
+            {conds.length > 1 && (
+              <p className={styles.muted} data-testid="scan-save-joined">
+                Saved with all {conds.length} conditions, joined by {op === OP_OR ? 'OR' : 'AND'}.
               </p>
             )}
+            <div className={styles.saveRow}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Name (optional)</span>
+                <Input type="text" className={styles.input} maxLength={80} value={saveName}
+                  onChange={(e) => setSaveName(e.target.value)}
+                  placeholder={conds.map((c) => describeCondition(c, labelOf)).join(op === OP_OR ? ' OR ' : ' AND ')} />
+              </label>
+              <button type="button" className={styles.btn} onClick={doSave} disabled={save.phase === 'saving'} data-testid="scan-save">
+                {save.phase === 'saving' ? 'Saving…' : 'Save scan'}
+              </button>
+            </div>
             {save.phase === 'saved' && (
               <p className={styles.ok} role="status">
                 Saved. It runs every night at 03:10 ET over the whole universe.

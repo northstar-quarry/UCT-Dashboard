@@ -3,17 +3,18 @@
 // A run's answer: the hits, the misses and the REFUSALS BY NAME. ⛔ A refused symbol is never folded into the
 // misses and never left out: every symbol of the universe is in exactly one of the three, and the counts say so.
 import { useState } from 'react'
-import { formatIndicatorValue } from '../../watchlist/indicatorColumns'
+import { hitValueParts } from './builderModel'
 import styles from './IndicatorScan.module.css'
 
 /**
  * @param {object} props
  * @param {object} props.combined `scanConditions.combineRuns`'s answer
  * @param {string[]} props.conditionLabels each condition in words (index = condition number - 1)
+ * @param {{label: string, kind: string}[]} [props.reads] each condition's output label and rule kind (the hit values)
  * @param {string} [props.universeLabel] where the symbols came from
  * @param {Function} [props.onOpenSymbol] `(sym) => void`
  */
-export default function ScanResults({ combined, conditionLabels = [], universeLabel, onOpenSymbol }) {
+export default function ScanResults({ combined, conditionLabels = [], reads = [], universeLabel, onOpenSymbol }) {
   const [showMisses, setShowMisses] = useState(false)
   const { counts, hits, misses, refused } = combined
   const many = conditionLabels.length > 1
@@ -37,12 +38,10 @@ export default function ScanResults({ combined, conditionLabels = [], universeLa
               {onOpenSymbol ? (
                 <button type="button" className={styles.symBtn} onClick={() => onOpenSymbol(h.sym)}>{h.sym}</button>
               ) : <span className={styles.sym}>{h.sym}</span>}
-              <span className={styles.hitValues}>
-                {h.values.map((v, i) => (Number.isFinite(v) ? (
-                  <span key={i} title={conditionLabels[i] || ''}>
-                    {many ? `${i + 1}: ` : ''}{formatIndicatorValue(v)}
-                  </span>
-                ) : null))}
+              <span className={styles.hitValues} data-testid="scan-hit-values">
+                {hitValueParts(h.values, reads).map((p, i) => (
+                  <span key={i}>{i ? '· ' : ''}<span className={styles.muted}>{p.label}</span> {p.text}</span>
+                ))}
               </span>
               {h.t ? <span className={styles.muted}>{h.t}</span> : null}
             </li>

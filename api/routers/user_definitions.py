@@ -939,6 +939,25 @@ class _ScanConditionBody(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
 
 
+class _SavedConditionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    output: str
+    test: Dict[str, Any]
+
+
+class _ScanSaveBody(BaseModel):
+    """One condition (``output`` + ``test``) or several (``conditions`` joined by ``op``), never both."""
+    model_config = ConfigDict(extra="forbid")
+    def_id: str
+    output: Optional[str] = None
+    test: Optional[Dict[str, Any]] = None
+    params: Optional[Dict[str, Any]] = None
+    name: Optional[str] = Field(default=None, max_length=80)
+    #: ⭐ (2026-12-12 follow-up) several conditions on this indicator, joined by AND / OR (`indicator_scan.combine`)
+    conditions: Optional[list[_SavedConditionBody]] = Field(default=None, min_length=1, max_length=4)
+    op: Optional[str] = None
+
+
 class _ScanRunBody(_ScanConditionBody):
     symbols: Optional[list[str]] = None
     list_id: Optional[str] = None
@@ -952,13 +971,18 @@ def indicator_scans_list(user: dict = Depends(require_paid)):
 
 
 @router.post("/scans")
-def indicator_scans_save(body: _ScanConditionBody, user: dict = Depends(require_paid)):
-    """Save a scan condition on one of the member's indicators at their settings; run over the universe nightly.
-    400 naming the gate when the rule cannot be answered as the chart would answer it."""
+def indicator_scans_save(body: _ScanSaveBody, user: dict = Depends(require_paid)):
+    """Save a scan on one of the member's indicators at their settings (one condition, or several joined by AND / OR);
+    run over the universe nightly. 400 naming the gate when a rule cannot be answered as the chart would answer it."""
     from api.services import indicator_scan_store as store
+    if body.conditions and (body.output is not None or body.test is not None):
+        raise HTTPException(status_code=422, detail="send `output` + `test` OR `conditions`, not both")
+    if not body.conditions and (not body.output or body.test is None):
+        raise HTTPException(status_code=422, detail="a scan needs `output` + `test`, or `conditions`")
+    conds = [c.model_dump() for c in body.conditions] if body.conditions else None
     try:
         return {"scan": store.save(user["id"], body.def_id, body.output, body.test, params=body.params,
-                                   name=body.name)}
+                                   name=body.name, conditions=conds, op=body.op)}
     except store.SaveRefused as exc:
         raise HTTPException(status_code=404 if exc.gate == "not-found" else 400,
                             detail={"gate": exc.gate, "why": exc.sentence})

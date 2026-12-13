@@ -4,7 +4,7 @@ import SavedIndicatorScans from './SavedIndicatorScans'
 import { indicatorsFrom } from './builderModel'
 
 const nameOf = (id) => ({ u_aaaaaaaaaaaa: 'My RSI' }[id] || 'An indicator no longer saved')
-const outputLabelOf = (_id, k) => ({ rsi: 'RSI' }[k] || k)
+const outputLabelOf = (_id, k) => ({ rsi: 'RSI', buy: 'Buy signal' }[k] || k)
 const base = { onRetry: () => {}, onDelete: async () => ({ ok: true }), nameOf, outputLabelOf }
 
 const SCANS = [
@@ -17,6 +17,14 @@ const SCANS = [
         'not-reached': { count: 50, why: 'the nightly budget ended first', symbols: ['ZZZ'] } } } } },
   { scan_id: 'isc_2', def_id: 'u_aaaaaaaaaaaa', output: 'rsi', name: null, params: {},
     test: { kind: 'level', condition: 'above', threshold: 70 }, list: null },
+  { scan_id: 'isc_4', def_id: 'u_aaaaaaaaaaaa', output: 'rsi', name: null, params: {}, op: 'and',
+    test: { kind: 'level', condition: 'above', threshold: 70 },
+    conditions: [{ output: 'rsi', test: { kind: 'level', condition: 'above', threshold: 70 } },
+      { output: 'buy', test: { kind: 'signal', policy: 'is_true' } }],
+    list: { ran_at: 1765526400, result: { state: 'done', session: '2026-12-11', op: 'and', hit_count: 1,
+      hits: [{ sym: 'NVDA', t: '2026-12-11', value: 75.5, values: [75.5, 1] }],
+      coverage: { universe: 3, answered: 2, hits: 1, refused: 1, not_reached: 0 },
+      refusals: { 'no-value': { count: 1, why: 'no value on the newest bar', symbols: ['QQQ'], cond: 1 } } } } },
   { scan_id: 'isc_3', def_id: 'u_gonegonegone', output: 'x', name: 'Gone', params: {},
     test: { kind: 'signal', policy: 'is_true' },
     list: { ran_at: 1765526400, result: { state: 'refused', gate: 'not-found', why: 'this indicator is not one of your saved indicators' } } },
@@ -57,6 +65,14 @@ describe('SavedIndicatorScans', () => {
     const third = document.querySelector('[data-scan-id="isc_3"]')
     expect(third.textContent).toMatch(/An indicator no longer saved/)
     expect(within(third).getByTestId('saved-refused').textContent).toMatch(/Indicator not found.*not-found/)
+  })
+
+  it('a several-condition scan reads as its conditions joined, its hits named by output, its refusals by condition', () => {
+    render(<SavedIndicatorScans {...base} status="ready" scans={SCANS} />)
+    const four = document.querySelector('[data-scan-id="isc_4"]')
+    expect(within(four).getByText('RSI is above 70 AND Buy signal is true')).toBeTruthy()
+    expect(within(four).getByLabelText('Nightly hits').textContent).toBe('NVDA RSI 75.50 · Buy signal yes')
+    expect(four.querySelector('[data-refusal="no-value"]').textContent).toMatch(/no-value · 1 · condition 2/)
   })
 
   it('deletes only after a confirm, and names a failed delete', async () => {

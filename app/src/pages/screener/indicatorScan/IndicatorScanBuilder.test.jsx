@@ -138,7 +138,7 @@ describe('IndicatorScanBuilder: run flow and refusals', () => {
     expect(run.body).toEqual({ def_id: 'u_aaaaaaaaaaaa', output: 'rsi', test: { kind: 'level', condition: 'above', threshold: 70 },
       symbols: ['AAA', 'BBB', 'CCC', 'DDD'], params: { length: 21 } })
     expect(within(results).getByTestId('scan-summary').textContent).toMatch(/1 hit · 1 miss · 2 refused · of 4 symbols/)
-    expect(within(results).getByTestId('scan-hits').textContent).toMatch(/AAA.*72\.50/)
+    expect(within(results).getByTestId('scan-hits').textContent).toMatch(/AAA\s*RSI 72\.50/)
     // refusals are shown by name, with the server's own sentence, never hidden
     const late = results.querySelector('[data-refusal="data-late"]')
     expect(late.textContent).toMatch(/Data is late/)
@@ -173,8 +173,16 @@ describe('IndicatorScanBuilder: run flow and refusals', () => {
     const noValue = results.querySelector('[data-refusal="no-value"]')
     expect(noValue.textContent).toMatch(/CCC/)
     expect(noValue.querySelector('li').getAttribute('title')).toMatch(/Condition 2: no value/)
-    // a two-condition scan cannot be saved, and says so
-    expect(screen.getByTestId('scan-save-one-condition').textContent).toMatch(/holds one condition/)
+    // each hit's values are named by their output: a number for a level, yes / no for a signal
+    expect(within(results).getByTestId('scan-hit-values').textContent).toBe('RSI 75.00· Signal yes')
+    // a two-condition scan saves with both conditions and its AND
+    expect(screen.getByTestId('scan-save-joined').textContent).toMatch(/all 2 conditions, joined by AND/)
+    fireEvent.click(screen.getByTestId('scan-save'))
+    await screen.findByText(/runs every night at 03:10 ET/)
+    const saved = calls.find((c) => c.url === '/api/user-definitions/scans')
+    expect(saved.body).toEqual({ def_id: 'u_aaaaaaaaaaaa', op: 'and', conditions: [
+      { output: 'rsi', test: { kind: 'level', condition: 'above', threshold: 70 } },
+      { output: 'sig', test: { kind: 'signal', policy: 'is_true' } }] })
   })
 
   it('OR: a hit on either condition is a hit', async () => {
@@ -191,6 +199,18 @@ describe('IndicatorScanBuilder: run flow and refusals', () => {
     fireEvent.click(screen.getByTestId('scan-run'))
     const results = await screen.findByTestId('scan-results')
     expect(within(results).getByTestId('scan-summary').textContent).toMatch(/1 hit · 1 miss · 0 refused/)
+    // the same output read twice is named once
+    expect(within(results).getByTestId('scan-hit-values').textContent).toBe('RSI 1.00')
+  })
+
+  it('opens a saved several-condition scan with its conditions and its OR', () => {
+    render(<IndicatorScanBuilder indicators={INDICATORS} status="ready" resultSymbols={['AAA']} initial={{
+      def_id: 'u_aaaaaaaaaaaa', output: 'rsi', test: { kind: 'level', condition: 'above', threshold: 70 }, params: {},
+      op: 'or', conditions: [{ output: 'rsi', test: { kind: 'level', condition: 'above', threshold: 70 } },
+        { output: 'sig', test: { kind: 'signal', policy: 'becomes_true' } }] }} />)
+    expect(screen.getAllByTestId('scan-condition')).toHaveLength(2)
+    expect(screen.getByLabelText('Condition 2 test').value).toBe('becomes_true')
+    expect(screen.getByLabelText('Any condition (OR)').checked).toBe(true)
   })
 
   it('shows a whole-run refusal by its gate and the server sentence', async () => {

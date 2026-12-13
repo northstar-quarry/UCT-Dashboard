@@ -3,6 +3,8 @@
 // The builder's pure helpers (kept out of the component files so they stay components only).
 import { fieldsForInstance } from '../../../components/chart/indicatorRegistry'
 import { withParamInputs } from '../../../components/chart/engine/paramInputs'
+import { formatIndicatorValue } from '../../watchlist/indicatorColumns'
+import { describeTest } from './scanConditions'
 
 /** Pasted tickers: split on spaces and commas, upper-cased, de-duplicated, order kept. */
 export function parseSymbols(text) {
@@ -42,3 +44,33 @@ export function indicatorsFrom(catalog, rows) {
   return [...byDef.values()].map((i) => ({ ...i, definition: docs.get(i.defId) || null }))
 }
 
+
+/**
+ * A hit's values in words: `[{label, text}]`, one per output read, named by the output ("RSI 72.40", "Buy signal
+ * yes"). `reads` is one entry per condition, `{label, kind}` (`kind` the rule's: a signal reads yes / no). An output
+ * read by two conditions is shown once.
+ */
+export function hitValueParts(values, reads) {
+  const out = []
+  const seen = new Set()
+  ;(Array.isArray(values) ? values : []).forEach((v, i) => {
+    const r = (reads && reads[i]) || { label: `Condition ${i + 1}`, kind: null }
+    if (!Number.isFinite(v)) return
+    const text = r.kind === 'signal' ? (v ? 'yes' : 'no') : formatIndicatorValue(v)
+    const key = `${r.label}|${text}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ label: r.label, text })
+  })
+  return out
+}
+
+/** A saved scan's conditions (a row from before several existed reads as its one). */
+export function conditionsOf(scan) {
+  return Array.isArray(scan.conditions) && scan.conditions.length ? scan.conditions : [{ output: scan.output, test: scan.test }]
+}
+
+/** The rule in words: each condition, joined by AND / OR. */
+export function describeScan(scan, labelOf) {
+  return conditionsOf(scan).map((c) => describeTest(c.output, c.test, labelOf)).join(scan.op === 'or' ? ' OR ' : ' AND ')
+}
