@@ -234,3 +234,90 @@ def test_a_lone_sector_cannot_rotate():
                  [_r("NVDA", "Technology", "Semis", 100.0)])
     assert out["rotatingIn"] == [] and out["rotatingOut"] == []
     assert out["bySize"][0]["sector"] == "Technology"   # still counted by size
+
+
+# ── VS OWN NORMAL: the multiple that replaced the printed percentile ────────
+# (2026-12-13) The card prints "2.3x", not "100th". The percentile is still
+# computed and still drives the colour and the headline gate, but it is no
+# longer what a reader sees, because an ordinal beside a list of sectors reads
+# as a league table and was misread as exactly that.
+
+from api.darkpool_db import _pace_multiple  # noqa: E402
+
+
+def test_the_multiple_is_against_the_sectors_own_median():
+    pop = [100.0] * ROTATION_MIN_BASELINE
+    assert _pace_multiple(230.0, pop) == pytest.approx(2.3)
+    assert _pace_multiple(100.0, pop) == pytest.approx(1.0)
+    assert _pace_multiple(61.0, pop) == pytest.approx(0.61)
+
+
+def test_the_baseline_is_a_median_not_a_mean():
+    """⭐ One enormous session must not redefine 'usual'. With a mean baseline
+    the outlier below drags the divisor up and a genuinely busy window reads as
+    ordinary, which is the whole failure the column exists to avoid."""
+    pop = [100.0] * (ROTATION_MIN_BASELINE - 1) + [10_000.0]
+    mean = sum(pop) / len(pop)
+    assert mean > 500                       # the outlier really does distort it
+    assert _pace_multiple(200.0, pop) == pytest.approx(2.0)   # median, so 2x
+    assert _pace_multiple(200.0, pop) > 200.0 / mean          # not the mean
+
+
+def test_a_thin_baseline_yields_no_multiple():
+    """Same bar as the percentile. A multiple off four samples is not a
+    baseline, and a made-up one is worse than none."""
+    assert _pace_multiple(200.0, [100.0] * (ROTATION_MIN_BASELINE - 1)) is None
+    assert _pace_multiple(200.0, []) is None
+
+
+def test_a_zero_median_yields_no_multiple_rather_than_a_divide_by_zero():
+    assert _pace_multiple(200.0, [0.0] * ROTATION_MIN_BASELINE) is None
+
+
+def test_rows_carry_the_multiple_they_are_given():
+    cur = {"Technology": {"notional": 100.0, "prints": 2, "tickers": {"NVDA": 100.0}}}
+    pri = {"Technology": {"notional": 50.0, "prints": 1, "tickers": {"NVDA": 50.0}}}
+    rows = _rotation_rows(cur, pri, 100.0, 50.0, {"Technology": 97.0}, 1.0,
+                          {"Technology": 2.31})
+    assert rows[0]["percentile"] == 97.0        # still computed, drives colour
+    assert rows[0]["paceMultiple"] == pytest.approx(2.31)
+
+
+def test_a_row_without_a_multiple_map_still_builds():
+    cur = {"Energy": {"notional": 100.0, "prints": 1, "tickers": {"XOM": 100.0}}}
+    rows = _rotation_rows(cur, {}, 100.0, 1.0, {}, 1.0)
+    assert rows[0]["paceMultiple"] is None
+
+
+# ── BREADTH: dollar concentration, which a count cannot express ─────────────
+
+def test_top_five_concentration_is_measured_against_the_gross_move():
+    """Five names of 1.0 against a gross rise of 10.0 is 50%, and the count
+    (10 of 10 up) says nothing about that."""
+    cur = {"Tech": {"notional": 10.0, "prints": 10,
+                    "tickers": {f"T{i}": 1.0 for i in range(10)}}}
+    rows = _rotation_rows(cur, {}, 10.0, 1.0, {}, 1.0)
+    assert rows[0]["breadth"] == {"moved": 10, "total": 10}
+    assert rows[0]["topNPctOfMove"] == pytest.approx(50.0)
+
+
+def test_one_name_carrying_everything_reads_as_one_hundred_percent():
+    cur = {"Tech": {"notional": 20.0, "prints": 1, "tickers": {"NVDA": 20.0}}}
+    rows = _rotation_rows(cur, {}, 20.0, 1.0, {}, 1.0)
+    assert rows[0]["topNPctOfMove"] == pytest.approx(100.0)
+
+
+def test_concentration_counts_only_names_moving_the_rows_own_way():
+    """A falling row's concentration is about what FELL. Names rising inside a
+    falling sector belong to the other side of the gross move, not this one."""
+    cur = {"Tech": {"notional": 10.0, "prints": 3,
+                    "tickers": {"A": 1.0, "B": 1.0, "UP": 8.0}}}
+    pri = {"Tech": {"notional": 40.0, "prints": 3,
+                    "tickers": {"A": 20.0, "B": 20.0, "UP": 0.0}}}
+    # Totals chosen so the SHARE falls (10% now against 40% before); the row's
+    # direction comes from share, not from its own dollars.
+    rows = _rotation_rows(cur, pri, 100.0, 100.0, {}, 1.0)
+    row = rows[0]
+    assert row["rising"] is False
+    assert row["breadth"] == {"moved": 2, "total": 3}      # A and B fell
+    assert row["topNPctOfMove"] == pytest.approx(100.0)    # of the 38 that left

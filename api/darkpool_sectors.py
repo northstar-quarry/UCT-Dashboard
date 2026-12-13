@@ -85,15 +85,18 @@ _SS = 2   # supersample then downscale for crisp text
 # A rotation row reads left to right as one sentence: WHAT moved, how its share
 # of single-name flow changed, how unusual that pace is for THAT sector, which
 # corner and which name drove it, and whether the move was broad.
+# ⚰ SHIFT WAS REMOVED (2026-12-13, owner). It printed a third number in a
+# third unit next to two percents, and "+1.4pp" was read as "1.4% more money".
+# SHARE already shows the move as `9.2% → 10.6%`; the shift is the subtraction.
+# The ranking still USES it, it is simply no longer a column.
 _COLS = [
-    ("rank",    "",          36,    "l"),
-    ("sector",  "SECTOR",    64,    "l"),
-    ("share",   "SHARE",     448,   "r"),
-    ("shift",   "SHIFT",     534,   "r"),
-    ("flow",    "FLOW $",    606,   "r"),
-    ("pace",    "PACE",      668,   "r"),
-    ("driver",  "DRIVEN BY", 700,   "l"),
-    ("breadth", "BREADTH",   _W-36, "r"),
+    ("rank",    "",                 36,    "l"),
+    ("sector",  "SECTOR",           64,    "l"),
+    ("share",   "DARK POOL SHARE",  470,   "r"),
+    ("flow",    "DOLLARS",          556,   "r"),
+    ("pace",    "VS OWN NORMAL",    700,   "r"),
+    ("driver",  "BIGGEST NAME",     730,   "l"),
+    ("breadth", "BREADTH",          _W-36, "r"),
 ]
 
 def _webhook() -> str:
@@ -127,6 +130,17 @@ def _fmt_n(v) -> str:
 # Anything that rounds to zero is reported as flat. Printing "+0%" or "-0%" in
 # green/red dresses up a rounding artifact as a move.
 _FLAT_PCT = 0.5
+
+
+def _pct_change_local(cur, prior):
+    """Period-over-period change, None when there is no base to divide by."""
+    try:
+        cur, prior = float(cur or 0), float(prior or 0)
+    except (TypeError, ValueError):
+        return None
+    if prior <= 0:
+        return None
+    return (cur - prior) / prior * 100.0
 
 
 def _fmt_pct(v) -> str:
@@ -195,23 +209,26 @@ def _fmt_shift(v) -> str:
     return f"{'+' if v > 0 else ''}{v:.1f}pp"
 
 
-def _ordinal(n: int) -> str:
-    if 10 <= n % 100 <= 20:
-        suf = "th"
-    else:
-        suf = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suf}"
-
-
 def _fmt_pace(v) -> str:
-    """Percentile of the sector's own trailing pace. '—' when the table does not
-    hold enough history yet; a made-up baseline is worse than none."""
+    """How many times its OWN usual pace the sector is running at: "2.3x".
+
+    ⚰ THIS WAS AN ORDINAL ("100th") AND IT MISLED ITS OWN AUTHOR (2026-12-13).
+    A percentile beside a list of sectors reads as a league table: "100th" was
+    taken to mean the heaviest sector on the card. It never did. Healthcare hit
+    the 100th percentile on $109.4B while Technology sat at the 71st on $445.2B,
+    four times the money. It is a personal best, not a podium, and a multiple
+    cannot be read as a rank. The percentile is still computed, and still drives
+    the colour and the headline gate; it is simply no longer the thing printed.
+    '—' when the baseline is too thin: a made-up one is worse than none."""
     if v is None:
-        return "—"
+        return "\u2014"
     try:
-        return _ordinal(int(round(float(v))))
+        f = float(v)
     except (TypeError, ValueError):
-        return "—"
+        return "\u2014"
+    if f >= 10:
+        return f"{f:.0f}x"
+    return f"{f:.1f}x"
 
 
 def _pace_color(v):
@@ -243,12 +260,22 @@ def _driver_text(row: dict) -> str:
 
 
 def _breadth_text(row: dict) -> str:
+    """How many names agreed, and how much of the move the five biggest carried.
+
+    ⭐ The count alone cannot tell a broad bid from a few large tickets: it
+    weighs a $20M name and a $20B name the same. The second half is the part
+    that separates them, and it is the question a reader actually has. The
+    direction word was dropped: the block heading already says it."""
     b = row.get("breadth") or {}
     total = b.get("total") or 0
     if not total:
-        return "—"
-    word = "up" if row.get("rising") else "dn"
-    return f"{b.get('moved', 0)}/{total} {word}"
+        return "\u2014"
+    pct = (b.get("moved", 0) / total) * 100.0
+    out = f"{pct:.0f}% of names"
+    top = row.get("topNPctOfMove")
+    if top is not None:
+        out += f"  ·  top 5 = {top:.0f}%"
+    return out
 
 
 def _headline(payload: dict):
@@ -260,9 +287,11 @@ def _headline(payload: dict):
     if ranked:
         r = max(ranked, key=lambda x: x["percentile"])
         name = r.get("industry") or r.get("sector")
-        return (f"{name} is running at its {_fmt_pace(r['percentile'])} percentile "
-                f"of the last {payload.get('baselineSessions', 0)} sessions "
-                f"({_fmt_shift(r['shareShift'])} of share)")
+        mult = r.get("paceMultiple")
+        pace = (f"{_fmt_pace(mult)} its usual pace" if mult is not None
+                else f"its busiest in {payload.get('baselineSessions', 0)} sessions")
+        return (f"{name} is trading at {pace}, and took "
+                f"{_fmt_shift(r['shareShift'])} of dark-pool share")
     movers = sorted(pool, key=lambda r: abs(r.get("shareShift") or 0), reverse=True)
     if movers:
         r = movers[0]
@@ -371,20 +400,31 @@ def render_card(sections: list[tuple], date_text: str, summary: dict) -> bytes:
     funds = (summary.get("funds") or {}).get("notional") or 0
     lx = 36
     lx += txt(lx, 106, f"{_fmt_n(equity)} single-name", f_sub, _GOLD_DIM) + 14
+    # ⭐ THE BENCHMARK EVERY ROW IS SECRETLY MEASURED AGAINST. Without it a
+    # reader cannot tell why +35% of dollars gained share while +15% lost it:
+    # the tape itself grew 17%. It was the one number the card never showed.
+    tape = _pct_change_local(equity, summary.get("priorEquityNotional"))
+    if tape is not None:
+        lx += txt(lx, 106, f"whole tape {_fmt_pct(tape)}", f_sub,
+                  _pct_color(tape)) + 14
     lx += txt(lx, 106, f"Funds & Index {_fmt_n(funds)} (held out)", f_sub, _DIM) + 14
     biggest = summary.get("bySize") or []
     if biggest:
-        ref = " · ".join(f"{b['sector']} {_fmt_n(b['notional'])}" for b in biggest[:4])
+        ref = " · ".join(f"{b['sector']} {_fmt_n(b['notional'])}" for b in biggest[:3])
         txt(lx, 106, f"Largest: {ref}", f_sub, _DIM)
 
-    txt(36, 130, f"SHARE = % of single-name flow · SHIFT = its change vs the prior "
-                 f"{summary.get('days', 21)} sessions · FLOW $ = the dollar change. Losing SHARE "
-                 f"while FLOW $ rises is a crowded tape, not a sector going quiet.", f_sub, _DIM)
-    txt(36, 152, f"PACE ranks this window's $/session against the sector's OWN last "
-                 f"{summary.get('baselineSessions', 0)} sessions — amber = unusually busy for "
-                 f"itself, blue = unusually quiet.", f_sub, _DIM)
-    txt(36, 174, "Notional TRADED, not inflow — a dark-pool print is a cross, with no side. "
-                 "Funds are held out of the ranking.", f_sub, _DIM)
+    # ⚠ EACH LINE MUST FIT 1288px AT f_sub, which is about 175 characters.
+    # Longer and it runs off the right edge with no warning (measured 12-13).
+    d_ = summary.get("days", 21)
+    txt(36, 130, f"DARK POOL SHARE = each sector's cut of all single-name dark-pool dollars, "
+                 f"prior {d_} sessions \u2192 this {d_}. DOLLARS = the change in actual money.",
+        f_sub, _DIM)
+    txt(36, 152, f"Growing slower than the whole tape loses share while still taking MORE "
+                 f"money. VS OWN NORMAL compares a sector only with ITSELF: 2.0x = twice "
+                 f"its own median.", f_sub, _DIM)
+    txt(36, 174, "BREADTH = how many of its names moved with it, and what the five biggest "
+                 "carried. Notional TRADED, not inflow: a dark-pool print is a cross, with "
+                 "no side. Funds held out.", f_sub, _DIM)
 
     for key, hdr, x, al in _COLS:
         if hdr:
@@ -418,15 +458,16 @@ def render_card(sections: list[tuple], date_text: str, summary: dict) -> bytes:
                         if x + w + 8 + pw <= limit:
                             txt(x + w + 8, y + 2, ptxt, f_name, _DIM)
                 elif key == "share":
+                    # Tinted because SHIFT no longer has a column of its own:
+                    # this cell is where the row's direction has to be visible.
                     txt(x, y + 1, f"{_fmt_share(it.get('sharePrior'))} \u2192 "
-                                  f"{_fmt_share(it.get('shareNow'))}", f_arrow, _TXT, "r")
-                elif key == "shift":
-                    txt(x, y, _fmt_shift(it.get("shareShift")), f_rowb, tone, "r")
+                                  f"{_fmt_share(it.get('shareNow'))}", f_arrow, tone, "r")
                 elif key == "flow":
                     ch = it.get("change")
                     txt(x, y, _fmt_pct(ch), f_row, _pct_color(ch), "r")
                 elif key == "pace":
-                    txt(x, y, _fmt_pace(it.get("percentile")), f_rowb,
+                    # Multiple is what is READ; percentile is what is JUDGED.
+                    txt(x, y, _fmt_pace(it.get("paceMultiple")), f_rowb,
                         _pace_color(it.get("percentile")), "r")
                 elif key == "driver":
                     txt(x, y + 1, _driver_text(it), f_name, _CYAN)
@@ -474,8 +515,15 @@ def run_sector_rotation(*, force: bool = False, post: bool = True) -> dict:
                                  min_notional=min_n, lookback_days=lookback)
 
         sections = [
-            ("ROTATING IN", payload.get("rotatingIn") or [], True),
-            ("ROTATING OUT", payload.get("rotatingOut") or [], False),
+            # ⚰ THESE SAID "ROTATING IN" / "ROTATING OUT" (2026-12-13, owner).
+            # A share loss is not an exit. Of the 8 rows filed as losing share
+            # that day, 3 traded MORE dollars than the prior window (Technology
+            # +15%, Financial +6%, Software-Infrastructure +4%) -- they grew
+            # slower than a tape that grew 17%, which is dilution, not outflow.
+            # The subsector blocks below already said "GAINING / LOSING SHARE",
+            # which was right; the card simply disagreed with itself.
+            ("GAINING SHARE", payload.get("rotatingIn") or [], True),
+            ("LOSING SHARE", payload.get("rotatingOut") or [], False),
             ("SUBSECTORS  —  GAINING SHARE", payload.get("subsectorsIn") or [], True),
             ("SUBSECTORS  —  LOSING SHARE", payload.get("subsectorsOut") or [], False),
         ]
