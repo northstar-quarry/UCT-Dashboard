@@ -10,7 +10,7 @@ what a settle replaces from now on; this carries what is ALREADY in the packs, a
 THE SHAPE: the comparison is made where both copies are, and only differences travel.
   * BARS-API (`step`, from its settle loop; the leader; once per pair of published builds, outside 09:30-21:30 ET on a
     trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
-    and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs; the sha256 of each checked), and for every
+    and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs and, since 2026-12-13, their `ext` packs; the sha256 of each checked), and for every
     symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
     FLAGGED when its volume differs by even one share, or its close at 4 decimals, while its open and close are within
     `spike_share.BASIS_TOL` (0.5%) of ours: another split basis is counted (`basis`), never flagged. High and low are
@@ -104,6 +104,14 @@ INDEX_KEY = "pack-reconcile/index.json"
 MAIN_MANIFEST = "ffseed/latest.json"
 ETH_MANIFEST = "ffseed/eth/latest.json"
 COMPARE_TFS = ("5", "15", "30", "60")
+#: the label of the extended-hours EXT packs (the extended-hours manifest's `ext`); every rule of "eth" holds for them
+ETH_EXT = "eth-ext"
+ETH_LABELS = ("eth", ETH_EXT)
+
+
+def is_eth(label: str) -> bool:
+    """Is `label` an extended-hours pack (both sessions; its 60m the 15m resampled on the eth grid)?"""
+    return label in ETH_LABELS
 STORED_BASE = ("5", "15")
 DERIVED = ("30", "60")
 MAX_ROWS_DEFAULT = 250_000
@@ -329,7 +337,7 @@ def _packable(label: str, tf: str, t: int, m: tuple, eth60: bool) -> bool:
             return False
     elif int(t) % (int(tf) * 60):
         return False
-    return label == "eth" or _rth_key(t)
+    return is_eth(label) or _rth_key(t)
 
 
 def _row(x) -> list:
@@ -343,8 +351,8 @@ def _sign(dv: int) -> str:
 def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
                  stop: Optional[Callable[[], Optional[str]]] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
-    dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth (eth 60 =
-    the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
+    dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth | eth-ext
+    (`is_eth`: eth 60 = the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
     (review L1) An extended hour bars-api holds fewer than four 15m rows of is never flagged (`eth_partial`): its sum is
     short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
     stay, every one past the noise floor (review HIGH, 4)."""
@@ -352,7 +360,7 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
     tr = fmt.read_trailer(data)
-    eth60 = label == "eth" and tf == "60"
+    eth60 = is_eth(label) and tf == "60"
     hl, missing = hl_on() and tf != "D", missing_on() and tf != "D"
     st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
           "breaker": False, "cut": None, "dv_hist": {"le1": 0, "le100": 0, "le0p1pct": 0, "larger": 0}}
@@ -468,7 +476,7 @@ def span_keys(c, f: dict) -> Dict[str, set]:
     teach the worker a short bar."""
     from api.services import bars_fetch, bars_sqlite
     c = c or bars_sqlite._conn()
-    tf, t, eth60 = f["tf"], int(f["t"]), f["pack"] == "eth" and f["tf"] == "60"
+    tf, t, eth60 = f["tf"], int(f["t"]), is_eth(f["pack"]) and f["tf"] == "60"
     if eth60:
         span = 3600
         same = lambda k: bars_fetch.bucket_60_et_unix_seconds(k, grid="eth") == t     # noqa: E731
@@ -603,7 +611,7 @@ def _vendor_span(f: dict, vm: Dict[str, Dict[int, dict]], fam: Optional[Dict[str
     `vm` series it is read from): NATIVE_FAMILY by default, HL_FAMILY for a high / low flag."""
     from api.services import bars_fetch
     fam = fam or NATIVE_FAMILY
-    tf, t, eth60 = f["tf"], int(f["t"]), f["pack"] == "eth" and f["tf"] == "60"
+    tf, t, eth60 = f["tf"], int(f["t"]), is_eth(f["pack"]) and f["tf"] == "60"
     if eth60:
         same = lambda k: bars_fetch.bucket_60_et_unix_seconds(k, grid="eth") == t     # noqa: E731
     else:
@@ -788,7 +796,7 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                 continue
             fix: Dict[str, set] = {}
             for f in fs:
-                eth60 = f["pack"] == "eth" and f["tf"] == "60"
+                eth60 = is_eth(f["pack"]) and f["tf"] == "60"
                 hl, lacked = bool(f.get("hl")), f.get("kind") == "missing"
                 # (HIGH AND LOW) a high / low flag is judged by the vendor's 15m made of its own 5m, never its native 15m
                 fam = HL_FAMILY if hl else NATIVE_FAMILY
@@ -845,7 +853,7 @@ def _refused_flag(f: dict, refused: set) -> bool:
     of its 15m)."""
     if not refused:
         return False
-    if f["pack"] == "eth" and f["tf"] == "60":
+    if is_eth(f["pack"]) and f["tf"] == "60":
         return all((f["sym"], "15", int(f["t"]) + 900 * i) in refused for i in range(4))
     return (f["sym"], f["tf"], int(f["t"])) in refused
 
@@ -927,14 +935,18 @@ def _manifests(get) -> Tuple[Optional[dict], Optional[dict]]:
 
 
 def pack_entries(main: Optional[dict], eth: Optional[dict]) -> List[Tuple[str, str, dict]]:
-    """[(label, tf, manifest entry)] of every pack to compare (COMPARE_TFS) or count (`count_tfs`)."""
+    """[(label, tf, manifest entry)] of every pack to compare (COMPARE_TFS) or count (`count_tfs`): the main and `ext`
+    packs, the extended-hours packs (`eth`) and (2026-12-13) THEIR ext packs (`eth-ext`, the extended-hours manifest's
+    `ext`: the device's y slots, ffseed_eth THE EXT PACKS). Those were never compared, so a late print bars-api took on an
+    ext-universe ticker stayed in the y pack it was built into and the chart repainted when `/api/bars` answered."""
     tfs = COMPARE_TFS + count_tfs()
     out = []
     if main:
         for label, entries in (("main", main.get("tfs") or {}), ("ext", main.get("ext") or {})):
             out += [(label, tf, entries[tf]) for tf in tfs if isinstance(entries.get(tf), dict)]
     if eth:
-        out += [("eth", tf, eth["tfs"][tf]) for tf in tfs if tf != "D" and isinstance(eth["tfs"].get(tf), dict)]
+        for label, entries in (("eth", eth.get("tfs") or {}), (ETH_EXT, eth.get("ext") or {})):
+            out += [(label, tf, entries[tf]) for tf in tfs if tf != "D" and isinstance(entries.get(tf), dict)]
     return out
 
 
