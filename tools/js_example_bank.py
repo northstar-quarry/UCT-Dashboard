@@ -24,6 +24,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import conftest  # noqa: E402,F401 -- the census and the tripwire, before any api.* import
 SEALED_NAME = re.compile(r"600b|ideas-next|N100|HOLDOUT|next-pictures", re.I)
 
 
