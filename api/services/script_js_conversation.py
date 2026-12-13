@@ -1528,6 +1528,36 @@ def short_repair_fits() -> bool:
     return left >= dconv.CALL_MIN_SECONDS and left - dconv.TURN_MARGIN_S >= SHORT_REPAIR_MIN_S
 
 
+#: the problem codes a RUN found (on UCT's made-up check bars): the member's own chart is run too, for the repair's context
+RUN_PROBLEM_CODES = ("throws", "output-breaks", "draws-nothing", "undeclared-setting")
+
+
+def run_context(problem: Any, source: Any, chart: Any, verified: Any) -> Tuple[str, bool]:
+    """``(sentences, chart_ok)`` for a refused program's repair note: where the failing run was made (UCT's made-up
+    check bars), and what the SAME program did on the member's own chart (`door_self_verify.verify_js`, once per source):
+    the chart's own error or finding, or that it ran there. ``chart_ok`` is True only when it ran clean on the chart.
+    ('', False) for a problem no run found (a shape, a safety rule) or anything unreadable. Never raises."""
+    try:
+        code = door_repair_log.problem_code(problem)
+        if code not in RUN_PROBLEM_CODES or not isinstance(source, str):
+            return "", False
+        said = (f"That run was on UCT's {len(_probe_bars())} made-up daily check bars (price near {PROBE_PRICE:g}, each "
+                f"declared data read blank for its first {PROBE_DATA_BLANK} bars, as a short history is).")
+        where = door_self_verify.chart_of(chart)
+        verdict = verified(source) if where else None
+        if verdict is None or not getattr(verdict, "ran", False):
+            return said, False
+        on = door_self_verify._where(verdict.facts) if verdict.facts else f"{where[0]} {where[1]}"
+        if verdict.findings:
+            return (f"{said} On the member's chart ({on}) it " + "; ".join(f.sentence for f in verdict.findings[:3])
+                    + "."), False
+        return (f"{said} On the member's chart ({on}) it ran without that error, so the fault is in what it does on "
+                f"bars like the check bars (a blank read, a short history, a value it divides by): guard that case."), (
+                    code != "undeclared-setting")
+    except Exception:                                   # noqa: BLE001 -- the note never breaks a turn
+        return "", False
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -2031,8 +2061,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["short_repair"] = True
             shape_repaired = True
             hint_notes = " ".join(h[1] for h in hints)
+            # ⭐⭐ (2026-12-13, plan J4 / J5) THE REPAIR GETS THE EXACT ERROR AND WHERE IT WAS SEEN: the made-up check bars,
+            # and the same program run on the member's own chart (`run_context`). A program that fails only on the check
+            # bars and runs clean on the chart is kept as the fallback: a repair that breaks never costs it the build.
+            context, chart_ok = run_context(problem, source, chart, verified)
+            if chart_ok and fallback is None and isinstance(answer, dict) and isinstance(source, str):
+                fallback = (answer, reply, source)
+                trace["js"]["probe_only_problem"] = door_repair_log.problem_code(problem)
             messages = _with_repair(messages, tool_use_id, answer,
-                                    f"[js:shape] {problem}." + (f" {hint_notes}" if hint_notes else ""))
+                                    f"[js:shape] {problem}." + (f" {context}" if context else "")
+                                    + (f" {hint_notes}" if hint_notes else ""))
         if fallback is not None:
             return ship(*fallback)
         # ⭐⭐ (2026-12-12, plan J5) A PROGRAM STILL REFUSED SAYS PRECISELY WHY: what is wrong with it, with the sandbox's

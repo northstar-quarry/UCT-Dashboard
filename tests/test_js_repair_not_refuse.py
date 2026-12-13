@@ -281,3 +281,39 @@ def test_settings_of_removed_parts_go_with_them_set_a_picture_018(door, monkeypa
     client = door(js_writes(MACD, reply="Divergence labels removed."), js_writes(MACD))
     r, js = _turn(monkeypatch, message="remove the divergence labels", prior={"source": with_div, "name": "MACD"})
     assert r["ok"] is True and len(client.calls) == 1 and js["settings_went_with_parts"] == ["piv"]
+
+
+
+# ── (2026-12-13) the repair sees the exact error and where it was seen; a limit is said by name ─────────────────────
+
+THROWS_ON_PROBE = GOOD.replace("return { a: bar.ta.sma(bar.close, bar.input.len) }",
+                               "if (bar.close > 900) throw new Error('boom'); return { a: bar.close }")
+
+
+@needs_engine
+def test_the_repair_gets_the_exact_error_the_check_bars_and_the_members_chart(door, monkeypatch):
+    client = door(js_writes(THROWS_ON_PROBE), js_writes(BROKEN))
+
+    def chart_run(source, message, chart, bars=None):
+        return dsv.Verdict(ran=True, facts={"bars": 260, "sym": "NVDA", "tf": "D"})
+    r, js = _turn(monkeypatch, verify=chart_run)
+    note = _repair_notes(client)[0]
+    assert "boom" in note and "made-up daily check bars" in note and "On the member's chart (260 NVDA" in note
+    assert r["ok"] is True and js["probe_only_problem"] == "throws"     # runs on the chart: a broken repair costs nothing
+
+
+@needs_engine
+def test_CONTROL_a_program_that_also_throws_on_the_chart_is_not_kept(door, monkeypatch):
+    client = door(js_writes(THROWS_ON_PROBE), js_writes(BROKEN))
+
+    def chart_run(source, message, chart, bars=None):
+        return dsv.Verdict(ran=True, facts={"bars": 260, "sym": "NVDA", "tf": "D"},
+                           findings=[dsv.Finding("runtime-error", "", "it stops with an error on these bars (boom)")])
+    r, _ = _turn(monkeypatch, verify=chart_run)
+    assert "it stops with an error on these bars (boom)" in _repair_notes(client)[0]
+    assert r["ok"] is False and "my one repair did not fix it" in r["reason"]          # the last attempt, said
+
+
+def test_an_unserved_read_is_refused_by_name_as_an_honest_limit():
+    reason = jd.refusal_reason("data lists DARKPOOL_PRINTS, which is not a UCT data read; use only the listed ids", True)
+    assert "DARKPOOL_PRINTS" in reason and "does not serve" in reason and "can't stand behind" in reason

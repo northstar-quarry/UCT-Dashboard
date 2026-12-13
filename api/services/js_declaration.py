@@ -309,6 +309,17 @@ _WHY = {
 _DETAIL_CODES = ("throws", "does-not-compile", "output-breaks", "settings-table")
 
 
+#: the safety codes whose problem names the reads at fault: the refusal names them, so the limit is said, never "nothing"
+_READ_CODES = ("unknown-data", "undeclared-data", "symbols", "undeclared-symbol", "timeframes", "undeclared-timeframe")
+_READS_NAMED = re.compile(r"\b(?:data lists|bar\.data reads|bar\.symbol reads|symbols lists|timeframes lists|"
+                          r"reads the timeframe)\s+(.+?)(?:,\s*which|\s+without|:|;|$)")
+
+
+def _named_reads(problem: str) -> str:
+    m = _READS_NAMED.search(problem)
+    return m.group(1).strip().replace("`", "'")[:120] if m else ""
+
+
 def _detail(problem: str) -> str:
     """The sandbox's own words after the door's lead-in (first line, at most 140 characters, no backticks)."""
     tail = problem.split(": ", 1)[1] if ": " in problem else ""
@@ -324,7 +335,7 @@ def refusal_reason(problem: Any, repaired: bool, out_of_time: bool = False) -> s
     text = str(problem or "")
     code = door_repair_log.problem_code(text)
     why = _WHY.get(code) or "it failed my check of the program"
-    detail = _detail(text) if code in _DETAIL_CODES else ""
+    detail = _detail(text) if code in _DETAIL_CODES else _named_reads(text) if code in _READ_CODES else ""
     if detail:
         why = f"{why} ({detail})"
     if out_of_time:
