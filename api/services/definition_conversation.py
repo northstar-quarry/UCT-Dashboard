@@ -18947,8 +18947,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         admission = ((answer or {}).get("script") or {}).get("admission") if answer is not None else None
         not_admitted = isinstance(admission, Mapping) and admission.get("admitted") is False and bool(
             admission.get("missing"))
-        if js_open and (code_paste.asks_to_convert(words) or not_admitted) and another_call_fits() and not (
-                cancelled is not None and cancelled.is_set()):
+        wants_convert = js_open and (code_paste.asks_to_convert(words) or not_admitted)
+        if wants_convert and not code_paste.unproven_convert_allowed():
+            # ⛔⛔ (2026-12-12) AN UNPROVEN CONVERSION IS REFUSED BY NAME (`code_paste.CONVERT_HELD`): no model call, the
+            # paste answered as before H07, and the member who asked is told why
+            trace["pine_convert_held"] = code_paste.CONVERT_HELD_GATE
+        elif wants_convert and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
             trace["pine_converted"] = True
             converted = js(prior=None)
             if converted.get("ok") and isinstance(converted.get("script"), Mapping) and not says_formula_only(converted):
@@ -18957,8 +18961,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 return {**converted, "reply": said,
                         **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
         if answer is not None:
-            if js_open and not trace.get("pine_converted"):
-                said = sc.said_with_line(answer.get("reply"), code_paste.CONVERT_OFFER)
+            line = (code_paste.CONVERT_HELD if trace.get("pine_convert_held") and code_paste.asks_to_convert(words)
+                    else code_paste.CONVERT_OFFER if js_open and not trace.get("pine_converted")
+                    and code_paste.unproven_convert_allowed() else None)
+            if line:
+                said = sc.said_with_line(answer.get("reply"), line)
                 answer = {**answer, "reply": said, "envelope": {**answer["envelope"], "reply": said}}
             return answer
     if pasted is not None:
@@ -18967,7 +18974,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
             return js(prior=None)
-        return script()
+        written = script()
+        if trace.get("pine_convert_held") and code_paste.asks_to_convert(words) and isinstance(written, Mapping) \
+                and isinstance(written.get("reply"), str):
+            said = sc.said_with_line(written.get("reply"), code_paste.CONVERT_HELD)
+            env = written.get("envelope")
+            written = {**written, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+        return written
     # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
     # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
     if prior is not None:
