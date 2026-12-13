@@ -88,6 +88,8 @@ export const WATCH_PATTERNS = Object.freeze([
   // train (W5-T2 x W5-T7/INT): the bundle exports NATIVE_TFS, so timeframes.js is in the closure
   'app/src/components/chart/timeframes.js',
   'app/src/components/chart/builder/authoring/crossContext.json',
+  // D1 (2026-12-12): crossSymbolCode.js asks the data registry (engine/dataRegistry.js), which reads this table
+  'app/src/components/chart/builder/authoring/dataRegistry.json',
   'app/package.json',
   'app/package-lock.json',
   'app/vite.config.js',
