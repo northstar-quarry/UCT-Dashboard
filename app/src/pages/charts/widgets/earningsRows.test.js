@@ -752,11 +752,11 @@ describe('the optional columns', () => {
     expect(extraTracks([])).toEqual({ tracks: '', px: 0, n: 0 })
   })
 
-  it('a result shows its margins, cash flow and the consensus it reported against', () => {
+  it('a result shows its margins and cash flow (its consensus sits under the result itself)', () => {
     expect(col('gross_margin').cell(rep())).toEqual({ text: '70.0%' })
     expect(col('net_margin').cell(rep())).toEqual({ text: '-2.5%' })
     expect(col('free_cash_flow').cell(rep()).tone).toBe('down')
-    expect(col('consensus').cell(rep())).toEqual({ text: '$1.68' })
+    expect(col('consensus')).toBeUndefined()
     expect(col('gross_margin').cell(rep({ gross_margin_pct: null }))).toBeNull()
   })
 
@@ -768,7 +768,6 @@ describe('the optional columns', () => {
     expect(col('revision').cell(est({ eps_30d: null }))).toBeNull()
     expect(col('revision').cell(est({ eps_30d: 0.001 }))).toBeNull()       // no rate off a near-zero base
     expect(col('gross_margin').cell(est({ gross_margin_pct: 50 }))).toBeNull()
-    expect(col('consensus').cell(est())).toBeNull()                       // the EPS column already shows it
   })
 
   it('a result has no range, analysts or revision', () => {

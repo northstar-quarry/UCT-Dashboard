@@ -1,36 +1,59 @@
-"""THE PRE-OPEN RE-READ (2026-12-12): the extended-hours packs devices hold through the next session carry the as-of
-session's LATE prints. On with the extended packs (`FFSEED_ETH_ENABLED=1`); off: `FFSEED_PREOPEN_REREAD=0`.
+"""THE PRE-OPEN RE-READ (2026-12-12): the packs devices hold through the next session carry the as-of session's LATE
+prints. Off: `FFSEED_PREOPEN_REREAD=0`; the main packs' part alone: `FFSEED_PREOPEN_MAIN=0` (the extended packs' part
+runs only with them, `FFSEED_ETH_ENABLED=1`).
 
 WHY (measured Sat 2026-12-12 on the packs as-of Fri 2026-12-11). An extended-hours sweep found 158 of 219 charts that
-painted a bar which later changed were ONE bar: Friday's 16:00 ET, at 5 / 15 / 30 / 60m and 1m. Every local copy (the
-pack, the device's store, the lake) lacked the closing cross `/api/bars` held (CL 1m: 12,091 shares against 257,593;
-BBY 5m: 3,820 against 15,818); Thursday's 16:00 bar matched. bars-api's store took the print at ~22:13 ET
-(`history_changed_since` of the bar), about two hours AFTER the night's pass had read the vendor (from 20:16 ET,
-`ffseed.BUILD_AFTER_MIN`). The worker reads a session ONCE: `ffseed_intraday.complete_session` skips a series it proved
-(`current`), and the late-report re-read (`ffseed_eth.reread_symbols`) reads the PREVIOUS session again only the next
-night. So on every trading day the packs devices load hold the session before as the vendor answered at ~20:16 ET; a
-print reported later disagrees with the server all day (over a weekend, until Monday night). A forced rebuild does not
-help: its session is `current`.
+painted a bar which later changed were ONE bar: Friday's 16:00 ET, at 5 / 15 / 30 / 60m and 1m. Every local copy lacked
+the closing cross `/api/bars` held (CL 1m: 12,091 shares against 257,593; BBY 5m: 3,820 against 15,818); bars-api's
+store took it at ~22:13 ET, about two hours AFTER the night's pass had read the vendor (from 20:16 ET,
+`ffseed.BUILD_AFTER_MIN`). The sweep of build 20261212T2131Z then found the same inside REGULAR hours, in the main packs:
+MU 60m 12-11 14:00 (2,913,758 -> 2,863,758), HYG 15m 14:45 (1,286,378 -> 926,378), NVDA 60m 09:00, TSM 60m 11:00, DELL
+15m 15:30. The worker reads a session ONCE: `ffseed_intraday.complete_session` skips a series it proved (`current`),
+and the late-report re-read (`ffseed_eth.reread_symbols`) reads the PREVIOUS session again only the next night. So on
+every trading day the packs devices load hold the session before as the vendor answered at ~20:16 ET, and a print
+reported later disagrees with the server all day (over a weekend, until Monday night). A forced rebuild does not help:
+its session is `current`.
 
-THE PASS (`reread`), once a session, in that session's quiet gap: from `FFSEED_PREOPEN_AT_MIN` (default 120: 02:00 ET
-on the night after the session) and never with less than `MIN_LEFT_S` before the next session's 04:00 ET extended open
-(the builder loop turns every `FFSEED_LOOP_SECONDS`, 30 min, so a weekday's pass starts 02:00-02:30 ET). For the
-extended packs' own symbols (`ffseed_eth.universe`):
+THE PASS (`reread`), once a session, in that session's quiet gap: from `FFSEED_PREOPEN_AT_MIN` (default 90: 01:30 ET on
+the night after the session; the builder loop turns every 30 min) and never begun with less than the publishes'
+reserve (`reserve_s`) plus `MIN_READ_S` before the next session's 04:00 ET open, and only once the session's main build
+is the one devices hold. Its symbols are the main packs' (`ffseed.universe`, ~3,600) and the extended packs'
+(`ffseed_eth.universe`, the most traded 1,500 of those), MOST TRADED FIRST (`popular`: 20-session dollar volume, the
+extended packs' own order), in chunks of `CHUNK`, each chunk read whole before the next begins:
   * 5m and 15m: the night's own pass again (`complete_session(reask=...)`): ONE request a symbol and timeframe, the
     as-of session alone (no depth, no previous session), the same proofs; 30m / 60m re-derived from the stored 15m.
     A series whose answer equals what the store holds is NOT written (its revision, its history and its proof stay);
   * 1m: ONE read of the as-of session, only for a symbol whose 5m this pass changed and whose stored 1m now falls short
-    of it (the extended 1m pack is held to the proven 5m, `ffseed_eth.minutes_whole`: without the read it would be left
-    out of the pack);
-  * then, only when a row changed, the extended packs are published again (`ffseed_eth.publish`: every timeframe, each
-    with the delta from the build devices hold, so a device downloads the changed bars only).
-Paced at `FFSEED_1M_ETH_PER_MIN` (150/min: the night reads' share of the key, `ffseed_onemin.eth_per_min`), the reads
-stopped `PUBLISH_RESERVE_S` before the open so the publish lands before it.
-COST, per as-of session: 2 reads a symbol (3,000 for the default 1,500 symbols, ~20 min at 150/min) plus one per symbol
-whose 5m changed and whose 1m fell short; zero on a night with nothing to read (weekends and holidays: the one as-of
-session's pass runs once, the night after it, and never again: <DATA_DIR>/ffseed_preopen.json). A pass whose publish
-failed is tried again (at most `MAX_TRIES` turns a session) WITHOUT reading the vendor again. The main packs (regular
-hours) are not rebuilt: the closing cross lies in the 16:00 bucket, after their last.
+    of it (both packs' 1m are held to the 5m: `ffseed_eth.minutes_whole`, the 1m proof `ffseed_onemin.known_complete`,
+    which this pass records again for what it writes);
+  * D (main packs): ONE whole-market daily read (`massive.get_grouped_daily_ohlcv`) says which symbols' stored daily bar
+    of the session differs from the vendor's; only those get ONE daily read of the session (the daily-hole repair's
+    read and write: `massive.get_agg_bars`, `bars_fetch._massive_raw_to_iso`), written where it differs.
+The reads stop at `gap_end - reserve_s()`: a chunk is never begun after it, and a chunk the stop cuts counts what it did
+not reach (`not_reached`; the least traded are the ones left). Then, only where a row changed, the packs are published
+again:
+  * the MAIN build (`ffseed.build_and_publish`, as a gated retry rebuilds a published session) when a REGULAR-hours row
+    or a daily bar of a main-pack symbol changed. One build is one manifest and a pack's trailer must carry its
+    manifest's build (the device engine refuses any other: engine.js `ingest: <tf> holds build ...`), so every main
+    timeframe gets the new build; each carries its delta (`bases_for`: from the build devices held before the session),
+    so a device downloads the bars that moved and a timeframe nothing moved in costs it the delta it would have taken;
+  * the EXTENDED packs (`ffseed_eth.publish`, deltas from the held extended build) when any row of theirs changed.
+
+THE BUDGET (weekday: the gap ends 04:00 ET). Reads are paced at `FFSEED_1M_ETH_PER_MIN` (150/min: the night reads' share
+of the key, `ffseed_onemin.eth_per_min`). The main universe costs 2 x ~3,600 = ~7,200 reads (48 min), plus 1 (the
+whole-market daily), plus one per symbol whose 5m changed and whose 1m fell short, plus one per symbol whose daily
+differs. The main publish was measured on build 20261212T2131Z (as-of 12-11, the full rebuild of a published session):
+21:31:46 -> 21:57:00 ET, 25.2 min for every main and ext pack, of which the uploads with their deltas ("handed over
+(upload, delta)") took 1m 26.8 s, 5m 21.7 s, 15m 24.3 s, 30m 22.1 s, 60m 21.9 s, D 66.9 s: reserved `MAIN_PUBLISH_S`
+(30 min). The extended publish is bounded by its own read deadline (270 s), child grace (45 s) and delta window
+(330 s): reserved `ETH_PUBLISH_S` (8 min). With `OPEN_MARGIN_S` (12 min) the reads stop at 03:10 ET. Begun at 01:30 to
+02:00 ET (the loop's turn) they have 70 to 100 min: 10,500 to 15,000 reads, the whole main universe plus up to 3,300
+1m and daily re-reads (weekends and holidays: hours to spare). Begun as late as `due` allows (03:00 ET) they have 10
+min: 1,500 reads, the most traded ~700 symbols.
+COST per as-of session: ~7,200 reads + 1 + the 1m and daily re-reads; nothing more on the nights between (weekends and
+holidays: the one as-of session's pass runs once, the night after it, and never again: <DATA_DIR>/ffseed_preopen.json).
+A pass whose publish failed is tried again (at most `MAX_TRIES` turns a session) WITHOUT reading the vendor again, and
+publishes only what it has not published yet.
 """
 from __future__ import annotations
 
@@ -51,22 +74,39 @@ log = logging.getLogger(__name__)
 _STATE_FILE = "ffseed_preopen.json"
 #: turns of the builder loop a session may spend (counted before the work: a crash inside one is spent)
 MAX_TRIES = 2
-#: never begun with less than this before the next session's 04:00 ET open
-MIN_LEFT_S = 30 * 60
-#: the reads stop this long before the open: the extended build (its 270 s read, ffseed_eth) and the uploads
-PUBLISH_RESERVE_S = 12 * 60
+#: the publishes end at least this long before the next session's 04:00 ET open
+OPEN_MARGIN_S = 12 * 60
+#: the main build and publish (measured 25.2 min on 20261212T2131Z, see THE BUDGET)
+MAIN_PUBLISH_S = 30 * 60
+#: the extended build and publish (its 270 s read, 45 s grace, the 330 s delta window)
+ETH_PUBLISH_S = 8 * 60
+#: never begun with less than this much reading left
+MIN_READ_S = 10 * 60
+#: symbols read whole (5m, 15m, 30m / 60m, 1m, D) before the next ones begin
+CHUNK = 100
 #: changed rows named in the pass's log
 SAMPLES = 8
+INTRADAY_TFS = ("1",) + tuple(ffseed.GATED_TFS)
 _runs: Dict[str, int] = {}
 
 
+def main_enabled() -> bool:
+    return os.environ.get("FFSEED_PREOPEN_MAIN", "1").strip() != "0"
+
+
 def enabled() -> bool:
-    return ffseed_eth.enabled() and os.environ.get("FFSEED_PREOPEN_REREAD", "1").strip() != "0"
+    return (os.environ.get("FFSEED_PREOPEN_REREAD", "1").strip() != "0" and intraday.enabled()
+            and (main_enabled() or ffseed_eth.enabled()))
 
 
 def at_min() -> int:
-    """ET minute of the night after the session from which the pass may run (default 120: 02:00)."""
-    return min(24 * 60 - 1, max(0, ffseed._int_env("FFSEED_PREOPEN_AT_MIN", 120)))
+    """ET minute of the night after the session from which the pass may run (default 90: 01:30)."""
+    return min(24 * 60 - 1, max(0, ffseed._int_env("FFSEED_PREOPEN_AT_MIN", 90)))
+
+
+def reserve_s() -> int:
+    """What the publishes need before the open: the margin, the main build's, the extended build's (when on)."""
+    return OPEN_MARGIN_S + (MAIN_PUBLISH_S if main_enabled() else 0) + (ETH_PUBLISH_S if ffseed_eth.enabled() else 0)
 
 
 def start_ts(asof: date) -> int:
@@ -79,7 +119,7 @@ def _path() -> str:
 
 
 def load_state() -> dict:
-    """{"asof", "tries", "read", "changed", "done"} of the newest session the pass ran for, or {}."""
+    """{"asof", "tries", "read", "changed": {"main", "eth"}, "published": {...}, "done"} of the newest session, or {}."""
     try:
         with open(_path(), encoding="ascii") as f:
             st = json.load(f)
@@ -110,23 +150,37 @@ def _tries(st: dict, iso: str) -> int:
 
 
 def due(now: Optional[datetime] = None) -> Optional[date]:
-    """The as-of session whose pass should run now, or None: on, its hour come, its quiet gap open with `MIN_LEFT_S` to
-    spare, not done nor out of turns, and its extended packs the ones devices hold. Local checks first: the bucket is
-    read only inside the window."""
+    """The as-of session whose pass should run now, or None: on, its hour come, its quiet gap open with the publishes'
+    reserve and `MIN_READ_S` to spare, not done nor out of turns, and its main build the one devices hold. Local checks
+    first: the bucket is read only inside the window."""
     if not enabled():
         return None
     now = now or datetime.fromtimestamp(time.time(), ffseed.ET)
     ts = now.timestamp()
     asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
-    if ts < start_ts(asof) or intraday.cannot_run(asof, ts) is not None or intraday.gap_end(asof) - ts < MIN_LEFT_S:
+    if (ts < start_ts(asof) or intraday.cannot_run(asof, ts) is not None
+            or intraday.gap_end(asof) - ts < reserve_s() + MIN_READ_S):
         return None
     iso, st = asof.isoformat(), load_state()
     if (st.get("asof") == iso and st.get("done")) or _tries(st, iso) >= MAX_TRIES:
         return None
-    held = ffseed_eth._held()
+    held = ffseed._read_published_manifest()
     if not held or str(held.get("asof") or "") != iso:
-        return None                     # its extended packs are not out (ffseed_eth.run_due's to publish)
+        return None                     # the session's own build is not out: the night's work is not done
     return asof
+
+
+def popular(asof: date, symbols: Iterable[str]) -> List[str]:
+    """`symbols`, upper case, the most traded first (20-session average dollar volume, `ffseed_eth.universe`'s order);
+    those the store holds no dollar volume of last, alphabetically."""
+    syms = sorted({str(s).upper() for s in symbols if s})
+    try:
+        from api.services import bars_sqlite
+        dv = bars_sqlite.avg_dollar_volume_bulk(20, int((asof + timedelta(days=1)).strftime("%Y%m%d")),
+                                                int((asof - timedelta(days=45)).strftime("%Y%m%d")))
+    except Exception:  # noqa: BLE001 - an order only: never a reason for the pass not to run
+        dv = {}
+    return sorted(syms, key=lambda s: (-float(dv.get(s) or 0.0), s))
 
 
 def _same(r: tuple, b: dict) -> bool:
@@ -143,17 +197,23 @@ def _same(r: tuple, b: dict) -> bool:
         return False
 
 
+def _key(tf: str, b: dict) -> int:
+    """The stored key of an answer's bar: unix seconds intraday, YYYYMMDD for a daily bar ('YYYY-MM-DD')."""
+    return int(str(b["t"]).replace("-", "")) if tf == "D" else int(b["t"])
+
+
 def differing(sym: str, tf: str, rows: List[dict]) -> List[Tuple[dict, Optional[tuple]]]:
-    """[(answer bar, the stored row at its instant or None)] of the bars the store does not hold as answered."""
-    from api.services import bars_sqlite
+    """[(answer bar, the stored row at its key or None)] of the bars the store does not hold as answered."""
+    from api.services import bars_corrections, bars_sqlite
     if not rows:
         return []
-    ts = [int(b["t"]) for b in rows]
-    lo, hi = min(ts), max(ts)
-    held = {int(r[0]): r for r in bars_sqlite.get_bars_before(sym, tf, len(rows) + 64, hi) if int(r[0]) >= lo}
+    ks = [_key(tf, b) for b in rows]
+    lo, hi = min(ks), max(ks)
+    with bars_corrections.raw_reads():     # the rows AS STORED: a published correction is not the vendor's answer
+        held = {int(r[0]): r for r in bars_sqlite.get_bars_before(sym, tf, len(rows) + 64, hi) if int(r[0]) >= lo}
     out = []
-    for b in rows:
-        r = held.get(int(b["t"]))
+    for b, k in zip(rows, ks):
+        r = held.get(k)
         if r is None or not _same(r, b):
             out.append((b, r))
     return out
@@ -162,13 +222,15 @@ def differing(sym: str, tf: str, rows: List[dict]) -> List[Tuple[dict, Optional[
 def minutes_short(sym: str, asof: date) -> bool:
     """Does the stored 1m of `asof`'s extended session hold less than the stored 5m in any 5m bucket (the extended 1m
     pack's own test, `ffseed_eth.minutes_whole`)?"""
-    from api.services import bars_fetch, bars_sqlite
+    from api.services import bars_corrections, bars_fetch, bars_sqlite
     lo, hi = (int(x) for x in bars_fetch._session_window(asof, "eth"))
-    fives = [r for r in bars_sqlite.get_bars_before(sym, "5", 256, hi - 1) if int(r[0]) >= lo]
+    with bars_corrections.raw_reads():
+        fives = [r for r in bars_sqlite.get_bars_before(sym, "5", 256, hi - 1) if int(r[0]) >= lo]
+        ones = bars_sqlite.get_bars_before(sym, "1", 1280, hi - 1) if fives else []
     if not fives:
         return False
     vol: Dict[int, float] = {}
-    for r in bars_sqlite.get_bars_before(sym, "1", 1280, hi - 1):
+    for r in ones:
         if int(r[0]) >= lo:
             k = int(r[0]) // 300 * 300
             vol[k] = vol.get(k, 0.0) + float(r[5] or 0)
@@ -176,19 +238,67 @@ def minutes_short(sym: str, asof: date) -> bool:
                for r in fives)
 
 
-def reread(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
-    """See THE PASS. Never raises for a symbol. `changed`: the series written, by timeframe."""
-    syms = [str(s).upper() for s in (symbols if symbols is not None else ffseed_eth.universe(asof)) if s]
+def _grouped(asof: date) -> dict:
+    """{TICKER: {o, h, l, c, v}}: the vendor's daily bars of the session, the whole market in one read ({} on a fault)."""
+    from api.services import massive
+    return massive.get_grouped_daily_ohlcv(asof.isoformat(), adjusted=True) or {}
+
+
+def daily_differs(sym: str, asof: date, g: Optional[dict]) -> bool:
+    """Does the whole-market answer show `sym`'s daily bar of the session other than the store holds it (its volume in
+    whole shares, its close)? Not in the answer: nothing says it changed."""
+    from api.services import bars_corrections, bars_sqlite
+    if not g:
+        return False
+    ymd = int(asof.strftime("%Y%m%d"))
+    with bars_corrections.raw_reads():     # as stored: a corrected daily would read as changed every night
+        rows = bars_sqlite.get_bars_before(sym, "D", 1, ymd)
+    r = rows[-1] if rows and int(rows[-1][0]) == ymd else None
+    if r is None:
+        return True
+    try:
+        if int(r[5] or 0) != int(float(g.get("v") or 0)):
+            return True
+        x, y = float(r[4]), float(g["c"])
+        return abs(x - y) > 1e-6 * max(1.0, abs(x), abs(y))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _read_daily(sym: str, asof: date) -> List[dict]:
+    """The vendor's daily bar of the session as the daily-hole repair reads it (bars_fetch `_kick_daily_hole_repair`)."""
+    from api.services import bars_fetch, massive
+    iso = asof.isoformat()
+    return [b for b in bars_fetch._massive_raw_to_iso(massive.get_agg_bars(sym, iso, iso), sym) if b["t"] == iso]
+
+
+def _store_daily(sym: str, rows: List[dict]) -> int:
+    """...and writes it."""
+    from api.services import bars_sqlite
+    return int(bars_sqlite.put_bars(sym, "D", rows, date_tf=True) or 0)
+
+
+def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optional[Iterable[str]] = None,
+           eth: Optional[Iterable[str]] = None) -> dict:
+    """See THE PASS. Never raises for a symbol. `changed`: {"main": a regular-hours row or a daily bar of a main-pack
+    symbol changed, "eth": a row of an extended-pack symbol changed}; `covered` of `of` symbols were read whole."""
+    main_set = {str(s).upper() for s in (main if main is not None else (ffseed.universe() if main_enabled() else ()))}
+    eth_set = {str(s).upper() for s in (eth if eth is not None
+                                        else (ffseed_eth.universe(asof) if ffseed_eth.enabled() else ()))}
+    syms = [str(s).upper() for s in symbols] if symbols is not None else popular(asof, main_set | eth_set)
     t0 = time.time()
-    budget = intraday.gap_end(asof) - t0 - PUBLISH_RESERVE_S
-    if budget <= 0:
+    stop_at = intraday.gap_end(asof) - reserve_s()
+    if stop_at - t0 <= 0:
         return {"skipped": "too near the next session's open"}
     pace = onemin.Pacer(onemin.eth_per_min())
     lock = threading.Lock()
-    tfs = ("1",) + tuple(ffseed.GATED_TFS)
+    tfs = INTRADAY_TFS + ("D",)
     changed: Dict[str, set] = {tf: set() for tf in tfs}
+    regular: set = set()                # symbols with a changed regular-hours row or daily bar: the main packs'
     rows_changed = dict.fromkeys(tfs, 0)
     samples: List[str] = []
+    totals: Dict[str, Dict[str, int]] = {}
+    n = {"requests": 0, "covered": 0, "not_reached": 0, "1m_asked": 0, "1m_failed": 0, "d_asked": 0, "d_failed": 0}
 
     def fetch(sym, tf, frm, to):
         pace.take()
@@ -198,66 +308,121 @@ def reread(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
         with lock:
             changed[tf].add(sym)
             rows_changed[tf] += len(diff)
+            if tf == "D" or any(ffseed.is_rth_bar(int(b["t"])) for b, _r in diff):
+                regular.add(sym)
             for b, r in diff[: max(0, SAMPLES - len(samples))]:
-                samples.append(f"{sym} {tf}m {datetime.fromtimestamp(int(b['t']), ffseed.ET).strftime('%m-%d %H:%M')} "
-                               f"v {int(r[5]) if r else None} -> {int(float(b.get('v') or 0))}")
+                at = (str(b["t"]) if tf == "D"
+                      else datetime.fromtimestamp(int(b["t"]), ffseed.ET).strftime("%m-%d %H:%M"))
+                samples.append(f"{sym} {tf} {at} v {int(r[5]) if r else None} -> {int(float(b.get('v') or 0))}")
 
     def store(sym, tf, rows, checked):
         diff = differing(sym, tf, rows)
         if not diff:
             return len(rows)            # held as answered: nothing written, the series' revision (and proof) stands
-        n = intraday._store(sym, tf, rows, checked)
-        if n:
+        w = intraday._store(sym, tf, rows, checked)
+        if w:
             note(sym, tf, diff)
-        return n
+        return w
 
     base_tfs = intraday.tf_roles()[0]
-    st = intraday.complete_session(asof, syms, fetch=fetch, store=store, depth=dict.fromkeys(base_tfs, 0), reread=(),
-                                   reask=syms, deadline=budget)
-    if st.get("skipped"):
-        return {"skipped": st["skipped"]}
-    one = {"asked": 0, "rows": 0, "failed": 0, "not_reached": 0}
-    proved: Dict[str, list] = {}
-    stop_at, (day_lo, _day_hi) = t0 + budget, intraday.day_bounds(asof)
-    for sym in sorted(changed["5"]):
-        if time.time() > stop_at:
-            one["not_reached"] += 1
-            continue
+    grouped: dict = {}
+    if main_set:
+        pace.take()
+        n["requests"] += 1
         try:
-            if not minutes_short(sym, asof):
-                continue
-            pace.take()
-            checked = time.time()
-            rows = onemin._fetch(sym, asof, asof)
-            one["asked"] += 1
-            diff = differing(sym, "1", rows)
-            n = onemin._store(sym, rows, checked) if diff else 0
-            if n:
-                note(sym, "1", diff)
-                one["rows"] += int(n)
-                if any(int(b["t"]) >= day_lo for b in rows):
-                    proved[sym] = [int(onemin._store_rev(sym)), float(checked)]   # the 1m pass's own proof (THE PROOF)
-        except Exception as e:  # noqa: BLE001 - one symbol never stops the pass
-            log.info("[ffseed-preopen] %s 1m failed: %s", sym, type(e).__name__)
-            one["failed"] += 1
+            grouped = _grouped(asof)
+        except Exception:  # noqa: BLE001 - no whole-market answer: no daily bar is read again
+            grouped = {}
+        if not grouped:
+            log.warning("[ffseed-preopen] %s: the whole-market daily read answered nothing: no daily bar is read again",
+                        asof)
+    proved: Dict[str, list] = {}
+    day_lo = intraday.day_bounds(asof)[0]
+    for i in range(0, len(syms), CHUNK):
+        part = syms[i:i + CHUNK]
+        if time.time() >= stop_at:
+            n["not_reached"] += len(syms) - i
+            break
+        st = intraday.complete_session(asof, part, fetch=fetch, store=store, depth=dict.fromkeys(base_tfs, 0),
+                                       reread=(), reask=part, deadline=max(1.0, stop_at - time.time()))
+        if st.get("skipped"):
+            n["not_reached"] += len(syms) - i
+            n["skipped"] = st["skipped"]                 # type: ignore[assignment]
+            break
+        n["requests"] += int(st.get("requests") or 0)
+        for tf, c in (st.get("tfs") or {}).items():
+            acc = totals.setdefault(tf, {})
+            for k, v in c.items():
+                if v:
+                    acc[k] = acc.get(k, 0) + int(v)
+        cut = max([int(((st.get("tfs") or {}).get(tf) or {}).get("not_reached", 0)) for tf in base_tfs] or [0])
+        for sym in part:
+            if time.time() >= stop_at:
+                break
+            if sym in changed["5"]:
+                # 1m: the 5m changed and the stored minutes may now fall short of it
+                try:
+                    if minutes_short(sym, asof):
+                        pace.take()
+                        checked = time.time()
+                        rows = onemin._fetch(sym, asof, asof)
+                        n["1m_asked"] += 1
+                        n["requests"] += 1
+                        diff = differing(sym, "1", rows)
+                        if diff and onemin._store(sym, rows, checked):
+                            note(sym, "1", diff)
+                            if any(int(b["t"]) >= day_lo for b in rows):
+                                proved[sym] = [int(onemin._store_rev(sym)), float(checked)]   # the 1m pass's proof
+                except Exception as e:  # noqa: BLE001 - one symbol never stops the pass
+                    log.info("[ffseed-preopen] %s 1m failed: %s", sym, type(e).__name__)
+                    n["1m_failed"] += 1
+            if sym in main_set and grouped:
+                # D: the whole-market answer shows the stored daily bar other than the vendor's
+                try:
+                    if daily_differs(sym, asof, grouped.get(sym)):
+                        pace.take()
+                        rows = _read_daily(sym, asof)
+                        n["d_asked"] += 1
+                        n["requests"] += 1
+                        diff = differing(sym, "D", rows)
+                        if diff and _store_daily(sym, rows):
+                            note(sym, "D", diff)
+                except Exception as e:  # noqa: BLE001
+                    log.info("[ffseed-preopen] %s D failed: %s", sym, type(e).__name__)
+                    n["d_failed"] += 1
+        n["covered"] += len(part) - cut
+        n["not_reached"] += cut
     if proved:
         led = onemin.load_complete(asof)
         led["symbols"].update(proved)
         onemin.save_complete(led)
-    return {"symbols": len(syms), "requests": int(st.get("requests") or 0) + one["asked"],
-            "changed": {tf: len(v) for tf, v in changed.items() if v}, "rows_changed": rows_changed,
-            "samples": samples, "one": one, "secs": round(time.time() - t0, 1),
-            "tfs": {tf: {k: v for k, v in (st.get("tfs") or {}).get(tf, {}).items() if v}
-                    for tf in ffseed.GATED_TFS}}
+    eth_changed = any(changed[tf] & eth_set for tf in INTRADAY_TFS)
+    return {"of": len(syms), **n, "changed": {"main": bool(regular & main_set), "eth": bool(eth_changed)},
+            "series_changed": {tf: len(v) for tf, v in changed.items() if v}, "rows_changed": rows_changed,
+            "samples": samples, "secs": round(time.time() - t0, 1), "tfs": totals}
+
+
+def _publish_main(asof: date) -> dict:
+    """The main build again, as a gated retry rebuilds a published session (`ffseed.retry_gated`)."""
+    from api.services import ffseed_parallel
+    ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
+    try:
+        with ffseed_parallel.nightly_packs():
+            m = ffseed.build_and_publish(asof=asof)
+    finally:
+        ffseed._building.clear()
+    ffseed.note_refused(asof, m)
+    return m
 
 
 def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
-    """One turn for `asof`: the reads (unless an earlier turn made them), then the publish when a row changed. A turn is
-    counted before its work, in this process and in the file, so a crash or a failed write never makes it unbounded."""
+    """One turn for `asof`: the reads (unless an earlier turn made them), then each publish a changed row calls for and
+    no earlier turn made, the main build first. A turn is counted before its work, in this process and in the file, so
+    a crash or a failed write never makes it unbounded."""
     iso, st = asof.isoformat(), load_state()
     n = _tries(st, iso) + 1
     if st.get("asof") != iso:
-        st = {"asof": iso, "read": False, "changed": False, "done": False}
+        st = {"asof": iso, "read": False, "changed": {}, "published": {}, "done": False}
     _runs[iso] = st["tries"] = n
     save_state(st)
     out: dict = {"asof": iso, "try": n}
@@ -267,16 +432,27 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
         if got.get("skipped"):
             log.warning("[ffseed-preopen] %s: the re-read did not run (%s)", iso, got["skipped"])
             return out
-        st["read"], st["changed"] = True, bool(got["changed"])
+        st["read"], st["changed"] = True, dict(got["changed"])
         save_state(st)
-    if st.get("changed"):
-        if time.time() >= intraday.gap_end(asof) - 60:
-            log.warning("[ffseed-preopen] %s: the next session opens: the extended packs are NOT published again "
-                        "(the next night's late-report re-read carries the rows)", iso)
-            out["published"] = None
-        else:
-            m = ffseed_eth.publish(asof, ffseed._read_published_manifest() or {})
-            out["published"] = m["build"]
+    pub = st.setdefault("published", {})
+    gap_end = intraday.gap_end(asof)
+    for part, need, publish in (
+            ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof)),
+            ("eth", ETH_PUBLISH_S, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {}))):
+        if not (st["changed"].get(part) and not pub.get(part)):
+            continue
+        if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):
+            continue
+        if gap_end - time.time() < need + OPEN_MARGIN_S:
+            log.warning("[ffseed-preopen] %s: too near the open to publish the %s packs again (the next night's "
+                        "late-report re-read carries the rows)", iso, part)
+            pub[part] = "too-late"
+            save_state(st)
+            continue
+        m = publish()
+        pub[part] = m["build"]
+        out.setdefault("published", {})[part] = m["build"]
+        save_state(st)
     st["done"] = True
     save_state(st)
     log.info("[ffseed-preopen] %s", out)
@@ -289,5 +465,5 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
         asof = due(now)
         return run(asof) if asof is not None else None
     except Exception:  # noqa: BLE001 - the packs devices hold are untouched by a failure here
-        log.exception("[ffseed-preopen] failed (devices keep the night's extended packs)")
+        log.exception("[ffseed-preopen] failed (devices keep the night's packs)")
         return None

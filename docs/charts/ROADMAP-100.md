@@ -58,6 +58,10 @@ ours, and every other miss seen, explained and owned.
    (app/src/data/deviceStore/piece.js, `localStorage uct.deviceStore.piece = 1`, default off). A piece is 18 ms warm
    at the edge and ~300 ms cold, against 60-990 ms for `/api/bars` on the same symbols, so a cold piece beats the
    network only sometimes: prewarming the pieces at the edge after each build is what makes it a <= 60 ms path.
+   (12-12, stacked on #5122) The typed text's top name already reads the device urgently at every keystroke
+   (typedLocal.js), so its piece is asked from the keystroke; at the 4-fetch cap the newest guess now takes the
+   oldest other symbol's place, and background reads (list neighbours, a hovered row) start a low-priority piece
+   without waiting for it (1 at a time, 24 per 5 min).
 4. **Main-thread cost on multi-chart.** 8-linked typed switches are at p50 59 ms: React render, layout effects and
    `setData` scale with the rows held. Next lever: view-sized rows and coalesced commits (perf/linked8-view).
 5. **Bars rewritten after the close.** Late prints and vendor aggregate replacements change closed live-built bars
@@ -86,12 +90,18 @@ above. The other 12 fall into four groups:
 - Scheduled sweeps on this PC under the heavy lock: closed market nightly and once in market hours daily, both
   sessions, popular and wide lists. Each run writes its ledger; `sumsweep.py` compares it with the last run.
 - A daily field digest from real members; any day under target raises an alert with its slowest switches.
+  Built 12-12 (flag `CHART_FIELD_DIGEST`, off): `api/services/chart_field_digest.py`, read at admin
+  `GET /api/admin/charts/daily` (`field_digest`); a day under target is one WARNING in the ops alert feed
+  (`GET /api/admin/bars/alerts`, never paged) and is kept in the stored digest.
 - Every rig proves it can fail (`--inject staged|candle|blank`) before its numbers count.
 
 **P2. Data correctness as an invariant, not a cleanup.**
 - Every night: pack reconcile compares every packed key with bars-api, the vendor arbitrates the largest
   differences, and both stores take the vendor's bar (undo-logged). The daily flag count is published, and the
   target is 0 after arbitration.
+  Built 12-12 (flag `CHART_DATA_INVARIANT`, off; bars-api): one row per as-of session in
+  `chart_data_invariant.json` (unexplained after arbitration, one-writer totals, settle / spike counts), read at
+  `GET /api/admin/charts/daily` (`data_invariant`).
 - Breakers stay: a pack with too many flags publishes nothing rather than a wrong repair.
 - End state: one writer for closed bars, so the two stores cannot disagree.
 
@@ -108,9 +118,7 @@ above. The other 12 fall into four groups:
 - bars-api restarts on about half of all merges (watch paths `api/**`, whole-frontend build). Its stored build
   command is now Python deps only (12-12), but the shared `railway.json` overrides it until 2027-01-01. #5103 gives
   bars-api its own `railway.bars.json`, and bars-api's config path then moves to it. Later: split its import closure.
-- A device that once ran out of room waits **3 days** (`NO_ROOM_RETRY_MS`) before it even reads the manifest
-  again, so a member whose disk was briefly full paints old packs for days. Fix: retry as soon as the free space
-  estimate clears the margin (checked at each recheck), and count such devices in the field digest.
+- ✅ DONE 12-12 (#5113): no-room devices re-measure at each recheck (estimate clears `headroom`; browser disk refusals back off 6/12/24/48/72 h), counted as `ds` `held:no-room`.
 - Desktop app runs in the sweep (parity).
 - A low-end device tier: a 4x CPU-throttled sweep and the `deviceMemory < 8` path checked.
 
