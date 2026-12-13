@@ -6,6 +6,7 @@
 // `IndicatorStudio` renders from it, `dockText.test.js` compares it with what the door sent for every kind of turn, and the
 // eval's digest reads it. ⛔ No React, no state: a pure function of the entry.
 import { NOT_RUN_HEADLINE } from '../runsHere'
+import { foldReply } from './foldReply'
 import { consolidatedNotes, friendlyRefusal, plainLines, plainText, splitDoesNot } from './plainWords'
 
 /** Did UCT's own check run this on bars? The answer's facts say so (`verified`); the sentence is for an answer kept from before. */
@@ -45,12 +46,12 @@ export function doorNotes(t, reply = '') {
 /**
  * @param {object} t  a transcript entry of the assistant's side
  * @param {{current?: boolean, words?: string}} ctx  `current`: the build the card under it shows; `words`: the member's ask
- * @returns {{meaning: string, text: string[], notIncluded: string[], notes: string[], steps: object[], choices: string[], tone: string|null}}
- *   in the order the dock draws them: `text`, `notIncluded`, `notes`, `steps` (buttons), and `meaning` on the card below;
+ * @returns {{meaning: string, text: string[], more: string, notIncluded: string[], notes: string[], steps: object[], choices: string[], tone: string|null}}
+ *   in the order the dock draws them: `text`, `more` (the rest of a long reply, folded under it: `foldReply.js`), `notIncluded`, `notes`, `steps` (buttons), and `meaning` on the card below;
  *   `choices` are a question's answers, which the dock draws as buttons over the box
  */
 export function dockText(t, { current = false, words = '' } = {}) {
-  const out = { meaning: '', text: [], notIncluded: [], notes: [], steps: [], choices: [], tone: null }
+  const out = { meaning: '', text: [], more: '', notIncluded: [], notes: [], steps: [], choices: [], tone: null }
   if (!t) return out
   if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
     const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words, kind: t.kind })
@@ -65,7 +66,8 @@ export function dockText(t, { current = false, words = '' } = {}) {
     // "not run on a chart yet" is untrue of a script UCT's own check ran
     const head = (t.lines || [])[0] || ''
     const line = head === NOT_RUN_HEADLINE && uctRanIt(t) ? '' : plainText(head)
-    return { ...out, text: lead ? [lead] : [], notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
+    const f = foldReply(lead)
+    return { ...out, text: f.text ? [f.text] : [], more: f.more, notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {
     const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
@@ -75,9 +77,10 @@ export function dockText(t, { current = false, words = '' } = {}) {
     const said = typeof t.said === 'string' ? t.said : ''
     const { lead, doesNot } = splitDoesNot(said)
     const { meaning, rest } = saidParts(said)
-    const shown = current ? rest : lead
+    const f = current ? foldReply(rest, meaning.length) : foldReply(lead)
+    const shown = f.text
     const own = lead || plainText((t.lines || [])[0] || 'Updated your indicator.')
-    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
+    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: f.more, notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
   }
   // undo, offer settled, saved, flip, opened: the pipeline's own short lines
   return { ...out, text: plainLines(t.lines).slice(0, 3) }
@@ -86,6 +89,6 @@ export function dockText(t, { current = false, words = '' } = {}) {
 /** The same as one block of text, for a reader that has no dock: the card's meaning first, as the eye meets it. */
 export function dockPlain(t, ctx) {
   const d = dockText(t, ctx)
-  return [d.meaning, ...d.text, d.notIncluded.length ? `Not included: ${d.notIncluded.join('; ')}.` : '', ...d.notes,
+  return [d.meaning, ...d.text, d.more ? `[Folded. The member sees this only after pressing "More about this": ${d.more}]` : '', d.notIncluded.length ? `Not included: ${d.notIncluded.join('; ')}.` : '', ...d.notes,
     d.steps.length || d.choices.length ? `[Buttons: ${[...d.steps.map((s) => s.label), ...d.choices].join(' | ')}]` : ''].filter(Boolean).join('\n')
 }

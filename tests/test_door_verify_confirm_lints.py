@@ -118,7 +118,7 @@ def test_THE_LINT_a_guide_drawn_at_a_setting_reads_it():
     assert door_lints.inert_settings("js", JS_LEVEL.replace("price: 61.8", 'price: "hi"')) == []
 
 
-JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['EV-FRL-D0'], symbols: ['SPY'], timeframes: [],\n"
+JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['FRED:DGS10'], symbols: ['SPY'], timeframes: [],\n"
             "  outputs: { x: { type: 'line' } }, compute(bar) { return { x: bar.symbol('SPY', 'close') } } })")
 
 
@@ -126,12 +126,12 @@ def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane
     from api.services import alert_user_series as aus
     asked = {}
     monkeypatch.setattr(aus, "_script_read_fns", lambda d, definition: asked.setdefault("reads", definition) and {"k": 1})
-    monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"EV-FRL-D0": object()})
+    monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"FRED:DGS10": object()})
     monkeypatch.setattr(aus, "_script_reads_supply", lambda definition, fns, rows, tf: {"symbols": ["SPY"], "read": len})
-    monkeypatch.setattr(aus, "_script_data_supply", lambda fns, rows, tf, sym: {"EV-FRL-D0": [None] * len(rows)})
+    monkeypatch.setattr(aus, "_script_data_supply", lambda fns, rows, tf, sym: {"FRED:DGS10": [None] * len(rows)})
     kw = dsv.js_supply(JS_READS, "AAPL", "D")(LONG[:300])
-    assert asked["reads"]["compute"] == {"symbols": ["SPY"], "timeframes": [], "data": ["EV-FRL-D0"]}
-    assert kw["reads"]["symbols"] == ["SPY"] and len(kw["data_columns"]["EV-FRL-D0"]) == 300
+    assert asked["reads"]["compute"] == {"symbols": ["SPY"], "timeframes": [], "data": ["FRED:DGS10"]}
+    assert kw["reads"]["symbols"] == ["SPY"] and len(kw["data_columns"]["FRED:DGS10"]) == 300
     assert dsv.js_supply("indicator({ compute(bar) { return {} } })", "AAPL", "D")(LONG) == {}   # CONTROL: none declared
 
     def refuse(d, definition):

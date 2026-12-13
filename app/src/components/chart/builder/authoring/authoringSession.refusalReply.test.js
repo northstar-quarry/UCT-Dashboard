@@ -31,7 +31,7 @@ afterEach(() => vi.restoreAllMocks())
 describe('diag 614fe0d: a refusal no repair follows', () => {
   it('says what was refused and one next step, and the model\'s "built" text is never the reply', async () => {
     const st = newAuthoringState()
-    const d = slowDoor(51_000)
+    const d = slowDoor(65_000)
     const out = await modelTurn(st, () => st, 'A 10 EMA, candles green', { gateCtx: CTX, converse: d.converse })
     expect(d.asked).toHaveLength(1)
     const entry = out.entries[0]

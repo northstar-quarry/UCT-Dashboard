@@ -28,7 +28,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import indicator_support
 from api.services import pine_capabilities
@@ -1722,7 +1722,38 @@ _VERSION_LINE = re.compile(r"\s*//\s*@version\s*=\s*([0-9]+)\s*$")
 _DECLARATION = re.compile(r"^\s*(indicator|study|strategy|library)\s*\(", re.M)
 
 
-def script_problem(pine: Any, strategy: bool = False) -> Optional[str]:
+#: ⭐⭐ (2026-12-12, pine_edit-006) THE VERSIONS A MEMBER'S OWN SCRIPT MAY DECLARE. The engine reads v6 as it reads v5, but this
+#: look wanted v5 of everything: a pasted v6 script (TradingView's default today) was never taken as written but rewritten
+#: into v5 by the model, a change to one was told to become v5, and a member who asked for v6 read "UCT's charts run v5".
+MEMBER_VERSIONS = ("5", "6")
+_SAID_VERSION = re.compile(r"(?:\b(?:pine(?:\s*script)?\s*)?v(?:ersion)?\s*\.?\s*|@version\s*=\s*)([1-6])\b(?![.\d])", re.I)
+_TO_VERSION = re.compile(r"\b(?:to|into|in|as|use|using)\s+(?:the\s+)?(?:new(?:est)?\s+|latest\s+)?(?:pine(?:\s*script)?\s*)?"
+                         r"(?:v(?:ersion)?\s*\.?\s*|//\s*@version\s*=\s*)([1-6])\b(?![.\d])", re.I)
+
+
+def version_of(pine: Any) -> Optional[str]:
+    """The version a script's own first line declares, or None."""
+    lines = pine.splitlines() if isinstance(pine, str) else []
+    found = _VERSION_LINE.match(lines[0]) if lines else None
+    return found.group(1) if found else None
+
+
+def wanted_version(words: Any, source: Any = None) -> str:
+    """"6" when the member's own words ask for Pine v6 ("convert this v4 script to v6"), or say no version and their script
+    (``source``) is v6; else "5", what the assistant writes. ``words`` are theirs alone, never a pasted script's."""
+    text = words if isinstance(words, str) else ""
+    asked = _TO_VERSION.findall(text) or _SAID_VERSION.findall(text)
+    if asked:
+        return "6" if asked[-1] == "6" else "5"
+    return "6" if version_of(source) == "6" else "5"
+
+
+V6_TASK = ("\n\nTHIS SCRIPT IS PINE v6. Rule 1's `//@version=5` does not apply to it: its first line is `//@version=6`, and UCT's "
+           "charts run v6, so never say otherwise. Every other rule holds. In v6 a `bool` is never `na`, `and` / `or` stop at "
+           "the first side that settles them, a number is not read as a `bool`, and `transp=` is gone (`color.new`).")
+
+
+def script_problem(pine: Any, strategy: bool = False, versions: Sequence[str] = ("5",)) -> Optional[str]:
     """The server's first look at a script the assistant wrote: None when it may go to the
     browser's engine, else one sentence saying what is wrong (sent back to the assistant for a
     repair, never shown to a member as a verdict).
@@ -1737,8 +1768,8 @@ def script_problem(pine: Any, strategy: bool = False) -> Optional[str]:
         return f"the script is {len(pine):,} characters; the most is {SCRIPT_MAX_CHARS:,}"
     first_line = pine.splitlines()[0] if pine.splitlines() else ""
     version = _VERSION_LINE.match(first_line)
-    if version is None or version.group(1) != "5":
-        return "the first line must be `//@version=5`"
+    if version is None or version.group(1) not in versions:
+        return f"the first line must be `//@version={versions[0]}`"
     declared = _DECLARATION.search(pine)
     # ⭐ 2026-11-26 (coordinator ruling 1, step 2): on a STRATEGY request the script declares `strategy(...)`, and the
     # browser's gate (`builder/authoring/strategyGate.js`) decides what the broker serves of it. Nowhere else.
