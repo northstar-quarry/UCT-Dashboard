@@ -17,17 +17,18 @@ const boot = (opts = {}) => {
 }
 
 describe('the piece switch', () => {
-  it('is OFF by default; "1" on, "0" off, anything else the default', () => {
+  it('is ON by default; "1" on, "0" off, anything else the default', () => {
     expect(PIECES_KEY).toBe('uct.deviceStore.piece')
-    expect(PIECES_DEFAULT).toBe(false)
+    expect(PIECES_DEFAULT).toBe(true)
     const at = (v) => piecesOn({ read: () => v })
-    expect(at(null)).toBe(false)
+    expect(at(null)).toBe(true)
     expect(at('1')).toBe(true)
     expect(at('0')).toBe(false)
-    expect(at('true')).toBe(false)
+    expect(at('true')).toBe(true)
     expect(piecesOn({ dflt: true, read: () => null })).toBe(true)
     expect(piecesOn({ dflt: true, read: () => '0' })).toBe(false)
-    expect(piecesOn({ read: () => { throw new Error('no storage') } })).toBe(false)
+    expect(piecesOn({ read: () => { throw new Error('no storage') } })).toBe(true)
+    expect(piecesOn({ dflt: false, read: () => null })).toBe(false)
   })
 
   it('on: every read carries piece: true (the leader waits for it only on an urgent one)', () => {
