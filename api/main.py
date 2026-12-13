@@ -8332,6 +8332,30 @@ async def lifespan(app: FastAPI):
         except Exception as _e_dpeod:
             print(f"[startup] darkpool EOD summary job skip: {_e_dpeod}")
 
+        # -- Dark pool: SECTOR ROTATION card to Discord (2026-12-12) ------------
+        # Which GICS sectors + subsectors GAINED or LOST share of single-name
+        # dark-pool flow over 21 sessions vs the prior 21, with a pace percentile
+        # against each sector's own last 126 sessions, the driver ticker and
+        # breadth. Deliberately NOT a size ranking -- Technology is the largest
+        # sector every week, so ranking by size prints the same card every time.
+        # WEEKLY on purpose: a 21-session window barely moves day to day, so a
+        # daily post would restate the same rotation five times a week. Fires
+        # Friday 20:20 ET, after the 20:15 EOW card, so the channel reads
+        # EOD -> EOW -> rotation.
+        # SELF-GATED: run_sector_rotation is a no-op unless
+        # DARKPOOL_SECTORS_ENABLED=1, so registering this is dark.
+        try:
+            from api.darkpool_sectors import run_sector_rotation as _dp_sectors
+            _scheduler.add_job(
+                _dp_sectors,   # defaults: force=False, post=True
+                trigger=CronTrigger(day_of_week="fri", hour=20, minute=20, timezone=_ET),
+                id="darkpool_sectors", max_instances=1, replace_existing=True,
+                misfire_grace_time=3600)
+            print("[startup] darkpool SECTOR ROTATION scheduled (Fri 20:20 ET) — "
+                  "dark until DARKPOOL_SECTORS_ENABLED=1")
+        except Exception as _e_dpsec:
+            print(f"[startup] darkpool sector rotation job skip: {_e_dpsec}")
+
         # -- Dark pool: nightly-ingest startup catch-up (2026-07-27) ------------
         # APScheduler here has no jobstore, so a 19:20 ET run missed because the
         # pod was mid-redeploy (or down) at fire time is LOST — misfire_grace only

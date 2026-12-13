@@ -54,7 +54,8 @@ from fastapi.concurrency import run_in_threadpool
 from collections import OrderedDict
 from api.darkpool_db import (
     insert_csv_rows, stream_csv, get_available_dates,
-    get_stats, prune_old_data, clear_all, get_ticker_prints, get_ticker_zones
+    get_stats, prune_old_data, clear_all, get_ticker_prints, get_ticker_zones,
+    get_sector_flows,
 )
 from api.darkpool_aggregator import (
     get_aggregated as get_aggregated_payload,
@@ -279,6 +280,79 @@ async def darkpool_eod_summary(
     from api import darkpool_eod
     res = await run_in_threadpool(
         darkpool_eod.run_eod_summary, force=True, post=bool(post), weekly=bool(weekly))
+    if not post and res.get("png"):
+        return Response(content=res["png"], media_type="image/png",
+                        headers=_DARKPOOL_NO_CACHE_HEADERS)
+    res.pop("png", None)
+    return JSONResponse(res)
+
+
+# ── Dark Pool sector / subsector rotation ────────────────────────────────────
+# Named PERIODS, not a free `days`, so the card and the page can never disagree
+# about what "1M" means. Values are trading SESSIONS; get_sector_flows resolves
+# them against the dates actually in the table.
+_SECTOR_PERIODS = {"1W": 5, "1M": 21, "3M": 63}
+_SECTOR_CACHE: dict = {}
+_SECTOR_TTL = 600.0          # 10 min — the table only changes on the nightly ingest
+_SECTOR_CACHE_MAX = 24
+
+
+@router.get("/sector-flows")
+async def darkpool_sector_flows(
+    period: str = Query(default="1M", description="1W | 1M | 3M"),
+    top_sectors: int = Query(default=12, ge=1, le=40, alias="topSectors"),
+    top_subsectors: int = Query(default=6, ge=1, le=20, alias="topSubsectors"),
+    _auth: dict = Depends(require_flow_user),
+):
+    """Dark-pool notional grouped by GICS sector and subsector (industry) over
+    the period, against the preceding equal-length window.
+
+    ⚠️ NON-DIRECTIONAL: a dark-pool print is a cross, so these are notional
+    TRADED in a sector, not money flowing into it.
+
+    ⚠️ Funds are NOT in the sector ranking — the vendor hands index ETFs a bogus
+    GICS sector, so including them would credit SPY-scale notional to a real
+    sector. They are returned under `funds`; equities the feed ships with no
+    sector at all land in `unclassified`, so the parts still reconcile.
+    """
+    p = (period or "1M").upper().strip()
+    if p not in _SECTOR_PERIODS:
+        raise HTTPException(status_code=400,
+                            detail=f"period must be one of {sorted(_SECTOR_PERIODS)}")
+    key = (p, top_sectors, top_subsectors)
+    now = time.time()
+    hit = _SECTOR_CACHE.get(key)
+    if hit and hit[0] > now:
+        return JSONResponse(hit[1], headers=_DARKPOOL_NO_CACHE_HEADERS)
+    try:
+        from api.darkpool_sectors import _extra_fund_tickers
+        payload = await run_in_threadpool(
+            get_sector_flows, _SECTOR_PERIODS[p],
+            extra_fund_tickers=_extra_fund_tickers(),
+            top_sectors=top_sectors, top_subsectors=top_subsectors)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"sector-flows failed: {e}")
+    payload["period"] = p
+    _SECTOR_CACHE[key] = (now + _SECTOR_TTL, payload)
+    if len(_SECTOR_CACHE) > _SECTOR_CACHE_MAX:
+        for k in [k for k, (exp, _) in list(_SECTOR_CACHE.items()) if exp <= now]:
+            _SECTOR_CACHE.pop(k, None)
+        while len(_SECTOR_CACHE) > _SECTOR_CACHE_MAX:
+            _SECTOR_CACHE.pop(next(iter(_SECTOR_CACHE)), None)
+    return JSONResponse(payload, headers=_DARKPOOL_NO_CACHE_HEADERS)
+
+
+@router.get("/sector-card")
+async def darkpool_sector_card(
+    post: int = Query(default=0, description="0 = preview the PNG, 1 = post to Discord"),
+    _auth: dict = Depends(require_flow_admin),
+):
+    """Build the Sector Rotation card. `post=0` returns the PNG inline for
+    preview (open in a browser while signed in); `post=1` posts it to Discord.
+    Bypasses DARKPOOL_SECTORS_ENABLED — a manual trigger is always allowed."""
+    from api import darkpool_sectors
+    res = await run_in_threadpool(
+        darkpool_sectors.run_sector_rotation, force=True, post=bool(post))
     if not post and res.get("png"):
         return Response(content=res["png"], media_type="image/png",
                         headers=_DARKPOOL_NO_CACHE_HEADERS)
