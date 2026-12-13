@@ -103,9 +103,9 @@ export function applySpans(source, spans, value = '0.0') {
  * THE PARTIAL RUN'S PROGRAM: peel the refused statements until the engine's host lane compiles it, recording every span.
  * `{ok, spans, steps, stuck}`; `ok` only when the final program is a host-lane document.
  */
-export function peelToCompile(source, cap = PEEL_CAP) {
-  const spans = []
-  let program = String(source)
+export function peelToCompile(source, cap = PEEL_CAP, from = []) {
+  const spans = [...from]
+  let program = applySpans(String(source), spans)
   const started = Date.now()
   for (let step = 0; step < cap; step += 1) {
     if (Date.now() - started > PEEL_BUDGET_MS) return { ok: false, spans, steps: step, stuck: 'budget' }
@@ -130,6 +130,38 @@ export function peelToCompile(source, cap = PEEL_CAP) {
     if (!changed) return { ok: false, spans, steps: step, stuck: 'no-progress' }
   }
   return { ok: false, spans, steps: cap, stuck: 'cap' }
+}
+
+/**
+ * A partial run whose RUN (not its compile) withholds some plots by name: those plot calls are peeled too, on every
+ * bar set, until every set computes or nothing more can be taken out. Taking a plot call out changes no other value (a
+ * plot has no effect but its own drawing; a handle it binds is tainted like any peeled binding). Mutates `peel`.
+ */
+export function peelRunRefusals(source, peel, sets, rounds = 8) {
+  for (let r = 0; r < rounds && peel.ok; r++) {
+    const program = applySpans(source, peel.spans, '0.0')
+    const lines = new Set()
+    for (const set of sets) {
+      const e = engineColumns(program, set)
+      if (e.skip) for (const l of e.lines || []) lines.add(l)
+    }
+    if (!lines.size) return peel
+    const rows = String(source).split(/\r?\n/)
+    let changed = false
+    for (const l of lines) {
+      if (peel.spans.some((sp) => l >= sp.start && l <= sp.end)) continue
+      const { start, end } = statementSpanOf(program, l, bindingNameOf)
+      const b = bindingNameOf(rows[start - 1] || '')
+      peel.spans.push({ start, end, binding: b ? { indent: b.indent, name: b.name } : null, run: true })
+      changed = true
+    }
+    if (!changed) return peel
+    // what the taken-out plots leave refused (a `fill` of a plot handle) is peeled as any refusal is
+    const again = peelToCompile(source, PEEL_CAP, peel.spans)
+    Object.assign(peel, { ok: again.ok, spans: again.spans, steps: peel.steps + again.steps,
+      stuck: again.ok ? null : `run-peel:${again.stuck}` })
+  }
+  return peel
 }
 
 /** The engine's outputs of a compiled program, each with its SOURCE LINE: `[{key, kind, line, title}]`, or null. */
@@ -160,7 +192,14 @@ function engineColumns(program, set) {
   } catch (err) {
     return { skip: 'compute-threw', why: String((err && err.message) || err).slice(0, 200) }
   }
-  if (!out || !Array.isArray(out.outputs)) return { skip: (out && out.refusal && out.refusal.code) || 'refused' }
+  if (!out || !Array.isArray(out.outputs)) {
+    // the run refuses whole when ONE plot is withheld (`headlessCompute`: never a partial result); it names the plots,
+    // and their source lines let the partial run take those plot calls out too (`peelRunRefusals`)
+    const keys = out && out.refusal && Array.isArray(out.refusal.plots) ? out.refusal.plots
+      : (out && out.refusal && out.refusal.plots && typeof out.refusal.plots === 'object' ? Object.keys(out.refusal.plots) : [])
+    const lines = keys.map((k) => (outputs.find((o) => o.key === k) || {}).line).filter(Number.isInteger)
+    return { skip: (out && out.refusal && out.refusal.code) || 'refused', lines }
+  }
   // ⭐ each paint's colour on every bar, through the binder's own `paintColoursFor` (the function the chart draws with,
   // the one the vendor harness grades), shifted as the chart draws it (`paintRenderColours`)
   const columns = columnsFrom(out)
@@ -492,6 +531,7 @@ function proveInner(Q, req, t0) {
   }
   // THE PARTIAL RUN, peeled once on the original source
   const peel = peelToCompile(pine)
+  if (peel.ok) peelRunRefusals(pine, peel, sets)
   const taint = peel.ok ? taintOf(pine, peel.spans) : { ok: false, tainted: new Set() }
   const programA = peel.ok ? applySpans(pine, peel.spans, '0.0') : null
   const programB = peel.ok ? applySpans(pine, peel.spans, SENTINEL_B) : null
@@ -512,6 +552,7 @@ function proveInner(Q, req, t0) {
   const variantRun = (v) => {
     if (variantRuns.has(v.name)) return variantRuns.get(v.name)
     const vp = peelToCompile(v.pine)
+    if (vp.ok) peelRunRefusals(v.pine, vp, sets)
     let out
     if (!vp.ok) out = { ok: false, stuck: vp.stuck }
     else {
