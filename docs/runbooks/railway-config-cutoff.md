@@ -78,11 +78,19 @@ is in `SERVICES`, so `--apply --service econ-ingest` stores exactly those.
 `npm install && npm run build`), so the "reads no file" list above is out of date for it. It never serves
 the frontend (`api.bars_api_main` never imports `api.main`), so `railway.bars.json` is `railway.json` with
 the build command `pip install -r requirements.txt` and nothing else changed
-(`test_the_bars_api_file_is_the_shared_file_with_a_pip_only_build` pins that). Railway reads it once
-bars-api's config path (Settings, Config-as-code) is `/railway.bars.json`. Its stored build command was
-set to the same on 2026-12-12, so the cutover on 2027-01-01 changes nothing for it. Its stored watch
-paths still name `railway.json`, so a change to `railway.json` still redeploys bars-api, while a change
-to `railway.bars.json` alone doesn't.
+(`test_the_bars_api_file_is_the_shared_file_with_a_pip_only_build` pins that). Its stored build command was
+set to the same on 2026-12-12, so the cutover on 2027-01-01 changes nothing for it.
+
+⛔ **Railway does not read `railway.bars.json` (measured 2026-12-13).** Setting bars-api's Config-as-code
+path (Settings) to `/railway.bars.json` is silently dropped: the setting is deprecated and cannot be opted
+into. So bars-api BUILDS FROM THE ROOT `railway.json`, and `railway.bars.json` is only the file
+`tools/railway_stored_settings.py --apply --service bars-api` stores its settings from.
+
+**Watch paths (2026-12-13).** bars-api's stored watch paths are the exact files it can run, computed by
+`tools/bars_api_closure.py` and written to `railway.bars.json`'s `build.watchPatterns`;
+`tests/test_bars_api_closure.py` fails when the two disagree. Because bars-api builds from `railway.json`,
+the list includes `railway.json`: a change to its start command, build command or health check restarts
+bars-api. After any change to the list, run `--apply --service bars-api`: Railway uses its STORED list.
 
 ## The tool
 

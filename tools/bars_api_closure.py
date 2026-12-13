@@ -52,6 +52,10 @@ WHAT COUNTS AS AN IMPORT. Every `import` / `from ... import` (module level, in a
 imports, `importlib.import_module("<literal>")` and `__import__("<literal>")`; importing `a.b.c` also runs
 `a/__init__.py` and `a/b/__init__.py`. Imports under `if TYPE_CHECKING:` never run and are left out.
 
+CONFIG FILES. bars-api builds from the root `railway.json` (Railway drops a Config-as-code path of
+`/railway.bars.json`), so `railway.json` is watched; `railway.bars.json` is watched as the file its stored
+settings are applied from. See `BUILD_FILES`.
+
 DATA FILES. A tracked non-Python file under `api/` is watched when its file name appears in a string literal
 of a module in the closure (`"massive_trade_conditions.json"`); a file under `tools/` or `scripts/` when a
 whole string literal names it. That over-approximates (an unrelated literal with the same name adds a file);
@@ -73,10 +77,13 @@ from dataclasses import dataclass, field
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = "api.bars_api_main"
 CONFIG = "railway.bars.json"
-#: Files outside the import graph that shape bars-api's image or its settings. `railway.json` is not here:
-#: bars-api is built from `railway.bars.json`, which `tests/test_railway_stored_settings.py` requires to equal
-#: `railway.json` except for its build section (so a change to one deploy setting is a change to both).
-BUILD_FILES = ("requirements.txt", "nixpacks.toml", "runtime.txt", CONFIG)
+#: Files outside the import graph that shape bars-api's image or its settings.
+#: ⛔ `railway.json` IS one of them (coordinator, 2026-12-13): bars-api's Config-as-code path cannot be set to
+#: `/railway.bars.json` (Railway silently drops that setting: deprecated, no opt-in), so bars-api BUILDS FROM
+#: THE ROOT `railway.json`, and a change to its start command, build command or health check there must
+#: restart bars-api. `railway.bars.json` stays too: it is the file `tools/railway_stored_settings.py --apply`
+#: stores bars-api's settings (and these watch paths) from, and its twin rail keeps it equal to `railway.json`.
+BUILD_FILES = ("requirements.txt", "nixpacks.toml", "runtime.txt", "railway.json", CONFIG)
 _DYNAMIC_SELF = ("globals", "vars", "locals")
 
 #: Every call in code bars-api can run that names its target at run time (`getattr(x, name)`,

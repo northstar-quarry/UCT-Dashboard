@@ -550,6 +550,17 @@ LANE_KINDS: tuple[str, ...] = (
 CHANGING_KINDS: tuple[str, ...] = ("gained", "lost", "shifted", "closed-silent")
 
 
+def _told_differently(address: str, f_value: float, c_value: float) -> bool:
+    """Would the member be told a different figure? (2026-12-12) The closed lane judges the chart's UNROUNDED
+    number (`alert_series.closed_column`) and the forming lane its 2-decimal delivery form, so on one bar the two
+    differ by under half a unit of the delivery's last place: compared at the figure the notification PRINTS
+    (`format_alert_value`), and beyond ``VALUE_EPS`` only where the address prints no fixed precision."""
+    told_f, told_c = ev.format_alert_value(address, f_value), ev.format_alert_value(address, c_value)
+    if told_f is not None and told_c is not None:
+        return told_f != told_c
+    return abs(float(f_value) - float(c_value)) > VALUE_EPS
+
+
 def _lane_pair(alert: dict, bars: list, now_epoch: float) -> dict:
     """Both shipped lanes, same bars, same instant. Never `diagnose()`."""
     out: dict = {"id": alert.get("id"), "sym": alert.get("sym"),
@@ -588,7 +599,7 @@ def _lane_pair(alert: dict, bars: list, now_epoch: float) -> dict:
         out["kind"] = "lost"
     elif c_trig and not f_trig:
         out["kind"] = "gained"
-    elif abs(float(f_value) - float(c_value)) > VALUE_EPS:
+    elif _told_differently(out["address"], f_value, c_value):
         out["kind"] = "shifted" if f_trig else "quiet-but-different"
     else:
         out["kind"] = "identical"

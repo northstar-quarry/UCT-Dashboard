@@ -686,6 +686,18 @@ def _history_scale(tier1: dict, tier2: dict) -> dict | None:
     return {"rev": rev, "eps": _median(ratios("eps_actual"))}
 
 
+#: Sales this far from the forecast measure something else (fee revenue against total, a half year
+#: against a quarter, a milestone payment): no surprise is computed and no beat or miss is counted.
+SALES_SURPRISE_RANGE = (0.6, 1.67)
+
+
+def _other_definition(actual, estimate) -> bool:
+    if not actual or not estimate or estimate <= 0 or actual <= 0:
+        return False
+    lo, hi = SALES_SURPRISE_RANGE
+    return not lo <= actual / estimate <= hi
+
+
 def _other_sales(row: dict, filed: dict | None) -> bool:
     a, b = row.get("revenue_actual"), (filed or {}).get("revenue_actual")
     return bool(a and b and abs(a / b - 1) > 0.02)
@@ -1161,6 +1173,8 @@ def _build(sym: str) -> dict:
             sp, sa, note = _surprise(q.get("eps_actual"), q.get("eps_estimate"), eps=True)
             q["eps_surprise_pct"], q["eps_surprise_abs"], q["eps_surprise_note"] = sp, sa, note
             rp, ra, rnote = _surprise(q.get("revenue_actual"), q.get("revenue_estimate"), eps=False)
+            if _other_definition(q.get("revenue_actual"), q.get("revenue_estimate")):
+                rp, ra, rnote = None, None, "definition_differs"
             q["rev_surprise_pct"], q["rev_surprise_abs"], q["rev_surprise_note"] = rp, ra, rnote
         else:
             q["eps_surprise_pct"] = q["eps_surprise_abs"] = None

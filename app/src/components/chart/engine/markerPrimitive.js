@@ -26,6 +26,7 @@
 import { formatCompact, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
 import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
+import { marks } from './alertMarks.js'
 
 /** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
  *  twelve. The four go to LWC's own markers exactly as before; every other shape is drawn by a series primitive
@@ -199,7 +200,9 @@ export function createGlyphPrimitive() {
  *  agree on every column this engine actually produces. Where they differ — a
  *  NEGATIVE number — `> 0` is the safer half: `plotarrow` (the one call whose
  *  sign is its meaning) would otherwise mark its down-arrows as up-events. */
-const marks = (v) => Number.isFinite(v) && v > 0
+// (2026-12-12) the ONE predicate, shared with the alert lane's chart rule (`alertMarks.js`), so an alert on a
+// marker and the marker itself can never disagree about which bars carry it
+export { marks }
 
 /**
  * The markers one plot draws.
