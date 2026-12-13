@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from api.services import door_lints, door_self_verify as dsv
+from api.services import ask_parts, door_lints, door_self_verify as dsv
 from api.services import house_gallery_builds, script_conversation, script_js_conversation, worked_examples
 
 GALLERY = house_gallery_builds.load()
@@ -36,6 +36,8 @@ def _good_builds():
 CHECKS = {
     "lints": lambda lane, words, build, reply, tf: door_lints.lints(lane, build, words),
     "offered_parts": lambda lane, words, build, reply, tf: dsv.offered_parts(reply, words),
+    # (2026-12-13, rank 6) a listed part the JavaScript program names nowhere (`ask_parts.missing`, the parts checklist)
+    "missing": lambda lane, words, build, reply, tf: ask_parts.missing(build, words) if lane == "js" else [],
     "missing_conditions": lambda lane, words, build, reply, tf: dsv.missing_conditions(
         build.get("ops") if isinstance(build, dict) else build, words, tf),
 }

@@ -94,7 +94,9 @@ def test_CONTROL_a_chart_with_no_symbol_is_told_nothing_about_one():
         assert "chart shows" not in text and dc.CHART_SYMBOL_LINE not in text
 
 
-def test_THE_RAIL_the_javascript_lane_builds_in_one_call_told_the_rule(conv, clean_env, model, lane):
+def test_THE_RAIL_the_javascript_lane_builds_in_one_call_told_the_rule(conv, clean_env, model, lane, monkeypatch):
+    # (2026-12-13) the program written here is a stand-in, not the ask's build: the parts checklist (`ask_parts`) is off
+    monkeypatch.setenv("DOOR_PARTS_CHECKLIST", "off")
     client = model([emits(FORMULA_DECLINES), js_writes()])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True, accepts=ACCEPTS_JS)
     js = lane_calls(client, sjs.TOOL_NAME)

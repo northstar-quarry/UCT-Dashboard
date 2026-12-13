@@ -35,7 +35,11 @@ STOP = frozenset("""about above after again also always another back based below
 chart colour color could daily different draw drawn each either every first from give have into just keep last like line lines
 make mark more most much only other over pane panes plot plus price same separate should show some such than that their them
 then there these they this those under until when where whenever which while will with would your output outputs indicator
-script value values please want""".split())
+script value values please want latest newest current recent runs start starts started ends extend extends extending""".split())
+#: (2026-12-13) a clause that is a condition, a constraint ("nothing is drawn before that bar") or an instruction for the reply ("if earnings dates are not available", "say so in
+#: the label") is never judged as a part: it names no output, drawing or setting of its own
+_NOT_A_PART = re.compile(r"^(?:if|unless|otherwise|else|when|whenever|in case|and say|say|tell me|explain|nothing|never|no|not|"
+                         r"without|(?:it |and )?(?:does not|doesn't|do not|don't|should not|shouldn't|must not))\b", re.I)
 #: the program's spellings of a word a trader writes out
 _SPELLED = {"percent": ("pct", "%"), "average": ("sma", "ema", "avg", "ma("), "moving": ("sma", "ema", "ma("),
             "volume": ("vol",), "background": ("bg", "bgcolor"), "shade": ("background", "bg", "fill", "box"),
@@ -113,7 +117,7 @@ def missing(source: Any, message: Any, prior: Any = None, picture: Any = None) -
         for k, part in enumerate(parts):
             others = {_stem(w) for j, ws in enumerate(words) if j != k for w in ws}
             own = [w for w in words[k] if _stem(w) not in others] or words[k]
-            if len(set(words[k])) < MIN_PART_WORDS or any(_in_code(w, code) for w in own):
+            if _NOT_A_PART.match(part) or len(set(words[k])) < MIN_PART_WORDS or any(_in_code(w, code) for w in own):
                 continue
             # a name the program spells by its initials: "Chaikin money flow" is `cmf`
             if re.search(r"\b" + "".join(w[0] for w in words[k]) + r"\b", code):
