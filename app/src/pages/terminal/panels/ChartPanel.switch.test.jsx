@@ -23,6 +23,8 @@ vi.mock('../../../data/barStore/prefetch', () => ({
   warmTypedSymbol: net, warmTypedCandidates: net, prepareTypedDaily: net, deviceWarm,
 }))
 vi.mock('../../../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
+// (2026-12-13) the stock chart's double buffer reads the chart settings it proves a flip against: no request here
+vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: {} }) }))
 vi.mock('../../../components/chart/engine/serverCompute', () => ({ columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {} }))
 vi.mock('../../../components/StockChart', () => ({ default: function Chart(p) {
   st.renders += 1
