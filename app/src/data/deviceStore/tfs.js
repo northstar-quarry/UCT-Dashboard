@@ -130,12 +130,21 @@ export const ETH_TFS = Object.freeze(['5', '60', '15', '30', '1'])
 export const ethSlot = (tf) => `e${tf}`
 export const isEthSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 101 && ETH_TFS.includes(slot.slice(1))
 export const ETH_SLOTS = Object.freeze(ETH_TFS.map(ethSlot))
-/** A slot beside the main files: an ext pack's or an extended-hours pack's. */
-export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot)
-/** The timeframe a slot's FILE is written in ('e5' and 'x5' -> '5'). */
-export const packTfOf = (slot) => (isEthSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
+/**
+ * ⭐ THE EXTENDED-HOURS EXT PACKS (2026-12-13): the extended-hours rows of the ext universe (api/services/ffseed_eth.py THE EXT
+ * PACKS, their manifest's `ext`), as an ext pack mirrors a main one: a SECOND FILE beside 'e5' under its own slot ('y5':
+ * `y5.<gen>.pack`). A page still asks for 'e5'; the engine reads the extended-hours pack first, then this one, and only
+ * while the page's ext packs are on. ⛔ THE MAIN ONES FIRST: these come after them, and give up their room first.
+ */
+export const ethExtSlot = (tf) => `y${tf}`
+export const isEthExtSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 121 && ETH_TFS.includes(slot.slice(1))
+export const ETH_EXT_SLOTS = Object.freeze(ETH_TFS.map(ethExtSlot))
+/** A slot beside the main files: an ext pack's or an extended-hours pack's (or an extended-hours ext pack's). */
+export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot) || isEthExtSlot(slot)
+/** The timeframe a slot's FILE is written in ('e5', 'y5' and 'x5' -> '5'). */
+export const packTfOf = (slot) => (isEthSlot(slot) || isEthExtSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
 /** Every slot a file may be held under. */
-export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS])
+export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS, ...ETH_EXT_SLOTS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS

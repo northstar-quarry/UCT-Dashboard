@@ -5,6 +5,8 @@
 // alert lane can offer it (#5161). It is never drawn, so it has NO colour or width setting: #5161 gave each one
 // "<title> colour" / "<title> width" in the settings dialog, settings for something that never shows. These rails hold
 // the fix both ways, and that a document saved with those two settings still validates and runs.
+// The same holds for every hidden COLOUR column the run mints (a line coloured bar by bar, a candle's prices and
+// colours): they used to be offered as "out4 colour" / "out4 width", settings named after an internal key.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 import { memberPaneDefinition, __forceRuntimeLaneForTests } from './memberPaneDefinition'
@@ -88,5 +90,58 @@ describe('a hidden alertcondition column has no style settings', () => {
       expect(Array.from(a[p.key])).toEqual(Array.from(b[p.key]))
       expect(Array.from(b[p.key]).some((v) => v === 1)).toBe(true)
     }
+  })
+})
+
+const COLOURED = [
+  '//@version=5',
+  "indicator('Coloured')",
+  'r = ta.rsi(close, 14)',
+  "plot(r, 'rsi', color = r > 50 ? color.green : color.red, linewidth = 2)",
+  'plotcandle(open, high, low, close, "bars", color = close > open ? color.teal : color.orange)',
+  '',
+].join('\n')
+const mintColoured = () => {
+  __forceRuntimeLaneForTests(true)
+  const r = memberPaneDefinition({ source: COLOURED, id: 'u_alertcols002', name: 'Coloured' })
+  expect(r.ok, r.reason || '').toBe(true)
+  expect(r.definition.compute.kind).toBe('runtime')
+  return r.definition
+}
+
+describe('a hidden colour column has no style settings of its own', () => {
+  it('no setting is named after a hidden column; the drawn rows keep theirs', () => {
+    const def = mintColoured()
+    const hidden = def.plots.filter((p) => p.hidden === true)
+    expect(hidden.length).toBeGreaterThan(0)                         // the colour (and candle) columns are there
+    const inputKeys = new Set((def.inputs || []).map((i) => i.key))
+    for (const p of hidden) {
+      expect(String(p.color).startsWith('$')).toBe(false)
+      expect(String(p.width).startsWith('$')).toBe(false)
+      expect(inputKeys.has(`${p.key}Color`) || inputKeys.has(`${p.key}Width`)).toBe(false)
+      expect(isSettinglessColumn(p)).toBe(true)
+    }
+    for (const label of (def.inputs || []).map((i) => String(i.label))) expect(label).not.toMatch(/^out\d+ (colour|width)$/)
+    const drawn = def.plots.filter((p) => p.hidden !== true)
+    expect(drawn.length).toBeGreaterThan(0)
+    for (const p of drawn) expect(String(p.width).startsWith('$')).toBe(true)  // CONTROL: a drawn row keeps its width setting
+    expect(validateDefinition(def).errors || []).toEqual([])
+  })
+
+  it('a document SAVED with settings on its colour columns still validates and computes the same columns', () => {
+    const fresh = mintColoured()
+    const old = JSON.parse(JSON.stringify(fresh))
+    for (const p of old.plots.filter((x) => x.hidden === true)) {
+      p.color = `$${p.key}Color`
+      p.width = `$${p.key}Width`
+      old.inputs.push({ key: `${p.key}Color`, type: 'color', label: `${p.key} colour`, default: '#2962FF' },
+        { key: `${p.key}Width`, type: 'int', label: `${p.key} width`, default: 1, min: 1, max: 4, step: 1 })
+    }
+    expect(validateDefinition(old).errors || []).toEqual([])
+    const ctx = { tf: '5', newestBarIsForming: false, historyFromListing: true }
+    const a = computeRuntimeColumns(old, ROWS, ctx, { now: () => 0, incremental: false })
+    resetRuntimeSessions(); resetRuntimeLedgers()
+    const b = computeRuntimeColumns(fresh, ROWS, ctx, { now: () => 0, incremental: false })
+    for (const k of Object.keys(fresh.compute.outputs)) expect(Array.from(a[k] || [])).toEqual(Array.from(b[k] || []))
   })
 })

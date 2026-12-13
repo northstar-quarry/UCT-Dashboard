@@ -343,13 +343,14 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
    *  server that publishes none answers 404: nothing. */
-  async function _ingestEth(manifestUrl) {
+  // `ext`: this ingest may ask for EXT packs (the page's switch, data saver): their ext packs too (engine.ingestEth)
+  async function _ingestEth(manifestUrl, ext = true) {
     const url = new URL('eth/latest.json', manifestUrl).href
     const r = await fetchFn(url, { credentials: 'same-origin', cache: 'no-cache' })
     if (!r.ok) return []
     const m = await r.json()
     if (!engine || !m || m.v !== 1 || m.kind !== 'ffseed' || m.session !== 'eth' || !m.build || !m.tfs) return []
-    return engine.ingestEth(m, { base: url })
+    return engine.ingestEth(m, { base: url, ext })
   }
 
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
@@ -555,7 +556,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
       if (useEth) {
         ethLoading = true
-        try { rest.push(...await _ingestEth(manifestUrl)) } catch { /* the next re-check asks again */ } finally { ethLoading = false }
+        try { rest.push(...await _ingestEth(manifestUrl, useExt)) } catch { /* the next re-check asks again */ } finally { ethLoading = false }
       }
       return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
@@ -641,7 +642,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // pack's read is answered exactly when it was before the ext pack existed
     const ext = req.ext !== false
     const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
-    if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
+    // (an extended-hours slot too, 2026-12-13: its ext pack, tfs.ethExtSlot, for a symbol its own pack does not hold)
+    if (ext && (EXT_TFS.includes(String(req.tf)) || isEthSlot(String(req.tf))) && syms.some((s) => !engine.inMain(s, req.tf))) {
       try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
       if (!engine) return null
     }

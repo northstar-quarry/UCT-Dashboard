@@ -98,15 +98,15 @@ import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 
 import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
-  ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf } from './tfs'
+  ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf, ethExtSlot, isEthExtSlot } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 import { pieceFileOf, PIECE_TFS, PIECES_MAX, PIECES_MAX_BYTES, PIECE_TTL_MS, PIECE_WANTED } from './piece'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
 // (a slot: a timeframe, or 'x' + a stored timeframe for its EXT pack, tfs.js)
-// (...or 'e' + an intraday one for its extended-hours pack)
-const NAME_RE = /^(x?(?:1|5|15|30|60|D)|e(?:1|5|15|30|60)|W|M)\.(\d+)\.(pack|ok|prog)$/
+// (...or 'e' + an intraday one for its extended-hours pack, 'y' + one for that pack's EXT pack)
+const NAME_RE = /^(x?(?:1|5|15|30|60|D)|[ey](?:1|5|15|30|60)|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -526,12 +526,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // before the ext pack existed. `ext` false (a page's measurement switch, client.EXT_PACKS_KEY): the ext pack is not
     // looked at. Not in the main pack: 'missing' when the ext pack is held (or not asked) and does not hold it either,
     // 'no-ext-file' when no ext pack of this timeframe is held.
-    // ⭐ AN EXTENDED-HOURS PACK (tfs.ETH_TFS), asked for by its slot: that file and no other
+    // ⭐ AN EXTENDED-HOURS PACK (tfs.ETH_TFS), asked for by its slot: that file, then (2026-12-13) its EXT pack (tfs.ethExtSlot)
+    // for a symbol it does not hold, exactly as a main pack and its ext pack (`ext` false: never the ext pack). The answer of the
+    // ext pack is marked `ext` and its rule reads 'ext:<rule>'. Neither file holds it: 'missing'; neither file held: 'no-file'.
     if (isEthSlot(tf)) {
       const L = live.get(tf)
-      if (!L || typeof sym !== 'string') return { out: null, why: 'no-file' }
-      const name = _rowName(L, sym)
-      return name == null ? { out: null, why: 'missing' } : _serveEth(L, name, tf)
+      const Y = ext ? live.get(ethExtSlot(tf.slice(1))) : null
+      if ((!L && !Y) || typeof sym !== 'string') return { out: null, why: 'no-file' }
+      const name = L ? _rowName(L, sym) : null
+      if (name != null) return _serveEth(L, name, tf)
+      const inY = Y ? _rowName(Y, sym) : null
+      if (inY == null) return { out: null, why: 'missing' }
+      const r = _serveEth(Y, inY, tf)
+      if (r.out) r.out.ext = true
+      return { out: r.out, why: `ext:${r.why}` }
     }
     const M = live.get(String(tf))
     const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
@@ -723,7 +731,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Resolves once `tf`'s EXT pack is open (a read waits for it only for a symbol its main pack does not hold). */
     openExt(tf) {
       const o = api.open()
-      return tfOpening.get(extSlot(DERIVED_TFS[tf] || tf)) || o
+      // (an extended-hours slot's ext pack: 'e5' -> 'y5')
+      return tfOpening.get(isEthSlot(String(tf)) ? ethExtSlot(String(tf).slice(1)) : extSlot(DERIVED_TFS[tf] || tf)) || o
     },
     /** Does the MAIN pack of `tf` hold `sym`? (workerCore: such a read never waits for the ext pack's open.) */
     inMain(sym, tf) {
@@ -933,10 +942,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
     /** Is an extended-hours pack held (tfs.ETH_TFS)? */
     ethHeld() { return ETH_TFS.some((tf) => live.has(ethSlot(tf))) },
-    /** The tickers the held ones hold, NOW: a list of its own (live.js keeps it for the day). */
+    /** The tickers the held ones (and their ext packs: a read can be answered from them) hold, NOW: a list of its own
+     *  (live.js keeps it for the day). */
     ethNames() {
       const out = new Set()
-      for (const tf of ETH_TFS) for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) out.add(k)
+      for (const tf of ETH_TFS) {
+        for (const k of live.get(ethSlot(tf))?.index.row.keys() || []) out.add(k)
+        for (const k of live.get(ethExtSlot(tf))?.index.row.keys() || []) out.add(k)
+      }
       return out
     },
     seedName(sym) {
@@ -999,14 +1012,18 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
     /** Diagnostics: the pieces held now. */
     piecesHeld() { return pieces.size },
-    buildOf(tf, ext = false) { return (ext ? live.get(extSlot(tf)) : (live.get(String(tf)) || live.get(DERIVED_TFS[tf])))?.build ?? null },
+    buildOf(tf, ext = false) {
+      if (isEthSlot(String(tf))) return (ext ? live.get(ethExtSlot(String(tf).slice(1))) : live.get(String(tf)))?.build ?? null
+      return (ext ? live.get(extSlot(tf)) : (live.get(String(tf)) || live.get(DERIVED_TFS[tf])))?.build ?? null
+    },
     info() {
       // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)
       const tfs = {}
       const ext = {}
       const eth = {}
-      for (const [slot, L] of live) (isEthSlot(slot) ? eth : isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
-      return Object.keys(eth).length ? { tfs, ext, eth } : { tfs, ext }
+      const ethExt = {}
+      for (const [slot, L] of live) (isEthSlot(slot) ? eth : isEthExtSlot(slot) ? ethExt : isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
+      return Object.keys(ethExt).length ? { tfs, ext, eth, ethExt } : Object.keys(eth).length ? { tfs, ext, eth } : { tfs, ext }
     },
 
     /**
@@ -1043,6 +1060,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const d = _diskNow()
       if (d && d.free < diskFloorOf(d.total)) {
         await _evictSide('disk', SPARE)
+        if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isEthExtSlot)
         if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isEthSlot)
         if (_diskNow().free < diskFloorOf(d.total)) await _evictSide('disk', isExtSlot)
       }
@@ -1075,8 +1093,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return out
     },
 
-    /** The extended-hours packs of THEIR manifest (tfs.ETH_TFS), one at a time. Nothing of a main or ext pack moves. */
-    async ingestEth(manifest, { base = null } = {}) {
+    /** The extended-hours packs of THEIR manifest (tfs.ETH_TFS), one at a time, then (2026-12-13) their EXT packs (the
+     *  manifest's `ext`, tfs.ethExtSlot), each only beside an extended-hours pack of the same timeframe held at this build
+     *  ('waits-main' otherwise), as an ext pack beside its main one. `ext` false (the page's ext packs off): none asked for
+     *  or removed. One the manifest no longer names goes, once its timeframe's extended-hours pack is this build's (the
+     *  build stopped publishing them: its rows would stay a session behind). Nothing of a main or ext pack moves. */
+    async ingestEth(manifest, { base = null, ext = true } = {}) {
       await api.open()
       const out = []
       for (const tf of ETH_TFS) {
@@ -1085,6 +1107,21 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (api.ingestBlocked()) break
         try { out.push(await api.ingest(_entryAt(manifest, e, ethSlot(tf), base))) } catch (err) {
           out.push({ tf: ethSlot(tf), status: 'error', error: String(err?.message || err) })
+        }
+      }
+      if (!ext) return out
+      for (const tf of ETH_TFS) {
+        const slot = ethExtSlot(tf)
+        const e = manifest?.ext?.[tf]
+        const mainHere = live.get(ethSlot(tf))?.build === manifest?.build
+        if (!e || typeof e !== 'object') {
+          if (mainHere && live.has(slot)) await _dropSlot(slot)
+          continue
+        }
+        if (api.ingestBlocked()) break
+        if (!mainHere) { out.push({ tf: slot, status: 'waits-main' }); continue }
+        try { out.push(await api.ingest(_entryAt(manifest, e, slot, base))) } catch (err) {
+          out.push({ tf: slot, status: 'error', error: String(err?.message || err) })
         }
       }
       return out
@@ -1131,7 +1168,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   // without them), the ext packs are every ticker outside the main universe. `which`: the slots to give up.
   // ⛔ ...and before any pack, for any pack: today's frames (`SPARE`), which only save a load a download
   const SPARE = 'spare'
-  const _givesUpFor = (tf) => [SPARE, ...(isEthSlot(tf) ? [] : isExtSlot(tf) ? [isEthSlot] : [isEthSlot, isExtSlot])]
+  // (2026-12-13) the extended-hours EXT packs (tfs.ethExtSlot) before every other: an extended-hours pack gives them up too
+  const _givesUpFor = (tf) => [SPARE, ...(isEthExtSlot(tf) ? [] : isEthSlot(tf) ? [isEthExtSlot] : isExtSlot(tf) ? [isEthExtSlot, isEthSlot] : [isEthExtSlot, isEthSlot, isExtSlot])]
   async function _evictSide(forTf, which) {
     if (which === SPARE) {
       let freed = 0
