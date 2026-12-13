@@ -191,10 +191,11 @@ describe("the list's SWR cache stays in memory", () => {
   // a middleware) is the second, and passes no provider. 2026-11-27: the double-buffered chart widget's per-layer config
   // (ChartWidget LayerSwrConfig: isVisible only, a useMemo object) is the third, and passes no provider.
   // 2026-11-30: the Charts route keep's config (ChartsDeskHost: isVisible only, a useMemo object, #3513) is the fourth, and
-  // passes no provider.
-  const PRODUCTION_MOUNTS = ['App.jsx', 'pages/charts/ChartsDeskHost.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx']
+  // passes no provider. 2026-12-13: the Terminal price chart's per-layer config (ChartPanel LayerSwr, the same rule as
+  // ChartWidget's: isVisible only, a useMemo object, #5209) is the fifth, and passes no provider.
+  const PRODUCTION_MOUNTS = ['App.jsx', 'pages/charts/ChartsDeskHost.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx', 'pages/terminal/panels/ChartPanel.jsx']
 
-  it('the production <SWRConfig> mounts are App.jsx (the root), the route keep config, the charts slot config and the chart layer config, no other', () => {
+  it('the production <SWRConfig> mounts are App.jsx (the root), the route keep config, the charts slot config and the two chart layer configs, no other', () => {
     expect(mounting.map((f) => relative(SRC_ROOT, f).replace(/\\/g, '/')).sort()).toEqual(PRODUCTION_MOUNTS)
   })
 
