@@ -12,6 +12,13 @@
  *      press whose click already switched the charts before that task names nothing
  * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red; the withdrawal
  * effect removed -> P3 red; its still-standing check removed -> P5 red; the naming back in the press's task -> P1 red; its centre re-check removed -> P6b red.
+ * ⭐⭐ (2026-12-13, pressBoard stageRowPrep) ON A BIG BOARD (more than PRESS_RENDER_MAX_CHARTS linked charts):
+ *   S1 a resting mouse STAGES its row (the charts prepare it one per task); CONTROL: on a board of 3 it is named unstaged
+ *   S2 a press stages its row after its paint and draws ONE chart (runRowPrepStep); a press on the row a rest staged
+ *      republishes nothing and still draws one
+ *   S3 #5217's busy rule: a press right after a long frame names nothing and draws nothing
+ * Mutation proof (remote runs): the rest's big-board branch removed -> S1 red; the press's big-board branch removed -> S2 red
+ * (#5217's refusal: nothing named); its busy check removed -> S3 red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -24,7 +31,11 @@ const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0 }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0, steps: 0 }))
+vi.mock('../components/chart/pressBoard', async (orig) => {
+  const m = await orig()
+  return { ...m, runRowPrepStep: () => { hoisted.steps += 1; return m.runRowPrepStep() } }
+})
 vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, flushSync: (fn) => { hoisted.flushed += 1; return m.flushSync(fn) } } })
 
 vi.mock('../components/chart/neighborFrames', async (orig) => ({
@@ -70,6 +81,7 @@ vi.mock('../hooks/useRealtimePrices', () => ({
 vi.mock('../hooks/useBulkQuotes', () => ({ default: () => ({}) }))
 
 const { default: Watchlists } = await import('./Watchlists')
+const pb = await import('../components/chart/pressBoard')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const press = async () => {
@@ -253,5 +265,82 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     await act(async () => { enter(row(view.container, 'D6')) })
     await act(async () => { await sleep(150) })
     expect(hoisted.named.filter(([, t]) => t === 'D6'), 'an arrow walk keeps the row ahead').toEqual([])
+  })
+})
+
+describe('a big linked board (pressBoard stageRowPrep)', () => {
+  let offs = []
+  const charts = (n) => { for (let i = 0; i < n; i++) offs.push(pb.registerPressChart(() => 'D0')) }
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    hoisted.typed = new Map()
+    hoisted.steps = 0
+    pb.__resetPressBoardForTests()
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  afterEach(() => { for (const off of offs) off(); offs = []; pb.__resetPressBoardForTests() })
+  const mount = async (quietMs = 30) => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(quietMs) })
+    hoisted.named.length = 0
+    view.store = store
+    return view
+  }
+  const enter = (el) => fireEvent.pointerOver(el, { bubbles: true, pointerType: 'mouse' })
+
+  it('S1 a resting mouse stages its row on a big board; CONTROL: a board of 3 names it unstaged', async () => {
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    charts(pb.PRESS_RENDER_MAX_CHARTS)
+    const view = await mount(1100)
+    await act(async () => { enter(row(view.container, 'D3')) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS + 60) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(pb.stagedRowFor('D0'), 'CONTROL: a board of 3 is not staged').toBe(null)
+    charts(1)
+    await act(async () => { enter(row(view.container, 'D5')) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS + 60) })
+    expect(hoisted.named).toEqual([['D0', 'D3'], ['D0', 'D5']])
+    expect(pb.stagedRowFor('D0'), 'a board of 4 prepares the row one chart per task').toBe('D5')
+    expect(hoisted.steps, 'a rest draws nothing in its own task').toBe(0)
+  })
+
+  it('S2 a press stages its row after its paint and draws one chart; on the rested row it republishes nothing', async () => {
+    charts(4)
+    const view = await mount(1100)
+    act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    expect(hoisted.named, 'not in the pointerdown task').toEqual([])
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named).toEqual([['D0', 'D4']])
+    expect(pb.stagedRowFor('D0')).toBe('D4')
+    expect(hoisted.steps, 'the press draws one chart').toBe(1)
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    await act(async () => { await sleep(1100) })
+    await act(async () => { enter(row(view.container, 'D6')) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS + 60) })
+    expect(pb.stagedRowFor('D0')).toBe('D6')
+    hoisted.named.length = 0
+    await act(async () => { pointer(row(view.container, 'D6'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named, 'the rested row is not published again').toEqual([])
+    expect(pb.stagedRowFor('D0'), 'its queue stands').toBe('D6')
+    expect(hoisted.steps).toBe(2)
+  })
+
+  it('S3 a press right after a long frame names nothing and draws nothing', async () => {
+    charts(4)
+    const view = await mount()
+    pb.noteLongFrame(performance.now())
+    await act(async () => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named).toEqual([])
+    expect(hoisted.steps).toBe(0)
+    expect(pb.pressBoardStats().busy).toBe(1)
   })
 })
