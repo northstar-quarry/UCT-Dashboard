@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Rank 4 of path-69-to-99 (2026-12-13): a JavaScript indicator's symbol setting is a read at the MEMBER'S value. Each rule, broken once, turns the rail red: the prelude declares the member's symbol, the chart's reads follow it, and the stored input is marked as a read.",
+ "mutants": [
+  {
+   "id": "TS1",
+   "mutant": "the run ignores the member's symbol setting",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  __syms = __declList(__syms.concat(__inputSymbols(__def.inputs, IN.inputs)), \"symbols\");\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSymbolColourSettings.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS2",
+   "mutant": "the chart's reads ignore the member's symbol setting",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  const reads = readSupply(scriptDocumentAt(def, inputs), list, ctx, computeFor)",
+   "to": "  const reads = readSupply(def, list, ctx, computeFor)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSymbolColourSettings.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS3",
+   "mutant": "a symbol setting is not stored as a read",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "hint: 'A US ticker such as SPY or BRK.B', scriptRead: 'symbol' }",
+   "to": "hint: 'A US ticker such as SPY or BRK.B' }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSymbolColourSettings.test.js",
+   "expectRed": "failed"
+  }
+ ]
+}

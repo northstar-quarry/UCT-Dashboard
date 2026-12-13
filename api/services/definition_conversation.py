@@ -19825,8 +19825,10 @@ def asks_for_pine(message: Any) -> bool:
 _NAMES_FORMULA = re.compile(
     r"\b(?:formula|formulas)\s+only\b|\bonly\s+(?:as\s+)?a\s+formula\b"
     r"|\b(?:no|not\s+an?|without\s+an?|instead\s+of\s+an?|rather\s+than\s+an?)\s+(?:pine\s+|js\s+|javascript\s+)?script\b"
-    r"|\b(?:as|in|with|using)\s+(?:an?\s+)?(?:(?:simple|plain|single|one-line|chart)\s+)?formula\b", re.I)
-_DECLINES_FORMULA = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:an?\s+)?formula\b",
+    r"|\b(?:as|in|with|using)\s+(?:an?\s+)?(?:(?:simple|plain|single|one-line|chart)\s+)?formula\b"
+    # (2026-12-13, set A lane_specific-010 "Formula lane: (close - lowest(low, 52 weeks)) / ...": built in JavaScript)
+    r"|\bformula\s+lane\b|^\s*formula\s*:", re.I)
+_DECLINES_FORMULA = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:an?\s+|the\s+)?formula\b",
                                re.I)
 
 

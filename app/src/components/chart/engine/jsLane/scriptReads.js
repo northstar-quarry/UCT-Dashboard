@@ -39,6 +39,33 @@ export function scriptReadsOf(def) {
   return { symbols: listOf(def.compute.symbols), timeframes: listOf(def.compute.timeframes) }
 }
 
+const _atMemo = new WeakMap()
+/**
+ * ⭐⭐ (2026-12-13, rank 4) THE DOCUMENT AS ONE INSTANCE'S SETTINGS MAKE IT: a symbol setting (`inputs[].scriptRead ===
+ * 'symbol'`, `jsScriptAnswer.definitionFromScript`) is a read like a declared one, so the member's choice joins
+ * `compute.symbols` and is fetched, decided and supplied by the same rules before the run (the prelude reads the same value
+ * from `IN.inputs`). The server's twin is `alert_user_series.script_document_at`. The document itself when nothing is
+ * added; memoised per document and choice, so a chart recomputing at the same settings gets the same object.
+ */
+export function scriptDocumentAt(def, inputs) {
+  if (!isScriptDoc(def) || !Array.isArray(def.inputs)) return def
+  const have = scriptReadsOf(def)
+  const add = []
+  for (const spec of def.inputs) {
+    if (!spec || spec.scriptRead !== 'symbol') continue
+    const v = inputs && Object.prototype.hasOwnProperty.call(inputs, spec.key) ? inputs[spec.key] : spec.default
+    if (typeof v !== 'string' || !v.trim()) continue
+    const n = norm(v)
+    if (!have.symbols.includes(n) && !add.includes(n)) add.push(n)
+  }
+  if (!add.length) return def
+  const key = add.join(',')
+  let byDef = _atMemo.get(def)
+  if (!byDef) { byDef = new Map(); _atMemo.set(def, byDef) }
+  if (!byDef.has(key)) byDef.set(key, { ...def, compute: { ...def.compute, symbols: [...have.symbols, ...add] } })
+  return byDef.get(key)
+}
+
 /** Does this script read anything beyond its own bars? */
 export function scriptHasReads(def) {
   const r = scriptReadsOf(def)

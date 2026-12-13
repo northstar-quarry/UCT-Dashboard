@@ -122,6 +122,19 @@ function __declList(v, what) {
   for (var q = 0; q < v.length; q++) { var u = v[q].trim().toUpperCase(); if (out.indexOf(u) < 0) out.push(u); }
   return out;
 }
+// ⭐⭐ (2026-12-13, rank 4) A SYMBOL SETTING ({ type: 'symbol', default: 'QQQ', label: 'Benchmark' }) IS A READ: its value
+// (the member's choice, else its default) joins the declared symbols, so bar.symbol(bar.input.<key>) reads it. The host
+// fetched it too (scriptReads.js::scriptDocumentAt, alert_user_series.script_document_at).
+function __inputSymbols(decl, vals) {
+  var out = [];
+  for (var k in decl || {}) {
+    var d = decl[k];
+    if (!d || typeof d !== "object" || d.type !== "symbol") continue;
+    var v = vals && Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : d["default"];
+    if (typeof v === "string" && v.trim()) out.push(v.trim());
+  }
+  return out;
+}
 var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
@@ -131,6 +144,7 @@ function indicator(def) {
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
   __checkOutputs(def.outputs, def.inputs, def.pane === "price" ? "price" : "own");
   __def = def;
+  __syms = __declList(__syms.concat(__inputSymbols(def.inputs, null)), "symbols");
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
@@ -985,6 +999,7 @@ function __run(IN) {
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
   __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
   // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
+  __syms = __declList(__syms.concat(__inputSymbols(__def.inputs, IN.inputs)), "symbols");
   __readsSupplied = IN.reads && __hostRead ? IN.reads : null;
   if (__readsSupplied) {
     var miss = __syms.filter(function (x) { return (__readsSupplied.symbols || []).indexOf(x) < 0; })
