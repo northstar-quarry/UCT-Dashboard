@@ -235,6 +235,14 @@ REGISTER: dict[tuple, tuple] = {
         "scored closes decides whether to leave it unrated for a session. It never "
         "rescales a price; the bars_sanitize and bars_split_repair rows remain the "
         "only rescale sites."),
+    # (2026-12-13, #5199) the device-pack builder asks the same one detector READ-ONLY as its split guard: an
+    # intraday window whose rows are not all on one declared split basis is left out of the pack (the server answers).
+    ("api/services/ffseed.py", ADJUSTMENT_APPLIED): (
+        OUTSIDE,
+        "the device-pack builder's split guard: intraday_unadjusted_splits() over a symbol's packed window "
+        "(cached split metadata, no vendor call) leaves a window showing an unapplied declared split out of that "
+        "timeframe's pack. It never rescales a price or writes bars; the bars_sanitize, bars_split_repair and "
+        "intraday_split_heal rows remain the only rescale sites."),
     ("api/services/rs_evidence/job.py", ADJUSTMENT_APPLIED): (
         OUTSIDE,
         "the RS evidence job's split guard: unadjusted_splits() finds the "
