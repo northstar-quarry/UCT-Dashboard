@@ -51,22 +51,24 @@ def _doc(symbol="ACME"):
     return {"state": "ready", "familyState": "ok", "symbol": symbol, "fields": fields}
 
 
-NODE = """
-import { registerHooks } from 'node:module'
+#: ⛔ (2026-12-12) the CI lanes run Node 20, which has no synchronous `registerHooks`: the async `register` (Node 20.6+)
+HOOK = """
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-registerHooks({
-  resolve(spec, ctx, next) {
-    if (spec.startsWith('.') && ctx.parentURL) {
-      const u = new URL(spec, ctx.parentURL).href
-      for (const x of ['', '.js', '/index.js']) if (/\\.\\w+$/.test(u + x) && existsSync(fileURLToPath(u + x)))
-        return { url: u + x, shortCircuit: true, importAttributes: (u + x).endsWith('.json') ? { type: 'json' } : {} }
-    }
-    try { return next(spec, ctx) } catch (e) {       // a formula parser this box has not installed: never called here
-      return { url: 'data:text/javascript,export default new Proxy(function () {}, { get: () => () => {} })', shortCircuit: true }
-    }
-  },
-})
+export async function resolve(spec, ctx, next) {
+  if (spec.startsWith('.') && ctx.parentURL) {
+    const u = new URL(spec, ctx.parentURL).href
+    for (const x of ['', '.js', '/index.js']) if (/\\.\\w+$/.test(u + x) && existsSync(fileURLToPath(u + x)))
+      return { url: u + x, shortCircuit: true, importAttributes: (u + x).endsWith('.json') ? { type: 'json' } : {} }
+  }
+  try { return await next(spec, ctx) } catch (e) {   // a formula parser this box has not installed: never called here
+    return { url: 'data:text/javascript,export default new Proxy(function () {}, { get: () => () => {} })', shortCircuit: true }
+  }
+}
+"""
+NODE = """
+import { register } from 'node:module'
+register('data:text/javascript,' + encodeURIComponent(""" + json.dumps(HOOK) + """))
 let said = ''
 for await (const c of process.stdin) said += c
 const asked = JSON.parse(said)
