@@ -76,3 +76,24 @@ describe('the same regular-hours view', () => {
     expect(decide(want(), report(drawn), drawn)).toEqual({ flip: true, why: 'flip' })
   })
 })
+
+describe('the same regular-hours view: a volume the two stores count a few shares apart', () => {
+  const drawn = session(DAYS)
+  const big = (bs) => bs.map((b) => ({ ...b, v: 12_824_490 }))
+  const now = merged(big(session(DAYS)), session(DAYS, { rth: false, post: true }))
+  it('R9 10 shares in 12.8 million on the newest bar (measured: SHOP 60m, 12,824,490 drawn, 12,824,500 answered): it flips', () => {
+    const d0 = big(drawn)
+    const last = etSec(2026, 12, 11, 15, 55)
+    const n9 = now.map((b) => (b.t === last ? { ...b, v: 12_824_500 } : b))
+    expect(barsCurrentInRthView(n9, d0, 150)).toBe(true)
+    expect(decide(want(), report(d0), n9)).toMatchObject({ flip: true, rthView: true })
+  })
+  it('R10 ...but 0.02% of it, or any price moved by a cent: still stale', () => {
+    const d0 = big(drawn)
+    const last = etSec(2026, 12, 11, 15, 55)
+    const vol = now.map((b) => (b.t === last ? { ...b, v: Math.round(12_824_490 * 1.0002) } : b))
+    expect(decide(want(), report(d0), vol)).toEqual({ flip: false, why: 'stale' })
+    const px = now.map((b) => (b.t === last ? { ...b, c: b.c + 0.01 } : b))
+    expect(decide(want(), report(d0), px)).toEqual({ flip: false, why: 'stale' })
+  })
+})

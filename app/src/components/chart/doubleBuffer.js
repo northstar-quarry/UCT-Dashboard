@@ -225,8 +225,14 @@ export function barsCurrentFor(now, drawn, need = 0) {
  *  rows are the store's NEWEST regular-session rows of now, bar for bar (t/o/h/l/c/v), and they cover the view (`need`,
  *  counted in the view's own rows as paintLog viewNeed counts them), the normal switch would draw the same candles and
  *  the same averages over them: what joined since is rows this view does not draw (extended hours) or rows left of it
- *  (older history). Any regular-session bar that differs (a late print, the closing auction) is still 'stale'.
+ *  (older history). Any regular-session bar whose PRICE differs (a late print, the closing auction) is still 'stale'; a
+ *  VOLUME may differ by RTH_VIEW_VOLUME_TOLERANCE of itself: the device's copy and the server's answer disagree by 1-10
+ *  shares on bars of 1-44 million (measured on the same board: 10 of 11 'stale' layers had only such differences), a
+ *  100th of what the sweep already calls invisible (1%), and below a pixel on any volume pane. The flip's catch-up after
+ *  the paint brings the store's exact volume.
  *  A D/W/M row has no session (drawnInRth keeps every one), so there it asks exactly what barsCurrentFor asks. */
+export const RTH_VIEW_VOLUME_TOLERANCE = 1e-4
+const _volAlike = (a, b) => a === b || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= RTH_VIEW_VOLUME_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)))
 export function barsCurrentInRthView(now, drawn, need = 0) {
   if (!(need > 0) || !Array.isArray(now) || !Array.isArray(drawn) || !drawn.length || drawn.length > BARS_EQUAL_MAX) return false
   let i = now.length - 1
@@ -238,7 +244,7 @@ export function barsCurrentInRthView(now, drawn, need = 0) {
     while (i >= 0 && now[i] && typeof now[i] === 'object' && !drawnInRth(now[i])) i--
     const x = i >= 0 ? now[i] : null
     if (!x || typeof x !== 'object') return false
-    if (x !== y && (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v)) return false
+    if (x !== y && (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || !_volAlike(x.v, y.v))) return false
     n++
     i--
   }
