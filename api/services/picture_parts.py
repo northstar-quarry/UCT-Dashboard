@@ -508,8 +508,9 @@ def read_parts(picture: Mapping[str, str], *, user_id: Any, cap_usd: float, call
         effort = {"output_config": {"effort": PLAN_EFFORT}} if dc.door_effort_kwargs() else {}
         started = time.monotonic()
         try:
-            from api.services import door_call_shape
-            msg = door_call_shape.create(send, dict(
+            from api.services import door_call_shape, door_speed
+            # (2026-12-12) fast mode like every door call (`door_speed`), held to the member's allowance
+            msg = door_call_shape.create(lambda **r: door_speed.send(send, r), dict(
                 model=dc.MODEL, max_tokens=PLAN_MAX_TOKENS, system=PLAN_SYSTEM, tools=[plan_tool()],
                 tool_choice={"type": "tool", "name": PLAN_TOOL_NAME},
                 messages=[{"role": "user", "content": dconv.picture_content(picture, plan_ask())}], **effort),
