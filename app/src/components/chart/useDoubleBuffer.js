@@ -29,7 +29,7 @@
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
-import { registerPressChart, pressPreRenderFits } from './pressBoard'
+import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -371,6 +371,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // (the panes accessor through a ref of its own, declared here: `decide` also runs from the probe, after this render)
   const panesNowRef = useRef(panes)
   panesNowRef.current = panes
+  const layerElsRef = useRef(layerEls)
+  layerElsRef.current = layerEls
   // (lane C, PR 2.1) `wantTf`: a TIMEFRAME press (the same symbol at the code pressed); null: a symbol press, asked at the
   // front chart's resolved timeframe. Both carry the date the member went to (#2947's anchor).
   // `why` (review of #3702, F3): the PRESS asks what a refusal compared (the log's detail); the probe does not pay for it
@@ -808,7 +810,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     let alive = true
     // ⛔ (2026-12-13, pressBoard PRESS_RENDER_MAX_CHARTS) this chart is one a press on a row of its list pre-renders
     // (the typed door below re-targets it in the press's task): counted while it holds its shadow on a shown board
-    const offPress = registerPressChart(() => (alive && heldRef.current && handles[bufRef.current.front]?.state === 'visible' ? frontSym : null))
+    // (its `mark`: a press on a staged board's row aims this chart's hidden layer again, as a republished name would; only a
+    // layer that holds the row: an unprepared one aimed would draw its old row's changes between the press and the click)
+    const offPress = registerPressChart(() => (alive && heldRef.current && handles[bufRef.current.front]?.state === 'visible' ? frontSym : null),
+      (s) => {
+        if (!alive) return
+        const b = bufRef.current
+        if (hiddenOf(b).some((i) => b.syms[i] != null && String(b.syms[i]).toUpperCase() === s)) markPressTarget()
+      })
     let pending = null
     let typedTimer = 0  // the re-plan at the expiry of the typed name the last plan was made under (one per widget)
     let starve = null   // the cancel of the starved re-target's plain commit (RETARGET_STARVE_MS), one per widget
@@ -958,19 +967,44 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
     firstRetargetRef.current = true
+    // the typed door's urgent re-target (a typed name, a row named on a small board): at once, in the caller's task
+    const typedNow = () => {
+      if (pending) pending()
+      pending = null
+      if (!run(true)) schedule()
+      markPressTarget()
+    }
+    // ⭐⭐ (2026-12-13, pressBoard: the staged preparation) the rank of this chart's step: the chart holding the focus, then a
+    // shown one, the biggest first (lower first)
+    const prepRank = () => {
+      const f = bufRef.current.front
+      let tier = handles[f]?.state === 'visible' ? 1 : 2
+      let area = 0
+      try {
+        const el = layerElsRef.current?.()?.[f]
+        const a = el?.ownerDocument?.activeElement
+        if (el && a && a !== el.ownerDocument.body && el.contains(a)) tier = 0
+        const r = el?.getBoundingClientRect?.()
+        area = r ? Math.max(0, Math.min(1e8, (r.width || 0) * (r.height || 0))) : 0
+      } catch { /* the tier alone */ }
+      return tier * 1e9 - area
+    }
     const offScan = subscribeScanNeighbors((c) => {
       if (c !== String(frontSym).toUpperCase()) return
       // a typed next symbol (publishTypedNext, each keystroke's top candidate): at once, in this task (outside the lane:
       // one layer, the press the member is typing); a list's rows: after the frame, through the lane, as before
-      if (typedNextFor(c) && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
-        if (pending) pending()
-        pending = null
-        if (!run(true)) schedule()
-        markPressTarget()
-      } else schedule()
+      const typed = typedNextFor(c)
+      if (typed && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
+        // ⭐⭐ (2026-12-13, the normal-PC sweep: one row named on a linked board of 4-8 charts re-targeted every chart's hidden
+        // layer in ONE task, 85-439 ms) A ROW STAGED FOR A BIG BOARD (pressBoard stageRowPrep) IS QUEUED, not drawn here: the
+        // queue runs this chart's urgent re-target in a task of its own (rendered there: flushSync), one chart per task
+        if (stagedRowFor(c) === typed && enqueueRowPrep(owner, c, () => { if (alive) flushSync(typedNow) }, prepRank)) return
+        dropRowPrep(owner)
+        typedNow()
+      } else { dropRowPrep(owner); schedule() }
     })
     return () => {
-      alive = false; offPress(); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
