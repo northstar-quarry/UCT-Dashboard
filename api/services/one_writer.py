@@ -464,7 +464,7 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
 # The objects above carry the regular-session windows of the main and ext packs, so the extended-hours packs (`e` and
 # their EXT packs, the `y` slots: ffseed_eth) were in no object: bars-api's pre- and post-market rows stayed its own,
 # and a device painted the pack's extended bar and then repainted the server's (the 12-13 sweep: ~21 staged switches).
-# So, with ONE_WRITER_ETH (default 1; 0: off) and the slices on, the same two steps for them:
+# So, with ONE_WRITER_ETH (default 1; dry: bars-api measures only; 0: off) and the slices on, the same two steps:
 #   * THE WORKER (`publish_eth_due`, from the builder loop right after the extended-hours build, before the share steps
 #     write anything): once per extended build (`ffseed/eth/latest.json`), for each stored series those packs are read
 #     from (`eth_tfs`: 5 / 15 / 30, 1 on request; their 60m is the 15m resampled on read, so the 15m carries it), the
@@ -474,7 +474,8 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
 #   * BARS-API (`install_step`, the main index first): the same measurement and the same install (`compare_tf`: the
 #     same rows rule, basis, spike-repair wicks; the undo log; `ONE_WRITER_INSTALL_MAX_PCT` refuses a timeframe whole),
 #     `1` only for the extended build devices hold now, once a build and mode (`eth:<mode>` in the done file). Its
-#     result in `_ETH_INSTALL_FILE`. It writes NO yield-gate markers (the gate keeps regular-hours rows only) and
+#     result in `_ETH_INSTALL_FILE`. ONE_WRITER_ETH=dry: the worker publishes, bars-api only measures (`eth_install_mode`;
+#     done under "eth:dry", so a later "1" still installs that build). It writes NO yield-gate markers (the gate keeps regular-hours rows only) and
 #     publishes NO proposals (an extra extended row is counted; the worker's re-read takes regular hours only).
 ETH_MANIFEST = "ffseed/eth/latest.json"
 ETH_INDEX_KEY = "one-writer/eth/index.json"
@@ -483,12 +484,27 @@ ETH_KEY = "one-writer/eth/{build}/{tf}.ndjson.gz"
 ETH_STORED_TFS = ("5", "15", "30", "1")
 ETH_DONE_PREFIX = "eth:"
 _ETH_PUBLISHED_FILE = "one_writer_eth_published.json"
-_ETH_INSTALL_FILE = {"dry": "one_writer_eth_install_dry.json", "1": "one_writer_eth_install_1.json"}
+_ETH_INSTALL_FILE = {"dry": "one_writer_install_eth_dry.json", "1": "one_writer_install_eth_1.json"}
+
+
+def eth_mode() -> str:
+    """ONE_WRITER_ETH: "0" (off) | "dry" | "1" (the default; anything else reads as "1"). Read per call; the slices' own
+    flags still decide whether anything runs. ⭐ (2026-12-13) "dry": the worker publishes as on "1", and bars-api only
+    MEASURES the extended index (as `ONE_WRITER_INSTALL=dry` measures the main one), whatever ONE_WRITER_INSTALL says:
+    the project's dry-first rule for an install whose undo needs a shell on the pod."""
+    m = os.environ.get("ONE_WRITER_ETH", "1").strip().lower()
+    return m if m in ("0", "dry") else "1"
 
 
 def eth_enabled() -> bool:
-    """ONE_WRITER_ETH (default 1; "0": off). Read per call; the slices' own flags still decide whether anything runs."""
-    return os.environ.get("ONE_WRITER_ETH", "1").strip() != "0"
+    """Is the extended-hours slice on at all ("dry" or "1")? The worker publishes for both."""
+    return eth_mode() != "0"
+
+
+def eth_install_mode(m: str) -> str:
+    """The mode bars-api runs the extended index in, under ONE_WRITER_INSTALL `m`: "dry" while ONE_WRITER_ETH=dry (it
+    never writes then), else `m`. The main index always runs in `m`."""
+    return "dry" if eth_mode() == "dry" else m
 
 
 def is_eth_index(idx: Optional[dict]) -> bool:
@@ -817,7 +833,7 @@ def install_step(now: Optional[datetime] = None, *, get=None, put=None, conn=Non
 
         def go():
             try:
-                run_install(idx, get=get, put=put, conn=conn, mode=m)
+                run_install(idx, get=get, put=put, conn=conn, mode=eth_install_mode(m) if is_eth_index(idx) else m)
             finally:
                 _running.clear()
         if background:
@@ -844,10 +860,11 @@ def _due_index(get, m: str) -> Optional[dict]:
             return idx
     if not eth_enabled():
         return None
+    em = eth_install_mode(m)                  # (ONE_WRITER_ETH=dry: measured only, done under "eth:dry" alone)
     e = load_index(get, ETH_INDEX_KEY)
-    if e is None or not is_eth_index(e) or done.get(ETH_DONE_PREFIX + m) == e["build"]:
+    if e is None or not is_eth_index(e) or done.get(ETH_DONE_PREFIX + em) == e["build"]:
         return None
-    if m == "1":
+    if em == "1":
         held = _manifest(get, ETH_MANIFEST)
         if held is None or str(held["build"]) != str(e["build"]):
             return None                       # not the extended build devices hold (yet, or any more)
