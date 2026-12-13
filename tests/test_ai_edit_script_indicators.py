@@ -353,7 +353,11 @@ def test_a_program_in_its_own_pane_never_says_its_drawings_are_over_the_candles(
     assert sjs.with_pane_note("Levels on the price pane.", RANGE_JS.replace("pane: 'pane'", "pane: 'price'")) \
         == "Levels on the price pane."
     assert sjs.with_pane_note("Draws the range in its own pane.", own) == "Draws the range in its own pane."
-    assert "One pane per indicator" in sjs.contract()
+    assert "ONE OUTPUT CAN NAME ITS OWN PANE" in sjs.contract()
+    # ⭐⭐ (2026-12-13) a program that also draws on the candles (an output's own `pane: 'price'`) is said to: no note
+    both = own.replace("r: {}", "r: {}, m: { type: 'marker', pane: 'price' }")
+    assert sjs.panes_used(both) == {"own", "price"}
+    assert sjs.with_pane_note("Marks each turn on the candles.", both) == "Marks each turn on the candles."
 
 
 

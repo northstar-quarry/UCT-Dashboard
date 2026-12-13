@@ -80,14 +80,40 @@ More output types, each drawn by the chart:
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
-## One pane per indicator
+## Panes: one indicator can draw on the candles AND in panes below
 
-`pane` is where EVERYTHING the indicator draws goes: its outputs AND its drawings (labels, boxes, lines, tables), all
-on that pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the
-candles need `pane: 'price'`; with `pane: 'own'` they are drawn in the pane below, at the oscillator's scale, far from
-the candles. So an indicator that draws price levels is `pane: 'price'`; an oscillator (RSI, a 0 to 100 reading) is
-`pane: 'own'` and draws only on its own scale. When one request asks for both, build the price-level part and say in
-`reply` what is not built. The reply never says a drawing is "on the price pane" when `pane` is `'own'`.
+`pane` is where the indicator draws by default: its outputs AND its drawings (labels, boxes, lines, tables), on that
+pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the candles
+belong on `'price'`; an oscillator (RSI, a 0 to 100 reading) belongs in `'own'`, a pane below, on its own scale.
+
+ONE OUTPUT CAN NAME ITS OWN PANE, so ONE indicator builds a request that needs both (TradingView's `force_overlay`):
+`pane: 'price'` on an output draws it on the candles, `pane: 'own'` in the indicator's pane below, and `'own2'`,
+`'own3'`, `'own4'` in further panes below. A drawing takes the same option: `bar.label(id, x, y, text, { pane: 'price' })`
+puts it on the candles (`'price'` or `'own'` for a drawing). An oscillator with its crossovers marked on the candles:
+
+```javascript
+indicator({
+  name: 'RSI with price signals', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [],
+  outputs: {
+    rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
+    ob:   { type: 'hline', price: 70, color: '#787b86', style: 'dashed' },
+    up:   { type: 'marker', label: 'RSI crossed up 30', position: 'below', shape: 'triangleUp', color: '#26a69a', pane: 'price' },
+    ema:  { type: 'line', label: 'EMA 50', color: '#ff9800', pane: 'price' },
+  },
+  compute(bar) {
+    const r = bar.ta.rsi('close', 14)
+    bar.set('rsi', r)
+    const prev = bar.past('rsi', 1)
+    return { rsi: r, ob: null, up: r !== null && prev !== null && prev <= 30 && r > 30, ema: bar.ta.ema('close', 50) }
+  },
+})
+```
+
+So when the member asks for markers, arrows, a line or labels "on the price chart" / "on the candles" from an
+oscillator (or an oscillator under a price overlay, or two oscillators in two panes), BUILD EVERY PART in one program,
+each output in the pane asked for: never leave a part out, and never offer it as a separate indicator. A fill and the
+two edges it fills between are in one pane; every pane named draws at least one output. The reply says where each part
+draws, and never says a drawing is "on the price chart" when its pane is an own pane.
 
 ## Drawings: labels, boxes, lines and tables
 

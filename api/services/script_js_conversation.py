@@ -301,6 +301,15 @@ PANE_OWN_NOTE = ("It draws in its own pane below the price chart, so its lines, 
                  "not over the candles.")
 
 
+_ANY_PANE_RX = re.compile(r"\bpane\s*:\s*['\"](price|own[2-4]?)['\"]")
+
+
+def panes_used(source: Any) -> set:
+    """⭐⭐ (2026-12-13, set d multi_part-D002 / -D007 / -D008, picture-D003) every pane the program names, the indicator's
+    and its outputs' and drawings' own (`engine/paneParts.js`: one indicator draws on the candles AND in panes below)."""
+    return set(_ANY_PANE_RX.findall(source)) if isinstance(source, str) else set()
+
+
 def declared_pane(source: Any) -> Optional[str]:
     """``'price'`` or ``'own'`` as the program declares it, or None."""
     m = _PANE_RX.search(source) if isinstance(source, str) else None
@@ -310,7 +319,8 @@ def declared_pane(source: Any) -> Optional[str]:
 def with_pane_note(reply: str, source: Any) -> str:
     """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says it draws on the
     price chart (the sandbox draws EVERY drawing in the indicator's one pane: `script_lane_contract.md`)."""
-    if declared_pane(source) == "own" and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or ""):
+    if (declared_pane(source) == "own" and "price" not in panes_used(source)
+            and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or "")):
         return f"{reply} {PANE_OWN_NOTE}".strip()
     return reply
 
@@ -675,6 +685,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     for key, spec in (meta.get("outputs") or {}).items():
         if not isinstance(spec, Mapping) or spec.get("type") not in ("line", "histogram", "area"):
             continue
+        if spec.get("pane") not in (None, "price"):      # (2026-12-13) an output in a pane of its own: its own scale
+            continue
         values = [v for v in (result.get("columns") or {}).get(key) or [] if isinstance(v, (int, float))]
         if len(values) < 10:
             continue
@@ -683,8 +695,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
                           f"check runs from {low:.4g} to {high:.4g}: a series on another scale from price (an "
                           f"oscillator, a 0-100 reading, a ratio) goes in its own pane (pane: 'own'), never over the "
                           f"candles unless the member asked for it there. When this indicator also draws at price, "
-                          f"keep the price part on 'price', leave that series out and say in `reply` and `not_built` "
-                          f"that it is an indicator of its own; when it draws nothing at price, set pane: 'own'")
+                          f"keep the price part on 'price' and give `{key}` its own pane (`pane: 'own'` on that "
+                          f"output); when it draws nothing at price, set the indicator's pane: 'own'")
     return None, None
 
 
@@ -956,7 +968,8 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
     for start, end, sentence in sentences_of(reply):
         whys: List[str] = []
         own = _OWN_PANE_CLAIM.search(sentence)
-        if own and pane == "price" and _claimed(sentence, own.start(), also=_PANE_SEEN):
+        if (own and pane == "price" and not panes_used(source) - {"price"}
+                and _claimed(sentence, own.start(), also=_PANE_SEEN)):
             whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
         hist = _HISTOGRAM.search(sentence)
         if (hist and "histogram" not in types and "histogram" not in name
