@@ -176,7 +176,7 @@ def test_every_tunable_constant_becomes_a_named_setting_with_the_same_default():
     assert by["Bollinger length"]["default"] == "20" and "Deviation length" not in by
     assert out.count("bar.input.bollingerLength") == 2
     assert by["Bollinger multiplier"]["default"] == "2" and by["ATR length"]["default"] == "10"
-    assert by["ATR multiplier"]["default"] == "1.5" and by["ATR multiplier"]["type"] == "float"
+    assert by["ATR multiple"]["default"] == "1.5" and by["ATR multiple"]["type"] == "float"
     assert by["Bars back"]["default"] == "3" and by["Bars back"]["role"] == "lookback"      # (a series named 'm')
     # an hline's fixed price names its new setting (the contract's own shape), and a comparison at that price reads it
     assert "price: 'ob'" in out and "price: 'os'" in out and "price: 0" in out      # a zero line is structural
@@ -222,11 +222,11 @@ def test_the_whole_bank_values_never_change_and_names_read_like_a_persons():
         _, added = sp.expose(p["source"])
         for a in added:
             label = a["label"]
-            assert re.match(r"^[A-Z][A-Za-z %().'-]*( \d+)?( [a-z%][A-Za-z %().'-]*)*$", label), (p["id"], label)
+            assert sp._plain_name(label, a["role"]), (p["id"], label)
             assert not re.search(r"#[0-9a-fA-F]{3}", label), (p["id"], label)       # never a colour's code for a name
             assert not re.search(r"\b[A-Z]?[a-z]?\d{2,}\b", label), (p["id"], label)  # never a variable's s200 / l30
             assert re.match(r"^[A-Za-z_]\w*$", a["key"]), (p["id"], a["key"])
-    assert exposed_count > 80
+    assert exposed_count > 60
 
 
 def test_the_pass_never_refuses_anything():
@@ -314,3 +314,64 @@ def test_the_door_ships_the_program_with_its_settings(monkeypatch):
     assert r["ok"] is True, r
     assert "bar.input.rsiLength" in r["script"]["source"] and "price: 'ob'" in r["script"]["source"]
     assert isinstance(trace["js"].get("settings_pass"), int) and trace["js"]["settings_pass"] > 5
+
+
+# ── ⛔ (2026-12-13) the settings round lost 62 to 64: what S2 must NEVER expose, case by case ──────────────────────────
+
+BAD_CASES = """indicator({
+  name: 'Bad cases', pane: 'own',
+  outputs: {
+    wr: { type: 'line', label: 'Williams %R (0-100)', color: '#2962ff', barColor: true },
+    top: { type: 'hline', label: 'Williams %R (0-100)', price: 100 },
+    mid: { type: 'hline', label: 'Aroon up 50', price: 50 },
+    zero: { type: 'hline', label: 'Zero', price: 0 },
+    q: { type: 'value' },
+  },
+  compute(bar) {
+    const nz = bar.close - bar.open
+    const iwm = bar.symbol('IWM', 'close')
+    const iwmChg = iwm === null ? null : iwm - (bar.past('close', 1) || 0)
+    const wr = bar.ta.wpr(14)
+    const aroonUp = bar.ta.highest('high', 25)
+    const alpha = Math.round(Math.abs(nz) * 229)
+    const fade = alpha < 16 ? 16 : alpha
+    const d = new Date(bar.time)
+    const quarterKey = d.getUTCFullYear() * 10 + Math.floor(d.getUTCMonth() / 3)
+    const half = (bar.high + bar.low) / 2
+    const scaled = nz * 1000
+    const arr = [1, 2, 3]
+    const pick = arr[2] * 10
+    const hot = nz > 0 && iwmChg !== null && iwmChg > 0 && wr !== null && wr === 100 && aroonUp === 100
+    return {
+      wr: { value: wr, color: wr === 100 ? '#26a69a' : '#ef5350' },
+      q: quarterKey + half + scaled + pick + fade + (hot ? 1 : 0),
+    }
+  },
+})
+"""
+
+
+def test_structural_constants_and_formula_text_never_become_settings():
+    out, added = sp.expose(BAD_CASES)
+    labels = [a["label"] for a in added]
+    # what a trader tunes is still a setting: the two lengths
+    assert "Williams %R length" in labels and "Aroon up highest length" in labels
+    for a in added:
+        assert sp._plain_name(a["label"], a["role"]), a
+        assert not re.search(r"\d|=|equals|number", a["label"]), a                 # never formula text
+        assert a["default"].strip("'") not in ("0", "1", "100", "50", "229", "16", "10", "1000", "2", "3"), a
+        assert a["role"] in ("length", "colour"), a                                   # no level, no multiplier here
+    for literal in ("* 229", "alpha < 16 ? 16", "* 10 +", "/ 3)", "/ 2", "* 1000", "arr[2] * 10", "nz > 0",
+                    "iwmChg > 0", "wr === 100", "aroonUp === 100", "price: 100", "price: 50", "price: 0"):
+        assert literal in out, literal
+    assert not any(re.match(r"^(NZ|IWM|Level|Multiplier)\b", x) for x in labels), labels
+
+
+def test_a_multiple_is_only_ever_of_a_volatility_measure():
+    src = """indicator({ outputs: { up: {}, k: {} }, compute(bar) {
+      const atr = bar.ta.atr(14)
+      const vol = bar.volume
+      return { up: atr === null ? null : bar.close + atr * 2.5, k: vol * 3 } } })"""
+    out, added = sp.expose(src)
+    assert [(a["label"], a["default"]) for a in added if a["role"] == "multiplier"] == [("ATR multiple", "2.5")]
+    assert "vol * 3" in out
