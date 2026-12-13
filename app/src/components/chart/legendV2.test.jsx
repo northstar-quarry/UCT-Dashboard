@@ -327,7 +327,11 @@ describe('§3 — pane ownership, with no pane-0 assumption', () => {
     // layout and the placement resolver consume, and `null` means "no pane of its
     // own" — drawn on Price. Everything else is named at the top-left of the pane
     // it actually draws in.
-    expect(v2Block()).toContain('indChips.filter((c) => chipPaneHost(c) == null)')
+    // (2026-12-13) Since 3d23dbea1e the price stack also lists every indicator the member switched off, wherever it draws
+    // (its pane goes when it is hidden), so the filter moved into `priceStackChips`, which is handed `chipPaneHost`
+    // and keeps a chip drawn on Price by the same `== null` test.
+    expect(v2Block()).toContain('priceStackChips(indChips, chipPaneHost,')
+    expect(read('./legend/legendRows.js')).toMatch(/export function priceStackChips\(chips, hostOf, isOff\)[\s\S]*?if \(hostOf\(c\) == null\) return true/)
   })
 
   it('⛔ AND IT CONSULTS NO PANE INDEX AT ALL', () => {
