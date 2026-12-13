@@ -102,6 +102,7 @@
       "api/services/bars_rebuild.py",
       "api/services/bars_reconciliation.py",
       "api/services/bars_regraft.py",
+      "api/services/bars_regrain.py",
       "api/services/bars_rth_window.py",
       "api/services/bars_sanitize.py",
       "api/services/bars_split_repair.py",
