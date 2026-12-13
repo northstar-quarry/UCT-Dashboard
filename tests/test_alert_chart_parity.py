@@ -592,6 +592,13 @@ def test_the_harness_can_fail(bars_by_tf):
     assert server_fires(coarse, "cross_above", 50.0) != chart
 
 
+def test_print_the_pine_parity_report(runtime_world, capsys):
+    rep, unoffered = runtime_report(*runtime_world)
+    with capsys.disabled():
+        print("\nALERT CHART PARITY (Pine runtime)")
+        print(json.dumps({"summary": rep.summary(), "not_offered_as_signals": unoffered}, indent=1))
+
+
 def test_print_the_parity_report(bars_by_tf, defs_db, capsys):
     reports = {"builtin": builtin_report(bars_by_tf)}
     reports["formula"], un_f = user_report(bars_by_tf, formula_definition, "formula")
@@ -610,3 +617,109 @@ def test_print_the_parity_report(bars_by_tf, defs_db, capsys):
     with capsys.disabled():
         print("\nALERT CHART PARITY")
         print(json.dumps({"summary": summary, "markers_not_offered_as_signals": un_f + un_s}, indent=1))
+
+
+# ─── 4. a pasted Pine script run bar by bar (a runtime document) ─────────────────────────────────────────────────
+#
+# The chart half is `app/src/components/chart/engine/alertRuntimeParity.test.js`: the member door mints the runtime
+# document and the chart's worker code runs it over the 5-minute tape; it commits the document, the columns, the
+# alert() bars and the fire bars the chart's rule shows (`tests/fixtures/alerts/runtime_parity.json`) and fails if they
+# drift. HERE the SERVER runs the document through everything it owns: the wire bars it sends, the output it reads for
+# each plot, the codec, the drawn-signal typing, the alert() record and the evaluator. The service itself is the fake
+# answering what the runtime computes on THE BARS IT WAS SENT: the chart's run over the same first bars (a run is
+# causal, and the service runs the chart's own bundle: the host-parity rail `tools/pine_runtime_host_parity.py`).
+
+RUNTIME_FIXTURE = ROOT / "tests" / "fixtures" / "alerts" / "runtime_parity.json"
+
+
+@pytest.fixture
+def runtime_world(tmp_path, monkeypatch, defs_db):
+    from api.services import indicator_alert_service as ias
+    from api.services import pine_runtime_client as prc
+    from api.services import runtime_definitions as rd
+    from api.services import ticker_ipo
+    from tests.fakes.pine_runtime_fake import FIXTURE_IDENTITY, FIXTURE_SECRET, PineRuntimeFake
+
+    doc = json.loads(RUNTIME_FIXTURE.read_text(encoding="utf-8"))
+    auth = tmp_path / "auth.db"
+    monkeypatch.setenv("AUTH_DB_PATH", str(auth))
+    monkeypatch.setattr(ias, "_DB_PATH", str(auth))
+    ias.init_schema()
+    monkeypatch.setattr(rd, "save_enabled", lambda: True)
+    monkeypatch.setattr(rd, "save_permission", lambda role, user_id=None: None)
+    monkeypatch.setattr(rd, "not_graded", lambda source, graded_only=False: None)
+    monkeypatch.setattr(rd, "server_lane_refusal", lambda row, *, lane: None)
+    monkeypatch.setattr(ticker_ipo, "peek", lambda sym: None)
+    bars = ar.load_fixture("intraday5m")["bars"]
+    wire_all, _k = aus.runtime_wire_bars(bars, "5", 4e9)
+    wire_t = [b["t"] for b in wire_all]
+    nan = float("nan")
+
+    def offset(cols):
+        first = cols["t"][0]
+        assert first in wire_t, "the service was sent a bar the tape does not hold"
+        return wire_t.index(first), len(cols["t"])
+
+    def script(cols):
+        off, n = offset(cols)
+        return {k: [nan if v is None else float(v) for v in col[off:off + n]] for k, col in doc["columns"].items()}
+
+    def alerts(cols):
+        off, n = offset(cols)
+        return [{"bar": b - off, "message": "hot", "freq": "alert.freq_once_per_bar"}
+                for b in (doc["alerts"] or []) if off <= b < off + n]
+
+    fake = PineRuntimeFake(now=lambda: 1_762_200_000, script=script)
+    fake.alerts = alerts
+    monkeypatch.setattr(prc, "client_from_env", lambda transport=None, identity="read": prc.PineRuntimeClient(
+        url="http://pine-runtime.test", secret=FIXTURE_SECRET, identity=FIXTURE_IDENTITY,
+        transport=fake, clock=lambda: 1_762_200_000))
+    prc._forget_signing_times()
+    aus.forget()
+    ud.save(USER, doc["defId"], doc["definition"], role="admin")
+    yield doc, bars
+    aus.forget()
+    prc._forget_signing_times()
+
+
+def runtime_report(doc: dict, bars: list) -> tuple:
+    rep, unoffered = Report(), []
+    tf = "5"
+    [entry] = [e for e in aus.user_catalog(USER) if e["indicator"] == doc["defId"]]
+    plots = {p["key"]: p for p in doc["definition"]["plots"]}
+    for offered in entry["plots"]:
+        address = offered["value"]
+        key = aus.split_user_address(address)[1]
+        otype = offered.get("output_type")
+        if plots.get(key, {}).get("marker") and otype != "events":
+            unoffered.append(f"runtime: {key} draws marks and is offered only as a level ({otype})")
+        try:
+            fn = seam(address, tf, bars)
+        except aus.AdmissionRefused as exc:
+            unoffered.append(f"runtime: {key} is OFFERED and refused when armed ({exc.gate}): {exc}")
+            continue
+        series = list(aus.call_series(fn.column, bars, {}, tf=tf, sym=SYM))
+        if key == aus.ALERT_CALLS_KEY:
+            options = [("is_true", None, doc["alerts"])]
+        elif otype == "events":
+            options = [(p, None, doc["fires"][f"{key}|{p}"]) for p in policy.POLICIES]
+        else:
+            options = [(c, thr, doc["fires"][f"{key}|{c}|{thr}"]) for c in ("above", "below", "cross_above", "cross_below")
+                       for thr in (30, 50, 70)]
+        for opt, thr, want in options:
+            condition, threshold = policy.compile_policy(opt) if opt in policy.POLICIES else (opt, thr)
+            judged = aus.signal_column(fn.drawn_signal, series) \
+                if getattr(fn, "drawn_signal", None) and opt in policy.POLICIES else series
+            server = server_fires(judged, condition, threshold)
+            alert = {"id": 1, "indicator": address, "sym": SYM, "tf": tf, "condition": condition,
+                     "threshold": threshold, "params_json": "{}", "user_id": USER}
+            rep.add("pine", tf, f"{address}|{opt}|{thr}", want, server, replay(alert, bars, tf, server))
+    return rep, unoffered
+
+
+def test_every_pine_runtime_option_fires_where_the_chart_shows_it(runtime_world):
+    doc, bars = runtime_world
+    rep, unoffered = runtime_report(doc, bars)
+    assert len(rep.rows) >= 15, "the Pine case compared too few options to mean anything"
+    assert not unoffered, "\n".join(unoffered)
+    assert not rep.bad(), "server alert fires differ from the chart:\n" + _explain(rep)
