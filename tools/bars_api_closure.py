@@ -23,7 +23,8 @@ imports reach the chat, script, journal and notebook stacks. That list would res
 last 100 merges. So an import that sits INSIDE a top-level function is followed only when that function can
 run. A top-level function of a module in the closure CAN RUN when any of these holds (each one conservative):
 
-  1. it is decorated (a route, a registered handler: something else calls it);
+  1. it is decorated (a route, a registered handler: something else calls it), or it is a module dunder
+     such as `__getattr__` (Python calls it);
   2. its name is used in code that can run in its own module: module level, a class body, or a function
      that can run (a call, a reference, a dict of handlers, a string such as a getattr name);
   3. another module in the closure uses it, in code that can run there: `mod.f` / `pkg.mod.f` on a name
@@ -542,6 +543,8 @@ def reach(root: str = ROOT, entry: str = ENTRY) -> Reach:
                     changed |= run(m, name, "its module escapes: " + reason, prev)
                 elif fm.defs.get(name):
                     changed |= run(m, name, f"{rel}: it is decorated", m)
+                elif name in fm.defs and name.startswith("__") and name.endswith("__"):
+                    changed |= run(m, name, f"{rel}: Python calls a module's {name} itself", m)
                 elif name in fm.uses and scope_key(m, fm.uses[name]):
                     changed |= run(m, name, f"{rel} uses {name}", scope_key(m, fm.uses[name]))
         for x in list(mods):
@@ -636,6 +639,7 @@ SELF_CHECK = {
     "pkg/__init__.py": "",
     "pkg/entry.py": """
 import pkg.used
+import pkg.dunder
 from pkg import viaattr
 from pkg.reexp import shown as shown_here
 def main():
@@ -694,6 +698,10 @@ def f(x):
 f(pkg.esc)                           # rule 4: a module passed as a value (dotted)
 f(E)                                 # rule 4: ... and through a local name
 """,
+    "pkg/dunder.py": """
+def __getattr__(name):               # rule 1: Python calls it for a missing attribute
+    import pkg.leaf_dunder
+""",
     "pkg/esc.py": """
 def any_fn():
     import pkg.leaf_escaped
@@ -740,7 +748,7 @@ import pkg.leaf_not_started
 """,
     **{f"pkg/leaf_{n}.py": "" for n in ("never", "entry_main", "go", "idle", "other", "routed", "shown", "hidden",
                                          "escaped", "escaped2", "wanted", "unwanted", "child_main", "not_started",
-                                         "far", "typing")},
+                                         "far", "typing", "dunder")},
 }
 
 
@@ -755,7 +763,7 @@ def self_check(out=print) -> int:
         r = reach(tmp, "pkg.entry")
     got = r.modules
     want_in = [f"pkg.leaf_{n}" for n in ("entry_main", "go", "routed", "shown", "escaped", "escaped2", "wanted",
-                                          "child_main", "far")]
+                                          "child_main", "far", "dunder")]
     want_out = [f"pkg.leaf_{n}" for n in ("never", "idle", "other", "hidden", "unwanted", "not_started",
                                            "typing")]
     cases = [(f"{m} is reached", m in got) for m in want_in] + [(f"{m} is not reached", m not in got) for m in want_out]
