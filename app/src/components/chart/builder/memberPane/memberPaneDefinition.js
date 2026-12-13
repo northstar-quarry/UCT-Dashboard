@@ -3415,6 +3415,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       readback: '',
       style: 'line',
       hidden: true,
+      // ⭐ (2026-12-12) never drawn, so it has no colour or width SETTING (`builderInputs.chromeInputsFor` skips a
+      // settingless row; `buildDefinition` writes these two as themselves, and `paletteInputs.isSettinglessColumn`
+      // reads them back as settingless when the saved indicator is opened again)
+      settingless: true,
+      color: WITHHELD_COLOUR_INK,
+      width: 1,
     })
   })
   let definition
