@@ -285,7 +285,7 @@ describe('W7 — a window the page already holds asks nobody', () => {
   // (barsUrl: `p.session` wins), so the askers' session no longer refuses a regular-hours 60m key's own rows
   it('a regular-hours 60m key is answered from its held rows when its asker names the extended hours', async () => {
     // the regular session's 60m grid (09:30, 10:30, ... 15:30 ET), deep enough for a first page before the date
-    const rth60 = []
+    const all60 = []
     const r = rng(11)
     let px = 40
     for (let d = '2005-01-03'; d <= '2006-03-31'; d = isoAdd(d, 1)) {
@@ -293,10 +293,11 @@ describe('W7 — a window the page already holds asks nobody', () => {
       for (let h = 0; h < 7; h++) {
         const o = px
         px = Math.max(1, Math.round((px + r.float(-0.3, 0.3)) * 100) / 100)
-        rth60.push({ t: etMidnightEpoch(d) + 9.5 * 3600 + h * 3600, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: r.int(1, 5000) })
+        all60.push({ t: etMidnightEpoch(d) + 9.5 * 3600 + h * 3600, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: r.int(1, 5000) })
       }
     }
-    expect(keepRthBars(rth60).length).toBe(rth60.length)
+    const rth60 = keepRthBars(all60)   // (a half day's afternoon hours are no regular-session bars)
+    expect(rth60.length, 'NON-VACUITY: deep enough').toBeGreaterThan(2000)
     const H = { ABC: { 60: rth60 } }
     const go = async (warmSession, key = winKey('ABC', '60', '2006-03-10', 'rth')) => {
       const origin = originOf(H)
