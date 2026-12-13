@@ -113,6 +113,15 @@ describe('an indicator that only draws keeps a series in its pane', () => {
         expect(t.fake.callsOf('attachPrimitive')).toHaveLength(1)
       } finally { t.end() }
     }
+    // a layer that arrives after the anchor was made for the background: its labels set the pane's range
+    const late = start(`${PAINT}\nline.new(bar_index - 1, close[1], bar_index, close)`); try {
+      const make = late.ctx.createObjectLayer; late.ctx.createObjectLayer = () => null
+      late.binder.sync(late.ctx); const a = late.added.find((x) => x.s === late.binder.drawingAnchorOf(late.id))
+      expect(a.options.autoscaleInfoProvider()).toBeNull()
+      late.ctx.createObjectLayer = make; late.hold({ ...none, labels: [{ x: 1, y: 46.7 }] }); late.binder.sync(late.ctx)
+      const r = a.options.autoscaleInfoProvider().priceRange
+      expect(r.minValue).toBeCloseTo(46.233, 6); expect(r.maxValue).toBeCloseTo(47.167, 6)
+    } finally { late.end() }
     const price = start(PAINT, 0); try {                // CONTROL: on the price chart the candles carry it, never an anchor
       price.hold(null); price.binder.sync(price.ctx); expect(price.binder.drawingAnchorOf(price.id)).toBeNull()
     } finally { price.end() }

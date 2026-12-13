@@ -4051,7 +4051,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!a) {
         a = { series: null, times: '', shown: true, guides: '', handles: [], range: '' }
         const ts = chart.timeScale()
-        a.rangeOf = () => (layer ? drawingsRange(layer.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width()) : null)
+        // the instance's layer AT EACH CALL: an anchor made for a background before its drawings' layer existed (a run in
+        // the worker) fits their labels once they arrive (2026-12-13, set d style_heavy-D003: a label off a ±0.5 scale)
+        a.rangeOf = () => {
+          const L = objectLayers.get(id)
+          return L && typeof L.state === 'function' ? drawingsRange(L.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width()) : null
+        }
         a.adjustTime = adjustTime
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue

@@ -217,7 +217,8 @@ def test_THE_RUN_F118_an_oscillator_on_the_price_pane_is_hinted_and_its_own_pane
     _qjs()
     rsi = PROGRAM.replace("return { top: bar.high }", "return { top: bar.ta.rsi('close', 14) }")
     _problem, scale = sjs.program_check(rsi)
-    assert scale and "goes in its own pane (pane: 'own')" in scale and "leave that series out" in scale
+    # (2026-12-13) one indicator draws on the candles and in a pane below: the series is given its own pane, never left out
+    assert scale and "goes in its own pane (pane: 'own')" in scale and "`pane: 'own'` on that output" in scale
     assert sjs.program_check(rsi.replace("pane: 'price'", "pane: 'own'")) == (None, None)
     assert sjs.program_check(PROGRAM)[1] is None                       # a price-scale line on the candles
 
@@ -267,7 +268,7 @@ def test_AGREES_F118_the_pane_rule_is_said_once_per_lane_in_that_lanes_terms():
     # the formula lane's own rule and the JavaScript contract say the same placement
     assert "the OTHER placement (an oscillator beside lines of price) is it a second indicator" in dc.SAME_PANE_RULE
     contract = (ROOT / "api" / "data" / "script_lane_contract.md").read_text(encoding="utf-8")
-    assert "an oscillator (RSI, a 0 to 100 reading) is\n`pane: 'own'`" in contract.replace("\r\n", "\n")
+    assert "an oscillator (RSI, a 0 to 100 reading) belongs in `'own'`" in contract.replace("\r\n", "\n")
     assert "unless the member asks for it there" in rules.SCALE_PANE_RULE
 
 
