@@ -365,6 +365,37 @@ describe('a held intraday copy that ends with after-hours rows (5m, the weekend)
     store.dispose()
   })
 
+  // (2026-12-13) the stamp of a regular-hours device copy is UTC midnight after its as-of day: 19:00 ET in winter. A saved
+  // EXTENDED answer of that evening (its last buckets 19:00-19:55 ET) read newer than the stamp and refused the device copy
+  // ('held-newer', 'stamped'): 318 such refusals in a 15-minute sweep on a fresh profile, 12-13. In summer (EDT) the same
+  // stamp is 20:00 ET and the same copy joined. The tail is the held copy's newest regular row whatever the season.
+  it('A3 an unstamped copy that ends with the extended session\'s LAST hour (19:00-19:55 ET, past the stamp in winter) is joined', async () => {
+    const SAVED = [...rth(FRI, 5), ...after(FRI, 48)]                       // 16:00 .. 19:55 ET
+    expect(SAVED.at(-1).t).toBeGreaterThan(THROUGH)                         // the case: past the device copy's stamp
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_5, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars[0].t).toBe(DEV_5[0].t)
+    expect(s.bars.at(-1).t).toBe(SAVED.at(-1).t)
+    expect(s.bars.length).toBe(DEV_5.length + 48)
+    store.dispose()
+  })
+
+  it('A3b CONTROL ...but the post-market of a LATER session than the device copy\'s last is never joined', async () => {
+    // the device copy ends at Thursday's close (a copy short by a session: refused whatever its stamp says) while the saved
+    // copy holds Friday's whole regular session and its post-market
+    const DEV_THU = [...rth(WED, 5), ...rth(THU, 5)]
+    const SAVED = [...rth(FRI, 5), ...after(FRI, 48)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_THU, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(store.peek(key).source).toBe('idb')
+    expect(store.peek(key).bars.length).toBe(SAVED.length)
+    store.dispose()
+  })
+
   it('A2 a held copy whose newer rows include a REGULAR-session bucket is still never joined', async () => {
     const DEV_SHORT = [...rth(THU, 5), ...rth(FRI, 5, 70)]                 // stops before Friday's last buckets
     const SAVED = [...rth(FRI, 5), ...after(FRI)]
