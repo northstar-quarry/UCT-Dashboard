@@ -168,8 +168,14 @@ def test_the_device_engine_reads_ext_packs_MAIN_FIRST():
     tfs, eng = code(root / "tfs.js"), code(root / "engine.js")
     assert "export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])" in tfs
     assert "manifest?.ext?.[tfOfSlot(" in eng and "manifest?.tfs?.[" in eng
-    # every read of the manifest's ext is keyed by an ext slot's timeframe, never a bare name
-    assert len(re.findall(r"manifest\?\.ext\b", eng)) == len(re.findall(r"manifest\?\.ext\?\.\[tfOfSlot\(", eng)) >= 2
+    # every read of the MAIN manifest's ext is keyed by an ext slot's timeframe, never a bare name. (2026-12-13, #5184)
+    # `ingestEth` reads the EXTENDED-HOURS manifest's own `ext` (the y slots), keyed by its extended timeframe: that
+    # method is its own manifest's rule, held apart here (its one read pinned below).
+    start = eng.index("async ingestEth(")
+    end = eng.index("\n    },", start)
+    main, eth = eng[:start] + eng[end:], eng[start:end]
+    assert len(re.findall(r"manifest\?\.ext\b", main)) == len(re.findall(r"manifest\?\.ext\?\.\[tfOfSlot\(", main)) >= 2
+    assert re.findall(r"manifest\?\.ext\b\S*", eth) == ["manifest?.ext?.[tf]"], "the extended manifest's one read"
 
 
 # ── the measurement: read-only by construction ────────────────────────────────────────────────────────────────
