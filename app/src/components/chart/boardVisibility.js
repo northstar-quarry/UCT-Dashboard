@@ -206,7 +206,7 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
@@ -544,6 +544,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.showsCurrent === 'tail') { deferCatchUp(); return }
     if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
     if (same) { deferCatchUp(); return }
+    // (2026-12-13, diagnostics: the rig reads it beside a slow flip's handler time) a show that catches up IN its own task
+    _hiddenFeed.showSync += 1
     catchUp()
   })
   const forward = cb

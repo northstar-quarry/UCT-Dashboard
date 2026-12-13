@@ -75,8 +75,9 @@ const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0 }
-/** (diagnostics, rails) the owed-fit batches run and the reads they made */
+const _owedStats = { batches: 0, reads: 0, onShow: 0 }
+/** (diagnostics, rails) the owed-fit batches run and the reads they made; `onShow`: owed fits a show ran before its paint
+ *  (2026-12-13: the rig reads it beside a flip's forced layouts) */
 export function owedFitStats() { return _owedStats }
 function _runOwedBatch() {
   _owedArmed = false
@@ -114,7 +115,7 @@ function _cancelOwed(job) { _owedJobs.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0 }
+export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -248,6 +249,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (!owedRef.current) return
     owedRef.current = false
     if (!live.current.on) return
+    _owedStats.onShow += 1
     owedRunRef.current = true
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }

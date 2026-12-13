@@ -16,6 +16,7 @@
 //   B8 BUSY PAGE: an aimed layer's change takes the input-quiet rules (then still runs)
 //   B9 pressChartsFor counts the registered charts on a symbol (a hidden one, null, is none), and unregisters
 //   B10 Watchlists' row press asks with its board's count
+//   B11 (diagnostics) a show that catches a hidden layer up in its own task is counted (`showSync`); a deferred one is not
 // Mutation proof (remote runs): the `charts` check removed -> B6 red; the `pageBusyNow` check in pressPreRenderAllowed
 // removed -> B7 red; `pageBusyNow()` dropped from forwardWhileCurrent's press check -> B8 red.
 import fs from 'node:fs'
@@ -25,7 +26,7 @@ import {
   createBoardVisibility, forwardWhileCurrent, noteBoardInput, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests,
   PRESS_RENDER_BUDGET_MS, PRESS_RENDER_SAMPLES, PRESS_RENDER_MIN_SAMPLES, PRESS_RENDER_REPROBE_MS, PRESS_RENDER_NOOP_MS,
   notePressRenderCost, pressRenderOverBudget, pressPreRenderAllowed, timePressRender, pressRenderStats, __resetPressRenderForTests,
-  PRESS_RENDER_MAX_CHARTS, PRESS_BUSY_WINDOW_MS, noteLongFrame, pageBusyNow, registerPressChart, pressChartsFor,
+  PRESS_RENDER_MAX_CHARTS, PRESS_BUSY_WINDOW_MS, noteLongFrame, pageBusyNow, registerPressChart, pressChartsFor, hiddenFeedStats,
 } from './boardVisibility'
 
 let hadRaf
@@ -188,5 +189,26 @@ describe('the press pre-render budget', () => {
     expect(i, 'NON-VACUITY: the row press').toBeGreaterThan(0)
     const body = src.slice(i, src.indexOf('}, [])', i))
     expect(body).toMatch(/if \(!pressPreRenderAllowed\(undefined, \{ charts: pressChartsFor\(cur\) \}\)\) return/)
+  })
+
+  it('B11 a show that catches a hidden layer up in its own task is counted (showSync), a proved one is not', async () => {
+    const run = async (proved) => {
+      const v = createBoardVisibility({ layer: true, current: true })
+      v.set('hidden')
+      const notify = vi.fn()
+      const f = forwardWhileCurrent(v, notify, undefined, { sameAsShown: () => true, idleNotify: vi.fn() })
+      f.cb()
+      if (proved) v.showsCurrent = true
+      v.set('visible')
+      v.showsCurrent = false
+      const n = notify.mock.calls.length
+      f.stop()
+      return n
+    }
+    const at = hiddenFeedStats().showSync
+    expect(await run(false), 'NON-VACUITY: the catch-up ran in the show').toBe(1)
+    expect(hiddenFeedStats().showSync).toBe(at + 1)
+    expect(await run(true), 'a proved show defers its catch-up').toBe(0)
+    expect(hiddenFeedStats().showSync).toBe(at + 1)
   })
 })

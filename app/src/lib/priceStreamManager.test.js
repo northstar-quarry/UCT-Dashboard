@@ -8,7 +8,7 @@ vi.mock('./realtimeCandle', () => ({
 
 import * as realtimeCandle from './realtimeCandle'
 import * as mgr from './priceStreamManager'
-import { noteBoardInput, HIDDEN_QUIET_MS, __resetKeptCatchUpForTests } from '../components/chart/boardVisibility'
+import { ensurePressClock, __resetPressClockForTests } from './pressClock'
 import { LIVE_UI_CADENCE_MS } from '../utils/streamStatus'
 
 class FakeEventSource {
@@ -304,9 +304,11 @@ describe('recovery: reconnectNow and isConnected', () => {
 //      told in a task of its own once input is quiet, never in the connection's own task; a price is still told at once
 // Mutation proof (remote runs): `_refreshSnapshot` always making a new object -> Q1 red; `_publishConnection` calling
 // `_publish()` at once -> Q2 red.
+const QUIET = mgr.CONNECTION_TELL_QUIET_MS
+const press = () => { ensurePressClock(); window.dispatchEvent(new Event('pointerdown')) }
 
 describe('a connection-only change is told off the switch path', () => {
-  beforeEach(() => { __resetKeptCatchUpForTests() })
+  beforeEach(() => { __resetPressClockForTests() })
 
   it('Q1 a rebuild that moves nothing tells nobody and keeps the snapshot object', () => {
     const first = vi.fn()
@@ -314,13 +316,13 @@ describe('a connection-only change is told off the switch path', () => {
     flushRebuild()
     openInstances()[0].emitOpen()
     openInstances()[0].emitMessage({ AAPL: { price: 1 } })
-    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + HIDDEN_QUIET_MS + 50)
+    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + QUIET + 50)
     expect(first, 'NON-VACUITY: told of the price').toHaveBeenCalled()
     first.mockClear()
     const snap = mgr.getSnapshot()
     // a second consumer of the same ticker (a chart header on the row): the union is the same, the bucket kept
     mgr.subscribe(['AAPL'], () => {})
-    vi.advanceTimersByTime(mgr.REBUILD_DEBOUNCE_MS + LIVE_UI_CADENCE_MS + HIDDEN_QUIET_MS + 50)
+    vi.advanceTimersByTime(mgr.REBUILD_DEBOUNCE_MS + LIVE_UI_CADENCE_MS + QUIET + 50)
     expect(openInstances(), 'the bucket kept its connection').toHaveLength(1)
     expect(mgr.getSnapshot(), 'a new snapshot re-renders every consumer').toBe(snap)
     expect(first, 'a rebuild that moved nothing re-rendered the consumers').not.toHaveBeenCalled()
@@ -331,21 +333,21 @@ describe('a connection-only change is told off the switch path', () => {
     mgr.subscribe(['AAPL'], listener)
     flushRebuild()
     openInstances()[0].emitOpen()
-    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + HIDDEN_QUIET_MS + 50)
+    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + QUIET + 50)
     expect(listener, 'NON-VACUITY: the first open is told').toHaveBeenCalledTimes(1)
     // the switch: a new symbol's header subscribes, the pool rebuilds, the new connection opens under the member's keys
     mgr.subscribe(['MSFT'], () => {})
     flushRebuild()
-    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + HIDDEN_QUIET_MS + 50)
+    vi.advanceTimersByTime(LIVE_UI_CADENCE_MS + QUIET + 50)
     listener.mockClear()
     const es = openInstances()[0]
     expect(es.url).toBe('/api/stream/prices?tickers=AAPL,MSFT')
     expect(mgr.getSnapshot().connected).toBe(false)
-    noteBoardInput()
+    press()
     es.emitOpen()
     expect(mgr.getSnapshot().connected, 'the snapshot is current at once').toBe(true)
     expect(listener, 'every consumer re-rendered in the connection\'s own task').not.toHaveBeenCalled()
-    vi.advanceTimersByTime(HIDDEN_QUIET_MS - 20)
+    vi.advanceTimersByTime(QUIET - 20)
     expect(listener, 'told while the member was still pressing').not.toHaveBeenCalled()
     vi.advanceTimersByTime(60)
     expect(listener, 'NON-VACUITY: told once input is quiet').toHaveBeenCalledTimes(1)
