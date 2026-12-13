@@ -1,6 +1,6 @@
 // ⭐ (2026-12-13, the normal-PC sweep: a row press on a linked board of 4-8 charts pre-rendered EVERY chart's hidden layer in
 // one 85-439 ms task, and the click waited behind it) A DOUBLE-BUFFERED CHART IS COUNTED BY THE PRESS'S BOARD RULE
-// (boardVisibility pressChartsFor / PRESS_RENDER_MAX_CHARTS):
+// (pressBoard pressChartsFor / PRESS_RENDER_MAX_CHARTS):
 //   PB1 a chart holding its shadow counts on the symbol its front shows, follows a switch of it, and is gone at unmount
 //   PB2 a chart on a board that is not shown counts for nothing (no press reaches it), and counts once the board is shown
 // Mutation proof (remote runs): the registration removed from useDoubleBuffer -> PB1, PB2 red.
@@ -15,7 +15,8 @@ vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), he
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
-const { createBoardVisibility, pressChartsFor } = await import('./boardVisibility')
+const { createBoardVisibility } = await import('./boardVisibility')
+const { pressChartsFor } = await import('./pressBoard')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 

@@ -35,14 +35,10 @@ import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
-import { lastPress, ensurePressClock } from './pressClock'
+import { whenInputQuiet } from '../components/chart/boardVisibility'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
-/** A connection-only change is told once the page's last press (lib/pressClock) is this old... */
-export const CONNECTION_TELL_QUIET_MS = 120
-/** ...and at the latest this long after it happened, however the member keeps pressing. */
-export const CONNECTION_TELL_MAX_MS = 2000
 const INITIAL_RETRY_MS = 5000
 
 let _nextId = 1
@@ -89,29 +85,16 @@ function _refreshSnapshot() {
 // the subscriptions, so the pool rebuilds REBUILD_GATHER_MS later and its new connection opens soon after: both landed in
 // the switch's frame or in front of the next key (a typed switch waited 82 ms behind it), re-rendering every price consumer
 // for a flag. The CONNECTION is made exactly when it was (the live candle is not later); the snapshot is current at once
-// (getSnapshot, and any render, reads it); only the tell waits, in a task of its own, for the page to be input-quiet: no
-// press waiting and the last key / pointer / wheel press (lib/pressClock) CONNECTION_TELL_QUIET_MS old, CONNECTION_TELL_MAX_MS
-// at most. One waits at a time, and a price publish meanwhile tells everyone anyway (the waiting tell then has nothing left
-// to say).
+// (getSnapshot, and any render, reads it); only the tell waits, in a task of its own, for the page to be input-quiet
+// (boardVisibility.whenInputQuiet: no press waiting, the last key / pointer / wheel press HIDDEN_QUIET_MS old, bounded; the
+// page's one input-quiet rule, already in this entry chunk). One waits at a time, and a price publish meanwhile tells
+// everyone anyway (the waiting tell then has nothing left to say).
 function _publishConnection() {
   if (!_refreshSnapshot() || _connTell) return
-  ensurePressClock()
-  const since = Date.now()
-  let timer = null
-  const check = () => {
-    timer = null
-    const now = Date.now()
-    const last = lastPress()
-    const left = last > now ? 0 : last + CONNECTION_TELL_QUIET_MS - now   // (a press later than now: the clock was set back)
-    let pending = false
-    try { pending = !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { pending = false }
-    const waited = now - since
-    if ((left > 0 || pending) && waited >= 0 && waited < CONNECTION_TELL_MAX_MS) { timer = setTimeout(check, Math.max(16, left)); return }
+  _connTell = whenInputQuiet(() => {
     _connTell = null
     if (_snapshot !== _told) _publish()
-  }
-  timer = setTimeout(check, 0)
-  _connTell = () => { if (timer != null) clearTimeout(timer); timer = null }
+  })
 }
 
 function _notifyListeners() {

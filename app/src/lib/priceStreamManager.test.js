@@ -8,7 +8,7 @@ vi.mock('./realtimeCandle', () => ({
 
 import * as realtimeCandle from './realtimeCandle'
 import * as mgr from './priceStreamManager'
-import { ensurePressClock, __resetPressClockForTests } from './pressClock'
+import { noteBoardInput, HIDDEN_QUIET_MS, __resetKeptCatchUpForTests } from '../components/chart/boardVisibility'
 import { LIVE_UI_CADENCE_MS } from '../utils/streamStatus'
 
 class FakeEventSource {
@@ -304,11 +304,11 @@ describe('recovery: reconnectNow and isConnected', () => {
 //      told in a task of its own once input is quiet, never in the connection's own task; a price is still told at once
 // Mutation proof (remote runs): `_refreshSnapshot` always making a new object -> Q1 red; `_publishConnection` calling
 // `_publish()` at once -> Q2 red.
-const QUIET = mgr.CONNECTION_TELL_QUIET_MS
-const press = () => { ensurePressClock(); window.dispatchEvent(new Event('pointerdown')) }
+const QUIET = HIDDEN_QUIET_MS
+const press = () => noteBoardInput()
 
 describe('a connection-only change is told off the switch path', () => {
-  beforeEach(() => { __resetPressClockForTests() })
+  beforeEach(() => { __resetKeptCatchUpForTests() })
 
   it('Q1 a rebuild that moves nothing tells nobody and keeps the snapshot object', () => {
     const first = vi.fn()

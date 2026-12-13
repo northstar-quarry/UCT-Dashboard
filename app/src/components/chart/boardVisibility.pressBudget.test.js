@@ -11,14 +11,14 @@
 // Mutation proof (remote runs): `pressPreRenderAllowed` always true -> B2a, B3 red; the budget check in forwardWhileCurrent
 // removed -> B2b red.
 // ⭐ (2026-12-13, the normal-PC sweep: 117-439 ms of pre-render in front of clicks on 2-8 chart boards, the median never over)
-//   B6 BIG BOARD: a press that would draw more than PRESS_RENDER_MAX_CHARTS charts draws nothing (and leaves the re-probe)
+//   B6 BIG BOARD (pressBoard.pressPreRenderFits): a press that would draw more than PRESS_RENDER_MAX_CHARTS charts draws nothing
 //   B7 BUSY PAGE: a long frame that ended within PRESS_BUSY_WINDOW_MS: a press draws nothing; an older one changes nothing
 //   B8 BUSY PAGE: an aimed layer's change takes the input-quiet rules (then still runs)
 //   B9 pressChartsFor counts the registered charts on a symbol (a hidden one, null, is none), and unregisters
 //   B10 Watchlists' row press asks with its board's count
 //   B11 (diagnostics) a show that catches a hidden layer up in its own task is counted (`showSync`); a deferred one is not
-// Mutation proof (remote runs): the `charts` check removed -> B6 red; the `pageBusyNow` check in pressPreRenderAllowed
-// removed -> B7 red; `pageBusyNow()` dropped from forwardWhileCurrent's press check -> B8 red.
+// Mutation proof (remote runs): the `charts` check removed -> B6 red; the `pageBusyNow` check in pressPreRenderFits removed ->
+// B7 red; the busy probe dropped from forwardWhileCurrent's press check -> B8 red.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -26,12 +26,16 @@ import {
   createBoardVisibility, forwardWhileCurrent, noteBoardInput, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests,
   PRESS_RENDER_BUDGET_MS, PRESS_RENDER_SAMPLES, PRESS_RENDER_MIN_SAMPLES, PRESS_RENDER_REPROBE_MS, PRESS_RENDER_NOOP_MS,
   notePressRenderCost, pressRenderOverBudget, pressPreRenderAllowed, timePressRender, pressRenderStats, __resetPressRenderForTests,
-  PRESS_RENDER_MAX_CHARTS, PRESS_BUSY_WINDOW_MS, noteLongFrame, pageBusyNow, registerPressChart, pressChartsFor, hiddenFeedStats,
+  hiddenFeedStats,
 } from './boardVisibility'
+import {
+  PRESS_RENDER_MAX_CHARTS, PRESS_BUSY_WINDOW_MS, noteLongFrame, pageBusyNow, registerPressChart, pressChartsFor, pressPreRenderFits,
+  pressBoardStats, __resetPressBoardForTests,
+} from './pressBoard'
 
 let hadRaf
 beforeEach(() => {
-  vi.useFakeTimers(); __resetHiddenFeedForTests(); __resetKeptCatchUpForTests(); __resetPressRenderForTests()
+  vi.useFakeTimers(); __resetHiddenFeedForTests(); __resetKeptCatchUpForTests(); __resetPressRenderForTests(); __resetPressBoardForTests()
   hadRaf = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame]
   globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16)
   globalThis.cancelAnimationFrame = (h) => clearTimeout(h)
@@ -123,32 +127,30 @@ describe('the press pre-render budget', () => {
     expect(Array.isArray(window.__uctPressRender.samples)).toBe(true)
   })
 
-  it('B6 a press that would draw more than PRESS_RENDER_MAX_CHARTS charts draws nothing, and leaves the re-probe alone', () => {
-    fast()
+  it('B6 a press that would draw more than PRESS_RENDER_MAX_CHARTS charts draws nothing, and leaves the median re-probe alone', () => {
     const t = 2_000_000
     expect(PRESS_RENDER_MAX_CHARTS).toBe(3)
-    expect(pressPreRenderAllowed(t, { charts: PRESS_RENDER_MAX_CHARTS }), 'CONTROL: a board of 3 draws').toBe(true)
-    expect(pressPreRenderAllowed(t + 1, { charts: 4 }), 'a linked board of 4 drew at the press').toBe(false)
-    expect(pressPreRenderAllowed(t + 2, { charts: 8 }), 'a linked board of 8 drew at the press').toBe(false)
-    expect(pressRenderStats().big).toBe(2)
-    expect(pressRenderStats().ran, 'a big board is no run').toBe(1)
-    expect(pressPreRenderAllowed(t + 3), 'one chart (a timeframe button) draws').toBe(true)
+    expect(pressPreRenderFits({ charts: PRESS_RENDER_MAX_CHARTS, now: t }), 'CONTROL: a board of 3 draws').toBe(true)
+    expect(pressPreRenderFits({ charts: 4, now: t }), 'a linked board of 4 drew at the press').toBe(false)
+    expect(pressPreRenderFits({ charts: 8, now: t }), 'a linked board of 8 drew at the press').toBe(false)
+    expect(pressBoardStats().big).toBe(2)
+    expect(pressPreRenderFits({ now: t }), 'one chart (a timeframe button) draws').toBe(true)
+    expect(pressRenderStats().ran, 'the median budget is not asked').toBe(0)
   })
 
   it('B7 a long frame that just ended makes the page busy: a press draws nothing; an older one changes nothing', () => {
-    fast()
     const t = 3_000_000
     expect(pageBusyNow(t), 'no long frame yet').toBe(false)
     noteLongFrame(t - PRESS_BUSY_WINDOW_MS - 1)
-    expect(pressPreRenderAllowed(t), 'CONTROL: a long frame older than the window').toBe(true)
+    expect(pressPreRenderFits({ now: t }), 'CONTROL: a long frame older than the window').toBe(true)
     noteLongFrame(t - 10)
     expect(pageBusyNow(t)).toBe(true)
-    expect(pressPreRenderAllowed(t), 'a press drew right after a long frame').toBe(false)
-    expect(pressRenderStats().busy).toBe(1)
-    expect(pressPreRenderAllowed(t - 10 + PRESS_BUSY_WINDOW_MS), 'the page is quiet again').toBe(true)
+    expect(pressPreRenderFits({ now: t }), 'a press drew right after a long frame').toBe(false)
+    expect(pressBoardStats().busy).toBe(1)
+    expect(pressPreRenderFits({ now: t - 10 + PRESS_BUSY_WINDOW_MS }), 'the page is quiet again').toBe(true)
     // (only a later end moves the clock)
     noteLongFrame(t - 5000)
-    expect(pressRenderStats().longEnd).toBe(t - 10)
+    expect(pressBoardStats().longEnd).toBe(t - 10)
   })
 
   it('B8 on a busy page an aimed change is not drawn at the frame after the press: it waits for input quiet (then runs)', async () => {
@@ -188,7 +190,7 @@ describe('the press pre-render budget', () => {
     const i = src.indexOf('const onRowPress = useCallback(')
     expect(i, 'NON-VACUITY: the row press').toBeGreaterThan(0)
     const body = src.slice(i, src.indexOf('}, [])', i))
-    expect(body).toMatch(/if \(!pressPreRenderAllowed\(undefined, \{ charts: pressChartsFor\(cur\) \}\)\) return/)
+    expect(body).toMatch(/if \(!pressPreRenderFits\(\{ charts: pressChartsFor\(cur\) \}\) \|\| !pressPreRenderAllowed\(\)\) return/)
   })
 
   it('B11 a show that catches a hidden layer up in its own task is counted (showSync), a proved one is not', async () => {

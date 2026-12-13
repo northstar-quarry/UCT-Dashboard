@@ -28,7 +28,8 @@
 
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender, registerPressChart } from './boardVisibility'
+import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
+import { registerPressChart, pressPreRenderFits } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -805,7 +806,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   useEffect(() => {
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
-    // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_MAX_CHARTS) this chart is one a press on a row of its list pre-renders
+    // ⛔ (2026-12-13, pressBoard PRESS_RENDER_MAX_CHARTS) this chart is one a press on a row of its list pre-renders
     // (the typed door below re-targets it in the press's task): counted while it holds its shadow on a shown board
     const offPress = registerPressChart(() => (alive && heldRef.current && handles[bufRef.current.front]?.state === 'visible' ? frontSym : null))
     let pending = null
@@ -1087,7 +1088,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // is the normal timeframe switch at once, never one that waits behind this draw
     tfPrepCancelRef.current?.()
     tfPrepCancelRef.current = null
-    if (!pressPreRenderAllowed()) return
+    // (2026-12-13, pressBoard) ...nor right after a long frame (one chart: the board's size does not count here)
+    if (!pressPreRenderFits() || !pressPreRenderAllowed()) return
     tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
     // ⚡ (2026-12-04) NOT IN THE PRESS'S TASK: the urgent re-target draws the layer where it runs, and a draw inside the
     // pointerdown held every paint until it finished (Event Timing counts the press). Its own task, right after: the draw is

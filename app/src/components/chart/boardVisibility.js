@@ -234,90 +234,19 @@ export const PRESS_RENDER_MIN_SAMPLES = 3
 export const PRESS_RENDER_REPROBE_MS = 20000
 /** A pre-render shorter than this drew nothing (the layer already held the row): no sample. */
 export const PRESS_RENDER_NOOP_MS = 4
-// ⭐⭐ (2026-12-13, the normal-PC sweep at 21-53% load: a click waited 117-439 ms behind the press's pre-render on 2-, 4- and
-// 8-chart boards, while the median rule above never tripped: the page's typical draw is 20-35 ms) THE PRE-RENDER ALSO
-// SCALES WITH THE BOARD AND THE PAGE'S LOAD. One press pre-renders the hidden layer of EVERY chart linked to the pressed
-// row, in ONE task (the typed door re-targets them all inside one flushSync): 85-214 ms on a linked board of 4, 439 ms on 8,
-// and the click (~100 ms after the press) waits for all of it. So a press draws nothing at the press, and the click is the
-// normal switch at once, when either
-//   - BIG BOARD: more than PRESS_RENDER_MAX_CHARTS shown double-buffered charts would draw it (`charts`, the caller's count:
-//     Watchlists asks `pressChartsFor(centre)`, the charts useDoubleBuffer registers, on that symbol), or
-//   - BUSY PAGE: a long animation frame (>= 50 ms, the browser's own long-frame line) ended within PRESS_BUSY_WINDOW_MS:
-//     the draw would run on a main thread that is already late, where a single one runs 2-4x its median (KO: a 76 ms frame
-//     ended at the press, then 117 ms of pre-render). `pageBusyNow`; the aimed layer's store changes (forwardWhileCurrent
-//     `pressUntil`) take the input-quiet rules on a busy page too.
-// Neither consumes the re-probe of an over-budget page. A miss is the normal switch, exactly as with no pre-render: never
-// slower than that. What a resting mouse names (onRowHoverRest) is drawn before the press as ever.
-/** The most shown double-buffered charts one press may pre-render (a board of more draws nothing at the press). */
-export const PRESS_RENDER_MAX_CHARTS = 3
-/** A long animation frame that ended this recently makes the page busy: a press then draws nothing. */
-export const PRESS_BUSY_WINDOW_MS = 250
-/** The long frame's line (the Long Animation Frames / Long Tasks APIs report from here). */
-export const PRESS_BUSY_FRAME_MS = 50
-const _pressRender = { samples: [], lastRun: -Infinity, ran: 0, skipped: 0, dropped: 0, overBudget: false, big: 0, busy: 0, longEnd: -Infinity }
+const _pressRender = { samples: [], lastRun: -Infinity, ran: 0, skipped: 0, dropped: 0, overBudget: false }
 try { if (typeof window !== 'undefined') window.__uctPressRender = _pressRender } catch { /* no window */ }
 /** (rails, the rig) the press pre-renders on this page: `samples` (ms), `ran`, `skipped` (a press that drew nothing for the
- *  budget), `dropped` (an aimed layer's change left to the input-quiet rules), `overBudget`, `big` (a press that drew nothing
- *  for the board's size), `busy` (...for a long frame just before it), `longEnd` (when the newest long frame ended). */
+ *  budget), `dropped` (an aimed layer's change left to the input-quiet rules), `overBudget`. */
 export function pressRenderStats() { return { ..._pressRender, samples: _pressRender.samples.slice() } }
 export function __resetPressRenderForTests() {
   _pressRender.samples.length = 0; _pressRender.lastRun = -Infinity
   _pressRender.ran = 0; _pressRender.skipped = 0; _pressRender.dropped = 0; _pressRender.overBudget = false
-  _pressRender.big = 0; _pressRender.busy = 0; _pressRender.longEnd = -Infinity
 }
-/** Note a long frame (or task) that ended at `end` (the performance.now clock): the long-frame observer's, or a rail's. */
-export function noteLongFrame(end) {
-  if (Number.isFinite(end) && end > _pressRender.longEnd) _pressRender.longEnd = end
-}
-let _longObs = null
-let _longObsTried = false
-const _takeLong = (entries) => {
-  for (const e of entries || []) {
-    if (e && Number(e.duration) >= PRESS_BUSY_FRAME_MS) noteLongFrame(Number(e.startTime) + Number(e.duration))
-  }
-}
-/** The page's long-frame clock (Long Animation Frames, else Long Tasks): started once, where the browser has one. */
-function ensureLongFrameClock() {
-  if (_longObsTried) return
-  _longObsTried = true
-  try {
-    const PO = typeof PerformanceObserver === 'function' ? PerformanceObserver : null
-    const types = PO && Array.isArray(PO.supportedEntryTypes) ? PO.supportedEntryTypes : []
-    const type = types.includes('long-animation-frame') ? 'long-animation-frame' : types.includes('longtask') ? 'longtask' : null
-    if (!type) return
-    _longObs = new PO((list) => { try { _takeLong(list.getEntries()) } catch { /* a clock only */ } })
-    _longObs.observe({ type, buffered: true })
-  } catch { _longObs = null }
-}
-/** Did a long frame end within PRESS_BUSY_WINDOW_MS before `now` (performance.now)? Reads the entries not yet delivered. */
-export function pageBusyNow(now = _hiddenNow()) {
-  ensureLongFrameClock()
-  try { if (_longObs && typeof _longObs.takeRecords === 'function') _takeLong(_longObs.takeRecords()) } catch { /* a clock only */ }
-  const end = _pressRender.longEnd
-  return Number.isFinite(end) && now - end < PRESS_BUSY_WINDOW_MS
-}
-// The charts a press can pre-render (useDoubleBuffer registers each double-buffered chart while it holds a shadow): `read()`
-// gives the symbol its front shows while it is on a shown board, else null.
-const _pressCharts = new Set()
-/** Register a chart a press can pre-render. Returns the unregister. */
-export function registerPressChart(read) {
-  if (typeof read !== 'function') return () => {}
-  ensureLongFrameClock()
-  _pressCharts.add(read)
-  return () => { _pressCharts.delete(read) }
-}
-/** How many registered charts show `center` now (null: every shown one): the hidden layers one press on that row's list
- *  would draw. */
-export function pressChartsFor(center = null) {
-  const c = center == null ? null : String(center).toUpperCase()
-  let n = 0
-  for (const read of _pressCharts) {
-    let s = null
-    try { s = read() } catch { s = null }
-    if (s && (c == null || String(s).toUpperCase() === c)) n += 1
-  }
-  return n
-}
+// ⛔ (2026-12-13, pressBoard.js: the busy page) is the page busy now (a long frame just ended)? Installed by pressBoard.js, which
+// owns the long-frame clock (it is kept out of this entry-chunk module); none installed: never busy
+let _pressBusy = null
+export function setPressBusyProbe(fn) { _pressBusy = typeof fn === 'function' ? fn : null }
 /** Note one hidden pre-render's cost, ms (it ran now: the re-probe clock starts again). */
 export function notePressRenderCost(ms, now = _hiddenNow()) {
   if (!(Number.isFinite(ms) && ms >= PRESS_RENDER_NOOP_MS)) return
@@ -334,12 +263,10 @@ export function pressRenderOverBudget() {
   const sorted = s.slice().sort((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)] > PRESS_RENDER_BUDGET_MS
 }
-/** May a press draw the hidden layer now? False when it would draw more than PRESS_RENDER_MAX_CHARTS charts (`charts`) or
- *  the page is busy (pageBusyNow), and on an over-budget page, except one press per PRESS_RENDER_REPROBE_MS (counted as run
- *  when true, skipped when false; a big board or a busy page counts as `big` / `busy` and leaves the re-probe alone). */
-export function pressPreRenderAllowed(now = _hiddenNow(), { charts = 1 } = {}) {
-  if (Number.isFinite(charts) && charts > PRESS_RENDER_MAX_CHARTS) { _pressRender.big += 1; return false }
-  if (pageBusyNow(now)) { _pressRender.busy += 1; return false }
+/** May a press draw the hidden layer now? False on an over-budget page, except one press per PRESS_RENDER_REPROBE_MS
+ *  (counted as run when true, skipped when false). (The board's size and the page's load: pressBoard.pressPreRenderFits,
+ *  asked first.) */
+export function pressPreRenderAllowed(now = _hiddenNow()) {
   if (pressRenderOverBudget() && now - _pressRender.lastRun < PRESS_RENDER_REPROBE_MS) { _pressRender.skipped += 1; return false }
   _pressRender.lastRun = now
   _pressRender.ran += 1
@@ -406,9 +333,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     let pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
     // ⛔ (2026-12-13, PRESS_RENDER_BUDGET_MS) ...unless this page's press draws are over budget: the change takes the rules
     // below (input quiet), and the click is the normal switch, never one that waits for this draw first
-    // ...nor on a BUSY page (a long frame just ended, pageBusyNow): the draw would land on a late main thread, in front of
-    // the click
-    if (pressNow && (pressRenderOverBudget() || pageBusyNow())) { pressNow = false; _pressRender.dropped += 1 }
+    // ...nor on a BUSY page (a long frame just ended: pressBoard.pageBusyNow): the draw would land on a late main thread, in
+    // front of the click
+    if (pressNow && (pressRenderOverBudget() || (_pressBusy !== null && _pressBusy() === true))) { pressNow = false; _pressRender.dropped += 1 }
     // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
     if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
