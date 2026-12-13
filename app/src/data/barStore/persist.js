@@ -51,7 +51,7 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
@@ -484,6 +484,15 @@ export function createPersist({
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
     return !_seen(s.key)
   }
+  /** (2026-12-13) Does saved W / M copy `tail` (a decoded payload) end on an older period than the entry `held` (its newest
+   *  bar or forming bar)? The device copy's rule for superseding a saved one (reducer `_deviceOverSaved` 'wm'), asked the
+   *  other way round: a saved copy behind the device's never overwrites it. */
+  const _wmEndsBefore = (tail, held, tf) => {
+    const raw = tail?.bars?.length ? tail.bars[tail.bars.length - 1] : null
+    const last = raw ? normT(raw.t ?? raw.time, tf) : NaN
+    const top = Math.max(held.bars.length ? held.bars[held.bars.length - 1].t : -Infinity, held.developing ? held.developing.t : -Infinity)
+    return Number.isFinite(last) && last < top
+  }
   /** (2026-12-10) does this browser run the device store, serve W / M from it, and hold their packs? */
   const _wmHere = (p) => {
     if (!DEV || !p || !(p.tf === 'W' || p.tf === 'M') || !_devKey(p) || deviceStoreKillSeen()) return false
@@ -571,7 +580,14 @@ export function createPersist({
     if (stamped && !own) {
       if (last > tail) return null
       const first = before.bars.length ? before.bars[0].t : Infinity
-      return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'
+      if (last === tail && normT(got.rows[0].t, p.tf) <= first) return null
+      // ⭐ (2026-12-13, the 12-13 sweep: ~12 charts painted a saved copy of 3,000 rows ending on the device copy's own last row,
+      // and the server's answer then changed bars the device copy held right: mostly volume rewritten since the save) ...OR
+      // AS NEW, DEEPER, AND OF AN OLDER HISTORY THAN THE DEVICE PACK'S BUILD (reducer `deviceBuiltSince`: the saved copy's
+      // history_rev, 0.7-5.5 days old there, against the build's time). The device's rows are the server's as of the build:
+      // they REPLACE the bars the two share and the deeper saved rows stay (reducer `_deviceOverSaved` 'built', only where
+      // the shared rows prove one basis). In hand within the hydrate's own wait: no request before the paint.
+      return last === tail && deviceBuiltSince(got.builtAt, before) ? null : 'stamped'
     }
     if (!(last >= tail)) return 'held-newer'
     return null
@@ -830,7 +846,10 @@ export function createPersist({
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
     const eth = got.eth === true ? { eth: true } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`)
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth,
+    // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
+    // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
+    const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt } : null
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
@@ -1245,8 +1264,11 @@ export function createPersist({
         // saved rows replaced its own, bucket by bucket, and on a key a chart is on nothing put them back: the week as it was
         // when it was saved, under the device copy's stamp. One of a newer history (a split since the build) still lands.
         // (held0 is read after the rows were built ahead: the entry as the dispatch would find it)
+        // ⛔ (2026-12-13) ...AND ONE OF A "NEWER" HISTORY THAT ENDS BEFORE THE DEVICE COPY DOES IS NOT ONE EITHER: a history_rev
+        // is an epoch-summed number (bar_contract), so a copy saved in November read newer than December's build, replaced
+        // the device's whole series and painted until the device copy took the key back (reducer `_deviceOverSaved` 'wm').
         const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
-          && !(tail.history_rev > held0.historyRev)
+          && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf))
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')

@@ -125,6 +125,9 @@ const _hit = (cols, eth = false) => {
     // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
     historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
+    // `builtAt` (2026-12-13): when the copy's pack was built (epoch ms), or null: a saved copy of an older history than this
+    // gives the device copy the bars the two share (barStore reducer `deviceBuiltSince`)
+    builtAt: buildTimeMs(cols.build),
     // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
     // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
     of: cols,
