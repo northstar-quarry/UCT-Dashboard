@@ -94,14 +94,23 @@ describe('the short-copy rule needs proof of the whole series', () => {
     const saved = savedOf({ ...s0, wholeFrom: null })
     // this page: the full read would carry 1,152 rows; the delta carries the newest bucket; the server's older window (the
     // fallback depth once the lake failed) is still on its way when the member clicks
+    // (2026-12-13, FIX E) ...and the server's full read on THIS page still answered those 300 rows (it held no more then:
+    // a chart's short copy is otherwise asked whole on its first request, network `_copyShort`), so the chart's own
+    // first request is the delta a short copy is topped up with
+    let fullReads = 0
     const w = page({ saved, serve: (url) => (/[?&]since=/.test(url) ? answer('LONGN', [bar(LAST)])
-      : /[?&]to=/.test(url) ? new Promise((resolve) => setTimeout(() => resolve(answer('LONGN', [])), 5000)) : answer('LONGN', rthRows(1152))) })
+      : /[?&]to=/.test(url) ? new Promise((resolve) => setTimeout(() => resolve(answer('LONGN', [])), 5000))
+        : answer('LONGN', fullReads++ === 0 ? rthRows(300, LAST - 300) : rthRows(1152))) })
+    const first = w.store.ensure(key, { priority: 'visible', full: true })
+    await vi.advanceTimersByTimeAsync(100)
+    await first
+    expect(fullReads, 'NON-VACUITY: one full read on this page, 300 rows').toBe(1)
     // a chart holds the key (the double buffer's hidden layer, a neighbour): its answer stays this life's
     const off = w.store.subscribe(key, () => {}, { priority: 'visible' })
     await vi.advanceTimersByTimeAsync(600)
     await w.store.network.lakeSeed?.(key)
     await vi.advanceTimersByTimeAsync(50)
-    expect(w.request.mock.calls.map(urlOf).filter((u) => !/[?&]to=/.test(u)).every((u) => /[?&]since=/.test(u)), `NON-VACUITY: no full read ${w.request.mock.calls.map(urlOf)}`).toBe(true)
+    expect(w.request.mock.calls.map(urlOf).filter((u) => !/[?&]to=/.test(u)).slice(1).every((u) => /[?&]since=/.test(u)), `NON-VACUITY: no full read since ${w.request.mock.calls.map(urlOf)}`).toBe(true)
     expect(w.store.peek(key).bars.length, 'NON-VACUITY: the saved 300 rows and the one of the delta').toBe(301)
     expect(w.olderBars, 'NON-VACUITY: the lake was asked').toHaveBeenCalled()
     const r = rule(w, 'LONGN')

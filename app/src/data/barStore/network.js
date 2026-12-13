@@ -651,7 +651,8 @@ export function createNetwork({
    * (a saved / device copy with its seal, or an earlier answer) held ONE row; its first request was a `since=` delta, which
    * answered one row: the chart painted 2 bars, and the 76 the server held came after, a staged redraw. A copy holding fewer
    * rows than half the view's first-paint window (prefetch `_shortWant`'s measure, #1314) asks the FULL window on its
-   * record's first request instead, so its first answer is the whole view. Not short (a delta, as before):
+   * record's first request when a chart holds the key (`refs`), so its first answer is the whole view. Not short (a delta,
+   * as before):
    *   - the server said where the series starts and the copy reaches it (`wholeFrom`: the full answer's `series_from`, or
    *     `held_from`, the first row it holds): a young listing IS its few rows;
    *   - a full answer of this page already left it that short and it holds at least as many rows now (`shortAnswered`):
@@ -733,8 +734,10 @@ export function createNetwork({
     // was: no budget to check. The rows before it are re-read by the key's ordinary polls.)
     const newestT = newest && isIntradayTf(p.tf) && !p.window && s.restSeen && !s.needsFull ? serverTailOf(s) : null
     const from = newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
-    // (FIX E, above) a short copy's first request of this record asks the whole window
-    const shortFirst = !side && !r.answered && from != null && _copyShort(r, s, p, session)
+    // (FIX E, above) a short copy's first request of a CHART's record asks the whole window. A one-shot ask alone (a warm, the
+    // switch's prepare) keeps its delta: the prepare's own short-copy rule (prefetch holdsWholeSeries) asks the full read
+    // when the copy is not proven whole, and paints at once when the lake proves it is
+    const shortFirst = !side && r.refs > 0 && !r.answered && from != null && _copyShort(r, s, p, session)
     const delta = !full && !shortFirst && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)

@@ -308,7 +308,7 @@ describe('W7 — a window the page already holds asks nobody', () => {
       return { from: n.network.windowSource(key), asks: request.mock.calls.length - asked }
     }
     expect(await go('rth'), 'CONTROL the regular hours named').toEqual({ from: 'held', asks: 0 })
-    expect(await go('eth'), 'a warm naming the extended hours (the read is the 60m key's own: regular hours)').toEqual({ from: 'held', asks: 0 })
+    expect(await go('eth'), 'a warm naming the extended hours (the read is in the 60m key session: regular hours)').toEqual({ from: 'held', asks: 0 })
   })
 
   // ⭐ (2026-12-13, FIX F step 1) where each date-window read was answered from, and which rule refused the held rows
