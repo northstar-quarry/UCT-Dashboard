@@ -1175,6 +1175,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 bars, whole = kept, False
                 stats["shortened"] = stats.get("shortened", 0) + 1
                 facts = pb.add_served(sym, bars)
+        except fmt.OffGrainError as exc:
+            # (2026-12-13) a price past the store's grain: never in a pack, the server answers it (ffseed_format doc)
+            log.warning("[ffseed] %s tf=%s left out: %s", sym, tf, exc)
+            stats["off_grain"] = stats.get("off_grain", 0) + 1
+            continue
         except fmt.SeedError as exc:
             log.warning("[ffseed] %s tf=%s not encodable: %s", sym, tf, exc)
             stats["inexact"] += 1
@@ -1264,6 +1269,8 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
     if stats.get("basis"):
         entry["skipped"]["basis"] = stats["basis"]
+    if stats.get("off_grain"):
+        entry["skipped"]["off_grain"] = stats["off_grain"]
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
@@ -2429,6 +2436,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     rebuild's refusals get fresh retries."""
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
+    from api.services import bars_regrain
+    bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
