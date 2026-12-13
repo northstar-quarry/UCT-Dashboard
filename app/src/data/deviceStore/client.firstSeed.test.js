@@ -1,7 +1,7 @@
 // @vitest-environment node
 // THE PAGE NAMES ITS TIMEFRAMES ON SCREEN (2026-12-04, the first seed: client.js header, workerCore DOWNLOAD_JITTER_MS).
 // The ingest ask carries `inView`: the timeframes of the page's urgent reads (a chart on screen, the member's own press)
-// that may be first-seeded (never D). One that turns up after the ask is told once, as a re-check. The per-browser
+// that may be first-seeded (D too, since 2026-12-13: client.firstSeedD.test.js). One that turns up after the ask is told once, as a re-check. The per-browser
 // override '0' sends no `inView` at all; a client stopped by Off or a kill tells nothing.
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -28,27 +28,27 @@ function harness(extra = {}) {
 }
 
 describe('the ingest ask names the timeframes on screen', () => {
-  it("the first ask carries the urgent reads' timeframes: never a background read's, never D, never one the device does not serve", () => {
+  it("the first ask carries the urgent reads' timeframes: never a background read's, never one the device does not serve", () => {
     const h = harness()
     h.c.start()
     h.c.getBars('AAA', '5', { urgent: true })
     h.c.getBars('AAA', '60', { urgent: true })
     h.c.getBars('BBB', '5', { urgent: true })
-    h.c.getBars('AAA', 'D', { urgent: true })        // D waits its jitter, on screen or not
+    h.c.getBars('AAA', 'D', { urgent: true })        // D too (first-seeded only where none is held: workerCore)
     h.c.getBars('AAA', '15')                         // a warm: not on screen
     h.c.getBars('AAA', '60e', { urgent: true })      // not a device timeframe
     h.c.warm(['AAA'], '30')
     expect(ops(h.w, 'ingest')).toHaveLength(0)       // nothing is asked before the first paint's idle
     h.idleNow()
     expect(ops(h.w, 'ingest')).toHaveLength(1)
-    expect(ops(h.w, 'ingest')[0]).toMatchObject({ manifestUrl: URL_, inView: ['5', '60'] })
+    expect(ops(h.w, 'ingest')[0]).toMatchObject({ manifestUrl: URL_, inView: ['5', '60', 'D'] })
     expect(ops(h.w, 'ingest')[0].recheck).toBeUndefined()
   })
 
   it('nothing on screen yet at the ask: an EMPTY list, then ONE re-ask per timeframe when it becomes known', () => {
     const h = harness()
     h.c.start()
-    h.c.getBars('AAA', 'D', { urgent: true })        // a D chart alone
+    h.c.getBars('AAA', '15')                         // a warm alone
     h.idleNow()
     expect(ops(h.w, 'ingest').map((m) => m.inView)).toEqual([[]])
     h.c.getBars('AAA', '5', { urgent: true })        // the member switches to 5m
@@ -56,7 +56,6 @@ describe('the ingest ask names the timeframes on screen', () => {
     expect(ops(h.w, 'ingest')[1]).toMatchObject({ manifestUrl: URL_, recheck: true, inView: ['5'] })
     h.c.getBars('BBB', '5', { urgent: true })        // the same timeframe again, any symbol: told once
     h.c.getBars('AAA', '5', { urgent: true })
-    h.c.getBars('AAA', 'D', { urgent: true })
     h.c.getBars('AAA', '15')                         // a warm tells nothing
     expect(ops(h.w, 'ingest')).toHaveLength(2)
     h.c.getBars('AAA', '15', { urgent: true })

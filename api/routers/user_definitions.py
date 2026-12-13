@@ -727,8 +727,8 @@ class ConverseIn(BaseModel):
     #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
     #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
     gallery_id: Optional[Any] = None
-    #: (2026-12-12) "fast": run this turn in the API's fast mode. Honoured ONLY for the smoke test account and only when
-    #: the service is armed (`door_speed.wanted`); from anyone else it is ignored, never an error.
+    #: (2026-12-12) every turn runs in the API's fast mode by default (`door_speed`, off switch `DOOR_FAST=off`);
+    #: "normal" asks for normal speed for this turn. Anything else is ignored, never an error.
     speed: Optional[Any] = None
 
 
@@ -773,8 +773,10 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
-    from api.services import door_speed
-    fast = door_speed.begin(door_speed.wanted(body.speed, user.get("id")))
+    from api.services import definition_conversation, door_speed
+    # ⭐ (2026-12-12) fast mode for every member's turn, held to the member's own allowance (`door_speed.fits`)
+    room = door_speed.member(user.get("id"), definition_conversation.conversation_cap_usd(admin=(user.get("role") == "admin")))
+    fast = door_speed.begin(door_speed.wanted(body.speed), room)
     try:
         return _converse_turn(body, user)
     finally:

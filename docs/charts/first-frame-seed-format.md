@@ -695,3 +695,11 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
 - A browser's FIRST download of them starts at a moment of its own, 0 to 10 minutes after a page that wants them settled (kept
   across reloads), once the member pauses, and after the main packs (`app/src/data/deviceStore/ethFirst.js`, `client.js`).
   `uct.deviceStore.eth = 1` (by hand) does not wait.
+- (2026-12-13) THEIR EXT PACKS, `FFSEED_ETH_EXT=1` (worker; dark): the extended-hours rows of the EXT universe (the
+  tickers of section 1's ext packs, the device's x slots), `ffseed/eth/<build>/ext/<tf>.ffs` (and `.delta.ffs`), named in
+  the extended-hours manifest under `ext`, each entry with its own `build` (the pre-open re-publish carries the session's
+  as they are). Built after the main extended packs are uploaded, which do not change; most traded first under their own
+  read deadline (`FFSEED_ETH_EXT_DEADLINE_S`, 600 s; `FFSEED_ETH_EXT_SYMBOLS`, 0 = all). A device keeps them under slots
+  `y1` .. `y60` beside an `e` pack of the same build, reads one through the page's `e` slot for a ticker the `e` pack does
+  not hold (its rule reads `ext:<rule>`), and gives up their room first. Measured on build 20261212T2131Z: the RTH ext
+  packs hold 8,199 (1m) to 9,437 (15m) tickers, 17.6 to 47.3 MB a timeframe.

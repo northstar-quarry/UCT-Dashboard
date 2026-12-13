@@ -1,6 +1,14 @@
 """2026-12-09 frontier run (lane_specific-018): a JavaScript answer after the Pine lane declined never says UCT has no
 Pine. The note rides on the JS request only when the turn was handed on from a Pine decline."""
+import pytest
 from api.services import script_js_conversation as sjs
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
 
 
 def _content(**kw):

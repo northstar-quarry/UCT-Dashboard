@@ -694,6 +694,9 @@ export function expansionModel(q, ccy = null) {
   if (q.rev_surprise_note === 'definition_differs') {
     notes.push('Sales and the sales estimate are too far apart to measure the same thing (fee revenue against total revenue, or a half year against a quarter), so no sales surprise is shown or counted.')
   }
+  if (q.revenue_note === 'half_year_figure' || q.eps_note === 'half_year_figure') {
+    notes.push('The data feed gave this quarter the figure for the whole half year it closes (the company files its statements every six months), so it is not shown as the quarter\'s.')
+  }
   if (q.revenue_note === 'feed_repeat') {
     notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')
   }

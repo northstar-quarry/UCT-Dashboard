@@ -381,6 +381,14 @@ ROUTES = {
     ("GET", "/api/user-definitions/{def_id}/comments"): "own",
     ("POST", "/api/user-definitions/{def_id}/comments"): "own",
     ("DELETE", "/api/user-definitions/{def_id}/comments/{comment_id}"): "own",
+    # 2026-12-12 (plan item 4, a member's indicator as a scan condition): the CALLER's own saved scans (list, save,
+    # delete) and an on-demand run of a condition on the caller's OWN definition (submit, poll), all keyed by the
+    # session's id; each answers scans, hits or a job, never a stored definition.
+    ("GET", "/api/user-definitions/scans"): "own",
+    ("POST", "/api/user-definitions/scans"): "own",
+    ("DELETE", "/api/user-definitions/scans/{scan_id}"): "own",
+    ("POST", "/api/user-definitions/scans/run"): "own",
+    ("GET", "/api/user-definitions/scans/run/{job_id}"): "own",
 }
 
 
