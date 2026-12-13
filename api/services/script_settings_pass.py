@@ -353,6 +353,44 @@ _DRAW_PROP = {"color": "", "textColor": "text", "bg": "background", "border": "b
 _SKIP_SUBJECT = {"index", "i", "j", "k", "n", "minute", "weekday", "isNew", "time", "count_", "length", "abs"}
 #: a level or guide at these is structural (the plan's rule), never a setting
 _STRUCTURAL = {0.0, 1.0, -1.0, 100.0, -100.0}
+#: ⛔ (2026-12-13, the settings round: 62 against 64) what a member never tunes, whatever its name: a guide at the middle of a
+#: 0-100 scale, a transparency, a calendar or index key, a position in a list
+_HLINE_STRUCTURAL = _STRUCTURAL | {50.0, -50.0}
+_LOGIC_WORDS = {"alpha", "opacity", "transparency", "transp", "transparent", "idx", "index", "month", "year", "quarter",
+                "day", "days", "hour", "minute", "weekday", "week", "key", "code", "id", "pos", "position", "slot", "row",
+                "col", "column", "cell", "len", "length", "size", "count", "num", "digits", "decimals", "precision",
+                "step", "steps", "loop", "iter", "shade", "tone", "hue", "byte", "fade", "dir", "direction", "sign",
+                "state", "mode", "type", "kind", "phase", "bucket", "rank", "nz", "na", "flag", "bit", "level"}
+#: a multiple a trader tunes is a multiple of a VOLATILITY measure ("ATR multiple"); every other product is a formula
+_VOLATILITY_WORDS = {"atr", "true range", "range", "deviation", "stdev", "std", "sigma", "volatility", "adr", "band",
+                     "dev", "tr", "spread"}
+#: the one shape a name may take: plain words, no digits, no operators (an ordinal length 'SMA 2 length' excepted)
+_PLAIN_LABEL = re.compile(r"^[A-Z][A-Za-z%'-]*( [A-Za-z%'-]+){0,4}$")
+_ORDINAL_LABEL = re.compile(r"^[A-Z][A-Za-z%'-]*( [A-Za-z%'-]+){0,2} [1-9] (length|lookback)$")
+
+
+_SHORT_WORDS = {"up", "on", "off", "in", "of", "to", "by", "at", "vs", "per", "and", "or", "no", "low", "big"}
+
+
+def _plain_name(label: str, role: str = "") -> bool:
+    """Does this read as a person's name for a setting? Plain words only (no digits, operators or formula text), every
+    word of three letters or more, or a known acronym."""
+    if not label:
+        return False
+    if not (_PLAIN_LABEL.match(label) or (role in ("length", "lookback") and _ORDINAL_LABEL.match(label))):
+        return False
+    for w in label.split():
+        if w.isdigit():
+            continue
+        lw = w.lower().strip("%'-")
+        if "%" in w or lw in _SHORT_WORDS:
+            continue
+        if lw in _ACRONYMS or w.upper() in {"ATR", "RSI", "EMA", "SMA", "VWAP", "MACD", "ADX", "DMI", "CCI", "MFI", "OBV",
+                                            "HMA", "WMA", "RMA", "VWMA", "DI", "POC", "RSV", "ADR"}:
+            continue
+        if len(lw) < 3 or not re.search(r"[aeiouy]", lw):
+            return False
+    return True
 #: multiplying by these is a unit, never a setting
 _UNIT_FACTORS = {0.0, 1.0, -1.0, 100.0, 1000.0, 1e6, 1e9, 1e3, 60.0, 24.0, 7.0, 52.0, 252.0, 365.0, 0.01, 1440.0,
                  3600.0, 86400.0, 86400000.0, 3600000.0, 60000.0, 0.001, 1e-6}
@@ -393,8 +431,8 @@ def _human(name: str) -> str:
                 ws.append(_ABBREV[lw])
         elif lw in _ACRONYMS:
             ws.append(w.upper())
-        elif len(lw) <= 1:
-            continue
+        elif len(lw) <= 2 and lw not in _SHORT_WORDS:
+            continue                                # (a two-letter name is a variable's, never a word: 'wr', 'nz')
         else:
             ws.append(lw)
     ws = [w.upper() if w.lower() in _ACRONYMS else w for w in " ".join(ws).split()]
@@ -729,12 +767,24 @@ class _Finder:
             return
         if not idents or idents[0] == "Math":
             return
+        # ⛔ (2026-12-13) a level is a threshold a person would name: never a generic "Level", never a transparency, a
+        # calendar key, a count of a loop or a mode compared to a number
+        words = {w.lower() for i in idents for w in _words(i)}
+        if words & _LOGIC_WORDS or not subj or not _plain_name(f"{subj} level"):
+            return
+        # ...and the thing compared is a MEASURE the member knows by name: a helper's value (RSI), an output (its own
+        # label) or a bar field (volume), never a working variable ('all', 'rate', 'top')
+        last = idents[-1]
+        known = (self._ta_call(rng[0]) is not None or last in self.var_helper or last in self.output_labels
+                 or (idents[0] == self.p.param and len(idents) == 2 and last in ("open", "high", "low", "close", "volume")))
+        if not known:
+            return
         upward = (op in (">", ">=")) != flip
         hline = self.hline_prices.get(value)
         if hline is not None:
             self._add(("hline", hline), "level", "", "float", "", span)
             return
-        int_like = any(w in " ".join(idents).lower() for w in ("count", "bars", "streak", "days", "since"))
+        int_like = any(w in " ".join(idents).lower() for w in ("bars", "streak", "since"))
         typ = "int" if int_like and value == int(value) else "float"
         label = _sentence(f"{subj} {'threshold' if int_like else 'level'}") if subj else ("Threshold" if int_like else "Level")
         self._add(("level", subj, value, upward), "level", label, typ, self._span_text(span), span)
@@ -748,7 +798,13 @@ class _Finder:
         subj, idents = self._subject(rng)
         if not idents or any(i in _SKIP_SUBJECT for i in idents) or idents[0] == "Math":
             return
-        label = _sentence(f"{subj} multiplier") if subj else "Multiplier"
+        # ⛔ (2026-12-13) only a multiple of a volatility measure ("ATR multiple"): a scale factor, a quarter key, a
+        # transparency or any other product is the formula's own
+        helper = self._ta_call(rng[0])
+        said = " ".join([subj.lower()] + [w.lower() for i in idents for w in _words(i)] + ([helper.lower()] if helper else []))
+        if not subj or not any(re.search(rf"\b{re.escape(w)}\b", said) for w in _VOLATILITY_WORDS):
+            return
+        label = _sentence(f"{subj} multiple")
         self._add(("mult", subj, value), "multiplier", label, "float", self._span_text(span), span)
 
     def _span_text(self, span: Tuple[int, int]) -> str:
@@ -769,7 +825,7 @@ class _Finder:
             if not ty or _str_value(self.t[ty[0]]) != "hline" or "price" not in f:
                 continue
             one = self._single_num(*f["price"])
-            if not one or one[2] in _STRUCTURAL:    # (a zero line, a 100% line: structural, never a setting)
+            if not one or one[2] in _HLINE_STRUCTURAL:   # (a zero line, a 50 or 100 line: structural, never a setting)
                 continue
             label = self.output_labels.get(name) or _sentence(f"{_human(name)} level")
             self.hline_prices.setdefault(one[2], name)
@@ -1036,17 +1092,24 @@ def _expose(source: str) -> Tuple[str, List[Dict[str, Any]]]:
         used_keys.add(key)
         return key
 
-    def unique_label(label: str) -> str:
-        lab, n = label, 2
-        while lab.lower() in used_labels:
-            lab, n = f"{label} {n}", n + 1
-        used_labels.add(lab.lower())
-        return lab
+    def readable(st: "_Setting") -> bool:
+        """⛔ (2026-12-13) a setting with no plain name, or one whose name another setting already has, is not exposed:
+        its number stays in the program as written (never "Level 2", never formula text)."""
+        if getattr(st, "drop", False) or not _plain_name(st.label, st.role) or st.label.lower() in used_labels \
+                or (st.role != "level" and len(st.label.split()) < 2) or st.label.lower() in ("level", "colour"):
+            return False
+        used_labels.add(st.label.lower())
+        return True
 
     # hline prices: the setting takes the output's key where it is free (the contract's own example: `price: 'ob'`)
     hline_key: Dict[str, str] = {}
     for name, label, span, text in f.hline_spans:
-        s = _Setting("level", unique_label(label), "float", text, ("hline", name))
+        # (the guide's own label when it is a plain name, else one from its key: 'ob' is "Overbought level"; else none)
+        if not _plain_name(label) or label.lower() in ("level", "line", "guide", "value"):
+            label = _sentence(f"{_human(name)} level") if name.lower() in _ABBREV and _human(name) else ""
+        s = _Setting("level", label, "float", text, ("hline", name))
+        if not readable(s):
+            continue
         s.key = unique_key(name if name not in used_keys else _key_of(label))
         hline_key[name] = s.key
         t0, t1 = prog.toks[span[0]], prog.toks[span[1] - 1]
@@ -1061,7 +1124,8 @@ def _expose(source: str) -> Tuple[str, List[Dict[str, Any]]]:
             for a, b in s.spans:
                 edits.append((prog.toks[a].start, prog.toks[b - 1].end, f"{prog.param}.input.{key}"))
             continue
-        s.label = unique_label(s.label)
+        if not readable(s):
+            continue
         s.key = unique_key(_key_of(s.label))
         for a, b in s.spans:
             edits.append((prog.toks[a].start, prog.toks[b - 1].end, f"{prog.param}.input.{s.key}"))
@@ -1123,7 +1187,7 @@ def _hue_name(hex_text: str) -> str:
 def _distinct_labels(settings: List[_Setting]) -> None:
     """Two settings never share a label: two colours of one thing are told apart by their hue ('Label red colour'),
     two lengths of one helper by number ('SMA 1 length', 'SMA 2 length'), two levels of one value by side ('RSI upper
-    level'); anything else left alike is numbered by `unique_label`."""
+    level'); anything else left alike is not exposed (`_expose`)."""
     by: Dict[str, List[_Setting]] = {}
     for st in settings:
         by.setdefault(st.label.lower(), []).append(st)
@@ -1134,20 +1198,30 @@ def _distinct_labels(settings: List[_Setting]) -> None:
         head, _, last = same[0].label.rpartition(" ")
         last = last if head else last.lower()
         if same[0].role == "colour":
+            # each colour whose hue is its own is named by it; colours of one hue have no name that tells them apart and
+            # none of them is exposed, so a second pass meets the same group and adds nothing
             hues = [_hue_name(x.default_text) for x in same]
-            if len(set(hues)) == len(hues) and all(hues):
-                for x, hue in zip(same, hues):
+            for x, hue in zip(same, hues):
+                if hue and hues.count(hue) == 1:
                     x.label = _sentence(f"{head} {hue} {last}")
-                continue
+                else:
+                    x.drop = True
+            continue
         if same[0].role == "level":
             sides = [getattr(x, "upward", None) for x in same]
             if len(same) == 2 and None not in sides and sides[0] != sides[1]:
                 for x in same:
                     x.label = _sentence(f"{head} {'upper' if x.upward else 'lower'} {last}")
                 continue
+            for x in same:
+                x.drop = True
+            continue
         if same[0].role in ("length", "lookback") and head:
             for n, x in enumerate(same, 1):
                 x.label = _sentence(f"{head} {n} {last}")
+            continue
+        for x in same:                              # (no plain name tells them apart: none is exposed)
+            x.drop = True
 
 
 def _indent_of(src: str, at: int) -> str:
