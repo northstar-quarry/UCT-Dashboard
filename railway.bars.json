@@ -148,6 +148,7 @@
       "api/services/cap_universe.py",
       "api/services/catalyst/__init__.py",
       "api/services/catalyst/ticker_metadata.py",
+      "api/services/chart_data_invariant.py",
       "api/services/chart_health_alerts.py",
       "api/services/coingecko.py",
       "api/services/contract_stamp.py",
