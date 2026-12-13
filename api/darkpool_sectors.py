@@ -271,6 +271,31 @@ def _headline(payload: dict):
     return None
 
 
+def sector_resolver():
+    """The ticker → {"sector", "industry"} resolver the rollup injects.
+
+    ⭐ (2026-12-13) `darkpool_trades.sector` is a DEAD COLUMN on everything
+    ingested since the 7/24 Massive cutover — the ingest writes "" into sector,
+    industry AND security_type — so without this the card classifies nothing
+    and renders empty. Measured on production that day: $1.84T over 21 sessions,
+    all 3,163 tickers in `unclassified`, equityNotional $0, zero rows.
+
+    The universe-wide `industry_map` (Finviz-seeded, ~12.5k rows, persisted on
+    the volume, prewarmed at startup) rather than a per-ticker FMP profile: one
+    window carries ~3,200 distinct names, so profile-per-ticker would be
+    thousands of requests per build. Returns None if the map cannot be
+    imported, which leaves every row on its stored sector — the old behaviour,
+    never a wrong sector.
+    """
+    try:
+        from api.services import industry_map
+    except Exception:  # noqa: BLE001
+        log.warning("[darkpool-sectors] industry_map unavailable; "
+                    "rows keep their stored sector")
+        return None
+    return industry_map.get_groups
+
+
 def build_rotation(days: int = 21, top_n: int = 6, top_subsectors: int = 5,
                    min_notional: float = 5e6, lookback_days: int = 126) -> dict:
     """Pull the rotation payload and attach the headline."""
@@ -279,7 +304,8 @@ def build_rotation(days: int = 21, top_n: int = 6, top_subsectors: int = 5,
     payload = get_sector_rotation(
         days=days, extra_fund_tickers=_extra_fund_tickers(),
         lookback_days=lookback_days, min_notional=min_notional,
-        top_n=top_n, top_subsectors=top_subsectors)
+        top_n=top_n, top_subsectors=top_subsectors,
+        resolve_groups=sector_resolver())
     payload["headline"] = _headline(payload)
     return payload
 

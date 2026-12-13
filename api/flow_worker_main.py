@@ -2,6 +2,13 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-13 (the dark-pool sector resolution fix): darkpool_db changes a module this worker reaches
+but does not watch. The change is ADDITIVE ONLY -- `get_sector_flows` / `get_sector_rotation` gain an optional
+`resolve_groups` resolver (default None = the previous behaviour exactly), and `_is_fund` gains an optional `industry`
+argument; this worker calls none of them, and the card, its scheduler and both routes run on web.
+`tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it prescribes. Deploy by hand,
+off-hours, as always.
+
 Redeploy trigger 2026-12-12 (the dark-pool sector rotation card): darkpool_db changes a module this worker reaches
 but does not watch. The change is ADDITIVE ONLY -- two new read helpers (get_sector_flows, get_sector_rotation) that
 this worker never calls; the card, its scheduler and both routes run on web. `tests/test_flow_worker_watch_coverage.py`
