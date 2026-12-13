@@ -49,8 +49,9 @@ def test_at_the_door_each_script_lane_says_it_on_the_repair_call_only(conv, clea
     if lane_ == "pine":
         answers, accepts, words = [writes("//@version=5\nplot(close)"), writes(GOOD)], ACCEPTS, TABLE_REQUEST
     else:
-        undeclared = RANGE_JS.replace("compute(bar, input) {", "compute(bar, input) {\n    const d = bar.data('EV-FRD-D0')")
-        answers, accepts = [writes_js(undeclared), writes_js(RANGE_JS)], ACCEPTS_JS
+        # (2026-12-12) a forgotten data read is now listed, not refused (#5081): a program that never calls indicator() is
+        no_call = "const x = 1"
+        answers, accepts = [writes_js(no_call), writes_js(RANGE_JS)], ACCEPTS_JS
         words = "label every new range high as a JavaScript indicator"
     client = model(answers + answers[1:] * 2)
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=accepts)
