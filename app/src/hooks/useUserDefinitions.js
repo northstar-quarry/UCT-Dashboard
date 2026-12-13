@@ -1120,9 +1120,50 @@ export async function fetchDefinitionHistory(defId) {
   }
   let body = null
   try { body = await r.json() } catch { /* not JSON */ }
-  if (r.ok) return { ok: true, versions: ((body && body.versions) || []).map(withServedRowIdentities) }
+  if (r.ok) {
+    return {
+      ok: true,
+      versions: ((body && body.versions) || []).map(withServedRowIdentities),
+      // ⭐ VERSION HISTORY AND UNDO (2026-12-12): the history lists the newest `maxVersions`; older ones stay stored.
+      olderVersions: Number.isInteger(body && body.older_versions) ? body.older_versions : 0,
+      maxVersions: Number.isInteger(body && body.max_versions) ? body.max_versions : null,
+    }
+  }
   const detail = typeof body?.detail === 'string' ? body.detail.trim() : ''
   return { ok: false, error: detail || `The version history could not be read (${r.status}).` }
+}
+
+/**
+ * ⭐ VERSION HISTORY AND UNDO (2026-12-12) — restore one saved version in one click: the server saves that version's
+ * document again as a NEW version on top (`POST /{id}/versions/{version}/restore`); nothing is deleted.
+ * `baseVersion` is the version the history showed as current (a stale list is a 409, nothing written).
+ * @returns {Promise<{ok: true, row: object} | {ok: false, error: string, conflict?: true, status?: number}>}
+ */
+export async function restoreDefinitionVersion(defId, version, { baseVersion = null } = {}) {
+  let r
+  try {
+    r = await fetch(`${USER_DEFINITIONS_KEY}/${encodeURIComponent(defId)}/versions/${encodeURIComponent(version)}/restore`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Number.isInteger(baseVersion) ? { base_version: baseVersion } : {}),
+    })
+  } catch {
+    return { ok: false, error: 'Could not reach the server — check your connection and try again.' }
+  }
+  let body = null
+  try { body = await r.json() } catch { /* not JSON */ }
+  if (r.ok) {
+    revalidateAfterSave()
+    return { ok: true, row: body }
+  }
+  const detail = typeof body?.detail === 'string' ? body.detail.trim() : ''
+  return {
+    ok: false,
+    error: detail || `That version could not be restored (${r.status}).`,
+    status: r.status,
+    ...(r.status === 409 ? { conflict: true } : {}),
+  }
 }
 
 /** ⭐ E4 — name (or, with a blank name, un-name) one saved version of the member's own indicator.

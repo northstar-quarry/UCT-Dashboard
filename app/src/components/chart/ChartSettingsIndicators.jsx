@@ -281,6 +281,7 @@ import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/pane
 import { safeCssColour } from './engine/objectColour'
 import { tagRestatesName } from './shortTag'
 import YourIndicatorActions from './YourIndicatorActions'
+import IndicatorVersionHistory from './IndicatorVersionHistory'
 
 /** A number input's width: 70px floor, wider for a longer value (its characters plus the spinner and padding). */
 export function numFieldWidth(val) {
@@ -3156,6 +3157,9 @@ export default function ChartSettingsIndicators({
               </div>
             </section>
           )}
+
+          {/* ─── VERSION HISTORY — every save of a member's own indicator (formula, Pine or JavaScript), restorable in one click ─── */}
+          {definitionDoors && def && /^u_[0-9a-f]{12}$/.test(String(def.id || '')) && <IndicatorVersionHistory key={`versions:${def.id}`} defId={def.id} />}
         </div>
       </div>
     )
