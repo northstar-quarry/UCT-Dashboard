@@ -8,6 +8,10 @@ accuracy bug, and it keeps W / M off the device, which holds every daily already
 
 ⛔ IT CHANGES NUMBERS MEMBERS SEE. `BARS_WM_FROM_D=1` is the ONE switch (default off); nothing is written, scheduled or
 published without it. The dry run (`count`) writes nothing and needs no switch.
+⛔ NOT BEFORE THE 2-DECIMAL DAILY IS HEALED (2026-12-13). The stored daily rows written before the store went 4-decimal are
+2-decimal; the weekly / monthly are 4-decimal. DISAGREE_PCT (5%) lets a half-cent through, so `1` would rewrite every such
+4-decimal week / month to the 2-decimal daily's resample (CVX W 143.045 -> 143.04). Heal the daily first:
+`daily_precision_heal` (BARS_D_PRECISION_HEAL), published through the corrections ledger.
 `BARS_WM_FROM_D=dry` runs that count in the nightly slot and LOGS it, every line starting `[wm-dry]` (`railway logs`): the
 counts, then the 20 biggest price changes. It writes nothing to the bars store and publishes nothing.
 `BARS_WM_FROM_D=undo` takes EVERY rewrite of this job back, at once after a restart (`undo_all`, lines `[wm-undo]`), and

@@ -185,7 +185,11 @@
       "value": 0,
       "out2": 1,
       "out3": 2,
-      "out4": 3
+      "out4": 3,
+      "out5": 4,
+      "out6": 5,
+      "out7": 6,
+      "out8": 7
      }
     },
     "meta": {
@@ -287,6 +291,66 @@
       "key": "out4Width",
       "type": "int",
       "label": "Exit Short width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out5Color",
+      "type": "color",
+      "label": "Long Signal colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out5Width",
+      "type": "int",
+      "label": "Long Signal width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out6Color",
+      "type": "color",
+      "label": "Short Signal colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out6Width",
+      "type": "int",
+      "label": "Short Signal width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out7Color",
+      "type": "color",
+      "label": "Exit Long Signal colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out7Width",
+      "type": "int",
+      "label": "Exit Long Signal width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out8Color",
+      "type": "color",
+      "label": "Exit Short Signal colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out8Width",
+      "type": "int",
+      "label": "Exit Short Signal width",
       "default": 1,
       "min": 1,
       "max": 10,
@@ -448,6 +512,58 @@
        "position": "belowBar",
        "size": 0.5
       },
+      "forward": 0
+     },
+     {
+      "key": "out5",
+      "label": "Long Signal",
+      "style": "line",
+      "color": "$out5Color",
+      "width": "$out5Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out6",
+      "label": "Short Signal",
+      "style": "line",
+      "color": "$out6Color",
+      "width": "$out6Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out7",
+      "label": "Exit Long Signal",
+      "style": "line",
+      "color": "$out7Color",
+      "width": "$out7Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out8",
+      "label": "Exit Short Signal",
+      "style": "line",
+      "color": "$out8Color",
+      "width": "$out8Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
       "forward": 0
      }
     ]
@@ -11500,7 +11616,14 @@
       "out6": 15,
       "out4": 4,
       "out5": 5,
-      "out7": 3
+      "out7": 3,
+      "out8": 6,
+      "out9": 7,
+      "out10": 8,
+      "out11": 9,
+      "out12": 10,
+      "out13": 11,
+      "out14": 12
      },
      "objects": true
     },
@@ -11662,6 +11785,111 @@
       "key": "out7Width",
       "type": "int",
       "label": "out7 width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out8Color",
+      "type": "color",
+      "label": "Trend Change: Bullish colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out8Width",
+      "type": "int",
+      "label": "Trend Change: Bullish width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out9Color",
+      "type": "color",
+      "label": "Trend Change: Bearish colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out9Width",
+      "type": "int",
+      "label": "Trend Change: Bearish width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out10Color",
+      "type": "color",
+      "label": "Rejection: Bearish colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out10Width",
+      "type": "int",
+      "label": "Rejection: Bearish width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out11Color",
+      "type": "color",
+      "label": "Rejection: Bullish colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out11Width",
+      "type": "int",
+      "label": "Rejection: Bullish width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out12Color",
+      "type": "color",
+      "label": "TP1 Hit colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out12Width",
+      "type": "int",
+      "label": "TP1 Hit width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out13Color",
+      "type": "color",
+      "label": "TP2 Hit colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out13Width",
+      "type": "int",
+      "label": "TP2 Hit width",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+     },
+     {
+      "key": "out14Color",
+      "type": "color",
+      "label": "TP3 Hit colour",
+      "default": "#c9a84c"
+     },
+     {
+      "key": "out14Width",
+      "type": "int",
+      "label": "TP3 Hit width",
       "default": 1,
       "min": 1,
       "max": 10,
@@ -11871,6 +12099,97 @@
       "style": "line",
       "color": "$out7Color",
       "width": "$out7Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out8",
+      "label": "Trend Change: Bullish",
+      "style": "line",
+      "color": "$out8Color",
+      "width": "$out8Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out9",
+      "label": "Trend Change: Bearish",
+      "style": "line",
+      "color": "$out9Color",
+      "width": "$out9Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out10",
+      "label": "Rejection: Bearish",
+      "style": "line",
+      "color": "$out10Color",
+      "width": "$out10Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out11",
+      "label": "Rejection: Bullish",
+      "style": "line",
+      "color": "$out11Color",
+      "width": "$out11Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out12",
+      "label": "TP1 Hit",
+      "style": "line",
+      "color": "$out12Color",
+      "width": "$out12Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out13",
+      "label": "TP2 Hit",
+      "style": "line",
+      "color": "$out13Color",
+      "width": "$out13Width",
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out14",
+      "label": "TP3 Hit",
+      "style": "line",
+      "color": "$out14Color",
+      "width": "$out14Width",
       "role": "secondary",
       "legend": {
        "decimals": 2

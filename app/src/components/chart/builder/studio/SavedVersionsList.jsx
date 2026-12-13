@@ -10,13 +10,14 @@
 import { useId, useMemo, useRef, useState, useEffect } from 'react'
 import { restoreNote } from '../authoring/restoreVersion'
 import { versionDiff, lineHunks, NO_DIFFERENCES } from '../authoring/versionDiff'
+import { historyRows, whenWords } from '../authoring/versionSummary'
 import studio from './IndicatorStudio.module.css'
 import styles from './SavedVersionsList.module.css'
 
 export const LABEL_MAX = 60
 
-const dateWords = (at) => (Number.isFinite(at) && at > 0
-  ? new Date(at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+// ⭐ VERSION HISTORY AND UNDO (2026-12-12): the date AND time of a save, so two saves on one day read apart
+const dateWords = whenWords
 
 /** The version the others are compared against: the one the draft opened from, else the newest that is not deleted. */
 function currentRowOf(rows) {
@@ -120,6 +121,11 @@ export default function SavedVersionsList({ rows, busy = false, onUse, onLabel =
   const [naming, setNaming] = useState(null)
   const [comparing, setComparing] = useState(null)
   const against = useMemo(() => currentRowOf(rows), [rows])
+  // ⭐ VERSION HISTORY AND UNDO (2026-12-12): one line per version of what that save changed (`versionSummary`)
+  const changes = useMemo(() => new Map(historyRows(rows.map((r) => ({
+    version: r.version, created_at: r.at, definition: r.def, deleted_at: r.why === 'deleted' ? 1 : null,
+    restored_from: r.restoredFrom,
+  }))).map((h) => [h.version, h.change])), [rows])
   return (
     <ul className={studio.historyList}>
       {rows.map((v, i) => {
@@ -133,6 +139,7 @@ export default function SavedVersionsList({ rows, busy = false, onUse, onLabel =
               <span className={studio.historyWhat}>
                 <span className={styles.title} data-testid="create-indicator-version-title">{title}</span>
                 <span className={studio.replyNote}> Version {v.version} of {rows.length}{i === 0 ? ' (current)' : ''}{v.label && when ? `, ${when}` : ''}</span>
+                {changes.get(v.version) ? <span className={studio.replyNote} data-testid="create-indicator-version-change"> {changes.get(v.version)}.</span> : null}
                 {note ? <span className={studio.replyNote} data-testid="create-indicator-version-note"> {note}</span> : null}
               </span>
               <span className={styles.actions}>

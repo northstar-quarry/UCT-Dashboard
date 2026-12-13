@@ -8,6 +8,10 @@ conversion and nothing substituted named. Now (`definition_conversation._with_sc
   * a paste with no such words is opened as written (no model call), with the conversion offered;
   * when the conversion does not build, the paste is opened as written exactly as before;
   * with the JavaScript lane closed nothing changes.
+⛔⛔ (2026-12-12) SINCE THEN AN UNPROVEN CONVERSION IS REFUSED BY NAME (`code_paste.CONVERT_HELD`): the H07 conversion
+showed the model's rebuild "not checked against TradingView's values". By default the convert ask makes no model call,
+the paste is answered as Pine with the reason, and no conversion is offered; `PINE_CONVERT_UNPROVEN=allow` restores H07
+(the tests below that exercise H07 set it).
 No paid calls.
 """
 from __future__ import annotations
@@ -35,6 +39,14 @@ def js_writes(reply=REPLY):
               usage=_B(input_tokens=900, output_tokens=400))
 
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def allow_unproven(monkeypatch):
+    monkeypatch.setenv(code_paste.CONVERT_UNPROVEN_ENV, "allow")
+
+
 def ask(conv, words, accepts=ACCEPTS_JS):
     return conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=accepts)
 
@@ -57,7 +69,7 @@ def test_every_namespaced_pine_call_is_listed_once_in_order():
     assert "not checked against TradingView's values" in line
 
 
-def test_a_convert_paste_is_rebuilt_by_the_javascript_lane_with_every_call_named(conv, clean_env, model, lane):
+def test_a_convert_paste_is_rebuilt_by_the_javascript_lane_with_every_call_named(conv, clean_env, model, lane, allow_unproven):
     client = model([js_writes()])
     r = ask(conv, CONVERT)
     assert [c["tools"][0]["name"] for c in client.calls] == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
@@ -70,7 +82,7 @@ def test_a_convert_paste_is_rebuilt_by_the_javascript_lane_with_every_call_named
     assert "ta.linreg" in r["reply"] and "plot.style_circles" in r["reply"]
 
 
-def test_a_paste_with_no_convert_words_is_opened_as_written_and_the_conversion_offered(conv, clean_env, model, lane):
+def test_a_paste_with_no_convert_words_is_opened_as_written_and_the_conversion_offered(conv, clean_env, model, lane, allow_unproven):
     client = model([])
     r = ask(conv, "here is my squeeze script\n" + SQUEEZE)
     assert client.calls == []
@@ -79,7 +91,7 @@ def test_a_paste_with_no_convert_words_is_opened_as_written_and_the_conversion_o
     assert r["envelope"]["reply"] == r["reply"]
 
 
-def test_a_conversion_that_does_not_build_opens_the_paste_as_before(conv, clean_env, model, lane):
+def test_a_conversion_that_does_not_build_opens_the_paste_as_before(conv, clean_env, model, lane, allow_unproven):
     decline = _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME,
                              input={"disposition": "unsupported", "reply": "This cannot be rebuilt here."})],
                  stop_reason="tool_use", usage=_B(input_tokens=900, output_tokens=40))
@@ -94,3 +106,43 @@ def test_with_the_javascript_lane_closed_nothing_changes(conv, clean_env, model,
     r = ask(conv, CONVERT, accepts=ACCEPTS_NO_JS)
     assert client.calls == []
     assert r["reply"] == code_paste.PINE_PASTE_REPLY and r["script"]["pine"] == SQUEEZE
+
+
+# ─── ⛔⛔ (2026-12-12) the default: an unproven conversion is refused by name ─────────────────────────────────────────
+def test_by_default_a_convert_ask_makes_no_model_call_and_says_why(conv, clean_env, model, lane, monkeypatch):
+    monkeypatch.delenv(code_paste.CONVERT_UNPROVEN_ENV, raising=False)
+    client = model([js_writes()])
+    r = ask(conv, CONVERT)
+    assert client.calls == []                                   # no rebuild was asked for
+    assert r["turn"] == "script" and r["script"]["pine"] == SQUEEZE and "source" not in r["script"]
+    assert r["reply"].startswith(code_paste.PINE_PASTE_REPLY) and r["reply"].endswith(code_paste.CONVERT_HELD)
+    assert r["envelope"]["reply"] == r["reply"]
+    assert code_paste.converted_line(CONVERT) not in r["reply"]
+
+
+def test_by_default_a_bare_paste_is_not_offered_a_conversion(conv, clean_env, model, lane, monkeypatch):
+    monkeypatch.delenv(code_paste.CONVERT_UNPROVEN_ENV, raising=False)
+    client = model([])
+    r = ask(conv, "here is my squeeze script\n" + SQUEEZE)
+    assert client.calls == []
+    assert r["reply"] == code_paste.PINE_PASTE_REPLY
+
+
+def test_a_paste_the_runtime_lane_does_not_admit_is_not_converted_by_default(conv, clean_env, model, lane, monkeypatch):
+    from api.services import runtime_definitions
+    monkeypatch.delenv(code_paste.CONVERT_UNPROVEN_ENV, raising=False)
+    monkeypatch.setattr(runtime_definitions, "script_answer_admission",
+                        lambda src, caps: {"admitted": False, "missing": ["obj:polyline"]})
+    client = model([js_writes()])
+    r = ask(conv, "here is my squeeze script\n" + SQUEEZE)
+    assert client.calls == []
+    assert r["turn"] == "script" and r["script"]["pine"] == SQUEEZE
+    assert code_paste.CONVERT_HELD not in r["reply"]            # the member did not ask: nothing to explain
+
+
+def test_only_the_exact_word_allow_restores_the_unproven_conversion(monkeypatch):
+    for v, want in (("allow", True), ("ALLOW", True), ("1", False), ("true", False), ("", False)):
+        monkeypatch.setenv(code_paste.CONVERT_UNPROVEN_ENV, v)
+        assert code_paste.unproven_convert_allowed() is want
+    monkeypatch.delenv(code_paste.CONVERT_UNPROVEN_ENV)
+    assert code_paste.unproven_convert_allowed() is False

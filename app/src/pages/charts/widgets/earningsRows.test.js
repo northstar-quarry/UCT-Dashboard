@@ -694,10 +694,11 @@ describe('the table as text', () => {
   it('copies what the table shows, every period on record, estimates marked', () => {
     const lines = tableExport(many).tsv.split('\n')
     expect(lines[0].split('\t')).toEqual(['Quarter', 'Type', 'Reported', 'EPS', 'EPS YoY', 'Sales',
-      'Sales YoY', 'EPS surprise', 'Sales surprise', 'Reaction'])
+      'Sales YoY', 'EPS estimate', 'EPS surprise', 'Sales estimate', 'Sales surprise', 'Reaction'])
     expect(lines).toHaveLength(1 + 14 + 2)
     const first = lines[1].split('\t')
     expect(first.slice(0, 5)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '$2.50', '+40%'])
+    expect(first.slice(7, 11)).toEqual(['$2.30', '+8.7%', '$9.50B', '+5.3%'])     // estimate beside its surprise
     expect(lines.filter(l => l.includes('\tEstimate\t'))).toHaveLength(2)
   })
 
@@ -705,12 +706,13 @@ describe('the table as text', () => {
     const lines = tableExport(many).csv.split('\n')
     expect(lines[0].endsWith(',Currency')).toBe(true)
     const first = lines[1].split(',')
-    expect(first.slice(0, 9)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '2.5', '40.12', '10000000000', '30', '8.7', '5.3'])
+    expect(first.slice(0, 11)).toEqual(['FY2026 Q4', 'Reported', '2026-06-25', '2.5', '40.12', '10000000000', '30',
+      '2.3', '8.7', '9500000000', '5.3'])
     const est = lines.find(l => l.includes(',Estimate,')).split(',')
     expect(est[3]).toBe('3.1')                       // the estimate, not an actual
-    expect(est[7]).toBe('')                          // no surprise on a forecast
+    expect(est.slice(7, 11)).toEqual(['', '', '', ''])   // a forecast has no estimate-against or surprise columns
     const odd = tableExport(intel({ estimates: [estimate(2027, 1, { eps_surprise_pct: 9 })] })).csv
-    expect(odd.split('\n').find(l => l.includes(',Estimate,')).split(',')[7]).toBe('')
+    expect(odd.split('\n').find(l => l.includes(',Estimate,')).split(',')[8]).toBe('')
   })
 
   it('writes a state as words, and quotes a cell with a comma', () => {
@@ -838,5 +840,22 @@ describe('a half-year reporter\'s reactions', () => {
     expect(r.events.map(e => e.quarter)).toEqual(['FY2025 H2', 'FY2026 H1', 'FY2019 Q4'])
     expect(r.avg_abs_move_pct).toBe(2.6)
     expect(intel.reaction.events[0].quarter).toBe('FY2025 Q4')       // the record itself is left alone
+  })
+})
+
+
+describe('sales that measure something else', () => {
+  it('says why no sales surprise is shown', () => {
+    const notes = expansionModel(quarter(2026, 2, { rev_surprise_pct: null, rev_surprise_note: 'definition_differs' })).notes
+    expect(notes.join(' ')).toMatch(/too far apart to measure the same thing/)
+    expect(expansionModel(quarter(2026, 2)).notes.join(' ')).not.toMatch(/too far apart/)
+  })
+})
+
+
+describe('a half year given as a quarter', () => {
+  it('says why the figure is not shown', () => {
+    const n = expansionModel(quarter(2026, 2, { revenue_actual: null, revenue_note: 'half_year_figure' })).notes.join(' ')
+    expect(n).toMatch(/whole half year it closes/)
   })
 })

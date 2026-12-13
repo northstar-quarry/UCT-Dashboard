@@ -15,6 +15,14 @@ from tests.test_p2_truth_server import conv, model  # noqa: F401
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401
 from tests.test_ai_edit_script_indicators import lane  # noqa: F401
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 SAID = "That needs tomorrow's close, which nobody has yet."
 #: a plain decline, one that claims a limit the registry reads as false, and an empty one
 REPLIES = [SAID, "Candles take at most four colours, so a gradient can't be drawn.", ""]

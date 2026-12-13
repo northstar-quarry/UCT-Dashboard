@@ -1983,10 +1983,14 @@ def _closed_threshold_operand_value(address: str, condition: str,
     return resolve_operand(spec, bars[:index + 1], params, _closed_address_value)
 
 
-def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
-                         now_epoch: Optional[float] = None,
-                         ) -> tuple[Optional[float], bool, Optional[int]]:
-    """(value, triggered, bar_index) at the newest CLOSED bar.
+def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
+                       now_epoch: Optional[float] = None,
+                       judged_through: Optional[float] = None,
+                       ) -> list[tuple[Optional[float], bool, Optional[int]]]:
+    """``[(value, triggered, bar_index), ...]``: the bars a cycle missed since ``judged_through`` (oldest first,
+    `catch_up_indices`), then the newest CLOSED bar. Never empty: a decline is one ``(None, False, index)``.
+
+    What follows is `_evaluate_one_closed`'s own account, which is this function's newest-bar answer.
 
     ⭐ `prev` COMES FROM THE SERIES, NOT FROM THE ROW. `alert["last_value"]` is
     DEMOTED to delivery-dedup and is not read here at all — spec §8, and the
@@ -2026,20 +2030,20 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
     else:
         drawn = None
     if series_fn is None:
-        return None, False, None
+        return [(None, False, None)]
 
     if bars is None:
         bars = _fetch_bars_for_alert(alert["sym"], alert["tf"],
                                      bars_needed_for_alert(alert))
     if not bars:
-        return None, False, None
+        return [(None, False, None)]
 
     if now_epoch is None:
         now_epoch = time.time()
 
     i = closed_bar_index(bars, alert.get("tf") or "", now_epoch)
     if i < 1:
-        return None, False, None
+        return [(None, False, None)]
 
     params = _parse_params(alert)
     try:
@@ -2082,13 +2086,13 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
         _logger.warning("[alert-eval] alert %s (%s/%s/%s) refused: %s",
                         alert.get("id"), alert.get("sym"), address,
                         alert.get("tf"), refused)
-        return None, False, i
+        return [(None, False, i)]
     except Exception:
         _logger.exception(
             "[alert-eval] closed compute failed for alert %s (%s/%s/%s)",
             alert.get("id"), alert.get("sym"), address, alert.get("tf"),
         )
-        return None, False, i
+        return [(None, False, i)]
 
     condition = alert.get("condition") or ""
     threshold = alert.get("threshold")
@@ -2099,19 +2103,60 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
         from api.services import alert_trigger_policy as _policy
         if _policy.policy_of(condition, threshold) is not None:
             series = _aus.signal_column(drawn, series)
-    current, prev = series[i], series[i - 1]
-    if current is None:
-        return None, False, i
+    # ⭐⭐ (2026-12-12) EVERY BAR A CYCLE MISSED, IN ORDER, THEN THE NEWEST CLOSED ONE (`catch_up_indices`): a cycle
+    # that was skipped or ran long no longer loses the bars that closed meanwhile. The newest closed bar is judged on
+    # every cycle exactly as before; a missed bar is judged once, because the cursor then moves past it.
+    out: list = []
+    for k in catch_up_indices(bars, alert.get("tf") or "", i, judged_through):
+        current, prev = series[k], series[k - 1]
+        if current is None:
+            out.append((None, False, k))
+            continue
+        # ⛔ OUTSIDE THE try/except ABOVE, for the reason `_evaluate_one` states:
+        # `resolve_operand` RAISES on an operand kind nobody implements, and
+        # swallowing that would turn a bug in a declaration into an alert that is
+        # offered and never fires.
+        thr = threshold
+        dyn = _closed_threshold_operand_value(address, condition, bars, params, k)
+        if dyn is not None:
+            thr = dyn
+        out.append((current, check_condition(condition, current, prev, thr), k))
+    return out
 
-    # ⛔ OUTSIDE THE try/except ABOVE, for the reason `_evaluate_one` states:
-    # `resolve_operand` RAISES on an operand kind nobody implements, and
-    # swallowing that would turn a bug in a declaration into an alert that is
-    # offered and never fires.
-    dyn = _closed_threshold_operand_value(address, condition, bars, params, i)
-    if dyn is not None:
-        threshold = dyn
 
-    return current, check_condition(condition, current, prev, threshold), i
+#: The most missed bars one cycle catches up on for one alert. A missed or long cycle is a minute or a deploy, never a
+#: day of 1-minute bars; past this the OLDEST are dropped and logged, never delivered as a flood.
+CATCH_UP_MAX_BARS = 30
+
+
+def catch_up_indices(bars: list[dict], tf: str, i: int, judged_through: Optional[float]) -> list[int]:
+    """The bars to judge this cycle: those that CLOSED after ``judged_through`` (the close of the newest bar already
+    judged) and before the newest closed bar ``i``, oldest first, at most ``CATCH_UP_MAX_BARS``, then ``i``.
+    ``judged_through`` None (never judged: a new or re-activated alert): ``[i]`` alone, so nothing from before the
+    alert was armed is ever delivered."""
+    if judged_through is None or i < 2:
+        return [i]
+    missed = []
+    for k in range(i - 1, 0, -1):
+        close_at = bar_close_epoch(bars[k].get("t"), tf)
+        if close_at is None:
+            continue
+        if close_at <= judged_through:
+            break
+        missed.append(k)
+    missed.reverse()
+    if len(missed) > CATCH_UP_MAX_BARS:
+        _logger.warning("[alert-eval] %d missed bars to catch up, judging the newest %d",
+                        len(missed), CATCH_UP_MAX_BARS)
+        missed = missed[-CATCH_UP_MAX_BARS:]
+    return missed + [i]
+
+
+def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
+                         now_epoch: Optional[float] = None,
+                         ) -> tuple[Optional[float], bool, Optional[int]]:
+    """(value, triggered, bar_index) at the newest CLOSED bar: `_closed_judgements`' last answer, with no catch-up."""
+    return _closed_judgements(alert, bars, now_epoch=now_epoch)[-1]
 
 
 # ─── THE LEDGER DOOR ─────────────────────────────────────────────────────────
@@ -2908,6 +2953,29 @@ def _evaluate_for_cycle(alert: dict, bars: list[dict], *,
     return value, triggered, (len(bars) - 1 if bars else None)
 
 
+def _evaluate_for_cycle_all(alert: dict, bars: list[dict], *,
+                            mode: Optional[str] = None,
+                            now_epoch: Optional[float] = None) -> list:
+    """The cycle's evaluation, with the CATCH-UP: on the closed lane every bar that closed after the alert's
+    ``judged_through`` and before the newest closed bar, oldest first, then the newest (`_closed_judgements`); on the
+    forming lane (rollback only) its one answer, as `_evaluate_for_cycle`."""
+    from api.services import alert_user_series as _aus
+    resolved = ("closed" if _aus.runtime_window_for_alert(alert) is not None
+                else _lane_for(alert.get("indicator"), mode))
+    if resolved == "closed":
+        return _closed_judgements(alert, bars, now_epoch=now_epoch, judged_through=alert.get("judged_through"))
+    return [_evaluate_for_cycle(alert, bars, mode=mode, now_epoch=now_epoch)]
+
+
+def _judged_close(alert: dict, bars: list[dict], judgements: list) -> Optional[float]:
+    """The close of the newest bar these judgements READ A VALUE on (None: none). A cycle whose column could not be
+    computed at all moves nothing, so the bars it could not judge are caught up when the column comes back."""
+    idx = [j for v, _t, j in judgements if v is not None and j is not None and j >= 0]
+    if not idx or not bars:
+        return None
+    return bar_close_epoch(bars[max(idx)].get("t"), alert.get("tf") or "")
+
+
 def group_bars(sym: str, tf: str, alerts_in_group: list[dict]) -> tuple:
     """``(bars, host_bars, runtime_ids)`` for one (sym, tf) group: ONE fetch.
 
@@ -3006,51 +3074,54 @@ def _run_one_cycle() -> dict[str, Any]:
                         if _rev.consume_if_suppressed(alert, bars=bars_of):
                             summary["suppressed"] += 1
                             continue
-                        value, triggered, judged_index = _evaluate_for_cycle(
-                            alert, bars_of)
-                        if value is None:
-                            continue
-                        summary["evaluated"] += 1
-                        if triggered:
-                            summary["triggered"] += 1
-                            # ⭐ THE BAR THE DECISION WAS MADE ON — the receipt's own
-                            # `bar_time`, NULL on every row of `indicator_alert_fires`
-                            # until `dd2da6f7` stamped it.
-                            #
-                            # ⛔ AND THE INDEX COMES OUT OF THE EVALUATION, NOT OUT OF A
-                            # SECOND CALCULATION. `_evaluate_for_cycle` returns the bar
-                            # its own answer is about — `bars[-1]` on the forming lane,
-                            # `closed_bar_index` on the closed one — so the receipt
-                            # cannot name a bar the value did not come from. Recomputing
-                            # `closed_bar_index` here would be two functions agreeing,
-                            # and they would stop agreeing the first time the wall clock
-                            # ticked between them.
-                            bar_time = _fire_bar_time(bars_of, judged_index)
-                            # ⭐ AL3: the script's alert() text, for its alert() target only
-                            said = _aus.alert_calls_message(alert, bars_of, judged_index)
-                            recorded = ias.record_trigger(alert["id"], last_value=value,
-                                                          bar_time=bar_time, message=said)
-                            _dispatch_delivery(alert, value, bar_time=bar_time, script_message=said)
-                            # ⭐ THE LEDGER DOOR, OPENED — GATED ON THE FIRE-ONCE
-                            # GUARANTEE ITSELF RATHER THAN ON A SECOND RULE BESIDE IT.
-                            # `record_trigger` returns True exactly when a new row landed
-                            # under `UNIQUE(alert_id, fire_key)`, so "one receipt per
-                            # fire" is the SAME decision the fire log already made, not a
-                            # copy of it that can drift. Two consequences, both wanted:
-                            # a level condition keys on its ARMED EPISODE, so "RSI is
-                            # still above 70" accrues ONE receipt for the episode instead
-                            # of one per bar it stays true; and the retry above (a
-                            # released lease re-delivering on a later cycle) returns
-                            # False here, so a second DELIVERY of one fire cannot become
-                            # a second receipt.
-                            #
-                            # ⛔ THIS IS NOT `if record_trigger(...): _dispatch_delivery`
-                            # — the ruling Task 8 measured and refused. The dispatch
-                            # above stays UNCONDITIONAL; only the receipt is gated.
-                            if recorded:
-                                _accrue_ledger_receipt(alert, value, judged_index, bars_of)
-                        else:
-                            ias.record_evaluation(alert["id"], last_value=value)
+                        # ⭐⭐ (2026-12-12) every bar a cycle missed, in order, then the newest closed one
+                        judgements = _evaluate_for_cycle_all(alert, bars_of)
+                        for value, triggered, judged_index in judgements:
+                            if value is None:
+                                continue
+                            summary["evaluated"] += 1
+                            if triggered:
+                                summary["triggered"] += 1
+                                # ⭐ THE BAR THE DECISION WAS MADE ON — the receipt's own
+                                # `bar_time`, NULL on every row of `indicator_alert_fires`
+                                # until `dd2da6f7` stamped it.
+                                #
+                                # ⛔ AND THE INDEX COMES OUT OF THE EVALUATION, NOT OUT OF A
+                                # SECOND CALCULATION. `_evaluate_for_cycle` returns the bar
+                                # its own answer is about — `bars[-1]` on the forming lane,
+                                # `closed_bar_index` on the closed one — so the receipt
+                                # cannot name a bar the value did not come from. Recomputing
+                                # `closed_bar_index` here would be two functions agreeing,
+                                # and they would stop agreeing the first time the wall clock
+                                # ticked between them.
+                                bar_time = _fire_bar_time(bars_of, judged_index)
+                                # ⭐ AL3: the script's alert() text, for its alert() target only
+                                said = _aus.alert_calls_message(alert, bars_of, judged_index)
+                                recorded = ias.record_trigger(alert["id"], last_value=value,
+                                                              bar_time=bar_time, message=said)
+                                _dispatch_delivery(alert, value, bar_time=bar_time, script_message=said)
+                                # ⭐ THE LEDGER DOOR, OPENED — GATED ON THE FIRE-ONCE
+                                # GUARANTEE ITSELF RATHER THAN ON A SECOND RULE BESIDE IT.
+                                # `record_trigger` returns True exactly when a new row landed
+                                # under `UNIQUE(alert_id, fire_key)`, so "one receipt per
+                                # fire" is the SAME decision the fire log already made, not a
+                                # copy of it that can drift. Two consequences, both wanted:
+                                # a level condition keys on its ARMED EPISODE, so "RSI is
+                                # still above 70" accrues ONE receipt for the episode instead
+                                # of one per bar it stays true; and the retry above (a
+                                # released lease re-delivering on a later cycle) returns
+                                # False here, so a second DELIVERY of one fire cannot become
+                                # a second receipt.
+                                #
+                                # ⛔ THIS IS NOT `if record_trigger(...): _dispatch_delivery`
+                                # — the ruling Task 8 measured and refused. The dispatch
+                                # above stays UNCONDITIONAL; only the receipt is gated.
+                                if recorded:
+                                    _accrue_ledger_receipt(alert, value, judged_index, bars_of)
+                            else:
+                                ias.record_evaluation(alert["id"], last_value=value)
+                        # the cursor moves past every bar judged, so a missed bar is judged (and delivered) once
+                        ias.set_judged_through(alert["id"], _judged_close(alert, bars_of, judgements))
                     except Exception:
                         _logger.exception(
                             "[alert-eval] eval failed for alert %s", alert.get("id"),

@@ -812,6 +812,9 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # 2026-11-29 (H4): the member moves a pinned copy to its source's newest version. It APPENDS A VERSION
         # (as the PUT does), so it is in BOTH classes.
         ("POST", "/api/user-definitions/{def_id}/uses/update"),
+        # 2026-12-12 (version history and undo): an older version saved again as a NEW version. It APPENDS A
+        # VERSION (as the PUT does), so it is in BOTH classes.
+        ("POST", "/api/user-definitions/{def_id}/versions/{version}/restore"),
         # 2026-11-18 (what Create Indicator remembers): the member sets one remembered choice in
         # their own account row. Paid-gated; it appends NO definition, so it is not in `appends`.
         ("PUT", "/api/user-definitions/assistant-memory"),
@@ -833,6 +836,7 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
                ("POST", "/api/user-definitions/{def_id}/fork"),
                ("POST", "/api/user-definitions/compose"),
                ("POST", "/api/user-definitions/{def_id}/uses/update"),
+               ("POST", "/api/user-definitions/{def_id}/versions/{version}/restore"),
                ("PUT", "/api/user-definitions/{def_id}")]
     assert set(appends) <= set(writes)
     for key in appends:

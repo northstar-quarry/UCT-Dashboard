@@ -3585,6 +3585,11 @@ def _settle_loop() -> None:
             _ymd_due = _own.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _own.run(_ymd_due)
+            # (2026-12-13) then each settled 15m that is not its own 5m, and the 30m / 60m over it (BARS_15M_FROM_5M: off)
+            from api.services import bars_15m_from_5m as _f15
+            _ymd_due = _f15.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _f15.run(_ymd_due)
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
             from api.services import spike_share as _share
             _share.republish_step()
@@ -3602,6 +3607,11 @@ def _settle_loop() -> None:
             _ymd_due = _vcheck.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _vcheck.run(_ymd_due)
+            # (2026-12-13) then the daily rows still at 2 decimals, re-read into ledger rows (BARS_D_PRECISION_HEAL: off)
+            from api.services import daily_precision_heal as _dprec
+            _ymd_due = _dprec.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _dprec.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
