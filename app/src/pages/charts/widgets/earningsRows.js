@@ -268,6 +268,9 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     reportedOn: estimate ? null : fmtDateShort(q.report_date),
     epsSurprise: estimate ? null : moveCell(q.eps_surprise_pct),
     salesSurprise: estimate ? null : moveCell(q.rev_surprise_pct),
+    // What was expected going into the report, shown under the result beside its surprise.
+    epsEst: estimate || q.eps_estimate == null ? null : epsIn(q.eps_estimate, ccy),
+    salesEst: estimate || q.revenue_estimate == null ? null : salesIn(q.revenue_estimate, ccy),
     reaction: estimate ? null : moveCell(moves.get(q.label)),
     accelerating: !estimate && !q.preliminary && growth !== 'qoq' && accelerating(q, t),
     // A result opens into actual against estimate; an estimate into who expects what.
@@ -727,8 +730,6 @@ export const EXTRA_COLUMNS = [
   { key: 'free_cash_flow', name: 'Free cash flow', label: 'FCF', title: 'Free cash flow for the quarter.', px: 66,
     cell: r => (r.estimate || r.source?.free_cash_flow == null ? null
       : { text: salesIn(r.source.free_cash_flow, r.ccy), tone: r.source.free_cash_flow < 0 ? 'down' : null }) },
-  { key: 'consensus', name: 'EPS consensus (results)', label: 'EPS est.', title: 'The EPS consensus going into the report.', px: 62,
-    cell: r => (r.estimate || r.source?.eps_estimate == null ? null : textCell(epsIn(r.source.eps_estimate, r.ccy))) },
   { key: 'range', name: 'EPS range (estimates)', label: 'EPS range', title: 'The lowest and highest EPS estimate among the analysts.', px: 96,
     cell: r => (!r.estimate || r.source?.eps_low == null || r.source?.eps_high == null ? null
       : textCell(`${epsIn(r.source.eps_low, r.ccy)}–${epsIn(r.source.eps_high, r.ccy)}`)) },
