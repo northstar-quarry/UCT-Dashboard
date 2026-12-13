@@ -7,6 +7,8 @@ import {
   conditionProblem,
 } from './scanConditions'
 import styles from './IndicatorScan.module.css'
+import Input from '../../../components/ui/Input'
+import Select from '../../../components/ui/Select'
 
 /**
  * @param {object} props
@@ -25,10 +27,10 @@ export default function ConditionRow({ cond, index, outputs, onChange, onRemove,
   const sel = (label, value, options, onSel, extra = {}) => (
     <label className={styles.field}>
       <span className={styles.fieldLabel}>{label}</span>
-      <select className={styles.select} aria-label={`Condition ${n} ${label.toLowerCase()}`} value={value}
+      <Select className={styles.select} aria-label={`Condition ${n} ${label.toLowerCase()}`} value={value}
         aria-describedby={problemId} onChange={(e) => onSel(e.target.value)} {...extra}>
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      </Select>
     </label>
   )
   const outputOptions = outputs.map((o) => [o.key, o.label])
@@ -43,8 +45,8 @@ export default function ConditionRow({ cond, index, outputs, onChange, onRemove,
             {sel('Test', cond.condition, LEVEL_CONDITIONS, (v) => set({ condition: v }))}
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Value</span>
-              <input type="number" inputMode="decimal" step="any" className={styles.number}
-                aria-label={`Condition ${n} value`} aria-describedby={problemId} aria-invalid={problem ? 'true' : undefined}
+              <Input type="number" inputMode="decimal" step="any" className={styles.number}
+                aria-label={`Condition ${n} value`} aria-describedby={problemId} error={problem ? true : undefined}
                 value={cond.threshold} onChange={(e) => set({ threshold: e.target.value })} />
             </label>
           </>
@@ -62,8 +64,8 @@ export default function ConditionRow({ cond, index, outputs, onChange, onRemove,
             {sel('Test', cond.mode, STATE_MODES, (v) => set({ mode: v }))}
             <label className={styles.field}>
               <span className={styles.fieldLabel}>State</span>
-              <input type="number" step="1" className={styles.number} aria-label={`Condition ${n} state`}
-                aria-describedby={problemId} aria-invalid={problem ? 'true' : undefined}
+              <Input type="number" step="1" className={styles.number} aria-label={`Condition ${n} state`}
+                aria-describedby={problemId} error={problem ? true : undefined}
                 value={cond.equals} onChange={(e) => set({ equals: e.target.value })} />
             </label>
           </>
