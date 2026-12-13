@@ -546,6 +546,10 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
             quickjs.Context().eval("(function () {\n" + source + "\n})")
         except quickjs.JSException as exc:
             return f"the program does not compile: {str(exc).splitlines()[0][:200]}", None
+        # (2026-12-13, eval multi_timeframe-D004) a program that reads another symbol or timeframe is only compiled here,
+        # so its empty ``outputs`` reached the chart, which refused it: said here too, where ``mend_no_output`` can mend it
+        if _EMPTY_OUTPUTS.search(source):
+            return NO_OUTPUT_PROBLEM, None
         return None, None
     bars = _probe_bars()
     # ⭐⭐ (2026-12-07 exam: "not a function", "toFixed of undefined", "unknown series 'comm'") A PROGRAM ON UCT DATA IS
