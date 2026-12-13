@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, waitFor, fireEvent } from '@testing-library/react'
-import DockEarnings, { filedClock } from './DockEarnings'
+import DockEarnings, { filedClock, filedFigures } from './DockEarnings'
 import { reportViewEnd } from './earningsRows'
 
 // ── payload builders ────────────────────────────────────────────────────────
@@ -180,6 +180,19 @@ describe('the SEC has the release', () => {
     render(<DockEarnings sym="AXR" />)
     await screen.findByText('Quarter')
     expect(screen.queryByTestId('earnings-filed')).toBeNull()
+  })
+  it('shows the figures the release proves, sales against the estimate and GAAP EPS', async () => {
+    mockApi({ intel: payload({ filed: { at, url: 'u', quarter: { label: 'FY2027 Q2' },
+      revenue_actual: 115844000000, revenue_estimate: 112400000000, eps_gaap: 2.7 } }) })
+    render(<DockEarnings sym="NVDA" />)
+    const line = await screen.findByTestId('earnings-filed')
+    expect(line.textContent).toContain('FY2027 Q2 sales $115.84B vs $112.40B est.')
+    expect(line.textContent).toContain('GAAP EPS $2.70')
+  })
+  it('shows only what is proven', () => {
+    expect(filedFigures({ at: 1 })).toEqual([])
+    expect(filedFigures({ eps_gaap: -0.4 })).toEqual([{ k: 'GAAP EPS', v: '-$0.40' }])
+    expect(filedFigures({ revenue_actual: 9850000 })[0]).toEqual({ k: 'sales', v: '$9.85M', after: '' })
   })
   it('names the day when it was not today', () => {
     expect(filedClock(at, Date.parse('2026-12-11T23:00:00Z'))).toBe('4:36 PM ET')

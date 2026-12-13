@@ -615,8 +615,22 @@ h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
 .cp{display:inline-block;font-size:14px;font-weight:700;padding:3px 9px;
   border-radius:7px;vertical-align:4px;margin-left:9px;letter-spacing:.02em;
   font-variant-numeric:tabular-nums}
-.cp-c{background:#14251e;color:#34d17c}
-.cp-p{background:#281819;color:#f24b42}
+/* ⭐ EACH INK IS DECLARED ONCE, HERE, AND NOWHERE ELSE IN THIS SHEET. The chip
+   and the headline premium are ONE cue read twice (owner's call, 2026-12-12:
+   the premium carries the instrument's colour too), so they must never be able
+   to disagree -- which a second literal, in a rule somebody edits later, is
+   exactly how they would. A custom property costs nothing here: the page
+   inlines its own stylesheet, so it can declare what the SPA gets from
+   tokens.css even though it cannot reference tokens.css itself.
+   ⚠️ IT ALSO REMOVES AN ORDERING TRAP. `.hero .big` sets a colour and outranks
+   a bare `.cp-c` on specificity, so an ink shared by both would otherwise have
+   to win by rule ORDER -- the same fragility the chart's `.pk`-versus-lean
+   rules already need a dedicated rail to hold. Here neither rule fights. */
+:root{--call:#34d17c;--put:#f24b42}
+.cp-c{background:#14251e;color:var(--call)}
+.cp-p{background:#281819;color:var(--put)}
+.hero .big.call{color:var(--call)}
+.hero .big.put{color:var(--put)}
 /* The contract's dates, trailing the chip ON the heading line. `nowrap` keeps
    the expiry and its DTE together when the heading wraps on a phone. */
 .when{font-size:13.5px;font-weight:400;color:#93939a;margin-left:10px;
@@ -952,8 +966,27 @@ def _render_prints(clusters: list) -> str:
 # the wire, and nothing else on the page used either rule.
 
 
-def _render_band(sm: dict, oi: Optional[dict] = None) -> str:
+def _render_band(sm: dict, oi: Optional[dict] = None,
+                 cp: Optional[str] = None) -> str:
     """Premium as the headline, then volume against open interest.
+
+    ⭐ THE HEADLINE PREMIUM IS COLOURED BY THE INSTRUMENT (owner's call,
+    2026-12-12): green on a call, red on a put, the SAME brand pair as the
+    masthead chip directly above it. The two are one cue read twice, which is
+    why they must stay the same two inks -- if the chip and the number beneath
+    it ever disagreed, neither would mean anything.
+
+    ⛔⛔ AND THIS IS NOT THE CHART'S GREEN AND RED. The chart below spends
+    `_SIDE_INK` on a bucket's AA-versus-BB lean, which is a claim about which
+    side of the quote the premium hit. This is a claim about what the contract
+    IS. A reader meets both on one page, so the two tiers are kept apart by
+    hue: brand pair up here, side palette down there. Re-point either at the
+    other and a $3.37M call headline starts asserting the flow was bought.
+
+    ⚠️ NO `cp` MEANS NO COLOUR, deliberately. The band is called directly by
+    tests and by any future caller that has a summary but no contract; a
+    missing instrument must render the neutral headline it always did rather
+    than defaulting to green, which would call every such page bullish.
 
     ⚰️ WHAT THIS ROW USED TO BE, AND WHY IT IS NOT THAT ANY MORE (owner's call,
     2026-12-11). It carried Contracts, Orders, Prints, Spread-leg premium and
@@ -1015,8 +1048,9 @@ def _render_band(sm: dict, oi: Optional[dict] = None) -> str:
     if size > 0:
         avg = float(sm.get("premium") or 0.0) / (size * 100.0)
         cells.append(stat(f"${avg:,.2f}", "Average fill"))
+    tone = "" if cp is None else (" call" if _is_call(cp) else " put")
     return ("<div class='hero'><div>"
-            f"<div class='big'>{_esc(_fmt_money(sm.get('premium')))}</div>"
+            f"<div class='big{tone}'>{_esc(_fmt_money(sm.get('premium')))}</div>"
             "<div class='cap'>traded on this contract</div></div>"
             f"<div class='stats'>{''.join(cells)}</div></div>")
 
@@ -1248,7 +1282,7 @@ def alert_receipt_page(request: Request,
     clusters = _cond.cluster_prints(r.get("prints") or []) or []
     # ⚰️ The spread-leg paragraph stood here until 2026-12-11. See
     # `_render_band` for the owner's ruling and for where the number still is.
-    parts = [head, _render_band(sm, r.get("prior_oi"))]
+    parts = [head, _render_band(sm, r.get("prior_oi"), cp1)]
 
     # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
     parts.append(_render_session_chart(r.get("buckets") or []))
