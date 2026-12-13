@@ -356,6 +356,9 @@ GATE_READ_PATHS = (
     # READ BY app/src/lib/quotePush.edge.test.js (90ddcb247d, 2026-12-08), which readFileSync's this file for the
     # edge token's DEFAULT_TTL_SECONDS: a TTL change here CAN change a suite result. Exact path.
     "api/chart_edge_token.py",
+    # READ BY app/src/components/chart/builder/doorVerify/doorVerifyDrawings.dayLow.test.js (7a3f14b7bd, 2026-12-12),
+    # which readFileSync's this file for the day-low rule text: a rule change here CAN change a suite result. Exact path.
+    "api/services/door_build_rules.py",
     # READ BY other workstreams' vitest suites (the Pine vendor harness; a Terminal decision-card
     # census), found missing by the read-set rail on master 2026-09-27. Exact paths.
     "docs/terminal-research/12-decisions/DECISION_CARDS_2026-09-26.md",

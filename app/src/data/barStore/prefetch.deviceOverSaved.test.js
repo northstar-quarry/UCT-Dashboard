@@ -175,6 +175,10 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     try {
       expect((await trailOf(THROUGH, true)).at(-1)).toMatchObject({ why: 'joined', vouched: true, through: THROUGH, tail: et(FRI, 9, 55) })
       expect((await trailOf(THROUGH - 600, true)).at(-1)).toMatchObject({ why: 'stamped', through: THROUGH - 600 })
+      // (2026-12-13) ...and the saved copy that refused it, as it is: its rows, its stamp, its own forming bar
+      expect((await trailOf(THROUGH - 600, true)).at(-1).saved).toEqual({ source: 'idb', deviceRows: false, first: etOpen(THU), last: et(FRI, 9, 55),
+        n: SAVED.length, cacheKey: 'b1:NEWB:5:rth', historyRev: 3, completeThrough: null, sealed: null, forming: null })
+      expect((await trailOf(THROUGH, true)).at(-1).saved, 'a join names no saved copy').toBeUndefined()
       expect(await trailOf(THROUGH, false)).toBe(null)
     } finally { localStorage.removeItem('uct.deviceStore.diag') }
   })

@@ -220,7 +220,9 @@ GOAL_MS = 60
 #: tests/test_perf_beacon_ds.py): why it is off (`off:*`), or what the on store holds for the finest chart's timeframe.
 SWITCH_DS = ("unknown", "off:killed", "off:stored-0", "off:stored-other", "off:rollout", "off:metered",
              "off:no-media", "off:media-pointer", "off:media-hover", "off:media-width", "off:media", "no-worker", "no-opfs",
-             "no-quota", "starting", "seeding", "gap", "ready", "unserved")
+             "no-quota", "starting", "seeding", "gap", "ready", "unserved",
+             # (2026-12-12) APPENDED (sent by index): held, but a "no room" stands for it (its next build cannot land)
+             "held:no-room")
 #: A report's `ds` rows are kept as day counters `ds:<tf>:<ds>:b<i>` (members) and `dsrig:<tf>:<ds>:b<i>` (the rig) in
 #: perf_switch_counters (no new table, as `region:` and `ew:`), so they never touch perf_switch_days' cells or key.
 SWITCH_DS_PREFIX = "ds:"
@@ -1476,7 +1478,8 @@ SWITCH_LEGEND: dict[str, Any] = {
           "day x client x timeframe class x ds (SWITCH_DS): `off:<why>` (killed, stored-0, stored-other, rollout, metered, "
           "no-media, media-pointer, media-hover, media-width: a mouse in a window under 1025 CSS px, media), no-worker, "
           "no-opfs, no-quota (the pack not held for want of room), starting (no facts yet), seeding (the pack not held "
-          "yet), gap (held, the minute feed has a regular-session hole today), ready, unserved, unknown (a page from "
+          "yet), gap (held, the minute feed has a regular-session hole today), ready, unserved, held:no-room (2026-12-12 "
+          "onward: held, but a 'no room' stands for it, so its next build cannot land), unknown (a page from "
           "before it). `ds` is members only, `ds_rig` the rig's. No trigger, route, rth or sender count is carried.",
     "rig": "an automated browser (navigator.webdriver, or localStorage `uct.rum.rig` = '1': the speed rig, the A/B testers) "
            "marks its report `rig: 1` and its switches are in none of these cells, days or sender counts. From the "
