@@ -1262,6 +1262,14 @@
       ],
       "note": ""
     },
+    "DARKPOOL_SECTORS_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-12",
+      "where": [
+        "web"
+      ],
+      "note": "Weekly Sector Rotation card (Fri 20:20 ET) \u2014 ranks GICS sectors + subsectors by SHARE SHIFT (rotating in/out) over 21 sessions vs the prior 21, with a PACE percentile against each sector's own last 126 sessions, the driver ticker and breadth. NOT a size ranking: size is constant and says nothing. Funds held out (vendor gives index ETFs a bogus sector). Arm with 1. Preview any time, gate or not, via GET /api/darkpool/sector-card?post=0 (admin). Webhook: DARKPOOL_SECTORS_WEBHOOK_URL, falling back to the EOD dark-pool channel; never to the generic hook."
+    },
     "DECISION_RECORD_MEMBER_ENABLED": {
       "member_facing": {
         "label": "Decision Record tab",
