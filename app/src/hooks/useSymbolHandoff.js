@@ -34,13 +34,15 @@ import * as legacyPrefetch from '../utils/prefetchBars'
 import * as storePrefetch from '../data/barStore/prefetch'
 import { BARSTORE } from '../components/chart/barStoreSwitch'
 import { COVER_ROWS } from '../data/barStore/coverRows'
-import { viewCacheTf } from '../utils/viewSession'
+import { viewCacheTf, viewShowExtended } from '../utils/viewSession'
 import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
 import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource, deviceStoreDs } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
+import { deviceSlotFor } from '../data/deviceStore/extHours'
+import { seriesCacheTf } from '../components/chart/barTime'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
@@ -336,6 +338,18 @@ function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = nu
   return 'prepare'
 }
 
+/** (2026-12-13) The device slot the switch's read asked (deviceStore/extHours deviceSlotFor): an extended chart's is the
+ *  extended-hours pack's ('e60'), so its `why` is that file's rule. Asked of the regular-hours slot, the night sweep of
+ *  2026-12-13 read 'ext:seed-only:no-day' (the x pack's rule, a copy it held) for 1,381 extended charts no extended pack
+ *  held. The regular-hours slot when the device reads none of them. */
+function _diagSlot(vtf, intraday, sess) {
+  if (!intraday) return vtf
+  try {
+    const ext = typeof sess?.showExtended === 'boolean' ? sess.showExtended : viewShowExtended()
+    return deviceSlotFor(seriesCacheTf(vtf, ext), ext) ?? vtf
+  } catch { return vtf }
+}
+
 /** ⭐ DIAGNOSTICS (a tester's page only: DIAG, the device store on AND diag.deviceDiagOn): ONE record per switch, at
  *  its commit, of what the first frame is built
  *  from and, when it is not the device copy, which rule refused it (data/deviceStore/diag.js). Read by no
@@ -395,7 +409,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     } catch { /* diagnostics only */ }
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
-    else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })
+    else deviceWhy(sym, _diagSlot(vtf, intraday, sess)).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })
     return rec
   } catch { /* diagnostics only */ }
   return null

@@ -438,7 +438,8 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     gap_end = intraday.gap_end(asof)
     for part, need, publish in (
             ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof)),
-            ("eth", ETH_PUBLISH_S, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {}))):
+            # (the ext packs are CARRIED: this pass reads no ext symbol again, so their rows have not moved; ffseed_eth)
+            ("eth", ETH_PUBLISH_S, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {}, ext="carry"))):
         if not (st["changed"].get(part) and not pub.get(part)):
             continue
         if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):
