@@ -2563,6 +2563,8 @@ def _loop() -> None:
         _loop_once()
         from api.services import ffseed_eth
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
+        from api.services import ffseed_preopen
+        ffseed_preopen.run_due()    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
         share_steps()
         time.sleep(_SLEEP_SECONDS)
 
@@ -2591,6 +2593,10 @@ def _loop_once() -> None:
         wm_step()
     except Exception:  # noqa: BLE001
         log.exception("[ffseed] W / M exceptions failed (non-fatal)")
+    # (2026-12-12) the rows the published packs were built from, for bars-api (ONE_WRITER_PUBLISH, off by default):
+    # right after the build, BEFORE `share_steps` writes anything into this store (docs/charts/one-writer.md). Never raises.
+    from api.services import one_writer
+    one_writer.publish_due()
 
 
 def start_ffseed_builder() -> bool:

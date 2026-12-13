@@ -198,6 +198,12 @@ def test_put_bars_triggers_recovery_on_malformed(tmp_path, monkeypatch):
     # instead of the corruption this test is about.)
     class _PoisonedConn:
         total_changes = 0
+        # put_bars opens its own write transaction (`_begin_immediate`, 2026-11-29) and asks the connection whether
+        # one is open; a poisoned handle has none, so its BEGIN is the first statement to raise "malformed"
+        in_transaction = False
+
+        def rollback(self):
+            pass
 
         def execute(self, *_a, **_kw):
             raise sqlite3.DatabaseError("database disk image is malformed")
@@ -263,6 +269,14 @@ def test_put_bars_retries_on_locked_then_succeeds(tmp_path, monkeypatch):
         @property
         def total_changes(self):
             return self._real.total_changes
+
+        @property
+        def in_transaction(self):
+            # put_bars' own BEGIN IMMEDIATE / rollback-on-locked (`_begin_immediate`, `_rollback_quietly`) ask this
+            return self._real.in_transaction
+
+        def rollback(self):
+            return self._real.rollback()
 
         def execute(self, *args, **kwargs):
             return self._real.execute(*args, **kwargs)

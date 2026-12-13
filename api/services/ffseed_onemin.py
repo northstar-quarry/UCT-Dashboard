@@ -664,6 +664,51 @@ def plan(asof: date, symbols: Iterable[str],
     return out + extra
 
 
+# --------------------------------------------------------------------------------------------
+# THE EXTENDED PACKS' SYMBOLS FIRST (2026-12-12)
+# --------------------------------------------------------------------------------------------
+# The extended 1m pack holds a symbol only when its 1m holds every trade of the proven 5m (`ffseed_eth.minutes_whole`),
+# the post-market included, and it is refused under 1,000 symbols. It was refused both nights it was built: 378 symbols
+# (as-of 12-10, before this pass read the post-market at all) and 822 of 1,482 (as-of 12-11, build 20261212T0400Z).
+# On 12-11 the build's own post-market pass ran 20:43-21:00 ET (FFSEED_1M_BUILD_BY_MIN) and read 2,252 of 12,443 symbols
+# (not_reached 10,191) in the fill order, the device universe ALPHABETICALLY: the extended packs' 1,500 most traded are
+# spread through it, so only those early in the alphabet had their post-market before the packs (822 / 1,482 = 55%,
+# near the share of the ~3,600 device symbols that pass reached), the rest only in the passes after the packs
+# (04:31-06:19Z, then `post_whole` 13,508). The extended packs were not built again that session.
+# So a post-market pass reads the extended packs' symbols first (most traded first), then the rest in the fill order:
+# the build's bounded pass spends its minutes on the rows the extended 1m pack is built from (~1,500 reads at 150/min,
+# about 10 minutes), and what it cannot reach, the pass after the packs reaches first (`ffseed_eth.rebuild_due` then
+# builds the extended packs again, once that session's post-market is whole for them: `post_market_whole`).
+
+def eth_first(symbols: Iterable[str], first: Iterable[str]) -> List[str]:
+    """`symbols` with those named in `first` moved to the front, in `first`'s order; the rest keep theirs."""
+    syms = list(symbols)
+    have = {str(s).upper(): s for s in syms}
+    lead, seen = [], set()
+    for s in first:
+        k = str(s).upper()
+        if k in have and k not in seen:
+            lead.append(have[k])
+            seen.add(k)
+    return lead + [s for s in syms if str(s).upper() not in seen]
+
+
+def post_market_whole(asof: date, symbols: Iterable[str], ledger: Optional[dict] = None) -> bool:
+    """Has the post-market pass finished with every one of `symbols` for `asof`? True when the session's complete
+    post-market pass is recorded (`eth_marker`), or when each symbol is held whole through the post-market (the
+    post-market ledger's `done`) or was asked FFSEED_1M_ETH_MAX_TRIES times already (asking again cannot change it).
+    False for an empty `symbols` (nothing to say)."""
+    if read_pass_marker() == eth_marker(asof):
+        return True
+    syms = [str(s).upper() for s in symbols]
+    if not syms:
+        return False
+    sess = (ledger if ledger is not None else load_eth_ledger())["sessions"].get(asof.isoformat()) or {}
+    done = set(sess.get("done") or ())
+    failed = sess.get("failed") or {}
+    return all(s in done or int(failed.get(s, 0)) >= eth_max_tries() for s in syms)
+
+
 def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              fetch: Callable[[str, date, date], list] = None,
              store: Callable[[str, list, float], int] = None,
@@ -675,13 +720,16 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              proven: Optional[Callable[[str], bool]] = None, eth: bool = False,
              eth_proven: Optional[Callable[[str], bool]] = None,
              quiet: Optional[Callable[[str, Optional[int]], bool]] = None,
-             per_min: Optional[float] = None, reread: Optional[Iterable[str]] = None) -> dict:
+             per_min: Optional[float] = None, reread: Optional[Iterable[str]] = None,
+             first: Optional[Iterable[str]] = None) -> dict:
     """Fetch and store 1m for every universe symbol the store lacks for `asof` (with `eth`: through its last
     extended minute, see THE POST-MARKET). Never raises for a symbol (each failure is counted); returns the pass's
     stats. `per_min`: the most provider reads a minute (default: `eth_per_min()` for a post-market pass, else none).
     `reread` (not with `eth`): symbols whose session before `asof` is read again, once a session (`plan`; the ledger
     `_REREAD_FILE`). A read only for that is paced at `eth_per_min()`, never fills the long-tail ledger (its 1m is the
-    prewarm's), and one its deadline cuts is counted `reread_not_reached`, never `not_reached` (it holds no marker)."""
+    prewarm's), and one its deadline cuts is counted `reread_not_reached`, never `not_reached` (it holds no marker).
+    `first` (with `eth`; default: the extended packs' symbols, `ffseed_eth.pack_symbols`): read before every other
+    symbol (THE EXTENDED PACKS' SYMBOLS FIRST, above)."""
     fetch = fetch or _fetch
     store = store or _store
     if last_ts is None:                               # the real store: the regular-session tail and the proofs held
@@ -694,6 +742,11 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     # the device universe first, the ext symbols after it (ffseed.main_first): `plan` keeps this order and the
     # workers take it in order, so a pass cut short by its deadline leaves only ext symbols for the next one
     syms = list(symbols) if symbols is not None else ffseed.main_first(ffseed.fill_universe())
+    if eth:
+        if first is None and symbols is None:
+            from api.services import ffseed_eth
+            first = ffseed_eth.pack_symbols(asof)
+        syms = eth_first(syms, first or ())
     t0 = clock()
     n_quiet = [0]
 

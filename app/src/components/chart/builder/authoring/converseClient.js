@@ -29,6 +29,8 @@ import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
 import { scriptCarrierBlock } from './workingScript'
 import { galleryIdFor } from '../../../indicatorKit/gallerySeed'
+import { shouldRetryResponse } from '../../../../lib/deployRetryFetch'
+import { retryAfterMs } from '../../../../lib/retryAfter503'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -275,22 +277,70 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false }) {
+/**
+ * ⭐⭐ (2026-12-12, live check LC02/LC03) ONE QUIET RESEND WHEN THE APP NEVER ANSWERED. web has a volume, so a deploy stops
+ * the old pod before the new one serves (~25 s with no pod, ~20 per day): a turn sent then came back as a gateway 502 or
+ * a dropped connection, and the member read an error for a request the door never answered.
+ *
+ * Resent ONCE, after RESEND_WAIT_MS (or the 503's Retry-After, capped at 5 s), only when NO ANSWER OF THE APP'S arrived:
+ *   * the connection failed (not the member's Stop);
+ *   * a 502 / 503 that is a gateway's (`shouldRetryResponse`: never one stamped X-UCT-App, never one the edge already
+ *     rode), or the app's own drain / leader-unreachable 503 + Retry-After (`retryAfterMs`), a turn that did not finish.
+ * ⛔ Never a 429, a 504, a 500 or any answer of the app's: those are the door's word. The door STORES NOTHING (the envelope
+ * is applied and saved by the browser, through the ordinary save doors), so a resend can never duplicate a saved build.
+ * The server has no idempotency key: a call the lost turn had already finished stays on the member's allowance, as it
+ * did before this resend (the turn was lost either way).
+ */
+export const RESEND_WAIT_MS = 2000
+const resendSleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** How long to wait before the one resend, or null when this outcome must not be resent. */
+export function resendWaitMs(r, threw) {
+  if (threw) return RESEND_WAIT_MS
+  if (!r || (r.status !== 502 && r.status !== 503)) return null
+  const asked = retryAfterMs(r)
+  if (asked != null) return Math.max(asked, 500)
+  return shouldRetryResponse(r) ? RESEND_WAIT_MS : null
+}
+
+function waitUnlessStopped(ms, signal, sleep) {
+  if (!signal) return sleep(ms).then(() => true)
+  if (signal.aborted) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const stop = () => resolve(false)
+    signal.addEventListener('abort', stop, { once: true })
+    sleep(ms).then(() => { signal.removeEventListener('abort', stop); resolve(!signal.aborted) })
+  })
+}
+
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false, sleep = resendSleep }) {
   const doFetch = fetchImpl || globalThis.fetch
+  const stopped = () => ({ ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] })
+  const init = {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script, asNew })),
+    ...(signal ? { signal } : {}),
+  }
   let r
-  try {
-    r = await doFetch(CONVERSE_ENDPOINT, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script, asNew })),
-      ...(signal ? { signal } : {}),
-    })
-  } catch {
-    // The member pressed Stop: the browser gave up the request. The server may still
-    // finish the turn; nothing it returns is read.
-    if (signal && signal.aborted) return { ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] }
-    return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
+  for (let attempt = 0; ; attempt++) {
+    let threw = false
+    r = undefined
+    try {
+      r = await doFetch(CONVERSE_ENDPOINT, init)
+    } catch {
+      // The member pressed Stop: the browser gave up the request. The server may still
+      // finish the turn; nothing it returns is read.
+      if (signal && signal.aborted) return stopped()
+      threw = true
+    }
+    const wait = attempt === 0 ? resendWaitMs(r, threw) : null
+    if (wait == null) {
+      if (threw) return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
+      break
+    }
+    if (!(await waitUnlessStopped(wait, signal, sleep))) return stopped()
   }
   if (!r || !r.ok) {
     const status = r ? r.status : 0

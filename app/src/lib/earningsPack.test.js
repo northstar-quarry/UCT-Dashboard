@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, earningsFlash, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
+import { __resetEarningsPack, checkEarningsChanged, earningsChangedAt, earningsFiled, earningsFlash, loadEarningsPack, newerEarnings, onEarningsChanged, packedEarnings } from './earningsPack'
 import fx from './__fixtures__/earningsPackShard.json'
 
 const MANIFEST = { version: 'e1', format: 1, shards: [{ idx: 0 }, { idx: 1 }] }
@@ -137,6 +137,27 @@ describe('a result only the newswire has', () => {
     reply({})
     await checkEarningsChanged()
     expect(earningsFlash('AAA')).toBeUndefined()
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+})
+
+describe('a release the SEC has', () => {
+  it('is told once, keeps one object while it stands, and goes when the server drops it', async () => {
+    const heard = vi.fn()
+    const stop = onEarningsChanged(heard)
+    const reply = filed => { globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ changed: {}, flash: {}, filed }) })) }
+    reply({ AXR: { at: 100, url: 'u' } })
+    await checkEarningsChanged()
+    const held = earningsFiled('axr')
+    expect(held).toEqual({ at: 100, url: 'u' })
+    reply({ AXR: { at: 100, url: 'u' } })
+    await checkEarningsChanged()
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(earningsFiled('AXR')).toBe(held)
+    reply({})
+    await checkEarningsChanged()
+    expect(earningsFiled('AXR')).toBeUndefined()
     expect(heard).toHaveBeenCalledTimes(2)
     stop()
   })

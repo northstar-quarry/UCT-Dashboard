@@ -121,27 +121,32 @@ describe('M5 storage headroom', () => {
     }
   })
 
-  it('the next page loads do not try again (not even the estimate) until the marker expires', async () => {
+  // (P5, 2026-12-12: before, a record stood its whole NO_ROOM_RETRY_MS whatever the room did: not even the estimate was
+  // asked. Now the estimate is asked again, and ONLY the estimate: still short, nothing is downloaded until it expires;
+  // room back, the record goes: workerCore.roomBack.test.js.)
+  it('the next page loads download nothing while the room is still short, until the marker expires', async () => {
     const pack = packOf(UNIVERSE)
     const disk = new Map()
     let t = T0
     const first = createDeviceEngine({ now: () => t, io: memoryIO(disk), fetchFn: fakeEdge({ u: pack }), estimate: roomFor(10 * MB) })
     expect(await first.ingest(entryOf('D', 'u', pack))).toMatchObject({ status: 'no-room' })
     first.close()
-    // the next page load: a new engine over the same disk
+    // the next page load: a new engine over the same disk, still short
     const edge = fakeEdge({ u: pack })
-    const estimate = vi.fn(roomFor(4000 * MB))
+    let free = 20 * MB
+    const estimate = vi.fn(async () => roomFor(free)())
     t = T0 + NO_ROOM_RETRY - 1
     const next = createDeviceEngine({ now: () => t, io: memoryIO(disk), fetchFn: edge, estimate })
     await next.open()
     expect(next.ingestBlocked('D')).toMatchObject({ status: 'no-room', why: 'headroom', until: T0 + NO_ROOM_RETRY })
-    expect(await next.ingest(entryOf('D', 'u', pack))).toMatchObject({ tf: 'D', status: 'no-room' })
+    expect(await next.ingest(entryOf('D', 'u', pack))).toMatchObject({ tf: 'D', status: 'no-room', until: T0 + NO_ROOM_RETRY })
     expect(await next.ingestAll({ v: 1, kind: 'ffseed', build: 'b1', tfs: { D: { url: 'u', bytes: pack.length, sha256: sha(pack) } } })).toEqual([expect.objectContaining({ status: 'no-room' })])
-    expect(estimate).not.toHaveBeenCalled()
     expect(edge).not.toHaveBeenCalled()
     // expired: one more try, which now finds room
+    free = 4000 * MB
     t = T0 + NO_ROOM_RETRY
     expect(next.ingestBlocked('D')).toBeNull()
+    estimate.mockClear()
     expect(await next.ingest(entryOf('D', 'u', pack))).toMatchObject({ status: 'ingested' })
     expect(estimate).toHaveBeenCalledTimes(1)
   })
@@ -170,7 +175,9 @@ describe('M5 storage headroom', () => {
       expect(await eng.ingest(entryOf('D', 'u1', one))).toMatchObject({ status: 'ingested' })
       const held = Array.from(eng.read('AAPL', 'D').c)
       const r = await eng.ingest(entryOf('D', 'u2', two, 'b2'))
-      expect(r).toMatchObject({ tf: 'D', status: 'no-room', why: 'write', until: T0 + NO_ROOM_RETRY })
+      // (P5 follow-up, 2026-12-12) a browser's 1st disk refusal of a pack waits 6 h (the doubling backoff), not 3 days
+      expect(r).toMatchObject({ tf: 'D', status: 'no-room', why: 'write', until: T0 + 6 * HOUR })
+      expect(eng.ingestState().noRoom).toMatchObject({ why: 'write', strikes: 1 })
       expect(packFiles(disk)).toEqual(['D.1.ok', 'D.1.pack'])            // the partial and its .prog are gone
       expect(Array.from(eng.read('AAPL', 'D').c)).toEqual(held)
       expect(eng.info().tfs.D.build).toBe('b1')

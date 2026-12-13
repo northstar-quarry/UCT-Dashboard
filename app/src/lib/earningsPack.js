@@ -116,6 +116,8 @@ let _changed = new Map()   // sym -> when the server rebuilt it (its record's ow
 let _since = 0
 let _flash = {}          // sym -> the quarter only the newswire has so far
 let _flashText = '{}'
+let _filed = {}          // sym -> {at, url}: the SEC has its earnings release, the table not yet
+let _filedText = '{}'
 const _listeners = new Set()
 
 /** When the server last rebuilt `sym` on a report, 0 when it has not. */
@@ -123,6 +125,9 @@ export const earningsChangedAt = (sym) => _changed.get((sym || '').toUpperCase()
 
 /** The preliminary quarter for `sym`, from the newswire, or undefined. The same object until it moves. */
 export const earningsFlash = (sym) => _flash[(sym || '').toUpperCase()]
+
+/** When the SEC accepted `sym`'s earnings release and where it is ({at, url}), or undefined. */
+export const earningsFiled = (sym) => _filed[(sym || '').toUpperCase()]
 
 /** Called whenever a company has reported. Returns the way to stop. */
 export function onEarningsChanged(fn) {
@@ -137,8 +142,11 @@ export async function checkEarningsChanged() {
   const rows = Object.entries(m?.changed || {})
   const flash = m?.flash || {}
   const text = JSON.stringify(flash)
-  if (!rows.length && text === _flashText) return
+  const filed = m?.filed || {}
+  const filedText = JSON.stringify(filed)
+  if (!rows.length && text === _flashText && filedText === _filedText) return
   if (text !== _flashText) { _flash = flash; _flashText = text }
+  if (filedText !== _filedText) { _filed = filed; _filedText = filedText }
   for (const [sym, at] of rows) {
     _changed.set(sym, at)
     if (at > _since) _since = at
@@ -161,4 +169,5 @@ export function initEarningsPack() {
 export function __resetEarningsPack() {
   _records = new Map(); _memo = new Map(); _version = null; _started = false
   _changed = new Map(); _since = 0; _listeners.clear(); _flash = {}; _flashText = '{}'
+  _filed = {}; _filedText = '{}'
 }
