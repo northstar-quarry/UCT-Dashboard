@@ -6,7 +6,7 @@
       "id": "SU-1",
       "mutant": "the units advice is never given",
       "file": "api/services/door_self_verify.py",
-      "from": "            + ([] if intent.one_pane else check_one_scale(meta, columns)))",
+      "from": "            + ([] if intent.one_pane else _per_pane(check_one_scale, meta, columns)))",
       "to": "            )",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_different_units\"",
       "expectRed": "test_THE_ADVICE_different_units"
@@ -60,7 +60,7 @@
       "id": "SU-7",
       "mutant": "raw digits are never offered a format",
       "file": "api/services/door_self_verify.py",
-      "from": "    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)",
+      "from": "    return (check_crowded(meta, columns, intent) + _per_pane(check_raw_digits, meta, columns)",
       "to": "    return (check_crowded(meta, columns, intent)",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ADVICE_raw\"",
       "expectRed": "test_THE_ADVICE_raw"
@@ -87,8 +87,8 @@
       "id": "SU-10",
       "mutant": "an ask for one pane is remarked on",
       "file": "api/services/door_self_verify.py",
-      "from": "            + ([] if intent.one_pane else check_one_scale(meta, columns)))",
-      "to": "            + check_one_scale(meta, columns))",
+      "from": "            + ([] if intent.one_pane else _per_pane(check_one_scale, meta, columns)))",
+      "to": "            + _per_pane(check_one_scale, meta, columns))",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_THE_ASK_for_one_pane\"",
       "expectRed": "test_THE_ASK_for_one_pane"
     },
