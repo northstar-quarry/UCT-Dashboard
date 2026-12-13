@@ -324,7 +324,9 @@ def cmd_rows(a):
     for f in a.files:
         raw = open(f, "rb").read()
         n = skipped = 0
-        for line in raw.decode("utf-8").splitlines():
+        # a gzipped rows file (the daily precision heal's bucket copy, api/services/daily_precision_heal.py) reads as is
+        text = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+        for line in text.decode("utf-8").splitlines():
             if not line.strip():
                 continue
             r = json.loads(line)
