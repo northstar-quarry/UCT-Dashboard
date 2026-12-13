@@ -205,6 +205,9 @@ const ACKNOWLEDGED_CHART = [
   // H13 (2026-11-29): comments on a bar of a shared indicator. Run green (1 file / 5 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/comments',
+  // Pine translation (#5163, 2026-12-13): the proof that a translated output equals the engine or TradingView. Run green
+  // (1 file / 19 tests) BEFORE this line was added; `test:builder` and `test:chart` both cover it.
+  'src/components/chart/builder/pineTranslate',
   // Economic data Phase 2 UI (2026-09-30): econUi words + fixtures. Run green
   // (1 file / 18 tests) BEFORE this line was added.
   'src/components/chart/economic',
