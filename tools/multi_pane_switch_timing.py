@@ -36,7 +36,7 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_up(url: str, seconds: float = 90) -> None:
+def _wait_up(url: str, seconds: float = 240) -> None:
     end = time.time() + seconds
     while time.time() < end:
         try:
@@ -59,7 +59,7 @@ def main() -> int:
     ap.add_argument("--out", default="", help="write the raw numbers here as JSON")
     a = ap.parse_args()
     port = _free_port()
-    vite = subprocess.Popen(["npx.cmd" if os.name == "nt" else "npx", "vite", "--port", str(port), "--strictPort"],
+    vite = subprocess.Popen(["npx.cmd" if os.name == "nt" else "npx", "vite", "--config", "vite.config.multipane-timing.mjs", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
                             cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     raw = {1: {"paint": [], "drawn": []}, 2: {"paint": [], "drawn": []}}
     try:
@@ -69,8 +69,18 @@ def main() -> int:
             browser = p.chromium.launch(headless=True)
             # warm vite's transform cache so the first page measured is not the one that compiles the app
             warm = browser.new_page(viewport={"width": 1280, "height": 800})
+            logs = []
+            warm.on("console", lambda m: logs.append(f"{m.type}: {m.text}"[:300]))
+            warm.on("pageerror", lambda e: logs.append(f"pageerror: {e}"[:600]))
             warm.goto(f"{base}/multipane-switch-harness.html?panes=1&n=2")
-            warm.wait_for_function("window.__multiPaneSwitch && window.__multiPaneSwitch.done", timeout=240000)
+            try:
+                warm.wait_for_function("window.__multiPaneSwitch && window.__multiPaneSwitch.done", timeout=240000)
+            except Exception:
+                state = warm.evaluate("JSON.stringify({r: window.__multiPaneSwitch, paints: (window.__uctPaints || []).slice(-8), "
+                                      "root: (document.getElementById('root') || {}).innerText})")
+                print("warm-up page did not finish:", state[:3000])
+                print("\n".join(logs[-40:]))
+                raise SystemExit(1)
             warm.close()
             for i in range(a.pages * 2):
                 panes = 1 if i % 2 == 0 else 2

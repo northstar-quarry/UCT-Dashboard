@@ -16,6 +16,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import StockChart from '../../components/StockChart'
+import { AuthProvider } from '../../context/AuthContext'
+import { VoiceProvider } from '../../context/VoiceContext'
 import '../../index.css'
 import { mergeChartSettings } from '../../components/chart/chartDefaults'
 import * as registry from '../../components/chart/engine/nativeRegistry'
@@ -125,7 +127,7 @@ function Harness({ settings }) {
     createRoot(document.getElementById('root')).render(
       <BrowserRouter>
         <SWRConfig value={{ revalidateOnFocus: false, revalidateOnReconnect: false, dedupingInterval: 8000 }}>
-          <Harness settings={settings} />
+          <AuthProvider><VoiceProvider><Harness settings={settings} /></VoiceProvider></AuthProvider>
         </SWRConfig>
       </BrowserRouter>,
     )
