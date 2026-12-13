@@ -53,7 +53,7 @@ INTRADAY_CAP = 400
 #: bar", "never fired", "draw nothing", while the member's chart (about 1,500 daily bars) draws them, and the reply then
 #: repeated the false finding. A finding of these codes is kept only when a second run on the longer history agrees.
 SILENCE_CODES = ("plots-empty", "plots-sparse", "never-fires", "drawings-none", "level-off-range", "plots-flat",
-                 "state-stuck", "cell-empty")
+                 "state-stuck", "cell-empty", "pane-empty")
 CONFIRM_CAP = {"D": 1500, "W": 520, "M": 240}
 #: (2026-12-11, data-fed) at most this many other symbols are read for one check (the chart's own fetch budget is
 #: `OTHER_SYMBOL_BUDGET`); each is read with this many bars more than the chart's, so its first bars are warm
@@ -72,6 +72,7 @@ CONFIRM_INTRADAY_CAP = 5000
 CHART_INTRADAY_BARS = 20000
 #: what the findings of an ABSENCE say, and what they may say where fewer sessions were checked than the chart loads
 ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired", " did not fire"),
+               "pane-empty": (" on any bar", ""),
                "drawings-none": (" on any of these bars", ""), "cell-empty": (" on any bar", "")}
 #: the look-ahead check re-runs on the bars minus this many of the newest
 LOOKAHEAD_CUT = 20
@@ -583,6 +584,12 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
         vals = _finite(columns.get(key))
         name = _label(key, spec)
         if stepped and vals:
+            # ⭐⭐ (2026-12-13, failure study: an earnings-reset state machine passed with its state on 0 every bar) a
+            # step under an ask for states or signals that holds ONE value on every bar of a long history never changed
+            # state. (A held price level is excused below: `a_held_level`.)
+            if ((intent.states or intent.events) and not intent.constant_ok and len(vals) >= MIN_RANGE_VALUES
+                    and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
+                out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
             continue
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
@@ -596,9 +603,26 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
     return out
 
 
+#: ⭐⭐ (2026-12-13) an arrow (Pine's plotarrow) marks the bars it is non-zero on: a signal, whose silence is judged as a
+#: marker's (never "on every bar": an arrow's size may be a value on every bar by design)
+FIRING_TYPES = EVENT_TYPES + ("arrow",)
+
+
+def _yes_no_silent(key: str, spec: Mapping[str, Any], col: Any) -> bool:
+    """A drawn line that is 0 on every one of at least ``MIN_RANGE_VALUES`` bars: a yes/no signal that never said yes."""
+    vals = _finite(col)
+    return (spec.get("type", "line") in LINE_TYPES + ("step",) and spec.get("type") not in UNDRAWN_TYPES
+            and len(vals) >= MIN_RANGE_VALUES and not any(vals) and not _GUIDE_NAME.match(_label(key, spec)))
+
+
 def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
-    events = {k: s for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES and not s.get("hidden")}
+    events = {k: s for k, s in _outputs(meta).items() if s.get("type") in FIRING_TYPES and not s.get("hidden")}
     if not events:
+        # ⭐⭐ (2026-12-13, failure study) an ask for signals whose build marks them as a 0/1 LINE (no marker): a line at 0
+        # on every bar of the history is a signal that never fired, said as one (not "the same value on every bar")
+        if intent.events:
+            return [Finding("never-fires", k, f"`{_label(k, s)}` never fired") for k, s in _outputs(meta).items()
+                    if not s.get("hidden") and _yes_no_silent(k, s, columns.get(k))]
         return []
     out: List[Finding] = []
     total = 0
@@ -608,7 +632,8 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
         # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
-        if spec.get("type") != "background" and defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
+        if (spec.get("type") not in ("background", "arrow") and defined >= EVERY_BAR_MIN
+                and len(fired) >= EVERY_BAR_SHARE * defined):
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
@@ -1081,6 +1106,67 @@ def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
     return []
 
 
+#: ⭐⭐ (2026-12-13, failure study) a JavaScript program's drawing calls (`bar.label(...)`, `bar.box`, `bar.line`, `bar.table`)
+_JS_DRAW_RX = re.compile(r"\bbar\s*\.\s*(label|box|line|table)\s*\(")
+_JS_FAMILIES = {"label": "label", "box": "box", "line": "line", "table": "table"}
+
+
+def js_drawing_families(source: Any) -> List[str]:
+    """The drawing families a JavaScript program calls, in first-use order (`//` comments not read)."""
+    if not isinstance(source, str):
+        return []
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    seen: List[str] = []
+    for m in _JS_DRAW_RX.finditer(code):
+        if _JS_FAMILIES[m.group(1)] not in seen:
+            seen.append(_JS_FAMILIES[m.group(1)])
+    return seen
+
+
+def _drawn_count(drawings: Any) -> Optional[int]:
+    """How many drawings a run left on the chart (JavaScript ``count``; the chart engine's ``live`` by family), or None
+    when the run said nothing about drawings."""
+    if not isinstance(drawings, Mapping):
+        return None
+    if isinstance(drawings.get("count"), int) and not isinstance(drawings.get("count"), bool):
+        return int(drawings["count"])
+    live = drawings.get("live")
+    if isinstance(live, Mapping):
+        return sum(int(v) for v in live.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0)
+    return None
+
+
+def check_js_drawings(source: Any, drawings: Any) -> List[Finding]:
+    """⭐⭐ (2026-12-13, failure study) A JAVASCRIPT PROGRAM THAT CALLS FOR LABELS, BOXES, LINES OR TABLES AND LEAVES NONE on
+    the chart (the Pine lane's ``check_drawings``, which the JavaScript lane never had). Judged on the longer history before
+    it is said (``drawings-none`` is a silence code)."""
+    families = js_drawing_families(source)
+    if families and _drawn_count(drawings) == 0:
+        return [Finding("drawings-none", "", f"its {_family_words(families)} draw nothing on any of these bars")]
+    return []
+
+
+def check_pane_empty(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any) -> List[Finding]:
+    """⭐⭐ (2026-12-13, failure study: a JavaScript indicator painted an EMPTY pane and the check said ok) NOTHING THE BUILD
+    DECLARES SHOWS ON ANY BAR: no output (of any type the chart draws: line, step, marker, arrow, candles, colour) has a
+    value, no event or paint fires, and no drawing is left. A fixed level (`hline`) is drawn whatever the data, so it
+    does not count as showing the build. Said only when the run reported its drawings (None: nothing known, nothing said)."""
+    drawn = _drawn_count(drawings)
+    if drawn is None or drawn > 0:
+        return []
+    outs = {k: s for k, s in _outputs(meta).items() if not s.get("hidden") and s.get("type") != "hline"}
+    if not outs:
+        return []
+    for key, spec in outs.items():
+        col = columns.get(key)
+        if spec.get("type") in FIRING_TYPES + ("barcolor", "fill"):
+            if _fired(col):
+                return []
+        elif _finite(col):
+            return []
+    return [Finding("pane-empty", next(iter(outs)), "nothing it declares shows a value on any bar")]
+
+
 def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
     """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
     values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
@@ -1171,8 +1257,24 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
              + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
              + check_states(meta, columns, intent))
     found = [f for f in found if f.code != "plots-flat" or not a_held_level(meta, columns.get(f.key), bars)]
+    silent = {f.key for f in found if f.code == "never-fires"}
+    found = [f for f in found if not (f.code == "plots-flat" and f.key in silent)]   # one finding per silent signal
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
+    return found
+
+
+#: the findings that already say a build shows nothing where it should: an empty pane is said only beyond them
+EMPTY_SAID = ("plots-empty", "never-fires", "drawings-none")
+
+
+def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
+              intent: Intent, prefix: Optional[Mapping[str, Any]], drawings: Any) -> List[Finding]:
+    """The JavaScript lane's checks of one run: `run_checks`, its drawings (`check_js_drawings`), and an empty pane
+    (`check_pane_empty`) where nothing else has said so."""
+    found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
+    if not any(f.code in EMPTY_SAID for f in found):
+        found += check_pane_empty(meta, columns, drawings)
     return found
 
 
@@ -1318,7 +1420,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
-        "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
+        "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar",
         # advice: the look the member may choose to change
@@ -1824,7 +1926,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
             except ssl.ScriptRefused:
                 prefix = None
-        v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
@@ -1836,7 +1938,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 try:
                     full2 = ssl.run(source, longer, **supply(longer))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
-                    again = run_checks(meta2, cols2, longer, intent_of(message), None)
+                    again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
