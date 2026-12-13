@@ -785,12 +785,16 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
-                     now: Optional[float] = None, reread: Optional[Iterable[str]] = None) -> dict:
+                     now: Optional[float] = None, reread: Optional[Iterable[str]] = None,
+                     reask: Optional[Iterable[str]] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
     `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
     `reread`: symbols whose request starts no later than the session before `asof` (late reports, ffseed_eth
-    `reread_symbols`, its default; `reread` counts them)."""
+    `reread_symbols`, its default; `reread` counts them).
+    `reask`: symbols whose as-of session is asked again though this pass already proved it (the pre-open re-read,
+    `ffseed_preopen`: late prints reported after the night's read; `reask` counts them). Proven by the same rules; an
+    answer the rules turn down writes nothing, so the proof the series had stands."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
@@ -807,11 +811,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent", "thin", "reread")
+                "basis", "deepened", "absent", "thin", "reread", "reask")
     if reread is None:
         from api.services import ffseed_eth
         reread = ffseed_eth.reread_symbols(asof)
     again = frozenset(str(s).upper() for s in reread)
+    anew = frozenset(str(s).upper() for s in (reask or ()))
     prev = onemin.prev_session(asof)
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
@@ -1058,9 +1063,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 # (DEPTH) a series proven for the session and still short of a pack's depth is asked again, from
                 # further back: the answer holds the session too, so it is proven again by the same rules
                 if is_done(tf, sym) and wants_depth(sym, tf) is None:
-                    bump(tf, "current")
-                    state[tf] = "current"
-                    continue
+                    if sym not in anew:
+                        bump(tf, "current")
+                        state[tf] = "current"
+                        continue
+                    bump(tf, "reask")           # (ffseed_preopen) proven, and asked again for the late prints
                 got = ask(sym, tf)
                 if got is not None:
                     answers[tf] = got
