@@ -790,6 +790,10 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         # WS-I Part 2 (2026-11-13): the capability verdict door. Paid-gated, and it
         # appends NO definition, so it is NOT in `appends` (no count cap).
         ("POST", "/api/user-definitions/runtime-admission"),
+        # 2026-12-12 (a member's indicator as a scan condition): save a scan (a row in its own table) and run one
+        # now (a job). Paid-gated; neither appends a definition, so neither is in `appends`.
+        ("POST", "/api/user-definitions/scans"),
+        ("POST", "/api/user-definitions/scans/run"),
         ("POST", "/api/user-definitions/shared/{token}/install"),
         # 2026-11-29 (H13): a comment on a bar of the caller's indicator (or the shared one it is a copy of).
         # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.

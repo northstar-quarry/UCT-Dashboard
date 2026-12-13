@@ -15,13 +15,15 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from api.services import fundamentals_snapshot_store as snap_store
 
 _log = logging.getLogger(__name__)
 
 _KIND = "earnings_calendar_next"     # symbol -> the company's next report and its consensus
+_ET = ZoneInfo("America/New_York")
 _DONE = "earnings_calendar_next_done"
 WEEKS = 14                           # a quarter ahead, and the week that has just begun
 KEEP_DAYS = 120
@@ -42,10 +44,12 @@ def _num(v):
 
 
 def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
-    """Read the coming weeks and keep each company's next report. Once a day."""
-    today = today or date.today()
+    """Read the coming weeks and keep each company's next report. Once per New York day: a read
+    late one evening (a deploy restarts the pack) must not skip the next evening's, as a 20-hour
+    wait did for the SEC read on 2026-12-12."""
+    today = today or datetime.now(_ET).date()
     done = snap_store.get(_DONE, "*")
-    if done and done[1] < 20 * 3600:
+    if done and done[0].get("day") == today.isoformat():
         return {"skipped": True}
     nearest: dict = {}
     answered = 0

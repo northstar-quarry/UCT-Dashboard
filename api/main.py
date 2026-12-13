@@ -4282,6 +4282,20 @@ def register_indicator_find_more_job(scheduler):
     return True
 
 
+def register_indicator_scans_job(scheduler):
+    """⭐⭐ (2026-12-12, plan item 4) a member's SAVED indicator scans (`indicator_scan_store.run_scheduled`), 03:10 ET
+    daily: each rule over the scan universe at the member's settings, for the last closed session, on this pod's
+    scheduler beside G15 (02:15) and H8 (02:40), where member scans run today, inside its own 900 s budget with a pause
+    every batch. Registered unconditionally; `INDICATOR_SCANS_ENABLED` (default ON) is read per run. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import indicator_scan_store
+
+    scheduler.add_job(indicator_scan_store.run_scheduled, trigger=CronTrigger(hour=3, minute=10, timezone=_ET),
+                      id="indicator_scans", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
 def register_logo_miss_retry_job(scheduler):
     """Register the daily ticker-logo miss-retry pass (03:25 ET).
 
@@ -9243,6 +9257,12 @@ async def lifespan(app: FastAPI):
             register_indicator_find_more_job(_scheduler)
         except Exception as e:
             print(f"[scheduler] indicator find-more registration error: {e}")
+
+        # -- plan item 4: a member's saved indicator scans over the scan universe (03:10 ET) --
+        try:
+            register_indicator_scans_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator scans registration error: {e}")
 
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:

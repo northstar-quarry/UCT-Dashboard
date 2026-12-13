@@ -63,6 +63,9 @@ const GROWTHS = [
   { value: 'yoy', label: 'YoY' },
   { value: 'qoq', label: 'QoQ' },
 ]
+// A company that reports every six months (RIO): its periods are halves, and the menus say so.
+const HALF_MODES = [{ value: 'quarterly', label: 'Half-yearly' }, MODES[1]]
+const HALF_GROWTHS = [GROWTHS[0], { value: 'qoq', label: 'HoH' }]
 const DEFAULT_LIMIT = 8      // two years of quarters — the trend read
 const DEEP_LIMIT = 40        // as far as the record reaches
 
@@ -508,8 +511,9 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
     )
   }
 
-  const growthLabel = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
-  const growthTitle = growthLabel === 'QoQ' ? 'Change against the quarter before.'
+  const halves = periodWord(intel) === 'Half'
+  const growthLabel = growth === 'qoq' && !annual ? (halves ? 'HoH' : 'QoQ') : 'YoY'
+  const growthTitle = growth === 'qoq' && !annual ? `Change against the ${halves ? 'half' : 'quarter'} before.`
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
@@ -543,10 +547,10 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         </div>
       )}
       <div className={styles.etControls}>
-        <ChoiceMenu value={mode} options={MODES} onChange={selectMode} ariaLabel="Periods"
+        <ChoiceMenu value={mode} options={halves ? HALF_MODES : MODES} onChange={selectMode} ariaLabel="Periods"
           btnClassName={styles.etPick} />
         {!annual && (
-          <ChoiceMenu value={growth} options={GROWTHS} onChange={setGrowth} ariaLabel="Growth"
+          <ChoiceMenu value={growth} options={halves ? HALF_GROWTHS : GROWTHS} onChange={setGrowth} ariaLabel="Growth"
             btnClassName={styles.etPick} />
         )}
         {intel && rows.length > 0 && (
