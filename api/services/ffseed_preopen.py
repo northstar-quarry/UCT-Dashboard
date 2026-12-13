@@ -54,6 +54,24 @@ COST per as-of session: ~7,200 reads + 1 + the 1m and daily re-reads; nothing mo
 holidays: the one as-of session's pass runs once, the night after it, and never again: <DATA_DIR>/ffseed_preopen.json).
 A pass whose publish failed is tried again (at most `MAX_TRIES` turns a session) WITHOUT reading the vendor again, and
 publishes only what it has not published yet.
+
+THE EXT PACKS' SYMBOLS TOO (2026-12-13, `ext_enabled`; off: `FFSEED_PREOPEN_EXT=0`). bars-api's one-writer extended-hours
+dry measurement (production, 12-13 20:53Z, as-of 12-11) found 171 of 167,410 published worker rows other than bars-api's,
+and EVERY one of the 20 largest was the 12-11 16:00 ET bar at 5m / 15m / 30m, prices equal, bars-api's volume HIGHER
+(ANT 5m 11,138,145 against 11,500,256; ONL +287,327; BDTX +249,995; FHTX, CVGI, ETRA, SABS, NLOP, QQQM 15m): the closing
+cross. None of them is in the main universe (`ffseed.universe`, cap_universe.json): they are the ext universe's
+(`ffseed_eth.ext_universe`, the y packs; the main build's x packs). This pass read only the main and extended universes,
+and published the ext packs CARRIED; the late-report re-read (`ffseed_eth.reread_symbols`, which names them since
+2026-12-13) reads a session again only the NEXT night, so a Friday's cross on those symbols stayed short in the store,
+the y packs and the one-writer rows until Monday night. Now the ext universe is read too, AFTER the main and extended
+ones (each part most traded first, `ordered`: a window too short for all of them cuts ext symbols, never a symbol this
+pass read before), on the same pacer and chunks; an ext row that changed builds the ext packs again with the extended
+publish (`ffseed_eth.publish(ext="build")`, reserved `eth_publish_s`: `ETH_PUBLISH_S` plus `ffseed_eth.ext_room_s`), and
+a regular-hours ext row that changed publishes the main build again (its x packs hold those symbols' regular session).
+COST: 2 reads an ext symbol (plus the 1m where the 5m changed and the 1m falls short), at the same 150/min, inside the
+same window; weekday nights read the most traded ext symbols the window has room for (about 2,700 begun at 01:30 ET:
+the reserve grows by `ext_room_s`, ~16 min), weekends and holidays all of them; the rest wait for the next night's
+re-read, as before.
 """
 from __future__ import annotations
 
@@ -99,6 +117,16 @@ def enabled() -> bool:
             and (main_enabled() or ffseed_eth.enabled()))
 
 
+def ext_enabled() -> bool:
+    """THE EXT PACKS' SYMBOLS TOO: read again with the ext packs on (`ffseed_eth.ext_enabled`); off: FFSEED_PREOPEN_EXT=0."""
+    return ffseed_eth.ext_enabled() and os.environ.get("FFSEED_PREOPEN_EXT", "1").strip() != "0"
+
+
+def eth_publish_s() -> int:
+    """What the extended publish needs: its own, plus building the ext packs again (`ffseed_eth.ext_room_s`) when on."""
+    return ETH_PUBLISH_S + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+
+
 def at_min() -> int:
     """ET minute of the night after the session from which the pass may run (default 90: 01:30)."""
     return min(24 * 60 - 1, max(0, ffseed._int_env("FFSEED_PREOPEN_AT_MIN", 90)))
@@ -106,7 +134,7 @@ def at_min() -> int:
 
 def reserve_s() -> int:
     """What the publishes need before the open: the margin, the main build's, the extended build's (when on)."""
-    return OPEN_MARGIN_S + (MAIN_PUBLISH_S if main_enabled() else 0) + (ETH_PUBLISH_S if ffseed_eth.enabled() else 0)
+    return OPEN_MARGIN_S + (MAIN_PUBLISH_S if main_enabled() else 0) + (eth_publish_s() if ffseed_eth.enabled() else 0)
 
 
 def start_ts(asof: date) -> int:
@@ -181,6 +209,26 @@ def popular(asof: date, symbols: Iterable[str]) -> List[str]:
     except Exception:  # noqa: BLE001 - an order only: never a reason for the pass not to run
         dv = {}
     return sorted(syms, key=lambda s: (-float(dv.get(s) or 0.0), s))
+
+
+def ordered(asof: date, first: Iterable[str], then: Iterable[str]) -> List[str]:
+    """`first` most traded first, then the symbols of `then` not in it, most traded first (THE EXT PACKS' SYMBOLS TOO: a
+    window too short for all of them leaves ext symbols, never one of the main or extended packs')."""
+    head = popular(asof, first)
+    seen = set(head)
+    return head + popular(asof, [s for s in then if str(s).upper() not in seen])
+
+
+def _ext_symbols(asof: date) -> List[str]:
+    """The ext universe (`ffseed_eth.ext_universe`) when `ext_enabled`, else []; [] when it cannot be read (the main and
+    extended universes' pass stands)."""
+    if not ext_enabled():
+        return []
+    try:
+        return [str(s).upper() for s in ffseed_eth.ext_universe(asof) if s]
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-preopen] the ext universe could not be read (its symbols wait for the next night)")
+        return []
 
 
 def _same(r: tuple, b: dict) -> bool:
@@ -279,13 +327,17 @@ def _store_daily(sym: str, rows: List[dict]) -> int:
 
 
 def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optional[Iterable[str]] = None,
-           eth: Optional[Iterable[str]] = None) -> dict:
+           eth: Optional[Iterable[str]] = None, ext: Optional[Iterable[str]] = None) -> dict:
     """See THE PASS. Never raises for a symbol. `changed`: {"main": a regular-hours row or a daily bar of a main-pack
-    symbol changed, "eth": a row of an extended-pack symbol changed}; `covered` of `of` symbols were read whole."""
+    symbol (or a regular-hours row of an ext symbol: the main build's x packs) changed, "eth": a row of an extended-pack
+    symbol changed, "ext": a row of an ext-pack symbol changed (THE EXT PACKS' SYMBOLS TOO)}; `covered` of `of` symbols
+    were read whole."""
     main_set = {str(s).upper() for s in (main if main is not None else (ffseed.universe() if main_enabled() else ()))}
     eth_set = {str(s).upper() for s in (eth if eth is not None
                                         else (ffseed_eth.universe(asof) if ffseed_eth.enabled() else ()))}
-    syms = [str(s).upper() for s in symbols] if symbols is not None else popular(asof, main_set | eth_set)
+    ext_set = {str(s).upper() for s in (ext if ext is not None else _ext_symbols(asof))}
+    syms = ([str(s).upper() for s in symbols] if symbols is not None
+            else ordered(asof, main_set | eth_set, ext_set))
     t0 = time.time()
     stop_at = intraday.gap_end(asof) - reserve_s()
     if stop_at - t0 <= 0:
@@ -397,7 +449,9 @@ def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optiona
         led["symbols"].update(proved)
         onemin.save_complete(led)
     eth_changed = any(changed[tf] & eth_set for tf in INTRADAY_TFS)
-    return {"of": len(syms), **n, "changed": {"main": bool(regular & main_set), "eth": bool(eth_changed)},
+    ext_changed = any(changed[tf] & ext_set for tf in INTRADAY_TFS)
+    return {"of": len(syms), **n, "changed": {"main": bool(regular & (main_set | ext_set)), "eth": bool(eth_changed),
+                                             "ext": bool(ext_changed)},
             "series_changed": {tf: len(v) for tf, v in changed.items() if v}, "rows_changed": rows_changed,
             "samples": samples, "secs": round(time.time() - t0, 1), "tfs": totals}
 
@@ -436,11 +490,15 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
         save_state(st)
     pub = st.setdefault("published", {})
     gap_end = intraday.gap_end(asof)
+    # THE EXT PACKS' SYMBOLS TOO: the ext packs are built again when a row of theirs changed, else CARRIED (unmoved)
+    ext_built = bool(st["changed"].get("ext"))
     for part, need, publish in (
             ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof)),
-            # (the ext packs are CARRIED: this pass reads no ext symbol again, so their rows have not moved; ffseed_eth)
-            ("eth", ETH_PUBLISH_S, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {}, ext="carry"))):
-        if not (st["changed"].get(part) and not pub.get(part)):
+            ("eth", eth_publish_s() if ext_built else ETH_PUBLISH_S,
+             lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
+                                        ext="build" if ext_built else "carry"))):
+        moved = st["changed"].get(part) or (part == "eth" and ext_built)
+        if not (moved and not pub.get(part)):
             continue
         if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):
             continue

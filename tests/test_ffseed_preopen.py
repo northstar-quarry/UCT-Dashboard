@@ -22,7 +22,12 @@ What is pinned:
     rebuild the main packs;
   * the most traded first, and a clean stop when the reads' window closes;
   * off with FFSEED_PREOPEN_REREAD=0 (the main part alone: FFSEED_PREOPEN_MAIN=0); never before its hour nor too near
-    the open; a failed publish is tried again without reading the vendor again.
+    the open; a failed publish is tried again without reading the vendor again;
+  * (2026-12-13, bars-api's one-writer extended-hours dry measurement, as-of 12-11: every one of the 20 largest of 171
+    differing worker rows was the 12-11 16:00 ET bar of an EXT-universe symbol, ANT 5m 11,138,145 against bars-api's
+    11,500,256, ONL +287,327, BDTX, FHTX, CVGI, QQQM 15m...) the ext universe's symbols (the y packs) are read again
+    too, after the main and extended ones, and their ext packs are BUILT again (not carried) when a row of theirs
+    changed; a regular-hours ext row that changed publishes the main build again (its x packs).
 Synthetic data; the real bars.db (a private file), a stand-in bucket, no vendor.
 """
 from __future__ import annotations
@@ -40,6 +45,7 @@ from api.services import ffseed_onemin as onemin
 from tests.test_ffseed_intraday import FRI, SAT, SUN, MON, day_bars, et, _private_and_offline, store  # noqa: F401
 
 SYM = "BBY"
+XSYM = "ONL"                         # an ext-universe symbol (the y packs): in neither the main nor the extended universe
 CROSS = 12_000                       # the closing cross, in the vendor's 16:00 bars only once it is reported
 BLOCK = 50_000                       # a block reported late, in the vendor's 14:00 bars (regular hours)
 DAY_V = 200_000                      # the daily bar's volume as the night read it
@@ -99,7 +105,8 @@ def world(store, monkeypatch):
     test's. The main build is recorded (`main`), not run."""
     clock = {"t": EVENING}
     monkeypatch.setattr(time, "time", lambda: clock["t"])
-    for name in ("FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN", "FFSEED_ETH_SYMBOLS"):
+    for name in ("FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN", "FFSEED_ETH_SYMBOLS",
+                 "FFSEED_ETH_EXT", "FFSEED_PREOPEN_EXT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     monkeypatch.setenv("FFSEED_ETH_REREAD", "0")
@@ -353,3 +360,100 @@ def test_the_pass_asks_a_proven_series_again_only_when_told_to():
     assert stats["tfs"]["5"]["current"] == 1 and stats["tfs"]["30"]["done"] == 1
     proven = intraday.known_complete(FRI, rev=st.rev)
     assert all(proven(s, tf) for s in ("AAA", "BBB") for tf in ffseed.GATED_TFS)
+
+
+# ── THE EXT PACKS' SYMBOLS TOO (2026-12-13) ──────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def ext_world(world, monkeypatch):
+    """`world` with the ext packs on (FFSEED_ETH_EXT=1) and one ext-only symbol, XSYM, read whole and proven the same
+    night BEFORE the cross reached the vendor, and the extended packs published again WITH their ext packs."""
+    w = world
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setattr(eth, "ext_universe", lambda asof: [XSYM])
+    monkeypatch.setattr(eth, "_ext_tries", {})
+    monkeypatch.setattr(eth, "_wall", lambda: w["clock"]["t"])
+    w["clock"]["t"] = EVENING
+    st = intraday.complete_session(FRI, [XSYM], n_workers=1, reread=())
+    assert all(st["tfs"][tf]["done"] == 1 for tf in ffseed.GATED_TFS)
+    bs.put_bars(XSYM, "1", onemin._fetch(XSYM, FRI, FRI))
+    w["clock"]["t"] = EVENING_BUILT
+    w["held"] = eth.publish(FRI, json.loads(w["r2"]["ffseed/latest.json"]))
+    assert set(w["held"]["ext"]) >= {"1", "5", "15"}, "the night's packs carry the ext packs"
+    w["calls"].clear()
+    return w
+
+
+def _xbar(w, tf, t):
+    """The bar at `t` of XSYM in the ext pack of `tf` devices hold now (None: not held)."""
+    e = json.loads(w["r2"][eth.MANIFEST_KEY])["ext"][tf]
+    return next((b for b in fmt.read_served(w["r2"][e["key"]], XSYM) or [] if int(b["t"]) == t), None)
+
+
+def _xstored(tf, t):
+    rows = bs.get_bars_before(XSYM, tf, 1, t)
+    return rows[-1] if rows and int(rows[-1][0]) == t else None
+
+
+def test_an_ext_symbols_closing_cross_reaches_the_store_and_its_ext_packs_before_the_open(ext_world, monkeypatch):
+    """ANT / ONL / BDTX 12-11 16:00 ET (bars-api's extended-hours dry measurement, 12-13): an ext-universe symbol's first
+    post-close bar held the night's read all weekend, while bars-api's held the closing cross."""
+    w = ext_world
+    t = et(FRI, 16, 0)
+    assert _xbar(w, "5", t)["v"] == 1000, "the night's ext pack holds the bar as the vendor answered at ~20:30 ET"
+    w["late"]["on"] = True                                  # ~22:13 ET: the cross reaches the vendor's aggregates
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
+    for tf in ("1", "5", "15"):
+        assert _xstored(tf, t)[5] == 1000 + CROSS, f"{tf}: the worker's store holds the cross (the one-writer rows)"
+    assert {(XSYM, "5", FRI, FRI), (XSYM, "15", FRI, FRI), (XSYM, "1", FRI, FRI)} <= set(w["calls"]), \
+        "one read a timeframe, the as-of session alone"
+    assert (XSYM, "D", FRI, FRI) not in w["calls"], "no daily read of an ext symbol (no whole-market answer names it)"
+    m = json.loads(w["r2"][eth.MANIFEST_KEY])
+    assert m["build"] != w["held"]["build"]
+    assert all(e["build"] == m["build"] for e in m["ext"].values()), "the ext packs were BUILT again, not carried"
+    assert _xbar(w, "5", t)["v"] == 1000 + CROSS
+    assert _xbar(w, "15", t)["v"] == 1000 + CROSS
+    assert _xbar(w, "30", t)["v"] == 2000 + CROSS, "the derived 30m follows its 15m"
+    assert _xbar(w, "1", t)["v"] == 1000 + CROSS, "the 1m was read again: it fell short of the new 5m"
+    assert all(e.get("delta", {}).get("base") == w["held"]["build"] for e in m["ext"].values()), "devices take a delta"
+    proven = intraday.known_complete(FRI)
+    assert all(proven(XSYM, tf) for tf in ffseed.GATED_TFS), "the session's proofs still hold"
+
+
+def test_a_late_print_in_an_ext_symbols_regular_hours_publishes_the_main_build_again(ext_world, monkeypatch):
+    """The main build's x packs hold the ext symbols' regular session (15:55 and earlier): a late block there is a main
+    change though no main-pack symbol moved."""
+    w = ext_world
+    monkeypatch.setattr(ffseed, "universe", lambda: [])     # no main-pack symbol: only XSYM can call for the main build
+    w["late"]["block"] = True
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
+    assert _xstored("5", et(FRI, 14, 0))[5] == 1000 + BLOCK
+    assert w["main"] == [FRI], "the main build (its x packs) was published again before the next session"
+
+
+def test_without_an_ext_change_the_ext_packs_are_carried(ext_world, monkeypatch):
+    w = ext_world
+    w["late"]["on"] = True
+    monkeypatch.setattr(eth, "ext_universe", lambda asof: [])  # (as with FFSEED_PREOPEN_EXT=0: no ext symbol is read)
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
+    m = json.loads(w["r2"][eth.MANIFEST_KEY])
+    assert m["build"] != w["held"]["build"], "BBY's cross: the extended packs went out again"
+    assert {tf: e["build"] for tf, e in m["ext"].items()} == {tf: w["held"]["build"] for tf in w["held"]["ext"]}, \
+        "nothing of theirs moved: the held ext packs are carried"
+    assert not any(c[0] == XSYM for c in w["calls"])
+
+
+def test_the_ext_symbols_come_after_the_main_and_extended_ones(monkeypatch):
+    from api.services import ffseed_preopen as pre
+    monkeypatch.setattr(bs, "avg_dollar_volume_bulk", lambda *a: {"AAA": 1.0, "BBB": 3.0, "XXX": 99.0, "YYY": 5.0})
+    assert pre.ordered(FRI, ["aaa", "BBB"], ["yyy", "XXX", "AAA", "ZZZ"]) == ["BBB", "AAA", "XXX", "YYY", "ZZZ"], \
+        "a short window cuts ext symbols, never a main one, however traded"
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.delenv("FFSEED_PREOPEN_EXT", raising=False)
+    from api.services import ffseed_eth
+    on = pre.reserve_s()
+    assert on == pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.ETH_PUBLISH_S + ffseed_eth.ext_room_s(), \
+        "the reads stop early enough for the ext packs' build"
+    monkeypatch.setenv("FFSEED_PREOPEN_EXT", "0")
+    assert pre.reserve_s() == on - ffseed_eth.ext_room_s() and pre._ext_symbols(FRI) == []
