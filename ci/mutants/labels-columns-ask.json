@@ -60,8 +60,8 @@
    "id": "C1",
    "mutant": "PY: an unknown body field ignored again (symbols for syms: a 200 of empty cells)",
    "file": "api/routers/user_definitions.py",
-   "from": "    model_config = ConfigDict(extra=\"forbid\")",
-   "to": "    model_config = ConfigDict(extra=\"ignore\")",
+   "from": "other field is refused.\"\"\"\n    model_config = ConfigDict(extra=\"forbid\")",
+   "to": "other field is refused.\"\"\"\n    model_config = ConfigDict(extra=\"ignore\")",
    "rail": "python -m pytest tests/test_indicator_column_labels.py -q -p no:cacheprovider",
    "expectRed": "extra_forbidden"
   },
