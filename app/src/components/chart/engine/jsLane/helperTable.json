@@ -56,6 +56,7 @@
     ["pct(part, whole)", "number", "part / whole * 100"],
     ["size({account, riskPct, stop, entry = close, side = 'long'})", "number", "whole shares that lose riskPct% of account at the stop"],
     ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
+    ["inSession(spec, tz)", "true | false", "inside a session window: '0930-1600', '1800-0200' (past midnight), '0930-1600:23456' (days, 1 is Sunday); tz New York unless 'UTC' / 'UTC+1'"],
     ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"]
   ]
 }

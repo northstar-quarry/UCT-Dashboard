@@ -18,7 +18,11 @@ import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
 const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
-  color: 'color', colour: 'color', symbol: 'string' })
+  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string' })
+const SESSION = /^\d{4}-\d{4}(?::[1-7]{1,7})?$/
+//: (2026-12-13) a source setting's list: the series a JavaScript run reads by name (`prelude.js::__BUILTIN`)
+export const SOURCE_OPTIONS = Object.freeze([['close', 'Close'], ['open', 'Open'], ['high', 'High'], ['low', 'Low'],
+  ['hl2', 'HL2'], ['hlc3', 'HLC3'], ['ohlc4', 'OHLC4'], ['volume', 'Volume']])
 const HEX_COLOUR = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 
 /**
@@ -37,6 +41,21 @@ export function storedInputOf(key, s) {
     if (!new RegExp(CROSS.tickerPattern).test(v)) return null
     return { ...base, default: v, pattern: CROSS.tickerPattern, case: 'upper', maxLength: 7, placeholder: 'SPY',
       hint: 'A US ticker such as SPY or BRK.B', scriptRead: 'symbol' }
+  }
+  // ⭐⭐ (2026-12-13) a CHOICE is the panel's list (an `enum` of its own texts); a SOURCE is the same list of the series a run
+  // reads by name, never another indicator's plot (a `source` input may name one; a JavaScript run cannot read it)
+  if (s.type === 'choice') {
+    const opts = Array.isArray(s.options) ? s.options.filter((o) => typeof o === 'string' && o.trim()) : []
+    return opts.length >= 2 && opts.includes(s.default) ? { ...base, options: opts.map((o) => [o, o]) } : null
+  }
+  if (s.type === 'session') {
+    // a text box held to the session's spelling (a `session` input is the Pine runtime's; the run reads the text)
+    return typeof s.default === 'string' && SESSION.test(s.default.trim())
+      ? { ...base, default: s.default.trim(), pattern: SESSION.source, maxLength: 18, placeholder: '0930-1600',
+        hint: 'HHMM-HHMM, days optional: 0930-1600:23456 (1 is Sunday)' } : null
+  }
+  if (s.type === 'source') {
+    return SOURCE_OPTIONS.some(([v]) => v === s.default) ? { ...base, options: SOURCE_OPTIONS.map((o) => [...o]) } : null
   }
   if (type === 'color') {
     return typeof s.default === 'string' && HEX_COLOUR.test(s.default.trim()) ? { ...base, default: s.default.trim() } : null
