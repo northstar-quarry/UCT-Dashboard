@@ -897,8 +897,12 @@ class _ColumnsBody(BaseModel):
     cells, an answer that reads as "no data" (live check 2026-11-30). Both fields are required and non-empty; any
     other field is refused."""
     model_config = ConfigDict(extra="forbid")
-    keys: list[str] = Field(min_length=1, max_length=64)
+    keys: list[str] = Field(min_length=0, max_length=64)
     syms: list[str] = Field(min_length=1, max_length=2000)
+    #: ⭐ (2026-12-12, plan item 4) {column key: the member's settings for that indicator}, as the chart holds them
+    settings: Optional[Dict[str, Dict[str, Any]]] = None
+    #: condition columns: [{key, def_id, output, test, params}] (`indicator_scan`'s rule), yes/no per row
+    conditions: Optional[list[Dict[str, Any]]] = Field(default=None, max_length=8)
 
 
 @router.get("/columns/catalog")
@@ -914,7 +918,79 @@ def indicator_columns_values(body: _ColumnsBody, user: dict = Depends(require_pa
     """G11: each asked column's cell per symbol: the value (or yes/no) on the newest closed daily bar, or the
     refusal by name (`indicator_columns.REASONS`). Computed on the server lane, never a second engine."""
     from api.services import indicator_columns
-    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms)}
+    if not body.keys and not body.conditions:
+        raise HTTPException(status_code=422, detail="ask for at least one column: `keys` or `conditions`")
+    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms, settings=body.settings,
+                                                     conditions=body.conditions)}
+
+
+# ─── ⭐⭐ (2026-12-12, plan item 4) A MEMBER'S INDICATOR AS A SCAN CONDITION ────────────────────────────────────
+# Declared before `/{def_id}` for the reason `/library` is. The rule and its refusals: `indicator_scan`; the nightly
+# whole-universe list: `indicator_scan_store`; the on-demand run (a job on one worker thread): `indicator_scan_run`.
+
+class _ScanConditionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    def_id: str
+    output: str
+    test: Dict[str, Any]
+    params: Optional[Dict[str, Any]] = None
+    name: Optional[str] = Field(default=None, max_length=80)
+
+
+class _ScanRunBody(_ScanConditionBody):
+    symbols: Optional[list[str]] = None
+    list_id: Optional[str] = None
+
+
+@router.get("/scans")
+def indicator_scans_list(user: dict = Depends(require_paid)):
+    """The member's saved indicator scans, each with its newest nightly list (hits, coverage, refusals by name)."""
+    from api.services import indicator_scan_store as store
+    return {"scans": store.scans_for(user["id"])}
+
+
+@router.post("/scans")
+def indicator_scans_save(body: _ScanConditionBody, user: dict = Depends(require_paid)):
+    """Save a scan condition on one of the member's indicators at their settings; run over the universe nightly.
+    400 naming the gate when the rule cannot be answered as the chart would answer it."""
+    from api.services import indicator_scan_store as store
+    try:
+        return {"scan": store.save(user["id"], body.def_id, body.output, body.test, params=body.params,
+                                   name=body.name)}
+    except store.SaveRefused as exc:
+        raise HTTPException(status_code=404 if exc.gate == "not-found" else 400,
+                            detail={"gate": exc.gate, "why": exc.sentence})
+
+
+@router.delete("/scans/{scan_id}")
+def indicator_scans_delete(scan_id: str, user: dict = Depends(require_paid)):
+    from api.services import indicator_scan_store as store
+    if not store.delete(user["id"], scan_id):
+        raise HTTPException(status_code=404, detail="no such scan")
+    return {"deleted": scan_id}
+
+
+@router.post("/scans/run", status_code=202)
+def indicator_scans_run(body: _ScanRunBody, user: dict = Depends(require_paid)):
+    """Run a scan condition now over named symbols or one of the member's lists (capped): a JOB, computed on one
+    worker thread, never here. Poll `GET /scans/run/{job}`."""
+    from api.services import indicator_scan_run as runner
+    try:
+        job = runner.submit(user["id"], body.def_id, body.output, body.test, params=body.params,
+                            symbols=body.symbols, list_id=body.list_id)
+    except runner.RunRefused as exc:
+        code = 404 if exc.gate == "not-found" else (429 if exc.gate == "busy" else 400)
+        raise HTTPException(status_code=code, detail={"gate": exc.gate, "why": exc.sentence})
+    return {"job": job}
+
+
+@router.get("/scans/run/{job_id}")
+def indicator_scans_job(job_id: str, user: dict = Depends(require_paid)):
+    from api.services import indicator_scan_run as runner
+    try:
+        return runner.status(job_id, user["id"])
+    except runner.JobNotFound:
+        raise HTTPException(status_code=404, detail="no such job")
 
 
 class _ComposeBody(BaseModel):

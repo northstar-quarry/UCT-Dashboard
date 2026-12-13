@@ -862,6 +862,9 @@ def test_every_member_delete_in_the_saved_indicator_store_uses_an_index(tmp_path
     from api.services import definition_bar_comments, member_tv_reports
     conn.executescript(definition_bar_comments._SCHEMA)
     conn.executescript(member_tv_reports._SCHEMA)
+    # plan item 4: a member's saved indicator scans and their nightly lists
+    from api.services import indicator_scan_store
+    conn.executescript(indicator_scan_store._SCHEMA)
     scans = [f"{t}: {plan}" for t in ude.MEMBER_TABLES
              if _scans(plan := _plan(conn, f"DELETE FROM {t} WHERE user_id = ?", "x"), t)]
     scans += [f"{t} (owner_id): {plan}" for t in ude.THREAD_TABLES
