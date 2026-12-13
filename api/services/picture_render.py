@@ -157,7 +157,12 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
                     v = vals[s0 + i] if s0 + i < len(vals) else None
                     if not v:
                         continue
-                    if own:
+                    at = columns.get(key + "__at") or []
+                    if pos == "value":                   # (2026-12-13, M3) a marker at its own price
+                        y = _num(at[s0 + i]) if s0 + i < len(at) else None
+                        if y is None:
+                            continue
+                    elif own:
                         y = 0.0
                     else:
                         y = B[i]["l"] * 0.995 if "below" in pos else B[i]["h"] * 1.005
@@ -170,6 +175,12 @@ def render_png(bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], colum
                     ind.axhline(v, color=c0, ls="--", lw=0.8)
                 continue
             v, cs = col(key), ccol(key)
+            off = spec.get("offset")
+            if isinstance(off, int) and not isinstance(off, bool) and off < 0:
+                # (2026-12-13, M3) drawn |offset| bars back (a lagging span), as the chart's `displace` draws it
+                full, fc = columns.get(key) or [], columns.get(key + "__color") or []
+                v = [_num(full[s0 + i - off]) if s0 + i - off < len(full) else None for i in xs]
+                cs = [fc[s0 + i - off] if s0 + i - off < len(fc) else None for i in xs]
             if t == "histogram":
                 ind.bar(xs, [x or 0 for x in v], color=[_hex(cs[i]) if cs[i] is not None else c0 for i in xs], width=0.7)
                 continue

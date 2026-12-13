@@ -21,6 +21,7 @@ const KNOWN = {
   'components/StockChart.jsx :: const d = s.candleRef.current?.data?.() || []': 'the frame restate: whitespace and time',
   'components/StockChart.jsx :: const _newestOf = () => candleSeriesRef.current?.data?.()?.length || __heavy.committed.filteredBars.length': 'length',
   'components/StockChart.jsx :: const d = candleSeriesRef.current?.data?.() || []': "_logicalOffsetOf: whitespace and time",
+  'components/StockChart.jsx :: setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])': 'the restoreView frame restate (setCandleFrame): whitespace and time',
   "components/chart/legacyLiveWriters.js :: const _has = typeof _series.data === 'function' && _series.data().some(p => p && p.time === _cb.time)": 'time (a final correction: does the series hold that bar?)',
   'components/chart/newestSeriesBar.js :: get count() { try { return series.data().length } catch { return null } },': 'count',
 }

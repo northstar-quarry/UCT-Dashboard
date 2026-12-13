@@ -863,6 +863,547 @@ def get_ticker_zones(ticker: str, days: int = 180, zone_pct: float = 0.02,
     return zones[:limit]
 
 
+# ── Sector / subsector rollup (2026-12-12) ─────────────────────────────────
+# Dark-pool notional grouped by GICS sector and industry ("subsector"), with the
+# preceding equal-length window so each row can show period-over-period change.
+#
+# ⚠️ FUNDS ARE EXCLUDED FROM THE SECTOR RANKING BY DESIGN. A fund has no GICS
+# sector, and the vendor does not leave the column blank — it returns a bogus
+# value (FMP reports "Financial Services" for broad-index ETFs; see the same
+# note in darkpool_eod._ETF_TYPE). Rolling funds up by `sector` therefore does
+# not merely add noise, it credits SPY/QQQ-scale notional to a real sector and
+# corrupts the ranking. Funds are summed into their own bucket instead.
+#
+# A blank sector is NOT a fund tell: real equities (CCL, FER) ship blank. Those
+# land in `unclassified` so the parts still reconcile to the window total.
+
+# Mirrors FUND_SECURITY_TYPES in app/src/pages/DarkPool.jsx — the provider's
+# SecurityType is the only reliable ETF-vs-stock tell this feed carries.
+FUND_SECURITY_TYPES = frozenset({
+    "etf", "etf/fund", "fund", "open-end mutual fund",
+    "closed-end fund", "structured products", "unit investment trust",
+})
+
+# Sector strings that carry no information. Matches the frontend's filter.
+_EMPTY_SECTORS = frozenset({"", "miscellaneous", "other", "none", "n/a", "-"})
+
+
+def _is_fund(security_type: str, ticker: str, extra: frozenset) -> bool:
+    if (security_type or "").strip().lower() in FUND_SECURITY_TYPES:
+        return True
+    return (ticker or "").strip().upper() in extra
+
+
+def _pct_change(cur: float, prior: float):
+    """Period-over-period change as a percent. None when there is no prior base
+    to divide by — a sector with no prior flow is 'new', not '+infinity%'."""
+    if not prior or prior <= 0:
+        return None
+    return (cur - prior) / prior * 100.0
+
+
+def get_sector_flows(days: int = 21, *, extra_fund_tickers=frozenset(),
+                     top_sectors: int = 12, top_subsectors: int = 6,
+                     top_tickers: int = 4) -> dict:
+    """Aggregate dark-pool notional by sector and subsector over the last
+    ``days`` trading sessions present in the DB, against the preceding
+    equal-length window.
+
+    Window selection reuses ``_resolve_dates`` (trading dates actually in the
+    table), so 1W/1M/3M mean 5/21/63 SESSIONS, not calendar days, and a holiday
+    week does not silently shorten the comparison.
+
+    Returns ``{days, dates, priorDates, totalNotional, priorTotalNotional,
+    sectors:[...], subsectors:[...], funds:{...}, unclassified:{...}}``.
+    Each sector carries ``notional, prints, tickers, priorNotional, change,
+    share, topTickers[], subsectors[]``. Never raises on empty data.
+    """
+    if days <= 0 or days > 365:
+        days = 21
+    extra = frozenset(t.strip().upper() for t in extra_fund_tickers if t and t.strip())
+
+    conn = get_conn()
+    try:
+        window = _resolve_dates(conn, days * 2)   # current + prior, newest first
+        if not window:
+            return {"days": days, "dates": [], "priorDates": [], "totalNotional": 0.0,
+                    "priorTotalNotional": 0.0, "sectors": [], "subsectors": [],
+                    "funds": _empty_bucket(), "unclassified": _empty_bucket()}
+        cur_dates, prior_dates = window[:days], window[days:]
+
+        def pull(dates):
+            if not dates:
+                return []
+            ph = ",".join("?" for _ in dates)
+            return conn.execute(
+                f"""
+                SELECT sector, industry, ticker, security_type,
+                       SUM(notional) AS n, COUNT(*) AS c
+                FROM darkpool_trades
+                WHERE date IN ({ph})
+                  AND notional IS NOT NULL
+                  AND notional > 0
+                GROUP BY sector, industry, ticker, security_type
+                """,
+                tuple(dates),
+            ).fetchall()
+
+        cur_rows, prior_rows = pull(cur_dates), pull(prior_dates)
+    finally:
+        conn.close()
+
+    return _build_sector_flows(cur_rows, prior_rows, cur_dates, prior_dates, days,
+                               extra, top_sectors, top_subsectors, top_tickers)
+
+
+def _empty_bucket() -> dict:
+    return {"notional": 0.0, "prints": 0, "tickers": 0, "priorNotional": 0.0,
+            "change": None, "topTickers": []}
+
+
+def _build_sector_flows(cur_rows, prior_rows, cur_dates, prior_dates, days,
+                        extra, top_sectors, top_subsectors, top_tickers) -> dict:
+    """Pure rollup over the two windows' grouped rows. Split out from the SQL so
+    it is unit-testable without a database."""
+    from collections import defaultdict
+
+    def new_sector():
+        return {"notional": 0.0, "prints": 0, "tickers": {},
+                "subsectors": defaultdict(lambda: {"notional": 0.0, "prints": 0,
+                                                   "tickers": {}})}
+
+    sectors = defaultdict(new_sector)
+    funds = {"notional": 0.0, "prints": 0, "tickers": {}}
+    unclassified = {"notional": 0.0, "prints": 0, "tickers": {}}
+    prior_sector = defaultdict(float)
+    prior_sub = defaultdict(float)
+    prior_funds = 0.0
+    prior_unclassified = 0.0
+    total = 0.0
+    prior_total = 0.0
+
+    def bucket_of(row):
+        """Which bucket a grouped row belongs to: ('fund'|'unclassified'|sector)."""
+        tk = (row["ticker"] or "").strip().upper()
+        if _is_fund(row["security_type"], tk, extra):
+            return "fund", "", tk
+        sec = (row["sector"] or "").strip()
+        if sec.lower() in _EMPTY_SECTORS:
+            return "unclassified", "", tk
+        ind = (row["industry"] or "").strip()
+        return sec, (ind if ind.lower() not in _EMPTY_SECTORS else "Unclassified"), tk
+
+    for row in cur_rows:
+        n = float(row["n"] or 0.0)
+        if n <= 0:
+            continue
+        c = int(row["c"] or 0)
+        total += n
+        key, ind, tk = bucket_of(row)
+        if key == "fund":
+            funds["notional"] += n; funds["prints"] += c
+            funds["tickers"][tk] = funds["tickers"].get(tk, 0.0) + n
+            continue
+        if key == "unclassified":
+            unclassified["notional"] += n; unclassified["prints"] += c
+            unclassified["tickers"][tk] = unclassified["tickers"].get(tk, 0.0) + n
+            continue
+        s = sectors[key]
+        s["notional"] += n; s["prints"] += c
+        s["tickers"][tk] = s["tickers"].get(tk, 0.0) + n
+        sub = s["subsectors"][ind]
+        sub["notional"] += n; sub["prints"] += c
+        sub["tickers"][tk] = sub["tickers"].get(tk, 0.0) + n
+
+    for row in prior_rows:
+        n = float(row["n"] or 0.0)
+        if n <= 0:
+            continue
+        prior_total += n
+        key, ind, _tk = bucket_of(row)
+        if key == "fund":
+            prior_funds += n
+        elif key == "unclassified":
+            prior_unclassified += n
+        else:
+            prior_sector[key] += n
+            prior_sub[(key, ind)] += n
+
+    def top_list(tickers: dict, k: int):
+        return [{"t": t, "n": round(v, 2)} for t, v in
+                sorted(tickers.items(), key=lambda kv: kv[1], reverse=True)[:k]]
+
+    out_sectors = []
+    for sec, s in sectors.items():
+        prior_n = prior_sector.get(sec, 0.0)
+        subs = []
+        for ind, sub in s["subsectors"].items():
+            p = prior_sub.get((sec, ind), 0.0)
+            subs.append({
+                "industry": ind,
+                "notional": round(sub["notional"], 2),
+                "prints": sub["prints"],
+                "tickers": len(sub["tickers"]),
+                "priorNotional": round(p, 2),
+                "change": _pct_change(sub["notional"], p),
+                "share": (sub["notional"] / s["notional"] * 100.0) if s["notional"] else 0.0,
+                "topTickers": top_list(sub["tickers"], top_tickers),
+            })
+        subs.sort(key=lambda x: x["notional"], reverse=True)
+        out_sectors.append({
+            "sector": sec,
+            "notional": round(s["notional"], 2),
+            "prints": s["prints"],
+            "tickers": len(s["tickers"]),
+            "priorNotional": round(prior_n, 2),
+            "change": _pct_change(s["notional"], prior_n),
+            "share": 0.0,   # filled below, once the equity base is known
+            "topTickers": top_list(s["tickers"], top_tickers),
+            "subsectors": subs[:top_subsectors],
+        })
+    out_sectors.sort(key=lambda x: x["notional"], reverse=True)
+
+    # Share is a share of CLASSIFIED EQUITY notional, not of the window total.
+    # Dividing by the total would make every sector look small simply because
+    # funds carry most of the tape, which is not what "share of sector flow"
+    # should mean on a card whose whole point is where single-name money went.
+    equity_base = sum(s["notional"] for s in out_sectors) or 1.0
+    for s in out_sectors:
+        s["share"] = s["notional"] / equity_base * 100.0
+
+    flat_subs = []
+    for s in out_sectors:
+        for sub in s["subsectors"]:
+            flat_subs.append({**sub, "sector": s["sector"]})
+    flat_subs.sort(key=lambda x: x["notional"], reverse=True)
+
+    def finish(bucket: dict, prior_n: float) -> dict:
+        return {"notional": round(bucket["notional"], 2), "prints": bucket["prints"],
+                "tickers": len(bucket["tickers"]),
+                "priorNotional": round(prior_n, 2),
+                "change": _pct_change(bucket["notional"], prior_n),
+                "topTickers": top_list(bucket["tickers"], top_tickers)}
+
+    return {
+        "days": days,
+        "dates": cur_dates,
+        "priorDates": prior_dates,
+        "totalNotional": round(total, 2),
+        "priorTotalNotional": round(prior_total, 2),
+        "equityNotional": round(sum(s["notional"] for s in out_sectors), 2),
+        "sectors": out_sectors[:top_sectors],
+        "subsectors": flat_subs[:top_subsectors * 2],
+        "funds": finish(funds, prior_funds),
+        "unclassified": finish(unclassified, prior_unclassified),
+    }
+
+
+# ── Sector ROTATION (2026-12-12) ───────────────────────────────────────────
+# A ranking by size is not a signal: Technology is the largest dark-pool sector
+# every single week, so ordering by notional prints the same leaderboard each
+# time. Rotation asks the useful question instead — what MOVED, is that move
+# unusual FOR THAT SECTOR, and which name drove it.
+#
+# Three ideas do the work:
+#   share shift — each sector's % of single-name flow now vs the prior window.
+#       Self-normalizing: a holiday week or an opex week scales every sector at
+#       once and cancels out, which raw dollars and a raw % change do not.
+#   pace percentile — the window's mean $/session ranked against that sector's
+#       OWN trailing distribution. +14% means nothing until you know whether
+#       +14% is ordinary for Energy. Needs history; degrades to None without it.
+#   driver + breadth — the ticker carrying the move and how much of it, plus how
+#       many names moved with it. Separates one $500M cross from a real bid, and
+#       hands you a ticker to pull up rather than a sector to admire.
+
+ROTATION_MIN_BASELINE = 20   # rolling samples needed before a percentile is honest
+
+
+def _rolling_means(series: list, win: int) -> list:
+    """Every contiguous ``win``-length mean in ``series`` (oldest → newest).
+    Each window is re-summed: a running subtract-and-add total drifts in float,
+    so a percentile would depend on how far back the history started."""
+    if win <= 0 or len(series) < win:
+        return []
+    return [sum(series[i - win:i]) / win for i in range(win, len(series) + 1)]
+
+
+def _percentile_of(value: float, population: list):
+    """Share of ``population`` at or below ``value``, 0-100. None when the
+    population is too thin to mean anything."""
+    if not population or len(population) < ROTATION_MIN_BASELINE:
+        return None
+    below = sum(1 for p in population if p <= value)
+    return below / len(population) * 100.0
+
+
+def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
+                   prior_total: float, percentiles: dict, min_notional: float):
+    """Build a rotation row per key. Pure; ``cur_map``/``prior_map`` are
+    ``key -> {notional, prints, tickers:{sym: notional}}``."""
+    rows = []
+    empty = {"notional": 0.0, "prints": 0, "tickers": {}}
+    for key in set(cur_map) | set(prior_map):
+        cur = cur_map.get(key) or empty
+        prior = prior_map.get(key) or empty
+        if max(cur["notional"], prior["notional"]) < min_notional:
+            continue
+        share_now = (cur["notional"] / cur_total * 100.0) if cur_total else 0.0
+        share_prior = (prior["notional"] / prior_total * 100.0) if prior_total else 0.0
+        shift = share_now - share_prior
+
+        names = set(cur["tickers"]) | set(prior["tickers"])
+        deltas = {t: cur["tickers"].get(t, 0.0) - prior["tickers"].get(t, 0.0)
+                  for t in names}
+        gains = sum(d for d in deltas.values() if d > 0)
+        drops = -sum(d for d in deltas.values() if d < 0)
+        n_up = sum(1 for d in deltas.values() if d > 0)
+        n_dn = sum(1 for d in deltas.values() if d < 0)
+
+        rising = shift >= 0
+        # The driver is the name carrying the move, measured against the GROSS
+        # move in that direction — never against the net, which can be near zero
+        # and would print a meaningless 400%.
+        if rising:
+            driver_t = max(deltas, key=lambda t: deltas[t]) if deltas else None
+            driver_d = deltas.get(driver_t, 0.0) if driver_t else 0.0
+            base, moved = gains, n_up
+            if driver_d <= 0:
+                driver_t, driver_d = None, 0.0
+        else:
+            driver_t = min(deltas, key=lambda t: deltas[t]) if deltas else None
+            driver_d = deltas.get(driver_t, 0.0) if driver_t else 0.0
+            base, moved = drops, n_dn
+            if driver_d >= 0:
+                driver_t, driver_d = None, 0.0
+
+        rows.append({
+            "key": key,
+            "notional": round(cur["notional"], 2),
+            "priorNotional": round(prior["notional"], 2),
+            "prints": cur["prints"],
+            "change": _pct_change(cur["notional"], prior["notional"]),
+            "shareNow": share_now,
+            "sharePrior": share_prior,
+            "shareShift": shift,
+            "rising": rising,
+            "percentile": percentiles.get(key),
+            "driver": ({"t": driver_t, "delta": round(driver_d, 2),
+                        "pctOfMove": (abs(driver_d) / base * 100.0) if base else None}
+                       if driver_t else None),
+            "breadth": {"moved": moved, "total": len(names)},
+        })
+    return rows
+
+
+def get_sector_rotation(days: int = 21, *, extra_fund_tickers=frozenset(),
+                        lookback_days: int = 126, min_notional: float = 5e6,
+                        top_n: int = 6, top_subsectors: int = 6,
+                        min_shift: float = 0.5) -> dict:
+    """Sector + subsector ROTATION over the last ``days`` sessions against the
+    preceding equal window, with a pace percentile drawn from ``lookback_days``.
+
+    Returns ``{days, dates, priorDates, equityNotional, priorEquityNotional,
+    funds, unclassified, baselineSessions, rotatingIn, rotatingOut,
+    subsectorsIn, subsectorsOut, bySize}``. Never raises on empty data.
+    """
+    if days <= 0 or days > 365:
+        days = 21
+    extra = frozenset(t.strip().upper() for t in extra_fund_tickers if t and t.strip())
+
+    conn = get_conn()
+    try:
+        window = _resolve_dates(conn, days * 2)
+        if not window:
+            return {"days": days, "dates": [], "priorDates": [],
+                    "equityNotional": 0.0, "priorEquityNotional": 0.0,
+                    "funds": _empty_bucket(), "unclassified": _empty_bucket(),
+                    "baselineSessions": 0, "rotatingIn": [], "rotatingOut": [],
+                    "subsectorsIn": [], "subsectorsOut": [], "bySize": []}
+        cur_dates, prior_dates = window[:days], window[days:]
+
+        def pull(dates):
+            if not dates:
+                return []
+            ph = ",".join("?" for _ in dates)
+            return conn.execute(
+                f"""
+                SELECT sector, industry, ticker, security_type,
+                       SUM(notional) AS n, COUNT(*) AS c
+                FROM darkpool_trades
+                WHERE date IN ({ph}) AND notional IS NOT NULL AND notional > 0
+                GROUP BY sector, industry, ticker, security_type
+                """, tuple(dates)).fetchall()
+
+        cur_rows, prior_rows = pull(cur_dates), pull(prior_dates)
+
+        # Baseline: one row per (sector, session). Funds are excluded in SQL here
+        # so the daily series matches the window rollup's definition without
+        # dragging every ticker back out of the table.
+        base_dates = _resolve_dates(conn, lookback_days)
+        daily = []
+        if base_dates:
+            ph = ",".join("?" for _ in base_dates)
+            type_ph = ",".join("?" for _ in FUND_SECURITY_TYPES)
+            extra_sql = ""
+            params = list(base_dates) + [t.lower() for t in FUND_SECURITY_TYPES]
+            if extra:
+                extra_sql = f" AND upper(trim(ticker)) NOT IN ({','.join('?' for _ in extra)})"
+                params += sorted(extra)
+            daily = conn.execute(
+                f"""
+                SELECT sector, industry, date, SUM(notional) AS n
+                FROM darkpool_trades
+                WHERE date IN ({ph}) AND notional IS NOT NULL AND notional > 0
+                  AND lower(trim(coalesce(security_type,''))) NOT IN ({type_ph})
+                  {extra_sql}
+                GROUP BY sector, industry, date
+                """, tuple(params)).fetchall()
+    finally:
+        conn.close()
+
+    return _build_sector_rotation(cur_rows, prior_rows, daily, cur_dates, prior_dates,
+                                  base_dates, days, extra, min_notional, top_n,
+                                  top_subsectors, min_shift)
+
+
+def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_dates,
+                           base_dates, days, extra, min_notional, top_n,
+                           top_subsectors, min_shift=0.5) -> dict:
+    """Pure rollup for get_sector_rotation. Split out so the rotation rules are
+    testable without a database."""
+    from collections import defaultdict
+
+    def blank():
+        return {"notional": 0.0, "prints": 0, "tickers": {}}
+
+    def classify(rows):
+        sec = defaultdict(blank)
+        sub = defaultdict(blank)
+        funds, uncl = blank(), blank()
+        total = 0.0
+        for row in rows:
+            n = float(row["n"] or 0.0)
+            if n <= 0:
+                continue
+            c = int(row["c"] or 0)
+            tk = (row["ticker"] or "").strip().upper()
+            if _is_fund(row["security_type"], tk, extra):
+                funds["notional"] += n; funds["prints"] += c
+                funds["tickers"][tk] = funds["tickers"].get(tk, 0.0) + n
+                continue
+            s = (row["sector"] or "").strip()
+            if s.lower() in _EMPTY_SECTORS:
+                uncl["notional"] += n; uncl["prints"] += c
+                uncl["tickers"][tk] = uncl["tickers"].get(tk, 0.0) + n
+                continue
+            ind = (row["industry"] or "").strip()
+            ind = ind if ind.lower() not in _EMPTY_SECTORS else "Unclassified"
+            total += n
+            for bucket, key in ((sec, s), (sub, (s, ind))):
+                b = bucket[key]
+                b["notional"] += n; b["prints"] += c
+                b["tickers"][tk] = b["tickers"].get(tk, 0.0) + n
+        return sec, sub, funds, uncl, total
+
+    cur_sec, cur_sub, funds, uncl, cur_total = classify(cur_rows)
+    pri_sec, pri_sub, p_funds, p_uncl, pri_total = classify(prior_rows)
+
+    # Percentiles from the per-session series.
+    sec_series = defaultdict(lambda: defaultdict(float))
+    sub_series = defaultdict(lambda: defaultdict(float))
+    for row in daily_rows:
+        n = float(row["n"] or 0.0)
+        if n <= 0:
+            continue
+        s = (row["sector"] or "").strip()
+        if s.lower() in _EMPTY_SECTORS:
+            continue
+        ind = (row["industry"] or "").strip()
+        ind = ind if ind.lower() not in _EMPTY_SECTORS else "Unclassified"
+        d = row["date"]
+        sec_series[s][d] += n
+        sub_series[(s, ind)][d] += n
+
+    ordered = list(reversed(base_dates or []))     # oldest → newest
+    n_base = 0
+
+    def percentiles_for(series_map, cur_map):
+        nonlocal n_base
+        out = {}
+        for key, by_date in series_map.items():
+            series = [by_date.get(d, 0.0) for d in ordered]
+            pop = _rolling_means(series, days)
+            n_base = max(n_base, len(pop))
+            cur = cur_map.get(key)
+            if not cur:
+                continue
+            out[key] = _percentile_of(cur["notional"] / days, pop)
+        return out
+
+    sec_pct = percentiles_for(sec_series, cur_sec)
+    sub_pct = percentiles_for(sub_series, cur_sub)
+
+    sec_rows = _rotation_rows(cur_sec, pri_sec, cur_total, pri_total, sec_pct, min_notional)
+    sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct, min_notional)
+
+    # Name the subsector and ticker driving each sector, so a row reads as a
+    # chain: Technology <- Semiconductors <- NVDA.
+    sub_by_sector = defaultdict(list)
+    for r in sub_rows:
+        sub_by_sector[r["key"][0]].append(r)
+    for r in sec_rows:
+        kids = sub_by_sector.get(r["key"]) or []
+        same = [k for k in kids if k["rising"] == r["rising"]]
+        if same:
+            lead = max(same, key=lambda k: abs(k["notional"] - k["priorNotional"]))
+            r["driverIndustry"] = lead["key"][1]
+        else:
+            r["driverIndustry"] = None
+        r["sector"] = r.pop("key")
+    for r in sub_rows:
+        sector, industry = r.pop("key")
+        r["sector"], r["industry"] = sector, industry
+
+    def split(rows, n):
+        # A tenth of a percentage point is not a rotation. Without a floor the
+        # card fills with Utilities at -0.30pp, which is indistinguishable from
+        # noise and crowds out the moves worth reading.
+        ins = sorted([r for r in rows if r["shareShift"] >= min_shift],
+                     key=lambda r: r["shareShift"], reverse=True)[:n]
+        outs = sorted([r for r in rows if r["shareShift"] <= -min_shift],
+                      key=lambda r: r["shareShift"])[:n]
+        return ins, outs
+
+    rot_in, rot_out = split(sec_rows, top_n)
+    sub_in, sub_out = split(sub_rows, top_subsectors)
+
+    by_size = sorted(
+        ({"sector": r["sector"], "notional": r["notional"], "share": r["shareNow"]}
+         for r in sec_rows), key=lambda x: x["notional"], reverse=True)
+
+    def finish(b, prior_n):
+        return {"notional": round(b["notional"], 2), "prints": b["prints"],
+                "tickers": len(b["tickers"]), "priorNotional": round(prior_n, 2),
+                "change": _pct_change(b["notional"], prior_n), "topTickers": []}
+
+    return {
+        "days": days,
+        "dates": cur_dates,
+        "priorDates": prior_dates,
+        "equityNotional": round(cur_total, 2),
+        "priorEquityNotional": round(pri_total, 2),
+        "funds": finish(funds, p_funds["notional"]),
+        "unclassified": finish(uncl, p_uncl["notional"]),
+        "baselineSessions": len(base_dates or []),
+        "baselineSamples": n_base,
+        "rotatingIn": rot_in,
+        "rotatingOut": rot_out,
+        "subsectorsIn": sub_in,
+        "subsectorsOut": sub_out,
+        "bySize": by_size[:6],
+    }
+
+
 # Auto-init tables on import (idempotent, fast — just CREATE IF NOT EXISTS).
 # The CSV seed is intentionally NOT triggered here — main.py runs it in a
 # background thread on startup to mirror the flow DB pattern.

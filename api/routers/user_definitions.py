@@ -727,6 +727,9 @@ class ConverseIn(BaseModel):
     #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
     #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
     gallery_id: Optional[Any] = None
+    #: (2026-12-12) every turn runs in the API's fast mode by default (`door_speed`, off switch `DOOR_FAST=off`);
+    #: "normal" asks for normal speed for this turn. Anything else is ignored, never an error.
+    speed: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -770,6 +773,17 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
+    from api.services import definition_conversation, door_speed
+    # ⭐ (2026-12-12) fast mode for every member's turn, held to the member's own allowance (`door_speed.fits`)
+    room = door_speed.member(user.get("id"), definition_conversation.conversation_cap_usd(admin=(user.get("role") == "admin")))
+    fast = door_speed.begin(door_speed.wanted(body.speed), room)
+    try:
+        return _converse_turn(body, user)
+    finally:
+        door_speed.end(fast)
+
+
+def _converse_turn(body: ConverseIn, user: dict) -> dict:
     from api.services import definition_conversation, indicator_memory
     # ⭐ P2X owner decision 1: an ADMIN (the `require_admin` rule, role ==
     # 'admin') gets the conversation's admin allowance
@@ -885,8 +899,12 @@ class _ColumnsBody(BaseModel):
     cells, an answer that reads as "no data" (live check 2026-11-30). Both fields are required and non-empty; any
     other field is refused."""
     model_config = ConfigDict(extra="forbid")
-    keys: list[str] = Field(min_length=1, max_length=64)
+    keys: list[str] = Field(min_length=0, max_length=64)
     syms: list[str] = Field(min_length=1, max_length=2000)
+    #: ⭐ (2026-12-12, plan item 4) {column key: the member's settings for that indicator}, as the chart holds them
+    settings: Optional[Dict[str, Dict[str, Any]]] = None
+    #: condition columns: [{key, def_id, output, test, params}] (`indicator_scan`'s rule), yes/no per row
+    conditions: Optional[list[Dict[str, Any]]] = Field(default=None, max_length=8)
 
 
 @router.get("/columns/catalog")
@@ -902,7 +920,103 @@ def indicator_columns_values(body: _ColumnsBody, user: dict = Depends(require_pa
     """G11: each asked column's cell per symbol: the value (or yes/no) on the newest closed daily bar, or the
     refusal by name (`indicator_columns.REASONS`). Computed on the server lane, never a second engine."""
     from api.services import indicator_columns
-    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms)}
+    if not body.keys and not body.conditions:
+        raise HTTPException(status_code=422, detail="ask for at least one column: `keys` or `conditions`")
+    return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms, settings=body.settings,
+                                                     conditions=body.conditions)}
+
+
+# ─── ⭐⭐ (2026-12-12, plan item 4) A MEMBER'S INDICATOR AS A SCAN CONDITION ────────────────────────────────────
+# Declared before `/{def_id}` for the reason `/library` is. The rule and its refusals: `indicator_scan`; the nightly
+# whole-universe list: `indicator_scan_store`; the on-demand run (a job on one worker thread): `indicator_scan_run`.
+
+class _ScanConditionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    def_id: str
+    output: str
+    test: Dict[str, Any]
+    params: Optional[Dict[str, Any]] = None
+    name: Optional[str] = Field(default=None, max_length=80)
+
+
+class _SavedConditionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    output: str
+    test: Dict[str, Any]
+
+
+class _ScanSaveBody(BaseModel):
+    """One condition (``output`` + ``test``) or several (``conditions`` joined by ``op``), never both."""
+    model_config = ConfigDict(extra="forbid")
+    def_id: str
+    output: Optional[str] = None
+    test: Optional[Dict[str, Any]] = None
+    params: Optional[Dict[str, Any]] = None
+    name: Optional[str] = Field(default=None, max_length=80)
+    #: ⭐ (2026-12-12 follow-up) several conditions on this indicator, joined by AND / OR (`indicator_scan.combine`)
+    conditions: Optional[list[_SavedConditionBody]] = Field(default=None, min_length=1, max_length=4)
+    op: Optional[str] = None
+
+
+class _ScanRunBody(_ScanConditionBody):
+    symbols: Optional[list[str]] = None
+    list_id: Optional[str] = None
+
+
+@router.get("/scans")
+def indicator_scans_list(user: dict = Depends(require_paid)):
+    """The member's saved indicator scans, each with its newest nightly list (hits, coverage, refusals by name)."""
+    from api.services import indicator_scan_store as store
+    return {"scans": store.scans_for(user["id"])}
+
+
+@router.post("/scans")
+def indicator_scans_save(body: _ScanSaveBody, user: dict = Depends(require_paid)):
+    """Save a scan on one of the member's indicators at their settings (one condition, or several joined by AND / OR);
+    run over the universe nightly. 400 naming the gate when a rule cannot be answered as the chart would answer it."""
+    from api.services import indicator_scan_store as store
+    if body.conditions and (body.output is not None or body.test is not None):
+        raise HTTPException(status_code=422, detail="send `output` + `test` OR `conditions`, not both")
+    if not body.conditions and (not body.output or body.test is None):
+        raise HTTPException(status_code=422, detail="a scan needs `output` + `test`, or `conditions`")
+    conds = [c.model_dump() for c in body.conditions] if body.conditions else None
+    try:
+        return {"scan": store.save(user["id"], body.def_id, body.output, body.test, params=body.params,
+                                   name=body.name, conditions=conds, op=body.op)}
+    except store.SaveRefused as exc:
+        raise HTTPException(status_code=404 if exc.gate == "not-found" else 400,
+                            detail={"gate": exc.gate, "why": exc.sentence})
+
+
+@router.delete("/scans/{scan_id}")
+def indicator_scans_delete(scan_id: str, user: dict = Depends(require_paid)):
+    from api.services import indicator_scan_store as store
+    if not store.delete(user["id"], scan_id):
+        raise HTTPException(status_code=404, detail="no such scan")
+    return {"deleted": scan_id}
+
+
+@router.post("/scans/run", status_code=202)
+def indicator_scans_run(body: _ScanRunBody, user: dict = Depends(require_paid)):
+    """Run a scan condition now over named symbols or one of the member's lists (capped): a JOB, computed on one
+    worker thread, never here. Poll `GET /scans/run/{job}`."""
+    from api.services import indicator_scan_run as runner
+    try:
+        job = runner.submit(user["id"], body.def_id, body.output, body.test, params=body.params,
+                            symbols=body.symbols, list_id=body.list_id)
+    except runner.RunRefused as exc:
+        code = 404 if exc.gate == "not-found" else (429 if exc.gate == "busy" else 400)
+        raise HTTPException(status_code=code, detail={"gate": exc.gate, "why": exc.sentence})
+    return {"job": job}
+
+
+@router.get("/scans/run/{job_id}")
+def indicator_scans_job(job_id: str, user: dict = Depends(require_paid)):
+    from api.services import indicator_scan_run as runner
+    try:
+        return runner.status(job_id, user["id"])
+    except runner.JobNotFound:
+        raise HTTPException(status_code=404, detail="no such job")
 
 
 class _ComposeBody(BaseModel):
@@ -1297,6 +1411,9 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not rows:
         raise HTTPException(status_code=404, detail="Not found")
+    # ⭐ VERSION HISTORY AND UNDO (2026-12-12): the newest `svc.MAX_HISTORY_VERSIONS` are listed; older ones stay
+    # stored (append-only) and are counted, never dropped from the store.
+    rows, older = svc.history_window(rows)
     # ⭐ C2D.8 — history is the surface where compaction pays most: EVERY
     # version of a document that stores as a graph would otherwise arrive as a
     # separate expanded forest, so a ten-version history of the corpus'
@@ -1315,7 +1432,8 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
                 svc.served_row(r), budget=budget,
                 capability=isinstance(r, dict) and r.get("version") == latest)
                 for r in rows)]
-    return {"def_id": def_id, "versions": _maybe_compact(rows, graph)}
+    return {"def_id": def_id, "versions": _maybe_compact(rows, graph),
+            "older_versions": older, "max_versions": svc.MAX_HISTORY_VERSIONS}
 
 
 class _VersionLabelBody(BaseModel):
@@ -1340,6 +1458,46 @@ def label_definition_version(def_id: str, version: int, body: _VersionLabelBody,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if out is None:
         raise HTTPException(status_code=404, detail="Not found")
+    return out
+
+
+class _RestoreBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    #: The version the member's history was showing as current: the same compare-and-set an edit sends, so a restore
+    #: made from a stale list is a 409 and writes nothing.
+    base_version: Optional[int] = None
+    #: The save-time acknowledgement of a repainting line, as on `PUT /{def_id}` (never persisted).
+    repaint_acknowledged: Optional[bool] = None
+
+
+@router.post("/{def_id}/versions/{version}/restore")
+def restore_definition_version(def_id: str, version: int, body: _RestoreBody = Body(default_factory=_RestoreBody),
+                               user: dict = Depends(require_paid),
+                               limits: Limits = Depends(limits_dependency)):
+    """⭐ VERSION HISTORY AND UNDO (2026-12-12) — restore one saved version in one click.
+
+    The older version's document (and its script, when one was stored beside it) is saved again as a NEW version on
+    top of the current one, through the same store door as an edit (`svc.restore_version` → `svc.save`): today's
+    gates run, nothing is deleted or rewritten, and the restore is itself undoable. Owner only: the store reads the
+    caller's OWN rows, so another member's definition is a 404 like one that does not exist. It appends a version, so
+    it carries the toolkit like `PUT /{def_id}`."""
+    repaint_ack = True if body.repaint_acknowledged else None
+    try:
+        out = svc.restore_version(user["id"], def_id, version, limits=limits, role=user.get("role"),
+                                  expected_version=body.base_version, repaint_acknowledged=repaint_ack)
+    except svc.SaveConflict as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc), "conflict": exc.as_dict()})
+    except runtime_definitions.CapabilityCheckBusy as exc:
+        return JSONResponse(status_code=503, content={"detail": str(exc), "retryable": True},
+                            headers={"Retry-After": str(getattr(exc, "retry_after", 2))})
+    except svc.SaveRefused as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "refusal": exc.as_dict()})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if out is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if out.get("version") is not None:
+        out = dict(out, plot_identities=svc.line_identities(user["id"], def_id, out["version"]))
     return out
 
 

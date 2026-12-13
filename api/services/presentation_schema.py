@@ -217,6 +217,12 @@ def _check_marker(plot: Mapping, path: str, fp: str, out: list) -> None:
         if not isinstance(t, str) or len(t) > MARKER_TEXT_MAX:
             _err(out, f"{path}.marker.text", "marker-text",
                  f"{path}.marker.text: a string of at most {MARKER_TEXT_MAX} characters", fp)
+    # (2026-12-13, M3) a marker at a value: the key of another column holding each mark's price (`defSchema` twin)
+    if "at" in m:
+        k = m.get("at")
+        if not (isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k)) or k == plot.get("key"):
+            _err(out, f"{path}.marker.at", "marker-at",
+                 f"{path}.marker.at: the key of another column of this indicator (the price each mark stands at)", fp)
     # (2026-11-29) a label that shows another output's value: the key of another output (`defSchema.validatePlot`'s twin)
     if "textFrom" in m:
         k = m.get("textFrom")

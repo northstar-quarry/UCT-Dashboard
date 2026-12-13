@@ -16,13 +16,15 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from api.services import fundamentals_snapshot_store as snap_store
 
 _log = logging.getLogger(__name__)
 
 _KIND = "earnings_sec_sales"         # symbol -> {"2026-09-30": [sales as filed, ...]}
+_ET = ZoneInfo("America/New_York")
 _DONE = "earnings_sec_done"          # "*" -> the day of the last whole read
 KEEP_DAYS = 120
 QUARTERS, RECENT = 13, 3             # three years once a week; the newest three quarters every night
@@ -87,12 +89,19 @@ def quarters_of(rows: list[dict]) -> dict[int, dict[str, float]]:
 
 
 def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
-    """Read the frames and keep each company's. The whole three years weekly, else the newest quarters."""
-    today = today or date.today()
+    """Read the frames and keep each company's. The whole three years weekly, else the newest quarters.
+
+    Once per New York day, not once per 20 hours: a read late one evening (a deploy restarts the pack)
+    must not skip the next evening's. Measured 2026-12-13: Friday's read ran after a 22:30 ET deploy,
+    Saturday's 18:00 pass came 19 hours later and was skipped, and the EPS store, new that night, stayed
+    empty for every company (BAC's $1.20 stood against the $1.21 filed). A store read before the filed
+    EPS were kept reads the whole three years once, so they are there for every quarter shown."""
+    today = today or datetime.now(_ET).date()
     done = snap_store.get(_DONE, "*")
-    if done and done[1] < 20 * 3600:
+    if done and done[0].get("day") == today.isoformat():
         return {"skipped": True}
-    whole = not done or done[0].get("whole", "") <= (today - timedelta(days=7)).isoformat()
+    whole = (not done or not done[0].get("eps")
+             or done[0].get("whole", "") <= (today - timedelta(days=7)).isoformat())
     quarters, years = _periods(today, QUARTERS)
     if not whole:
         # The year is needed for its fourth quarter, and its other three with it.
@@ -130,7 +139,8 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
         if merged and (merged != old or held[1] > 30 * 86400):
             snap_store.put(_KIND, sym, merged, KEEP_DAYS * 86400)
             n += 1
-    snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", "")}, KEEP_DAYS * 86400)
+    snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", ""),
+                                "day": today.isoformat(), "eps": True}, KEEP_DAYS * 86400)
     return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole, "eps_companies": len(eps)}
 
 
@@ -169,6 +179,7 @@ def mark_eps(sym: str, quarters: list) -> None:
     ends = held[0] if held and isinstance(held[0], dict) else {}
     if not ends:
         return
+    _fill_newest_gaap(ends, quarters)
     for q in quarters:
         end = str(q.get("period_end") or "")[:10]
         field = "eps_gaap" if q.get("eps_gaap") is not None else (
@@ -187,6 +198,33 @@ def mark_eps(sym: str, quarters: list) -> None:
             q[field] = near
             q["eps_gaap_source" if field == "eps_gaap" else "eps_source"] = "sec"
             q["eps_filed_checked"] = "sec"
+
+
+def _fill_newest_gaap(ends: dict, quarters: list) -> None:
+    """The newest reported quarter's GAAP diluted EPS, where the feed has none yet, from the filing.
+
+    The vendor's statements land days or weeks after the report; until then the quarter showed the
+    comparable EPS alone. SKY's FY2027 Q2 (2026-12-13): adjusted $0.95 shown, the GAAP $0.97 its
+    10-Q and release both state was missing. Only where the record carries a GAAP line for its other
+    quarters (the company has one), the filing states one figure, and that figure is the size of the
+    quarter before's: within 5x, or a dollar (another share class, BRK-A's, is thousands off)."""
+    reported = [q for q in quarters if q.get("reported")]
+    if not reported:
+        return
+    q = reported[0]
+    end = str(q.get("period_end") or "")[:10]
+    if q.get("eps_gaap") is not None or str(q.get("eps_basis") or "").startswith("gaap") or len(end) < 10:
+        return
+    before = next((r["eps_gaap"] for r in reported[1:] if r.get("eps_gaap") is not None), None)
+    vals = {round(v, 2) for v in _filed(ends, end)}
+    if before is None or len(vals) != 1:
+        return
+    v = vals.pop()
+    if abs(v - before) > 1.0 and not (abs(before) * 0.2 <= abs(v) <= abs(before) * 5):
+        return
+    q["eps_gaap"] = v
+    q["eps_gaap_source"] = "sec"
+    q["eps_filed_checked"] = "sec"
 
 
 def _filed(ends: dict, end: str) -> list:

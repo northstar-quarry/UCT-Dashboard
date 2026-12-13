@@ -110,6 +110,9 @@ LEVEL_CHANGE_SHARE = 0.1
 #: the bars a member sees at the default zoom, and the margin the price axis leaves above and below them (share of span)
 VIEW_BARS = 150
 VIEW_MARGIN = 0.1
+#: ⭐⭐ (2026-12-12, set A "signal off view") how many bars the chart first shows, by timeframe (`StockChart.DEFAULT_VISIBLE_BARS`, and the
+#: workspace's own 126 for a daily chart): a signal further back than that is said to be, or the member reads an empty chart
+FIRST_VIEW_BARS = {"1": 390, "5": 78, "15": 78, "30": 65, "60": 65, "D": 126, "W": 52, "M": 36}
 #: ⭐⭐ (2026-12-11, lane V, breadth-016 / state_machine-025) text labels at the default zoom: lightweight-charts' default
 #: bar spacing, and the width a label's character and padding take, to say when two labels on one side overlap
 BAR_SPACING_PX = 6.0
@@ -1141,14 +1144,73 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+#: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
+#: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
+PANES = ("price", "own", "own2", "own3", "own4")
+
+
+def _home_pane(meta: Mapping[str, Any]) -> str:
+    return "price" if meta.get("pane") == "price" else "own"
+
+
+def pane_of(meta: Mapping[str, Any], spec: Mapping[str, Any]) -> str:
+    """The pane one output draws in."""
+    p = spec.get("pane") if isinstance(spec, Mapping) else None
+    return p if p in PANES else _home_pane(meta)
+
+
+def pane_metas(meta: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """One meta per pane a program draws in, each as a one-pane program (`pane` its pane, `outputs` the outputs drawn
+    there), so every check that reads a pane's scale or range judges each pane on its own. A one-pane program is
+    ``[meta]`` itself, so every earlier program is checked exactly as before."""
+    if not isinstance(meta, Mapping):
+        return [meta]
+    outs = _outputs(meta)
+    panes: List[str] = []
+    for spec in outs.values():
+        p = pane_of(meta, spec)
+        if p not in panes:
+            panes.append(p)
+    if len(panes) <= 1 and (not panes or panes[0] == _home_pane(meta)):
+        return [meta]
+    return [{**meta, "pane": "price" if p == "price" else "own", "panePart": p,
+             "outputs": {k: v for k, v in outs.items() if pane_of(meta, v) == p}} for p in panes]
+
+
+def _per_pane(check: Any, meta: Mapping[str, Any], *args: Any) -> List[Finding]:
+    out: List[Finding] = []
+    for m in pane_metas(meta):
+        out += check(m, *args)
+    return out
+
+
+def check_panes(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, plan V1) a program that draws in more than one pane: every pane it names draws something (a line,
+    a marker, a level, a shade). A pane named only by values nothing draws is an empty rectangle on the member's chart."""
+    metas = pane_metas(meta)
+    if len(metas) < 2:
+        return []
+    out: List[Finding] = []
+    for m in metas:
+        outs = _outputs(m)
+        drawn = [k for k, s in outs.items() if not s.get("hidden") and s.get("type", "line") not in UNDRAWN_TYPES]
+        if outs and not drawn:
+            key = next(iter(outs))
+            out.append(Finding("pane-empty", key,
+                               f"the {m.get('panePart')} pane holds only `{_label(key, outs[key])}`, which is not drawn, "
+                               "so that pane would be empty; draw something there or move it to another pane"))
+    return out
+
+
 def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent,
                bars: Sequence[Mapping[str, Any]] = ()) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`). The
     architecture lane's look round may act on `level-off-view` and `labels-overlap` through PRESENTATION only (pane,
-    text length, size, side, colour), never a value, a condition or which bars are marked."""
-    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
-            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)
-            + ([] if intent.one_pane else check_one_scale(meta, columns)))
+    text length, size, side, colour), never a value, a condition or which bars are marked.
+    (2026-12-12, plan V1) The checks of a pane's scale and view are made pane by pane (`pane_metas`)."""
+    return (check_crowded(meta, columns, intent) + _per_pane(check_raw_digits, meta, columns)
+            + _per_pane(check_level_view, meta, columns, bars) + check_labels_overlap(meta, columns)
+            + ([] if intent.one_pane else _per_pane(check_one_scale, meta, columns)))
 
 
 def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[str, Any]]) -> bool:
@@ -1164,10 +1226,12 @@ def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[st
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
+    # (2026-12-12, plan V1) a pane's levels and scale are judged pane by pane (`pane_metas`), and every pane draws
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
-             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
-             + check_states(meta, columns, intent))
-    found = [f for f in found if f.code != "plots-flat" or not a_held_level(meta, columns.get(f.key), bars)]
+             + _per_pane(check_levels, meta, columns, bars) + _per_pane(check_scale, meta, columns, bars)
+             + check_states(meta, columns, intent) + check_panes(meta, columns))
+    held = {k: m for m in pane_metas(meta) for k in _outputs(m)} if isinstance(meta, Mapping) else {}
+    found = [f for f in found if f.code != "plots-flat" or not a_held_level(held.get(f.key, meta), columns.get(f.key), bars)]
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
@@ -1282,7 +1346,11 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
         if parts and bars and facts.get("tf"):
-            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+            # (where every one of them lies further back than the chart first shows, the member sees none of them)
+            first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
+            away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
+            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + see + ".")
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
@@ -1313,7 +1381,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", TEXT_UNREADABLE)},
 }
@@ -1685,7 +1753,8 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             last = _day(on) if on else None
             if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
                 last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
-            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last})
+            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last,
+                           **({"back": len(bars) - 1 - fired[-1]} if last else {})})
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
             "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
@@ -1712,7 +1781,12 @@ def js_daily_supply(sym: str, tf: str) -> Any:
             raise LookupError(f"no daily bars of {sym} are held")
 
         def read(key: str) -> Dict[str, Any]:
-            return {"v": ast_interpret.interpret(trees[key], [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
+            # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
+            k = ssl.parse_read_key(key)
+            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"]) if k and k["base"] in trees else None)
+            if tree is None:
+                return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+            return {"v": ast_interpret.interpret(tree, [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
         return {"reads": {"symbols": [], "timeframes": ["D"], "read": read}}
     return kwargs
 
@@ -1731,6 +1805,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    from api.services import door_chart_reads as der
+    # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
+    # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
+    charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    data_ids = [d for d in data_ids if d not in charted]
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -1747,6 +1826,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["reads"] = reads
         if data_fns:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
+        if charted:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
         return out
     return kwargs
 
@@ -1764,6 +1845,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "no-chart")
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
+        from api.services import door_chart_reads as der
         if not ssl.available():
             return _skip(v, "no-engine", "js")
         sym, tf = where
@@ -1774,7 +1856,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
         try:
-            full = ssl.run(source, rows, **supply(rows))
+            try:
+                given = supply(rows)
+            except der.NotSupplied as why:             # the figures are not in hand yet: not run, nothing said
+                return _skip(v, "supply-missing", str(why)[:120])
+            full = ssl.run(source, rows, **given)
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)

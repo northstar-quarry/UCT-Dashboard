@@ -321,6 +321,20 @@ CREATE TABLE IF NOT EXISTS definition_version_labels (
 CREATE INDEX IF NOT EXISTS idx_definition_version_labels_owner
   ON definition_version_labels(user_id, def_id, version, id DESC);
 
+-- ⭐ VERSION HISTORY AND UNDO (2026-12-12): which saved version a version was RESTORED from. A restore is an
+-- ordinary save of an older version's document (a NEW version on top; nothing is deleted or rewritten), and this
+-- row is how its history entry can say "Restored version 3". APPEND-ONLY, additive, one row per restore.
+CREATE TABLE IF NOT EXISTS definition_version_restores (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT    NOT NULL,
+  def_id        TEXT    NOT NULL,
+  version       INTEGER NOT NULL,
+  restored_from INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_definition_version_restores_owner
+  ON definition_version_restores(user_id, def_id, version);
+
 CREATE TABLE IF NOT EXISTS definition_listings (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id    TEXT    NOT NULL,
@@ -4499,7 +4513,135 @@ def history(user_id: Any, def_id: str) -> list[dict]:
             (str(user_id), def_id),
         ).fetchall()
         labels = _version_labels(c, user_id, def_id)
-    return [dict(_row_to_dict(r), label=labels.get(r["version"])) for r in rows]
+        restores = _version_restores(c, user_id, def_id)
+    return [dict(_row_to_dict(r), label=labels.get(r["version"]),
+                 restored_from=restores.get(r["version"])) for r in rows]
+
+
+# ═══ version history and undo (2026-12-12) ═════════════════════════════════
+#
+# Every save already appends a version (program, settings and the member's values are one document, and a script
+# version keeps its script beside it), so the history is the store's own rows. What this adds:
+#   * a CAP on how many of them the history offers: the newest `MAX_HISTORY_VERSIONS`. ⛔ The cap is a window, not a
+#     delete: this store is append-only (no UPDATE, no DELETE of a version row) and an older version stays stored,
+#     pinned and readable by `get(version=...)`; it is only no longer listed or restorable from the history.
+#   * RESTORE in one step: the older version's document saved again, through the same `save()` door as any edit,
+#     as a NEW version on top of the current one. Nothing is deleted, and a restore can itself be undone by
+#     restoring the version before it.
+
+#: How many of an indicator's newest versions its history lists and can restore.
+MAX_HISTORY_VERSIONS = 50
+
+
+class RestoreRefused(ValueError):
+    """A restore that cannot be made, in the member's words. IS a `ValueError` (the router's 400)."""
+
+
+def _version_restores(c: sqlite3.Connection, user_id: Any, def_id: str) -> dict:
+    """``{version: restored_from}`` for one of the member's definitions."""
+    return {r["version"]: r["restored_from"] for r in c.execute(
+        "SELECT version, restored_from FROM definition_version_restores WHERE user_id=? AND def_id=? ORDER BY id",
+        (str(user_id), def_id))}
+
+
+def history_window(rows: list) -> tuple:
+    """``(listed, older)``: the newest `MAX_HISTORY_VERSIONS` of ``rows`` (oldest first, as `history` serves them)
+    and how many older versions are kept but not listed."""
+    rows = list(rows or [])
+    if len(rows) <= MAX_HISTORY_VERSIONS:
+        return rows, 0
+    return rows[-MAX_HISTORY_VERSIONS:], len(rows) - MAX_HISTORY_VERSIONS
+
+
+#: The two stamps a save writes that follow the CURRENT version, as the dock's restore does (`restoreVersion.js`,
+#: rule 5): the store decides them again on save, and the old version's are never copied.
+_RESTORE_CARRIED_COMPUTE = ("rev", "paramState")
+_RESTORE_CARRIED_META = ("semantics",)
+
+
+def _follow_current(onto: dict, cur: Any, keys: tuple) -> dict:
+    out = dict(onto)
+    for k in keys:
+        if isinstance(cur, dict) and k in cur:
+            out[k] = cur[k]
+        else:
+            out.pop(k, None)
+    return out
+
+
+def restored_document(old: Mapping, current: Mapping, old_ids: Mapping, current_ids: Mapping) -> dict:
+    """An older version's document as the next version on top of ``current``. Pure.
+
+    * ``id`` and the presentation ``version`` follow the current document, as any edit's do.
+    * ``compute.rev``/``paramState`` and ``meta.semantics`` follow the current document (the store re-decides them).
+    * LINE IDENTITY (owner decision 2026-11-02, the dock's rule 2): a line keeps its identity only when the old
+      version's identity for its key EQUALS the current one's; otherwise it comes back as a NEW line
+      (`NEW_LINE_FLAG`), so an alert archived with a deleted line never silently re-attaches.
+    """
+    doc = json.loads(json.dumps(old))
+    for k in ("id", "version"):
+        if k in current:
+            doc[k] = current[k]
+        else:
+            doc.pop(k, None)
+    if isinstance(doc.get("compute"), dict):
+        doc["compute"] = _follow_current(doc["compute"], current.get("compute"), _RESTORE_CARRIED_COMPUTE)
+    if isinstance(doc.get("meta"), dict):
+        doc["meta"] = _follow_current(doc["meta"], current.get("meta"), _RESTORE_CARRIED_META)
+    if isinstance(doc.get("plots"), list):
+        plots = []
+        for p in doc["plots"]:
+            if isinstance(p, dict) and isinstance(p.get("key"), str):
+                p = {k: v for k, v in p.items() if k not in _SERVED_PLOT_FIELDS}
+                was, now = old_ids.get(p["key"]), current_ids.get(p["key"])
+                if now is None or was is None or was != now:
+                    p[NEW_LINE_FLAG] = True
+            plots.append(p)
+        doc["plots"] = plots
+    return doc
+
+
+def restore_version(user_id: Any, def_id: str, version: Any, *, limits: Any = None, role: Any = None,
+                    expected_version: Optional[int] = None, repaint_acknowledged: Any = None) -> Optional[dict]:
+    """Bring back one saved version of the caller's OWN live definition as a NEW version on top.
+
+    Returns `save()`'s answer plus ``restored_from``, or None when the caller has no such live definition or no such
+    version (another member's definition reads exactly like one that does not exist). The write is `save()` itself:
+    today's gates run on the old document, ``expected_version`` is the same compare-and-set an edit sends
+    (`SaveConflict`), and a version whose script was stored beside it is restored WITH that script. Raises
+    `RestoreRefused` for a version that is a deletion, is the current one, or is older than the history's window.
+    """
+    _check_def_id(def_id)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ValueError("version: a saved version number")
+    current = get(user_id, def_id)
+    if current is None:
+        return None
+    old = get(user_id, def_id, version=version, with_source=True)
+    if old is None:
+        return None
+    if old.get("deleted_at") is not None:
+        raise RestoreRefused("That version is a deletion; there is nothing in it to restore.")
+    if version == current["version"]:
+        raise RestoreRefused("That is already the current version.")
+    listed, _older = history_window(history(user_id, def_id))
+    if not any(r.get("version") == version for r in listed):
+        raise RestoreRefused(
+            f"Only the newest {MAX_HISTORY_VERSIONS} versions of an indicator can be restored from its history.")
+    doc = restored_document(old["definition"], current["definition"],
+                            line_identities(user_id, def_id, version), line_identities(user_id, def_id))
+    out = save(user_id, def_id, doc, limits=limits, role=role,
+               repaint_acknowledged=repaint_acknowledged,
+               expected_version=expected_version,
+               pine_source=old.get("pine_source"))
+    if out.get("appended", True) and out.get("version") not in (None, current["version"]):
+        with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+            _ensure(c)
+            c.execute(
+                "INSERT INTO definition_version_restores (user_id, def_id, version, restored_from, created_at)"
+                " VALUES (?,?,?,?,?)", (str(user_id), def_id, int(out["version"]), version, int(time.time())))
+            c.commit()
+    return dict(out, restored_from=version)
 
 
 # ═══ named versions (E4) ═══════════════════════════════════════════════════

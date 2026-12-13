@@ -77,9 +77,9 @@
     {
       "id": "G1b",
       "mutant": "the contract stops naming the helper the prelude defines",
-      "file": "api/data/script_lane_contract.md",
-      "from": "`obv()`, `periodReturn(unit)`",
-      "to": "`obv()`, `periodRet(unit)`",
+      "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+      "from": "[\"periodReturn(unit)\", \"number\"",
+      "to": "[\"periodRet(unit)\", \"number\"",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k every_helper_the_contract_names",
       "expectRed": "assert"
     },

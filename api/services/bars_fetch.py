@@ -140,6 +140,13 @@ def _px(value) -> float:
     return round(float(value), PRICE_DP)
 
 
+def same_price(a, b) -> bool:
+    """Two prices the store's grain cannot tell apart: within half a PRICE_DP tick (a stored 5th decimal beside its
+    own rounding, 0.82675 beside 0.8268; a raw 0.270001 beside 0.27). The one definition (`bars_15m_from_5m`,
+    `bars_sqlite._restates`)."""
+    return abs(float(a) - float(b)) <= 0.5 * 10 ** -PRICE_DP + 1e-9
+
+
 def _safe_volume(value) -> int:
     """A provider volume as a non-negative int. None / NaN / junk → 0, never a raise.
 
@@ -2582,6 +2589,26 @@ def _mark_history_complete(ticker: str, tf: str, bars: int | None = None) -> Non
 
 # A marker set without a depth (a legacy caller) vouches for any request size.
 _HISTFULL_ANY = 1 << 30
+
+
+#: 15m bars per extended-hours 60m bucket (the ETH 60m is derived on read from 15m: routers/bars `_serve_eth_hourly`)
+ETH_SRC_PER_HOUR = 4
+#: ⛔ DEEP CAP (#1061 review F2): an ETH 60m read takes no more 15m rows than the 15m chart's own deep target
+#: (`fullBarsFor('15')` = 30000), so the deep read shares the 15m deep cache entry instead of adding a 4x-larger one.
+ETH_SRC_MAX = 30000
+
+
+def eth_src_count(bars: int) -> int:
+    """15m rows to read for `bars` ETH hours, and the depth `series_from` is asked of the stored 15m series for them. THE
+    ONE RULE (moved here 2026-12-13 from routers/bars `_eth_src_count`, which calls it): the /api/bars ETH 60m answer
+    states its `series_from` through it, and the extended-hours device packs' 60m (ffseed_eth) the same.
+    ⛔ A first paint (under the deep threshold) stays under it on the 15m side too, so a 60m first paint can never take the
+    heavy synchronous deep branch it would not have taken as tf=60."""
+    n = max(1, int(bars)) * ETH_SRC_PER_HOUR
+    thr = _DEEP_REQUEST_THRESHOLD
+    if int(bars) < thr:
+        n = min(n, thr - 1)
+    return min(n, ETH_SRC_MAX)
 
 
 def series_from(ticker: str, src: str, asked: int) -> int | None:

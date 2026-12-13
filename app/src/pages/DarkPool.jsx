@@ -1229,8 +1229,53 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
 // Aggregates dark pool prints by sector, weighted by notional. Click a sector
 // to expand inline showing every ticker in it (via FlowTable, which itself
 // supports click-to-expand-chart on each row).
-function SectorDarkPoolPanel({allItems, mktcapData, onJumpTo}){
+// ── Dark Pool by Sector ──────────────────────────────────────────────────────
+// Two modes, deliberately kept apart:
+//
+//   "Window"  — the original client-side rollup over allItems. Respects the
+//               page's date picker AND the cap filter, so it answers "inside
+//               what I'm looking at, which sectors carried the size".
+//   1W/1M/3M  — the server rollup (/api/darkpool/sector-flows), which is the
+//               SAME source the Discord Sector Rotation card posts from. Fixed
+//               trading-session windows (5/21/63) with the preceding equal
+//               window for the Δ, so the page and the card can never disagree.
+//
+// ⚠️ Funds are absent from the server ranking ON PURPOSE — the vendor hands
+// index ETFs a bogus GICS sector, so counting them would credit SPY-scale
+// notional to a real sector. They are reported on their own line instead.
+const _SECTOR_PERIODS = [
+  {id:"window", label:"Window"},
+  {id:"1W", label:"1W"},
+  {id:"1M", label:"1M"},
+  {id:"3M", label:"3M"},
+];
+
+function pctTag(v){
+  if (v == null) return {text:"new", color:C.cyan};
+  if (Math.abs(v) < 0.5) return {text:"flat", color:C.tx3};
+  return {text:(v > 0 ? "+" : "") + v.toFixed(0) + "%", color: v > 0 ? C.green : C.red};
+}
+
+export function SectorDarkPoolPanel({allItems, mktcapData, onJumpTo}){
   const [expandedSector, setExpandedSector] = useState(null);
+  const [period, setPeriod] = useState("window");
+  const [flows, setFlows] = useState(null);
+  const [flowsErr, setFlowsErr] = useState(null);
+  const [flowsLoading, setFlowsLoading] = useState(false);
+
+  // Server rollup — only fetched when a fixed period is selected, so the
+  // default render costs no extra request.
+  useEffect(() => {
+    if (period === "window") { setFlowsErr(null); return; }
+    let alive = true;
+    setFlowsLoading(true);
+    setFlowsErr(null);
+    fetch(`/api/darkpool/sector-flows?period=${encodeURIComponent(period)}&topSectors=12&topSubsectors=6`)
+      .then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
+      .then(d => { if (alive) { setFlows(d); setFlowsLoading(false); } })
+      .catch(e => { if (alive) { setFlowsErr(e.message); setFlowsLoading(false); } });
+    return () => { alive = false; };
+  }, [period]);
 
   // Rebuild sector data from filtered allItems (respects global cap filter).
   // Store the FULL item objects (not just ticker/notional) so the expanded
@@ -1264,10 +1309,143 @@ function SectorDarkPoolPanel({allItems, mktcapData, onJumpTo}){
 
   const maxN = useMemo(() => Math.max(...sectors.map(s => s.notional), 1), [sectors]);
 
+  const srvSectors = (flows && flows.sectors) || [];
+  const srvMaxN = useMemo(
+    () => Math.max(...srvSectors.map(s => s.notional || 0), 1), [srvSectors]);
+
+  const header = (
+    <div style={{display:"flex", justifyContent:"space-between", alignItems:"center",
+      marginBottom:10, gap:10, flexWrap:"wrap"}}>
+      <div style={{fontSize:10, fontWeight:700, letterSpacing:"0.12em", color:C.tx3,
+        textTransform:"uppercase"}}>Dark Pool by Sector</div>
+      <div style={{display:"flex", gap:4}}>
+        {_SECTOR_PERIODS.map(p => (
+          <button key={p.id} onClick={() => { setPeriod(p.id); setExpandedSector(null); }}
+            title={p.id === "window"
+              ? "Sectors inside the dates and cap filter selected above"
+              : `Fixed ${p.label} window (trading sessions), compared with the ${p.label} before it`}
+            style={{
+              background: period === p.id ? C.bg3 : "transparent",
+              color: period === p.id ? C.amber : C.tx3,
+              border:`1px solid ${period === p.id ? C.bdr2 : C.bdr}`,
+              borderRadius:4, padding:"3px 9px", fontSize:10, fontWeight:700,
+              letterSpacing:"0.06em", cursor:"pointer", minHeight:24,
+            }}>{p.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+
+  // ── fixed-period view (server rollup — same source as the Discord card) ──
+  if (period !== "window") {
+    const funds = (flows && flows.funds) || null;
+    const uncl = (flows && flows.unclassified) || null;
+    return (
+      <div style={{background:C.bg2, border:`1px solid ${C.bdr}`, borderRadius:8, padding:"16px 18px"}}>
+        {header}
+        <div style={{fontSize:10, color:C.tx3, marginBottom:10, lineHeight:1.5}}>
+          Notional <strong style={{color:C.tx2}}>traded</strong> by sector — a dark pool print is a
+          cross, not a buy or a sell. Δ compares this {period} with the {period} before it.
+          Funds are held out of the ranking.
+        </div>
+        {flowsLoading && <div style={{fontSize:12, color:C.tx3}}>Loading {period}…</div>}
+        {flowsErr && <div style={{fontSize:12, color:C.red}}>Couldn't load sector flows: {flowsErr}</div>}
+        {!flowsLoading && !flowsErr && srvSectors.length === 0 &&
+          <div style={{fontSize:12, color:C.tx3}}>No classified sector flow in this window</div>}
+
+        {!flowsLoading && !flowsErr && srvSectors.map(s => {
+          const pct = Math.max((s.notional / srvMaxN) * 100, 2);
+          const tag = pctTag(s.change);
+          const isExpanded = expandedSector === s.sector;
+          const subs = s.subsectors || [];
+          return (
+            <div key={s.sector} style={{marginBottom: isExpanded ? 14 : 8}}>
+              <div onClick={() => setExpandedSector(isExpanded ? null : s.sector)}
+                title={isExpanded ? `Click to hide subsectors in ${s.sector}`
+                                  : `Click to expand subsectors in ${s.sector}`}
+                style={{cursor:"pointer", padding: isExpanded ? "4px 6px" : "0",
+                  margin: isExpanded ? "0 -6px" : "0",
+                  background: isExpanded ? C.bg3 : "transparent",
+                  borderRadius:4, transition:"background 0.15s"}}>
+                <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:2}}>
+                  <div style={{display:"flex", alignItems:"center", gap:6, minWidth:0}}>
+                    <span style={{fontSize:10, color:C.tx3, width:10, display:"inline-block"}}>{isExpanded ? "▼" : "▶"}</span>
+                    <span style={{fontSize:11, fontWeight:600, color:C.tx}}>{s.sector}</span>
+                    <span style={{fontSize:10, color:C.tx3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap"}}>
+                      {(s.topTickers || []).slice(0,3).map(t => t.t).join(" · ")}
+                    </span>
+                  </div>
+                  <div style={{display:"flex", alignItems:"center", gap:8, flexShrink:0}}>
+                    <span style={{fontSize:10, color:C.tx3}} title={`${s.tickers} tickers · ${s.prints} prints`}>{s.tickers}</span>
+                    <span style={{fontSize:10, fontWeight:700, color:tag.color,
+                      fontFamily:"'Instrument Sans','SF Pro Display',system-ui,sans-serif", minWidth:42, textAlign:"right"}}
+                      title={`vs the prior ${period}: ${fmt(s.priorNotional)}`}>{tag.text}</span>
+                    <span style={{fontSize:10, color:C.tx3, minWidth:30, textAlign:"right"}}
+                      title="share of single-name (non-fund) dark pool flow">{(s.share || 0).toFixed(0)}%</span>
+                    <span style={{fontSize:10, fontWeight:700, color:C.cyan,
+                      fontFamily:"'Instrument Sans','SF Pro Display',system-ui,sans-serif", minWidth:52, textAlign:"right"}}>
+                      {fmt(s.notional)}
+                    </span>
+                  </div>
+                </div>
+                <div style={{width:"100%", height:4, background:C.bdr, borderRadius:2, overflow:"hidden"}}>
+                  <div style={{width:pct+"%", height:"100%", background:tag.color, borderRadius:2, opacity:0.7, transition:"width 0.4s"}}/>
+                </div>
+              </div>
+              {isExpanded && (
+                <div style={{marginTop:8, padding:"8px 10px", background:C.bg3+"40",
+                  borderLeft:`2px solid ${C.amber}`, borderRadius:4}}>
+                  <div style={{fontSize:10, color:C.tx3, marginBottom:6, letterSpacing:"0.05em"}}>
+                    Subsectors in {s.sector} · share is of {s.sector}, not of the market
+                  </div>
+                  {subs.length === 0 && <div style={{fontSize:11, color:C.tx3}}>No subsector detail</div>}
+                  {subs.map(sub => {
+                    const stag = pctTag(sub.change);
+                    return (
+                      <div key={sub.industry} style={{display:"flex", justifyContent:"space-between",
+                        alignItems:"center", gap:8, padding:"3px 0", fontSize:11}}>
+                        <span style={{color:C.tx2, minWidth:0, overflow:"hidden",
+                          textOverflow:"ellipsis", whiteSpace:"nowrap"}}>{sub.industry}</span>
+                        <span style={{display:"flex", alignItems:"center", gap:8, flexShrink:0}}>
+                          <span style={{fontSize:10, color:C.tx3}}>
+                            {(sub.topTickers || []).slice(0,3).map(t => t.t).join(" · ")}
+                          </span>
+                          <span style={{fontSize:10, fontWeight:700, color:stag.color, minWidth:42, textAlign:"right"}}>{stag.text}</span>
+                          <span style={{fontSize:10, color:C.tx3, minWidth:30, textAlign:"right"}}>{(sub.share || 0).toFixed(0)}%</span>
+                          <span style={{fontSize:10, fontWeight:700, color:C.cyan, minWidth:52, textAlign:"right"}}>{fmt(sub.notional)}</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {!flowsLoading && !flowsErr && funds && (
+          <div style={{marginTop:12, paddingTop:10, borderTop:`1px solid ${C.bdr}`,
+            display:"flex", justifyContent:"space-between", alignItems:"center",
+            gap:8, fontSize:10, color:C.tx3, flexWrap:"wrap"}}>
+            <span title="Index and sector ETFs — excluded from the sector ranking because the feed gives funds a bogus GICS sector">
+              Funds &amp; Index <strong style={{color:C.cyan}}>{fmt(funds.notional)}</strong>
+              {" "}<span style={{color:pctTag(funds.change).color}}>({pctTag(funds.change).text})</span>
+            </span>
+            {uncl && uncl.notional > 0 && (
+              <span title="Equities the feed ships with no sector at all">
+                Unclassified <strong style={{color:C.tx2}}>{fmt(uncl.notional)}</strong>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── window view (unchanged: the page's own dates + cap filter) ───────────
   return (
     <div style={{background:C.bg2, border:`1px solid ${C.bdr}`, borderRadius:8, padding:"16px 18px"}}>
-      <div style={{fontSize:10, fontWeight:700, letterSpacing:"0.12em", color:C.tx3,
-        textTransform:"uppercase", marginBottom:10}}>Dark Pool by Sector</div>
+      {header}
       {sectors.length === 0 && <div style={{fontSize:12, color:C.tx3}}>No sector data available</div>}
       {sectors.map(s => {
         const pct = Math.max((s.notional / maxN) * 100, 2);

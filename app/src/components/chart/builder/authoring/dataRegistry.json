@@ -1,0 +1,238 @@
+{
+  "description": "D1 (plan-beat-deepvue 2026-12-12) - THE ONE DATA REGISTRY. Every source an indicator can read, declared once and read by BOTH languages: api/services/data_registry.py (the door's self-check, alerts, scans, backtests) and app/src/components/chart/engine/dataRegistry.js (the chart and the browser door). Each source names the reads it answers (`reads`: bar = the chart's own bars, bar.symbol, bar.tf, bar.data), the vocabulary families it owns (`families`, every family of engine/ast/formulaDataReads*.json is owned by exactly one source, railed), its chart timeframes, its history, whether it carries extended hours, its known gaps, its last verification (date, against what, agreement percent, the bar it must meet) and the sentences a reply carries (`caveat`) or a refusal says (`refusal`). A read that maps to no source, or that a source's coverage does not reach, is REFUSED BY NAME before the program runs; a read inside it carries the source's caveat. Per-read timeframes of a bar.data id stay the vocabulary's own `charts` (never restated here). The other-symbol bounds stay crossContext.json's (tickerPattern, ambiguousBare, maxOtherSymbols, scriptTimeframes); the index rows here must be a subset of ambiguousBare (railed). `verification` is updated only by tools/data_agreement_nightly.py --update-registry (D3) or a hand edit citing its evidence; a source whose last agreement is below its `bar` is APPROXIMATE (its caveat says so) and never silently exact.",
+  "version": 1,
+  "timeframes": {
+    "intraday": ["1", "5", "15", "30", "60", "120", "240"],
+    "daily": ["D", "W", "M"],
+    "aliases": {"1D": "D", "1W": "W", "1M": "M", "D1": "D", "W1": "W", "M1": "M"}
+  },
+  "sources": [
+    {
+      "id": "bars.daily",
+      "label": "daily, weekly and monthly bars",
+      "reads": ["bar", "bar.symbol"],
+      "timeframes": ["D", "W", "M"],
+      "extendedHours": false,
+      "history": "from the listing's first session the vendor holds",
+      "gaps": [
+        "PBK is held on a pre-split basis",
+        "about 23 tickers have a newest bar several sessions old"
+      ],
+      "verification": {"date": "2026-12-12", "against": "TradingView captures (tests/fixtures/vendor/harness)", "sample": 66, "agreement": 100.0, "bar": 99.0, "metric": "charts exact in session"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "bars.intraday",
+      "label": "intraday bars (1, 5, 15, 30, 60, 120 and 240 minutes)",
+      "reads": ["bar", "bar.symbol"],
+      "timeframes": ["1", "5", "15", "30", "60", "120", "240"],
+      "extendedHours": true,
+      "history": "per timeframe, at most: 1m 60 days, 5m 365 days, 15m / 30m / 60m 3,200 days (bars_fetch max_lookback)",
+      "historyCeilingDays": {"1": 60, "5": 365, "15": 3200, "30": 3200, "60": 3200},
+      "derived": "1m, 5m and 15m are the vendor's aggregates; 30m and 60m are resampled from stored bars; 120m and 240m are built on the chart's own grid",
+      "gaps": [
+        "about 160 tickers have no provider intraday bars at all (the ffseed ABSENT ledger names them)",
+        "volume includes odd lots: ours / TradingView about 1.38x on 15m RDDT",
+        "15m RDDT: every-bar match 88.5% and last close 97.0% (coverage 99%, price 99.5%)"
+      ],
+      "verification": {"date": "2026-12-11", "against": "TradingView capture vw-bar-counters-rddt-15-2026-09-30 (storeIntradayAgreement)", "sample": 1, "agreement": 88.5, "bar": 99.0, "metric": "every-bar match, 15m"},
+      "caveat": "Intraday bars are approximate against TradingView's: on the last check (15-minute RDDT, 2026-12-11) 88.5% of bars matched exactly and the last close matched 97.0% of sessions, and intraday volume includes odd lots (about 1.38x TradingView's).",
+      "refusal": "{symbol} has no intraday bars in UCT's store (the provider holds none for it), so a read of it on a {tf} chart is not computed rather than drawn from nothing."
+    },
+    {
+      "id": "bars.extended_hours",
+      "label": "extended-hours bars (bar.session.regular false)",
+      "reads": ["bar.session"],
+      "timeframes": ["1", "5", "15", "30", "60"],
+      "extendedHours": true,
+      "history": "as bars.intraday",
+      "gaps": ["not graded against TradingView's extended-hours bars"],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": 99.0, "metric": "every-bar match, extended hours"},
+      "caveat": "Extended-hours bars have not been checked against TradingView's, so pre- and post-market values are unverified.",
+      "refusal": ""
+    },
+    {
+      "id": "bars.higher_timeframe",
+      "label": "a higher timeframe's last closed period (bar.tf, bar.symbol's third argument)",
+      "reads": ["bar.tf"],
+      "timeframesFrom": "crossContext.scriptTimeframes",
+      "extendedHours": false,
+      "history": "as the chart's own bars",
+      "gaps": [
+        "closed periods only: no look-ahead or offset forms",
+        "no same-timeframe pass-through"
+      ],
+      "verification": {"date": null, "against": "the contract's closed-period rule (crossContext.json)", "sample": 0, "agreement": null, "bar": null, "metric": "rule, not a measurement"},
+      "caveat": "",
+      "refusal": "{tf} is not a timeframe a JavaScript indicator reads ({allowed}, the last closed period), so it is not computed."
+    },
+    {
+      "id": "bars.daily_on_intraday",
+      "label": "the last finished day on an intraday chart (bar.tf('D'))",
+      "reads": ["bar.tf"],
+      "timeframes": ["D"],
+      "chartTimeframes": ["1", "5", "15", "30", "60", "120", "240"],
+      "extendedHours": false,
+      "history": "as bars.daily",
+      "gaps": ["the last FINISHED day only, never today's forming day"],
+      "verification": {"date": null, "against": "U-DAILY daily-read supply rails", "sample": 0, "agreement": null, "bar": null, "metric": "rule, not a measurement"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "bars.other_symbol",
+      "label": "another US listing's bars (bar.symbol)",
+      "reads": ["bar.symbol"],
+      "timeframes": ["1", "5", "15", "30", "60", "120", "240", "D", "W", "M"],
+      "maxFrom": "crossContext.maxOtherSymbols",
+      "extendedHours": false,
+      "history": "as the listing's own bars",
+      "gaps": [
+        "aligned by session; a bar the other symbol lacks is empty, never carried forward",
+        "index letters are refused: their ETF stands in (see index)"
+      ],
+      "verification": {"date": "2026-09-30", "against": "TradingView capture vw-other-symbol-rddt-1d-2026-09-30 (bare SPY = AMEX:SPY on 634 of 634 bars)", "sample": 634, "agreement": 100.0, "bar": 99.0, "metric": "bars equal, daily"},
+      "caveat": "",
+      "refusal": "{symbol} is a spelling the bar store cannot hold (a US ticker of 1 to 5 letters, or a class share such as BRK.B), so it is not computed."
+    },
+    {
+      "id": "index",
+      "label": "market indexes",
+      "reads": ["bar.symbol", "bar.data"],
+      "families": ["index"],
+      "timeframes": ["D", "M"],
+      "extendedHours": false,
+      "history": "the index's daily bars as UCT's index chart holds them",
+      "indexes": {
+        "SPX": {"name": "the S&P 500 index", "dataRead": "INDEX:SPX", "standIn": "SPY", "gaps": []},
+        "NDX": {"name": "the Nasdaq-100 index", "dataRead": "INDEX:NDX", "standIn": "QQQ", "gaps": ["the owner reports a Nasdaq-100 intraday feed difference; not measured yet"]},
+        "RUT": {"name": "the Russell 2000 index", "dataRead": "INDEX:RUT", "standIn": "IWM", "gaps": []},
+        "DJI": {"name": "the Dow Jones Industrial Average", "dataRead": "INDEX:DJX", "standIn": "DIA", "gaps": ["UCT stores the Dow as Cboe's DJX, the average divided by 100"], "dataCaveat": "INDEX:DJX is Cboe's DJX, the Dow Jones Industrial Average divided by 100, not the Dow's own level."},
+        "DJX": {"name": "Cboe's Dow index (the Dow divided by 100)", "dataRead": "INDEX:DJX", "standIn": "DIA", "gaps": ["DJX is the Dow divided by 100, not the Dow's own level"], "dataCaveat": "INDEX:DJX is Cboe's DJX, the Dow Jones Industrial Average divided by 100, not the Dow's own level."},
+        "VIX": {"name": "the Cboe Volatility Index", "dataRead": "CBOE:VIX", "standIn": null, "gaps": ["VIX 60-minute bars had stray rows on the 2026-11-26 holiday"]},
+        "VXN": {"name": "the Cboe Nasdaq-100 Volatility Index", "dataRead": "CBOE:VXN", "standIn": null, "gaps": []},
+        "XSP": {"name": "the Mini-S&P 500 index", "dataRead": null, "standIn": "SPY", "gaps": []}
+      },
+      "gaps": ["indexes are served as daily UCT data reads (bar.data), not as bar.symbol; intraday index bars are not served to indicators"],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": 99.0, "metric": "every-bar match, daily"},
+      "caveat": "",
+      "refusal": "{symbol} is {name}, which an indicator does not read as another symbol's bars{dataRead}{standIn}; it is not computed."
+    },
+    {
+      "id": "options",
+      "label": "options figures (open interest, put/call, implied volatility)",
+      "reads": ["bar.data"],
+      "match": "^(EV-(FOC|FOR|FIV|FOP)-|UCTPC$)",
+      "timeframes": ["D", "W", "M"],
+      "extendedHours": false,
+      "history": "from the day UCT began recording each figure",
+      "gaps": ["no per-read check against a source"],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": 99.0, "metric": "every-session match"},
+      "caveat": "Options figures (open interest, put/call, implied volatility) are UCT's recorded values and have not been checked against a source read by read.",
+      "refusal": ""
+    },
+    {
+      "id": "earnings_financials",
+      "label": "earnings, estimates, financials, dividends and splits",
+      "reads": ["bar.data"],
+      "families": ["financial", "earnings", "splits", "dividends"],
+      "timeframes": ["D", "W", "M"],
+      "extendedHours": false,
+      "history": "point in time: each figure from the session it became public",
+      "estimateMatch": "^EV-F(EN|PT)-",
+      "gaps": [
+        "report date versus session-after anchoring is open (H12)",
+        "financial figures are dated by session, so they are not served on intraday charts"
+      ],
+      "verification": {"date": null, "against": "data_catalogue point-in-time rails", "sample": 0, "agreement": null, "bar": null, "metric": "rule, not a measurement"},
+      "caveat": "",
+      "estimateCaveat": "Analysts' estimates and price targets are forecasts, not reported figures.",
+      "dataTimeframeRefusal": "{id} is served on daily, weekly and monthly charts only (a figure is dated by the session it became public), so on a {tf} chart it is not computed."
+    },
+    {
+      "id": "screener",
+      "label": "UCT screener columns read on the chart's symbol",
+      "reads": ["bar.data"],
+      "families": ["uct_screener_symbol"],
+      "timeframes": ["D"],
+      "extendedHours": false,
+      "history": "from the day the screener history archive began",
+      "gaps": [],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": null, "metric": "archive, not a measurement"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "breadth",
+      "label": "market breadth, universe and volume breadth",
+      "reads": ["bar.data"],
+      "families": ["breadth", "breadth_library", "uct_breadth", "mi_breadth", "mi_mcclellan", "uct_volume_breadth", "uct_universe_symbol"],
+      "timeframes": ["D"],
+      "extendedHours": false,
+      "history": "from the day UCT's record of each series began, each session over that session's own members",
+      "gaps": [
+        "UCT's own counts, which differ from the exchanges' official figures",
+        "not served: exchange new highs minus new lows, TICK, S&P-500-only breadth, Nasdaq-100 percent-above"
+      ],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": null, "metric": "own counts, not a measurement"},
+      "caveat": "Breadth series are UCT's own counts, which differ from the exchanges' official figures.",
+      "dataTimeframeRefusal": "{id} is a breadth series UCT holds one value per session for, so on a {tf} chart it is not computed."
+    },
+    {
+      "id": "economic",
+      "label": "economic and FRED series",
+      "reads": ["bar.data"],
+      "families": ["econ", "econ_fred", "fred"],
+      "timeframes": ["D", "W", "M"],
+      "extendedHours": false,
+      "history": "each value from the session after it was published (ALFRED vintages for FRED:)",
+      "gaps": ["the econ rebuild has not been run"],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": null, "metric": "vintages, not a measurement"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "market_indicators",
+      "label": "positioning, sentiment and volatility series",
+      "reads": ["bar.data"],
+      "families": ["mi_positioning", "mi_sentiment", "mi_volatility"],
+      "timeframes": ["D", "W", "M"],
+      "extendedHours": false,
+      "history": "each value as of its publication",
+      "gaps": [],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": null, "metric": "publication, not a measurement"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "crypto",
+      "label": "crypto daily bars",
+      "reads": ["bar.data"],
+      "families": ["crypto"],
+      "timeframes": ["D"],
+      "extendedHours": false,
+      "history": "the vendor's daily bars",
+      "gaps": [],
+      "verification": {"date": null, "against": "none yet", "sample": 0, "agreement": null, "bar": null, "metric": "none"},
+      "caveat": "",
+      "refusal": ""
+    },
+    {
+      "id": "member_own",
+      "label": "the member's own series (MY:)",
+      "reads": ["bar.data", "bar.symbol"],
+      "match": "^MY:",
+      "timeframes": ["1", "5", "15", "30", "60", "120", "240", "D", "W", "M"],
+      "extendedHours": false,
+      "history": "the member's own records",
+      "gaps": ["private: never read by alerts, scans or backtests (member_own_data)"],
+      "verification": {"date": null, "against": "the member's own records", "sample": 0, "agreement": null, "bar": null, "metric": "own data"},
+      "caveat": "",
+      "refusal": ""
+    }
+  ],
+  "dataTimeframeRefusal": "{id} is served on {charts} charts only, so on a {tf} chart it is not computed.",
+  "unknownRead": "{id} is not a data source UCT serves to indicators (it is in no source of the data registry), so it is not computed.",
+  "approximate": "{label} last agreed {agreement}% with {against} on {date}, below the {bar}% bar, so values from it are approximate."
+}

@@ -2852,7 +2852,10 @@ def test_the_propose_route_is_MOUNTED_and_PAID_GATED_like_every_other(app, conci
     # 2026-11-29 (H13): 33 -> 36 with the three bar-comment routes; (G15 find more like this): 36 -> 38 with `GET` and `POST /{def_id}/find-more`, moved with their siblings.
     # 2026-12-02 (review of #3762, L11): 38 -> 39 with `GET /script-lane` (is changing a script by asking open here).
     # 2026-12-09 (E4 named versions): 39 -> 40 with `PUT /{def_id}/versions/{version}/label` (the owner names a saved version).
-    assert len(routes) == 40
+    # 2026-12-12 (version history and undo): 40 -> 41 with `POST /{def_id}/versions/{version}/restore`.
+    # 2026-12-12 (a member's indicator as a scan condition): 41 -> 46 with `GET`/`POST /scans`,
+    # `DELETE /scans/{scan_id}`, `POST /scans/run` and `GET /scans/run/{job_id}`.
+    assert len(routes) == 46
     propose = [r for r in routes if r.path.endswith("/propose")]
     assert len(propose) == 1 and propose[0].methods == {"POST"}
     assert router_mod.require_paid in [d.call for d in propose[0].dependant.dependencies]

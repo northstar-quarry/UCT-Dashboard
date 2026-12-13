@@ -3703,6 +3703,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
             textColumn: markerSpec.textFrom
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
+            // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
+            atColumn: markerSpec.at
+              ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
           })))
         }
       }

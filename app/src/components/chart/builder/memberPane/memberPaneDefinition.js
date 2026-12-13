@@ -3177,6 +3177,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       hidden: true,
       // `colourFor` (a colour column) or `ohlcFor` (a candle's price column): which output it holds.
       [tag]: outputIndex,
+      // ⭐ (2026-12-12) and so it has no colour or width SETTING of its own ("out4 colour" named a key no member knows):
+      // the row that draws with it keeps its settings. Written as themselves (`buildDefinition`), read back settingless
+      // when the saved indicator is reopened (`paletteInputs.isSettinglessColumn`).
+      settingless: true,
+      color: WITHHELD_COLOUR_INK,
+      width: 1,
     })
     return key
   }
@@ -3391,6 +3397,37 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const levelPlan = hlineGuides((t.presentation || {}).levels, {
     version: t.version, neutralInk: WITHHELD_COLOUR_INK, withAlphaByte,
     bindInput: (entry) => runtimeLevelInputKey(entry, runDocInputs),
+  })
+  // ⭐⭐ (2026-12-12, alerts that fire when the chart says) EACH `alertcondition` IS CARRIED AS A HIDDEN COLUMN: ruling D1
+  // still holds (it is never DRAWN, `hidden: true`), but it is the alert a Pine author declares, and a document that did
+  // not carry it gave the server nothing to offer (`alert_user_series.drawn_signal` types it as a signal from
+  // `meta.runtimeOutputSignature`). Minted after every drawn and colour column, so no existing key moves; labelled with the
+  // condition's own title (the host translation's row of the same ordinal), held to the chart by
+  // `tests/test_alert_chart_parity.py` (the Pine case).
+  const hostConditions = ((t && t.outputs) || []).filter((o) => o && o.kind === 'alertcondition')
+  let conditionOrd = 0
+  ;(probe.outputs || []).forEach((ro, outputIndex) => {
+    if (!ro || ro.call !== 'alertcondition') return
+    const host = hostConditions[conditionOrd]
+    conditionOrd += 1
+    const key = keyAt(Math.max(drawnRows.length, 1) + colourRows.length)
+    outputs[key] = outputIndex
+    colourRows.push({
+      key,
+      label: String((host && host.title) || `Alert condition ${conditionOrd}`).slice(0, 60),
+      source: '0',
+      ast: { type: 'num', value: 0 },
+      mode: repaint.mode,
+      readback: '',
+      style: 'line',
+      hidden: true,
+      // ⭐ (2026-12-12) never drawn, so it has no colour or width SETTING (`builderInputs.chromeInputsFor` skips a
+      // settingless row; `buildDefinition` writes these two as themselves, and `paletteInputs.isSettinglessColumn`
+      // reads them back as settingless when the saved indicator is opened again)
+      settingless: true,
+      color: WITHHELD_COLOUR_INK,
+      width: 1,
+    })
   })
   let definition
   try {

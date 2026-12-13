@@ -235,6 +235,14 @@ REGISTER: dict[tuple, tuple] = {
         "scored closes decides whether to leave it unrated for a session. It never "
         "rescales a price; the bars_sanitize and bars_split_repair rows remain the "
         "only rescale sites."),
+    # (2026-12-13, #5199) the device-pack builder asks the same one detector READ-ONLY as its split guard: an
+    # intraday window whose rows are not all on one declared split basis is left out of the pack (the server answers).
+    ("api/services/ffseed.py", ADJUSTMENT_APPLIED): (
+        OUTSIDE,
+        "the device-pack builder's split guard: intraday_unadjusted_splits() over a symbol's packed window "
+        "(cached split metadata, no vendor call) leaves a window showing an unapplied declared split out of that "
+        "timeframe's pack. It never rescales a price or writes bars; the bars_sanitize, bars_split_repair and "
+        "intraday_split_heal rows remain the only rescale sites."),
     ("api/services/rs_evidence/job.py", ADJUSTMENT_APPLIED): (
         OUTSIDE,
         "the RS evidence job's split guard: unadjusted_splits() finds the "
@@ -296,6 +304,11 @@ REGISTER: dict[tuple, tuple] = {
         OUTSTANDING, "the daily-hole repair WRITES the vendor's adjusted daily bars of the sessions the store lacks, only "
                      "where our closes and the vendor's agree on both sides of the hole (one basis), any other ticker refused "
                      "by name; the rows then carry that basis unlabelled, the same label debt as bars_fetch. CP7's label."),
+    ("api/services/ffseed_preopen.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the pre-open re-read reads the vendor's ADJUSTED whole-market daily only to find which stored "
+                     "daily bars of the as-of session differ, then WRITES the vendor's adjusted daily bar of that session "
+                     "through the daily-hole repair's read (get_agg_bars), the store's one basis; the rows carry it "
+                     "unlabelled, the same label debt as bars_fetch. CP7's label."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "

@@ -6,6 +6,7 @@ report, and the record showed no estimates at all.
 from __future__ import annotations
 
 from datetime import date
+from datetime import timedelta as _td
 
 import pytest
 
@@ -56,6 +57,12 @@ def test_it_reads_once_a_day_and_a_silent_finnhub_changes_nothing():
     silent, _ = _weeks({})
     assert ece.refresh(TODAY, fetch=silent, sleep=lambda s: None)["kept"] is False
     assert ece.next_report("ARGX", TODAY)["date"] == "2026-12-15"
+
+
+def test_last_nights_late_read_does_not_skip_tonights():
+    store.put(ece._DONE, "*", {"day": (TODAY - _td(days=1)).isoformat()}, 9e6)   # read 19 hours ago
+    fetch, asked = _weeks({"2026-12-12": [_row("ARGX", "2026-12-15")]})
+    assert ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)["companies"] == 1
 
 
 def test_a_report_that_has_passed_is_not_an_estimate():

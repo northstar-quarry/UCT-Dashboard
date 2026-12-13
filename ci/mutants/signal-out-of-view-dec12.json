@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a signal further back than the chart first shows is said to be.",
+ "mutants": [
+  {
+   "id": "SV-1",
+   "mutant": "a signal in view is called out of view",
+   "file": "api/services/door_self_verify.py",
+   "from": "all(e.get(\"back\", 0) >= first for e in said if e[\"count\"])",
+   "to": "True",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "further_back_than_the_chart_first_shows"
+  },
+  {
+   "id": "SV-2",
+   "mutant": "the first view is a number of our own",
+   "file": "api/services/door_self_verify.py",
+   "from": "\"60\": 65, \"D\": 126",
+   "to": "\"60\": 150, \"D\": 126",
+   "rail": "python -m pytest -q tests/test_door_self_verify.py",
+   "expectRed": "first_view_is_the_charts_own"
+  }
+ ]
+}

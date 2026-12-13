@@ -8,7 +8,7 @@
 // or a worker can call `fetch` with the member's session. QuickJS cannot.
 // This file is the run alone: the page loads its QuickJS in `jsSandbox.js`, the background worker in `jsWorker.js`.
 import { PRELUDE } from './prelude.js'
-import { scriptReadPlan, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
+import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
 import { barTimeMs } from './packBars.js'
 import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
@@ -91,13 +91,15 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
           const key = vm.getString(keyHandle)
           calls += 1
           let ans
-          if (!allowed.has(key) || calls > allowed.size) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }
+          // (2026-12-13) a read k closed periods back (`|k`) is allowed where its declared read is
+          const parsed = parseReadKey(key)
+          if (!parsed || !allowed.has(parsed.base) || calls > allowed.size * (SCRIPT_READ_BACK_MAX + 1)) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }
           else {
             try { ans = reads.read(key) } catch (err) { ans = { guard: (err && err.guard) || 'script:runtime', message: String((err && err.message) || err) } }
             ans = ans || { guard: 'script:runtime', message: `the read ${key} could not be computed` }
           }
           if (!Array.isArray(ans.v)) { readRefusal = readRefusal || { guard: ans.guard, message: ans.message }; return vm.newString('{}') }
-          return vm.newString(JSON.stringify({ v: ans.v }))
+          return vm.newString(JSON.stringify(ans.pending ? { v: ans.v, pending: 1 } : { v: ans.v }))
         } finally {
           hostMs += Date.now() - t0
         }
@@ -144,7 +146,10 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     for (const [k, col] of Object.entries(parsed.columns || {})) {
       columns[k] = Float64Array.from(col, (v) => (typeof v === 'number' ? v : NaN))
     }
-    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [] }
+    // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
+    // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
+    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+      alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
     vm.dispose()
     runtime.dispose()

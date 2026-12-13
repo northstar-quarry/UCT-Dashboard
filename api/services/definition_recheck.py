@@ -158,9 +158,16 @@ class NotComputable(Exception):
         self.sentence = sentence
 
 
-def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str) -> tuple:
-    """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane, default inputs.
-    RAISES ``NotComputable`` when no output can be computed."""
+def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str,
+                    params: Optional[Mapping[str, Any]] = None,
+                    outputs: Optional[Sequence[str]] = None) -> tuple:
+    """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane.
+    RAISES ``NotComputable`` when no output can be computed.
+
+    ``params`` (2026-12-12, plan item 4): the member's settings, as an alert row stores them (``params_json``), handed
+    to every value function exactly as the alert lane hands them (``call_series``): the chart's settings, not the
+    author's defaults. ``None`` is the defaults (what H8's re-check fingerprints). ``outputs``: compute only these
+    (a scan or a column names the outputs it reads; the rest are not run)."""
     from api.services import alert_user_series as aus
     from api.services import user_definitions
     definition = row.get("definition") or {}
@@ -218,10 +225,14 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
                                 "last night's window (a late feed fills in, a series revises)")
                 continue
             fns.append((key, fn))
+    if outputs is not None:
+        wanted = {str(o) for o in outputs}
+        fns = [(k, fn) for k, fn in fns if k in wanted]
+        skipped = {k: v for k, v in skipped.items() if k in wanted}
     columns: Dict[str, list] = {}
     for key, fn in fns:
         try:
-            col = aus.call_series(fn.column, list(bars), {}, tf=tf, sym=sym)
+            col = aus.call_series(fn.column, list(bars), dict(params or {}), tf=tf, sym=sym)
         except Exception as exc:  # noqa: BLE001 -- a refusal or a failure is named, never read as "unchanged"
             skipped[key] = str(getattr(exc, "sentence", "") or exc)[:300] or type(exc).__name__
             continue

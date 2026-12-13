@@ -20,6 +20,7 @@ The browser mirrors this detector to show the right count (`authoring/codePaste.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Optional
 
@@ -114,6 +115,24 @@ CONVERTED_LINE = ("Converted from your TradingView script into a native UCT indi
 #: offered beside a paste opened as written (the member can ask for the native build in one line)
 CONVERT_OFFER = ("Want it as a native UCT indicator you can edit instead? Paste it again with \"convert\" in front, and "
                  "I'll rebuild it and list every substitution.")
+
+# ── ⛔⛔ (2026-12-12) AN UNPROVEN CONVERSION IS NOT SHOWN ────────────────────────────────────────────────────────────────
+# The conversion above drew the model's JavaScript rebuild on the member's chart with "not checked against TradingView's
+# values" beside it: values nobody had compared, on a chart. The rule since: a translated value reaches a member only
+# where it is PROVEN equal to UCT's Pine engine or TradingView, output by output (`api/services/pine_translate.py`, PR
+# #5163, dark). Until that proof serves conversions, the conversion is REFUSED BY NAME (`CONVERT_HELD`), the paste is
+# answered as it was before H07 (opened as written, or rewritten by the Pine script turn), and the conversion is no
+# longer offered. `PINE_CONVERT_UNPROVEN=allow` (and only that value) is the way back to the old behaviour.
+CONVERT_HELD_GATE = "pine:convert-unproven"
+CONVERT_UNPROVEN_ENV = "PINE_CONVERT_UNPROVEN"
+CONVERT_HELD = ("UCT does not rebuild a pasted Pine script as a native indicator yet: a rebuilt indicator is shown only "
+                "once each of its values is proven equal to TradingView's, and that check is not switched on. Your script "
+                "is answered as Pine instead.")
+
+
+def unproven_convert_allowed() -> bool:
+    """`PINE_CONVERT_UNPROVEN=allow`, read per call. Unset or any other value: an unproven conversion is refused."""
+    return os.environ.get(CONVERT_UNPROVEN_ENV, "").strip().lower() == "allow"
 
 
 # ── ⭐⭐ (2026-12-10, 600-idea eval set A, pine_edit-015) A PASTE THAT COMES WITH AN INSTRUCTION IS AN EDIT ──────────────

@@ -29,6 +29,7 @@ import functools
 import json
 import math
 import pathlib
+import re
 from typing import Any, Dict, List, Mapping, Optional
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
@@ -130,8 +131,32 @@ def script_reads(definition: Mapping[str, Any]) -> tuple:
     return _names(compute.get("symbols")), _names(compute.get("timeframes"))
 
 
-def read_key(sym: str, tf: str, field: str) -> str:
-    return f"{sym or ''}|{tf or ''}|{field}"
+def read_key(sym: str, tf: str, field: str, back: int = 0) -> str:
+    """``<sym>|<tf>|<field>``; a read ``back`` closed periods before the last one (2026-12-13) adds ``|<back>``
+    (``scriptReads.js::readKey``)."""
+    return f"{sym or ''}|{tf or ''}|{field}" + (f"|{back}" if back > 0 else "")
+
+
+def read_back_max() -> int:
+    """The most closed periods back one read reaches (``crossContext.json::scriptReadBackMax``)."""
+    return int(_cross_context()["scriptReadBackMax"])
+
+
+def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
+    """``{base, sym, tf, field, back}`` of a read key, or None (``scriptReads.js::parseReadKey``): ``base`` is the same read
+    at back 0, the key a declaration supplies."""
+    parts = str(key).split("|")
+    if len(parts) not in (3, 4):
+        return None
+    sym, tf, field = parts[0], parts[1], parts[2]
+    back = 0
+    if len(parts) == 4:
+        if not re.fullmatch(r"[1-9][0-9]*", parts[3]):
+            return None
+        back = int(parts[3])
+        if back > read_back_max() or not tf:
+            return None
+    return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
 
 
 def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
@@ -151,10 +176,13 @@ def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
     return out
 
 
-def read_tree(sym: str, tf: str, field: str) -> Dict[str, Any]:
+def read_tree(sym: str, tf: str, field: str, back: int = 0) -> Dict[str, Any]:
     """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``, except a daily read
-    (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement)."""
+    (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement). ``back``
+    (2026-12-13): ``tf(field[back], code)``, the offset on the period's own bars."""
     node: Dict[str, Any] = {"type": "series", "name": field}
+    if back > 0:
+        node = {"type": "offset", "value": back, "args": [node]}
     if tf == "D":
         if sym:
             node = {"type": "sym", "value": sym, "args": [node]}
@@ -167,24 +195,22 @@ def read_tree(sym: str, tf: str, field: str) -> Dict[str, Any]:
 
 
 def read_refusal(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
-    """Why the declared reads cannot be supplied at all, by the shared guard's name, or None."""
+    """Why the declared reads cannot be supplied at all, by the shared guard's name, or None.
+    ⭐⭐ D1 (2026-12-12) every declared read is asked of THE DATA REGISTRY (``data_registry.check_declaration``), the
+    same answer the chart gives (``engine/dataRegistry.js``): an index's letters name the UCT data read and the ETF that
+    stands in, a ``bar.data`` id no registry source owns is refused by name (``script:data-unknown``)."""
+    from api.services import data_registry
     symbols, timeframes = script_reads(definition)
-    if symbols:
+    data = _names((definition.get("compute") or {}).get("data"))
+    why = data_registry.refusal(data_registry.check_declaration(symbols, timeframes, data))
+    if why is None:
+        return None
+    if why.code == data_registry.FAN_OUT:
         from api.services import alert_user_series as aus
-        code = aus.cross_symbol_refusal(symbols)
-        if code == aus.OTHER_SYMBOL_FAN_OUT:
-            return ScriptRefused(code, "it reads %d other symbols (%s); one indicator may read at most %d"
-                                 % (len({aus.store_ticker(t) for t in symbols}), ", ".join(sorted(symbols)),
-                                    int(_cross_context()["maxOtherSymbols"])))
-        if code is not None:
-            return ScriptRefused(code, "it declares %s, a spelling the bar store cannot hold or that also names a "
-                                 "market index" % ", ".join(symbols))
-    allowed = list(_cross_context()["scriptTimeframes"])
-    bad = [t for t in timeframes if t not in allowed]
-    if bad:
-        return ScriptRefused(GUARD_TIMEFRAME, "it declares the timeframe %s; a JavaScript indicator reads %s"
-                             % (", ".join(bad), " or ".join(allowed)))
-    return None
+        return ScriptRefused(why.code, "it reads %d other symbols (%s); one indicator may read at most %d"
+                             % (len({aus.store_ticker(t) for t in symbols}), ", ".join(sorted(symbols)),
+                                int(_cross_context()["maxOtherSymbols"])))
+    return ScriptRefused(why.code, why.sentence)
 
 
 def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
@@ -207,11 +233,13 @@ def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
 #: previous one asked; past it every declared read is supplied at once for the last run
 MAX_READ_ROUNDS = 3
 #: the reader a round installs in the sandbox, over the reads already computed (no call into Python: the binding refuses
-#: a host call while a time limit is set). A key it does not hold is recorded in ``__uctNeed`` and answered with nothing.
+#: a host call while a time limit is set). A key it does not hold is recorded in ``__uctNeed`` and answered with an empty
+#: column marked pending (2026-12-13): the run stops at the end of that bar (``prelude.js``), so ONE round gathers every
+#: read a bar needs, never one read a round, and a round still costs one bar.
 _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
                  "function __uctHostRead(k) { k = String(k); "
                  "if (Object.prototype.hasOwnProperty.call(__uctData, k)) return JSON.stringify(__uctData[k]); "
-                 "__uctNeed.push(k); return '{}'; }")
+                 "if (__uctNeed.indexOf(k) < 0) __uctNeed.push(k); return '{\"v\":[],\"pending\":1}'; }")
 
 
 #: the chart's own default body of a label or box a script gave none (``objectDefaults.js``: Pine's blue)
@@ -271,7 +299,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     data: Dict[str, Any] = {}
 
     def supply(key: str) -> None:
-        if key not in allowed:
+        # (2026-12-13) a read k closed periods back (``|k``) is allowed where its declared read is
+        parsed = parse_read_key(key)
+        if parsed is None or parsed["base"] not in allowed:
             raise ScriptRefused(GUARD_READS_UNDECLARED, f"the script asked for a read it does not declare ({key})")
         try:
             ans = reads["read"](key)

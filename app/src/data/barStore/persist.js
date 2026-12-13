@@ -51,7 +51,7 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
@@ -406,8 +406,37 @@ export function createPersist({
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
   // the device client then never answers it from its recently-read cache with a copy no newer than that one.
   const _devRead = (p, tf, urgent, newerThan = null) => {
-    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf)
-    return DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    const r = !Number.isFinite(newerThan) ? (urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf))
+      : DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    // (2026-12-12, `dWaits`) the device has answered for this daily key, a copy or none
+    if (String(tf) === 'D') { const done = () => _dAnswer(p.sym); try { r?.then?.(done, done) } catch { done() } }
+    return r
+  }
+  /**
+   * ⭐ (2026-12-12, the extended-hours sweep: SF's daily chart drew a copy saved in this browser, then the device's copy joined
+   * and changed 77 candles by half-cents: the saved copy predated the server's 4-decimal history) A SAVED DAILY COPY WAITS
+   * FOR THE DEVICE'S ANSWER, the D twin of `_savedWm`. Where the device serves D and will be asked beside the saved copy
+   * (`_deviceMay`), the chart (useBarSnapshotBars) and the switch (prefetch.dailyCopyRefused) do not paint the saved copy
+   * until the device has answered for the symbol (a copy, which joins or replaces it by the rules below, or none): the
+   * device's copy is the server's own rows, proven that night, and a read is a few ms. ⛔ Never for a symbol the device names
+   * absent, a copy a chart already shows (the chart's rule), or a key released (`releaseWm`: NO ANSWER NEVER MEANS NO CHART).
+   */
+  const _dAnswered = new Set()
+  const _dAnswer = (sym) => {
+    const S = String(sym || '').toUpperCase()
+    if (!S || _dAnswered.has(S)) return
+    _dAnswered.add(S)
+    if (_dAnswered.size > 5000) _dAnswered.delete(_dAnswered.values().next().value)
+  }
+  const _dWaits = (key) => {
+    const p = parseKey(key)
+    if (!DEV || !p || p.window || p.tf !== 'D' || !_devKey(p) || deviceStoreKillSeen()) return false
+    if (_dAnswered.has(String(p.sym).toUpperCase())) return false
+    const s = registry.peek(key)
+    if (!s || s.restSeen || s.source === 'device' || s.deviceRows === true || _empty(s) || !_deviceMay(s)) return false
+    try { if (DEV.isAbsent?.(p.sym, 'D') === true) return false } catch { /* asked as any other */ }
+    const at = _wmReleased.get(key)
+    return !(at != null && now() - at < WM_RELEASE_MS)
   }
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
@@ -454,6 +483,15 @@ export function createPersist({
   const _savedHeld = (s) => {
     if (!s || s.restSeen || s.source === 'device' || _empty(s) || !isIntradayTf(s.tf)) return false
     return !_seen(s.key)
+  }
+  /** (2026-12-13) Does saved W / M copy `tail` (a decoded payload) end on an older period than the entry `held` (its newest
+   *  bar or forming bar)? The device copy's rule for superseding a saved one (reducer `_deviceOverSaved` 'wm'), asked the
+   *  other way round: a saved copy behind the device's never overwrites it. */
+  const _wmEndsBefore = (tail, held, tf) => {
+    const raw = tail?.bars?.length ? tail.bars[tail.bars.length - 1] : null
+    const last = raw ? normT(raw.t ?? raw.time, tf) : NaN
+    const top = Math.max(held.bars.length ? held.bars[held.bars.length - 1].t : -Infinity, held.developing ? held.developing.t : -Infinity)
+    return Number.isFinite(last) && last < top
   }
   /** (2026-12-10) does this browser run the device store, serve W / M from it, and hold their packs? */
   const _wmHere = (p) => {
@@ -542,7 +580,14 @@ export function createPersist({
     if (stamped && !own) {
       if (last > tail) return null
       const first = before.bars.length ? before.bars[0].t : Infinity
-      return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'
+      if (last === tail && normT(got.rows[0].t, p.tf) <= first) return null
+      // ⭐ (2026-12-13, the 12-13 sweep: ~12 charts painted a saved copy of 3,000 rows ending on the device copy's own last row,
+      // and the server's answer then changed bars the device copy held right: mostly volume rewritten since the save) ...OR
+      // AS NEW, DEEPER, AND OF AN OLDER HISTORY THAN THE DEVICE PACK'S BUILD (reducer `deviceBuiltSince`: the saved copy's
+      // history_rev, 0.7-5.5 days old there, against the build's time). The device's rows are the server's as of the build:
+      // they REPLACE the bars the two share and the deeper saved rows stay (reducer `_deviceOverSaved` 'built', only where
+      // the shared rows prove one basis). In hand within the hydrate's own wait: no request before the paint.
+      return last === tail && deviceBuiltSince(got.builtAt, before) ? null : 'stamped'
     }
     if (!(last >= tail)) return 'held-newer'
     return null
@@ -729,6 +774,7 @@ export function createPersist({
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
+    if (p.tf === 'D') _dAnswer(p.sym)   // (`dWaits`: a copy in hand, peeked or read, is the device's answer)
     // ⛔ A DEVICE W / M COPY IS ONLY EVER A WHOLE ONE (zero-network PR 3.3; the source derives them only from a whole D
     // copy whose period in progress is known, deviceStore/resample.deriveServed). Held here too, by the copy's own
     // `wholeFrom`: a W / M copy that does not say it is whole is never applied (the H1 behaviour of #2537).
@@ -800,7 +846,10 @@ export function createPersist({
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
     const eth = got.eth === true ? { eth: true } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`)
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth,
+    // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
+    // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
+    const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt } : null
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
@@ -1215,8 +1264,11 @@ export function createPersist({
         // saved rows replaced its own, bucket by bucket, and on a key a chart is on nothing put them back: the week as it was
         // when it was saved, under the device copy's stamp. One of a newer history (a split since the build) still lands.
         // (held0 is read after the rows were built ahead: the entry as the dispatch would find it)
+        // ⛔ (2026-12-13) ...AND ONE OF A "NEWER" HISTORY THAT ENDS BEFORE THE DEVICE COPY DOES IS NOT ONE EITHER: a history_rev
+        // is an epoch-summed number (bar_contract), so a copy saved in November read newer than December's build, replaced
+        // the device's whole series and painted until the device copy took the key back (reducer `_deviceOverSaved` 'wm').
         const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
-          && !(tail.history_rev > held0.historyRev)
+          && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf))
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')
@@ -1327,11 +1379,13 @@ export function createPersist({
     },
     /** Does this browser's device serve the W / M `key`? */
     wmHere(key) { return _wmHere(parseKey(key)) },
+    /** (2026-12-12) Must a saved daily copy of `key` wait for the device's answer before it is painted (`_dWaits`)? */
+    dWaits(key) { try { return _dWaits(key) } catch { return false } },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {
       const p = parseKey(key)
-      if (!p || !(p.tf === 'W' || p.tf === 'M')) return
+      if (!p || !(p.tf === 'W' || p.tf === 'M' || p.tf === 'D')) return   // (D: `dWaits`)
       _wmReleased.delete(key)
       _wmReleased.set(key, now())
       if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)

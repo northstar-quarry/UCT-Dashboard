@@ -6,7 +6,7 @@
       "id": "ST-1",
       "mutant": "the expected second call is forgotten: only the old 8 s floor is checked",
       "file": "api/services/definition_conversation.py",
-      "from": "    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected",
+      "from": "    return left >= CALL_MIN_SECONDS and left - max(TURN_MARGIN_S, STREAM_RESERVE_S) >= sum(call_seconds(k, held) for k in kinds)",
       "to": "    return left >= CALL_MIN_SECONDS",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
       "expectRed": "does_not_start_past_the_ceiling"
@@ -15,7 +15,7 @@
       "id": "ST-2",
       "mutant": "the formula-to-script hand-off does not ask whether the call fits",
       "file": "api/services/definition_conversation.py",
-      "from": "    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `BOXED_SCRIPT_MIN_S`)\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
+      "from": "    if not boxed_out and not another_call_fits():      # (the box left a script call's room: `formula_box_s`)\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
       "to": "    if False:\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
       "expectRed": "no_room_the_formula_answer_is_said"
@@ -40,12 +40,12 @@
     },
     {
       "id": "ST-5",
-      "mutant": "a further call is expected to take only as long as the longest so far",
+      "mutant": "a script call is expected to take 1.5 x the call before it again",
       "file": "api/services/definition_conversation.py",
-      "from": "EXPECTED_SECOND_CALL_FACTOR = 1.5",
-      "to": "EXPECTED_SECOND_CALL_FACTOR = 1.0",
+      "from": "    return call_fits(*(kinds or (\"js\",)), held=held)",
+      "to": "    return turn_seconds_left() is None or turn_seconds_left() - TURN_MARGIN_S >= 1.5 * _TURN_LAST_CALL_S.get()",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
-      "expectRed": "not_started_with_53_s_left"
+      "expectRed": "the_call_before_it_never_decides"
     }
   ]
 }

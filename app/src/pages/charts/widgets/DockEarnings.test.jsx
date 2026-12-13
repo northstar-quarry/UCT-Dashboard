@@ -70,7 +70,7 @@ describe('column parity — the property that makes this a table', () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
     const expected = headCells().length
-    expect(expected).toBe(8)
+    expect(expected).toBe(6)
     expect(rows().length).toBeGreaterThan(0)
     for (const row of rows()) {
       expect(row.children).toHaveLength(expected)
@@ -92,7 +92,7 @@ describe('column parity — the property that makes this a table', () => {
   it('names the columns', async () => {
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    expect(headLabels()).toEqual(['Quarter', 'EPS', 'YoY', 'Sales', 'YoY', 'EPS surp.', 'Sales surp.', 'Reaction'])
+    expect(headLabels()).toEqual(['Quarter', 'EPS', 'YoY', 'Sales', 'YoY', 'Reaction'])
   })
 
   it('every row and the header give a column the same width tier', async () => {
@@ -101,7 +101,7 @@ describe('column parity — the property that makes this a table', () => {
     await screen.findByText('FY2026 Q3')
     const tiers = el => [...el.children].map(c => /etWide|etMid/.exec(c.className)?.[0])
     const head = tiers(document.querySelector('[class*="etHead_"]'))
-    expect(head.slice(5)).toEqual(['etWide', 'etWide', 'etMid'])
+    expect(head.slice(5)).toEqual(['etMid'])
     for (const row of rows()) expect(tiers(row)).toEqual(head)
   })
 
@@ -160,6 +160,45 @@ describe('a fund or an index', () => {
     expect(await screen.findByText('QQQ is a fund; a fund does not report company earnings')).toBeInTheDocument()
     expect(screen.queryByText('EPS surp.')).toBeNull()
     expect(screen.queryByText(/No earnings history/)).toBeNull()
+  })
+})
+
+
+describe('estimates and surprises on every result', () => {
+  it('shows the surprise and estimate under each result, at any width', async () => {
+    mockApi({ intel: payload({ estimates: [], quarters: [quarter(2026, 3, {
+      eps_actual: 2.68, eps_estimate: 2.49, eps_surprise_pct: 7.63, revenue_actual: 115.84e9, revenue_estimate: 109.3e9, rev_surprise_pct: -1.2 })] }) })
+    render(<DockEarnings sym="NVDA" />)
+    const row = (await screen.findByText('FY2026 Q3')).closest('[class*="etRow_"]')
+    const subs = [...row.querySelectorAll('[class*="etSub_"]')].map(s => s.textContent)
+    expect(subs).toEqual(['+7.6%$2.49 est.', '−1.2%$109.30B est.'])
+    expect(within(row).getByText('+7.6%').className).toMatch(/pos/)
+    expect(within(row).getByText('−1.2%').className).toMatch(/neg/)
+    expect(screen.getByTestId('earnings-key').textContent).toContain('Under each result: the surprise, then the estimate')
+  })
+  it('an estimate row carries no line under it, and a missing consensus shows nothing invented', async () => {
+    mockApi({ intel: payload({ quarters: [quarter(2026, 3, { eps_estimate: null, eps_surprise_pct: null, revenue_estimate: 50e9, rev_surprise_pct: null })] }) })
+    render(<DockEarnings sym="MU" />)
+    const row = (await screen.findByText('FY2026 Q3')).closest('[class*="etRow_"]')
+    expect([...row.querySelectorAll('[class*="etSub_"]')].map(s => s.textContent)).toEqual(['$50.00B est.'])
+    for (const est of document.querySelectorAll('[class*="etRowEst_"]')) expect(est.querySelector('[class*="etSub_"]')).toBeNull()
+  })
+})
+
+
+describe('a company that reports every six months', () => {
+  it('names its periods halves in the menus and the growth column', async () => {
+    mockApi({ intel: payload({ period_months: 6 }) })
+    render(<DockEarnings sym="RIO" />)
+    expect(await screen.findByRole('button', { name: /Half-yearly/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Quarterly/ })).toBeNull()
+    expect(screen.getAllByText('Half')[0]).toBeInTheDocument()
+  })
+  it('a quarterly reporter keeps Quarterly', async () => {
+    mockApi({ intel: payload({}) })
+    render(<DockEarnings sym="MU" />)
+    expect(await screen.findByRole('button', { name: /Quarterly/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Half-yearly/ })).toBeNull()
   })
 })
 
@@ -236,8 +275,9 @@ describe('the value language', () => {
     expect(key.textContent).not.toMatch(/Gold/)
   })
 
-  it('shows no key when neither mark is on screen', async () => {
-    mockApi()
+  it('shows no key when nothing it explains is on screen', async () => {
+    const bare = { eps_estimate: null, revenue_estimate: null, eps_surprise_pct: null, rev_surprise_pct: null }
+    mockApi({ intel: payload({ quarters: [quarter(2026, 3, bare), quarter(2026, 2, bare), quarter(2026, 1, bare)] }) })
     render(<DockEarnings sym="MU" />)
     await screen.findAllByText('+40%')
     expect(screen.queryByTestId('earnings-key')).toBeNull()
@@ -585,7 +625,7 @@ describe('the column chooser', () => {
     expect(headLabels()).toContain('Net mgn')
     expect(screen.getByRole('button', { name: 'Columns (1)' })).toBeTruthy()
     const n = headCells().length
-    expect(n).toBe(9)
+    expect(n).toBe(7)
     for (const row of rows()) expect(row.children).toHaveLength(n)
     expect(JSON.parse(localStorage.getItem('uct.earnings.columns'))).toEqual(['net_margin'])
     const table = document.querySelector('[class*="etTable"]')
@@ -617,7 +657,7 @@ describe('the column chooser', () => {
     localStorage.setItem('uct.earnings.columns', '{not json')
     render(<DockEarnings sym="MU" />)
     await screen.findByText('FY2026 Q3')
-    expect(headCells().length).toBe(8)
+    expect(headCells().length).toBe(6)
   })
 
   it('Escape closes the list', async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment node
-// THE PIECE SWITCH ON THE PAGE (2026-12-12, client.js PIECES_KEY, piece.js). Only the member's own (URGENT) reads ask the
-// leader for the edge's piece, and only in a browser whose switch is on: '1' on, '0' off, anything else the default (off).
+// THE PIECE SWITCH ON THE PAGE (2026-12-12, client.js PIECES_KEY, piece.js). In a browser whose switch is on ('1' on, '0'
+// off, anything else the default: off) every read asks the leader for the edge's piece; the leader waits for it only on
+// the member's own (URGENT) read and only starts it, inside a budget, for a background one.
 import { describe, it, expect, vi } from 'vitest'
 import { createDeviceClient, piecesOn, PIECES_KEY, PIECES_DEFAULT } from './client'
 
@@ -16,20 +17,21 @@ const boot = (opts = {}) => {
 }
 
 describe('the piece switch', () => {
-  it('is OFF by default; "1" on, "0" off, anything else the default', () => {
+  it('is ON by default; "1" on, "0" off, anything else the default', () => {
     expect(PIECES_KEY).toBe('uct.deviceStore.piece')
-    expect(PIECES_DEFAULT).toBe(false)
+    expect(PIECES_DEFAULT).toBe(true)
     const at = (v) => piecesOn({ read: () => v })
-    expect(at(null)).toBe(false)
+    expect(at(null)).toBe(true)
     expect(at('1')).toBe(true)
     expect(at('0')).toBe(false)
-    expect(at('true')).toBe(false)
+    expect(at('true')).toBe(true)
     expect(piecesOn({ dflt: true, read: () => null })).toBe(true)
     expect(piecesOn({ dflt: true, read: () => '0' })).toBe(false)
-    expect(piecesOn({ read: () => { throw new Error('no storage') } })).toBe(false)
+    expect(piecesOn({ read: () => { throw new Error('no storage') } })).toBe(true)
+    expect(piecesOn({ dflt: false, read: () => null })).toBe(false)
   })
 
-  it('on: an URGENT read carries piece: true; a background read never does', () => {
+  it('on: every read carries piece: true (the leader waits for it only on an urgent one)', () => {
     const { w, c } = boot({ pieces: () => true })
     c.getBars('SMALL', '5', { urgent: true })
     c.getBars('OTHER', '5')
@@ -37,7 +39,7 @@ describe('the piece switch', () => {
     expect(u).toMatchObject({ sym: 'SMALL', tf: '5', urgent: true, piece: true })
     expect(b.sym).toBe('OTHER')
     expect(b.urgent).toBeUndefined()
-    expect(b.piece).toBeUndefined()
+    expect(b.piece).toBe(true)
   })
 
   it('off (the default): no read carries piece', () => {

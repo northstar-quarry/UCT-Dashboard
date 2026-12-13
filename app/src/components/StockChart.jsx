@@ -192,7 +192,7 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
 import {
   setIndicatorEnabled, isIndicatorEnabled, findInstance, definitionVisibility,
-  setInstanceHidden, removeInstance, duplicateInstance,
+  setInstanceHidden, setInstancePaneHidden, removeInstance, duplicateInstance,
   setInstanceDisplayTarget,
   // ⭐ Phase 2a (A6) — the chip menu's Preset page reads the dialog's own three helpers.
   presetsOf, detectPreset, applyPresetInputs,
@@ -235,6 +235,7 @@ import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
 import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
+import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
@@ -4117,6 +4118,48 @@ function settleOnMetaLanded(s, inp) {
 }
 
 /**
+ * The time scale's view `lr` (LOGICAL indexes) in CANDLE-index space, for a chart whose candle series holds `n` rows of the
+ * filtered bars: the inverse of `setCandleFrame` below. The library numbers its logical indexes over every series' points,
+ * so while the axis holds points the candles do not (the previous symbol's or timeframe's series a split hidden pass has
+ * not replaced yet, a compare series' interior times) candle `n - 1` sits k slots right of its candle index, and a view
+ * read as it is was reported k bars off (getDateMeta's frame: the double buffer's parity and mirror, UCT Agent's
+ * read-backs). k is read from that candle's own row (by index, never a copy of the rows); unknown, or not a shift right,
+ * the view is returned as it is (as before).
+ */
+function candleFrameOf(ts, lr, candleSeries, n) {
+  if (!lr || !(n > 0)) return lr
+  try {
+    const row = candleSeries?.dataByIndex?.(n - 1)
+    if (!row || isWhitespacePoint(row)) return lr
+    const li = ts?.timeToIndex?.(row.time, false)
+    const k = typeof li === 'number' && Number.isFinite(li) ? li - (n - 1) : 0
+    return k > 0 ? { from: lr.from - k, to: lr.to - k } : lr
+  } catch { return lr }
+}
+
+/**
+ * Set `r`, a range in CANDLE-index space (the candle series' rows), on the time scale, stated as a distance from the
+ * newest real candle: the double buffer's `restoreView` (`settleOnMetaLanded` above restates the same way inline, and
+ * updateChart's pass with `_logicalOffsetOf`). The axis is LOGICAL: while it holds points the candles do not (a compare
+ * / overlay series, or the previous timeframe's or symbol's series a split hidden pass has not replaced yet) the newest
+ * candle `a` sits at
+ * timeToIndex(its time), not at `a`, and the library keeps its right offset when those points go: a range set as it
+ * is would slide by their count (the 12-12 sweep: five weekly views flipped in 8 bars left of their pin).
+ * `d`: the candle series' rows, when the caller already read them.
+ */
+function setCandleFrame(ts, r, d) {
+  ts.setVisibleLogicalRange(r)
+  let a = d.length - 1
+  while (a >= 0 && isWhitespacePoint(d[a])) a--
+  const la = a >= 0 ? ts.timeToIndex?.(d[a].time, false) : null
+  const now = ts.getVisibleLogicalRange()
+  const rightOffset = ts.scrollPosition?.()
+  if (a >= 0 && typeof la === 'number' && Number.isFinite(la) && now && typeof rightOffset === 'number' && Number.isFinite(rightOffset)) {
+    ts.scrollToPosition((r.to - a + la) - (now.to - rightOffset), false)
+  }
+}
+
+/**
  * The chart body's metadata listener (`_onMetaLanded`): an answer landed between renders. Built HERE, out of the
  * render, on purpose: the store keeps it for the chart's whole life, and a closure written inside a render would pin
  * that render's whole scope (its bars) for as long. It holds the refs it reads, nothing else.
@@ -7657,7 +7700,19 @@ function StockChartBody({
     if (next !== cs) handleUpdateChartSettings({ ...next, preset: 'custom' })
   }, [cs, handleUpdateChartSettings])
 
+  // ⭐⭐ (2026-12-12, plan V1) a chip of a multi-pane indicator's further pane names a PART (`engine/paneParts.js`), never a
+  // stored instance: its eye and its × show / hide that pane of the stored one
+  const paneOfChip = (instanceId) => {
+    const p = parsePartId(instanceId)
+    return p && !findInstance(cs, instanceId) && findInstance(cs, p.base) ? p : null
+  }
   const handleChipHidden = useCallback((instanceId) => {
+    const part = paneOfChip(instanceId)
+    if (part) {
+      const shown = !hiddenPanesOf(findInstance(cs, part.base)).includes(part.part)
+      writeInstance(setInstancePaneHidden(cs, part.base, part.part, shown))
+      return
+    }
     const inst = findInstance(cs, instanceId)
     if (!inst) return
     writeInstance(setInstanceHidden(cs, instanceId, !inst.hidden, engineRegistry))
@@ -7670,6 +7725,8 @@ function StockChartBody({
   // SURVIVES today's tests and its kill belongs to the task that ships a second
   // instance.
   const handleChipRemove = useCallback((instanceId) => {
+    const part = paneOfChip(instanceId)
+    if (part) { writeInstance(setInstancePaneHidden(cs, part.base, part.part, true)); return }
     writeInstance(removeInstance(cs, instanceId, engineRegistry))
   }, [cs, writeInstance])
 
@@ -8358,7 +8415,10 @@ function StockChartBody({
       else el.removeAttribute('data-chips-wrapped')
     }
   }
-  const handleChipSettings = useCallback((instanceId) => {
+  const handleChipSettings = useCallback((chipId) => {
+    // (2026-12-12, plan V1) a further pane of a multi-pane indicator opens its indicator's settings
+    const part = parsePartId(chipId)
+    const instanceId = part && !findInstance(cs, chipId) && findInstance(cs, part.base) ? part.base : chipId
     // ⭐ Decision C5 — ON THE PHONE SHELL THE MENU'S SETTINGS ROW OPENS THE SAME
     // STUDY EDITOR A CHIP TAP OPENS. A readout chip's tap now opens this menu, so
     // "Edit is one row away" has to land on the editor the tap used to give, not
@@ -8367,7 +8427,7 @@ function StockChartBody({
     if (typeof onLegendStudyTap === 'function') {
       const inst = (engineInstancesRef.current || []).find((i) => i && i.instanceId === instanceId)
       if (inst && inst.defId) {
-        try { onLegendStudyTap({ kind: 'study', defId: inst.defId, instanceId }) } catch { /* noop */ }
+        try { onLegendStudyTap({ kind: 'study', defId: inst.partOf ? inst.partOf.defId : inst.defId, instanceId }) } catch { /* noop */ }
         return
       }
     }
@@ -8387,7 +8447,7 @@ function StockChartBody({
       return
     }
     setSettingsInstanceId(instanceId)
-  }, [onOpenSettings, onLegendStudyTap])
+  }, [onOpenSettings, onLegendStudyTap, cs])
 
   const chipHandlers = useMemo(() => (showDrawingTools ? {
     // ⚰️ `onToggleHidden` / `onOpenSettings` / `onRemove` USED TO BE HERE, one
@@ -14145,7 +14205,11 @@ function StockChartBody({
           // listed in the legend. Render-time only: nothing is written, and the
           // member's averages are back on the next stock. An instance over another
           // SOURCE (the series itself, `sym:`, `econ:`) is kept.
-          return _econId ? kept.filter((i) => keepOnEconomicPrimary(i, engineRegistry)) : kept
+          const drawn = _econId ? kept.filter((i) => keepOnEconomicPrimary(i, engineRegistry)) : kept
+          // ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: a multi-pane indicator is drawn as one instance per pane
+          // (`engine/paneParts.js`), so the layout, the binder and the legend each handle an ordinary instance. The SAME
+          // list when no instance draws in more than one pane, and the stored list is never written from it.
+          return expandPaneParts(drawn, engineRegistry.getDefinition)
         })()
       : EMPTY_INSTANCES
     // Mirrored for the crosshair legend (B3 carry #2). The handler needs each
@@ -21680,7 +21744,9 @@ function StockChartBody({
     let atDefaultView = false
     let frame = null
     try {
-      const cur = _viewNow(chartRef.current?.timeScale())
+      // (2026-12-12 sweep, group B) the view in CANDLE indexes: read off a logical axis that holds points the candles do
+      // not, it reported a pinned chart hundreds of bars off its pin (candleFrameOf)
+      const cur = candleFrameOf(chartRef.current?.timeScale(), _viewNow(chartRef.current?.timeScale()), candleSeriesRef.current, bars.length)
       if (cur && Number.isFinite(cur.to)) {
         // floor, not round: the right-edge date is the LAST bar actually on screen
         // (round could pick the just-off-screen next bar — e.g. Jan-next after a
@@ -21784,7 +21850,10 @@ function StockChartBody({
       if (!ts || !bars?.length || !f) return
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
-      ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (2026-12-12 sweep, ESI / EGP / LKQ / VOD / WTFC W) stated from the newest candle on the axis as it is: set as a
+      // plain logical range it was 8 bars short of the pin while the hidden chart's axis held 8 points its candles did
+      // not, and slid there when they went (setCandleFrame). Rail: StockChart.restoreViewNewest.test.jsx.
+      setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
       splitStatedRef.current = null   // (this frame is the view now; a finished split's is not)
       // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
       // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane

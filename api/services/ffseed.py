@@ -423,6 +423,30 @@ def reaches_asof(bar: dict, tf: str, asof_ymd: int) -> bool:
 # selection
 # --------------------------------------------------------------------------------------------
 
+def unapplied_splits(sym: str, bars: List[dict]) -> list:
+    """The declared splits an INTRADAY window shows unapplied (`[(boundary session, ratio)]`; [] when none), asked of
+    THE one detector (`bars_sanitize.intraday_unadjusted_splits`) with the splits the serve path heals a daily for
+    (`bars_sanitize._serve_splits` over the cached metadata: no vendor call, its warm suppressed). Never raises: a
+    window that cannot be judged is packed as before.
+
+    ⛔ WHY (2026-12-13, SITM 60m): the device paints its pack, and its split guard (`next_session_splits`) closes only
+    for a split on the NEXT session: it trusts that every older split is already in the pack's bars. The packs are read
+    from the worker's store, whose intraday rows are adjusted as of the fetch that wrote them (`intraday_split_heal`
+    writes only what is allowlisted), so a split a few sessions old can sit inside a window as a cliff: SITM's 3:1
+    (December 2026) was packed at ~445 before it and ~148 after, while `/api/bars` answered ~148 throughout, and the
+    device's chart redrew 25 candles 83 ms after its first paint (rig v3 20261213T0748Z). Such a symbol is left out of
+    that timeframe (`basis`): the server answers it, and a missing copy is better than a wrong one."""
+    try:
+        from api.services import bars_sanitize
+        with bars_sanitize.suppress_meta_warm():
+            S = str(sym).upper()
+            splits = bars_sanitize._serve_splits(S, bars_sanitize._meta_cached(S))
+            return bars_sanitize.intraday_unadjusted_splits(bars, splits) if splits else []
+    except Exception as e:  # noqa: BLE001 - one symbol's metadata never sinks the build
+        log.info("[ffseed] %s: the split check could not run (%s)", sym, type(e).__name__)
+        return []
+
+
 def select_window(served: List[dict], tf: str, n: int, asof_ymd: int) -> List[dict]:
     """The newest `n` bars of a served series that the seed holds: sessions <= as-of, and for
     intraday the regular-session view (a bar whose `t` is not a number is never intraday)."""
@@ -1031,6 +1055,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
         stats["known_wrong"] = 0
+    if tf not in fmt.DATE_TFS:
+        stats["basis"] = 0
     # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
     # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
     # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
@@ -1100,6 +1126,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if bars is None:                        # (2026-12-10) the store's rows are known wrong: the server answers
                 stats["known_wrong"] += 1
                 continue
+        if tf not in fmt.DATE_TFS and unapplied_splits(sym, bars):
+            stats["basis"] += 1                     # (2026-12-13) a split the rows are not all on: the server answers
+            continue
         is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
             q = None
@@ -1233,6 +1262,8 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     }
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
+    if stats.get("basis"):
+        entry["skipped"]["basis"] = stats["basis"]
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
@@ -2565,6 +2596,10 @@ def _loop() -> None:
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         from api.services import ffseed_preopen
         ffseed_preopen.run_due()    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
+        # (2026-12-13) the rows the extended-hours packs were built from, for bars-api (one_writer THE EXTENDED-HOURS
+        # PACKS; ONE_WRITER_PUBLISH): right after they are out, BEFORE `share_steps` writes anything. Never raises.
+        from api.services import one_writer
+        one_writer.publish_eth_due()
         share_steps()
         time.sleep(_SLEEP_SECONDS)
 
@@ -2575,9 +2610,10 @@ def share_steps() -> None:
     (no late-wick rule), so in one pass it must never land AFTER the spike repair's high / low (settle_share also keeps
     the worker's high / low on a repaired key). (2026-12-11) THE PACK RECONCILE FIRST: bars-api's stored rows where
     the packs differ (PACK_RECONCILE); the settle's and the spike repair's own rows land after it."""
-    from api.services import pack_reconcile, settle_share, spike_share
+    from api.services import one_writer, pack_reconcile, settle_share, spike_share
     pack_reconcile.run_due()    # bars-api's rows where the published packs differ from its store (PACK_RECONCILE)
     settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
+    one_writer.reread_due()     # (2026-12-12) the vendor re-read of bars-api's proposals (ONE_WRITER_REREAD; off)
     spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
 

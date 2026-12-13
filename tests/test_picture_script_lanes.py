@@ -27,6 +27,20 @@ from tests.test_script_conversation import lane, writes  # noqa: F401 -- fixture
 
 from api.services import picture_parts as pp  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
+@pytest.fixture(autouse=True)
+def the_older_picture_steps(monkeypatch):
+    """This file holds the older picture steps, kept behind `DOOR_PICTURE_SIMPLE=0`."""
+    from api.services import picture_parts
+    monkeypatch.setattr(picture_parts, "SIMPLE", False)
+
 #: ⭐⭐ (round 3) the parts a picture turn reads first (`picture_parts.read_parts`). By default the picture shows a plain
 #: line, so the ordinary routes answer; a test sets `client.plan` to send it elsewhere.
 LINE_ONLY = {"parts": [{"part": "a smoothed line", "kind": "line"}], "not_held": []}

@@ -29,6 +29,20 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, LINE_ONLY, ask, model  # noqa: F401
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
+@pytest.fixture(autouse=True)
+def the_older_picture_steps(monkeypatch):
+    """This file holds the older picture steps, kept behind `DOOR_PICTURE_SIMPLE=0`."""
+    from api.services import picture_parts
+    monkeypatch.setattr(picture_parts, "SIMPLE", False)
+
 BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
          "bar.box('g', bar.index - 2, bar.high, bar.index, bar.low, { border: '#26a69a', extend: 'right' }); "
          "return { a: bar.close } } })")
@@ -105,9 +119,7 @@ def test_both_script_lanes_read_the_shape_rule_and_the_formula_lane_does_not():
     assert door_build_rules.SHAPE_RULE in sjs.system_blocks()[0]["text"]
 
 
-def test_both_script_tools_take_parts_and_the_picture_note_says_core_first():
-    assert sc.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
-    assert sjs.TOOL["input_schema"]["properties"]["parts"] is pp.PARTS_FIELD
+def test_the_picture_note_says_core_first():
     assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
 
 
@@ -152,7 +164,7 @@ def test_with_no_room_for_a_repair_the_missing_part_is_said_as_not_drawn(conv, c
         wrote.append(1)
         return real_call(messages)
     monkeypatch.setattr(sjs, "_call_model", call)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: not wrote and real_fits())   # no room after the build
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: not wrote and real_fits())   # no room after the build
     r = ask(conv, image=PICTURE)
     assert len(client.calls) == 2
     assert pp.not_drawn_line([TABLE]) in r["reply"] and r["next_step"] == pp.next_step([TABLE])
@@ -482,7 +494,7 @@ def test_the_compare_is_flagged_bounded_and_says_its_differences(conv, clean_env
 
 def _review(monkeypatch, scores):
     seq = list(scores)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     second = {"ok": True, "turn": "js", "script": {"source": ENDED + " // v2", "name": "Gaps"}, "parts": [GAP],
               "reply": "Gaps v2."}
@@ -516,7 +528,7 @@ def test_a_picture_showing_both_sides_checks_the_scripts_own_direction_words():
 
 
 def test_the_one_repair_carries_the_missing_side(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     one = ENDED.replace("'#26a69a'", "bullColor")
     first = {"ok": True, "turn": "js", "script": {"source": one, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     notes, trace = [], {}
@@ -525,7 +537,7 @@ def test_the_one_repair_carries_the_missing_side(monkeypatch):
 
 
 def test_no_compare_is_made_when_its_repair_would_not_fit(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     made = []
     first = {"ok": True, "turn": "js", "script": {"source": ENDED, "name": "Gaps"}, "parts": [GAP], "reply": "Gaps."}
     dc.picture_review(first, "recreate this", lambda note, prior: first, trace={},
@@ -621,7 +633,7 @@ def test_only_a_picture_of_presence_settled_parts_can_skip_the_compare():
 
 
 def _review6(monkeypatch, plan, source, diff):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": source, "name": "R"}, "parts": [], "reply": "R."}
     second = {**first, "script": {"source": source + " // v2", "name": "R"}, "reply": "R v2."}
     notes, made, trace = [], [], {}
@@ -696,7 +708,7 @@ def test_an_object_output_is_repaired_before_it_ships(conv, clean_env, model, la
 
 
 def test_a_low_scoring_formula_build_of_a_picture_is_built_again_as_javascript(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     built = {"ok": True, "disposition": "change", "envelope": {"ops": [{"op": "x"}]}, "reply": "A line."}
     js_out = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}, "reply": "JS."}
     lo = {"differences": ["no zones"], "score": pc.REPAIR_BELOW_DEFAULT - 1}
@@ -814,7 +826,7 @@ def test_the_break_check_runs_only_for_a_picture_that_breaks_its_levels(monkeypa
 
 
 def test_the_looks_go_to_the_one_repair(monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: True)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: True)
     first = {"ok": True, "turn": "js", "script": {"source": _TWO, "name": "R"}, "parts": [], "reply": "R."}
     notes, trace = [], {}
     plan = {"parts": [{"part": "RSI line", "kind": "line", "switches": True}]}
@@ -939,3 +951,31 @@ def test_a_part_the_repair_still_does_not_draw_stays_said(conv, clean_env, model
     client = model([emits(DECLINE), js_writes(BOXES, [GAP, LABELS_LATER]), js_writes(ENDED, [])])
     r = ask(conv, "Recreate these fair value gaps", image=PICTURE)
     assert len(client.calls) == 3 and pp.not_drawn_line([LABELS_LATER]) in r["reply"]
+
+
+def test_the_simple_path_makes_the_ordinary_build_call_alone(conv, clean_env, model, vision_on, lane, monkeypatch):
+    """The default: no parts call, no review, no compare, no repair of the parts, and no "Not drawn yet" line."""
+    monkeypatch.setattr(pp, "SIMPLE", True)
+    client = model([emits(DECLINE), js_writes(ENDED, [GAP, TABLE, LABELS_LATER])])      # a table said drawn and not drawn
+    r = ask(conv, image=PICTURE)
+    assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
+    assert client.plan_calls == [] and client.compare_calls == []
+    assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert pp.NOT_DRAWN_LINE.split("{")[0] not in r["reply"] and "next_step" not in r
+    assert pp.PICTURE_CORE_RULE not in sc.script_picture_note() and pp.PICTURE_FIDELITY_RULE in sc.script_picture_note()
+    monkeypatch.setattr(pp, "SIMPLE", False)
+    assert pp.PICTURE_CORE_RULE in sc.script_picture_note()
+
+
+@pytest.mark.parametrize("setting, simple", [(None, True), ("", True), ("1", True), ("0", False), (" 0 ", False)])
+def test_the_simple_path_is_the_default_and_only_0_brings_the_older_steps_back(setting, simple):
+    """Read at import, where the two script tools' schemas are built: only the older steps ask for `parts`."""
+    import os
+    import subprocess
+    import sys
+    code = ("from api.services import picture_parts as pp, script_js_conversation as j, script_conversation as s\n"
+            "print(pp.SIMPLE, *['parts' in m.TOOL['input_schema']['properties'] for m in (j, s)])")
+    env = {k: v for k, v in os.environ.items() if k != "DOOR_PICTURE_SIMPLE"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         env=env if setting is None else {**env, "DOOR_PICTURE_SIMPLE": setting})
+    assert out.stdout.split()[-3:] == [str(simple), str(not simple), str(not simple)], (out.stdout[-200:], out.stderr[-400:])

@@ -312,7 +312,9 @@ from api.routers import admin_purge as admin_purge_router
 from api.routers import desk as desk_router
 from api.routers import admin_api_health as admin_api_health_router
 from api.routers import admin_stream_health as admin_stream_health_router
+from api.routers import admin_chart_daily as admin_chart_daily_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
+from api.routers import admin_scoreboard as admin_scoreboard_router  # /admin/scoreboard: eval, live check, census, alert parity
 from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
 _llm_usage.install()  # hook the Anthropic SDK once: every model call lands in the AI-spend ledger
@@ -4277,6 +4279,20 @@ def register_indicator_find_more_job(scheduler):
 
     scheduler.add_job(definition_find_more.run_scheduled, trigger=CronTrigger(hour=2, minute=15, timezone=_ET),
                       id="indicator_find_more", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
+def register_indicator_scans_job(scheduler):
+    """⭐⭐ (2026-12-12, plan item 4) a member's SAVED indicator scans (`indicator_scan_store.run_scheduled`), 03:10 ET
+    daily: each rule over the scan universe at the member's settings, for the last closed session, on this pod's
+    scheduler beside G15 (02:15) and H8 (02:40), where member scans run today, inside its own 900 s budget with a pause
+    every batch. Registered unconditionally; `INDICATOR_SCANS_ENABLED` (default ON) is read per run. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import indicator_scan_store
+
+    scheduler.add_job(indicator_scan_store.run_scheduled, trigger=CronTrigger(hour=3, minute=10, timezone=_ET),
+                      id="indicator_scans", max_instances=1, replace_existing=True, coalesce=True,
                       misfire_grace_time=3600)
     return True
 
@@ -8333,6 +8349,30 @@ async def lifespan(app: FastAPI):
         except Exception as _e_dpeod:
             print(f"[startup] darkpool EOD summary job skip: {_e_dpeod}")
 
+        # -- Dark pool: SECTOR ROTATION card to Discord (2026-12-12) ------------
+        # Which GICS sectors + subsectors GAINED or LOST share of single-name
+        # dark-pool flow over 21 sessions vs the prior 21, with a pace percentile
+        # against each sector's own last 126 sessions, the driver ticker and
+        # breadth. Deliberately NOT a size ranking -- Technology is the largest
+        # sector every week, so ranking by size prints the same card every time.
+        # WEEKLY on purpose: a 21-session window barely moves day to day, so a
+        # daily post would restate the same rotation five times a week. Fires
+        # Friday 20:20 ET, after the 20:15 EOW card, so the channel reads
+        # EOD -> EOW -> rotation.
+        # SELF-GATED: run_sector_rotation is a no-op unless
+        # DARKPOOL_SECTORS_ENABLED=1, so registering this is dark.
+        try:
+            from api.darkpool_sectors import run_sector_rotation as _dp_sectors
+            _scheduler.add_job(
+                _dp_sectors,   # defaults: force=False, post=True
+                trigger=CronTrigger(day_of_week="fri", hour=20, minute=20, timezone=_ET),
+                id="darkpool_sectors", max_instances=1, replace_existing=True,
+                misfire_grace_time=3600)
+            print("[startup] darkpool SECTOR ROTATION scheduled (Fri 20:20 ET) — "
+                  "dark until DARKPOOL_SECTORS_ENABLED=1")
+        except Exception as _e_dpsec:
+            print(f"[startup] darkpool sector rotation job skip: {_e_dpsec}")
+
         # -- Dark pool: nightly-ingest startup catch-up (2026-07-27) ------------
         # APScheduler here has no jobstore, so a 19:20 ET run missed because the
         # pod was mid-redeploy (or down) at fire time is LOST — misfire_grace only
@@ -9218,6 +9258,12 @@ async def lifespan(app: FastAPI):
             register_indicator_find_more_job(_scheduler)
         except Exception as e:
             print(f"[scheduler] indicator find-more registration error: {e}")
+
+        # -- plan item 4: a member's saved indicator scans over the scan universe (03:10 ET) --
+        try:
+            register_indicator_scans_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator scans registration error: {e}")
 
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
@@ -13213,8 +13259,10 @@ app.include_router(admin_purge_router.router)
 app.include_router(desk_router.router)
 app.include_router(admin_api_health_router.router)
 app.include_router(admin_stream_health_router.router)   # GET /api/admin/stream-health (require_admin): #4354's switch-on read
+app.include_router(admin_chart_daily_router.router)     # GET /api/admin/charts/daily (require_admin): ROADMAP-100 P1 + P2
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
+app.include_router(admin_scoreboard_router.router)  # admin only: the published scoreboard JSON
 app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger
 app.include_router(provider_coverage_router.router, dependencies=_OPEN_READS)  # /api/admin/provider-coverage — Task 22/23
 app.include_router(fmp_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/fmp-adapter-status — D1 §7.3

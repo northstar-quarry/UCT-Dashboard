@@ -18,6 +18,10 @@ ONLY ON PROOF, as the main packs: 5 / 15 / 30 by the post-close pass's ledger (`
 day, asked after its extended session ended), 60 by its 15m's. The 1m pass may run before the post-market ends, so a 1m is
 held to the proven 5m instead (`minutes_whole`: every 5m bucket it spans, by volume). Anything else is left out: a device
 that does not hold a symbol waits for the server, as it did.
+
+⭐ EVERY OTHER SYMBOL TOO (2026-12-13, `FFSEED_ETH_EXT=1`): the EXT packs of these (`ext/<tf>.ffs`, the manifest's `ext`),
+the extended-hours rows of the ext universe (`ffseed.ext_universe`: the device's x-slot packs), as the main build's ext packs
+mirror its main ones. See THE EXT PACKS below.
 """
 from __future__ import annotations
 
@@ -113,21 +117,63 @@ def reread_enabled() -> bool:
 
 
 def reread_symbols(asof: date) -> frozenset:
-    """The symbols whose session before `asof` is read again (`universe`, upper case); empty when off or unknown."""
+    """The symbols whose session before `asof` is read again (`universe`, upper case; with the EXT packs on, their
+    symbols too: `ext_universe`); empty when off or unknown.
+    ⭐ (2026-12-13) THE EXT PACKS' SYMBOLS TOO. A late print on a ticker of the ext universe (the y slots) was never read
+    again, so its y pack kept the early number for as long as it held that session. The 5m / 15m re-read is no extra
+    call (the night's one request a symbol starts a session earlier); a 1m it would skip gets ONE paced read, after every
+    other symbol, inside that pass's own deadline (ffseed_onemin `plan` / `backfill`): no budget of either pass moves.
+    An unreadable ext universe keeps the main one's re-read."""
     if not reread_enabled():
         return frozenset()
     try:
-        return frozenset(str(s).upper() for s in universe(asof) if s)
+        out = {str(s).upper() for s in universe(asof) if s}
     except Exception:  # noqa: BLE001 - an unknown universe asks nothing again
         log.exception("[ffseed-eth] the re-read universe could not be read")
         return frozenset()
+    if ext_enabled():
+        try:
+            out.update(str(s).upper() for s in ext_universe(asof) if s)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed-eth] the ext packs' re-read universe could not be read (the main one's stands)")
+    return frozenset(out)
 
 
-def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str) -> List[dict]:
-    """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session."""
+def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str,
+               ended: Optional[Callable[[int], bool]] = None) -> List[dict]:
+    """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session, unless
+    `ended(the session they end on)` says the post-close pass PROVED nothing traded after it (QUIET, below)."""
     out = [b for b in served if not isinstance(b.get("t"), bool) and isinstance(b.get("t"), (int, float))
            and ffseed.session_ymd_of(b, tf) <= asof_ymd][-n:]
-    return out if out and ffseed.session_ymd_of(out[-1], tf) == asof_ymd else []
+    if not out:
+        return []
+    last = ffseed.session_ymd_of(out[-1], tf)
+    return out if last == asof_ymd or (ended is not None and last < asof_ymd and ended(last)) else []
+
+
+# ── QUIET (2026-12-13): a symbol that did not trade on the as-of session ───────────────────────────────────────────────
+# The rows above had to reach the as-of session, so a ticker that printed nothing that day was in no extended pack,
+# while the main build packs it (ffseed.build_tf QUIET / A THIN DAY: proven complete, its rows rightly end earlier). The
+# ext universe is mostly such thin names: the night sweep of 12-13 found 75 extended charts whose ticker the x60 pack held
+# and the y60 pack did not, each a network paint. The main build's two proofs, unchanged (`ffseed_intraday.quiet_day`:
+# the 15m proven complete for the session and the stored 15m, both sessions, ends on an earlier day, with no daily of the
+# as-of day; `thin_day`: proven complete and the stored daily under the thin-day limit), now hold here too, for 5 / 15 /
+# 30 / 60 (the 1m never: as the main build's). A device holds such a copy complete through the as-of day, as the server
+# answers it. The default proofs go with the default gate only (a caller's own `complete` names its own, or none).
+
+def _ended(sym: str, asof_ymd: int, quiet: Optional[Callable[[str], Optional[date]]],
+           thin: Optional[Callable[[str], bool]]) -> Callable[[int], bool]:
+    """`last session ymd -> bool`: did the pass prove `sym` traded after none of it, through the as-of session?"""
+    def ended(last_ymd: int) -> bool:
+        try:
+            q = quiet(sym) if quiet is not None else None
+            q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
+            if q_ymd is not None and q_ymd < asof_ymd and last_ymd <= q_ymd:
+                return True
+            return bool(thin(sym)) if thin is not None else False
+        except Exception:  # noqa: BLE001 - unknown is not quiet
+            return False
+    return ended
 
 
 def eth_hours(fifteens: List[dict], cut: bool) -> List[dict]:
@@ -157,13 +203,16 @@ def minutes_whole(ones: List[dict], fives: List[dict]) -> bool:
                for b in fives if int(b["t"]) >= start)
 
 
-def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool]
+def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
+                quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None
                 ) -> Dict[str, Tuple[List[dict], bool]]:
-    """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session."""
+    """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
+    `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
+    ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
     def take(tf: str, served: List[dict], every: bool) -> None:
-        rows = _last_rows(served, n, asof_ymd, tf)
+        rows = _last_rows(served, n, asof_ymd, tf, ended)
         # (2026-12-11) the main packs' known-wrong list holds here too: corrected, or the ticker's timeframe left out
         rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
@@ -183,7 +232,9 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
         served, raw = read_day("15", want)
         take("15", served, raw < want)
         if served and "15" in out:
-            take("60", eth_hours(served, raw >= want), False)       # (no `series_from`: the server states the 15m's)
+            # every stored 15m row read (`raw < want`): the 60m is every hour of the series, so a short one carries the
+            # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it
+            take("60", eth_hours(served, raw >= want), raw < want)
     if "5" in out:
         served, raw = read_day("1", n)
         rows = _last_rows(served, n, asof_ymd, "1")
@@ -193,13 +244,30 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
     return out
 
 
+def series_start(sym: str, tf: str, n: int, series_from: Callable[[str, str, int], Optional[int]]) -> Optional[int]:
+    """The `series_from` a short pack row of `n` rows deep states: the server's own (bars_fetch.series_from, the ONE
+    authority) for the STORED series the chart is read from. ⭐ (2026-12-13, the night sweep's ~64 slow extended 1h switches)
+    THE 60m IS THE 15m's: an extended 60m is derived on read from 15m (bar_contract.source_series), so its proof is the
+    15m series' first row, asked as deep as the /api/bars ETH 60m answer of `n` hours asks it (bars_fetch.eth_src_count:
+    `_stamp_series_from`, the same statement through the same code). Without it a thin name's 60m copy proved nothing
+    and the switch waited for the lake and then a full ask (prefetch `_wholeSeries`). None = no claim."""
+    if tf != "60":
+        return series_from(sym, tf, n)
+    from api.services import bars_fetch
+    return series_from(sym, "15", bars_fetch.eth_src_count(n))
+
+
 def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
               complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
+              quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
               clock: Callable[[], float] = time.monotonic) -> dict:
     """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
-    stopped after `limit` seconds."""
+    stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`."""
     from api.services import bars_fetch, ffseed_intraday
-    complete = complete or ffseed_intraday.known_complete(asof)
+    if complete is None:
+        complete = ffseed_intraday.known_complete(asof)
+        quiet = quiet or ffseed_intraday.quiet_day(asof, complete=complete)
+        thin = thin or ffseed_intraday.thin_day(asof)
     series_from = series_from or bars_fetch.series_from
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
@@ -209,7 +277,7 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             out["count"]["not_reached"] += 1
             continue
         try:
-            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete)
+            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
@@ -220,7 +288,7 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             except fmt.SeedError:
                 out["count"]["inexact"] += 1
                 continue
-            first = series_from(sym, tf, n) if every and len(rows) < n else None
+            first = series_start(sym, tf, n, series_from) if every and len(rows) < n else None
             out["tfs"][tf][sym] = (*pbs[tf]._items[sym], None if first is None else int(first))
     return out
 
@@ -271,16 +339,20 @@ def workers() -> int:
 
 
 def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[datetime] = None,
-          floor: Optional[Callable[[str], int]] = None, children: Optional[int] = None, **kw) -> Tuple[dict, dict]:
+          floor: Optional[Callable[[str], int]] = None, children: Optional[int] = None, section: str = "",
+          limit: Optional[float] = None, bid: Optional[str] = None, **kw) -> Tuple[dict, dict]:
     """(manifest without its keys uploaded yet, {timeframe: pack bytes}). One pass over the symbols, in `children` clean
-    processes when that is more than 1 (None: `workers`). `kw`: `read_part`'s, in this process."""
+    processes when that is more than 1 (None: `workers`). `kw`: `read_part`'s, in this process. `section` "ext": the packs
+    of THE EXT PACKS (below), under `<build>/ext/`, read for at most `limit` seconds (default `deadline_s`), in build `bid`
+    (default a new one)."""
     n, t0 = depth(), time.monotonic()
     syms = list(symbols if symbols is not None else universe(asof))
     # (four fifths of what was asked, never more than the main pack's own floor)
     floor = floor or (lambda tf: min(ffseed.floor_for(tf), max(1, len(syms) * 4 // 5)))
+    lim = deadline_s() if limit is None else limit
     k = min(len(syms), workers() if children is None and not kw else children or 1)
-    parts = (_children(asof, syms, n, deadline_s(), k) if k > 1 else [read_part(asof, syms, n, deadline_s(), **kw)])
-    bid = ffseed.build_id(now)
+    parts = (_children(asof, syms, n, lim, k) if k > 1 else [read_part(asof, syms, n, lim, **kw)]) if syms else []
+    bid = bid or ffseed.build_id(now)
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
     stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
     count = {"not_reached": 0, "error": 0, "inexact": 0}
@@ -304,14 +376,134 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
             log.warning("[ffseed-eth] tf=%s REFUSED: %d symbols, floor %d", tf, len(pbs[tf]), floor(tf))
             continue
         data = packs[tf] = pbs[tf].finish()
-        path = f"{DIR}/{bid}/{tf}.ffs"
+        path = f"{DIR}/{bid}/{section + '/' if section else ''}{tf}.ffs"
         manifest["tfs"][tf] = {
             "key": f"{ffseed.PREFIX}/{path}", "url": f"{ffseed.EDGE_PATH}/{path}", "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pbs[tf]), "bars": stats[tf]["bars"],
             "short": stats[tf]["short"], "depth": n, "tunit": fmt.T_UNIT[tf], "complete": {"proven": True}}
-    log.info("[ffseed-eth] built %s as-of %s in %.0f s: %s %s", bid, asof, time.monotonic() - t0,
-             {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count)
+    log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s", bid, f" {section}" if section else "", asof,
+             time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count)
     return manifest, packs
+
+
+# ── THE EXT PACKS (2026-12-13): the extended-hours rows of every other symbol on the device ───────────────────────────
+# The packs above hold the `FFSEED_ETH_SYMBOLS` most traded of the MAIN universe, so an extended-hours chart of any ticker
+# of the ext universe (`ffseed.ext_universe`, the ~9,000 tickers of the device's x-slot packs) always waited for the
+# server: the night sweep of 2026-12-13 (extended hours, the wider ticker list) painted 1,381 charts from the network
+# whose symbol the device held, every one in an x pack and in no extended pack, 57.6% of its switches within 60 ms.
+# So with `FFSEED_ETH_EXT=1` the same build also writes, per timeframe, an EXT pack of those tickers' extended-hours rows
+# (`eth/<build>/ext/<tf>.ffs`, the manifest's `ext`), as the main build's ext packs mirror its main ones:
+#   * THE MAIN ONES FIRST AND UNCHANGED: built, proven, refused and uploaded exactly as before, then these; an ext pack only
+#     beside a main pack of the same timeframe in the same manifest, under no symbol floor (an empty one is not written).
+#     Anything wrong here publishes the main packs without them (never raises).
+#   * THE SAME ROWS, THE SAME PROOFS: `symbol_rows` / `read_part` per symbol, in the same clean children.
+#   * BOUNDED ON ITS OWN: reads stop at `FFSEED_ETH_EXT_DEADLINE_S` (600 s), MOST TRADED FIRST (20-session dollar volume,
+#     then the rest alphabetically), so a build the deadline cuts holds the most opened tickers; `FFSEED_ETH_EXT_SYMBOLS`
+#     (0: all) caps them. Not begun when the session's quiet gap could end before it (`ext_room_s`): the held ones of this
+#     session stay instead.
+#   * THE DELTA from the ext packs devices hold, as the main ones (its own window: `DELTA_UNTIL_S` from its uploads).
+#   * `ffseed_preopen` publishes the main ones again before the open: it reads no ext symbol again, so the ext packs of the
+#     session are CARRIED as they are (`publish(ext="carry")`; each entry names its own build, which `prune` keeps).
+# Devices keep them under their own slots ('y5', app/src/data/deviceStore/tfs.js) and read one only for a ticker the main
+# pack does not hold. Off: unset or 0 (the next publish names none, and devices drop theirs).
+EXT_DIR = "ext"
+#: what the uploads and deltas of the ext packs may take after their reads (reserved before the quiet gap ends)
+EXT_UPLOAD_S = 300
+_ext_tries: Dict[str, int] = {}
+_wall = time.time
+
+
+def ext_enabled() -> bool:
+    return enabled() and os.environ.get("FFSEED_ETH_EXT", "0").strip() == "1"
+
+
+def ext_deadline_s() -> int:
+    return ffseed._int_env("FFSEED_ETH_EXT_DEADLINE_S", 600)
+
+
+def ext_room_s() -> int:
+    """What a build of the ext packs needs before the quiet gap ends: its reads, the children's grace, the uploads."""
+    return ext_deadline_s() + CHILD_GRACE_S + EXT_UPLOAD_S
+
+
+def ext_universe(asof: date) -> List[str]:
+    """The ext universe (`ffseed.ext_universe_parts`: what the device's x-slot packs are built from), most traded first by
+    average dollar volume over 20 sessions, then the tickers with none alphabetically; the first `FFSEED_ETH_EXT_SYMBOLS`
+    (0, the default: all). Empty unless the main build's ext packs are on (`FFSEED_EXT=1`)."""
+    listing, stored = ffseed.ext_universe_parts(ffseed.universe(), asof)
+    syms = {str(s).upper() for s in (*listing, *stored) if s}
+    if not syms:
+        return []
+    from api.services import bars_sqlite
+    dv = bars_sqlite.avg_dollar_volume_bulk(20, int((asof + timedelta(days=1)).strftime("%Y%m%d")),
+                                            int((asof - timedelta(days=45)).strftime("%Y%m%d")))
+    ranked = sorted(syms, key=lambda s: (-float(dv.get(s) or 0.0), s))
+    n = ffseed._int_env("FFSEED_ETH_EXT_SYMBOLS", 0)
+    return ranked[:n] if n > 0 else ranked
+
+
+def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = False) -> Optional[dict]:
+    """The manifest `ext` of the main extended build `m` ({timeframe: entry}, each naming its own `build`), or None.
+    `base`: the manifest devices hold (the delta base; its ext packs of this session are what `carry` keeps, and what
+    stays when these cannot be built). Never raises."""
+    held = base if base and str(base.get("asof") or "") == asof.isoformat() else None
+    kept = {tf: {**e, "build": str(e.get("build") or held["build"])} for tf, e in ((held or {}).get("ext") or {}).items()
+            if tf in m["tfs"] and isinstance(e, dict)} if held else {}
+    if carry:
+        return kept or None
+    key = f"{asof.isoformat()}/{m['build']}"
+    if _ext_tries.get(key, 0) >= MAX_TRIES:
+        return kept or None
+    _ext_tries[key] = _ext_tries.get(key, 0) + 1
+    try:
+        from api.services import ffseed_intraday
+        left = ffseed_intraday.gap_end(asof) - _wall()
+        if left < ext_room_s():
+            log.warning("[ffseed-eth] ext packs not built: %.0f s of the quiet gap left, %d needed (the held ones of this "
+                        "session stay: %s)", left, ext_room_s(), sorted(kept))
+            return kept or None
+        syms = ext_universe(asof)
+        if not syms:
+            return kept or None
+        x, packs = build(asof, symbols=syms, section=EXT_DIR, limit=ext_deadline_s(), bid=m["build"], floor=lambda tf: 1)
+        base_ext = ((base or {}).get("ext") or {}) if base else {}
+        out: Dict[str, dict] = {}
+        t0 = time.monotonic()
+        for tf in ETH_TFS:
+            data = packs.pop(tf, None)
+            if data is None or tf not in m["tfs"]:
+                continue                            # (only beside a main pack of this build)
+            entry = {**x["tfs"][tf], "build": m["build"]}
+            ffseed._upload_pack(entry, data)
+            b = base_ext.get(tf)
+            if isinstance(b, dict) and time.monotonic() - t0 <= DELTA_UNTIL_S:
+                dbase = {"build": str(b.get("build") or base["build"]), "asof": base.get("asof"),
+                         "splits": base.get("splits"), "tfs": {tf: b}}
+                ffseed.attach_delta(tf, data, entry, dbase, asof.isoformat(), lambda k, d: _put(k, d, ffseed.CONTENT_TYPE))
+            out[tf] = entry
+        log.info("[ffseed-eth] ext packs of %d symbols asked: %s %s", len(syms),
+                 {tf: (e["symbols"], e["bytes"], bool(e.get("delta"))) for tf, e in out.items()}, x["counts"])
+        return out or kept or None
+    except Exception:  # noqa: BLE001 - the main packs publish without them: devices wait for the server, as before
+        log.exception("[ffseed-eth] ext packs not built")
+        return kept or None
+
+
+def ext_due(asof: date, held: dict) -> Optional[dict]:
+    """The held packs of `asof` published again with their ext packs, when they have none (switched on since, or the
+    build that published them could not make them; `MAX_TRIES` a build). Else None."""
+    if not ext_enabled() or held.get("ext") or str(held.get("asof") or "") != asof.isoformat():
+        return None
+    if _ext_tries.get(f"{asof.isoformat()}/{held.get('build')}", 0) >= MAX_TRIES:
+        return None
+    x = ext_section(asof, held, held)
+    if not x:
+        return None
+    m = {**held, "ext": x}
+    if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
+        log.warning("[ffseed-eth] the manifest with the ext packs could not be uploaded")
+        return None
+    return m
 
 
 def _held() -> Optional[dict]:
@@ -329,10 +521,12 @@ def _put(key: str, data: bytes, kind: str) -> bool:
     return bool(data_sync.put_bytes(key, data, kind))
 
 
-def publish(asof: date, main: dict, need: Iterable[str] = ()) -> dict:
+def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build") -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
-    the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded."""
+    the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
+    with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`: it reads no ext
+    symbol again, so their rows have not moved)."""
     t0 = time.monotonic()
     base = _held()
     m, packs = build(asof)
@@ -349,17 +543,28 @@ def publish(asof: date, main: dict, need: Iterable[str] = ()) -> dict:
         ffseed._upload_pack(entry, data)
         if base and time.monotonic() - t0 <= DELTA_UNTIL_S:
             ffseed.attach_delta(tf, data, entry, base, asof.isoformat(), lambda k, b: _put(k, b, ffseed.CONTENT_TYPE))
+    if ext_enabled():
+        packs = None                                # (the main packs are uploaded: their bytes are not needed again)
+        x = ext_section(asof, m, base, carry=ext == "carry")
+        if x:
+            m["ext"] = x
     if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
         raise ffseed.SeedBuildError("extended-hours manifest upload failed")
     try:
-        prune(m["build"])
+        prune(m["build"], keep=_builds_of(m))
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-eth] prune failed (non-fatal)")
     return m
 
 
-def prune(current: str) -> List[str]:
-    """Delete every extended-hours build but the newest `KEEP` (the current one always stays)."""
+def _builds_of(m: dict) -> List[str]:
+    """The builds whose files the manifest `m` names (a carried ext pack is an earlier build's)."""
+    return sorted({str(e.get("build") or m["build"]) for e in (m.get("ext") or {}).values() if isinstance(e, dict)})
+
+
+def prune(current: str, keep: Iterable[str] = ()) -> List[str]:
+    """Delete every extended-hours build but the newest `KEEP` (the current one, and every build in `keep`, always stay),
+    its ext packs (`<build>/ext/`) with it."""
     from api.services import data_sync
     cl, bkt = data_sync._client(), data_sync._bucket()
     if not cl or not bkt:
@@ -368,9 +573,10 @@ def prune(current: str) -> List[str]:
     for page in cl.get_paginator("list_objects_v2").paginate(Bucket=bkt, Prefix=f"{ffseed.PREFIX}/{DIR}/"):
         for o in page.get("Contents", []):
             parts = o["Key"].split("/")
-            if len(parts) == 4 and len(parts[2]) == 14 and parts[2].endswith("Z"):
+            if (len(parts) == 4 or len(parts) == 5 and parts[3] == EXT_DIR) and len(parts[2]) == 14 and parts[2].endswith("Z"):
                 keys.setdefault(parts[2], []).append(o["Key"])
-    gone = [b for b in sorted(keys, reverse=True)[KEEP:] if b != current]
+    stay = {current, *keep}
+    gone = [b for b in sorted(keys, reverse=True)[KEEP:] if b not in stay]
     for b in gone:
         for k in keys[b]:
             cl.delete_object(Bucket=bkt, Key=k)
@@ -437,7 +643,7 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
         if held and str(held.get("asof") or "") >= asof.isoformat():
             due = rebuild_due(asof, main, held)
             if due is None:
-                return None
+                return ext_due(asof, held)
             why, need = due
             _rebuilt.add(f"{asof.isoformat()}/{why}" + (f"/{main.get('build')}" if why == "main" else ""))
             log.info("[ffseed-eth] building %s again (%s): held %s, main %s", asof, why, held.get("build"),

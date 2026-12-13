@@ -342,6 +342,23 @@ def _spike_repaired(sym: str, tf: str, t: int) -> bool:
     return any(spike_repair.repaired_keys(sym, src, t, t + step) for src in ("1", "5", "15") if int(src) <= int(tf))
 
 
+#: (pack_reconcile, BARS THE PACK LACKS) an inserted bar's open within this of the nearest held bar's close: the same
+#: basis (a split's re-basing moves it by 20% at the least; a session's own gap rarely by a tenth)
+MISSING_NEAR = 0.10
+
+
+def _neighbour_close(sym: str, tf: str, t: int) -> Optional[float]:
+    """The close of the held bar nearest before `t` (else after it) in (sym, tf), AS STORED, or None. READ ONLY."""
+    from api.services import bars_sqlite
+    c = bars_sqlite._conn()
+    for q in ("SELECT c FROM ohlcv WHERE ticker=? AND tf=? AND ts<? AND c > 0 ORDER BY ts DESC LIMIT 1",
+              "SELECT c FROM ohlcv WHERE ticker=? AND tf=? AND ts>? AND c > 0 ORDER BY ts LIMIT 1"):
+        got = c.execute(q, (sym, str(tf), int(t))).fetchone()
+        if got and got[0]:
+            return float(got[0])
+    return None
+
+
 def apply_day(obj: dict, *, write: bool) -> dict:
     """One day's object over THIS store: each published bar this store holds, whose open and close equal ours within
     `spike_share.BASIS_TOL`, and that differs, is written (`write`) or only listed (dry). Two more guards (review of
@@ -360,13 +377,19 @@ def apply_day(obj: dict, *, write: bool) -> dict:
     a volume as proof (#4709: a stream bar holding a print the vendor withdrew has MORE volume). Written at the row's
     own instant. Each change lists the row's instant, our read and our seal; `refused_keys` (basis, not_held, sealed)
     go back to bars-api (review L3).
+    (2026-12-13, pack_reconcile's BARS THE PACK LACKS) A reconcile row carrying an 8th field `MISSING_MARK` is a bar the
+    pack lacked, read from the vendor by bars-api's arbitration: where this store does not hold it, it is INSERTED
+    (`inserted`) when its open is within MISSING_NEAR of the nearest held bar's close (else `basis`: no series is ever
+    started from it) and no read of ours is as new as the vendor's (`newer_read`; none known: nothing of ours claims the
+    bar is absent). The seal still drops it when a newer check of ours covers it (`sealed`).
     {"rows", "unchanged", "skipped" (not held), "basis", "newer_read", "unproven", "kept_hl", "sealed", "up", "down",
-    "price", "watched", "changes": [{sym, tf, t, held, new, dv, ...}]}."""
+    "price", "inserted", "watched", "changes": [{sym, tf, t, held, new, dv, ...}]}."""
     from api.services import bars_corrections, bars_sqlite, spike_share
+    from api.services.pack_reconcile import MISSING_MARK
     ymd = int(obj.get("ymd") or 0)
     reconcile = obj.get("kind") == "pack-reconcile"
     st = {"ymd": ymd, "write": bool(write), "rows": 0, "unchanged": 0, "skipped": 0, "basis": 0, "newer_read": 0,
-          "unproven": 0, "kept_hl": 0, "sealed": 0, "up": 0, "down": 0, "price": 0, "changes": []}
+          "unproven": 0, "kept_hl": 0, "sealed": 0, "up": 0, "down": 0, "price": 0, "inserted": 0, "changes": []}
     refused: List[list] = []
     watch = {(str(w[0]).upper(), str(w[1]), int(w[2])) for w in (obj.get("watch") or ()) if len(w) == 3}
     verdict: Dict[tuple, dict] = {}
@@ -410,6 +433,28 @@ def apply_day(obj: dict, *, write: bool) -> dict:
             mine, changes = [], []
             for r in live:
                 h0 = held.get(int(r[0]))
+                if h0 is None and reconcile and len(r) > 7 and r[7] == MISSING_MARK:
+                    # (pack_reconcile, BARS THE PACK LACKS) a bar the pack lacked, read from the vendor: inserted beside
+                    # a held neighbour on the same basis, unless our own read of it is the newer
+                    new = [float(x) for x in r[1:5]] + [int(r[5])]
+                    near = _neighbour_close(sym, tf, int(r[0]))
+                    if near is None or abs(new[0] / near - 1.0) > MISSING_NEAR:
+                        st["basis"] += 1
+                        seen(sym, tf, r[0], "basis", None, new)
+                        continue
+                    row_at = float(r[6]) if r[6] is not None else None
+                    led = read_of(r[0])
+                    reads_ = [x for x in (led, seal if int(r[0]) in covered else None) if x is not None]
+                    ours = max(reads_) if reads_ else None
+                    if row_at is None or (ours is not None and ours >= row_at):
+                        st["newer_read"] += 1
+                        seen(sym, tf, r[0], "newer_read", None, new)
+                        continue
+                    changes.append({"sym": sym, "tf": str(tf), "t": int(r[0]), "held": None, "new": new, "dv": new[4],
+                                    "row_at": row_at, "worker_read": led, "worker_seal": seal, "ours": ours,
+                                    "inserted": True})
+                    mine.append({"t": int(r[0]), "o": new[0], "h": new[1], "l": new[2], "c": new[3], "v": new[4]})
+                    continue
                 if h0 is None or None in h0[1:5]:
                     st["skipped"] += 1                      # never a bar this store does not hold
                     seen(sym, tf, r[0], "not_held")
@@ -456,6 +501,7 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                 else:
                     st["changes"].append(ch)
                     st["up" if ch["dv"] > 0 else "down" if ch["dv"] < 0 else "price"] += 1
+                    st["inserted"] += 1 if ch.get("inserted") else 0
                     seen(sym, tf, ch["t"], "write" if write else "would_write", ch["held"], ch["new"])
             mine = [b for b in mine if b["t"] not in drop]
             if write and mine:

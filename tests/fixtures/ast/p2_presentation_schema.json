@@ -32,6 +32,8 @@
     {"name": "marker on a line plot", "plots": {"value": {"marker": {"shape": "circle"}}}, "expect": "refused", "code": "marker-style", "browser": "only a plot with style"},
     {"name": "marker text over 24", "plots": {"sig": {"marker": {"shape": "circle", "text": "abcdefghijklmnopqrstuvwxy"}}}, "expect": "refused", "code": "marker-text", "browser": "at most 24"},
     {"name": "marker size out of range", "plots": {"sig": {"marker": {"shape": "circle", "size": 9}}}, "expect": "refused", "code": "marker-size", "browser": "marker.size"},
+    {"name": "marker at another column's value", "plots": {"sig": {"marker": {"shape": "square", "position": "aboveBar", "size": 1.5, "at": "value"}}}, "expect": "ok"},
+    {"name": "marker at its own column", "plots": {"sig": {"marker": {"shape": "square", "at": "sig"}}}, "expect": "refused", "code": "marker-at", "browser": "marker.at"},
     {"name": "marker every legal field", "plots": {"sig": {"marker": {"shape": "arrowDown", "position": "inBar", "size": 1, "text": "dn"}}}, "expect": "ok"},
     {"name": "reserved plot style", "plots": {"value": {"style": "cross"}}, "expect": "refused", "code": "plot-style", "browser": "SCHEMA-RESERVED"},
     {"name": "unknown plot style", "plots": {"value": {"style": "dots"}}, "expect": "refused", "code": "plot-style", "browser": "unknown plot style"},

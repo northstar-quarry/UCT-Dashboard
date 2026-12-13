@@ -88,6 +88,14 @@
    "from": " || e.millions === true",
    "to": "",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
+  },
+  {
+   "id": "MR-12",
+   "mutant": "a colour the member picks, of no colour by default, loses its value",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": " && !(p.$refs && p.$refs.color)",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js src/components/chart/legend/legendRows.clouds.test.js"
   }
  ]
 }

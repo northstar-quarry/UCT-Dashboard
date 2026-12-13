@@ -1,0 +1,22 @@
+/* Version history and undo (2026-12-12). ⛔ No colour literals: the theme's own variables only (styles/tokens.css). */
+.section { margin-top: 18px; }
+.toggle { display: block; padding: 0; margin: 0 0 6px; border: 0; background: none; font: inherit; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--menu-text-dim); cursor: pointer; }
+.toggle::before { content: '▸ '; }
+.toggle[aria-expanded='true']::before { content: '▾ '; }
+.toggle:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 2px; }
+.card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--menu-border); border-radius: 8px;
+  background: var(--menu-card, var(--menu-bg)); font-size: 12px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow: auto; }
+.row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.when { font-weight: 600; color: var(--menu-text); }
+.meta { color: var(--menu-text-dim); }
+.change { color: var(--menu-text); }
+.restore { flex: none; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--menu-text); background: none;
+  border: 1px solid var(--menu-border); border-radius: 6px; cursor: pointer; }
+.restore:disabled { opacity: 0.55; cursor: default; }
+.restore:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 1px; }
+.note { margin: 0; color: var(--menu-text-dim); }
+.ok { margin: 0; color: var(--color-success); }
+.err { margin: 0; color: var(--color-danger); }

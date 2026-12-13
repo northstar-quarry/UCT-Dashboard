@@ -10,6 +10,8 @@ calls.
 """
 from __future__ import annotations
 
+import pytest
+
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as sjs
 from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 -- `lane` is a fixture by name
@@ -17,6 +19,14 @@ from tests.test_bench_edit_only_a_script_holds import js_writes as js_rewrites
 from tests.test_door_pine_decline_to_js import ACCEPTS_JS, AAPL, js_writes, tools_called
 from tests.test_p2_truth_server import RSI14, _B, conv, emits, empty_view, env, model, out, view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
 
 ASK = ("Draw an anchored VWAP that starts on the bar of the most recent earnings report; if earnings dates are not "
        "available, anchor it at the largest-volume bar in the last 63 bars and say so in the label")

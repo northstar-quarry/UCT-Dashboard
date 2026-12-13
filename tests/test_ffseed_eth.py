@@ -136,6 +136,53 @@ def test_a_symbol_that_stops_before_the_as_of_session_is_left_out():
     assert "30" not in _build(_fake_read(t))[1]
 
 
+def _before_asof(t):
+    """`t` with no row of the as-of session: a ticker that did not trade that day."""
+    day = int(datetime(ASOF.year, ASOF.month, ASOF.day, tzinfo=ET).timestamp())
+    return {k: [r for r in rows if r[0] < day] for k, rows in t.items()}
+
+
+PREV = _days(2)[0]          # the session before the as-of one: the quiet ticker's last trade
+
+
+def test_a_ticker_proven_quiet_on_the_as_of_session_is_packed_as_the_main_build_packs_it():
+    """⭐ (2026-12-13, the night sweep: 75 extended charts the x60 pack held and the y60 did not) The main build packs a
+    symbol the post-close pass proved QUIET (ffseed.build_tf: its rows rightly end on an earlier day); these packs left
+    every such one out, so an extended chart of a thin name always waited for the server."""
+    t = _before_asof(_store())
+    assert not _build(_fake_read(t))[1], "NON-VACUITY: without the proof, nothing (as before)"
+    _m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert set(packs) == {"5", "15", "30", "60"}, "every proven timeframe; the 1m never (as the main build's)"
+    for tf in packs:
+        got = _of(packs, tf)
+        assert got and ffseed.session_ymd_of(got[-1], tf) == int(PREV.strftime("%Y%m%d")), tf
+    _m, packs = _build(_fake_read(t), thin=lambda s: True)
+    assert set(packs) == {"5", "15", "30", "60"}, "A THIN DAY: the same"
+
+
+def test_a_quiet_proof_that_does_not_cover_the_rows_packs_nothing():
+    t = _before_asof(_store())
+    older = _days(3)[0]
+    assert not _build(_fake_read(t), quiet=lambda s: older)[1], "rows after the proven last trade: not quiet"
+    assert not _build(_fake_read(t), quiet=lambda s: ASOF)[1], "a trade ON the as-of day is no quiet day"
+    assert not _build(_fake_read(t), quiet=lambda s: None, thin=lambda s: False)[1]
+
+
+def test_the_default_gate_brings_the_pass_own_quiet_proof(monkeypatch):
+    from api.services import ffseed_intraday
+    seen = {}
+
+    def quiet_day(asof, complete=None, **_):
+        seen["complete"] = complete
+        return lambda s: PREV
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
+    monkeypatch.setattr(ffseed_intraday, "quiet_day", quiet_day)
+    monkeypatch.setattr(ffseed_intraday, "thin_day", lambda asof: (lambda s: False))
+    _m, packs = eth.build(ASOF, read=_fake_read(_before_asof(_store())), symbols=["AAA"], series_from=lambda *a: None,
+                          floor=lambda tf: 1, now=NOW)
+    assert set(packs) == {"5", "15", "30", "60"} and seen["complete"] is YES, "the gate's own proof, read once"
+
+
 @pytest.mark.parametrize("why, hurt", [
     ("a minute of the post-market missing", lambda rows: [r for r in rows if r[0] != rows[-90][0]]),
     ("the post-market not read yet", lambda rows: rows[:-200]),
@@ -154,7 +201,35 @@ def test_a_short_series_carries_the_servers_own_series_from():
     _m, packs = _build(_fake_read(t), series_from=lambda sym, tf, n: t[(sym, tf)][0][0])
     tr = fmt.read_trailer(packs["5"])
     assert tr["series_from"] == {"AAA": t[("AAA", "5")][0][0]}
-    assert "series_from" not in fmt.read_trailer(packs["60"])
+    assert fmt.read_trailer(packs["60"])["series_from"] == {"AAA": t[("AAA", "15")][0][0]}, "the 60m is the 15m's"
+
+
+def test_the_extended_60m_states_the_15m_series_first_row_as_deep_as_the_route_asks_it():
+    """⭐ (2026-12-13, the night sweep: ~64 slow extended 1h switches) A 15m series longer than the pack (so its 15m is full
+    depth and needs no proof) is still a SHORT 60m: a quarter as many hours. That copy carried no `series_from`, so the
+    device could not prove it whole (prefetch `_wholeSeries`) and the switch waited for the lake and a full ask."""
+    from api.services import bars_fetch
+    t, asked = _store() | {("AAA", "15"): _rows(15, 15)}, []     # 15 days of 64 quarters: 960 rows, the pack 600 deep
+
+    def series_from(sym, tf, n):
+        asked.append((sym, tf, n))
+        return t[(sym, tf)][0][0]
+    _m, packs = _build(_fake_read(t), series_from=series_from)
+    assert len(_of(packs, "15")) == 600 and "series_from" not in fmt.read_trailer(packs["15"]), "NON-VACUITY: 15m full"
+    hours = _of(packs, "60")
+    assert 200 < len(hours) < 600, "a short 60m"
+    first = t[("AAA", "15")][0][0]
+    assert fmt.read_trailer(packs["60"])["series_from"] == {"AAA": first}
+    assert hours[0]["t"] <= first, "the copy reaches back to it (the client's rule: bars[0].t <= series_from)"
+    # asked of the STORED 15m series, as deep as /api/bars asks it for an ETH 60m answer of the pack's depth
+    assert ("AAA", "15", bars_fetch.eth_src_count(600)) in asked and ("AAA", "60", 600) not in asked
+
+
+def test_a_60m_cut_from_its_15m_states_nothing():
+    """A 15m series as deep as the 15m read or deeper: the 60m is not proven every hour of it, so it claims nothing."""
+    for t in (_store(), _store() | {("AAA", "15"): _rows(15, 45)[-2400:]}):     # 2,880 quarters; exactly the 2,400 read
+        _m, packs = _build(_fake_read(t), series_from=lambda sym, tf, n, t=t: t[(sym, tf)][0][0])
+        assert "60" in packs and "series_from" not in fmt.read_trailer(packs["60"])
 
 
 # ---- bounded ------------------------------------------------------------------------------------
@@ -499,3 +574,189 @@ def test_the_1m_pass_reads_these_packs_symbols_first_and_none_when_off(monkeypat
     assert eth.pack_symbols(ASOF) == ["MSFT", "AAPL"]
     monkeypatch.setattr(eth, "universe", lambda asof: 1 / 0)
     assert eth.pack_symbols(ASOF) == []
+
+
+# ---- THE EXT PACKS (2026-12-13): the extended-hours rows of every other ticker on the device ---------------------------
+# The 2026-12-13 night sweep (extended hours, the wider ticker list): 1,381 charts painted from the network whose ticker the
+# device held, every one in an x-slot (ext universe) pack and in no extended pack.
+
+class _Bucket:
+    """data_sync's client, enough for `prune`: the keys of `store`, deletes applied to it."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def get_paginator(self, name):
+        store = self.store
+
+        class P:
+            def paginate(self, Bucket, Prefix):
+                return [{"Contents": [{"Key": k} for k in sorted(store) if k.startswith(Prefix)]}]
+        return P()
+
+    def delete_object(self, Bucket, Key):
+        self.store.pop(Key, None)
+
+
+@pytest.fixture
+def r2x(monkeypatch, r2):
+    """`r2` with the ext universe CCC, BBB (the listing) and DDD (store-only), their rows AAA's, the quiet gap open."""
+    store, puts = r2
+    t = _store()
+    for s in ("BBB", "CCC", "DDD"):
+        for tf in DAYS:
+            t[(s, tf)] = t[("AAA", tf)]
+    calls = []
+
+    def build(asof, **kw):
+        calls.append(kw)
+        return _REAL_BUILD(asof, read=_fake_read(t), series_from=lambda *a: None, now=NOW, **kw)
+    monkeypatch.setattr(eth, "build", build)
+    monkeypatch.setattr(ffseed, "ext_universe_parts", lambda main, asof=None: (["CCC", "BBB"], ["DDD"]))
+    from api.services import bars_sqlite, data_sync
+    monkeypatch.setattr(bars_sqlite, "avg_dollar_volume_bulk", lambda *a: {"AAA": 50.0, "BBB": 1.0, "CCC": 9.0})
+    monkeypatch.setattr(eth, "_ext_tries", {})
+    monkeypatch.setattr(eth, "_wall", lambda: NOW.timestamp())
+    monkeypatch.setattr(data_sync, "_client", lambda: _Bucket(store))
+    monkeypatch.setattr(data_sync, "_bucket", lambda: "b")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.delenv("FFSEED_ETH_EXT", raising=False)
+    _main(store)
+    return store, puts, calls, t
+
+
+def _syms(data):
+    return sorted(fmt.read_trailer(data)["symbols"])
+
+
+def test_ext_packs_are_dark_by_default(r2x):
+    store, puts, calls, _ = r2x
+    m = eth.run_due(NOW)
+    assert m and "ext" not in m and all("/ext/" not in k for k in puts) and len(calls) == 1
+
+
+def test_ext_packs_hold_the_ext_universe_beside_the_main_ones_which_do_not_change(r2x, monkeypatch):
+    store, puts, calls, _ = r2x
+    off = eth.run_due(NOW)
+    main_off = {tf: (e["sha256"], e["symbols"]) for tf, e in off["tfs"].items()}
+    store.pop(eth.MANIFEST_KEY)
+    monkeypatch.setattr(eth, "_tries", {})
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    del puts[:]
+    m = eth.run_due(NOW)
+    assert {tf: (e["sha256"], e["symbols"]) for tf, e in m["tfs"].items()} == main_off, "the main packs, byte for byte"
+    assert set(m["ext"]) == set(m["tfs"]) == {"1", "5", "15", "30", "60"}
+    for tf, e in m["ext"].items():
+        assert e["key"] == f"ffseed/eth/{m['build']}/ext/{tf}.ffs" and e["url"] == f"/api/seed/v1/eth/{m['build']}/ext/{tf}.ffs"
+        assert e["build"] == m["build"] and e["complete"] == {"proven": True} and e["bytes"] == len(store[e["key"]])
+        assert _syms(store[e["key"]]) == ["BBB", "CCC", "DDD"], "the ext universe, never a main symbol"
+        assert _syms(store[m["tfs"][tf]["key"]]) == ["AAA"]
+    assert puts[-1] == eth.MANIFEST_KEY and json.loads(store[eth.MANIFEST_KEY])["ext"] == m["ext"], "manifest last"
+    assert calls[-1]["symbols"] == ["CCC", "BBB", "DDD"], "most traded first, then those with no volume"
+    assert calls[-1]["limit"] == 600 and calls[-1]["bid"] == m["build"] and calls[-1]["section"] == "ext"
+
+
+def test_the_ext_universe_most_traded_first_capped_by_its_variable(r2x, monkeypatch):
+    assert eth.ext_universe(ASOF) == ["CCC", "BBB", "DDD"]
+    monkeypatch.setenv("FFSEED_ETH_EXT_SYMBOLS", "2")
+    assert eth.ext_universe(ASOF) == ["CCC", "BBB"]
+    monkeypatch.setattr(ffseed, "ext_universe_parts", lambda main, asof=None: ([], []))
+    assert eth.ext_universe(ASOF) == [], "the main build's ext packs off (FFSEED_EXT): none"
+
+
+def test_a_deadline_cut_keeps_the_most_traded_ext_symbols(r2x, monkeypatch):
+    store, puts, calls, t = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setenv("FFSEED_ETH_EXT_DEADLINE_S", "10")
+    ticks = iter([0, 1, 5, 11, 11, 11])
+
+    def build(asof, **kw):
+        extra = {"clock": lambda: next(ticks)} if kw.get("section") else {}
+        return _REAL_BUILD(asof, read=_fake_read(t), series_from=lambda *a: None, now=NOW, **kw, **extra)
+    monkeypatch.setattr(eth, "build", build)
+    m = eth.run_due(NOW)
+    assert _syms(store[m["ext"]["5"]["key"]]) == ["BBB", "CCC"], "CCC and BBB read, DDD (no volume) cut"
+
+
+def test_an_ext_pack_only_beside_a_main_pack_of_its_timeframe(r2x, monkeypatch):
+    from api.services import ffseed_intraday
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: (lambda s, tf: not (s == "AAA" and tf == "30")))
+    m = eth.run_due(NOW)
+    assert "30" not in m["tfs"] and "30" not in m["ext"] and "5" in m["ext"]
+
+
+def test_anything_wrong_with_the_ext_packs_publishes_the_main_ones(r2x, monkeypatch):
+    store, puts, calls, _ = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setattr(eth, "ext_universe", lambda asof: (_ for _ in ()).throw(RuntimeError("no")))
+    m = eth.run_due(NOW)
+    assert m and "ext" not in m and set(m["tfs"]) == {"1", "5", "15", "30", "60"}
+    assert json.loads(store[eth.MANIFEST_KEY])["build"] == m["build"]
+
+
+def test_switched_on_after_the_main_ones_published_they_follow_once(r2x, monkeypatch):
+    store, puts, calls, _ = r2x
+    m = eth.run_due(NOW)
+    assert "ext" not in m
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    m2 = eth.run_due(NOW)
+    assert m2 and m2["build"] == m["build"] and m2["tfs"] == m["tfs"] and set(m2["ext"]) == set(m["tfs"])
+    assert json.loads(store[eth.MANIFEST_KEY])["ext"] == m2["ext"]
+    n = len(puts)
+    assert eth.run_due(NOW) is None and len(puts) == n, "held with them: nothing more"
+
+
+def test_not_begun_when_the_quiet_gap_could_end_first(r2x, monkeypatch):
+    from api.services import ffseed_intraday
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setattr(eth, "_wall", lambda: ffseed_intraday.gap_end(ASOF) - eth.ext_room_s() + 1)
+    m = eth.run_due(NOW)
+    assert m and "ext" not in m and all("/ext/" not in k for k in r2x[1])
+
+
+def test_the_next_days_ext_packs_come_with_the_delta_from_the_held_ones(r2x, monkeypatch):
+    store, puts, calls, _ = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    assert eth.run_due(NOW)
+    held = json.loads(store[eth.MANIFEST_KEY])
+    held["asof"], held["build"] = "2026-11-17", "20261118T0131Z"
+    for tf, e in held["ext"].items():
+        data = store[e["key"]]
+        pb = fmt.PackBuilder(tf, asof="2026-11-17", build=held["build"], depth=600)
+        for s in ("BBB", "CCC"):
+            pb.add_served(s, fmt.read_served(data, s)[:-3])
+        old = pb.finish()
+        e["key"] = f"ffseed/eth/{held['build']}/ext/{tf}.ffs"
+        e.update(bytes=len(old), sha256=hashlib.sha256(old).hexdigest(), build=held["build"])
+        store[e["key"]] = old
+    store[eth.MANIFEST_KEY] = json.dumps(held).encode()
+    monkeypatch.setattr(eth, "_tries", {})
+    m = eth.run_due(NOW)
+    assert m and all(e["delta"]["base"] == "20261118T0131Z" for e in m["ext"].values())
+    assert m["ext"]["5"]["delta"]["url"] == f"/api/seed/v1/eth/{m['build']}/ext/5.delta.ffs"
+
+
+def test_the_pre_open_publish_carries_the_sessions_ext_packs_and_prune_keeps_them(r2x, monkeypatch):
+    store, puts, calls, _ = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    first = eth.run_due(NOW)
+    n = len(calls)
+    for k in (1, 2, 3):                              # three more builds of the session: the first is past KEEP
+        monkeypatch.setattr(eth, "build", lambda asof, _k=k, **kw: _REAL_BUILD(
+            asof, read=_fake_read(r2x[3]), series_from=lambda *a: None, now=NOW + timedelta(minutes=_k), **kw))
+        m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]), ext="carry")
+        assert m["build"] != first["build"] and m["ext"] == first["ext"], "the session's ext packs, as they are"
+    assert len(calls) == n, "no ext read"
+    assert all(e["key"] in store for e in m["ext"].values()), "prune keeps the build the manifest names"
+    second = ffseed.build_id(NOW + timedelta(minutes=1))
+    assert not any(k.startswith(f"ffseed/eth/{second}/") for k in store), "NON-VACUITY: a build past KEEP was pruned"
+
+
+def test_prune_drops_an_old_builds_ext_packs_with_it(r2x, monkeypatch):
+    store, *_ = r2x
+    for b in ("20261101T0100Z", "20261102T0100Z", "20261103T0100Z"):
+        store[f"ffseed/eth/{b}/5.ffs"] = store[f"ffseed/eth/{b}/ext/5.ffs"] = b"x"
+    assert eth.prune("20261103T0100Z") == ["20261101T0100Z"]
+    assert not any(k.startswith("ffseed/eth/20261101T0100Z/") for k in store)
+    assert "ffseed/eth/20261102T0100Z/ext/5.ffs" in store

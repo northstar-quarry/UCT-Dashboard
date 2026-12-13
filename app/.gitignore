@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# (2026-12-12) tools/multi_pane_switch_timing.py dev-server cache
+.vite-multipane-timing/

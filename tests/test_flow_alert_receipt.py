@@ -1395,3 +1395,77 @@ def test_the_headline_tone_reads_cp_THE_SAME_WAY_the_chip_does():
         band_is_call = "class='big call'" in far._render_band(
             {"premium": 1.0, "size": 1}, None, cp)
         assert chip_is_call == band_is_call, f"cp={cp!r}: chip and headline disagree"
+
+
+# ── 16. The expired line reports the LINK's lifetime, not today's setting ──
+
+def _dead(ttl, age=100):
+    """A token that WAS ours, minted with `ttl`, and is now `age` seconds dead."""
+    return fal.mint(fal.scope_key(SYM, CP, K, X, DAY),
+                    now=int(time.time()) - ttl - age, ttl=ttl)
+
+
+def test_the_EXPIRED_line_reports_the_LINKS_OWN_lifetime_not_todays_setting(
+        client, tape, monkeypatch):
+    """⛔⛔ THE EXACT BUG THE OWNER HIT ON 2026-12-12. A link minted under the old
+    2-day TTL was told, in confident type, "Alert links are good for 14 days" --
+    because the sentence read today's SETTING, which had never applied to it. It
+    reads as a deploy that failed. The setting says what we mint NEXT; only the
+    token says what the link in somebody's hand was worth.
+
+    ⭐ The setting is deliberately raised to 14 days HERE, so the rail fails if
+    anyone wires the number back to `ttl_seconds()`.
+    """
+    monkeypatch.setenv("FLOW_ALERT_LINK_TTL_SECONDS", str(14 * 86400))
+    r = client.get("/api/alert-receipt", params=_qs(t=_dead(2 * 86400)))
+    assert r.status_code == 410
+    msg = r.json()["message"]
+    assert "2 days" in msg, msg
+    assert "14" not in msg, f"the setting leaked back into the copy: {msg}"
+
+
+def test_the_JSON_read_and_the_HTML_page_give_the_SAME_expired_line(client, tape):
+    """⛔ One refusal builder for both readers, for the same reason there is one
+    verifier. Two copies drift, and then a member is told different things by
+    the page and by the thing the page fetches."""
+    token = _dead(3 * 86400)
+    j = client.get("/api/alert-receipt", params=_qs(t=token)).json()["message"]
+    h = client.get("/flow/alert", params=_qs(t=token)).text
+    assert "3 days" in j, j
+    assert _esc_in(j, h), f"the page does not carry the JSON's line: {j!r}"
+
+
+def _esc_in(message: str, page: str) -> bool:
+    import html as _html
+    return message in page or _html.escape(message) in page
+
+
+def test_a_SINGULAR_day_is_not_printed_as_1_days(client, tape):
+    """⚠️ The off-by-one nobody reads back: plural is arithmetic, not decoration."""
+    msg = client.get("/api/alert-receipt", params=_qs(t=_dead(86400))).json()["message"]
+    assert "1 day." in msg and "1 days" not in msg, msg
+
+
+def test_a_SUB_DAY_link_reports_HOURS_rather_than_rounding_down_to_zero(client, tape):
+    """⚠️ `seconds // 86400` is 0 for a six-hour link, and "good for 0 days" is
+    worse than saying nothing. The chart-edge TTL is 900s, so short-lived link
+    families are not hypothetical in this repo."""
+    msg = client.get("/api/alert-receipt", params=_qs(t=_dead(6 * 3600))).json()["message"]
+    assert "6 hours" in msg, msg
+    assert "0 day" not in msg, msg
+
+
+def test_an_UNREADABLE_lifetime_prints_NO_NUMBER_rather_than_a_wrong_one():
+    """⭐ The whole point. If the lifetime cannot be read the sentence stops --
+    it must never fall back to today's setting, which is the bug being fixed."""
+    assert far._expired_message(None) == "This link has expired."
+    assert "day" not in far._expired_message(None)
+
+
+def test_the_OTHER_refusals_are_untouched_and_carry_no_number(client, tape):
+    """⛔ Only EXPIRED learned a number. A missing or forged token must not start
+    reporting lifetimes -- that would be answering a question nobody may ask."""
+    for kind in (fal.MISSING, fal.INVALID, fal.SCOPE_MISMATCH):
+        line = far._refusal_message(kind, None, "scope")
+        assert line == far._MESSAGE[kind]
+        assert "good for" not in line

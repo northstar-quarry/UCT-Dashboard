@@ -19,6 +19,14 @@ from tests.test_door_pine_decline_to_js import ACCEPTS_JS, AAPL, js_writes, pine
 from tests.test_p2_truth_server import RSI14, _B, conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 NAMED = "Write me this as a simple formula only, no script: percent distance of close from the 21 EMA"
 UNNAMED = "Write me a script: percent distance of close from the 21 EMA"
 

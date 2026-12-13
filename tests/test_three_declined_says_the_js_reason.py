@@ -8,12 +8,22 @@ that knows the wider engine says why, is the JavaScript turn's too, and that tur
 """
 from __future__ import annotations
 
+import pytest
+
 from api.services import definition_conversation as dc
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
 from tests.test_p2_truth_server import _B, conv, emits, env, empty_view, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane, writes  # noqa: F401 -- fixtures by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
 
 ASK = "colour the background blue when current session of the next scheduled earnings report is above its 20-bar average"
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]

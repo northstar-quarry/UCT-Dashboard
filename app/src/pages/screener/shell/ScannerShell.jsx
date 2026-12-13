@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
 import StructureProvenance from '../../../components/screener/StructureProvenance'
 import MethodologyPanel from '../../../components/screener/MethodologyPanel'
@@ -40,6 +40,10 @@ import PresetChips from './PresetChips'
 import IndicatorColumnsPicker, { readIndicatorColumns, writeIndicatorColumns, MAX_INDICATOR_COLUMNS } from './IndicatorColumnsPicker'
 import useIndicatorColumns from '../../../hooks/useIndicatorColumns'
 import { toScanColumns, columnFromSearch, withIndicatorColumn, SCREENER_COLUMN_PARAM } from '../../watchlist/indicatorColumns'
+import {
+  readIndicatorColumnSpecs, writeIndicatorColumnSpecs, withColumnSettings, withConditionColumn,
+  withoutConditionColumn, columnsRequestExtra,
+} from '../indicatorScan/columnSpecs'
 import useScreenerHubSection from '../../../hub/sections/screenerSection'
 import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookButton'
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
@@ -49,6 +53,9 @@ import { SkipLinkPortal } from '../../../components/skipLinks'
 import styles from './ScannerShell.module.css'
 import { AgentDockButton } from '../../../agent/AgentProvider'
 import { useScreenerAgentHost } from '../../../agent/hosts/usePageAgentHosts'
+// ⭐ (2026-12-12, plan item 4) "Scan with my indicator": its own chunk (it carries the chart's settings generator),
+// fetched when the member opens it, never on the screener's first open
+const IndicatorScanPanel = lazy(() => import('../indicatorScan/IndicatorScanPanel'))
 
 const densityKey = 'uct.screener.density'
 /** H15: the indicator columns are computed for the first this many loaded rows (`indicator_columns.MAX_SYMBOLS`). */
@@ -272,13 +279,48 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
     } catch { /* an address that cannot be rewritten keeps the word: adding the column again changes nothing */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the opening the link made
   }, [])
+  // ⭐ (2026-12-12, plan item 4) a column at the member's settings, and a yes/no condition column
+  // (`indicatorScan/columnSpecs.js`), kept beside the keys; both count against the server's 8 columns
+  const [indicatorSpecs, setIndicatorSpecsState] = useState(() => readIndicatorColumnSpecs())
+  const setIndicatorSpecs = useCallback((next) => { setIndicatorSpecsState(next); writeIndicatorColumnSpecs(next) }, [])
+  const conditionKeys = useMemo(() => indicatorSpecs.conditions.map(c => c.key), [indicatorSpecs])
+  const allIndicatorKeys = useMemo(() => [...indicatorKeys, ...conditionKeys], [indicatorKeys, conditionKeys])
+  const indicatorExtra = useMemo(() => columnsRequestExtra(indicatorSpecs, indicatorKeys), [indicatorSpecs, indicatorKeys])
   const indicatorSyms = useMemo(
-    () => (indicatorKeys.length ? displayRows.slice(0, INDICATOR_SYMBOL_CAP).map(r => r.ticker) : []),
-    [indicatorKeys, displayRows])
-  const indicatorCells = useIndicatorColumns(indicatorKeys, indicatorSyms)
+    () => (allIndicatorKeys.length ? displayRows.slice(0, INDICATOR_SYMBOL_CAP).map(r => r.ticker) : []),
+    [allIndicatorKeys, displayRows])
+  const indicatorCells = useIndicatorColumns(indicatorKeys, indicatorSyms, indicatorExtra)
   const extraColumns = useMemo(
-    () => (indicatorKeys.length ? toScanColumns(indicatorCells, indicatorKeys, indicatorSyms) : null),
-    [indicatorCells, indicatorKeys, indicatorSyms])
+    () => (allIndicatorKeys.length ? toScanColumns(indicatorCells, allIndicatorKeys, indicatorSyms) : null),
+    [indicatorCells, allIndicatorKeys, indicatorSyms])
+  const [scanPanelOpen, setScanPanelOpen] = useState(false)
+  const scanPanelBtnRef = useRef(null)
+  const memberLists = useMemo(() => ((meta?.filters || []).find(f => f.key === 'list')?.presets || [])
+    .filter(p => p && typeof p.value === 'string' && p.value !== 'unflagged')
+    .map(p => ({ value: p.value, label: String(p.label || p.value) })), [meta])
+  const scanResultSymbols = useMemo(() => displayRows.map(r => r.ticker).filter(Boolean), [displayRows])
+  // the builder's "Add … column": a value column at the member's settings, or a yes/no condition column
+  const addIndicatorColumn = useCallback((spec) => {
+    const used = indicatorKeys.length + indicatorSpecs.conditions.length
+    if (spec.kind === 'value') {
+      const key = `ind:${spec.defId}.${spec.output}`
+      const present = indicatorKeys.includes(key)
+      if (!present && used >= MAX_INDICATOR_COLUMNS) {
+        return { ok: false, why: `At most ${MAX_INDICATOR_COLUMNS} indicator columns. Remove one under Indicator columns first.` }
+      }
+      if (!present) setIndicatorKeys(withIndicatorColumn(indicatorKeys, key, MAX_INDICATOR_COLUMNS))
+      setIndicatorSpecs(withColumnSettings(indicatorSpecs, key, spec.params))
+      return { ok: true, text: present ? `${spec.label} is now shown at these settings.` : `${spec.label} added to the screener columns.` }
+    }
+    const next = withConditionColumn(indicatorSpecs, { def_id: spec.defId, output: spec.output, test: spec.test,
+      params: spec.params, label: spec.label })
+    if (next.conditions.length === indicatorSpecs.conditions.length) return { ok: true, text: 'That column is already shown.' }
+    if (used >= MAX_INDICATOR_COLUMNS) {
+      return { ok: false, why: `At most ${MAX_INDICATOR_COLUMNS} indicator columns. Remove one under Indicator columns first.` }
+    }
+    setIndicatorSpecs(next)
+    return { ok: true, text: 'Yes/no column added to the screener.' }
+  }, [indicatorKeys, indicatorSpecs, setIndicatorKeys, setIndicatorSpecs])
 
   /* TERM-047 — THE SCAN FILTER'S OWN RECEIPT, BESIDE THE ROWS IT FILTERED.
    *
@@ -492,7 +534,22 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
             onRemove={key => s.setFilter(key, null)} onClear={s.clearFilters}
             scanJoins={result?.scan_joins} onReplace={(k, v) => s.setFilter(k, v)} />
           {/* H15: a saved indicator (or a UCT one) as a column of these results, G11's cells. */}
-          <IndicatorColumnsPicker value={indicatorKeys} onChange={setIndicatorKeys} className={styles.toolBtn} />
+          <IndicatorColumnsPicker value={indicatorKeys} onChange={setIndicatorKeys} className={styles.toolBtn}
+            conditions={indicatorSpecs.conditions} settingsKeys={Object.keys(indicatorSpecs.settings)}
+            onRemoveCondition={(key) => setIndicatorSpecs(withoutConditionColumn(indicatorSpecs, key))}
+            onResetSettings={(key) => setIndicatorSpecs(withColumnSettings(indicatorSpecs, key, null))} />
+          {/* ⭐ (2026-12-12, plan item 4) a member's indicator as a scan: build, run, save, add as a column */}
+          <button type="button" ref={scanPanelBtnRef} className={styles.toolBtn} data-testid="indicator-scan-button"
+            aria-haspopup="dialog" onClick={() => setScanPanelOpen(true)}>
+            <UIcon name="search" size={12} /> Scan with my indicator
+          </button>
+          {scanPanelOpen && (
+            <Suspense fallback={null}>
+              <IndicatorScanPanel open={scanPanelOpen} onClose={() => setScanPanelOpen(false)}
+                returnFocusTo={scanPanelBtnRef} resultSymbols={scanResultSymbols} lists={memberLists}
+                onAddColumn={addIndicatorColumn} />
+            </Suspense>
+          )}
           {liveSortEligible && (
             <span className={styles.sortHonesty}>
               {!liveSortOn && <span className={styles.snapChip}>snapshot order</span>}

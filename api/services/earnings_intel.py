@@ -421,7 +421,54 @@ def _quarters_from_estimates(sym: str, cal: FiscalCalendar | None) -> dict:
     if collisions:
         _log.info("earnings_intel %s: %d report(s) collided onto an occupied fiscal quarter",
                   sym, collisions)
+    _drop_misplaced_copies(rows)
     return rows
+
+
+def _drop_misplaced_copies(rows: dict) -> None:
+    """In place: a row with no announcement date whose EPS and EPS estimate are, both, those of a
+    dated report in another quarter is that report placed twice (Finnhub dated ARGX's May report by
+    the December half it does not cover). The dated one stands."""
+    dated = {}
+    for k, r in rows.items():
+        if r.get("report_date") and r.get("eps_actual") is not None and r.get("eps_estimate") is not None:
+            dated.setdefault((r["eps_actual"], r["eps_estimate"]), set()).add(k)
+    for k in [k for k, r in rows.items() if not r.get("report_date")]:
+        r = rows[k]
+        if r.get("eps_actual") is None or r.get("eps_estimate") is None:
+            continue
+        if dated.get((r["eps_actual"], r["eps_estimate"]), set()) - {k}:
+            del rows[k]
+
+
+def _covers_half(cal: FiscalCalendar, period_end) -> bool:
+    """Is this filed period six months long: the filed period end before it about half a year back?"""
+    try:
+        p = date.fromisoformat(str(period_end)[:10])
+    except ValueError:
+        return False
+    before = [e for e in cal._period_ends if e < p]
+    return bool(before) and 150 <= (p - max(before)).days <= 210
+
+
+def _drop_half_figures(tier1: dict, tier2: dict, cal: FiscalCalendar | None) -> None:
+    """In place. A company that files halves and reports every quarter (ARGX): a filed period six
+    months long is no quarter, so it is not one in the table; and a figure the feed gives a quarter
+    that IS that half's total is not the quarter's (ARGX "Q2" sales $2.82B, the first half)."""
+    if not cal or not cal._files_halves():
+        return
+    if not any(r.get("report_date") and r.get("fiscal_quarter") in (1, 3) for r in tier1.values()):
+        return                            # a company that reports by the half (RIO): its halves stand
+    for k in [k for k, r in tier2.items() if _covers_half(cal, r.get("period_end"))]:
+        half, row = tier2.pop(k), tier1.get(k)
+        if not row:
+            continue
+        a, b = row.get("revenue_actual"), half.get("revenue_actual")
+        if a and b and abs(a / b - 1) <= 0.01:
+            row["revenue_actual"], row["revenue_note"] = None, "half_year_figure"
+        a, b = row.get("eps_actual"), half.get("eps_actual")
+        if a is not None and b is not None and abs(a - b) <= 0.011 and abs(b) >= 0.05:
+            row["eps_actual"], row["eps_note"] = None, "half_year_figure"
 
 
 def _placed_reports(sym: str, cal: FiscalCalendar, since: int) -> list:
@@ -686,6 +733,18 @@ def _history_scale(tier1: dict, tier2: dict) -> dict | None:
     return {"rev": rev, "eps": _median(ratios("eps_actual"))}
 
 
+#: Sales this far from the forecast measure something else (fee revenue against total, a half year
+#: against a quarter, a milestone payment): no surprise is computed and no beat or miss is counted.
+SALES_SURPRISE_RANGE = (0.6, 1.67)
+
+
+def _other_definition(actual, estimate) -> bool:
+    if not actual or not estimate or estimate <= 0 or actual <= 0:
+        return False
+    lo, hi = SALES_SURPRISE_RANGE
+    return not lo <= actual / estimate <= hi
+
+
 def _other_sales(row: dict, filed: dict | None) -> bool:
     a, b = row.get("revenue_actual"), (filed or {}).get("revenue_actual")
     return bool(a and b and abs(a / b - 1) > 0.02)
@@ -915,12 +974,16 @@ def _hold_quarters(tier1: dict, held: dict | None) -> int:
     then $6.60 again inside twenty minutes with nothing reported (2026-12-10). A quarter already
     held on the consensus basis keeps it until FMP itself says otherwise."""
     dates = {str(r["report_date"])[:10] for r in tier1.values() if r.get("report_date")}
+    placed = {str(r["report_date"])[:10]: k for k, r in tier1.items() if r.get("report_date")}
     today, n = date.today(), 0
     for q in (held or {}).get("quarters") or []:
         key, rd = (q.get("fiscal_year"), q.get("fiscal_quarter")), str(q.get("report_date") or "")[:10]
         if q.get("eps_basis") != "consensus_comparable" or not all(key) or not rd:
             continue
         keep = {k: q[k] for k in _HELD_FIELDS if q.get(k) is not None}
+        if placed.get(rd, key) != key:
+            continue                      # the same report, now placed in another quarter (ARGX's May
+                                          # report held on the December half, and now on March)
         new = tier1.get(key)
         if new is None or new.get("eps_basis") == "gaap":
             if rd in dates:
@@ -1039,6 +1102,7 @@ def _build(sym: str) -> dict:
     tier2 = _actuals_from_statements(statements, cal)
     tier1 = _quarters_from_estimates(sym, cal)
     carried = _hold_quarters(tier1, held) if cal else 0
+    _drop_half_figures(tier1, tier2, cal)
     tier1 = {k: r for k, r in tier1.items() if not r.pop("_deep", False) or _filed_agrees(r, tier2.get(k))}
     for row in tier1.values():
         row.pop("_rank", None)
@@ -1107,6 +1171,12 @@ def _build(sym: str) -> dict:
     _split_basis(quarters)
     _gaap_placeholders(quarters)
     annual = _annual(sym)         # read before the repairs: a year's sales confirm its quarters
+    if not scale:                 # a foreign filer's quarters, from its own releases (before the repairs and growth)
+        try:
+            from api.services import earnings_foreign
+            earnings_foreign.correct(sym, ordered)
+        except Exception as e:  # noqa: BLE001 -- a correction is an extra
+            _log.debug("foreign releases failed for %s: %s", sym, e)
     if not scale:                 # a figure placed twice by the feed takes the one filed (before growth reads it)
         try:
             from api.services import earnings_sec
@@ -1161,6 +1231,8 @@ def _build(sym: str) -> dict:
             sp, sa, note = _surprise(q.get("eps_actual"), q.get("eps_estimate"), eps=True)
             q["eps_surprise_pct"], q["eps_surprise_abs"], q["eps_surprise_note"] = sp, sa, note
             rp, ra, rnote = _surprise(q.get("revenue_actual"), q.get("revenue_estimate"), eps=False)
+            if _other_definition(q.get("revenue_actual"), q.get("revenue_estimate")):
+                rp, ra, rnote = None, None, "definition_differs"
             q["rev_surprise_pct"], q["rev_surprise_abs"], q["rev_surprise_note"] = rp, ra, rnote
         else:
             q["eps_surprise_pct"] = q["eps_surprise_abs"] = None

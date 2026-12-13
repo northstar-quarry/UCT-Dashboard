@@ -14,12 +14,16 @@
 // look-ahead, no repaint), never forward-filled across a missing bar, and every refusal by its own name.
 // ⛔ A leaf (the bounds file and the shared guard only): `otherSymbols.js` imports it.
 import CROSS from '../../builder/authoring/crossContext.json'
+import { checkData, indexSentence } from '../dataRegistry.js'
 import { crossSymbolCode, fanOutSentence, OTHER_SYMBOL_FAN_OUT, OTHER_SYMBOL_UNSERVABLE, OTHER_SYMBOL_AMBIGUOUS } from '../crossSymbolCode.js'
 
 /** The higher timeframes a script may declare (`crossContext.json::scriptTimeframes`). */
 export const SCRIPT_TIMEFRAMES = Object.freeze([...CROSS.scriptTimeframes])
 /** The bar fields one read supplies (`crossContext.json::scriptReadFields`); hl2 / hlc3 / ohlc4 are derived in the sandbox. */
 export const SCRIPT_READ_FIELDS = Object.freeze([...CROSS.scriptReadFields])
+/** ⭐⭐ (2026-12-13, path 69-99 M3) the most closed periods back one read reaches (`bar.tf(code, src, k)`,
+ *  `crossContext.json::scriptReadBackMax`). */
+export const SCRIPT_READ_BACK_MAX = CROSS.scriptReadBackMax
 /** A declared timeframe outside `SCRIPT_TIMEFRAMES`. */
 export const SCRIPT_TIMEFRAME_GUARD = 'script:timeframe'
 /** The source's own declaration names a symbol or timeframe the stored document does not supply. */
@@ -55,14 +59,22 @@ export function scriptReadRefusal(def) {
   }
   if (code === OTHER_SYMBOL_AMBIGUOUS) {
     const bad = symbols.filter((t) => CROSS.ambiguousBare.includes(t))
+    // ⭐⭐ D1 (2026-12-12) an index's letters: the data registry names the UCT data read and the ETF that stands in
+    const named = bad.map(indexSentence).filter(Boolean).join(' ')
     return { guard: code, message: `This indicator declares ${bad.join(', ')}, letters that also name a market index or `
-      + 'commodity outside the bar store, so which instrument it means cannot be settled; it is not computed' }
+      + 'commodity outside the bar store, so which instrument it means cannot be settled; it is not computed'
+      + (named ? `. ${named.replace(/\.$/, '')}` : '') }
   }
   const badTf = timeframes.filter((t) => !SCRIPT_TIMEFRAMES.includes(t))
   if (badTf.length) {
     return { guard: SCRIPT_TIMEFRAME_GUARD, message: `This indicator declares the timeframe ${badTf.join(', ')}; a `
       + `JavaScript indicator reads ${SCRIPT_TIMEFRAMES.join(' or ')} (the last closed period), so it is not computed` }
   }
+  // ⭐⭐ D1 (2026-12-12) a declared `bar.data` id no source of the data registry owns: refused by name, as the server's
+  // `script_server_lane.read_refusal` refuses it
+  const data = isScriptDoc(def) && Array.isArray(def.compute.data) ? def.compute.data.filter((x) => typeof x === 'string') : []
+  const unknown = data.map((d) => checkData(d)).find((v) => !v.served)
+  if (unknown) return { guard: unknown.code, message: unknown.sentence.replace(/\.$/, '') }
   return null
 }
 
@@ -72,8 +84,24 @@ export function scriptFetchSymbols(def) {
   return scriptReadsOf(def).symbols
 }
 
-/** The key one read is supplied under: `<SYMBOL>|<TF>|<field>`, '' for the chart's own symbol / timeframe. */
-export const readKey = (sym, tf, field) => `${sym || ''}|${tf || ''}|${field}`
+/** The key one read is supplied under: `<SYMBOL>|<TF>|<field>`, '' for the chart's own symbol / timeframe; a read `back`
+ *  closed periods before the last one (2026-12-13) adds `|<back>`. */
+export const readKey = (sym, tf, field, back = 0) => `${sym || ''}|${tf || ''}|${field}${back > 0 ? `|${back}` : ''}`
+
+/** `{base, sym, tf, field, back}` of a read key (`back` 0 for the last closed period), or null for one that is not a key.
+ *  `base` is the key of the same read at back 0: what the declaration supplies. */
+export function parseReadKey(key) {
+  const parts = String(key).split('|')
+  if (parts.length !== 3 && parts.length !== 4) return null
+  const [sym, tf, field] = parts
+  let back = 0
+  if (parts.length === 4) {
+    if (!/^[1-9][0-9]*$/.test(parts[3])) return null
+    back = Number(parts[3])
+    if (back > SCRIPT_READ_BACK_MAX || !tf) return null
+  }
+  return { base: `${sym}|${tf}|${field}`, sym, tf, field, back }
+}
 
 /** Every read a declaration supplies: each symbol at the chart's timeframe and at each declared timeframe, and the
  *  chart's own symbol at each declared timeframe; each with every field. `[{key, sym, tf, field}]`. */
@@ -93,8 +121,9 @@ export const SCRIPT_DAILY_READ = 'D'
  *  lane's own placement: `sym` outside `tf`). ⭐⭐ (2026-12-01) A DAILY read is the one exception, again the formula
  *  lane's own: a daily read sits at the chart's level and holds the other symbol (`tf(sym('SPY', close), 'D')`,
  *  `interpret.js::assertSymPlacement`), so the daily-read supply hands it that symbol's daily bars. */
-export function readTree(sym, tf, field) {
-  let node = { type: 'series', name: field }
+export function readTree(sym, tf, field, back = 0) {
+  // (2026-12-13) `back` closed periods before the last one: the formula lane's `tf(src[k], code)`, the offset on the period's own bars
+  let node = back > 0 ? { type: 'offset', value: back, args: [{ type: 'series', name: field }] } : { type: 'series', name: field }
   if (tf === SCRIPT_DAILY_READ) {
     if (sym) node = { type: 'sym', value: sym, args: [node] }
     return { type: 'tf', value: tf, args: [node] }
@@ -121,10 +150,10 @@ export function scriptReadTrees(def) {
 }
 
 /** The read as an ordinary one-plot formula document (`v`), the shape `scriptColumns.js` hands `computeFor`. */
-export function readDefinition(def, sym, tf, field) {
-  const key = readKey(sym, tf, field)
+export function readDefinition(def, sym, tf, field, back = 0) {
+  const key = readKey(sym, tf, field, back)
   return { schemaVersion: 1, id: `__script-read:${def && def.id}:${key}`, version: 1,
-    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field) },
+    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field, back) },
     meta: { name: key }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label: key, style: 'line', role: 'primary' }] }
 }

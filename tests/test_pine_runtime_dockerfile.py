@@ -338,6 +338,8 @@ def test_railway_json_points_at_the_image_and_watches_the_closure():
               # train: W5-T7/INT export NATIVE_TFS through the bundle (tools/pine_runtime_closure.mjs)
               "app/src/components/chart/timeframes.js",
               "app/src/components/chart/builder/authoring/crossContext.json",
+              # D1: crossSymbolCode.js -> engine/dataRegistry.js reads it
+              "app/src/components/chart/builder/authoring/dataRegistry.json",
               "app/package*.json", "app/vite.config.js",
               # W5-INT: the canary's tool is in the image; a change to it must rebuild the service
               "tools/pine_runtime_host_parity.mjs"):

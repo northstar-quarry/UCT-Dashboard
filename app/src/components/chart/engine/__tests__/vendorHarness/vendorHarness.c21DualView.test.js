@@ -123,10 +123,14 @@ describe('⭐ C21 — dual-view-htf-candlestick-patterns', () => {
     const creates = []
     const scan = (list) => list.forEach((o) => { if (o.k === 'create') creates.push(o.family); if (o.k === 'loop') scan(o.body) })
     scan(t.objects.ops)
-    // ⭐ C31 — and the centre label's create converts: `label_y_below` is a block
-    // local declared below the `for` that finds the range, bound now (its value
-    // is the run's, C18). The door still draws nothing (the test above).
-    expect(creates).toEqual(['line', 'line', 'label'])
+    // ⭐ C31 — the centre label's create converted (`label_y_below`, a block local declared below the `for` that finds
+    // the range, C18) until engine 113 (66b96cf213, #5110): an own function whose body branches and keeps history,
+    // called where it does not run every bar, is not served from no capture, so the value the label is placed at
+    // (`lowest_point`) is refused and the create with it, by name. The door still draws nothing (the test above), as
+    // before: only this create's conversion moved.
+    expect(creates).toEqual(['line', 'line'])
+    expect(od.dropReasons['guard:create']).toBe(1)
+    expect(od.guardRefusals).toContain('create@878: pine:reassign `lowest_point`')
     expect(od.dropReasons['geometry:lost']).toBe(3)
     const state = od.guardRefusals.filter((e) => /pine:state/.test(e))
     expect(state.length).toBe(29)
@@ -144,9 +148,11 @@ describe('⭐ C21 — dual-view-htf-candlestick-patterns', () => {
     expect(od.collsDiverged).toBe(5)
     expect(od.collsDivergedWhy.filter((e) => /coll:push@4[1-3]\d$/.test(e))).toHaveLength(0)
     expect(od.dropReasons['coll:diverged']).toBe(3)
-    // ⭐ C23 — the runtime lane now BUILDS the script (was `pine:window-dependent`,
-    // the first of seven walls); the drawing still stops on the host walls above.
-    expect(od.runtimeRefused ?? null).toBeNull()
+    // ⭐ C23 — the runtime lane BUILDS the script (was `pine:window-dependent`, the first of seven walls; the next test
+    // builds and runs it). ⛔ (engine 113, 66b96cf213 / #5110) the door's object probe now stops on its own functions
+    // called where they do not run every bar, by name (`runtime:conditional-history`); the drawing still stops on the
+    // host walls above, as before.
+    expect(od.runtimeRefused ?? null).toBe('runtime:conditional-history')
   })
 
   it('⭐ the runtime run finds TradingView\'s 43 patterns in its order — and the bar is over the ceiling', () => {

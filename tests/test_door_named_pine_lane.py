@@ -21,6 +21,14 @@ from tests.test_door_pine_decline_to_js import (ACCEPTS_JS, AAPL, ASK, js_writes
 from tests.test_p2_truth_server import _B, conv, empty_view, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 NAMED = "Build it in Pine with a matrix that stores returns per weekday and month, then show a 5x12 heatmap table"
 
 
@@ -86,7 +94,7 @@ def test_CONTROL_an_unnamed_build_the_chart_withholds_still_goes_to_javascript(c
 
 
 def test_CONTROL_no_room_no_repair(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     client = model([pine_declines()])
     r = conv.converse(NAMED, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [sc.TOOL_NAME] and r["ok"] is False and r["gate"] == sc.DECLINED_GATE

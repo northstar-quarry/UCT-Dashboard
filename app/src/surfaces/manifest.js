@@ -131,6 +131,7 @@ export const MANIFEST = [
   r("/admin/landing-analytics", "LandingAnalytics", "admin"),
   r("/admin/ai-spend", "AiSpend", "admin"),
   r("/admin/indicator-demand", "IndicatorDemand", "admin"),
+  r("/admin/scoreboard", "Scoreboard", "admin"),
   r("/admin/wisdom", "WisdomAdmin", "admin"),
 ];
 

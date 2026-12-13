@@ -76,6 +76,9 @@ MEMBER_TABLES = (
     # ⭐ E4 -- the member's own names for their saved versions (`user_definitions.set_version_label`). Their
     # own words, keyed by their user_id and meaningless without the versions they name, so they leave with them.
     "definition_version_labels",
+    # ⭐ VERSION HISTORY AND UNDO (2026-12-12) -- which of the member's versions were restored from which. Keyed by
+    # their user_id and meaningless without the versions it describes, so it leaves with them.
+    "definition_version_restores",
     # TRACK 6 RE-TRANSLATE (b): the server's translations of the member's held script documents
     # (`server_translations.py`). Keyed by their user_id and derived from their versions, so they leave with them.
     "definition_server_translations",
@@ -87,6 +90,10 @@ MEMBER_TABLES = (
     # (`definition_find_more.py`). Keyed by their user_id, so they leave with them.
     "definition_find_more_marks",
     "definition_find_more_lists",
+    # ⭐ (2026-12-12, plan item 4) the member's saved indicator scans and each one's newest nightly list
+    # (`indicator_scan_store.py`, self-ensured there). Keyed by their user_id, so they leave with them.
+    "indicator_scan_saved",
+    "indicator_scan_lists",
     # ⭐ H13 -- the member's comments on bars of indicators (`definition_bar_comments.py`). Their own comments go
     # by their user_id; every comment on a thread THEY authored goes too (`THREAD_TABLES`, below).
     "definition_bar_comments",

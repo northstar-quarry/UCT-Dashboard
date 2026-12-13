@@ -91,8 +91,13 @@ describe('⭐ a listing document off the listing: the warm-up is withheld, the r
     // ⚰️ the curtain built the program WITHOUT its drawing code, so renko's label text
     // helper (`str.length`) fell to the columnar lane and the whole script was refused
     // `pine:builtin` off the listing — a refusal about a program nobody runs. Built as
-    // the document is, its plots are judged on what they are: renko bricks depend on
-    // where the chart starts, so they never converge, by name.
+    // the document is, its plots are judged on what they are.
+    // ⚰️ (2026-12-13) this asserted `runtime:warmup-never-converges`, but that refusal was never about
+    // the bricks: renko draws no plot, so its document had NO column and `convergedFrom` answered null
+    // for want of anything to compare (`!keys.length`), before the drawings were looked at. Since #5161
+    // each `alertcondition` is a hidden column (two here, "Trend is UP"/"Trend is DOWN"); they agree from
+    // the warm-up on, and the drawing check, now reached, finds both runs end with the same bricks on
+    // these bars. So it is judged on its warm-up: drawn after it, and not refused for its labels.
     vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     const src = fs.readFileSync(path.join(path.resolve(process.cwd(), '..'), 'corpus', 'committed',
@@ -102,11 +107,19 @@ describe('⭐ a listing document off the listing: the warm-up is withheld, the r
     vi.unstubAllEnvs()
     expect(built.ok, built.reason).toBe(true)
     expect(built.definition.compute.objects).toBe(true)
+    expect(Object.keys(built.definition.compute.outputs).length).toBe(2)
     let err = null
+    let got = null
     try {
-      computeRuntimeColumns(built.definition, bars.slice(FULL - 3000), { ...D, symbol: { ticker: 'AAPL', exchange: 'NASDAQ' } })
+      got = computeRuntimeColumns(built.definition, bars.slice(FULL - 3000), { ...D, symbol: { ticker: 'AAPL', exchange: 'NASDAQ' } })
     } catch (e) { err = e }
-    expect(err && err.guard).toBe(RUNTIME_WARMUP_GUARD)
+    expect(err && `${err.guard}: ${err.message}`).toBe(null)
+    const warmup = runtimeWarmupOf(got)
+    expect(warmup.withheldBars).toBeGreaterThan(0)
+    expect(warmup.drawings).toBe('same-from-two-starts')
+    for (const k of Object.keys(built.definition.compute.outputs)) {
+      expect(got[k].slice(0, warmup.withheldBars).every((v) => Number.isNaN(v)), k).toBe(true)
+    }
   })
 
   it('⛔ the second run counts against the same pane budget, and a stop is named', () => {

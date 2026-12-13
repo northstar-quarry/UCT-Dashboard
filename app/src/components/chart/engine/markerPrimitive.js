@@ -26,6 +26,7 @@
 import { formatCompact, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
 import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
+import { marks } from './alertMarks.js'
 
 /** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
  *  twelve. The four go to LWC's own markers exactly as before; every other shape is drawn by a series primitive
@@ -95,7 +96,9 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
     const lo = Number.isFinite(bar.low) ? bar.low : bar.value
     const pos = mk.position || 'aboveBar'
-    const yRef = m.priceToY(pos === 'aboveBar' ? hi : pos === 'belowBar' ? lo : bar.value ?? hi)
+    // (2026-12-13, M3) a mark at its own price stands centred on it, as LWC's `atPriceMiddle` does
+    const yRef = m.priceToY(pos === 'atPriceMiddle' && Number.isFinite(mk.price) ? mk.price
+      : pos === 'aboveBar' ? hi : pos === 'belowBar' ? lo : bar.value ?? hi)
     if (yRef == null || !Number.isFinite(yRef)) continue
     const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
     ctx.save()
@@ -199,7 +202,9 @@ export function createGlyphPrimitive() {
  *  agree on every column this engine actually produces. Where they differ — a
  *  NEGATIVE number — `> 0` is the safer half: `plotarrow` (the one call whose
  *  sign is its meaning) would otherwise mark its down-arrows as up-events. */
-const marks = (v) => Number.isFinite(v) && v > 0
+// (2026-12-12) the ONE predicate, shared with the alert lane's chart rule (`alertMarks.js`), so an alert on a
+// marker and the marker itself can never disagree about which bars carry it
+export { marks }
 
 /**
  * The markers one plot draws.
@@ -231,7 +236,7 @@ export function compactValue(v) {
 
 export function markersFor({ column, times, marker, color,
   condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null,
-  scaleColumn = null }) {
+  scaleColumn = null, atColumn = null }) {
   const out = []
   if (!column || !times || !marker) return out
   // ⭐ (visual step 14) Pine's plotarrow: |value| / the largest |value| of the column, between min and max px
@@ -249,8 +254,12 @@ export function markersFor({ column, times, marker, color,
   // read off the same fields. A marker whose colour rule disagreed with the line
   // drawn from the same condition would be two authorities over one signal.
   const twoTone = condColumn && colorUp && colorDown
+  // ⭐ (2026-12-13, M3) a marker AT A VALUE (`marker.at`): each mark stands at its own price (LWC's `atPriceMiddle`), and a
+  // marked bar with no price draws nothing (never a guess). The mark itself is the column's, as every marker's (`marks`).
+  const atPrice = marker.at && atColumn ? atColumn : null
   for (let i = 0; i < n; i += 1) {
     if (!marks(column[i])) continue
+    if (atPrice && !(i < atPrice.length && Number.isFinite(atPrice[i]))) continue
     const known = twoTone && Number.isFinite(condColumn[i])
     // ⭐ ENGINE 58 — `colourAt(i)`: a palette / gradient / run-computed colour's
     // per-bar answer (`binder.pointColour`), the plot's own colour where it has none.
@@ -264,7 +273,8 @@ export function markersFor({ column, times, marker, color,
       color: c,
     }
     // `location.top` / `bottom`: the one case the translator flags as not standing on its bar (`pine.js::PINE_MARKER_LOCATIONS`)
-    if (marker.positionApprox === true && marker.position !== 'inBar') m.edge = marker.position === 'belowBar' ? 'bottom' : 'top'
+    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] }
+    if (marker.positionApprox === true && marker.position !== 'inBar' && !atPrice) m.edge = marker.position === 'belowBar' ? 'bottom' : 'top'
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {

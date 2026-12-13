@@ -137,8 +137,9 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 #: (2026-12-11, 1,200-idea eval class #14: "Money flow index with 80/20 and divergence markers" and "1-hour RSI divergences"
 #: stopped at a local question in 0.01 s) a divergence has a standard: swings on price's highs and lows, the reading
 #: every lane's build rule already states (`door_build_rules.FORMULA_DIVERGENCE_RULE`, the Pine lane's DIVERGENCE_RULE)
-STILL_ASKED = ["acronym_adl", "acronym_ad", "anchor_point",
-               "entry_price"]   # (2026-12-07) a member's own price has no standard
+#: (2026-12-12, round 300 alerts-022) nor is a member's own entry price: its VALUE has no standard (2026-12-07's reason to ask), its
+#: form has: a setting they type in, said in words, which was the question's own first choice and the build they wanted
+STILL_ASKED = ["acronym_adl", "acronym_ad", "anchor_point"]
 STANDARD = [q for q in CASES if q not in STILL_ASKED]
 
 
@@ -173,7 +174,8 @@ def test_a_request_that_leaves_a_standard_open_is_built_with_it_and_told(conv, q
     assert (qid, standard) in used and message.endswith(standard) or (qid, standard) in used, (words, used)
     assert conv.door_question(after, empty_view(0)) is None, (words, used)     # nothing is asked
     notes = conv.standard_notes(used)
-    assert len(notes) == len(used) and all("standard" in n["text"] or "usual" in n["text"] for n in notes)
+    assert len(notes) == len(used) and all("standard" in n["text"] or "usual" in n["text"] or "UCT doesn't know your" in n["text"]
+                                              for n in notes)
 
 
 @pytest.mark.parametrize("qid, words", [(q, w) for q, (_o, settled) in CASES.items() for w in settled])

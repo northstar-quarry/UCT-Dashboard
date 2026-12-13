@@ -398,6 +398,10 @@ export const RECHECK_UNTIL_MS = 4300
  *  RECHECK_MAX asks of one switch, none past its own hang guard (useSymbolHandoff `hangIn`). The other refusals keep
  *  RECHECK_UNTIL_MS (K1b). */
 export const PROOF_RECHECK_UNTIL_MS = 8000
+/** ⭐ (2026-12-13) How long after a session's close the server's answer is that session's last word on it (newestBarWhy):
+ *  its proof of "no trade" trails its clock by LIVE_LATE_S (30 s, api/services/bars_live_store) and its store lands a minute
+ *  7-42 s late at worst; past both, nothing more of the closed session is coming before the next one opens. */
+export const CLOSED_ANSWER_SETTLE_MS = 60_000
 /** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. ⛔ Not 'gap': the re-ask starts at the newest
  *  row (the forming one), after the missing bar, and cannot bring it. */
 const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open']))
@@ -1392,6 +1396,9 @@ export function createPrefetch(o = {}) {
     if (!s || s.restSeen) return false
     const last = s.developing ?? s.bars?.[s.bars.length - 1]
     if (!last || isBreadthSymbol(sym)) return false
+    // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
+    // and then changed; the device's copy takes its place a few ms later
+    if (S().persist?.dWaits?.(key) === true) return true
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
   }
@@ -2427,15 +2434,28 @@ export function createPrefetch(o = {}) {
     const s = S().peek(key)
     if (!_answeredHere(s, key) || !s.bars.length) return 'unanswered'
     if (s.needsFull || s.pendingHistoryRev != null || s.error) return 'reread'
-    const rollMs = _proofRollMs(key, p.tf, showExtended)
+    const roll = _proofRoll(key, p.tf, showExtended)
+    const rollMs = roll.ms
     const newest = bucketStartUnix(Math.floor(rollMs / 1000) - 1, p.tf)
-    if (!Number.isFinite(s.verifiedThrough) || !Number.isFinite(newest)) return 'no-proof'
-    if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
+    if (!Number.isFinite(newest)) return 'no-proof'
+    // ⭐⭐ (2026-12-13, the extended-hours sweep on a Saturday: ADBE and PENN 1m, AEHR 5m froze 4 s, each held 'no-proof' /
+    // 'proof-short' with the server's answer in ~50 ms) A CLOSED SESSION'S ANSWER ASKED AFTER IT CLOSED IS PROOF ENOUGH. Once the
+    // view's session is over (`roll.out`) and this page's answer came CLOSED_ANSWER_SETTLE_MS or more after its close, no bar of
+    // that session is still on its way: the bars it lacks are bars nobody traded. A quiet name's proof can stop short of the
+    // close (or be absent) for good, and nothing could wake the switch (recheckBehind asks nothing once the session is over).
+    // ⛔ Only then: in a running session, or on an answer from before the close plus the lag, the proof rules stand.
+    const at = roll.out ? (S().network?.lastAnsweredAt?.(key) ?? null) : null
+    const settled = roll.out && at != null && at >= rollMs + CLOSED_ANSWER_SETTLE_MS
+    if (!settled) {
+      if (!Number.isFinite(s.verifiedThrough)) return 'no-proof'
+      if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
+    }
     const opened = _sessionOpenUnix(now(), _viewExt(key, showExtended))
     if (opened != null && newest <= opened) return 'open'
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
     const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
-    if (bucketEndUnix(tail, p.tf) >= newest) {
+    // (a settled closed session: the bar it lacks is not coming, however the name trades)
+    if (!settled && bucketEndUnix(tail, p.tf) >= newest) {
       if (_tradesEveryBar(s, p.tf, newest, _viewExt(key, showExtended))) return 'active'
       if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
     }

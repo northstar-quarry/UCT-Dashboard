@@ -253,7 +253,14 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/60.ffs`), { kind: "pack", key: `eth/${FIX.build}/60.ffs`, build: FIX.build, tf: "60", eth: true });
   assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/1.delta.ffs`),
     { kind: "pack", key: `eth/${FIX.build}/1.delta.ffs`, build: FIX.build, tf: "1", eth: true, delta: true });
-  for (const bad of ["eth/other.json", `eth/${FIX.build}/D.ffs`, `eth/${FIX.build}/../5.ffs`, "eth/latest.json/x", `eth/${FIX.build}/latest.json`]) {
+  // (2026-12-13) ...and their EXT packs (the ext universe's extended-hours rows), with deltas, under eth/<build>/ext/
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/ext/5.ffs`),
+    { kind: "pack", key: `eth/${FIX.build}/ext/5.ffs`, build: FIX.build, tf: "5", eth: true, ext: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/ext/60.delta.ffs`),
+    { kind: "pack", key: `eth/${FIX.build}/ext/60.delta.ffs`, build: FIX.build, tf: "60", eth: true, ext: true, delta: true });
+  for (const bad of ["eth/other.json", `eth/${FIX.build}/D.ffs`, `eth/${FIX.build}/../5.ffs`, "eth/latest.json/x", `eth/${FIX.build}/latest.json`,
+    `eth/${FIX.build}/ext/D.ffs`, `eth/${FIX.build}/ext/latest.json`, `eth/${FIX.build}/other/5.ffs`, `eth/${FIX.build}/ext/../5.ffs`,
+    `eth/x/ext/5.ffs`, `eth/${FIX.build}/ext/5.ffs/x`]) {
     assert.equal(parseSeedPath(`/api/seed/v1/${bad}`), null, bad);
   }
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/../5.ffs`), null);

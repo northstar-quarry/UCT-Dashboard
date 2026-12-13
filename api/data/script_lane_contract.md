@@ -66,6 +66,7 @@ More output types, each drawn by the chart:
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
 - A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
+- A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
 - `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
   each long in proportion to its size against the largest, between `minHeight` and `maxHeight` px.
@@ -75,6 +76,7 @@ More output types, each drawn by the chart:
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
+- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
@@ -147,12 +149,12 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
   timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
   {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
-- `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
+- `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
-  minutes divide the code: the last CLOSED bucket of the session grid.
+  minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 
@@ -161,19 +163,10 @@ gave `bar.set`.
 
 ## Helpers (`bar.ta`), each on the current bar
 
-`sma(src, len)`, `ema(src, len)` (seeded by the first full SMA, as TradingView's), `rma(src, len)` (Wilder's),
-`wma(src, len)`, `sum(src, len)`, `highest(src, len)`, `lowest(src, len)`, `stdev(src, len)` (population),
-`change(src, k = 1)`, `rsi(src, len)`, `tr()`, `atr(len)`, `crossover(a, b)`, `crossunder(a, b)` (a, b are sources or
-numbers), `barssince(name)` (bars since the series `name` was last non-zero, or `null`),
-`macd(src, fast = 12, slow = 26, signal = 9)` → `{macd, signal, hist}`, `bb(src, len, mult = 2)` → `{basis, upper,
-lower}` (population deviation, as TradingView's), `stoch(len)` (%K, unsmoothed), `wpr(len)` (Williams %R),
-`cci(len)` (on hlc3), `obv()`, `periodReturn(unit)` (`unit` is `'W'`, `'M'`, `'Q'` or `'Y'`: the percent change from
-the LAST close of the PREVIOUS New York week / month / quarter / year to this bar's close, so on a period's last bar it
-is that whole period's return; `null` in the chart's first period, which has no close before it).
+{{HELPER_TABLE}}
 
 Each returns `null` until it has enough history. A helper's answer depends only on the series' history, never on which
-bars you called it on, so it is safe inside an `if`. Anything else (VWAP, bands, pivots, a custom average) you write
-yourself from these, `bar.past` and `bar.state`.
+bars you called it on, so it is safe inside an `if`.
 
 ## Other symbols and timeframes: a worked example
 
@@ -291,7 +284,7 @@ many sessions may `bar.remove` the oldest.
 12. A break of the N-bar high ("new 20-day high", "breaks out above the 20-bar high", a Donchian break) is tested against the N bars BEFORE this one: `bar.ta.highest('high', 20)` includes this bar, so `bar.close > bar.ta.highest('high', 20)` can never be true. Keep the window with `bar.set('hi20', bar.ta.highest('high', 20))` and compare with `bar.past('hi20', 1)`; a line drawn for that level reads `bar.past('hi20', 1)` too. The same for a break below the lowest low. Only "AT a new high" includes this bar: `>=`. `bar.past` reads a series by its NAME: `bar.past(bar.ta.highest('high', 20), 1)` is this bar's window again, never the one a bar back.
 13. A TIME WINDOW BELOW A DAY IS A COUNT OF CLOSES: N minutes on M-minute bars is N / M bars, each a CLOSE that meets the rule ("30 minutes below VWAP" on a 5-minute chart is 6 closes below it, on a 15-minute chart 2). Count them in `bar.state` (`bar.state.below = (bar.state.below ?? 0) + 1` on a close below, back to 0 on a close that is not) and compare the count with N / M. Never time the streak by the minutes BETWEEN bar stamps: 6 closes span only 25 minutes from the first stamp to the last, so a streak of stamp gaps that starts at 0 on its first bar needs one bar more than asked. M is the chart's minutes per bar (keep the bar before's `bar.session.minute` in `bar.state` and take the difference within one session). Say the bars in `reply` ("30 minutes, 6 bars on a 5-minute chart").
 14. A PERIOD'S RETURN (a month's, a week's, a quarter's, a year's: seasonality, "average return of each month", monthly or yearly returns) is from the PRIOR period's LAST close to THIS period's LAST close, never from the period's first close (that drops the first session's move) and never from its open. Use `bar.ta.periodReturn('M')` (or `'W'`, `'Q'`, `'Y'`): on the first bar of a new period, `bar.past` of it read the bar before (`bar.set('mret', bar.ta.periodReturn('M'))` on every bar, then `bar.past('mret', 1)` on a bar whose month differs from the bar before's) is the period just finished. A period still forming at the chart's last bar is not finished: leave it out of an average, or mark it as so far. The first period of the chart has no close before it and is left out.
-15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR. An anchored VWAP (or any running total) from a pivot low confirmed `right` bars after it prints starts its sums AT THE PIVOT BAR: on the bar the pivot is confirmed, first add the pivot bar and every bar after it from their history (`bar.past('high', k)`, `bar.past('low', k)`, `bar.past('close', k)`, `bar.past('volume', k)` for k = `right` down to 1), then this bar, then each new bar as it comes. Never start the sums on the confirming bar (that leaves out the pivot and the bars after it). Its output shows from the confirming bar on (an output is never redrawn on an earlier bar): say "summed from the pivot bar, drawn from the bar it is confirmed".
+15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR. An anchored VWAP from a pivot low confirmed `right` bars after it is `bar.ta.avwap(pivotIndex)`, `pivotIndex = bar.index - right` kept from the confirming bar (never the confirming bar's own index); any other running total from it first adds the pivot bar and the bars after it from their history (`bar.past(src, k)` for k = `right` down to 1). Its output shows from the confirming bar on (an output is never redrawn on an earlier bar): say "summed from the pivot bar, drawn from the bar it is confirmed".
 16. AN EVENT KNOWN THE SESSION AFTER IS MARKED ON ITS OWN BAR BY PLACING THE DRAWING BACK. An earnings read is known from the session after its report date, so a test on it is first true one session late. To mark the report's own session, draw the label or line back on it from the session it becomes known (`bar.label(id, bar.index - 1, ...)`: the report date's session is the bar before when the report fell on a session); otherwise say the mark sits on the session after the report. A drawing for a FUTURE date (the next earnings date) can only sit on the chart's newest bar: put the date in its label and say it sits on the newest bar.
 17. "Anchor at the latest event" (the last earnings report, the last pivot, the last gap) is the MOST RECENT bar where the event fires, moved forward each time it fires again (`bar.state.anchor = bar.index` on every bar where it fires, and the sums restart there), never the first one the chart holds. When the symbol can have no such event (a fund or an index has no earnings) or none is on the chart, draw nothing and say so in `reply`: never fall back silently to another anchor.
 18. Distance from the N-bar high (or low) INCLUDES this bar unless the member says "before today" or "prior": `bar.ta.highest('high', 252)`, so a bar that makes the high reads 0. (Rule 12 is a BREAK of the high, which needs the bars before; a distance is not a break.)

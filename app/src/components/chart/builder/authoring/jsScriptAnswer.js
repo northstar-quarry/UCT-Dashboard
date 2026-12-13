@@ -12,6 +12,7 @@ import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
+import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
@@ -52,6 +53,16 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   }
 }
 
+/** The first pane a multi-pane program names that holds nothing drawn, or null. */
+export function emptyPaneOf(meta) {
+  const def = definitionFromScript({ source: '' }, meta, { id: 'u_check' })
+  for (const part of panePartsOf(def)) {
+    const d = partDefinition(def, part)
+    if (!d.plots.some((p) => p && !p.hidden) && !(d.paints || []).length) return part
+  }
+  return null
+}
+
 /** Run a program on the chart's bars. `{ok: true, meta}` or `{ok: false, error}` (the sandbox's own words). */
 export async function checkJs(source, chart) {
   try {
@@ -64,6 +75,10 @@ export async function checkJs(source, chart) {
     // hold, a timeframe it does not read) is the program's error here, by name, so the repair round can fix it
     const why = scriptReadRefusal({ compute: { kind: 'script', symbols: r.meta.symbols, timeframes: r.meta.timeframes } })
     if (why) return { ok: false, error: `${why.guard}: ${why.message}` }
+    // ⭐⭐ (2026-12-12, plan V1) a program drawing in more than one pane draws something in every pane it names, or the
+    // member's chart gets an empty rectangle (`engine/paneParts.js`)
+    const empty = emptyPaneOf(r.meta)
+    if (empty) return { ok: false, error: `script:pane-empty: the ${empty} pane holds no drawn output; draw something there or give its outputs another pane` }
     return { ok: true, meta: r.meta }
   } catch (e) {
     return { ok: false, error: e instanceof ScriptLaneError ? `${e.code}: ${e.message}` : String((e && e.message) || e) }

@@ -7,6 +7,10 @@
 //   W3 W / M reads off, or a daily chart: the device is not asked over a saved copy
 //   W4 a chart is on the key (a timeframe press, a page load) and refuses the copy for its age: the device's takes its place
 //   W5 a saved copy landing after the device's does not overwrite its candles; one of a newer history does
+//   W6 (2026-12-13) a saved copy that ENDS A WEEK BEFORE the device's, its history_rev read as newer (an epoch-summed number,
+//      bar_contract.py): the device's copy takes the key (reducer `_deviceOverSaved` 'wm'; the 12-13 sweep: M charts saved
+//      through November waited on the server with December on the device)
+//   W7 (2026-12-13) ...and one landing AFTER the device's never overwrites its candles, not even for a moment
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createPersist } from './persist'
@@ -28,13 +32,13 @@ const rows = (tf, close) => Array.from({ length: 30 }, (_, i) => ({ t: (tf === '
 const OLD = (i) => (i === 27 ? 41 : i === 29 ? 43 : 50)       // a week frozen as its first day; last week's save of this one
 const GOOD = (i) => (i === 29 ? 57 : 50)
 
-function rig({ tf = 'W', saved = 5, device = 6, through = THROUGH, shown = false, age = 20 * 3600e3 } = {}) {
+function rig({ tf = 'W', saved = 5, device = 6, through = THROUGH, shown = false, age = 20 * 3600e3, cut = 0 } = {}) {
   const K = keyOf({ sym: 'AAA', tf })
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
   const got = rows(tf, GOOD)
   const hit = { n: 30, rows: got, through, savedAt: through * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: device }
   const DEV = { peek: vi.fn(() => null), read: vi.fn(async () => hit) }
-  const record = { bars: rows(tf, OLD), savedAt: NOW - age, meta: { v: 1, key: K, cacheKey: 'k', historyRev: saved } }
+  const record = { bars: rows(tf, OLD).slice(0, 30 - cut), savedAt: NOW - age, meta: { v: 1, key: K, cacheKey: 'k', historyRev: saved } }
   const io = { memPeekEntry: () => record, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
   const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => shown })
   persist.hydrateMem(K)
@@ -68,12 +72,12 @@ describe('a saved weekly copy and the device\'s', () => {
     for (const o of [{}, { age: NaN }]) expect(await rig({ shown: true, ...o }).go()).toEqual({ source: 'device', closes: good, rev: 6 })
   })
   it('W5 a saved copy landing on the device\'s: the device\'s candles stand', async () => {
-    const land = async (saved, through = THROUGH) => {
+    const land = async (saved, through = THROUGH, cut = 0) => {
       const K = keyOf({ sym: 'AAA', tf: 'W' })
       const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
       const got = rows('W', GOOD)
       const hit = { n: 30, rows: got, through, savedAt: through * 1000, formingT: got[29].t, lastT: got[29].t, wholeFrom: got[0].t, historyRev: 5 }
-      const idbGet = () => new Promise((r) => setTimeout(() => r({ bars: rows('W', OLD), savedAt: NOW - 20 * 3600e3, meta: { v: 1, key: K, cacheKey: 'k', historyRev: saved } }), 30))
+      const idbGet = () => new Promise((r) => setTimeout(() => r({ bars: rows('W', OLD).slice(0, 30 - cut), savedAt: NOW - 20 * 3600e3, meta: { v: 1, key: K, cacheKey: 'k', historyRev: saved } }), 30))
       const io = { memPeekEntry: () => null, memPutMonotonic: () => {}, idbGet, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
       const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 5)) }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
       const seen = []
@@ -87,6 +91,14 @@ describe('a saved weekly copy and the device\'s', () => {
     }
     expect(await land(5)).toEqual(['device', [false, false, false], THROUGH * 1000])
     expect((await land(7))[1], 'CONTROL: a newer history').toEqual([false, true, true])
+    // W7 ...but one of a "newer" history that ends a week before the device's copy: the device's candles stand throughout
+    const w7 = await land(7, THROUGH, 1)
+    expect([w7[0], w7[1]], 'W7').toEqual(['device', [false, false, false]])
+  })
+  it('W6 a saved copy a week behind, its history read as newer: the device\'s copy takes the key', async () => {
+    const r = rig({ saved: 7, device: 6, cut: 1 })
+    expect(r.s0.bars.at(-1).t, 'NON-VACUITY: the saved copy ends a week before the device\'s').toBe(FRI - 7 * DAY)
+    expect(await r.go()).toEqual({ source: 'device', closes: good, rev: 6 })
   })
   it('W3 the reads off, or a daily chart: not asked', async () => {
     const d = rig({ tf: 'D' })

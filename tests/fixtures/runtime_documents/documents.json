@@ -185,7 +185,11 @@
       "value": 0,
       "out2": 1,
       "out3": 2,
-      "out4": 3
+      "out4": 3,
+      "out5": 4,
+      "out6": 5,
+      "out7": 6,
+      "out8": 7
      }
     },
     "meta": {
@@ -448,6 +452,58 @@
        "position": "belowBar",
        "size": 0.5
       },
+      "forward": 0
+     },
+     {
+      "key": "out5",
+      "label": "Long Signal",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out6",
+      "label": "Short Signal",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out7",
+      "label": "Exit Long Signal",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out8",
+      "label": "Exit Short Signal",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
       "forward": 0
      }
     ]
@@ -1063,36 +1119,6 @@
       "step": 1
      },
      {
-      "key": "out3Color",
-      "type": "color",
-      "label": "out3 colour",
-      "default": "#c9a84c"
-     },
-     {
-      "key": "out3Width",
-      "type": "int",
-      "label": "out3 width",
-      "default": 1,
-      "min": 1,
-      "max": 10,
-      "step": 1
-     },
-     {
-      "key": "out4Color",
-      "type": "color",
-      "label": "out4 colour",
-      "default": "#c9a84c"
-     },
-     {
-      "key": "out4Width",
-      "type": "int",
-      "label": "out4 width",
-      "default": 1,
-      "min": 1,
-      "max": 10,
-      "step": 1
-     },
-     {
       "key": "showVolumeThreshold",
       "type": "bool",
       "default": false,
@@ -1159,8 +1185,8 @@
       "key": "out3",
       "label": "out3",
       "style": "line",
-      "color": "$out3Color",
-      "width": "$out3Width",
+      "color": "chart.fg_color",
+      "width": 1,
       "role": "secondary",
       "legend": {
        "decimals": 2
@@ -1172,8 +1198,8 @@
       "key": "out4",
       "label": "out4",
       "style": "line",
-      "color": "$out4Color",
-      "width": "$out4Width",
+      "color": "chart.fg_color",
+      "width": 1,
       "role": "secondary",
       "legend": {
        "decimals": 2
@@ -11500,7 +11526,14 @@
       "out6": 15,
       "out4": 4,
       "out5": 5,
-      "out7": 3
+      "out7": 3,
+      "out8": 6,
+      "out9": 7,
+      "out10": 8,
+      "out11": 9,
+      "out12": 10,
+      "out13": 11,
+      "out14": 12
      },
      "objects": true
     },
@@ -11632,36 +11665,6 @@
       "key": "out5Width",
       "type": "int",
       "label": "Bearish Trend Change width",
-      "default": 1,
-      "min": 1,
-      "max": 10,
-      "step": 1
-     },
-     {
-      "key": "out6Color",
-      "type": "color",
-      "label": "out6 colour",
-      "default": "#c9a84c"
-     },
-     {
-      "key": "out6Width",
-      "type": "int",
-      "label": "out6 width",
-      "default": 1,
-      "min": 1,
-      "max": 10,
-      "step": 1
-     },
-     {
-      "key": "out7Color",
-      "type": "color",
-      "label": "out7 colour",
-      "default": "#c9a84c"
-     },
-     {
-      "key": "out7Width",
-      "type": "int",
-      "label": "out7 width",
       "default": 1,
       "min": 1,
       "max": 10,
@@ -11856,8 +11859,8 @@
       "key": "out6",
       "label": "out6",
       "style": "line",
-      "color": "$out6Color",
-      "width": "$out6Width",
+      "color": "chart.fg_color",
+      "width": 1,
       "role": "secondary",
       "legend": {
        "decimals": 2
@@ -11869,8 +11872,99 @@
       "key": "out7",
       "label": "out7",
       "style": "line",
-      "color": "$out7Color",
-      "width": "$out7Width",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out8",
+      "label": "Trend Change: Bullish",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out9",
+      "label": "Trend Change: Bearish",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out10",
+      "label": "Rejection: Bearish",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out11",
+      "label": "Rejection: Bullish",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out12",
+      "label": "TP1 Hit",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out13",
+      "label": "TP2 Hit",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
+      "role": "secondary",
+      "legend": {
+       "decimals": 2
+      },
+      "hidden": true,
+      "forward": 0
+     },
+     {
+      "key": "out14",
+      "label": "TP3 Hit",
+      "style": "line",
+      "color": "chart.fg_color",
+      "width": 1,
       "role": "secondary",
       "legend": {
        "decimals": 2
@@ -12092,21 +12186,6 @@
       "step": 1
      },
      {
-      "key": "out9Color",
-      "type": "color",
-      "label": "out9 colour",
-      "default": "#c9a84c"
-     },
-     {
-      "key": "out9Width",
-      "type": "int",
-      "label": "out9 width",
-      "default": 1,
-      "min": 1,
-      "max": 10,
-      "step": 1
-     },
-     {
       "key": "color_",
       "type": "color",
       "default": "#FFFFFF",
@@ -12290,8 +12369,8 @@
       "key": "out9",
       "label": "out9",
       "style": "line",
-      "color": "$out9Color",
-      "width": "$out9Width",
+      "color": "chart.fg_color",
+      "width": 1,
       "role": "secondary",
       "legend": {
        "decimals": 2

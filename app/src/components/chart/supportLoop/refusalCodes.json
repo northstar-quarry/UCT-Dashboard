@@ -430,10 +430,13 @@
   "runtime:worker-unresponsive",
   "scan:not-a-condition",
   "script:colour",
+  "script:data-timeframe",
+  "script:data-unknown",
   "script:deadline",
   "script:forming-drawings",
   "script:memory",
   "script:newest-bars",
+  "script:no-intraday",
   "script:object",
   "script:object-cap",
   "script:object-future",
@@ -447,6 +450,7 @@
   "script:shape",
   "script:syntax",
   "script:table-cells-cap",
+  "script:tf-back",
   "script:timeframe",
   "script:too-long",
   "script:too-many-bars",
@@ -508,6 +512,9 @@
   "runtime:calc-bars-bar-index": {
    "since": "2026-11-16",
    "stopped": "34e2663587 (2026-11-15, CBC-FMT, engine 59) removed the literal from the client source"
+  },
+  "script:read-needed": {
+   "since": "2026-12-13"
   }
  }
 }

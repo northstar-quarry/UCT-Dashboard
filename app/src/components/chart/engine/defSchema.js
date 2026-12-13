@@ -158,6 +158,8 @@ import { isOptionsSource, OPTIONS_SOURCES, optionLabelFor, humanizeOptionValue }
 // ⭐ The line-end label (`plots[].endLabel`, UCT RS split U2): grammar beside its
 // reader, `endLabel.js`, which imports nothing of this module.
 import { validateEndLabel } from './endLabel'
+// ⭐⭐ (2026-12-12, plan V1) the panes one output may name (`plots[].pane`, `paints[].pane`)
+import { PANE_PARTS, plotPartOf } from './paneParts'
 // ⭐ The client-derived column (`plots[].derive`, same round): grammar beside its
 // one reader, `derivedColumns.js`, which imports nothing of this module.
 import { DERIVE_FIELDS, DERIVE_KIND_MA, DERIVE_MA_FIELDS, DERIVE_MA_TYPES } from './derivedColumns'
@@ -325,6 +327,11 @@ function validateMarker(plot, path, errors) {
   // bar is written beside the marker (compactly: 1.2M), after `text` if it has one
   if (m.textFrom !== undefined && !(typeof m.textFrom === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.textFrom))) {
     errors.push(`${path}.marker.textFrom: the key of another output of this indicator, got ${fmt(m.textFrom)}`)
+  }
+  // ⭐ (2026-12-13, M3) a marker AT A VALUE (Pine's plotshape at location.absolute): the key of another column of this
+  // definition holding the price each mark stands at
+  if (m.at !== undefined && !(typeof m.at === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.at) && m.at !== plot.key)) {
+    errors.push(`${path}.marker.at: the key of another column of this indicator (the price each mark stands at), got ${fmt(m.at)}`)
   }
   // ⭐ (2026-12-09, visual step 14) Pine's plotarrow: each arrow long in proportion to |value of `of`|, between `min`
   // and `max` px
@@ -4335,6 +4342,44 @@ export function runtimeObjectsErrors(compute, plotKeys) {
   return errors
 }
 
+/**
+ * ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: `plots[].pane` (and `paints[].pane`) names the pane an output draws
+ * in, one of `PANE_PARTS` ('price', 'own', 'own2'..'own4'); absent, it draws where the indicator does
+ * (`placement.target`), so every document written before reads as it did. The chart draws each pane as its own part
+ * (`paneParts.js`), so a fill and the plot it fills to, and a band and its edges, must be in ONE pane.
+ */
+function validatePlotPanes(def, plots, errors) {
+  const paneOf = new Map()
+  plots.forEach((p, i) => {
+    if (!isPlainObject(p)) return
+    if (p.pane !== undefined && !PANE_PARTS.includes(p.pane)) {
+      errors.push(`plots[${i}].pane: expected one of ${list(PANE_PARTS)} (the pane this output draws in), got ${fmt(p.pane)}`)
+      return
+    }
+    if (isNonEmptyString(p.key)) paneOf.set(p.key, plotPartOf(p, def))
+  })
+  plots.forEach((p, i) => {
+    if (!isPlainObject(p) || !isNonEmptyString(p.key) || !paneOf.has(p.key)) return
+    const mine = paneOf.get(p.key)
+    const refs = [
+      ...(isPlainObject(p.fill) && isNonEmptyString(p.fill.with) ? [['fill.with', p.fill.with]] : []),
+      ...(isPlainObject(p.edges) ? Object.entries(p.edges).filter(([, v]) => isNonEmptyString(v)).map(([k, v]) => [`edges.${k}`, v]) : []),
+    ]
+    for (const [field, ref] of refs) {
+      if (paneOf.has(ref) && paneOf.get(ref) !== mine) {
+        errors.push(`plots[${i}].${field}: ${fmt(ref)} draws in the ${fmt(paneOf.get(ref))} pane and this plot in the ${fmt(mine)} pane; a fill or a band and its edges are drawn in one pane`)
+      }
+    }
+  })
+  if (Array.isArray(def.paints)) {
+    def.paints.forEach((p, i) => {
+      if (isPlainObject(p) && p.pane !== undefined && !PANE_PARTS.includes(p.pane)) {
+        errors.push(`paints[${i}].pane: expected one of ${list(PANE_PARTS)}, got ${fmt(p.pane)}`)
+      }
+    })
+  }
+}
+
 function validatePaints(paints, columnKeys, errors) {
   if (paints === undefined) return
   if (!Array.isArray(paints)) {
@@ -4757,6 +4802,7 @@ export function validateDefinition(def) {
     validateBandEdges(plots, errors)
     validateOhlc(plots, new Set([...plotKeyIndex.keys(), ...eventKeyIndex.keys()]), errors)
     validateFills(plots, errors, inputsByKey)
+    validatePlotPanes(out, plots, errors)
     validateDerives(out, plots, errors, inputsByKey)
     validateLiveTails(out, plots, errors, inputsByKey)
     validateRescale(out, plots, errors, inputsByKey)

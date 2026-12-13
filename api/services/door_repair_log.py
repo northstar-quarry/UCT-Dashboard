@@ -66,7 +66,9 @@ _PROBLEMS = (("empty", "source is empty"), ("empty", "no script was written"), (
              ("cut-off", "output limit"), ("cut-off", "stopped at"), ("cut-off", "the script was cut off"),
              ("version", "//@version"), ("wrong-declaration", "the script must declare"), ("unknown-function", "which the script never defines"),
              ("outer-reassignment", "declared outside it"), ("brackets", "its brackets do not match"), ("does-not-compile", "does not compile"),
-             ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
+             ("no-tool-call", "no tool"), ("no-tool-call", "emit_"),
+             # (2026-12-13, live check LC11) a table-only program with no declared output: logged as `other` until now
+             ("no-output", "declares no output"))
 
 
 def problem_code(problem: Any) -> str:
@@ -89,5 +91,19 @@ def came_back(lane: str, answer: Any, problem: Any, schema: Any) -> None:
         logger.info("[converse:%s] a script answer was refused: %s | came back %s | left out %s | unknown keys %d%s", lane,
                     problem_code(problem), ",".join(fields) or "nothing", ",".join(missing) or "-",
                     sum(1 for k in got if k not in known), "" if isinstance(answer, Mapping) else " | no tool answer")
+    except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
+        logger.debug("[door-repair-log] failed", exc_info=True)
+
+
+def refused(lane: str, gate: str, trace: Any) -> None:
+    """(2026-12-12, coordinator) A script turned down FOR GOOD, with no repair after it: the gate, the problem's code and the
+    checks that spoke, in the log and the trace. No member text, no program text. Never raises."""
+    try:
+        keys = {k: v for k, v in (trace or {}).items() if k not in _NOT_A_REASON and k != "shape" and v not in (None, False)}
+        entry = {"gate": gate, "code": problem_code((trace or {}).get("shape")),
+                 "checks": [k + (":" + "+".join(c) if (c := _codes(keys[k])) else "") for k in sorted(keys)]}
+        if isinstance(trace, dict):
+            trace["refused"] = entry
+        logger.info("[converse:%s] script refused for good: %s %s %s", lane, gate, entry["code"], ",".join(entry["checks"]) or "-")
     except Exception:                                  # noqa: BLE001 -- a log line never breaks a turn
         logger.debug("[door-repair-log] failed", exc_info=True)
