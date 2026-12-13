@@ -48,6 +48,7 @@ _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
 _HALF_BUDGET_S = 300                 # six-month releases read a night (a few dozen quiet companies)
+_FOREIGN_BUDGET_S = 1200             # foreign filers' 6-K releases read a night (two years of them, once)
 _PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
 # A record that still carries figures from a source the record no longer uses
 # (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
@@ -340,7 +341,7 @@ def _due(sym: str, today: date):
 # (earnings_sec keeps a company's filed figures unless they moved, the press and half readers write
 # what they found), so one newer than the record means the record may show what the filing contradicts.
 _SOURCES = (("earnings_sec", "_KIND"), ("earnings_sec", "_EPS_KIND"), ("earnings_press", "_KIND"),
-            ("earnings_half", "_KIND"))
+            ("earnings_half", "_KIND"), ("earnings_foreign", "_KIND"))
 
 
 def _sources_newer(sym: str, record_age: float) -> bool:
@@ -512,6 +513,13 @@ def _check_sources() -> None:
             print(f"[earnings_calendar_estimates] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_calendar_estimates] %s", e)
+    try:                      # a foreign filer's quarters, from its own 6-K releases (no 10-Q, no XBRL quarter)
+        from api.services import earnings_foreign
+        r = earnings_foreign.refresh(_unfiled(), budget_s=_FOREIGN_BUDGET_S)
+        if not r.get("skipped"):
+            print(f"[earnings_foreign] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_foreign] %s", e)
     try:                      # a company that reports twice a year: its half, from its own release
         from api.services import earnings_intel as ei
         from api.services import earnings_half
@@ -521,6 +529,22 @@ def _check_sources() -> None:
             print(f"[earnings_half] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_half] %s", e)
+
+
+def _unfiled():
+    """The companies reporting in dollars whose shown quarters no SEC filing checks: a foreign filer
+    among them has its quarters only in its releases (`earnings_foreign`, which corrects dollar
+    records only). Banks and funds are here too; one read a month tells them apart."""
+    from api.services import earnings_intel as ei
+    for s in universe():
+        held = snap_store.get(ei._KIND, s)
+        rec = (held[0] or {}) if held else {}
+        if (rec.get("currency") or "USD") != "USD":
+            continue
+        qs = [q for q in (rec.get("quarters") or []) if q.get("reported")][:6]
+        if sum(1 for q in qs if q.get("revenue_actual") or q.get("eps_actual") is not None) >= 2 \
+                and not any(q.get("sales_checked") == "sec" or q.get("eps_filed_checked") for q in qs):
+            yield s
 
 
 def _marker() -> str:
