@@ -7,9 +7,10 @@ vendor's calendar had its figures at 16:50:52). This reads that feed every `EVER
 windows and keeps, for each company in the earnings universe, when its release was accepted and where it
 is. A page shows "results out" with the release one tap away until the record has the quarter.
 
-⛔ It carries no figures. Nothing from a press release is parsed into a number here: the time and the
-link are facts the filing states; a figure read out of free text is a guess until a vendor or the
-statements confirm it (earnings_flash keeps that bar for headlines). SEC filings are public domain.
+⛔ A figure is carried only when the release proves it (earnings_release.read): its year-ago column
+equals the record's year-ago quarter, which proves the table, the row, the column and the units.
+Total revenue and GAAP diluted EPS, beside the record, never in it; the time and the link are carried
+either way. SEC filings are public domain.
 """
 from __future__ import annotations
 
@@ -140,7 +141,9 @@ def waiting(rebuilt_at) -> dict:
     what a page still has to say "results out" for. `rebuilt_at(sym)` is when the record was last
     rebuilt on a report (earnings_live.changed_at), 0 for never. Asked every 15 seconds by every
     open page, so it carries no more than that."""
-    return {s: {"at": v["at"], "url": v.get("url")} for s, v in current().items() if rebuilt_at(s) < v["at"]}
+    keep = ("at", "url", "quarter", "revenue_actual", "eps_gaap", "revenue_estimate")
+    return {s: {k: v[k] for k in keep if v.get(k) is not None}
+            for s, v in current().items() if rebuilt_at(s) < v["at"]}
 
 
 def _put(new: dict) -> None:
@@ -171,8 +174,51 @@ def _get(url: str) -> str:
     return r.text
 
 
-def tick(fetch=None, tickers=None) -> dict:
-    """One read of the feed. Never raises. `fetch` and `tickers` are seams for tests."""
+def _record(sym: str) -> dict | None:
+    from api.services import earnings_intel as ei
+    held = snap_store.get(ei._KIND, sym)
+    return held[0] if held and isinstance(held[0], dict) else None
+
+
+def figures(sym: str, page: str, at: float, record=None) -> dict | None:
+    """{"quarter": {...}, "revenue_actual", "eps_gaap", "revenue_estimate"} the release proves for the
+    report the record expects next (its earliest estimate row, dated within a week of the filing),
+    against the record's same quarter a year before (earnings_release.read). None when unproven."""
+    from datetime import date
+    from api.services import earnings_release
+    rec = (record or _record)(sym)
+    rows = sorted((rec or {}).get("estimates") or [], key=lambda e: (e.get("fiscal_year") or 0, e.get("fiscal_quarter") or 0))
+    if not rows or (rec.get("quarters_currency") or "USD") != "USD":
+        return None
+    est = rows[0]
+    try:
+        when = date.fromisoformat(str(est.get("report_date"))[:10])
+        if abs((when - datetime.fromtimestamp(at, _ET).date()).days) > 7:
+            return None
+    except ValueError:
+        pass                                        # no date held: the year-ago proof still has to hold
+    fy, fq = est.get("fiscal_year"), est.get("fiscal_quarter")
+    ago = next((q for q in rec.get("quarters") or [] if q.get("fiscal_year") == (fy or 0) - 1
+                and q.get("fiscal_quarter") == fq), None)
+    if not ago:
+        return None
+    end = str(est.get("period_end") or "")[:4]
+    # The quarter ended before the release: with no period end held, the year 120 days before it.
+    year = int(end) if end.isdigit() else datetime.fromtimestamp(at - 120 * 86400, _ET).year
+    got = earnings_release.read(page, ago, year)
+    if not got:
+        return None
+    rev_est = est.get("revenue_estimate")
+    if "revenue_actual" in got and rev_est and not 0.6 <= got["revenue_actual"] / rev_est <= 1.67:
+        got.pop("revenue_actual")                   # a figure this far from the forecast is another quarter's
+    if not got:
+        return None
+    return {"quarter": {"fiscal_year": fy, "fiscal_quarter": fq, "label": est.get("label")},
+            **got, "revenue_estimate": rev_est}
+
+
+def tick(fetch=None, tickers=None, record=None) -> dict:
+    """One read of the feed. Never raises. `fetch`, `tickers` and `record` are seams for tests."""
     out = {"releases": 0, "new": []}
     if not enabled():
         return out
@@ -195,8 +241,17 @@ def tick(fetch=None, tickers=None) -> dict:
                 url = release_url(fetch(r["index"]))
             except Exception as e:  # noqa: BLE001 -- the filing's own page stands in for the release
                 _log.debug("earnings_filed index %s: %s", r["acc"], e)
+            page = None
+            if url:
+                try:
+                    page = fetch(url)
+                except Exception as e:  # noqa: BLE001 -- the time and the link stand without the figures
+                    _log.debug("earnings_filed release %s: %s", r["acc"], e)
             for s in syms:
                 new[s] = {"at": r["at"], "url": url or r["index"], "acc": r["acc"]}
+                got = figures(s, page, r["at"], record) if page else None
+                if got:
+                    new[s].update(got)
             seen.add(r["acc"])
         if new:
             _put(new)

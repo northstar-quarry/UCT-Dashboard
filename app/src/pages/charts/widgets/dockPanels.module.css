@@ -993,6 +993,8 @@
 }
 .etFiled a { color: var(--accent, #c9a84c); font-weight: 600; text-decoration: none; }
 .etFiled a:hover { text-decoration: underline; }
+.etFiledFig { color: var(--text-muted, #cfcac0); }
+.etFiledFig b { color: var(--text-primary, #ededed); font-weight: 600; }
 .etFiledDot {
   display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--ut-gold, #c9a84c); margin-right: 2px;
