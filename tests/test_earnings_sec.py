@@ -53,6 +53,20 @@ def test_a_read_is_kept_and_not_repeated_the_same_day():
     assert es.refresh(TODAY, market, {"AAA": 5}) == {"skipped": True}
 
 
+def test_last_nights_late_read_does_not_skip_tonights():
+    """Friday's read ran at 22:30 ET; Saturday's pass at 18:00 is 19.5 hours on, and a new day."""
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat(), "day": "2026-12-09", "eps": True}, 9e6)
+    assert es.refresh(TODAY, market, {"AAA": 5}).get("kept")
+
+
+def test_a_store_read_before_the_eps_were_kept_reads_the_whole_three_years():
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat()}, 9e6)
+    asked = []
+    r = es.refresh(TODAY, lambda t, p, *a: asked.append(p) or market(t, p), {"AAA": 5})
+    assert r["whole"] and len(set(asked)) > 10
+    assert store.get(es._DONE, "*")[0] == {"whole": TODAY.isoformat(), "day": TODAY.isoformat(), "eps": True}
+
+
 def test_an_answer_from_hardly_anyone_changes_nothing():
     assert not es.refresh(TODAY, lambda t, p: market(t, p, 50), {"AAA": 5})["kept"]
     assert store.get(es._KIND, "AAA") is None and store.get(es._DONE, "*") is None
@@ -60,7 +74,7 @@ def test_an_answer_from_hardly_anyone_changes_nothing():
 
 def test_the_nightly_read_is_short_and_keeps_the_older_quarters():
     store.put(es._KIND, "AAA", {"2024-09-30": [7.0]}, 9e6)
-    store.put(es._DONE, "*", {"whole": TODAY.isoformat()}, 9e6, now=0)
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat(), "day": "2026-12-09", "eps": True}, 9e6, now=0)
     asked = []
     es.refresh(TODAY, lambda t, p: asked.append(p) or market(t, p), {"AAA": 5})
     assert len(set(asked)) < 10
