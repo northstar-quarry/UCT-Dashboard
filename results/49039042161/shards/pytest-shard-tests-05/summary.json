@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 3070,
+  "passed": 3045,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 17,
+  "wall_s": 668.93,
+  "failed_files": [
+    "tests/test_both_declined_says_the_script_reason.py",
+    "tests/test_breadth_path_live.py",
+    "tests/test_breadth_pipeline_current.py",
+    "tests/test_breadth_preserialised.py",
+    "tests/test_broker_pins_resolve.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 3045 passed, 17 skipped, 8 warnings in 668.93s (0:11:08)",
+  "ok": true
+}

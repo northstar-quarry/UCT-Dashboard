@@ -1,0 +1,671 @@
+{
+  "verdict": "COVERAGE_LOST",
+  "counts": {
+    "new": 19,
+    "fixed": 34,
+    "unchanged": 99,
+    "missing": 2,
+    "baseline": 135,
+    "current": 118,
+    "current_ran": 284575,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 2,
+    "new_ours": 0,
+    "new_others": 2,
+    "new_unattributed": 17
+  },
+  "arithmetic": "baseline 135 = unchanged 99 + fixed 34 + missing 2  |  current 118 = unchanged 99 + new 19 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "48907506301",
+  "current_run_id": "49039042161",
+  "baseline_sha": "becb8a3df95ca88e9d5af696fbefeb6cb0bd4faf",
+  "current_sha": "3d2103e96de48bff1d0b58882d73c7b2cdbb832a",
+  "commit_range": "becb8a3df95ca88e9d5af696fbefeb6cb0bd4faf..3d2103e96de48bff1d0b58882d73c7b2cdbb832a",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry",
+    "pytest|tests.test_boot_probe|test_generic_pool_work_names_the_job_a_nameless_pool_is_running",
+    "pytest|tests.test_boot_probe|test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it",
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing",
+    "pytest|tests.test_broker_pins_resolve|test_u14_rule_vocabulary_is_read_off_brokerRules",
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer",
+    "pytest|tests.test_flag_ledger_knobs|test_each_knob_states_a_decision[PINE_RUNTIME_SERVICE_URL]",
+    "pytest|tests.test_gate_shards|test_the_read_set_covers_every_root_relative_path_the_suite_reads",
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating",
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written",
+    "vitest|src/components/chart/engine/__tests__/objectLoopScalars.test.js|C25 (3) \u2014 a helper's `var` carried in its loop is one variable, across passes and bars > \u2b50 the per-bar RUNTIME lane, running the helper as written, agrees value for value",
+    "vitest|src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js|\u2b50 C21 \u2014 dual-view-htf-candlestick-patterns > \u2b50 the door's translation names the 78 `pine:state` as ONE construct and the lists still diverging",
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u26d4 NON-VACUITY: the script still gives the legend many same-named plots to fold",
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u2b50\u2b50 ONE row: the name once, both averages' values on it, no hidden rows",
+    "vitest|src/components/chart/legendV2.test.jsx|\u00a73 \u2014 pane ownership, with no pane-0 assumption > \u2b50 the stack takes the plots the DISPLAY RESOLVER puts in this pane",
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|TERM-065 \u2014 a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline \u2014 each one named",
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|the detector (controls) > NOT_A_GRID excuses its one expression, never the module: a real toggle beside it still fails",
+    "vitest|src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx|editing a routine > save_sends_if_match_and_conflict_keeps_draft",
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview"
+  ],
+  "missing": [
+    "pytest|tests.test_d3_realtime_topology_rail|test_there_is_no_FOURTH_vendor_socket_anywhere_under_api",
+    "pytest|tests.test_wisdom_archive_members|test_an_unpaid_member_gets_402_and_a_paid_member_200"
+  ],
+  "fixed": [
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads",
+    "pytest|tests.test_ai_doors_census|test_every_module_that_calls_a_model_is_described_in_the_door_table",
+    "pytest|tests.test_alert_erasure|test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason",
+    "pytest|tests.test_alert_taxonomy_price_level_projection|test_flow_worker_does_not_reach_d3_price_level_wiring",
+    "pytest|tests.test_breadth_industries|test_status_endpoint",
+    "pytest|tests.test_cadence_heartbeat|test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop",
+    "pytest|tests.test_cross_module_imports_resolve|test_no_module_imports_a_name_its_target_does_not_define",
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window",
+    "pytest|tests.test_feature_status|test_flipping_a_flag_changes_the_strip_with_no_content_edit[JOURNAL_WORKSPACE_ENABLED]",
+    "pytest|tests.test_feature_status|test_the_server_vouches_for_OFF_explicitly[JOURNAL_WORKSPACE_ENABLED]",
+    "pytest|tests.test_learned_record|test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only",
+    "pytest|tests.test_learned_record|test_no_catalogue_name_is_one_the_door_already_knows",
+    "pytest|tests.test_learned_record|test_the_report_in_plain_words_says_what_the_report_says",
+    "pytest|tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain|test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left",
+    "pytest|tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain|test_yahoo_still_tops_up_what_edgar_left",
+    "pytest|tests.test_p3s_truth_repair|test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2]",
+    "pytest|tests.test_rollout_telemetry|test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words",
+    "pytest|tests.test_runtime_server_stage|test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways",
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology",
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot",
+    "pytest|tests.test_scan_script_lane|test_the_door_refuses_by_gate[doc1-cadence]",
+    "pytest|tests.test_screener_sortkeys_fixture_matches_server|test_captured_views_match_the_server",
+    "pytest|tests.test_screener_wave1_columndefs|test_every_filterable_and_viewed_column_has_a_def",
+    "pytest|tests.test_statements_fmp_first.TestFiscalLabelsDoNotDependOnTheSource|test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year",
+    "pytest|tests.test_stream_event_ids|test_every_bars_frame_carries_an_id_including_the_heartbeat",
+    "pytest|tests.test_the_assistant_writes_strategies|test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first",
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one",
+    "pytest|tests.test_wisdom_archive_members|test_payloads_carry_trader_names_summaries_and_outcomes",
+    "vitest|src/components/ShortcutRemapper.test.jsx|ShortcutRemapGate > the gate imports nothing from the chart (it sits in the entry bundle)",
+    "vitest|src/pages/journal-2-0/a11y/helpMenu.a11y.test.jsx|the Help menu -- axe > surface \"help-menu:open\": axe finds 0 violations",
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "pytest|tests.test_d3_realtime_topology_rail|test_there_is_no_FOURTH_vendor_socket_anywhere_under_api",
+    "pytest|tests.test_wisdom_archive_members|test_an_unpaid_member_gets_402_and_a_paid_member_200"
+  ],
+  "missing_buckets": {
+    "pytest|tests.test_d3_realtime_topology_rail|test_there_is_no_FOURTH_vendor_socket_anywhere_under_api": [
+      "DE-COLLECTED",
+      "tests/test_d3_realtime_topology_rail.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ],
+    "pytest|tests.test_wisdom_archive_members|test_an_unpaid_member_gets_402_and_a_paid_member_200": [
+      "DE-COLLECTED",
+      "tests/test_wisdom_archive_members.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ]
+  },
+  "attribution": {
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_auth_surface_reads.py or anything it imports"
+    },
+    "pytest|tests.test_boot_probe|test_generic_pool_work_names_the_job_a_nameless_pool_is_running": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_boot_probe.py or anything it imports"
+    },
+    "pytest|tests.test_boot_probe|test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_boot_probe.py or anything it imports"
+    },
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing": {
+      "class": "imported-file-change",
+      "commits": [
+        "e66c40069",
+        "df413dca9",
+        "c108f0681",
+        "526ded7cb"
+      ],
+      "workstreams": [
+        {
+          "commit": "e66c40069",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "df413dca9",
+          "workstream": "fix/v-batch2-r3",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "c108f0681",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "526ded7cb",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_broker_pins_resolve|test_u14_rule_vocabulary_is_read_off_brokerRules": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_broker_pins_resolve.py or anything it imports"
+    },
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_econ_search.py or anything it imports"
+    },
+    "pytest|tests.test_flag_ledger_knobs|test_each_knob_states_a_decision[PINE_RUNTIME_SERVICE_URL]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_flag_ledger_knobs.py or anything it imports"
+    },
+    "pytest|tests.test_gate_shards|test_the_read_set_covers_every_root_relative_path_the_suite_reads": {
+      "class": "imported-file-change",
+      "commits": [
+        "e061a2e70"
+      ],
+      "workstreams": [
+        {
+          "commit": "e061a2e70",
+          "workstream": "ci",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_open_reads_gate.py or anything it imports"
+    },
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_token_slots.py or anything it imports"
+    },
+    "vitest|src/components/chart/engine/__tests__/objectLoopScalars.test.js|C25 (3) \u2014 a helper's `var` carried in its loop is one variable, across passes and bars > \u2b50 the per-bar RUNTIME lane, running the helper as written, agrees value for value": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/chart/engine/__tests__/objectLoopScalars.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js|\u2b50 C21 \u2014 dual-view-htf-candlestick-patterns > \u2b50 the door's translation names the 78 `pine:state` as ONE construct and the lists still diverging": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u26d4 NON-VACUITY: the script still gives the legend many same-named plots to fold": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/chart/legend/legendRows.clouds.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u2b50\u2b50 ONE row: the name once, both averages' values on it, no hidden rows": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/chart/legend/legendRows.clouds.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legendV2.test.jsx|\u00a73 \u2014 pane ownership, with no pane-0 assumption > \u2b50 the stack takes the plots the DISPLAY RESOLVER puts in this pane": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/chart/legendV2.test.jsx or anything it imports"
+    },
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|TERM-065 \u2014 a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline \u2014 each one named": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/lib/presentation/dataGrid/dataGridSeed.rail.test.js or anything it imports"
+    },
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|the detector (controls) > NOT_A_GRID excuses its one expression, never the module: a real toggle beside it still fails": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/lib/presentation/dataGrid/dataGridSeed.rail.test.js or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx|editing a routine > save_sends_if_match_and_conflict_keeps_draft": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx or anything it imports"
+    },
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched api/services/bars_sqlite_test.py or anything it imports"
+    },
+    "pytest|tests.test_ai_doors_census|test_every_module_that_calls_a_model_is_described_in_the_door_table": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_ai_doors_census.py or anything it imports"
+    },
+    "pytest|tests.test_alert_erasure|test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason": {
+      "class": "test-file-change",
+      "commits": [
+        "81c198656"
+      ],
+      "workstreams": [
+        {
+          "commit": "81c198656",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_alert_taxonomy_price_level_projection|test_flow_worker_does_not_reach_d3_price_level_wiring": {
+      "class": "imported-file-change",
+      "commits": [
+        "13d3e46ae",
+        "30092e3b9",
+        "da4ce3fc6",
+        "ced468f67",
+        "ce98e8c13",
+        "13d3e46ae"
+      ],
+      "workstreams": [
+        {
+          "commit": "13d3e46ae",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "30092e3b9",
+          "workstream": "pack reconcile",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "da4ce3fc6",
+          "workstream": "feat/settle-share",
+          "confidence": "merge",
+          "ours": false
+        },
+        {
+          "commit": "ced468f67",
+          "workstream": "origin/feat/settle-share",
+          "confidence": "merge",
+          "ours": false
+        },
+        {
+          "commit": "ce98e8c13",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "13d3e46ae",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_breadth_industries|test_status_endpoint": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_breadth_industries.py or anything it imports"
+    },
+    "pytest|tests.test_cadence_heartbeat|test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop": {
+      "class": "test-file-change",
+      "commits": [
+        "8687b204f"
+      ],
+      "workstreams": [
+        {
+          "commit": "8687b204f",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_cross_module_imports_resolve|test_no_module_imports_a_name_its_target_does_not_define": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_cross_module_imports_resolve.py or anything it imports"
+    },
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_earnings_window_single_walk.py or anything it imports"
+    },
+    "pytest|tests.test_feature_status|test_flipping_a_flag_changes_the_strip_with_no_content_edit[JOURNAL_WORKSPACE_ENABLED]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_feature_status.py or anything it imports"
+    },
+    "pytest|tests.test_feature_status|test_the_server_vouches_for_OFF_explicitly[JOURNAL_WORKSPACE_ENABLED]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_feature_status.py or anything it imports"
+    },
+    "pytest|tests.test_learned_record|test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only": {
+      "class": "test-file-change",
+      "commits": [
+        "d740f94ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "d740f94ed",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_learned_record|test_no_catalogue_name_is_one_the_door_already_knows": {
+      "class": "test-file-change",
+      "commits": [
+        "d740f94ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "d740f94ed",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_learned_record|test_the_report_in_plain_words_says_what_the_report_says": {
+      "class": "test-file-change",
+      "commits": [
+        "d740f94ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "d740f94ed",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain|test_edgar_fills_before_yahoo_and_yahoo_only_what_is_left": {
+      "class": "test-file-change",
+      "commits": [
+        "88a59cf5a"
+      ],
+      "workstreams": [
+        {
+          "commit": "88a59cf5a",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_licensed_fallbacks_pass1.TestAnnualActualsChain|test_yahoo_still_tops_up_what_edgar_left": {
+      "class": "test-file-change",
+      "commits": [
+        "88a59cf5a"
+      ],
+      "workstreams": [
+        {
+          "commit": "88a59cf5a",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_p3s_truth_repair|test_every_TALK_disposition_survives_the_wrapper_and_still_never_mutates[unsupported-payload2]": {
+      "class": "test-file-change",
+      "commits": [
+        "dfbf3780b"
+      ],
+      "workstreams": [
+        {
+          "commit": "dfbf3780b",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_rollout_telemetry|test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words": {
+      "class": "test-file-change",
+      "commits": [
+        "8687b204f",
+        "8cff87ab6"
+      ],
+      "workstreams": [
+        {
+          "commit": "8687b204f",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "8cff87ab6",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_runtime_server_stage|test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways": {
+      "class": "test-file-change",
+      "commits": [
+        "8687b204f",
+        "606d7f13c"
+      ],
+      "workstreams": [
+        {
+          "commit": "8687b204f",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "606d7f13c",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_script_lane|test_the_door_refuses_by_gate[doc1-cadence]": {
+      "class": "test-file-change",
+      "commits": [
+        "70413369f",
+        "a27d053ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "70413369f",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "a27d053ed",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_screener_sortkeys_fixture_matches_server|test_captured_views_match_the_server": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_screener_sortkeys_fixture_matches_server.py or anything it imports"
+    },
+    "pytest|tests.test_screener_wave1_columndefs|test_every_filterable_and_viewed_column_has_a_def": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_screener_wave1_columndefs.py or anything it imports"
+    },
+    "pytest|tests.test_statements_fmp_first.TestFiscalLabelsDoNotDependOnTheSource|test_reported_dates_fed_to_the_calendar_would_renumber_a_53_week_year": {
+      "class": "test-file-change",
+      "commits": [
+        "88a59cf5a",
+        "199c575fe"
+      ],
+      "workstreams": [
+        {
+          "commit": "88a59cf5a",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "199c575fe",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_stream_event_ids|test_every_bars_frame_carries_an_id_including_the_heartbeat": {
+      "class": "test-file-change",
+      "commits": [
+        "d538b84a1"
+      ],
+      "workstreams": [
+        {
+          "commit": "d538b84a1",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_the_assistant_writes_strategies|test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first": {
+      "class": "test-file-change",
+      "commits": [
+        "daf698882",
+        "dfbf3780b",
+        "ab06eb251"
+      ],
+      "workstreams": [
+        {
+          "commit": "daf698882",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "dfbf3780b",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "ab06eb251",
+          "workstream": "integ/door-batch-1212-r3",
+          "confidence": "merge",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched tests/test_user_definitions_auth.py or anything it imports"
+    },
+    "pytest|tests.test_wisdom_archive_members|test_payloads_carry_trader_names_summaries_and_outcomes": {
+      "class": "test-file-change",
+      "commits": [
+        "8687b204f"
+      ],
+      "workstreams": [
+        {
+          "commit": "8687b204f",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "vitest|src/components/ShortcutRemapper.test.jsx|ShortcutRemapGate > the gate imports nothing from the chart (it sits in the entry bundle)": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/components/ShortcutRemapper.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/a11y/helpMenu.a11y.test.jsx|the Help menu -- axe > surface \"help-menu:open\": axe finds 0 violations": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/pages/journal-2-0/a11y/helpMenu.a11y.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in becb8a3df..3d2103e96 touched src/pages/terminal/themeColours.rail.test.js or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

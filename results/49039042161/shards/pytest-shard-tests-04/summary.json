@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 4204,
+  "passed": 4173,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 23,
+  "wall_s": 653.1,
+  "failed_files": [
+    "tests/test_auth_surface_reads.py",
+    "tests/test_boot_pace.py",
+    "tests/test_boot_probe.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 4173 passed, 23 skipped, 511 warnings in 653.10s (0:10:53)",
+  "ok": true
+}

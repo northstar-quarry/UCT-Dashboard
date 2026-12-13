@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 2129,
+  "passed": 2104,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 22,
+  "wall_s": 404.81,
+  "failed_files": [
+    "tests/test_gate_shards.py",
+    "tests/test_gitattributes_eol.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2104 passed, 22 skipped, 7 warnings in 404.81s (0:06:44)",
+  "ok": true
+}
