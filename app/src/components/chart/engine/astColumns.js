@@ -649,6 +649,16 @@ export function otherSymbolReport(columns) {
   return (columns && columns[OTHER_SYMBOLS]) || null
 }
 
+/** ⭐⭐ (2026-12-13) A report of this shape put on a values map that carries none (a JavaScript indicator's reads that
+ *  had no data, `scriptColumns.js`): the strip names each refused row (`nativeRegistry.externalReadNotices`). */
+export function withOtherSymbolReport(out, report) {
+  if (out && report && !Object.prototype.hasOwnProperty.call(out, OTHER_SYMBOLS)) {
+    Object.defineProperty(out, OTHER_SYMBOLS, { value: Object.freeze({ served: report.served || [], refused: report.refused || [] }),
+      enumerable: false })
+  }
+  return out
+}
+
 /** ⭐ ENGINE 56 — the key a column map carries its per-bar witness withholdings under,
  *  non-enumerable like `__chartClock`: plot key → `{code: Float64Array(0/1)}`. */
 const WITHHELD_BARS = '__withheldBars'

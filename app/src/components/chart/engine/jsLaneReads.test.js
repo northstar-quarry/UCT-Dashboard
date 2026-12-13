@@ -93,13 +93,15 @@ describe('gap #1 — bar.symbol / bar.tf are the formula lane\'s reads', () => {
     expect(readTree('XLK', 'W', 'close')).toEqual({ type: 'sym', value: 'XLK', args: [{ type: 'tf', value: 'W', args: [close] }] })
   })
 
-  it('⛔ bars still loading: the script is computing (no run on a hole), and a settled no-bars is refused by name', () => {
+  it('⛔ bars still loading: the script is computing (no run on a hole); a settled no-bars reads blank, never stops the run', () => {
     const d = script(RATIO, { symbols: ['SPY'], timeframes: ['W'] }, ['r', 'w', 'sw'])
     expect(computeFor(d, FX.bars, {}, CTX(new Map()))).toEqual({})
     expect(computeFor(d, FX.bars, {}, CTX(new Map([['SPY', { status: 'loading', bars: [] }]])))).toEqual({})
+    // ⭐⭐ (2026-12-13, breadth-025) one read with no data is a column of blanks and a named notice
+    // (`jsLaneMissingRead.test.js`), so what does not read it still draws
     const settled = computeFor(d, FX.bars, {}, CTX(new Map([['SPY', { status: 'no_data', bars: [] }]])))
-    expect(columnErrors(settled).r).toMatchObject({ guard: 'other-symbol:no-bars' })
-    expect(settled.r).toBeUndefined()
+    expect(columnErrors(settled)).toEqual({})
+    expect(Array.from(settled.r).every((v) => Number.isNaN(v))).toBe(true)
   })
 })
 
