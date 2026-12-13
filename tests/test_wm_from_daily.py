@@ -78,7 +78,9 @@ def _seed(sym="AAA", daily=None, spoil=None):
 
 
 def _want(tf, daily):
-    return {_key(p): (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"])) for p in _rs(tf, daily)}
+    """The resample as the STORE holds it: every price at its grain (`bars_fetch._px`, the write door's own rounding since
+    #5214), so a float sum such as 126.44000000000001 is compared as the 126.44 the store keeps."""
+    return {_key(p): (bf._px(p["o"]), bf._px(p["h"]), bf._px(p["l"]), bf._px(p["c"]), int(p["v"])) for p in _rs(tf, daily)}
 
 
 def _stale(tf, p):
@@ -449,7 +451,7 @@ def test_W11_what_is_served_is_what_is_judged(ledgered):
     c = _want("W", daily)[wk][3]
     ledgered.publish(2, [{"tf": "W", "src": "store", "d": wfd._iso(wk), "op": "set", "f": {"c": [c, c - 0.1]}}])
     assert _run()["written"] == 1
-    assert _rows("AAA", "W")[wk][3] == c - 0.1, "NON-VACUITY: the store's own door serves the corrected weekly close"
+    assert _rows("AAA", "W")[wk][3] == bf._px(c - 0.1), "NON-VACUITY: the store's own door serves the corrected weekly close"
     assert wfd.device_symbols() == {}
 
 
