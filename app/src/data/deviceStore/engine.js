@@ -1589,13 +1589,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       let hasher = createSha256()
       if (have > entry.bytes) { h.truncate(0); have = 0 }
       // a resume re-hashes what is already on disk (the hasher's state is not persisted)
+      // ⭐ (2026-12-13) in slices, handing the worker back like the download below: a resumed D (a reload mid-download, or
+      // its first seed yielding to a smaller one: workerCore) held every chart read of the leader for its whole partial
       if (have > 0) {
         const chunk = new Uint8Array(Math.min(REHASH_CHUNK, have))
+        let t0 = _clock()
         for (let at = 0; at < have;) {
           const n = h.read(chunk.subarray(0, Math.min(chunk.length, have - at)), at)
           if (n <= 0) { have = at; break }
           hasher.update(chunk.subarray(0, n))
           at += n
+          if (_clock() - t0 >= deltaSliceMs) { await _turn(); t0 = _clock() }
         }
       }
       if (have < entry.bytes) {
