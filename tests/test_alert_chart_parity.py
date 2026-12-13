@@ -720,6 +720,11 @@ def runtime_report(doc: dict, bars: list) -> tuple:
 def test_every_pine_runtime_option_fires_where_the_chart_shows_it(runtime_world):
     doc, bars = runtime_world
     rep, unoffered = runtime_report(doc, bars)
-    assert len(rep.rows) >= 15, "the Pine case compared too few options to mean anything"
+    assert len(rep.rows) >= 18, "the Pine case compared too few options to mean anything"
+    # ⭐ the script's alertcondition() is OFFERED, as a signal, under its own title (2026-12-12: it was not carried)
+    [entry] = [e for e in aus.user_catalog(USER) if e["indicator"] == doc["defId"]]
+    weak = [p for p in entry["plots"] if p["label"].endswith("Weak")]
+    assert len(weak) == 1 and weak[0]["output_type"] == "events", entry["plots"]
+    assert any(r["option"].startswith(weak[0]["value"]) and r["chart"] for r in rep.rows)
     assert not unoffered, "\n".join(unoffered)
     assert not rep.bad(), "server alert fires differ from the chart:\n" + _explain(rep)
