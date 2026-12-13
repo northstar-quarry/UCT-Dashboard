@@ -55,7 +55,7 @@ import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIn
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
-import { isRthBar } from '../../components/chart/barTime'
+import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
 import { deviceTfOf } from '../deviceStore/extHours'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -565,8 +565,14 @@ export function createPersist({
     // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
     // Only where the device copy vouches past them (`through`), and never a forming bar.
     let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    // ⛔ (2026-12-13, the 12-13 sweeps: 318 'held-newer' and 291 'stamped' refusals in three 15-minute runs) ...AND THE POST-MARKET
+    // OF THE DEVICE COPY'S OWN LAST SESSION IS ALWAYS AFTER ITS CLOSE. A regular-hours copy's stamp is UTC midnight after its
+    // as-of day (deviceStore/engine.js `_serve`): 20:00 ET in summer, but 19:00 ET in winter, so a saved extended answer of
+    // that evening, its last hour 19:00-19:55 ET, read past the stamp and refused the device copy every winter night.
+    // Rows of the device copy's last session at or after its 16:00 ET close are not rows it could hold, whatever the season.
+    const postClose = (t) => etDateOf(t) === etDateOf(last) && etMinuteOfDay(t) >= RTH_CLOSE_MIN
     // (a copy of both sessions could hold them: one that lacks a row the held copy has is not joined)
-    if (isIntradayTf(p.tf) && got.eth !== true && !before.developing && tail > last && Number.isFinite(got.through) && tail < got.through) {
+    if (isIntradayTf(p.tf) && got.eth !== true && !before.developing && tail > last && Number.isFinite(got.through) && (tail < got.through || postClose(tail))) {
       let i = before.bars.length - 1
       while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
       if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
