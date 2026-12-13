@@ -90,6 +90,81 @@ function __declList(v, what) {
   for (var q = 0; q < v.length; q++) { var u = v[q].trim().toUpperCase(); if (out.indexOf(u) < 0) out.push(u); }
   return out;
 }
+// ⭐⭐ (2026-12-12, plan S1) A SESSION SETTING: 'HHMM-HHMM' ranges joined by ',' and an optional ':days' (1 Sunday .. 7 Saturday),
+// or '24x7', New York time, as TradingView writes one (defSchema.js::isSessionString). bar.inSession(s): is THIS bar inside it?
+// A daily or longer bar has no minute: inside when its day is.
+var __SESSION_RX = /^([0-9]{4}-[0-9]{4}(?:,[0-9]{4}-[0-9]{4})*)(?::([1-7]{1,7}))?$/;
+function __sessionParts(s) {
+  if (s === "24x7") return { ranges: [[0, 1440]], days: null };
+  var m = typeof s === "string" ? __SESSION_RX.exec(s) : null;
+  if (!m) return null;
+  var ranges = m[1].split(",").map(function (r) { var hm = r.split("-"); return [+hm[0].slice(0, 2) * 60 + +hm[0].slice(2), +hm[1].slice(0, 2) * 60 + +hm[1].slice(2)]; });
+  for (var q = 0; q < ranges.length; q++) for (var e = 0; e < 2; e++) if (ranges[q][e] > 1440 || +String(m[1].split(",")[q].split("-")[e]).slice(2) > 59) return null;
+  return { ranges: ranges, days: m[2] || null };
+}
+function __inSession(s, sess) {
+  var p = __sessionParts(s);
+  if (!p) throw new Error("bar.inSession needs a session such as '0930-1600' or '0930-1600:23456', not " + JSON.stringify(s));
+  if (!sess) return null;
+  if (p.days && p.days.indexOf(String(sess.weekday + 1)) < 0) return false;
+  if (sess.minute === null) return true;
+  for (var q = 0; q < p.ranges.length; q++) {
+    var a = p.ranges[q][0], b = p.ranges[q][1];
+    if (a <= b ? (sess.minute >= a && sess.minute < b) : (sess.minute >= a || sess.minute < b)) return true;
+  }
+  return false;
+}
+// ⭐⭐ (2026-12-12, plan S1) THE TYPED INPUTS, checked against the ONE schema ('jsLane/inputSchema.json') the host hands a NEW
+// build's check run (IN.inputSchema). ⛔ Only then: a saved indicator runs exactly as it always did (no schema handed), so a
+// declaration this check would now refuse never stops a chart that already draws it. The first problem, by name.
+function __inputProblem(decl, S) {
+  if (decl === undefined) return null;
+  if (!decl || typeof decl !== "object" || Array.isArray(decl)) return "inputs must be an object of settings, { key: { type, default, label } }";
+  var types = S.types.map(function (r) { return r[0]; }), keys = Object.keys(decl);
+  for (var q = 0; q < keys.length; q++) {
+    var k = keys[q], d = decl[k], who = "inputs." + k;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return who + ": a setting's key is letters, digits and _";
+    if (!d || typeof d !== "object") return who + " must be { type, default, label }";
+    var t = S.aliases[d.type] || d.type;
+    if (types.indexOf(t) < 0) return who + ".type is one of " + types.join(", ") + ", not " + JSON.stringify(d.type);
+    for (var f in d) if (S.fields.indexOf(f) < 0) return who + "." + f + " is not a setting's field (" + S.fields.join(", ") + ")";
+    var fs = ["label", "group", "inline", "tooltip"];
+    for (var g = 0; g < fs.length; g++) if (d[fs[g]] !== undefined && typeof d[fs[g]] !== "string") return who + "." + fs[g] + " is text";
+    var nums = ["min", "max", "step"];
+    for (var h = 0; h < nums.length; h++) if (d[nums[h]] !== undefined && !(typeof d[nums[h]] === "number" && isFinite(d[nums[h]]))) return who + "." + nums[h] + " is a number";
+    if ((d.min !== undefined || d.max !== undefined || d.step !== undefined) && t !== "int" && t !== "float") return who + ": min, max and step belong to an int or a float setting";
+    if (d.options !== undefined && t !== "select") return who + ": options belong to a select setting";
+    var v = d["default"], bad = null;
+    if (v === undefined) return who + " needs a default (the value it computes with until the member changes it)";
+    if (t === "int") bad = !(typeof v === "number" && Math.floor(v) === v) && "a whole number";
+    else if (t === "float") bad = !(typeof v === "number" && isFinite(v)) && "a number";
+    else if (t === "bool") bad = typeof v !== "boolean" && "true or false";
+    else if (t === "source") bad = S.sources.indexOf(v) < 0 && ("one of " + S.sources.join(", "));
+    else if (t === "select") {
+      if (!Array.isArray(d.options) || !d.options.length || !d.options.every(function (o) { return typeof o === "string" || (typeof o === "number" && isFinite(o)); })) return who + ": a select setting lists its options, options: ['EMA', 'SMA']";
+      bad = d.options.indexOf(v) < 0 && ("one of its options " + JSON.stringify(d.options));
+    }
+    else if (t === "color") bad = !(typeof v === "string" && __HEX.test(v.trim())) && "'#RRGGBB' or '#RRGGBBAA'";
+    else if (t === "symbol") bad = !(typeof v === "string" && new RegExp(S.tickerPattern).test(v.trim().toUpperCase())) && "a ticker such as 'SPY'";
+    else if (t === "timeframe") bad = S.timeframes.indexOf(String(v).toUpperCase()) < 0 && ("one of " + S.timeframes.join(", "));
+    else if (t === "session") bad = !__sessionParts(v) && "a session such as '0930-1600' or '0930-1600:23456'";
+    else if (t === "text") bad = !(typeof v === "string" && v.length <= S.textMaxLength) && ("text of at most " + S.textMaxLength + " characters");
+    if (bad) return who + ".default is " + bad + ", not " + JSON.stringify(v);
+    if ((t === "int" || t === "float") && ((d.min !== undefined && v < d.min) || (d.max !== undefined && v > d.max))) return who + ".default " + v + " is outside its min and max";
+  }
+  return null;
+}
+// a symbol or timeframe setting's value is a read the chart fetches before the run: declared with the others
+function __inputReads(decl, vals, kind) {
+  var out = [];
+  for (var k in decl || {}) {
+    var d = decl[k];
+    if (!d || d.type !== kind) continue;
+    var v = vals && Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : d["default"];
+    if (typeof v === "string" && v.trim()) out.push(v.trim().toUpperCase());
+  }
+  return out;
+}
 var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
@@ -99,6 +174,7 @@ function indicator(def) {
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
   __checkOutputs(def.outputs, def.inputs);
   __def = def;
+  __syms = __declList(__syms.concat(__inputReads(def.inputs, null, "symbol")), "symbols"); __tfs = __declList(__tfs.concat(__inputReads(def.inputs, null, "timeframe")), "timeframes");
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
@@ -609,6 +685,7 @@ var __parts = (function () {
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows);
+    name(bar, "inSession", function (session) { return __inSession(session, sessionAt(__i)); });
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -905,6 +982,10 @@ function __run(IN) {
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
   __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
   // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
+  if (IN.inputSchema) { var ip = __inputProblem(__def.inputs, IN.inputSchema); if (ip) __refuse("script:input", ip); }
+  // ⭐⭐ (plan S1) the member's symbol and timeframe settings are reads like the declared ones (the host fetched them too)
+  __syms = __declList(__syms.concat(__inputReads(__def.inputs, IN.inputs, "symbol")), "symbols");
+  __tfs = __declList(__tfs.concat(__inputReads(__def.inputs, IN.inputs, "timeframe")), "timeframes");
   __readsSupplied = IN.reads && __hostRead ? IN.reads : null;
   if (__readsSupplied) {
     var miss = __syms.filter(function (x) { return (__readsSupplied.symbols || []).indexOf(x) < 0; })

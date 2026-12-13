@@ -26,6 +26,7 @@ from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import kept_build
+from api.services import script_settings_pass as settings_pass
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -127,7 +128,18 @@ def _contract_values() -> Dict[str, str]:
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
             "MAX_TEXT_CHARS": str(caps["maxTextChars"]),
-            "HELPER_TABLE": helper_table()}
+            "HELPER_TABLE": helper_table(), "INPUT_TABLE": input_table()}
+
+
+def input_table() -> str:
+    """⭐⭐ (2026-12-12, plan S1) THE WRITER'S TABLE OF SETTING TYPES, rendered from the ONE schema the prelude checks a new
+    build against and the panel maps (``jsLane/inputSchema.json``): a type, the declaration, what ``bar.input.<key>`` holds.
+    Data, never prose (prose taught the writer worse: arm a4cdfa 56 against 63)."""
+    from api.services import script_server_lane as ssl
+    doc = ssl.input_schema_doc()
+    rows = ["| setting type | declared as | `bar.input.<key>` holds |", "|---|---|---|"]
+    rows += [f"| `{t}` | `{decl}` | {holds} |" for t, decl, holds in doc["types"]]
+    return "\n".join(rows)
 
 
 def helper_table() -> str:
@@ -534,10 +546,13 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
     columns = _probe_data_columns(declared_data(source), len(bars))
     try:
-        result = ssl.run(source, bars, data_columns=columns) if columns else ssl.run(source, bars)
+        # (2026-12-12, plan S1) a new build: its settings held to the one typed schema
+        result = ssl.run(source, bars, data_columns=columns, strict=True) if columns else ssl.run(source, bars, strict=True)
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
+        if refused.guard == ssl.GUARD_INPUT:
+            return f"a setting is declared outside UCT's settings table: {str(refused.sentence)[:200]}", None
         if refused.guard in OUTPUT_GUARDS:
             # ⭐⭐ (2026-12-10, picture round 5: "outputs.sig returned an object") the browser refuses the same output
             return f"an output breaks when UCT runs it: {str(refused.sentence)[:200]}", None
@@ -1812,6 +1827,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested
                     trace["js"]["blank_on_probe"] = True
                     problem = None
+            # ⭐⭐ (2026-12-12, plan S4 then S2 / S3) an edit keeps each earlier setting's key (a renamed one gets it back),
+            # then every tunable constant becomes a setting with the same default (`script_settings_pass`); the writer's
+            # own program decides "unchanged" and "rewrote most of it" (`raw_source`)
+            raw_source = source
+            if problem is None and not answered and not declined and isinstance(source, str):
+                if prior:
+                    source = settings_pass.kept_settings(prior.get("source"), source)
+                source = settings_pass.exposed(source, trace["js"])
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
             # ⭐⭐ (2026-12-10, DOOR_SPEC=check) A SPEC REPAIR IS KEPT ONLY WHEN IT PASSES THE CHECK AND RUNS
@@ -1825,14 +1848,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["spec_repair"] = "kept"
                 spec_tried = None
             if fallback is not None and (declined or answered or problem is not None
-                                         or (prior is not None and _edit.unchanged(prior.get("source"), source))):
+                                         or (prior is not None and _edit.unchanged(prior.get("source"), raw_source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
             # ⭐⭐ (2026-12-06, JS explain repaint) AN EXPLAIN THAT HANDS THE MEMBER'S PROGRAM BACK UNCHANGED IS AN EXPLAIN
             # TOO: the JavaScript writer answers "explain it, does it repaint?" with the same program and its reply, which
             # ships by the `unchanged` branch below, past the `answered`-only repaint check. Both are held to it.
             same = (not declined and problem is None and prior is not None
-                    and _edit.unchanged(prior.get("source"), source))
+                    and _edit.unchanged(prior.get("source"), raw_source))
             if (answered or same) and _edit.repaint_unanswered(message, reply):
                 # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
                 if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair"):
@@ -1852,7 +1875,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
-            if problem is None and prior and _edit.unchanged(prior.get("source"), source):
+            if problem is None and prior and _edit.unchanged(prior.get("source"), raw_source):
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
@@ -1860,13 +1883,22 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
                 hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
-                note = _edit.rewrite_note(prior.get("source"), source, "js")
+                note = _edit.rewrite_note(prior.get("source"), raw_source, "js")
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
+            # ⭐⭐ (2026-12-12, plan S4) an edit that drops or retypes a setting the ask does not remove: one repair while a
+            # call is left (the member's chosen value would be lost); this program is the fallback
+            lost = (settings_pass.lost_settings(prior.get("source"), source, message)
+                    if problem is None and prior and fallback is None else [])
+            if lost and extra_state["attempts"] < MAX_CALLS and hint_fits:
+                fallback = (answer, reply, source)
+                trace["js"]["settings_lost"] = [x["key"] for x in lost]
+                messages = _with_repair(messages, tool_use_id, answer, settings_pass.lost_settings_repair(lost))
+                continue
             # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
             # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
             # ships it), and the last attempt ships whatever it holds

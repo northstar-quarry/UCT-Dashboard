@@ -196,6 +196,9 @@ export const RESERVED_INPUT_TYPES = Object.freeze([
  *  hands either value to a script (`pineRuntimeFrontend.js`); on any other document nothing
  *  would read the setting, so they stay RESERVED for it, with the reserved sentence. */
 export const RUNTIME_INPUT_TYPES = Object.freeze(['time', 'session'])
+/** ⭐⭐ (2026-12-12, plan S1) the reserved type a JAVASCRIPT document (`compute.kind === 'script'`) may declare too: a session
+ *  setting (`jsLane/inputSchema.json`), handed to the run as its string and read there with `bar.inSession`. */
+export const SCRIPT_RESERVED_INPUT_TYPES = Object.freeze(['session'])
 
 /** ⭐ PHASE 3 WS-D — a session string as TradingView writes one: `HHMM-HHMM`, ranges joined
  *  by `,`, an optional `:days` suffix (1 = Sunday … 7 = Saturday, each at most once), or
@@ -2501,7 +2504,7 @@ function validateInputDefault(input, path, errors) {
   validateInputValue(input, input.default, `${path}.default`, errors)
 }
 
-function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
+function validateInput(input, index, seenKeys, errors, runtimeDoc = false, scriptDoc = false) {
   const path = `inputs[${index}]`
   if (!isPlainObject(input)) {
     errors.push(`${path}: expected an object, got ${fmt(input)}`)
@@ -2527,10 +2530,12 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
 
   // type — THE FAIL-CLOSED GATE. No fallback branch. Ever.
   // ⭐ PHASE 3 WS-D — a runtime document may also declare `RUNTIME_INPUT_TYPES`.
+  // ⭐⭐ (plan S1) and a JavaScript document its session setting (`scriptDoc`, the caller's)
+  const extra = runtimeDoc ? RUNTIME_INPUT_TYPES : scriptDoc ? SCRIPT_RESERVED_INPUT_TYPES : []
   const typeOk = checkVocabulary(
     input.type,
-    runtimeDoc ? [...INPUT_TYPES, ...RUNTIME_INPUT_TYPES] : INPUT_TYPES,
-    runtimeDoc ? RESERVED_INPUT_TYPES.filter((t) => !RUNTIME_INPUT_TYPES.includes(t)) : RESERVED_INPUT_TYPES,
+    [...INPUT_TYPES, ...extra],
+    RESERVED_INPUT_TYPES.filter((t) => !extra.includes(t)),
     `${path}.type`, 'input type', errors,
   )
 
@@ -2576,6 +2581,14 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
   }
 
   validateTextModifiers(input, path, errors)
+  // ⭐⭐ (plan S1) a JavaScript document's symbol or timeframe setting: its value is a read the chart fetches before the run
+  // (`jsLane/scriptReads.js::scriptReadsAt`). Only there, and only on the type that holds it.
+  if (input.scriptRead !== undefined) {
+    const want = input.scriptRead === 'symbol' ? 'string' : input.scriptRead === 'timeframe' ? 'enum' : null
+    if (!scriptDoc) errors.push(`${path}.scriptRead: only a JavaScript indicator reads a symbol or timeframe from a setting`)
+    else if (!want) errors.push(`${path}.scriptRead: expected "symbol" or "timeframe", got ${fmt(input.scriptRead)}`)
+    else if (input.type !== want) errors.push(`${path}.scriptRead: a ${input.scriptRead} setting is a ${fmt(want)} input, and this one is ${fmt(input.type)}`)
+  }
 }
 
 // ─── the text control's modifiers (UCT RS Phase 3, unit 3-02) ───────────────
@@ -4708,7 +4721,8 @@ export function validateDefinition(def) {
     }
     const inputs = Array.isArray(out.inputs) ? out.inputs : []
     const runtimeDoc = isPlainObject(out.compute) && out.compute.kind === 'runtime'
-    inputs.forEach((input, i) => validateInput(input, i, inputKeyIndex, errors, runtimeDoc))
+    const scriptDoc = isPlainObject(out.compute) && out.compute.kind === 'script'
+    inputs.forEach((input, i) => validateInput(input, i, inputKeyIndex, errors, runtimeDoc, scriptDoc))
     // Built from every input that declared a usable key, INCLUDING ones that
     // failed another check — so a bad `type` yields one error, not that plus a
     // cascade of bogus "unresolvable $ref" noise pointing at the same input.

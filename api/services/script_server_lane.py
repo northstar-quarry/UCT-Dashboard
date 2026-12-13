@@ -35,6 +35,10 @@ PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "c
                 / "jsLane" / "prelude.js")
 #: ⭐⭐ (gap #2) the drawing caps, the chart's own file (``jsSandbox.js::DRAWING_CAPS`` reads it too)
 DRAWING_BOUNDS_PATH = PRELUDE_PATH.parent / "drawingBounds.json"
+#: ⭐⭐ (2026-12-12, plan S1) the ONE typed input schema (``jsLane/inputSchema.json``): the contract's table, a new build's check
+INPUT_SCHEMA_PATH = PRELUDE_PATH.parent / "inputSchema.json"
+#: a setting declared outside that schema, refused by name on a NEW build's check (``prelude.js::__inputProblem``)
+GUARD_INPUT = "script:input"
 #: what an alert or a scan says of a script's drawings: they are on the chart, never a value
 DRAWINGS_NOTE = ("its labels, boxes, lines and tables are drawn on the chart only; alerts and scans read the script's "
                  "numbers (its lines, and its colours as numbers), never its drawings")
@@ -93,6 +97,22 @@ def prelude() -> str:
     start = text.index("String.raw`") + len("String.raw`")
     end = text.rindex("`")
     return text[start:end]
+
+
+@functools.lru_cache(maxsize=1)
+def input_schema_doc() -> Dict[str, Any]:
+    """``jsLane/inputSchema.json`` as written."""
+    return json.loads(INPUT_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def strict_input_schema() -> Dict[str, Any]:
+    """What a new build's check hands the prelude (``IN.inputSchema``): the schema with the ticker spelling and the
+    timeframes from the one bounds file, never restated (``jsLane/inputSchema.js::strictInputSchema``, the same keys)."""
+    doc = input_schema_doc()
+    cc = _cross_context()
+    return {"types": doc["types"], "aliases": doc["aliases"], "fields": doc["fields"], "sources": doc["sources"],
+            "textMaxLength": doc["textMaxLength"], "tickerPattern": cc["tickerPattern"],
+            "timeframes": list(cc["scriptTimeframes"])}
 
 
 @functools.lru_cache(maxsize=1)
@@ -249,7 +269,7 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False) -> Dict[str, Any]:
+        raw_drawings: bool = False, strict: bool = False) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -286,6 +306,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
+               **({"inputSchema": strict_input_schema()} if strict else {}),
                "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
                **({"reads": supplied} if supplied is not None else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):

@@ -35,6 +35,37 @@ export function scriptReadsOf(def) {
   return { symbols: listOf(def.compute.symbols), timeframes: listOf(def.compute.timeframes) }
 }
 
+const _atMemo = new WeakMap()
+/**
+ * ⭐⭐ (2026-12-12, plan S1) THE DOCUMENT AS ONE INSTANCE'S SETTINGS MAKE IT: a symbol or timeframe setting
+ * (`inputs[].scriptRead`, `jsLane/inputSchema.js`) is a read like a declared one, so the member's choice joins
+ * `compute.symbols` / `compute.timeframes` and is fetched, decided and supplied by the same rules before the run (the
+ * prelude reads the same values from `IN.inputs`). The document itself when nothing is added; memoised per document and
+ * choice, so a chart recomputing at the same settings gets the same object.
+ */
+export function scriptDocumentAt(def, inputs) {
+  if (!isScriptDoc(def) || !Array.isArray(def.inputs)) return def
+  const have = scriptReadsOf(def)
+  const add = { symbol: [], timeframe: [] }
+  for (const spec of def.inputs) {
+    if (!spec || (spec.scriptRead !== 'symbol' && spec.scriptRead !== 'timeframe')) continue
+    const v = inputs && Object.prototype.hasOwnProperty.call(inputs, spec.key) ? inputs[spec.key] : spec.default
+    if (typeof v !== 'string' || !v.trim()) continue
+    const n = norm(v)
+    const list = spec.scriptRead === 'symbol' ? have.symbols : have.timeframes
+    if (!list.includes(n) && !add[spec.scriptRead].includes(n)) add[spec.scriptRead].push(n)
+  }
+  if (!add.symbol.length && !add.timeframe.length) return def
+  const key = `${add.symbol.join(',')}|${add.timeframe.join(',')}`
+  let byDef = _atMemo.get(def)
+  if (!byDef) { byDef = new Map(); _atMemo.set(def, byDef) }
+  if (!byDef.has(key)) {
+    byDef.set(key, { ...def, compute: { ...def.compute, symbols: [...have.symbols, ...add.symbol],
+      timeframes: [...have.timeframes, ...add.timeframe] } })
+  }
+  return byDef.get(key)
+}
+
 /** Does this script read anything beyond its own bars? */
 export function scriptHasReads(def) {
   const r = scriptReadsOf(def)

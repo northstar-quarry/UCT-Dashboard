@@ -9,13 +9,13 @@
 // ⛔ THE VERDICT IS THE SANDBOX'S, NEVER THE ASSISTANT'S: "Runs on this chart" is said only after a run over the chart's
 // bars returned every declared output; anything else names the sandbox's error.
 import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
+import { storedInputOf } from '../../engine/jsLane/inputSchema.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
-const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool' })
 
 function newId() {
   const bytes = new Uint8Array(6)
@@ -29,10 +29,8 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
   // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
   const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
-  const inputs = Object.entries((meta && meta.inputs) || {})
-    .filter(([, s]) => s && INPUT_KINDS[s.type])
-    .map(([key, s]) => ({ key, label: s.label || key, type: INPUT_KINDS[s.type], default: s.default,
-      ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }))
+  // ⭐⭐ (2026-12-12, plan S1) every typed setting, in the panel's own vocabulary (`jsLane/inputSchema.js`, the one mapping)
+  const inputs = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
   // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
@@ -57,7 +55,7 @@ export async function checkJs(source, chart) {
   try {
     const Q = await loadSandbox()
     const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-5000)
-    const r = runScript(Q, source, { bars, data: {} })
+    const r = runScript(Q, source, { bars, data: {}, strict: true })
     const outs = Object.keys(r.meta.outputs || {})
     if (!outs.length) return { ok: false, error: 'the program declares no outputs' }
     // ⭐⭐ (2026-11-30, gap #1) a declaration the chart would refuse (over the fetch budget, a spelling the store cannot

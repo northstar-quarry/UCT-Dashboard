@@ -163,6 +163,8 @@ gave `bar.set`.
 
 {{HELPER_TABLE}}
 
+{{INPUT_TABLE}}
+
 Each returns `null` until it has enough history. A helper's answer depends only on the series' history, never on which
 bars you called it on, so it is safe inside an `if`.
 
