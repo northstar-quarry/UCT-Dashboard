@@ -131,8 +131,46 @@ _MESSAGE = {
     _link.MISSING: "This link is missing its token.",
     _link.INVALID: "This link could not be verified.",
     _link.SCOPE_MISMATCH: "This link does not match the contract it was asked for.",
-    _link.EXPIRED: "This link has expired. Alert links are good for 14 days.",
+    _link.EXPIRED: "This link has expired.",
 }
+# ⚰️ THE EXPIRED LINE USED TO END "Alert links are good for 14 days." -- a
+# HAND-TYPED number beside the setting that owns it, and it was wrong for every
+# link minted under a different TTL. See `_expired_message`.
+
+
+def _expired_message(seconds: Optional[int]) -> str:
+    """The expired line, carrying the lifetime THIS link was minted with.
+
+    ⛔⛔ THE NUMBER COMES FROM THE TOKEN, NOT FROM THE SETTING. The old copy
+    read "good for 14 days" off nothing at all -- it was typed -- so a holder of
+    a 2-day link was told 14 in confident type (the owner hit this on 2026-12-12
+    and reasonably read it as a deploy that had not landed). A link's lifetime
+    is sealed into its signature when it is minted and can never be changed
+    afterwards, so the only honest source is `exp - iat` on the link in hand.
+
+    ⚠️ NO NUMBER IS BETTER THAN A WRONG ONE. When the lifetime cannot be read
+    the sentence simply stops, rather than falling back to today's setting --
+    which is the precise mistake this replaces.
+    """
+    if seconds is None:
+        return _MESSAGE[_link.EXPIRED]
+    days = seconds // 86400
+    if days >= 1:
+        return f"This link has expired. It was good for {days:,} day{'' if days == 1 else 's'}."
+    hours = seconds // 3600
+    if hours >= 1:
+        return f"This link has expired. It was good for {hours:,} hour{'' if hours == 1 else 's'}."
+    return _MESSAGE[_link.EXPIRED]
+
+
+def _refusal_message(kind: str, t: Optional[str], scope: str) -> str:
+    """One refusal line for BOTH readers, for the same reason there is one
+    verifier: the JSON read and the HTML page must not drift on what they tell
+    a member. Only EXPIRED carries a number, and only its own.
+    """
+    if kind != _link.EXPIRED:
+        return _MESSAGE.get(kind, "This link is not valid.")
+    return _expired_message(_link.expired_lifetime_seconds(t, scope))
 
 
 def mdy_from_iso(iso: str) -> str:
@@ -517,7 +555,7 @@ def alert_receipt(request: Request,
     if kind != _link.VALID:
         _log_refusal(request, kind, scope)
         return JSONResponse({"ok": False, "error": kind,
-                             "message": _MESSAGE.get(kind, "This link is not valid.")},
+                             "message": _refusal_message(kind, t, scope)},
                             status_code=_STATUS.get(kind, 403), headers=_NO_STORE)
     body = build_receipt(s, cp.upper()[:1], k, x, d, _viewer_is_paid(request))
     return JSONResponse(body, headers=_NO_STORE)
@@ -1252,7 +1290,7 @@ def alert_receipt_page(request: Request,
     if kind != _link.VALID:
         _log_refusal(request, kind, scope)
         body = ("<div class='bad'><h1>This link cannot be opened</h1>"
-                f"<p>{_esc(_MESSAGE.get(kind, 'This link is not valid.'))}</p></div>"
+                f"<p>{_esc(_refusal_message(kind, t, scope))}</p></div>"
                 "<p class='foot'>UCT Massive - alert receipt</p>")
         return Response(content=_page("Link unavailable", body),
                         media_type="text/html; charset=utf-8",
