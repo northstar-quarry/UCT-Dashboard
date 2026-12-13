@@ -685,6 +685,43 @@ def scrub_check_internals(text: Any) -> Any:
 
 
 _HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
+
+#: ⭐⭐ (2026-12-13, state_machine-D006: a follow-up edit turned four editable thresholds into fixed numbers, unsaid)
+DROPPED_SETTINGS_LINE = "Settings removed by this change: {names}. Their values are now fixed in the script; ask and they come back as settings."
+_PINE_INPUT_NAME = re.compile(r"^\s*(?:(?:var|int|float|bool|string|color)\s+)*(\w+)\s*=\s*input(?:\.\w+)?\s*\(", re.M)
+
+
+def setting_names(source: Any) -> Dict[str, str]:
+    """``{key: what a member calls it}`` for each setting a script declares: a JavaScript `inputs: {...}` entry (its
+    `label`, else its key) or a Pine `x = input...(...)` (its title, else its name). {} when none or unreadable."""
+    if not isinstance(source, str):
+        return {}
+    code = re.sub(r"//[^\n]*", "", source)
+    out: Dict[str, str] = {}
+    for m in _PINE_INPUT_NAME.finditer(code):
+        call = code[m.end():m.end() + 200].split("\n")[0]
+        title = re.search(r"title\s*=\s*[\"']([^\"']{1,60})", call) or re.search(r"[\"']([^\"']{1,60})[\"']", call)
+        out[m.group(1)] = title.group(1) if title else m.group(1)
+    m = re.search(r"\binputs\s*:\s*\{", code)
+    if m:
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            i += 1
+        for key, body in re.findall(r"([A-Za-z_$][\w$]*)\s*:\s*\{([^{}]*)\}", code[m.end():i]):
+            label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){1,60})\1", body)
+            out[key] = label.group(2) if label else key
+    return out
+
+
+def dropped_settings_line(prior_source: Any, source: Any) -> str:
+    """UCT's line naming each setting the working script had and the edited one no longer declares, or "" (none
+    dropped). Read off the two programs, never the reply."""
+    before, after = setting_names(prior_source), setting_names(source)
+    if not before or not isinstance(source, str) or not source.strip():
+        return ""
+    gone = [name for key, name in before.items() if key not in after and name not in after.values()]
+    return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
 #: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
 _ALERT_PURPOSE = re.compile(
     r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
@@ -883,7 +920,7 @@ DOOR_LINE = re.compile(
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
-    r"I\s+couldn't\s+test\s+this\s+one\s+on\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
 def _claim_said(sentence: str, start: int) -> bool:
@@ -1107,6 +1144,17 @@ def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
     return numbers, colours, len(entries)
 
 
+#: ⭐⭐ (2026-12-13, lane_specific-D006) a colour a JavaScript program WORKS OUT per bar (`{ value, color }`, a background or
+#: candle colour it returns): the chart's style settings cannot change it, only a colour input can
+_JS_COMPUTED_COLOUR = re.compile(r"\bcolou?r\s*:\s*[^,}\n]*\?|\breturn\s*\{[^}]*['\"]#[0-9A-Fa-f]{3,8}['\"]|"
+                                 r"\?\s*['\"]#[0-9A-Fa-f]{3,8}['\"]\s*:\s*['\"]#[0-9A-Fa-f]{3,8}['\"]")
+
+
+def _js_compute_body(source: str) -> str:
+    m = re.search(r"\bcompute\s*\(", source)
+    return source[m.start():] if m else ""
+
+
 def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
     """Each clause of a SCRIPT reply that calls a length, a threshold or a spacing a setting while the program declares
     no number input at all (style_heavy-006: "the ribbon spacing can be changed in the settings" over one yes/no input),
@@ -1119,7 +1167,8 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
         if lane not in ("pine", "js") or not isinstance(reply, str) or not isinstance(built, str) or not built.strip():
             return out
         from api.services import reply_voice              # noqa: PLC0415
-        numbers, _colours, _every = _input_count(lane, built)
+        numbers, colours, _every = _input_count(lane, built)
+        computed_colours = lane == "js" and bool(_JS_COMPUTED_COLOUR.search(_js_compute_body(re.sub(r"//[^\n]*", "", built))))
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
             if not s or s.endswith("?") or DOOR_LINE.search(s):
@@ -1136,6 +1185,10 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
                 if names_number and not numbers and not re.search(r"\b(?:time|session|hours?|source|symbol|benchmark)\b",
                                                                   clause, re.I):
                     whys.append("declares no number setting")
+                # ⭐⭐ (2026-12-13, lane_specific-D006) colours the program picks bar by bar, with no colour setting
+                if (computed_colours and not colours and re.search(r"\bcolou?rs?\b", clause, re.I)
+                        and not re.search(r"\bline\s+colou?r|\bstyle\b", clause, re.I)):
+                    whys.append("declares no colour setting; its colours are fixed in the program")
                 if whys:
                     subject = re.sub(r"^(?:[;,.:]\s*)?(?:and\s+|so\s+|but\s+)?(?:both\s+|all\s+)?", "",
                                      clause.strip(" ,;")).strip()

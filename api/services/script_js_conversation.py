@@ -492,6 +492,10 @@ NO_OUTPUT_PROBLEM = ("the program declares no output, and the chart adds an indi
                      "compute() returning `{ v: bar.close }`")
 
 
+#: `outputs: {}` written out (a program that declares no output, read without running it)
+_NO_OUTPUTS_RX = re.compile(r"\boutputs\s*:\s*\{\s*\}")
+
+
 def blank_on_probe(problem: Any, source: Any) -> bool:
     """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
     state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
@@ -541,6 +545,9 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
             quickjs.Context().eval("(function () {\n" + source + "\n})")
         except quickjs.JSException as exc:
             return f"the program does not compile: {str(exc).splitlines()[0][:200]}", None
+        # ⭐⭐ (2026-12-13, multi_timeframe-D004) not run, but a program that declares no output is read off its text
+        if _NO_OUTPUTS_RX.search(re.sub(r"//[^\n]*", "", source)):
+            return NO_OUTPUT_PROBLEM, None
         return None, None
     bars = _probe_bars()
     # ⭐⭐ (2026-12-07 exam: "not a function", "toFixed of undefined", "unknown series 'comm'") A PROGRAM ON UCT DATA IS
@@ -1554,7 +1561,21 @@ def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: s
 
 #: a question where none may be asked (an edit, a picture turn) or with no question in it: build the first reading
 CLARIFY_REPAIR = ("[js:clarify] This turn is answered with a build, not a question: an edit, a picture, or no question "
-                  "was given. Build the first reading and say in `reply` which one you built.")
+                  "with 2-4 concrete `choices` was given. Build the first reading and say in `reply` which one you built.")
+#: ⭐⭐ (2026-12-13, ambiguous_clarify-D006) a yes/no offer to build ("Want me to build ...?") where one question with concrete
+#: choices belongs: an explanation that ends in it answers no vague NEW ask
+YES_NO_OFFER = re.compile(r"\b(?:want\s+me\s+to|shall\s+I|should\s+I|would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to)\s+"
+                          r"(?:build|make|create|write|draw|add|go\s+ahead)\b[^?]*\?", re.I)
+YES_NO_REPAIR = ("[js:clarify] The member asked for an indicator, and the reply explains and asks a yes/no question instead of "
+                 "building or asking ONE question. If the words settle the build, build it. If they do not (the rule A KIND OR A "
+                 "QUALITY IS NOT AN INDICATOR), set disposition clarify and ask ONE question in `questions` with 2-4 `choices`, "
+                 "each a concrete build with its numbers, the FIRST the default you will build if they just say go.")
+
+
+def yes_no_offer(answer: Any, reply: str, message: Any, prior: Any = None, picture: Any = None) -> bool:
+    """A NEW ask (no program yet, no picture, not itself a question) answered with words and a yes/no offer to build."""
+    return (isinstance(answer, Mapping) and answer.get("disposition") == "answer" and not prior and not picture
+            and isinstance(message, str) and not message.strip().endswith("?") and bool(YES_NO_OFFER.search(reply or "")))
 
 
 def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revision: int,
@@ -1570,6 +1591,8 @@ def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revi
     if not isinstance(text, str) or not text.strip():
         return None
     choices = [c.strip()[:80] for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
+    if len(choices) < 2 or YES_NO_OFFER.search(text):
+        return None             # (2026-12-13, ambiguous_clarify-D006) the formula lane's shape: concrete choices, never yes/no
     qid = q.get("id") if isinstance(q.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", q.get("id")) else "kind"
     question = {"id": qid, "text": text.strip()[:300], **({"choices": choices} if choices else {})}
     envelope = {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "clarify",
@@ -1846,6 +1869,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             # ⭐⭐ (frontier F077) a question about the program changes nothing: whatever source an `answer` holds is dropped
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
+            if yes_no_offer(answer, reply, message, prior, picture) and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["yes_no_offer"] = True
+                messages = _with_repair(messages, tool_use_id, answer, YES_NO_REPAIR)
+                continue
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             listed = with_listed_reads(source)
             if listed != source:

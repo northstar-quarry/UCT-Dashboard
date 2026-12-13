@@ -727,7 +727,9 @@ def test_the_kept_count_goes_to_the_trace_and_the_member_reads_only_a_rewrite():
     trace = {}
     rewrote = sc.with_kept_line("Pivots.", CARRIED, REWRITTEN, trace)
     kept, total = sc.kept_lines(ZIGZAG, REWRITTEN)
-    assert rewrote == "Pivots. " + sc.REWROTE_LINE and trace["kept"] == sc.KEPT_LINE.format(kept=kept, total=total)
+    # (2026-12-13) the rewrite also dropped the `dev` setting, and says so (`reply_claims.dropped_settings_line`)
+    assert rewrote.startswith("Pivots. Settings removed by this change: `Deviation %`.") and rewrote.endswith(sc.REWROTE_LINE)
+    assert trace["kept"] == sc.KEPT_LINE.format(kept=kept, total=total)
     # CONTROL: a new indicator (no working script) is left exactly as written, and nothing is traced
     trace = {}
     assert sc.with_kept_line("Pivots.", None, REWRITTEN, trace) == "Pivots." and trace == {}

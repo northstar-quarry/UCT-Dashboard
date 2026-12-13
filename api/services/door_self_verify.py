@@ -361,6 +361,7 @@ REFUSED_SAYS = {
     PINE_OTHER_TIMEFRAME: ("the chart does not draw what this script takes from the daily timeframe: a Pine script here reads "
                            "daily values on a daily chart only"),
     FORMULA_TIMEFRAME: "the chart refuses to draw it: it reads a timeframe that is not above this chart's own",
+    "script:no-output": "the chart refuses to add it: it declares no output, so nothing it draws can show",
 }
 
 
@@ -1275,6 +1276,11 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
     return found
 
 
+#: the guard and the words of a JavaScript program that declares no output (the repair keeps its drawings)
+NO_OUTPUT_GUARD = "script:no-output"
+NO_OUTPUT_SAID = ("the program declares no output, and the chart adds an indicator only with at least one declared output, "
+                  "even when everything it shows is drawings: keep every drawing and also declare one output, for example "
+                  "`outputs: { v: { type: 'value' } }` with compute() returning `{ v: bar.close }`")
 #: the findings that already say a build shows nothing where it should: an empty pane is said only beyond them
 EMPTY_SAID = ("plots-empty", "never-fires", "drawings-none")
 
@@ -1283,6 +1289,10 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
               intent: Intent, prefix: Optional[Mapping[str, Any]], drawings: Any) -> List[Finding]:
     """The JavaScript lane's checks of one run: `run_checks`, its drawings (`check_js_drawings`), and an empty pane
     (`check_pane_empty`) where nothing else has said so."""
+    if isinstance(meta, Mapping) and not _outputs(meta):
+        # ⭐⭐ (2026-12-13, multi_timeframe-D004) `outputs: {}` drawing only `bar.line` passed here, and the chart refuses
+        # any indicator with no declared output (`defSchema.js` "at least one plot or one event")
+        return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
     if not any(f.code in EMPTY_SAID for f in found):
         found += check_pane_empty(meta, columns, drawings)

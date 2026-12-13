@@ -212,3 +212,66 @@ def test_a_big_ask_built_in_part_lists_what_the_program_names_nowhere():
     assert output_budget.next_parts({"reply": "x"}, {"source": BUILT, "later": ["OBV"]}, lambda a, b: f"{a} {b}",
                                     BIG)["reply"] == "x Not added yet: OBV."
     assert output_budget.unbuilt_parts("RSI and keltner channel", BUILT) == []
+
+
+# --------------------------------------------------------------------------------- (2026-12-13) the eval's three losses
+
+def test_a_part_about_a_look_or_named_in_the_program_is_never_called_missing():
+    """multi_part-D003: "L4 thicker" was named missing over a script that draws L4 at width 3."""
+    ask = ("L1 at the open, L2 at the high, L3 at the low, L4 thicker, labels on each, alerts on L1, alerts on L2, "
+           "a table of distances, a background when above L3 and keltner channel")
+    src = "indicator({ outputs: { l1: {}, l2: {}, l3: {}, l4: { width: 3 } }, compute(bar) { /* labels, table, background, alerts */ } })"
+    parts = output_budget.unbuilt_parts(ask, src)
+    assert not any("L4" in p or "thicker" in p for p in parts)
+    assert parts == ["keltner channel"]
+
+
+BAR_LINE_ONLY = """indicator({ name: 'Weekly levels', pane: 'price', inputs: {}, timeframes: ['W'], outputs: {},
+  compute(bar) { if (bar.isLast) bar.line('w', bar.index - 5, bar.high, bar.index, bar.high); return {} } })"""
+
+
+def test_a_program_with_no_declared_output_fails_the_check():
+    """multi_timeframe-D004: `outputs: {}` drawing only bar.line passed, and the chart refuses it."""
+    found = dsv.js_checks(BAR_LINE_ONLY, {"pane": "price", "outputs": {}}, {}, BARS, NO, None, {"count": 1})
+    assert [(f.code, f.key) for f in found] == [("chart-refuses", dsv.NO_OUTPUT_GUARD)]
+    said = dsv.member_sentence(found[0])
+    assert "declares no output" in said and dsv.member_safe(said)
+    assert "outputs: { v: { type: 'value' } }" in dsv.repair_note({}, found)
+
+
+@quickjs
+def test_THE_RUN_a_bar_line_only_program_is_refused_by_the_probe_and_the_check():
+    from api.services import script_js_conversation as sjs
+    problem, _ = sjs.program_check(BAR_LINE_ONLY)
+    assert problem == sjs.NO_OUTPUT_PROBLEM
+    no_reads = BAR_LINE_ONLY.replace("timeframes: ['W'], ", "")
+    v = dsv.verify_js(no_reads, "weekly high line", CHART, bars=BARS)
+    assert v.ran and ("chart-refuses", dsv.NO_OUTPUT_GUARD) in [(f.code, f.key) for f in v.findings]
+
+
+COLOURED = """indicator({ name: 'Trend', pane: 'own', inputs: { len: { default: 20 } },
+  outputs: { t: { type: 'line', barColor: true } },
+  compute(bar) { const up = bar.close > bar.open; return { t: { value: bar.close, color: up ? '#26A69A' : '#EF5350' } } } })"""
+
+
+def test_colours_fixed_in_the_program_are_not_called_settings():
+    """lane_specific-D006: "colours can be changed in settings" over colours the program picks bar by bar."""
+    claims = reply_claims.settings_claims("It turns green or red, and the colours can be changed in the settings.", "js", COLOURED)
+    assert claims and "colour" in claims[0]["why"]
+    with_input = COLOURED.replace("inputs: { len: { default: 20 } }",
+                                  "inputs: { len: { default: 20 }, up: { type: 'color', default: '#26A69A' } }")
+    assert reply_claims.settings_claims("The colours can be changed in the settings.", "js", with_input) == []
+
+
+def test_an_edit_that_drops_settings_says_so():
+    """state_machine-D006: a follow-up edit turned four editable thresholds into fixed numbers, unsaid."""
+    from api.services import script_conversation as sc
+    before = ("indicator({ inputs: { hi: { default: 70, label: 'Upper' }, lo: { default: 30 } }, outputs: { r: {} }, "
+              "compute(bar) { return { r: bar.close } } })")
+    after = "indicator({ inputs: {}, outputs: { r: {} }, compute(bar) { return { r: bar.close > 70 ? 1 : 0 } } })"
+    line = reply_claims.dropped_settings_line(before, after)
+    assert line.startswith("Settings removed by this change: `Upper`, `lo`.")
+    assert line in sc.with_kept_line("Done.", {"source": before}, after)
+    assert reply_claims.dropped_settings_line(before, before) == ""
+    pine_before = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'
+    assert "`Length`" in reply_claims.dropped_settings_line(pine_before, "plot(ta.rsi(close, 14))")

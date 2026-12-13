@@ -99,3 +99,32 @@ def test_THE_TURN_a_question_on_an_edit_is_sent_back_for_a_build(model):
                        "name": "A"})
     assert len(model["messages"]) == 2
     assert "[js:clarify]" in model["messages"][1][-1]["content"][0]["content"]
+
+
+# ------------------------------------------------- (2026-12-13, ambiguous_clarify-D006) the question's shape, never yes/no
+
+def test_a_question_without_concrete_choices_is_not_asked():
+    one = {"id": "kind", "text": "Which base?", "choices": ["A 5-week base"]}
+    assert sjs.clarify_answer({"disposition": "clarify", "questions": [one]}, "r", "c", 0) is None
+    yes_no = {"id": "go", "text": "Want me to build a base detector?", "choices": ["Yes", "No"]}
+    assert sjs.clarify_answer({"disposition": "clarify", "questions": [yes_no]}, "r", "c", 0) is None
+
+
+def test_THE_TURN_an_explanation_ending_in_a_yes_no_build_offer_is_sent_back_for_one_question(model):
+    model["answers"].append({"disposition": "answer", "not_built": [],
+                             "reply": "A base is a sideways range after a run. Want me to build a base detector for you?"})
+    model["answers"].append({"disposition": "clarify", "not_built": [], "reply": "I'll build the first if you say go.",
+                             "questions": [{"id": "base", "text": "Which base should it find?",
+                                            "choices": ["5-week base, 15% deep at most", "7-week base, 25% deep at most"]}]})
+    r = sjs.js_turn("show me good bases", user_id="u1", chart={"sym": "AAPL", "tf": "D"}, cap_usd=3.0, calls=[],
+                    revision=0, contract_id="uct.authoring.patch/1")
+    assert len(model["messages"]) == 2 and "[js:clarify]" in model["messages"][1][-1]["content"][0]["content"]
+    assert r["turn"] == "question" and len(r["envelope"]["questions"][0]["choices"]) == 2
+
+
+def test_a_member_question_answered_with_an_offer_is_left_alone():
+    ans = {"disposition": "answer"}
+    reply = "An EMA weights recent bars more. Want me to build one?"
+    assert sjs.yes_no_offer(ans, reply, "what is the difference between an EMA and an SMA?") is False
+    assert sjs.yes_no_offer(ans, reply, "show me good bases") is True
+    assert sjs.yes_no_offer(ans, reply, "show me good bases", prior={"source": "x"}) is False

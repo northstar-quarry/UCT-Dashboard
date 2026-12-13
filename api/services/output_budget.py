@@ -237,6 +237,10 @@ def later_parts(answer: Any) -> List[str]:
 _PART_STOP = frozenset("""a an the and or plus also then with of for to on in at by from as its it this that these those my me
 i want would like please add show plot draw mark make create give put display indicator chart pane line lines each every when
 whenever if is are be over under above below than into one all some any new same own their them there here just only""".split())
+#: words of a part about how something LOOKS (a width, a colour, a style): never judged against the program's words
+_STYLE_WORDS = re.compile(r"\b(?:thick\w*|thin\w*|bold\w*|wid(?:e|er|th)\w*|bigg?\w*|small\w*|larg\w*|dash\w*|dott\w*|solid|"
+                          r"bright\w*|dark\w*|light\w*|faint\w*|transparen\w*|colou?r\w*|red|green|blue|orange|yellow|purple|"
+                          r"grey|gray|white|black|teal|style\w*|font\w*|size\w*)\b", re.I)
 #: the parts a line names before it says how many more (the press carries every one)
 UNBUILT_MAX = 6
 
@@ -256,6 +260,12 @@ def unbuilt_parts(asked: Any, source: Any) -> List[str]:
             text = re.sub(r"\s+", " ", piece or "").strip(" .;,:-*•")
             words = [w for w in re.findall(r"[a-z][a-z0-9%]{3,}", text.lower()) if w not in _PART_STOP]
             if not words or any(w in code or w.rstrip("s") in code for w in words):
+                continue
+            # ⭐⭐ (2026-12-13, multi_part-D003: "L4 thicker" named missing over a script that draws L4 at width 3) a part
+            # that asks for a LOOK, or names anything short the program also names (`L4`, `ATR`, `20`), cannot be read off
+            # the program's words: it is never named. Unsure is silent.
+            if _STYLE_WORDS.search(text) or any(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", code)
+                                                for t in re.findall(r"[a-z0-9%]{2,}", text.lower()) if t not in _PART_STOP):
                 continue
             if text and text.lower() not in {o.lower() for o in out}:
                 out.append(text[:80])

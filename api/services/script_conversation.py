@@ -809,6 +809,10 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
     when the edit kept less than half of the working lines."""
     if not prior:
         return str(said or "")
+    from api.services import reply_claims
+    dropped = reply_claims.dropped_settings_line(prior.get("source"), new)   # (2026-12-13) a setting lost is said
+    if dropped and dropped not in str(said or ""):
+        said = said_with_line(said, dropped, cap)
     kept, total = kept_lines(prior.get("source"), new)
     if not total:
         return str(said or "")
