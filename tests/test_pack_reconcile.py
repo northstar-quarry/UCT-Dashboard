@@ -133,8 +133,9 @@ def _load(sq, world):
         _put(sq, sym, _series([b for d in sorted(days) for b in days[d]]))
 
 
-def _publish_packs(world, r2, build="B1", eth_build="E1", one_min=None):
-    """The packs devices hold: built from the WORKER's copy. Main / ext: regular hours; eth 60: the 15m resampled."""
+def _publish_packs(world, r2, build="B1", eth_build="E1", one_min=None, eth_ext=()):
+    """The packs devices hold: built from the WORKER's copy. Main / ext: regular hours; eth 60: the 15m resampled.
+    `eth_ext`: the symbols the extended-hours EXT pack holds instead (the y slots: ffseed_eth THE EXT PACKS)."""
     main = {"build": build, "asof": "2026-12-08", "tfs": {}, "ext": {}}
     eth = {"build": eth_build, "asof": "2026-12-08", "tfs": {}}
     series = {s: _series([b for d in sorted(days) for b in days[d]]) for s, days in world.items()}
@@ -143,10 +144,14 @@ def _publish_packs(world, r2, build="B1", eth_build="E1", one_min=None):
         for s in sorted(series):
             pb.add_served(s, _rth(series[s][tf]))
         _blob(r2, main["tfs"], tf, f"ffseed/{build}/{tf}.ffs", pb.finish())
-    pb = fmt.PackBuilder("60", asof="2026-12-08", build=eth_build, depth=10_000)
-    for s in sorted(series):
-        pb.add_served(s, bars_fetch._session_resample_hourly([dict(b) for b in series[s]["15"]], grid="eth"))
-    _blob(r2, eth["tfs"], "60", f"ffseed/eth/{eth_build}/60.ffs", pb.finish())
+    for where, syms, key in (("tfs", sorted(set(series) - set(eth_ext)), f"ffseed/eth/{eth_build}/60.ffs"),
+                             ("ext", sorted(eth_ext), f"ffseed/eth/{eth_build}/ext/60.ffs")):
+        if not syms:
+            continue
+        pb = fmt.PackBuilder("60", asof="2026-12-08", build=eth_build, depth=10_000)
+        for s in syms:
+            pb.add_served(s, bars_fetch._session_resample_hourly([dict(b) for b in series[s]["15"]], grid="eth"))
+        _blob(r2, eth.setdefault(where, {}), "60", key, pb.finish())
     if one_min:
         pb = fmt.PackBuilder("1", asof="2026-12-08", build=build, depth=10_000)
         for s, rows in sorted(one_min.items()):
@@ -234,6 +239,18 @@ def test_a_difference_past_the_floor_is_flagged_noise_and_another_basis_never(sq
     assert st["dv_hist"]["main:5"]["le1"] >= 1, "ONE's share, in the histogram only"
     assert st["flagged"] == len(flags) == 16 and st["flagged_up"] == 16
     assert st["uploaded"] and st["bytes_gz"] < st["bytes_raw"] and st["capped"] == 0
+
+
+def test_the_extended_hours_ext_packs_are_compared_as_the_extended_hours_packs_are(sq, r2, monkeypatch):
+    """⭐ (2026-12-13) The y slots (the extended-hours manifest's `ext`: every ticker of the ext universe) were never
+    compared: ORCL's 450,000 pre-market block, held in such a pack, never reached the worker, and the chart repainted."""
+    st, obj, _old, _new = _published(sq, r2, monkeypatch, eth_ext=("ORCL",))
+    hour = bars_fetch.bucket_60_et_unix_seconds(ORCL_T, grid="eth")
+    got = {(f["sym"], f["pack"], f["tf"], f["t"], f["dv"]) for f in _file()["flags"] if f["sym"] == "ORCL"}
+    assert got == {("ORCL", pr.ETH_EXT, "60", hour, 450_000)}, "flagged once, in the pack that holds it"
+    assert any(p["pack"] == pr.ETH_EXT and p["tf"] == "60" and p["symbols"] == 1 for p in st["packs"])
+    orcl = obj["tickers"]["ORCL"]["rows"]
+    assert [r[0] for r in orcl["15"]] == list(range(hour, hour + 3600, 900)), "the extended hour's own 15m, as for eth"
 
 
 def test_the_object_carries_the_vendor_s_rows_of_the_span_and_the_buckets_holding_them(sq, r2, monkeypatch):

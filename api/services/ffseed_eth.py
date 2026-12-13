@@ -117,14 +117,26 @@ def reread_enabled() -> bool:
 
 
 def reread_symbols(asof: date) -> frozenset:
-    """The symbols whose session before `asof` is read again (`universe`, upper case); empty when off or unknown."""
+    """The symbols whose session before `asof` is read again (`universe`, upper case; with the EXT packs on, their
+    symbols too: `ext_universe`); empty when off or unknown.
+    ⭐ (2026-12-13) THE EXT PACKS' SYMBOLS TOO. A late print on a ticker of the ext universe (the y slots) was never read
+    again, so its y pack kept the early number for as long as it held that session. The 5m / 15m re-read is no extra
+    call (the night's one request a symbol starts a session earlier); a 1m it would skip gets ONE paced read, after every
+    other symbol, inside that pass's own deadline (ffseed_onemin `plan` / `backfill`): no budget of either pass moves.
+    An unreadable ext universe keeps the main one's re-read."""
     if not reread_enabled():
         return frozenset()
     try:
-        return frozenset(str(s).upper() for s in universe(asof) if s)
+        out = {str(s).upper() for s in universe(asof) if s}
     except Exception:  # noqa: BLE001 - an unknown universe asks nothing again
         log.exception("[ffseed-eth] the re-read universe could not be read")
         return frozenset()
+    if ext_enabled():
+        try:
+            out.update(str(s).upper() for s in ext_universe(asof) if s)
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed-eth] the ext packs' re-read universe could not be read (the main one's stands)")
+    return frozenset(out)
 
 
 def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str,

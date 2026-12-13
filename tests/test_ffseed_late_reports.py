@@ -81,6 +81,28 @@ def test_the_pass_reads_its_symbols_from_the_extended_packs_universe(monkeypatch
     assert ffseed_eth.reread_symbols(FRI) == frozenset()
 
 
+def test_the_ext_packs_symbols_are_read_again_too(monkeypatch):
+    """⭐ (2026-12-13) The y slots (ffseed_eth THE EXT PACKS) hold the ext universe's extended-hours rows: a late print on
+    one of those tickers was never read again, so its y pack kept the early number."""
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.setattr(ffseed_eth, "universe", lambda asof: ["MU"])
+    monkeypatch.setattr(ffseed_eth, "ext_universe", lambda asof: ["thin", "OTC"])
+    monkeypatch.delenv("FFSEED_ETH_EXT", raising=False)
+    assert ffseed_eth.reread_symbols(FRI) == frozenset({"MU"}), "the ext packs off: the main universe only"
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    assert ffseed_eth.reread_symbols(FRI) == frozenset({"MU", "THIN", "OTC"})
+    st, calls = FakeStore(), []
+    _seed(st, "MU", "THIN")
+    intraday.complete_session(FRI, ["MU", "THIN"], **st.kw(late(calls)))
+    assert ("THIN", "15", THU, FRI) in calls and ("THIN", "5", THU, FRI) in calls, "in the night's one request"
+    assert st.rows[("THIN", "15")][et(THU, 9, 0)]["v"] == 1000 + BLOCK
+
+    def boom(asof):
+        raise RuntimeError("no listing")
+    monkeypatch.setattr(ffseed_eth, "ext_universe", boom)
+    assert ffseed_eth.reread_symbols(FRI) == frozenset({"MU"}), "an unreadable ext universe keeps the main re-read"
+
+
 def test_the_1m_plan_starts_a_symbol_it_reads_anyway_a_session_earlier_and_reads_a_current_one_once_last():
     stored = {"CUR": et(FRI, 19, 59), "THIN": et(FRI, 15, 30), "OTHER": et(FRI, 15, 30)}
     forced = set()
