@@ -10,8 +10,8 @@ import { FREE_PAGES } from '../constants/freePages'
 import { useTerminalNavPath } from '../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../pages/terminal/terminalGate'
 import styles from './NavBar.module.css'
-import uctLogo from './brand/assets/mark3d-still.webp'
-import { useMarkTurn, MarkTurn } from './brand/MarkTurn'
+import Mark3D from './brand/Mark3D'
+import useRailOpenTurn from './brand/useRailOpenTurn'
 import useSupportUnread from '../hooks/useSupportUnread'
 
 const fetcher = (url) =>
@@ -201,25 +201,22 @@ export default function NavBar({ onOpenPalette }) {
     )
   }
 
-  const markTurn = useMarkTurn()
+
+  const railTurn = useRailOpenTurn()
 
   return (
-    <nav data-testid="nav-sidebar" className={styles.nav}>
+    <nav data-testid="nav-sidebar" className={styles.nav} onPointerEnter={railTurn.onPointerEnter} onPointerLeave={railTurn.onPointerLeave}>
       <Link
         to="/landing"
         className={styles.brand}
-        onPointerEnter={markTurn.start}
         title="UCT Intelligence — home"
         aria-label="UCT Intelligence — go to landing page"
       >
-        {/* (2026-11-30, zero shifts) the logo's own size (400 x 400) on the element: its box is 46 x 46 before the image
-            loads (it was 0 px tall until then, and the whole nav moved 46 px down when it arrived, rig 46411551551) */}
-        {/* (2026-12-05, owner's pick) the 3D course mark, baked: still, and it turns once when pointed at (MarkTurn).
-            The intro flies its live mark onto this exact spot, so the still hides while it does (html[data-intro-mark]). */}
-        <span className={styles.brandMark} data-turning={String(markTurn.on)}>
-          <img className={styles.brandLogo} src={uctLogo} alt="UCT" width={138} height={138} data-brand-logo="" />
-          {markTurn.on && <MarkTurn onDone={markTurn.stop} />}
-        </span>
+        {/* (2026-12-13, owner's pick: direction A, machined satin) the 3D compass, live (brand/Mark3D). It faces
+            you at rest and turns once each time the rail opens, never on a timer (brand/useRailOpenTurn). Its box is fixed inline (46 x 46), so the nav
+            never moves while it mounts. The intro flies its own Mark3D onto this exact spot, so this one hides while it
+            does (html[data-intro-mark]). */}
+        <Mark3D className={styles.brandLogo} size={46} tilt={6} turnKey={railTurn.turnKey} data-brand-logo="" />
         <span className={styles.brandName}>
           <span className={styles.brandNameTop}>UCT</span>
           <span className={styles.brandNameSub}>INTELLIGENCE</span>
