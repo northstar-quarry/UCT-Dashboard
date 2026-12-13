@@ -21,6 +21,7 @@ export const TXN_WIDGET_DEFAULTS = {
   upColor: NEWS_WIDGET_DEFAULTS.upColor,            // live status / new-headline accent
   downColor: NEWS_WIDGET_DEFAULTS.downColor,        // offline / coverage-gap accent
   density: 'comfortable',                           // 'compact' | 'comfortable'
+  fontSize: '11',                                   // headline px (the time and tags follow it); TXN_FONT_SIZES
   highlightNew: 'on',                               // 'on' | 'off'
   showCategory: 'on',                               // 'on' | 'off' — label under each time
   tickerColorMode: 'performance',                   // 'performance' (theme up/down candles) | 'accent' | 'neutral'
@@ -30,6 +31,9 @@ export const TXN_WIDGET_DEFAULTS = {
   sound: 'off',                                     // ⛔ muted by default (owner rule)
   soundKey: 'ding',                                 // one of utils/alertSound ALERT_SOUNDS
 }
+
+/** ⚙ Text size: the Watchlist's sizes (owner 2026-12-13: "like the watchlist"), stored as strings like every pick here. */
+export const TXN_FONT_SIZES = ['9', '10', '11', '12', '13', '14', '15', '16']
 
 export const TXN_WIDGET_LIGHT_OVERRIDES = { ...NEWS_WIDGET_LIGHT_OVERRIDES }
 
@@ -46,6 +50,7 @@ export function txnDefaultsForTheme(theme) {
 
 const ENUMS = {
   density: ['compact', 'comfortable'],
+  fontSize: TXN_FONT_SIZES,
   highlightNew: ['on', 'off'],
   showCategory: ['on', 'off'],
   tickerColorMode: ['performance', 'accent', 'neutral'],
@@ -98,6 +103,7 @@ export function txnWidgetStyleVars(s) {
   const solid = s.bgMode === 'gradient' ? (s.bgGradient?.top || s.bg) : (s.bg || D.bg)
   const vars = {
     '--txn-text': text,
+    '--txn-fs': `${Number(s.fontSize) || 11}px`,
     '--txn-sym': s.headerColor || text,
     '--txn-up': s.upColor || D.upColor,
     '--txn-down': s.downColor || D.downColor,

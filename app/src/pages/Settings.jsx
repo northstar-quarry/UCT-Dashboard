@@ -26,6 +26,7 @@ import useTagColors from '../hooks/useTagColors'
 import VoiceMemoryPanel from '../components/voice/VoiceMemoryPanel'
 import VoiceDocumentsPanel from '../components/voice/VoiceDocumentsPanel'
 import VoiceInsightsPanel from '../components/voice/VoiceInsightsPanel'
+import { useOrbHidden, setOrbHidden } from '../components/voice/orbVisibility'
 import BrokerConnectionsCard from './journal-2-0/components/BrokerConnectionsCard'
 import BrowserCaptureCard from './journal-2-0/components/BrowserCaptureCard'
 import PersonalApiCard from './journal-2-0/components/PersonalApiCard'
@@ -353,6 +354,7 @@ function VoicePanel() {
   const [savingMsg, setSavingMsg] = useState('')
   const speedSaveTimerRef = useRef(null)
   const { wakeEnabled, setWakeEnabled } = useVoice()
+  const orbHidden = useOrbHidden()
 
   useEffect(() => {
     try {
@@ -427,6 +429,13 @@ function VoicePanel() {
         onChange={(on) => update({ enabled: on })}
         label="Compass voice and read-aloud"
         hint="Talk to Compass and have it read answers out loud."
+      />
+      {/* "Hide Compass" in the orb's ⋮ menu takes it off the screen; this is the only way back (owner 2026-12-13) */}
+      <CheckRow
+        checked={!orbHidden}
+        onChange={(on) => setOrbHidden(!on)}
+        label="Show the Compass button"
+        hint="The Compass orb in the bottom-right corner. Kept on this device only."
       />
       <CheckRow
         checked={!!wakeEnabled}
@@ -1661,7 +1670,7 @@ const SEARCH_INDEX = [
   { card: 'filingWatches',  section: 'alerts',      title: 'Filing watches',             keywords: 'filing watch sec 8-k 10-q edgar filings expiry suspend' },
   { card: 'digest',         section: 'alerts',      title: 'Watchlist digest',           keywords: 'email digest daily weekly summary watchlist' },
   { card: 'tags',           section: 'alerts',      title: 'Color tags',                 keywords: 'tag color label ticker right click rename' },
-  { card: 'compassPanel',   section: 'compass',     title: 'Compass voice',              keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach' },
+  { card: 'compassPanel',   section: 'compass',     title: 'Compass voice',              keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach show hide button' },
   { card: 'voiceMemory',    section: 'compass',     title: 'What Compass remembers',     keywords: 'memory facts compass remembers forget' },
   { card: 'voiceDocs',      section: 'compass',     title: 'Compass documents',          keywords: 'upload pdf files knowledge documents' },
   { card: 'voiceInsights',  section: 'compass',     title: 'Compass insights inbox',     keywords: 'proactive insights inbox compass noticed' },

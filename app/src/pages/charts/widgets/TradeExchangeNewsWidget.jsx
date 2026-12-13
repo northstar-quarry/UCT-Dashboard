@@ -56,7 +56,7 @@ import NewsSettingsPanel from './NewsSettingsPanel'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import { ActionsMenu, CalendarPopover, DayBar, DayList, FilterMenu, HealthPopover, Row, TimePopover } from './TradeExchangeNewsParts'
 import SavedHeadlines from './TradeExchangeNewsSaved'
-import { TXN_SOUND_OPTIONS, txnClampLines, txnSettingsFor, txnWidgetStyleVars } from './tradeExchangeNewsSettings'
+import { TXN_FONT_SIZES, TXN_SOUND_OPTIONS, txnClampLines, txnSettingsFor, txnWidgetStyleVars } from './tradeExchangeNewsSettings'
 import { categoriesLabel, cleanCategories, cleanPresets, coverageNotice, dayLabel, dayRequest, feedHealth, groupRelated, searchNeedles,
   liveStatus, presetPatch, presetSnapshot, quoteSymbols, viewHealth, visibleItems } from './tradeExchangeNewsModel'
 import useTradeExchangeNewsDay from './useTradeExchangeNewsDay'
@@ -551,6 +551,10 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
           textHint="headlines"
           showPerf={false}
           extraSections={[
+            { label: 'Text size', rows: [
+              { key: 'fontSize', label: 'Text size', hint: 'headlines, times & tags', type: 'segmented',
+                options: TXN_FONT_SIZES.map((px) => ({ key: px, label: px })) },
+            ] },
             { label: 'Colors', rows: [
               { key: 'headerColor', label: 'Tickers', hint: 'symbols in headlines' },
               { key: 'upColor', label: 'Live / new', hint: 'status dot & highlight' },

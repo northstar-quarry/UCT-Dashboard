@@ -11,7 +11,7 @@ import styles from './AgentPicker.module.css'
  *
  * Hidden while in a session — orb is the disconnect control then.
  */
-export default function AgentPicker({ onMinimize }) {
+export default function AgentPicker({ onMinimize, onHide }) {
   const voice = useVoice()
   const { connect, disconnect } = useRealtimeSession()
   const [agents, setAgents] = useState([])
@@ -117,6 +117,22 @@ export default function AgentPicker({ onMinimize }) {
               <span className={styles.body}>
                 <span className={styles.name}>Minimize Compass</span>
                 <span className={styles.desc}>Shrink to a small dot — tap it to expand</span>
+              </span>
+            </button>
+          )}
+          {onHide && (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.agentRow}
+              style={{ borderLeftColor: 'transparent' }}
+              onClick={() => { setOpen(false); onHide() }}
+              title="Take Compass off your screen. Settings › Compass turns it back on."
+            >
+              <span className={styles.emoji} aria-hidden="true">✕</span>
+              <span className={styles.body}>
+                <span className={styles.name}>Hide Compass</span>
+                <span className={styles.desc}>Remove it from your screen. Turn it back on in Settings › Compass</span>
               </span>
             </button>
           )}
