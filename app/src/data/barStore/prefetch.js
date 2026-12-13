@@ -1392,6 +1392,9 @@ export function createPrefetch(o = {}) {
     if (!s || s.restSeen) return false
     const last = s.developing ?? s.bars?.[s.bars.length - 1]
     if (!last || isBreadthSymbol(sym)) return false
+    // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
+    // and then changed; the device's copy takes its place a few ms later
+    if (S().persist?.dWaits?.(key) === true) return true
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
   }
