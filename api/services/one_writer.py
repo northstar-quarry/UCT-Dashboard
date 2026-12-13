@@ -768,7 +768,7 @@ def _rth_ymd(ts: int) -> Optional[int]:
 
 def _caller() -> str:
     f = sys._getframe(2)
-    while f is not None and f.f_code.co_filename.endswith(("bars_sqlite.py", "one_writer.py")):
+    while f is not None and os.path.basename(f.f_code.co_filename) in ("bars_sqlite.py", "one_writer.py"):
         f = f.f_back
     return f"{os.path.basename(f.f_code.co_filename)}:{f.f_code.co_name}" if f is not None else "?"
 
