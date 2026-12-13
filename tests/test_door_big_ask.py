@@ -9,6 +9,14 @@ from api.services import output_budget as ob
 from api.services import script_js_conversation as sjs
 from tests.test_door_formula_time_box import ASK, lanes, route  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 BIG = ("Build one indicator with: 10 EMA, 20 EMA, 50 SMA, 100 SMA, 200 SMA, VWAP, bollinger 20 2, keltner 20 1.5, RSI 14, MACD, "
        "stochastic, ATR, ADX, OBV, a squeeze dot row, a 52 week high line and a gap marker")
 OWNER = ("Lets make a table that shows ATR, ATR %, Position sizing for 100K account with LOD stop, % of ATR used on current candle, "

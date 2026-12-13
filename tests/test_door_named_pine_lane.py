@@ -21,6 +21,14 @@ from tests.test_door_pine_decline_to_js import (ACCEPTS_JS, AAPL, ASK, js_writes
 from tests.test_p2_truth_server import _B, conv, empty_view, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 NAMED = "Build it in Pine with a matrix that stores returns per weekday and month, then show a 5x12 heatmap table"
 
 

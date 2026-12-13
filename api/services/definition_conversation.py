@@ -1083,6 +1083,56 @@ def formula_box_s() -> Optional[float]:
     return box if box >= FORMULA_BOX_MIN_S else None
 
 
+#: ⭐⭐ (2026-12-12, plan "beat Deepvue" change A) ONE JAVASCRIPT LANE (`DOOR_ONE_LANE`): a new indicator (and a
+#: follow-up about a script) is written by the JavaScript lane FIRST, in one call plus at most its one repair, with no
+#: formula attempt before it and no 30 s box. Pine only when the member pastes Pine or names Pine. The formula lane is kept
+#: for what only it answers (`one_lane_formula_reason`): a screener or alert request, a formula named, the member's own
+#: journal, a built-in the door offers by name with no call, a measure only the formula lane has a recipe for.
+#: ⭐⭐ ON BY DEFAULT (2026-12-12: 69 against 53 on the same commit, slow tail 31 s against 37 s). `DOOR_ONE_LANE=off` (or
+#: 0 / false / no) is the rollback with no deploy: the door then routes exactly as before.
+ONE_LANE_ENV = "DOOR_ONE_LANE"
+ONE_LANE_OFF = frozenset({"off", "0", "false", "no"})
+_SCREENER_ASK = re.compile(
+    r"\bscreen(?:er|ers|ing)\b|\b(?:screen|scan)\s+(?:for|the\s+market|stocks|names|tickers|symbols)\b|\bscanners?\b", re.I)
+_ALERT_ASK = re.compile(
+    r"\b(?:alert|notify|ping|text|email)\s+(?:me|us)\b|\balerts?\s+(?:me\s+)?(?:when|whenever|if|on)\b"
+    r"|\b(?:set(?:\s+up)?|create|add|with|fire|trigger|send|give)\s+(?:me\s+)?(?:an?\s+)?alerts?\b", re.I)
+
+
+def one_js_lane() -> bool:
+    """Is the one-JavaScript-lane door on? On unless `DOOR_ONE_LANE` is off / 0 / false / no. Read per turn. Never
+    raises (on)."""
+    try:
+        return (os.environ.get(ONE_LANE_ENV) or "").strip().lower() not in ONE_LANE_OFF
+    except Exception:                              # noqa: BLE001
+        return True
+
+
+def one_lane_formula_reason(words: Any, chart: Any, can_add: Any = frozenset()) -> Optional[str]:
+    """Under the one JavaScript lane, why THIS request still goes to the formula lane first, or None (the JavaScript lane
+    writes it): "screener" / "alert" (a formula build is screenable and armed as checked ahead of time), "named_formula",
+    "own_data" (the member's journal), "built_in" (the door's one-tap offer, no call), "recipe" (a measure only the formula
+    lane holds a recipe for). Never raises (None)."""
+    try:
+        if not isinstance(words, str):
+            return None
+        if asks_for_formula(words):
+            return "named_formula"
+        if own_data_ask(words):
+            return "own_data"
+        if _SCREENER_ASK.search(words):
+            return "screener"
+        if _ALERT_ASK.search(words):
+            return "alert"
+        if door_answers_by_name(words, chart, can_add):
+            return "built_in"
+        if formula_lane_holds_recipe(words, chart):
+            return "recipe"
+    except Exception:                              # noqa: BLE001 -- the JavaScript lane writes it
+        return None
+    return None
+
+
 def turn_ceiling_s() -> float:
     """The turn's wall-clock ceiling, read now (a deployment or rig may set `TURN_CEILING_S`)."""
     return float(TURN_CEILING_S)
@@ -18919,6 +18969,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 answer = {**answer, "reply": said, "envelope": {**answer["envelope"], "reply": said}}
             return answer
     if pasted is not None:
+        if js_open and one_js_lane() and pasted != code_paste.PINE:
+            # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
+            # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
+            trace["one_lane"] = "js"
+            return js(prior=None)
         written = script()
         if trace.get("pine_convert_held") and code_paste.asks_to_convert(words) and isinstance(written, Mapping) \
                 and isinstance(written.get("reply"), str):
@@ -19070,6 +19125,25 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                         if again.get("ok"):
                             return again
                     return written
+    if one_js_lane() and js_open and not (cancelled is not None and cancelled.is_set()):
+        # ⭐⭐ (2026-12-12, plan "beat Deepvue" change A) ONE JAVASCRIPT LANE (`one_js_lane`): the JavaScript lane writes the
+        # indicator first, one call plus at most its one repair, with no formula attempt before it. Pine only when named;
+        # the formula lane only for what `one_lane_formula_reason` keeps (then routed below as before, unboxed).
+        kept_for = "own_data" if own else one_lane_formula_reason(words, chart, can_add)
+        if kept_for is not None:
+            trace["one_lane_formula"] = kept_for
+        elif asks_for_pine(words):
+            trace["one_lane"] = "pine"
+            return handed_on(script(), strategy=asks_for_strategy(words))
+        else:
+            trace["one_lane"] = "js"
+            written = js()
+            # the one hand-off kept: an answer that says the data is read only by a formula is the formula lane's
+            if (says_formula_only(written) and another_call_fits()
+                    and not (cancelled is not None and cancelled.is_set())):
+                trace["handed_to_formula"] = True
+                return formula_turn()
+            return written
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
@@ -19150,7 +19224,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return written
     # ⭐⭐ (2026-12-12) THE TIME BOX (`formula_box_s`): cut there, the turn is the script lane's, as a formula decline is.
     # Never for the member's own data or a formula asked for by name, which only the formula lane answers.
-    box = formula_box_s() if js_open and not own and not asks_for_formula(words) else None
+    # (2026-12-12, one lane) no box: a formula that runs here is the lane the request is kept for, never a first try
+    box = formula_box_s() if js_open and not own and not asks_for_formula(words) and not one_js_lane() else None
     token = _FORMULA_BOX.set(box)
     try:
         _CALL_CAP_FIRED.set(False)
