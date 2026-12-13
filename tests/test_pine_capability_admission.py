@@ -2360,11 +2360,14 @@ def test_SERVE_history_with_300_versions_asks_only_the_latest(store, monkeypatch
     t0 = time.perf_counter()
     body = _client().get(f"/api/user-definitions/{ADX['id']}/history").json()
     elapsed = time.perf_counter() - t0
-    assert len(body["versions"]) == 300
+    # 2026-12-12 (version history and undo): the history LISTS the newest `svc.MAX_HISTORY_VERSIONS`; the other 250
+    # stay stored (append-only) and are counted, so this request serves 50 versions and still asks once
+    cap = svc.MAX_HISTORY_VERSIONS
+    assert len(body["versions"]) == cap and body["older_versions"] == 300 - cap
     assert elapsed < 1.0, elapsed
     assert len(calls) == 1                                       # the latest version only
     older = [v for v in body["versions"] if 1 < v["version"] < 300]     # v1 is the graded ADX itself
-    assert len(older) == 298
+    assert len(older) == cap - 1
     assert all("has not yet been graded" in v["definition"]["meta"]["runtimeNotGraded"] for v in older)
 
 
