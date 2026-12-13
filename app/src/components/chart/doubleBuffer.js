@@ -26,6 +26,7 @@ import { scanNeighborsFor } from './neighborFrames'
 import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
+import { drawnInRth } from './barTime'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
@@ -214,6 +215,41 @@ export function barsCurrentFor(now, drawn, need = 0) {
     if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) return false
   }
   return true
+}
+
+/** ⭐ (2026-12-13, 8 linked charts, typed Enter: the hidden layers drew the device's copy, 1,000 regular-session 5m rows
+ *  ending 15:55 ET, and by Enter the store held 1,330-2,139 rows ending 19:55 ET: the server's answer had added the
+ *  post-market rows, and on some keys older rows too; refused 'stale', each such pane a normal switch) THE SAME
+ *  REGULAR-HOURS VIEW. A regular-hours view of a key both sessions share draws only the rows `drawnInRth` keeps (the
+ *  chart's own session filter: barTime.keepRthBars, chartDerived sessionBarsOf). When the drawn rows' regular-session
+ *  rows are the store's NEWEST regular-session rows of now, bar for bar (t/o/h/l/c/v), and they cover the view (`need`,
+ *  counted in the view's own rows as paintLog viewNeed counts them), the normal switch would draw the same candles and
+ *  the same averages over them: what joined since is rows this view does not draw (extended hours) or rows left of it
+ *  (older history). Any regular-session bar whose PRICE differs (a late print, the closing auction) is still 'stale'; a
+ *  VOLUME may differ by RTH_VIEW_VOLUME_TOLERANCE of itself: the device's copy and the server's answer disagree by 1-10
+ *  shares on bars of 1-44 million (measured on the same board: 10 of 11 'stale' layers had only such differences), a
+ *  100th of what the sweep already calls invisible (1%), and below a pixel on any volume pane. The flip's catch-up after
+ *  the paint brings the store's exact volume.
+ *  A D/W/M row has no session (drawnInRth keeps every one), so there it asks exactly what barsCurrentFor asks. */
+export const RTH_VIEW_VOLUME_TOLERANCE = 1e-4
+const _volAlike = (a, b) => a === b || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= RTH_VIEW_VOLUME_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)))
+export function barsCurrentInRthView(now, drawn, need = 0) {
+  if (!(need > 0) || !Array.isArray(now) || !Array.isArray(drawn) || !drawn.length || drawn.length > BARS_EQUAL_MAX) return false
+  let i = now.length - 1
+  let n = 0
+  for (let j = drawn.length - 1; j >= 0; j--) {
+    const y = drawn[j]
+    if (!y || typeof y !== 'object') return false
+    if (!drawnInRth(y)) continue
+    while (i >= 0 && now[i] && typeof now[i] === 'object' && !drawnInRth(now[i])) i--
+    const x = i >= 0 ? now[i] : null
+    if (!x || typeof x !== 'object') return false
+    if (x !== y && (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || !_volAlike(x.v, y.v))) return false
+    n++
+    i--
+  }
+  // ...and nothing the view draws is NEWER than the drawn rows (the walk above matched from the store's newest drawn row)
+  return n >= need
 }
 
 /** ⚡ (2026-12-04, the owner's board in market hours: 3 of 8 presses of a 0.7 s walk refused 'stale' with the drawn rows
@@ -423,10 +459,14 @@ export function flipDecision(want, report, barsNow, view) {
   // ⚡ (2026-12-04) ...or the same bars but the developing one (barsCurrentButTail): a flip with its catch-up after the paint
   if (!report.bars) return { flip: false, why: 'stale' }
   const tail = !barsCurrentFor(now, report.bars, want.need || 0)
-  if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
+  // (2026-12-13) ...or the same regular-hours view (barsCurrentInRthView): a flip whose catch-up runs after the paint, as a
+  // tail flip's does (boardVisibility `showsCurrent === 'tail'`): the rows it brings are ones this view does not draw
+  const rthView = tail && !barsCurrentButTail(now, report.bars, want.need || 0)
+  if (rthView && !(!report.ext && barsCurrentInRthView(now, report.bars, want.need || 0))) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }
+  if (rthView) return { flip: true, why: 'flip', byContent: true, tail: true, rthView: true }
   if (tail) return { flip: true, why: 'flip', byContent: true, tail: true }
   // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
   return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
