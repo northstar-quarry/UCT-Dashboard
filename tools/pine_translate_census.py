@@ -27,6 +27,9 @@ import sys
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+import conftest  # noqa: E402,F401 -- every *_DB_PATH -> a sandbox, before any api.* import
 
 
 def _rows(path: pathlib.Path) -> dict:
