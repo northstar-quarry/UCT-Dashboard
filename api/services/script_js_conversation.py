@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import pathlib
 import re
 import time
@@ -25,7 +26,7 @@ from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
-from api.services import kept_build
+from api.services import ask_parts, kept_build
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -138,8 +139,18 @@ def helper_table() -> str:
     doc = json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
     rows = ["| helper | returns | |", "|---|---|---|"]
     rows += [f"| `{sig}` | {ret} | {note} |" for sig, ret, note in doc["ta"]]
-    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]]
+    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]
+             if earnings_helper_on() or not sig.startswith("earnings(")]
     return "\n".join(rows)
+
+
+#: ⭐⭐ (2026-12-13, path-69-to-99 rank 7) kill switch: `DOOR_EARNINGS_HELPER=off` takes `bar.earnings()` out of the writer's
+#: table (the runtime keeps it, so a program already saved with it still runs)
+EARNINGS_HELPER_ENV = "DOOR_EARNINGS_HELPER"
+
+
+def earnings_helper_on() -> bool:
+    return (os.environ.get(EARNINGS_HELPER_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -1412,6 +1423,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) != code_paste.PINE:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
     out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
@@ -1536,6 +1548,36 @@ def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: s
                                           "content": f"{problem} Return the whole corrected program."}]},
         ]
     return messages + [{"role": "user", "content": f"{problem} Use the {TOOL_NAME} tool."}]
+
+
+#: ⭐⭐ (2026-12-13, path-69-to-99 rank 8) the seconds a member waits for an ask, end to end: a repair added past the turn's
+#: usual calls is started only when it ends inside them (`DOOR_MEMBER_BUDGET_S`); `DOOR_SHAPE_EXTRA=off` turns it off
+MEMBER_BUDGET_S = 60.0
+SHAPE_EXTRA_ENV = "DOOR_SHAPE_EXTRA"
+
+
+def member_budget_s() -> float:
+    try:
+        v = float(os.environ.get("DOOR_MEMBER_BUDGET_S") or MEMBER_BUDGET_S)
+    except ValueError:
+        return MEMBER_BUDGET_S
+    return v if v > 0 else MEMBER_BUDGET_S
+
+
+def shape_extra_fits() -> bool:
+    """Is the one extra shape repair on, and does it end inside the member's budget: the turn so far plus a JavaScript
+    repair's own median (`call_seconds`), on a turn with room for it (`call_fits`)? False outside a bounded turn's clock
+    only when switched off. Never raises."""
+    try:
+        if (os.environ.get(SHAPE_EXTRA_ENV) or "on").strip().lower() in ("0", "off", "false", "no"):
+            return False
+        left = dconv.turn_seconds_left()
+        if left is None:
+            return True
+        return (dconv.call_fits("js_repair")
+                and (dconv.turn_ceiling_s() - left) + dconv.call_seconds("js_repair", held=False) <= member_budget_s())
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
@@ -1681,7 +1723,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                             verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
-        while extra_state["attempts"] < MAX_CALLS:
+        shape_repaired = False                      # (2026-12-13, rank 8) has a shape failure had its repair?
+        shape_extra = 0                             # the one call past `MAX_CALLS` a late shape failure may get
+        while extra_state["attempts"] < MAX_CALLS + shape_extra:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
@@ -1908,7 +1952,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 verdict = verified(source)
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
-                         + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1]))
+                         + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
+                         + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
@@ -1937,6 +1982,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True
                 break
+            if extra_state["attempts"] >= MAX_CALLS:
+                # ⭐⭐ (2026-12-13, path-69-to-99 rank 8) A SHAPE FAILURE ON THE LAST CALL, after a repair of something else,
+                # had no repair: the member read "try rephrasing". It gets ONE more call when nothing is in hand and the
+                # repair ends inside the member's budget (`shape_extra_fits`); otherwise the turn ends as before.
+                if shape_repaired or shape_extra or fallback is not None or not shape_extra_fits():
+                    break
+                shape_extra = 1
+                trace["js"]["shape_extra"] = True
+            shape_repaired = True
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
         if fallback is not None:
             return ship(*fallback)

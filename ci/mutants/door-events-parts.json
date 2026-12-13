@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-13, path-69-to-99 ranks 6-8) bar.earnings() finds every report on AAPL's real every-report read; a multi-part ask's dropped part rides the one self-check repair; a late shape failure gets one more call inside the member's budget.",
+ "mutants": [
+  {
+   "id": "EP-1",
+   "mutant": "a report is any change of the days-since read, not its fall",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "        var r = x !== null && (p !== null ? x < p : x <= 4);\n",
+   "to": "        var r = x !== null && (p !== null ? x !== p : x <= 4);\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarnings.test.js",
+   "expectRed": "marks every one of the 15 reports"
+  },
+  {
+   "id": "EP-2",
+   "mutant": "a part is found when any of its words is anywhere in the program, shared ones included",
+   "file": "api/services/ask_parts.py",
+   "from": "            own = [w for w in words[k] if _stem(w) not in others] or words[k]\n",
+   "to": "            own = words[k]\n",
+   "rail": "python -m pytest tests/test_door_events_parts.py -q -p no:cacheprovider -k \"dropped_part\"",
+   "expectRed": "test_a_dropped_part_is_a_finding_and_a_built_one_is_not"
+  },
+  {
+   "id": "EP-3",
+   "mutant": "a shape failure on the last call is never given its extra call",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                shape_extra = 1\n",
+   "to": "                break\n",
+   "rail": "python -m pytest tests/test_door_events_parts.py -q -p no:cacheprovider -k \"late_shape_failure\"",
+   "expectRed": "test_a_late_shape_failure_gets_one_more_call"
+  }
+ ]
+}
