@@ -332,6 +332,7 @@ def test_THE_TURN_a_repair_that_still_fails_ships_with_the_honest_line(model):
 @quickjs
 def test_THE_TURN_mutant_the_turn_without_the_check_never_repairs(model, monkeypatch):
     monkeypatch.setattr(dsv, "run_checks", lambda *a, **k: [])
+    monkeypatch.setattr(dsv, "js_checks", lambda *a, **k: [])     # (2026-12-13) the JavaScript lane's checks, all of them
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert len(model["messages"]) == 1 and "never fired" not in r["reply"]

@@ -809,6 +809,10 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
     when the edit kept less than half of the working lines."""
     if not prior:
         return str(said or "")
+    from api.services import reply_claims
+    dropped = reply_claims.dropped_settings_line(prior.get("source"), new)   # (2026-12-13) a setting lost is said
+    if dropped and dropped not in str(said or ""):
+        said = said_with_line(said, dropped, cap)
     kept, total = kept_lines(prior.get("source"), new)
     if not total:
         return str(said or "")
@@ -893,7 +897,9 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
     version = version_for(message, prior)
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine", version) + kept_text(kept) + from_js_text(from_js)
-                                                    + (pine_authoring.V6_TASK if version == "6" else ""))}]
+                                                    + (pine_authoring.V6_TASK if version == "6" else "")
+                                                    + (pine_authoring.LAST_BAR_ASKED_LINE
+                                                       if pine_authoring.asks_last_bar_only(message) else ""))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     out[0]["content"] = with_picture(out[0]["content"], picture)      # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
@@ -1061,6 +1067,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     other_read_repaired = False
     lookahead_repaired = False      # ⭐⭐ (2026-12-03, frontier F036) the prior-day read's one soft repair
     rewrite_repaired = False
+    last_bar_repaired = False       # ⭐⭐ (2026-12-13, lane_specific-024) the one repair a dropped last-bar redraw may cost
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     named_pine_repaired = False     # (2026-12-11) the one repair a declined Pine build the member named may cost
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
@@ -1326,6 +1333,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             pine = guarded
         # ⭐⭐ (2026-12-10, house gallery macd) a colour chosen by a `?:` nested in an arm is not read by the chart (drawn in
         # the text colour): written as the one flat chain it means, which is, with no call (rule 4 tells the model)
+        # ⭐⭐ (2026-12-13, set A pine_edit-006) a v6 script's untyped `input()` typed, with a title, with no call
+        typed = pine_authoring.type_untyped_inputs(pine)
+        if typed != pine:
+            trace["script"]["typed_inputs"] = True
+            pine = typed
         flat = pine_authoring.flatten_colour_choices(pine)
         if flat != pine:
             trace["script"]["flat_colour"] = True
@@ -1434,6 +1446,20 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         hint_fits = _dct.soft_repair_fits("pine_repair")    # (2026-12-06 exam class A) a hint never runs a turn long
         if problem is None:                        # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
             hold(answer, reply, pine)
+        # ⭐⭐ (2026-12-13, set A lane_specific-024) a last-bar redraw the member asked for and the script dropped: one repair
+        # while a call is left; this script is the fallback
+        if (problem is None and not last_bar_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits
+                and pine_authoring.asks_last_bar_only(message) and not pine_authoring.keeps_last_bar(pine)):
+            last_bar_repaired = True
+            fallback = (answer, reply, pine)
+            trace["script"]["last_bar_repaired"] = True
+            messages = messages + [
+                {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                   "input": answer or {}}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                              "content": pine_authoring.LAST_BAR_ASKED_REPAIR}]},
+            ]
+            continue
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")

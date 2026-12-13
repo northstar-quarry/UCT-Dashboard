@@ -9,6 +9,7 @@
 // ⛔ THE VERDICT IS THE SANDBOX'S, NEVER THE ASSISTANT'S: "Runs on this chart" is said only after a run over the chart's
 // bars returned every declared output; anything else names the sandbox's error.
 import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
+import CROSS from './crossContext.json'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
@@ -16,7 +17,32 @@ import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
-const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool' })
+const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
+  color: 'color', colour: 'color', symbol: 'string' })
+const HEX_COLOUR = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+
+/**
+ * One setting a program declares (`inputs: { key: spec }`) as the stored definition's input, or null for one the panel
+ * cannot hold. ⛔ An int, a float and a bool are written EXACTLY as before (key, label, type, default, min, max).
+ * ⭐⭐ (2026-12-13, rank 4) a COLOUR (`'#RRGGBB'` / `'#RRGGBBAA'`) and a SYMBOL (a US ticker the program reads with
+ * `bar.symbol(bar.input.<key>)`: a text box, upper-cased, held to the store's spelling, and a read the chart fetches,
+ * `scriptRead: 'symbol'`, `engine/jsLane/scriptReads.js::scriptDocumentAt`).
+ */
+export function storedInputOf(key, s) {
+  const type = s && INPUT_KINDS[s.type]
+  if (!type) return null
+  const base = { key, label: s.label || key, type, default: s.default }
+  if (s.type === 'symbol') {
+    const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
+    if (!new RegExp(CROSS.tickerPattern).test(v)) return null
+    return { ...base, default: v, pattern: CROSS.tickerPattern, case: 'upper', maxLength: 7, placeholder: 'SPY',
+      hint: 'A US ticker such as SPY or BRK.B', scriptRead: 'symbol' }
+  }
+  if (type === 'color') {
+    return typeof s.default === 'string' && HEX_COLOUR.test(s.default.trim()) ? { ...base, default: s.default.trim() } : null
+  }
+  return { ...base, ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }
+}
 
 function newId() {
   const bytes = new Uint8Array(6)
@@ -30,10 +56,7 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
   // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
   const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
-  const inputs = Object.entries((meta && meta.inputs) || {})
-    .filter(([, s]) => s && INPUT_KINDS[s.type])
-    .map(([key, s]) => ({ key, label: s.label || key, type: INPUT_KINDS[s.type], default: s.default,
-      ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }))
+  const inputs = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
   // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run

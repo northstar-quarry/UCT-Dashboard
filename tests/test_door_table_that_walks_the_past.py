@@ -62,7 +62,9 @@ def test_CONTROL_a_table_of_latest_values_or_an_ask_with_no_table_is_not(ask):
     assert ob.table_walks_the_past(ask) == []
 
 
-def test_THE_CASE_the_owners_table_is_one_javascript_call(conv, clean_env, model, lane):
+def test_THE_CASE_the_owners_table_is_one_javascript_call(conv, clean_env, model, lane, monkeypatch):
+    # (2026-12-13) the program written here is a stand-in, not the ask's build: the parts checklist (`ask_parts`) is off
+    monkeypatch.setenv("DOOR_PARTS_CHECKLIST", "off")
     client = model([js_writes()])
     r = conv.converse(OWNER, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=JS)
     assert tools_called(client) == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))

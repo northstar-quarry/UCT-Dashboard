@@ -673,6 +673,95 @@ def _flat(expr: str) -> Optional[str]:
     return " : ".join(f"{c} ? {leaf}" for c, leaf in got[0]) + f" : {got[1]}"
 
 
+#: ⭐⭐ (2026-12-13, set A pine_edit-006: "Convert this old v4 script to v6": `len = input(20)` was kept, and the settings
+#: row read "len") A v6 SCRIPT'S UNTYPED `input()` IS TYPED, with no call: `input.int` / `input.float` / `input.bool` /
+#: `input.string` / `input.source` by its v4 `type =` or its default, and a title from its variable when it has none.
+#: An input whose type cannot be read (a colour, an expression) is left as it was. The engine's own input functions only.
+_UNTYPED_INPUT = re.compile(r"(?<![\w.])input\s*\(")
+_V4_INPUT_TYPES = {"input.integer": "int", "input.float": "float", "input.bool": "bool", "input.string": "string",
+                   "input.source": "source"}
+_SOURCES = frozenset({"open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "volume"})
+_V4_POSITIONAL = ("defval", "title", "type", "minval", "maxval", "confirm", "step", "options")
+_V5_POSITIONAL = ("defval", "title", "tooltip", "inline", "group")
+_NUMERIC_ONLY = ("minval", "maxval", "step")
+#: a variable's title, for the few names that are not words
+_TITLE_WORDS = {"len": "Length", "length": "Length", "src": "Source", "mult": "Multiplier", "mul": "Multiplier",
+                "sig": "Signal", "smooth": "Smoothing", "thresh": "Threshold", "lvl": "Level", "ob": "Overbought",
+                "os": "Oversold", "dev": "Deviation", "std": "Deviations", "atr": "ATR", "ma": "MA", "ema": "EMA",
+                "sma": "SMA", "rsi": "RSI", "lookback": "Lookback", "lb": "Lookback", "period": "Period"}
+
+
+def _input_title(var: str) -> str:
+    """A readable title for a setting held in ``var`` ("len" -> "Length", "fastLen" -> "Fast length", "atr_mult" ->
+    "ATR multiplier")."""
+    words = [w for w in re.split(r"_+|(?<=[a-z0-9])(?=[A-Z])", var) if w]
+    out = [_TITLE_WORDS.get(w.lower(), w.lower()) for w in words]
+    if not out:
+        return var
+    out = [out[0][:1].upper() + out[0][1:]] + [w if w.isupper() else w.lower() for w in out[1:]]
+    return " ".join(out)
+
+
+def _input_kind(defval: str, declared: Optional[str]) -> Optional[str]:
+    if declared:
+        return _V4_INPUT_TYPES.get(re.sub(r"\s+", "", declared))
+    v = defval.strip()
+    if re.fullmatch(r"-?\d+", v):
+        return "int"
+    if re.fullmatch(r"-?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?|-?\d+[eE][-+]?\d+", v):
+        return "float"
+    if v in ("true", "false"):
+        return "bool"
+    if re.fullmatch(r"\"[^\"]*\"|'[^']*'", v):
+        return "string"
+    if v in _SOURCES:
+        return "source"
+    return None
+
+
+def type_untyped_inputs(script: Any) -> Any:
+    """A `//@version=6` script with every untyped `input(...)` whose type can be read written as the typed call (above).
+    Any other script, and a non-string, comes back as it was."""
+    if not isinstance(script, str) or version_of(script) != "6" or "input" not in script:
+        return script
+    blanked = _strings_blanked(script)
+    out, last = [], 0
+    for m in _UNTYPED_INPUT.finditer(blanked):
+        line_start = blanked.rfind("\n", 0, m.start()) + 1
+        if "//" in blanked[line_start:m.start()]:
+            continue                                   # in a comment
+        got = _call_args(script, m.end())
+        if got is None:
+            continue
+        args, end = got
+        named: Dict[str, str] = {}
+        positional: List[str] = []
+        for a in args:
+            kw = re.match(r"([A-Za-z_]\w*)\s*=(?!=)\s*(.*)$", a, re.S)
+            if kw:
+                named[kw.group(1)] = kw.group(2).strip()
+            elif a:
+                positional.append(a)
+        v4 = len(positional) >= 3 and positional[2].replace(" ", "").startswith("input.")
+        for name, value in zip(_V4_POSITIONAL if v4 else _V5_POSITIONAL, positional):
+            named.setdefault(name, value)
+        if "defval" not in named or len(positional) > (len(_V4_POSITIONAL) if v4 else len(_V5_POSITIONAL)):
+            continue
+        kind = _input_kind(named["defval"], named.get("type"))
+        if kind is None:
+            continue
+        title = named.get("title")
+        if not title or title.strip() in ('""', "''"):
+            var = re.search(r"([A-Za-z_]\w*)\s*(?::=|=)\s*$", script[line_start:m.start()])
+            title = f'"{_input_title(var.group(1))}"' if var else None
+        rest = [f"{k} = {v}" for k, v in named.items() if k not in ("defval", "title", "type")
+                and (kind in ("int", "float") or k not in _NUMERIC_ONLY)]
+        call = f"input.{kind}({named['defval']}" + (f", {title}" if title else "") + "".join(f", {r}" for r in rest) + ")"
+        out += [script[last:m.start()], call]
+        last = end
+    return "".join(out) + script[last:] if out else script
+
+
 def flatten_colour_choices(script: Any) -> Any:
     """(rule 4) Every colour chosen by a `?:` nested inside an arm of another (``a ? (b ? x : y) : z``), in an assignment
     or a colour argument, written as the one flat chain it means (``a and b ? x : a ? y : z``), which the chart reads.
@@ -2049,6 +2138,29 @@ def _fit(text: str, room: int) -> str:
     cut = text[:max(0, room - 3)]
     space = cut.rfind(" ")
     return (cut[:space] if space > 0 else cut).rstrip(" ,;:(") + "..."
+
+
+#: ⭐⭐ (2026-12-13, set A lane_specific-024 "Pine: make a table that only redraws on the last bar for performance") A LAST-BAR
+#: DRAWING THE MEMBER ASKS FOR IS KEPT. Rule 5's "do not wait for the last bar" was read against the ask: the table was
+#: written on every bar and the reply said a last-bar table "would leave the table blank on a live chart", which is false
+#: for a table (the lanes that draw a lone table are never asked the forming-bar question). Said only to such an ask.
+_ASKS_LAST_BAR = re.compile(r"\bbarstate\s*\.\s*islast\b|\b(?:only|just)\s+(?:re-?)?(?:draws?|drawn|updates?|updated|"
+                            r"renders?|rendered|runs?)\s+on\s+the\s+last\s+bar\b|\b(?:on\s+)?the\s+last\s+bar\s+only\b", re.I)
+LAST_BAR_ASKED_LINE = ("\n\nThe member asks for this to be drawn on the last bar only: do it under `if barstate.islast`, as "
+                       "asked. UCT tells the member when it is drawn; do not describe that yourself.")
+LAST_BAR_ASKED_REPAIR = ("The member asked for the last-bar redraw: put the drawing's updates under `if barstate.islast` and "
+                         "return the WHOLE script. Do not say it is left out, and do not describe when it is drawn.")
+
+
+def asks_last_bar_only(words: Any) -> bool:
+    """Does the member ask for a drawing made on the last bar only (`barstate.islast` by name, or in words)?"""
+    return isinstance(words, str) and _ASKS_LAST_BAR.search(words) is not None
+
+
+def keeps_last_bar(script: Any) -> bool:
+    """Does the script do work under `barstate.islast` (its code, never a comment or a string)?"""
+    return isinstance(script, str) and re.search(r"\bbarstate\s*\.\s*islast\b",
+                                                 _strings_blanked(_code_only(script))) is not None
 
 
 #: Said under a recipe that does its work on the last bar (`finishedBarsOnly` in the generated file).

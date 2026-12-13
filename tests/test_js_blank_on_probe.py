@@ -55,10 +55,15 @@ def test_blank_on_the_members_own_bars_is_sent_back_once_and_ships_if_no_better_
 
 
 @pytest.mark.parametrize("source", [NOTHING, EVENT_LABEL, TABLE_ONLY])
-def test_CONTROL_a_program_with_no_output_is_still_turned_down(turn, source):
-    """⛔ (2026-12-12) drawing calls or not: the chart refuses a script document with no output, so the door does too."""
+def test_CONTROL_a_program_with_no_output_is_never_shipped_as_written(turn, source):
+    """⛔ (2026-12-12) drawing calls or not: the chart refuses a script document with no output, so the door never ships one.
+    (2026-12-13, #5197) it is mended (`mend_no_output`: one declared value output) or turned down, never let through as is."""
     client, r, trace = turn(source, NO_DRAWING, (), js_writes(source))
-    assert r["ok"] is False and r["gate"] == sjs.SHAPE_GATE and "blank_on_probe" not in trace
+    assert "blank_on_probe" not in trace
+    if r["ok"]:
+        assert r["script"]["source"] != source and "outputs: {}" not in r["script"]["source"]
+    else:
+        assert r["gate"] == sjs.SHAPE_GATE
 
 
 @pytest.mark.parametrize("said", ["the program stops with an error when UCT runs it: x", "an output breaks when UCT runs it: x",

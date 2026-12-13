@@ -21,6 +21,7 @@
 import { pineSymbolSpelling } from './ast/pine.js'
 import { staticallyUnservable, staticOtherSymbolMessage } from './otherSymbols.js'
 import { boundAtInputs } from './knobBind.js'
+import { scriptDocumentAt } from './jsLane/scriptReads.js'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -148,7 +149,8 @@ export function instanceDocumentForFetch(def, inst) {
   // ⭐⭐ e95 unit 2b — the document the instance's chart DRAWS: every knob ternary bound at the instance's own settings
   // (`knobBind.js::boundAtInputs`), so an arm the member did not pick is never fetched for (an unpicked arm's event
   // read or other symbol). The document itself when it holds no knob ternary.
-  const bound = boundAtInputs(def, inst && inst.inputs)
+  // ⭐⭐ (2026-12-13, rank 4) a JavaScript indicator's symbol settings, at the instance's own values
+  const bound = scriptDocumentAt(boundAtInputs(def, inst && inst.inputs), inst && inst.inputs)
   if (!bound || !symbolInputEntries(bound).length) return bound
   const s = specializeSymbols(bound, inst && inst.inputs)
   return s.ok ? s.def : bound

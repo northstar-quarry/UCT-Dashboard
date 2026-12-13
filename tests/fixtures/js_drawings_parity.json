@@ -452,7 +452,7 @@
  ],
  "cases": {
   "trendEma": {
-   "source": "indicator({\n  name: 'Trend EMA',\n  pane: 'price',\n  inputs: { len: { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' } },\n  data: [],\n  outputs: {\n    ema:  { type: 'line', label: 'EMA', color: '#2962ff', barColor: true },\n    band: { type: 'fill', label: 'Trend fill', between: ['ema', 'close'], color: '#787b8622' },\n  },\n  compute(bar) {\n    const e = bar.ta.ema('close', bar.input.len)\n    if (e === null) return { ema: null, band: null }\n    const up = bar.close >= e\n    return {\n      ema: { value: e, color: up ? '#26a69a' : '#ef5350' },\n      band: up ? '#26a69a33' : '#ef535033',\n    }\n  },\n})\n",
+   "source": "indicator({\n  name: 'Trend EMA',\n  pane: 'price',\n  inputs: {\n    len:      { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' },\n    upCol:    { type: 'color', default: '#26a69a', label: 'Uptrend colour' },\n    downCol:  { type: 'color', default: '#ef5350', label: 'Downtrend colour' },\n    showFill: { type: 'bool', default: true, label: 'Show trend fill' },\n  },\n  data: [],\n  outputs: {\n    ema:  { type: 'line', label: 'EMA', color: '#2962ff', barColor: true },\n    band: { type: 'fill', label: 'Trend fill', between: ['ema', 'close'], color: '#787b8622' },\n  },\n  compute(bar) {\n    const e = bar.ta.ema('close', bar.input.len)\n    if (e === null) return { ema: null, band: null }\n    const col = bar.close >= e ? bar.input.upCol : bar.input.downCol\n    return {\n      ema: { value: e, color: col },\n      band: bar.input.showFill ? col.slice(0, 7) + '33' : null,\n    }\n  },\n})\n",
    "columns": {
     "ema": [
      null,

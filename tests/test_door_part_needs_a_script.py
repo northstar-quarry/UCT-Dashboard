@@ -67,7 +67,9 @@ def test_THE_RULE_is_in_the_prompt_and_reads_structure():
 
 
 def test_THE_CASE_an_empty_bench_build_with_a_declared_part_is_written_whole_by_javascript(conv, clean_env, model,
-                                                                                           lane):
+                                                                                           lane, monkeypatch):
+    # (2026-12-13) the program written here is a stand-in, not the ask's build: the parts checklist (`ask_parts`) is off
+    monkeypatch.setenv("DOOR_PARTS_CHECKLIST", "off")
     client = model([built(), js_writes(BUILT_JS)])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))

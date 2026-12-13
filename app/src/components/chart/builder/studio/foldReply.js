@@ -29,6 +29,39 @@ const SETTINGS = /\bI (?:also )?(?:assumed|chose|used)\b|\bin the settings\b|\bm
 /** A mark, line or colour, and what it stands for. */
 const DRAWN = /^(?:An?|The|Each|Every|Green|Red|Blue|Orange|Grey|Gray|Yellow|Purple|White|It|Above|Below)\b[^.]*\b(?:marks?|means?|shows?|shows that|is the|are the|tells?|turns?|colou?red|shaded|shades?|fires?)\b/i
 
+/** A line of a bulleted or numbered list. */
+const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
+const sentencesOf = (text) => (text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
+
+/** ⭐⭐ (2026-12-13, canary2 strategy-010: the fold kept two bullets of five in view and put three under "More") the reply's
+ *  sentences, with each bulleted list, and the sentence that introduces it (ending in a colon), ONE part: a list is shown
+ *  whole or folded whole, never cut. */
+export function partsOf(whole) {
+  const out = []
+  let text = ''
+  let list = ''
+  for (const line of whole.match(/[^\n]*\n|[^\n]+$/g) || []) {
+    if (BULLET.test(line)) {
+      if (!list) {
+        const before = sentencesOf(text)
+        const intro = before.length && /:\s*$/.test(before[before.length - 1]) ? before.pop() : ''
+        out.push(...before)
+        text = ''
+        list = intro
+      }
+      list += line
+    } else if (list && !line.trim()) {
+      list += line
+    } else {
+      if (list) { out.push(list); list = '' }
+      text += line
+    }
+  }
+  if (list) out.push(list)
+  if (text.trim()) out.push(...sentencesOf(text))
+  return out.filter((s) => s.trim())
+}
+
 /** @param {string} reply
  *  @param {number} [above]  characters of the same reply already shown above it (the card's one-line meaning)
  *  @returns {{text: string, more: string}} the reply as it stands open, and what is folded ("" when nothing is) */
@@ -36,7 +69,7 @@ export function foldReply(reply, above = 0) {
   const whole = String(reply || '').trim()
   if (whole.length + above <= WHOLE) return { text: whole, more: '' }
   // (a full stop inside a number is followed by no space, so "0.3" never ends a sentence)
-  const parts = (whole.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [whole]).filter((s) => s.trim())
+  const parts = partsOf(whole)
   if (parts.length < 4) return { text: whole, more: '' }
   const keep = new Set([0])
   let size = parts[0].length + above

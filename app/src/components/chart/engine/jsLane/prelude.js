@@ -122,6 +122,19 @@ function __declList(v, what) {
   for (var q = 0; q < v.length; q++) { var u = v[q].trim().toUpperCase(); if (out.indexOf(u) < 0) out.push(u); }
   return out;
 }
+// ⭐⭐ (2026-12-13, rank 4) A SYMBOL SETTING ({ type: 'symbol', default: 'QQQ', label: 'Benchmark' }) IS A READ: its value
+// (the member's choice, else its default) joins the declared symbols, so bar.symbol(bar.input.<key>) reads it. The host
+// fetched it too (scriptReads.js::scriptDocumentAt, alert_user_series.script_document_at).
+function __inputSymbols(decl, vals) {
+  var out = [];
+  for (var k in decl || {}) {
+    var d = decl[k];
+    if (!d || typeof d !== "object" || d.type !== "symbol") continue;
+    var v = vals && Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : d["default"];
+    if (typeof v === "string" && v.trim()) out.push(v.trim());
+  }
+  return out;
+}
 var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
@@ -131,6 +144,7 @@ function indicator(def) {
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
   __checkOutputs(def.outputs, def.inputs, def.pane === "price" ? "price" : "own");
   __def = def;
+  __syms = __declList(__syms.concat(__inputSymbols(def.inputs, null)), "symbols");
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
@@ -650,6 +664,33 @@ var __parts = (function () {
     function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
     return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
   }
+  // ── ⭐⭐ (2026-12-13, path-69-to-99 rank 7, state_machine-023: a reset on 'EV-FRL-D0', the LATEST report only, painted
+  // nothing in 19 years) EACH EARNINGS REPORT, read once from the every-report days-since read 'EV-FRD-D0' by the
+  // catalogue's own rule ('data_catalogue.DAYS_SINCE_RULE'): a report is known on the session the read falls (x < x[1]),
+  // or where it first appears at 4 days at most. Point in time: bar t reads bars t and t-1 only. 'gap' is the opening
+  // gap of that session (its open against the close before), in percent. A fund or an index (no reports) is never
+  // 'reported'. A run's columns are new arrays, so the memo is the run's own.
+  var EARN = "EV-FRD-D0", earnMemo = null;
+  function earnings() {
+    var d = __dataSeries && __dataSeries[EARN];
+    if (!d) throw new Error("bar.earnings() reads '" + EARN + "': list it in the indicator's data, data: ['" + EARN + "']");
+    if (!earnMemo || earnMemo.col !== d) {
+      var rep = [], since = [], gap = [], last = -1, lastGap = null;
+      for (var q = 0; q < d.length; q++) {
+        var x = d[q], p = q > 0 ? d[q - 1] : null;
+        var r = x !== null && (p !== null ? x < p : x <= 4);
+        if (r) {
+          last = q;
+          var op = __at("open", q), pc = q > 0 ? __at("close", q - 1) : null;
+          lastGap = op !== null && pc !== null && pc > 0 ? (op / pc - 1) * 100 : null;
+        }
+        rep[q] = r; since[q] = last < 0 ? null : q - last; gap[q] = last < 0 ? null : lastGap;
+      }
+      earnMemo = { col: d, rep: rep, since: since, gap: gap };
+    }
+    return { reported: !!earnMemo.rep[__i], barsSince: earnMemo.since[__i] === undefined ? null : earnMemo.since[__i],
+             daysSince: d[__i] === undefined ? null : d[__i], gap: earnMemo.gap[__i] === undefined ? null : earnMemo.gap[__i] };
+  }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
@@ -661,7 +702,7 @@ var __parts = (function () {
     Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
-    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows);
+    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -958,6 +999,7 @@ function __run(IN) {
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
   __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
   // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
+  __syms = __declList(__syms.concat(__inputSymbols(__def.inputs, IN.inputs)), "symbols");
   __readsSupplied = IN.reads && __hostRead ? IN.reads : null;
   if (__readsSupplied) {
     var miss = __syms.filter(function (x) { return (__readsSupplied.symbols || []).indexOf(x) < 0; })

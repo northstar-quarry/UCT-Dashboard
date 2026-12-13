@@ -19,11 +19,13 @@
 //     its values ARE the formula lane's (alignment by session, the last CLOSED period, never forward-filled).
 //   * ⛔ A FAILED RUN IS NAMED ON EVERY OUTPUT (`withColumnErrors`: `script:syntax`, `script:runtime`, `script:deadline`,
 //     ...), with the sandbox's own message; nothing is drawn from it.
-import { withColumnErrors, columnErrors, otherSymbolReport } from './astColumns.js'
+import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolReport } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
-import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
+import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
-import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf } from './otherSymbols.js'
+import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
+import { formulaDataReadOf } from './ast/parse.js'
+import { SOURCE_STATUS } from './secondaryBars.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
@@ -81,6 +83,30 @@ export function dataReadDefinition(def, id, daily = false) {
     plots: [{ key: 'v', label: id, style: 'line', role: 'primary' }] }
 }
 
+// ⭐⭐ (2026-12-13, failure study breadth-025) ONE READ WITH NO DATA NEVER BLANKS THE WHOLE SCRIPT. `ECON:UST10Y` held no
+// bars on a chart, the run was refused by that read's name, and the copper/gold line beside it, which never reads it, drew
+// nothing either. A declared read (a UCT data read or another symbol) whose bars are SETTLED as absent (the fetch answered
+// no data, or failed) is handed to the script as a column of blanks (`null` on every bar: the prelude's "cannot be
+// computed"), and the strip names it (`withOtherSymbolReport` -> `nativeRegistry.externalReadNotices`). A read still
+// loading still waits; a read refused for any other reason (a plan, a spelling, a timeframe) still refuses the run.
+const NO_DATA_STATUSES = new Set([SOURCE_STATUS.NO_DATA, SOURCE_STATUS.ERROR])
+
+/** Is this settled refusal of `ticker` a read whose bars simply are not there (`NO_DATA_STATUSES`)? */
+function hasNoData(ticker, code, ctx) {
+  if (code !== OTHER_SYMBOL_REFUSAL.NO_BARS) return false
+  const secondary = ctx && ctx.secondary
+  const entry = secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null
+  return !!(entry && NO_DATA_STATUSES.has(String(entry.status || '')))
+}
+
+/** The member's words for a read with no data: its short name (`10Y Treasury Constant Maturity Yield`), else the ticker. */
+export function missingReadSentence(ticker) {
+  const read = formulaDataReadOf(ticker)
+  const words = read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
+  const name = words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
+  return `${name} has no data here, so it is left blank; the rest of this indicator still draws`
+}
+
 /**
  * The script document's declared data reads as columns on these bars, through the formula lane (`computeFor`):
  * `{columns: {id: (number|null)[]}}`, `{pending: true}` or `{refused: {guard, message}}`.
@@ -92,7 +118,7 @@ export function dataReadDefinition(def, id, daily = false) {
  */
 function dataColumns(def, bars, ctx, computeFor) {
   const ids = scriptDataReadsOf(def)
-  if (!ids.length) return { columns: {} }
+  if (!ids.length) return { columns: {}, missing: [] }
   const daily = isBelowADay(ctx && ctx.tf)
   // no daily bars handed below a day: refused by name, as a script's own 'D' read is (`readsDecision`); the formula lane
   // is never computed without them (the binder waits), and computed so it would answer a column of blanks
@@ -100,13 +126,19 @@ function dataColumns(def, bars, ctx, computeFor) {
     return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads \`${ids[0]}\`, a daily series read as the last finished day on each bar of a chart below a day, and this view holds no daily bars beside the chart's, so it is not computed` } }
   }
   const out = {}
+  const missing = []
   for (const id of ids) {
     const cols = computeFor(dataReadDefinition(def, id, daily), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
-    const err = columnErrors(cols).v
-    if (err) return { refused: { guard: err.guard || 'script:runtime', message: err.message || `the data read ${id} could not be computed` } }
     const report = otherSymbolReport(cols)
     const rows = report && Array.isArray(report.refused) ? report.refused : []
     const settled = rows.find((r) => !otherSymbolPending(r))
+    if (settled !== undefined && hasNoData(id, settled.code, ctx)) {   // ⭐⭐ (2026-12-13) blank, named, never the whole run
+      out[id] = new Array(bars.length).fill(null)
+      missing.push(id)
+      continue
+    }
+    const err = columnErrors(cols).v
+    if (err) return { refused: { guard: err.guard || 'script:runtime', message: err.message || `the data read ${id} could not be computed` } }
     if (settled !== undefined) {           // a settled refusal of the read (never a wait)
       const reason = String(settled.reason || '')
       return { refused: { guard: settled.code || 'script:runtime',
@@ -117,7 +149,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
     out[id] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
   }
-  return { columns: out }
+  return { columns: out, missing }
 }
 
 let _frameSerial = 1
@@ -140,15 +172,21 @@ function frameSerial(frame) {
  * yet), or `{sig, supply: {symbols, timeframes, read}}` where `read(key)` computes ONE read through the formula lane.
  */
 export function readSupply(def, bars, ctx, computeFor) {
-  if (!scriptHasReads(def)) return { sig: '' }
+  if (!scriptHasReads(def)) return { sig: '', missing: [] }
   const whole = scriptReadRefusal(def)
   if (whole) return { refused: whole }
   const { symbols, timeframes } = scriptReadsOf(def)
   const secondary = ctx && ctx.secondary
+  const missing = []
   if (symbols.length) {
     const decision = resolveFormulaSymbols(def, { secondary, framed: !!(ctx && ctx.framed) })
     // (only the declared symbols: a declared DATA read is decided as its own formula, `dataColumns`)
     decision.refused = decision.refused.filter((r) => symbols.includes(String(r.ticker || '').trim().toUpperCase()))
+    // ⭐⭐ (2026-12-13) a symbol whose bars are settled as absent is read as blanks and named, never the whole run's stop
+    for (const r of decision.refused) {
+      if (!otherSymbolPending(r) && hasNoData(r.ticker, r.code, ctx)) missing.push(String(r.ticker).trim().toUpperCase())
+    }
+    decision.refused = decision.refused.filter((r) => !missing.includes(String(r.ticker || '').trim().toUpperCase()))
     const settled = decision.refused.find((r) => !otherSymbolPending(r))
     if (settled) {
       const reason = String(settled.reason || '')
@@ -189,6 +227,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     const k = parseReadKey(key)
     if (!k) return { guard: 'script:runtime', message: `the read ${key} is not a read` }
     const { sym, tf, field, back } = k
+    if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
@@ -200,7 +239,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (!c || c.length !== bars.length) return { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
     return { v: Array.from(c, (v) => (Number.isFinite(v) ? v : null)) }
   }
-  return { sig, supply: { symbols, timeframes, read } }
+  return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing }
 }
 
 // ⭐⭐ (2026-12-12) THE LAST PICTURE STAYS WHILE A NEW RUN COMPUTES, as the formula lane's does (`hostLaneAsync.js`): the same
@@ -252,9 +291,11 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   if (dataSupply.pending) return {}
   const data = dataSupply.columns
   // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
-  const reads = readSupply(def, list, ctx, computeFor)
+  // (2026-12-13, rank 4) the member's symbol settings are reads too
+  const reads = readSupply(scriptDocumentAt(def, inputs), list, ctx, computeFor)
   if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
   if (reads.pending) return {}
+  const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
   const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
@@ -306,6 +347,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
         message: `the script does not return an output named \`${k}\`` }])))
       : columns
+    if (noData.length) {
+      withOtherSymbolReport(entry.columns, { served: [], refused: noData.map((t) => ({ ticker: t,
+        code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
+    }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
     const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
     if (drawn) withRuntimeObjects(entry.columns, drawn)
