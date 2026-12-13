@@ -468,3 +468,35 @@ describe('the refusals that stay', () => {
     store.dispose()
   })
 })
+
+// ⭐ (2026-12-13, the 12-13 sweep: ~12 charts painted a saved copy of 3,000 rows ending on the device copy's own last row, and
+// the server's answer then changed bars the device copy held right) A SAVED SERVER ANSWER AS NEW AND DEEPER, OF AN OLDER
+// HISTORY THAN THE DEVICE PACK'S BUILD, gives the device copy the bars the two share (persist `_joinRefused`, reducer
+// `deviceBuiltSince`); its deeper rows stay. S2 above is the same copy with no build known: refused, as before.
+describe('a saved server answer of an older history than the device pack\'s build', () => {
+  const builtAt = (dev, at) => ({
+    peek: vi.fn((...a) => { const h = dev.peek(...a); return h ? { ...h, builtAt: at } : h }),
+    read: vi.fn((...a) => dev.read(...a).then((h) => (h ? { ...h, builtAt: at } : h))),
+  })
+  const HIST = SAT - 2 * 86400 * 1000                          // the saved answer's history_rev: two days before
+  it('S4 as new and DEEPER: joined, the shared bars the device\'s, the deeper saved rows kept; a build older than the history: refused (CONTROL)', async () => {
+    const key = keyOf({ sym: 'NEWB', tf: 'D' })
+    const meta = { ...stampOf(key), historyRev: HIST }
+    const saved = { bars: withRevised(savedRows(60)), savedAt: SAVED_AT, meta }
+    const { store, pf } = boot({ device: builtAt(fakeDevice(DEVICE_D, { delayMs: 5 }), SAT - 12 * 3600 * 1000), saved })
+    pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars.length).toBe(60)                              // the saved 60 sessions: the device's 40 are among them
+    expect(rowAt(s, dayUnix(REVISED)).c).toBe(px(REVISED).c)     // the device's value, not the saved one
+    expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    store.dispose()
+    const x = boot({ device: builtAt(fakeDevice(DEVICE_D, { delayMs: 5 }), HIST - 1), saved })
+    x.pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(x.store.peek(key).source).toBe('idb')
+    expect(rowAt(x.store.peek(key), dayUnix(REVISED)).c).toBe(px(REVISED).c + 3)
+    x.store.dispose()
+  })
+})

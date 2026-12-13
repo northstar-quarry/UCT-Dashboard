@@ -1500,6 +1500,66 @@ const _maxOrKeep = (held, inc) => (inc == null ? held : (held == null ? inc : Ma
  *  joins a held local copy only where its rows prove that copy's basis, and a saved copy landing after
  *  it joins it only on a proven basis or replaces it. Against a SERVER answer it is any local copy. */
 const _bulk = (source) => source === 'lake' || source === 'device'
+
+/**
+ * ⭐ (2026-12-13, the 12-13 sweep: 21 weekly / monthly switches waited on the server for 77-334 ms, ~12 intraday charts
+ * painted a saved copy and then changed under the member) A FRESHER DEVICE COPY SUPERSEDES A SAVED ONE. Before any server
+ * answer, a copy saved in this browser (`idb`, `mem`) takes the device's rows where the device's are the newer ones, and
+ * keeps the deeper saved rows the device lacks. Two ways the device copy is the newer, the rule this returns:
+ *   'wm'     a W / M copy whose last period is NEWER than the saved copy's last (the device copy is whole: its rows are the
+ *            server's own, through the build's close and today's minutes). The saved copy's history_rev was refused as
+ *            newer (staleReason), the saved rev an epoch-summed number a build cannot be read against (the 12-13 sweep:
+ *            NVDA M saved through November at rev 1797…, the server's and the device's lower), and the chart waited on
+ *            the network with December in the browser (prefetch.deviceVerdict `held:idb`, useSymbolHandoff `deep-device`).
+ *   'built'  the device pack was BUILT after the saved copy's history_rev (`deviceBuiltSince`): the saved rows are the
+ *            server's of an older history, the device's are the server's as of the build. The saved copy's rows
+ *            (sealed: no local row replaces them, `_wins`) kept their old values under the device's newer copy, and
+ *            the server's answer then changed them (mostly volume) after the chart had painted.
+ * Returns null for anything else: a server answer held, another source's entry, nothing held.
+ */
+function _deviceOverSaved(state, p, source) {
+  if (source !== 'device' || state.restSeen || (state.source !== 'idb' && state.source !== 'mem')) return null
+  if (!state.bars.length && !state.developing) return null
+  if (state.tf === 'W' || state.tf === 'M') {
+    const raw = Array.isArray(p.bars) && p.bars.length ? p.bars[p.bars.length - 1] : null
+    const last = raw && typeof raw === 'object' ? normT(raw.t ?? raw.time, state.tf) : NaN
+    const tail = Math.max(state.bars.length ? state.bars[state.bars.length - 1].t : -Infinity, state.developing ? state.developing.t : -Infinity)
+    if (finite(last) && last > tail) return 'wm'
+  }
+  return deviceBuiltSince(p.built_at, state) ? 'built' : null
+}
+/** Was the device copy's pack BUILT (epoch ms) after the history `s` holds (its history_rev, epoch ms)? The one rule for
+ *  `_deviceOverSaved` 'built' and persist's join (`_joinRefused`): false when either is unknown. Pure. */
+export function deviceBuiltSince(builtAt, s) {
+  const b = numOrNull(builtAt)
+  const h = numOrNull(s?.historyRev)
+  return b != null && h != null && b > h
+}
+/** The refusals that still stand when a device copy supersedes a saved one: a read of an earlier generation, and a history
+ *  this page is waiting for (`pendingHistoryRev`) newer than the copy's. Never the saved copy's own history_rev. */
+function _supersedeRefused(state, p, action) {
+  if (action.gen != null && action.gen !== state.gen) return true
+  const h = numOrNull(p.history_rev ?? p.historyRev)
+  return h != null && h < revOf(state.pendingHistoryRev)
+}
+/** The saved entry `state` without what the device copy starting at `from` supersedes: its rows from `from` on, its seals
+ *  cut at `from`, a hole it named there, its own forming bar (`keepOlder`: the older rows' basis is proven, so they and
+ *  the stamps they were saved with stay). Not proven: the whole saved copy goes, its stamps too (a fresh entry, as a copy
+ *  of a newer history replaces one above). A live row (a push, a final, a tick) and a live forming bar stay either way:
+ *  they are this page's, and the merge judges them as ever. */
+function _supersededFrom(state, from, keepOlder, ctx) {
+  const live = (b) => b.src === 'push' || b.src === 'final' || b.src === 'tick'
+  const bars = state.bars.filter((b) => live(b) || (keepOlder && b.t < from))
+  const dev = state.developing && state.developing.src !== DEV_SRC.LOCAL && state.developing.src !== DEV_SRC.SERVER ? state.developing : null
+  const kept = { bars: bars.length ? Object.freeze(bars) : EMPTY_BARS, developing: dev }
+  if (!keepOlder) {
+    return Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
+      gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: 'device_newer', ...kept })
+  }
+  let spans = EMPTY_SPANS
+  for (const [a, c] of state.sealedSpans || []) if (a < from) spans = addSpan(spans, a, Math.min(c, from))
+  return Object.freeze({ ...state, ...kept, sealedSpans: spans, localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < from ? state.localHoleFrom : null })
+}
 function applyLocal(state, action, ctx, source) {
   const out = _applyLocal(state, action, ctx, source)
   if (out === state) return state
@@ -1586,25 +1646,43 @@ function _applyLocal(state, action, ctx, source) {
   // (P4 adj_basis — the same refusal as a cache_key mismatch) is discarded whole.
   if (ck != null && state.cacheKey != null && ck !== state.cacheKey) return state
   if (ab != null && state.adjBasis != null && ab !== state.adjBasis) return state
-  if (staleReason(state, p, action)) return state
+  // (a device copy that supersedes a saved one, `_deviceOverSaved`, is not refused for the saved copy's history_rev)
+  let over = _deviceOverSaved(state, p, source)
+  if (over ? _supersedeRefused(state, p, action) : staleReason(state, p, action)) return state
   const rev = numOrNull(p.series_rev ?? p.seriesRev)
   // Two local copies (mem, then IDB) before any server answer: one of a NEWER history replaces
   // the entry — the other's rows and seals belong to the history it superseded.
   if (!state.restSeen && hist != null && state.historyRev != null && hist > state.historyRev) {
     state = Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
       gen: state.gen, depthFloor: state.depthFloor, invalidatedFor: 'history_rev' })
+    over = null
   }
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  const { working, extra } = _localIngest(state, p)
+  let { working, extra } = _localIngest(state, p)
   _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
   let rows
   try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
   if (!rows.length) return state
+  // ⭐ (2026-12-13) THE DEVICE COPY SUPERSEDES THE SAVED ONE (`_deviceOverSaved`): the saved rows from the device copy's first
+  // on go, and the device's take their place; the deeper saved rows stay where the rows the two share prove one basis
+  // (`basisVerdict`, prices only: a volume the server rewrote since the save is no other basis). 'built' unproven is the
+  // join as before (its refusal included); 'wm' unproven is the device's whole series alone.
+  let superseded = false
+  if (over) {
+    const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
+    const proven = held.length > 0 && basisVerdict(rows, held) === 'same'
+    if (proven || over === 'wm') {
+      state = _supersededFrom(state, rows[0].t, proven, ctx)
+      ;({ working, extra } = _localIngest(state, p))
+      superseded = true
+    }
+  }
   // The basis of what is held, and whether this copy is PROVEN to be on it: by its stamp, or
   // (unstamped) by `basisVerdict` over the rows it shares with what is held.
   const heldBasisProof = (held) => {
+    if (superseded) return true   // (proven above, on the rows the device copy superseded, or none of them kept)
     if (ab != null && (state.adjBasis == null || ab === state.adjBasis)) return true
     return basisVerdict(rows, held) === 'same'
   }
@@ -1618,7 +1696,7 @@ function _applyLocal(state, action, ctx, source) {
   if (_bulk(source) && !state.restSeen) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     if (held.length && !heldBasisProof(held)) return state
-    joinProven = source === 'device' && (!held.length || basisVerdict(rows, held) === 'same')
+    joinProven = source === 'device' && (!held.length || superseded || basisVerdict(rows, held) === 'same')
   }
   // ⭐ ...and the other order: a SAVED copy landing after the lake (2026-11-18: the open's lake load
   // waits for the cache read at most HYDRATE_WAIT_MS, prefetch _lakeLoad). The lake's rows carry no
