@@ -179,6 +179,7 @@ def mark_eps(sym: str, quarters: list) -> None:
     ends = held[0] if held and isinstance(held[0], dict) else {}
     if not ends:
         return
+    _fill_newest_gaap(ends, quarters)
     for q in quarters:
         end = str(q.get("period_end") or "")[:10]
         field = "eps_gaap" if q.get("eps_gaap") is not None else (
@@ -197,6 +198,33 @@ def mark_eps(sym: str, quarters: list) -> None:
             q[field] = near
             q["eps_gaap_source" if field == "eps_gaap" else "eps_source"] = "sec"
             q["eps_filed_checked"] = "sec"
+
+
+def _fill_newest_gaap(ends: dict, quarters: list) -> None:
+    """The newest reported quarter's GAAP diluted EPS, where the feed has none yet, from the filing.
+
+    The vendor's statements land days or weeks after the report; until then the quarter showed the
+    comparable EPS alone. SKY's FY2027 Q2 (2026-12-13): adjusted $0.95 shown, the GAAP $0.97 its
+    10-Q and release both state was missing. Only where the record carries a GAAP line for its other
+    quarters (the company has one), the filing states one figure, and that figure is the size of the
+    quarter before's: within 5x, or a dollar (another share class, BRK-A's, is thousands off)."""
+    reported = [q for q in quarters if q.get("reported")]
+    if not reported:
+        return
+    q = reported[0]
+    end = str(q.get("period_end") or "")[:10]
+    if q.get("eps_gaap") is not None or str(q.get("eps_basis") or "").startswith("gaap") or len(end) < 10:
+        return
+    before = next((r["eps_gaap"] for r in reported[1:] if r.get("eps_gaap") is not None), None)
+    vals = {round(v, 2) for v in _filed(ends, end)}
+    if before is None or len(vals) != 1:
+        return
+    v = vals.pop()
+    if abs(v - before) > 1.0 and not (abs(before) * 0.2 <= abs(v) <= abs(before) * 5):
+        return
+    q["eps_gaap"] = v
+    q["eps_gaap_source"] = "sec"
+    q["eps_filed_checked"] = "sec"
 
 
 def _filed(ends: dict, end: str) -> list:
