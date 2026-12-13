@@ -50,6 +50,9 @@ _PRICING = {
     # claude-opus-5-5 as claude-opus-5 (25% over) and claude-haiku-5-5 fell to the
     # priciest row (Fable, ~100x over), which trips a daily cap on the first calls.
     "claude-opus-5-5":   {"input": 4.0,  "output": 20.0},
+    # 2026-12-12: Opus 5.5 in FAST mode is twice its price. Charged only when the answer reports usage.speed == "fast"
+    # (`door_speed.priced_as`); its cache multipliers are the base model's (looked up by the dated-alias strip).
+    "claude-opus-5-5-fast": {"input": 8.0, "output": 40.0},
     "claude-sonnet-5-5": {"input": 2.0,  "output": 10.0},
     "claude-haiku-5-5":  {"input": 0.10, "output": 0.50},
     "claude-opus-5":     {"input": 5.0,  "output": 25.0},

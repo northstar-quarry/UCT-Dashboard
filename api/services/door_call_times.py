@@ -15,6 +15,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from api.services import door_speed
+
 logger = logging.getLogger(__name__)
 
 _ROWS: "contextvars.ContextVar[Optional[List[Dict[str, Any]]]]" = contextvars.ContextVar("door_call_times", default=None)
@@ -82,7 +84,9 @@ def timed(call: Callable[..., Any]) -> Callable[..., Any]:
                                  "first_s": round(first - started, 1) if first is not None else None,
                                  "out": count("output_tokens"), "cache_read": count("cache_read_input_tokens"),
                                  "cache_new": count("cache_creation_input_tokens"), "cut": failed is not None,
-                                 "end": _why(failed) if failed is not None else str(getattr(msg, "stop_reason", None) or "?")[:24]})
+                                 "end": _why(failed) if failed is not None else str(getattr(msg, "stop_reason", None) or "?")[:24],
+                                 # (2026-12-12) the speed the API reports it ran at (`usage.speed`), None when it says none
+                                 "speed": door_speed.used(msg)})
             except Exception:                          # noqa: BLE001 -- a measurement never breaks a turn
                 logger.debug("[door-call-times] failed", exc_info=True)
     return send
