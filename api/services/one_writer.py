@@ -1,5 +1,5 @@
-"""ONE WRITER FOR CLOSED BARS, SLICE 1 (2026-12-12; docs/charts/one-writer.md). Two flags, both OFF by default:
-ONE_WRITER_PUBLISH = 0 | 1 (the worker) and ONE_WRITER_INSTALL = 0 | dry (bars-api).
+"""ONE WRITER FOR CLOSED BARS (2026-12-12; docs/charts/one-writer.md). Two flags, both OFF by default:
+ONE_WRITER_PUBLISH = 0 | 1 (the worker) and ONE_WRITER_INSTALL = 0 | dry | 1 (bars-api).
 
 WHY. The device packs are built from the worker's bars.db; `/api/bars` answers from bars-api's. Each store has its own
 writers, so a closed bar can differ between them, and a device then paints the pack's bar and repaints the server's
@@ -7,24 +7,33 @@ writers, so a closed bar can differ between them, and a device then paints the p
 structural fix: for a closed bar a device can paint from a pack, the WORKER's row is the only row. bars-api installs
 the rows the packs were built from instead of keeping its own.
 
-THIS SLICE: the transport and the measurement. Nothing is written to either store.
-  * THE WORKER PUBLISHES (`publish_due`, from the seed loop right after the build, before the share steps write
-    anything): for each published intraday pack (`tfs()`, default 5 / 15 / 30 / 60; main and ext), the worker's RAW
-    stored rows of every symbol the pack holds, over the regular-session windows of the newest `sessions()` sessions
-    through the build's as-of session (default 1). These are the rows the pack was built from: the pack is these rows
-    through `bars_fetch._fmt_sqlite_bars`, and bars-api serves its rows through the same call. One gzipped NDJSON
-    object per timeframe (`KEY`: one line `[SYM, [[ts, o, h, l, c, v], ...]]` per symbol, streamed through a file:
-    memory stays one symbol), then `INDEX_KEY` LAST (a reader never sees an index naming a missing object). Once a
-    build (`one_writer_published.json`). Zero provider calls; read only.
-  * BARS-API MEASURES (`install_step`, from the settle loop after the pack reconcile; the leader only, outside
-    09:25-16:05 ET on a trading day, in its own thread): the index once a build, each object checked against its sha256,
-    every row compared with bars-api's stored row at the same key, and every bars-api row inside the object's windows
-    that the object lacks. Counted: `same` (prices to 4 decimals, volume to the share), `differs`, `flagged` (of
-    `differs`, past pack_reconcile's own noise floor, `_differs`: the number the reconcile reports), `missing` (no row at
-    bars-api), `extra` (a bars-api row the worker does not hold). THE PROOF of one writer: differs + missing + extra = 0.
-    `dry` writes `one_writer_install_dry.json` (the counts per timeframe, the 500 largest volume differences: a heap,
-    so memory stays bounded whatever the backlog) and one log line. Read only: slice 2 makes `1` write the rows.
-    ONE_WRITER_INSTALL=1 is read as `dry` until then (logged).
+THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
+  * THE WORKER PUBLISHES (slice 1; `publish_due`, from the seed loop right after the build, before the share steps
+    write anything): for each published pack of `tfs()` (default 5 / 15 / 30 / 60; 1 and D on request; main and ext),
+    the worker's RAW stored rows of every symbol the pack holds, over the regular-session windows of the newest
+    `sessions()` sessions through the build's as-of session (default 1; D: those sessions' date keys). These are the
+    rows the pack was built from: the pack is these rows through `bars_fetch._fmt_sqlite_bars`, and bars-api serves its
+    rows through the same call. One gzipped NDJSON object per timeframe (`KEY`: one line `[SYM, [[ts, o, h, l, c, v],
+    ...]]` per symbol, streamed through a file: memory stays one symbol), then `INDEX_KEY` LAST (a reader never sees an
+    index naming a missing object). Once a build (`one_writer_published.json`). Zero provider calls; read only.
+  * BARS-API MEASURES (slice 1, `dry`) AND INSTALLS (slice 2, `1`) (`install_step`, from the settle loop after the pack
+    reconcile; the leader only, outside 09:25-16:05 ET on a trading day, in its own thread): the index once a build,
+    each object checked against its sha256, every row compared with bars-api's stored row at the same key, and every
+    bars-api row inside the object's windows that the object lacks. Counted: `same` (prices to 4 decimals, volume to
+    the share), `differs`, `flagged` (of `differs`, past pack_reconcile's own noise floor, `_differs`: the number the
+    reconcile reports), `missing` (no row at bars-api), `extra` (a bars-api row the worker does not hold), `repaired`
+    (only a wick bars-api's spike repair removed: bars-api's high / low stand, as in pack_reconcile's own apply), `basis`
+    (open or close beyond `spike_share.BASIS_TOL`: another split basis; a symbol with one is never written, so a series
+    never mixes two bases: the split repair's to settle). THE PROOF of one writer: differs + missing + extra + basis = 0.
+      `dry`: read only; `one_writer_install_dry.json` (the counts per timeframe, the 500 largest volume differences: a
+      heap, so memory stays bounded whatever the backlog) and one log line `[one-writer] install dry {...}`.
+      `1`: the same measurement (`before`), then, for each 5m / 15m / 30m / 60m object whose (differs + missing) share
+      is at most ONE_WRITER_INSTALL_MAX_PCT (default 20; above it the timeframe is REFUSED whole, an ERROR line), the
+      differing and missing rows are written: undo log first (reseal_backfill, reason `one-writer`), one `put_bars` per
+      series at the install instant, the served caches cleared. An extra row is NEVER deleted: it is published as a
+      proposal (`PROPOSALS_KEY`) for the worker to re-read. Then the measurement again (`after`: differs + missing = 0
+      on every installed timeframe). `1` waits out the settle and the pack reconcile, and installs only the index of
+      the build devices hold now. 1m and D are measured, never written. `undo()` puts an install back.
 """
 from __future__ import annotations
 
@@ -51,13 +60,30 @@ INDEX_KEY = "one-writer/index.json"
 #: the manifest devices read (`ffseed.PREFIX`/latest.json; bars-api never imports ffseed)
 MAIN_MANIFEST = "ffseed/latest.json"
 INTRADAY_TFS = ("1", "5", "15", "30", "60")
+#: the timeframes an object may carry (ONE_WRITER_TFS); D's windows are its date keys
+ALL_TFS = INTRADAY_TFS + ("D",)
 TFS_DEFAULT = ("5", "15", "30", "60")
+#: what `1` WRITES; the others (1m: the live store's 1m lock; D: the corrections door, W / M derived from it) are
+#: measured only, in every mode
+WRITE_TFS = ("5", "15", "30", "60")
 SESSIONS_MAX = 60
 LOG_BARS = 20
 TOP_FILE = 500
 _PUBLISHED_FILE = "one_writer_published.json"
 _INSTALL_DONE_FILE = "one_writer_install_done.json"
 _INSTALL_DRY_FILE = "one_writer_install_dry.json"
+#: the result of each mode's last run (bars-api's DATA_DIR)
+_INSTALL_FILE = {"dry": _INSTALL_DRY_FILE, "1": "one_writer_install_1.json"}
+#: (`1`) the installs `undo` can put back: {build, at, symbols}, the newest INSTALLS_KEEP
+_INSTALLS_FILE = "one_writer_installs.json"
+INSTALLS_KEEP = 14
+#: the undo log's reason for an install (reseal_backfill.reseal_changes)
+CORRECT_REASON = "one-writer"
+#: (`1`) bars-api's rows the worker does not hold, for the worker to re-read (never deleted here)
+PROPOSALS_KEY = "one-writer/proposals/{build}.json.gz"
+PROPOSALS_MAX = 100_000
+#: (`1`) a timeframe whose (differs + missing) share of the object's rows is above this is refused whole
+MAX_PCT_DEFAULT = 20.0
 #: on a trading day bars-api measures only outside 09:25-16:05 ET (never inside the session's writes)
 BUSY_FROM_MIN = 9 * 60 + 25
 BUSY_UNTIL_MIN = 16 * 60 + 5
@@ -71,15 +97,23 @@ def publish_mode() -> str:
 
 
 def install_mode() -> str:
-    """"0" (off, the default) or "dry". "1" is read as "dry" in this slice. Read per call (bars-api)."""
+    """"0" (off, the default), "dry" (measure) or "1" (install). Read per call (bars-api)."""
     m = os.environ.get("ONE_WRITER_INSTALL", "0").strip().lower()
-    return "dry" if m in ("dry", "1") else "0"
+    return m if m in ("dry", "1") else "0"
+
+
+def max_pct() -> float:
+    """ONE_WRITER_INSTALL_MAX_PCT (default 20): the breaker of `1`, per timeframe."""
+    try:
+        return max(0.0, float(os.environ.get("ONE_WRITER_INSTALL_MAX_PCT", MAX_PCT_DEFAULT)))
+    except ValueError:
+        return MAX_PCT_DEFAULT
 
 
 def tfs() -> Tuple[str, ...]:
-    """ONE_WRITER_TFS (comma list of intraday timeframes), default 5,15,30,60."""
+    """ONE_WRITER_TFS (comma list of 1, 5, 15, 30, 60, D), default 5,15,30,60."""
     raw = os.environ.get("ONE_WRITER_TFS", "")
-    got = tuple(t.strip() for t in raw.split(",") if t.strip() in INTRADAY_TFS)
+    got = tuple(t.strip() for t in raw.split(",") if t.strip() in ALL_TFS)
     return got or TFS_DEFAULT
 
 
@@ -135,6 +169,18 @@ def session_windows(asof: date, n: int) -> List[List[int]]:
             out.append([int(lo), int(hi)])
         d -= timedelta(days=1)
     return sorted(out)
+
+
+def tf_windows(tf: str, sessions_: List[List[int]]) -> List[List[int]]:
+    """`tf`'s key windows for the session windows `sessions_`: the same windows intraday; for D, [ymd, ymd + 1) of each
+    session's ET day (daily rows are keyed YYYYMMDD)."""
+    if tf != "D":
+        return [list(w) for w in sessions_]
+    out = []
+    for lo, _hi in sessions_:
+        ymd = int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d"))
+        out.append([ymd, ymd + 1])
+    return out
 
 
 def _rows(c, sym: str, tf: str, windows: List[List[int]]) -> List[list]:
@@ -220,7 +266,8 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
             continue
         path = _data(f"one_writer_{tf}.ndjson.gz.tmp")
         try:
-            st = build_tf_object(conn, syms, tf, windows, path)
+            tw = tf_windows(tf, windows)
+            st = build_tf_object(conn, syms, tf, tw, path)
             with open(path, "rb") as f:
                 blob = f.read()
         finally:
@@ -233,7 +280,7 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
             log.warning("[one-writer] upload of %s refused: nothing published for build %s", key, build)
             return None
         idx["tfs"][tf] = dict(st, key=key, sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob),
-                              packed=len(syms))
+                              packed=len(syms), windows=tw)
         del blob
     if not idx["tfs"]:
         log.warning("[one-writer] build %s: no pack to publish rows for (%s)", build, idx["skipped"])
@@ -277,7 +324,7 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
         return None
 
 
-# ── bars-api: measure (slice 1), install (slice 2) ─────────────────────────────────────────────────────────────────
+# ── bars-api: measure (`dry`) and install (`1`) ───────────────────────────────────────────────────────────────────
 
 def _lines(blob: bytes) -> Iterator[Tuple[str, List[list]]]:
     with gzip.GzipFile(fileobj=io.BytesIO(blob), mode="rb") as gz:
@@ -292,6 +339,23 @@ def _same(a: list, r) -> bool:
     (`pack_reconcile._same4`'s rule)."""
     return (all(round(float(x), 4) == round(float(y), 4) for x, y in zip(a[1:5], r[1:5]))
             and int(a[5]) == int(r[5] or 0))
+
+
+def _bar(a: list) -> dict:
+    return {"t": int(a[0]), "o": float(a[1]), "h": float(a[2]), "l": float(a[3]), "c": float(a[4]), "v": int(a[5])}
+
+
+def _kept_hl(sym: str, tf: str, a: list, r) -> list:
+    """(as pack_reconcile's self-correction and the worker's settle-share apply do) a key bars-api's spike repair changed
+    keeps bars-api's high / low over the worker's wick: high = max(ours, open, close), low = min(ours, open, close).
+    The worker gets that repair through `spike_share` after its build, so the next object carries it too."""
+    if r is None or tf not in INTRADAY_TFS or None in r[2:4]:
+        return a
+    from api.services import settle_share
+    if not settle_share._spike_repaired(sym, tf, int(a[0])):
+        return a
+    o, c = float(a[1]), float(a[4])
+    return [a[0], a[1], max(float(r[2]), o, c), min(float(r[3]), o, c), a[4], a[5]]
 
 
 class Top:
@@ -313,20 +377,63 @@ class Top:
         return [x for _a, _s, x in sorted(self.heap, key=lambda i: i[:2], reverse=True)]
 
 
-def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None,
-               diffs: Optional[Top] = None) -> Tuple[dict, Top]:
+class Stop(Exception):
+    """The install cannot go on (the undo log is full): nothing more is written this pass."""
+
+
+def _invalidate(sym: str, tf: str) -> None:
+    """The served copies of a series this install changed (`intraday_split_heal._invalidate_served_caches`' pattern):
+    the disk JSON and THIS process's memory entries. Another worker process's memory entries end with their TTL
+    (5-10 s intraday)."""
+    try:
+        from api.services import bars_disk_cache as _disk
+        _disk.delete(sym, tf)
+    except Exception:  # noqa: BLE001 - a stale disk JSON is re-validated on read anyway
+        pass
+    try:
+        from api.services.cache import cache as _mem
+        _mem.delete_prefix(f"bars_{sym}_")
+        _mem.delete_prefix(f"histfull_{sym}_")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _write(sym: str, tf: str, held: Dict[int, list], out: List[list], at: float) -> int:
+    """bars-api's rows of (sym, tf) at `out`'s keys made the worker's: the undo log FIRST (`reseal_backfill`, reason
+    `CORRECT_REASON`; a key bars-api lacked logs as an insert, so a restore deletes it), then ONE `put_bars` at the install
+    instant (newer than any seal bars-api holds, so no row is dropped as stale), then the served caches. The rows put."""
+    from api.services import bars_sqlite
+    from api.services import reseal_backfill as _rb
+    try:
+        _rb._log_changes(sym, tf, {t: tuple(r) for t, r in held.items()}, [int(a[0]) for a in out], CORRECT_REASON)
+    except _rb.UndoLogFull as e:
+        raise Stop(str(e)) from e
+    n = int(bars_sqlite.put_bars(sym, tf, [_bar(a) for a in out], checked_at=at) or 0)
+    _invalidate(sym, tf)
+    return n
+
+
+def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, diffs: Optional[Top] = None,
+               write_at: Optional[float] = None, proposals: Optional[list] = None,
+               written: Optional[set] = None) -> Tuple[dict, Top]:
     """bars-api's store against one closed-rows object: (counts, the largest differing rows as {sym, tf, t, worker, ours,
-    dv, flagged}). READ ONLY."""
+    dv, flagged}). With `write_at` (`1`, a WRITE_TFS timeframe): each symbol's differing and missing rows are written
+    (`_write`) and the symbol added to `written`; a row bars-api holds that the worker does not (`extra`) is NEVER
+    deleted: it goes to `proposals` (the worker re-reads that session). Without it: READ ONLY."""
     from api.services import bars_sqlite
     from api.services import pack_reconcile as pr
-    st = {"symbols": 0, "rows": 0, "same": 0, "differs": 0, "flagged": 0, "missing": 0, "extra": 0}
+    from api.services import spike_share
+    st = {"symbols": 0, "rows": 0, "same": 0, "differs": 0, "flagged": 0, "missing": 0, "extra": 0, "repaired": 0,
+          "basis": 0}
+    if write_at is not None:
+        st.update(written=0, rejected=0, basis_symbols=0)
     diffs = diffs if diffs is not None else Top()
     for sym, rows in _lines(blob):
         st["symbols"] += 1
         # `conn` None: this thread's CURRENT connection at every symbol (a snapshot swap mid-run replaces it: #5034's
         # fix in pack_reconcile.arbitrate)
         held = {r[0]: r for r in _rows(conn or bars_sqlite._conn(), sym, tf, windows)}
-        seen = set()
+        seen, out, basis = set(), [], False
         for a in rows:
             st["rows"] += 1
             t = int(a[0])
@@ -334,21 +441,42 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None,
             r = held.get(t)
             if r is None:
                 st["missing"] += 1
+                out.append(a)
                 diffs.append({"sym": sym, "tf": tf, "t": t, "worker": a, "ours": None, "dv": int(a[5]), "flagged": True})
                 continue
             if _same(a, r):
                 st["same"] += 1
                 continue
+            k = _kept_hl(sym, tf, a, r)
+            if k is not a and _same(k, r):
+                st["repaired"] += 1          # only the wick bars-api's spike repair removed: bars-api's stands
+                continue
+            if not (spike_share._near(a[1], r[1]) and spike_share._near(a[4], r[4])):
+                st["basis"] += 1             # open or close beyond BASIS_TOL: another split basis (pack_reconcile's rule)
+                basis = True
+                diffs.append({"sym": sym, "tf": tf, "t": t, "worker": a, "ours": list(r),
+                              "dv": int(r[5] or 0) - int(a[5]), "flagged": False, "basis": True})
+                continue
             st["differs"] += 1
             flagged = pr._differs(r[4], r[5], a[4], a[5])
             st["flagged"] += 1 if flagged else 0
+            out.append(k)
             diffs.append({"sym": sym, "tf": tf, "t": t, "worker": a, "ours": list(r), "dv": int(r[5] or 0) - int(a[5]),
                           "flagged": flagged})
-        extra = [t for t in held if t not in seen]
-        st["extra"] += len(extra)
-        for t in extra:
+        for t in (t for t in held if t not in seen):
+            st["extra"] += 1
             diffs.append({"sym": sym, "tf": tf, "t": t, "worker": None, "ours": list(held[t]), "dv": int(held[t][5] or 0),
                           "flagged": True})
+            if proposals is not None and len(proposals) < PROPOSALS_MAX:
+                proposals.append([sym, tf, t, list(held[t])])
+        if write_at is not None and out and basis:
+            st["basis_symbols"] += 1         # ONE series never holds two bases: nothing of this symbol is written
+        elif write_at is not None and out:
+            n = _write(sym, tf, held, out, write_at)
+            st["written"] += n
+            st["rejected"] += len(out) - n
+            if written is not None:
+                written.add(sym)
     return st, diffs
 
 
@@ -358,14 +486,26 @@ def _busy(now: datetime) -> bool:
     return is_trading_day(now.date()) and BUSY_FROM_MIN <= mins < BUSY_UNTIL_MIN
 
 
+def _others_writing() -> Optional[str]:
+    """(`1`) Another writer of the same closed bars is running on bars-api: its rows and ours would interleave."""
+    from api.services import pack_reconcile as pr
+    if pr.settle_running():
+        return "settle"
+    if pr._running.is_set():
+        return "pack-reconcile"
+    return None
+
+
 _running = threading.Event()
 
 
-def install_step(now: Optional[datetime] = None, *, get=None, conn=None, background: bool = True) -> Optional[str]:
+def install_step(now: Optional[datetime] = None, *, get=None, put=None, conn=None,
+                 background: bool = True) -> Optional[str]:
     """bars-api, from the settle loop (`bars_live_store._settle_loop`, after the pack reconcile), every minute: when on,
-    the leader, outside the session's writes, and the published index not yet measured in this mode, `run_install` in
-    its own thread off the serving CPU. The build it started, or None. Off (the default): nothing is read. Never
-    raises."""
+    the leader, outside the session's writes, and the published index not yet done in this mode, `run_install` in
+    its own thread off the serving CPU. `1` also waits out the settle and the pack reconcile, and installs only the
+    index of the build devices hold now (`ffseed/latest.json`). The build it started, or None. Off (the default):
+    nothing is read. Never raises."""
     try:
         m = install_mode()
         if m == "0" or _running.is_set():
@@ -375,19 +515,25 @@ def install_step(now: Optional[datetime] = None, *, get=None, conn=None, backgro
             return None
         if _busy(now or datetime.now(_ET)):
             return None
+        if m == "1" and _others_writing():
+            return None
         if get is None:
             from api.services import data_sync
             if not data_sync.credentials_ok():
                 return None
-            get = data_sync.get_bytes
+            get, put = data_sync.get_bytes, put or data_sync.put_bytes
         idx = load_index(get)
         if idx is None or _read_json(_INSTALL_DONE_FILE).get(m) == idx["build"]:
             return None
+        if m == "1":
+            held = _manifest(get)
+            if held is None or str(held["build"]) != str(idx["build"]):
+                return None                   # not the build devices hold (yet, or any more): the next index is
         _running.set()
 
         def go():
             try:
-                run_install(idx, get=get, conn=conn)
+                run_install(idx, get=get, put=put, conn=conn, mode=m)
             finally:
                 _running.clear()
         if background:
@@ -414,42 +560,131 @@ def load_index(get) -> Optional[dict]:
     return idx if ok else None
 
 
-def run_install(idx: dict, *, get, conn=None) -> Optional[dict]:
-    """One index measured (`dry`): every object sha-checked and compared (`compare_tf`); the counts and the largest
-    differences to `_INSTALL_DRY_FILE`, the build marked done for the mode. An unreadable object marks nothing (the next
-    pass tries again). Never raises."""
-    m = install_mode()
+def _measure(idx: dict, blobs: Dict[str, bytes], *, conn=None, **kw) -> Tuple[dict, Top]:
+    out: Dict[str, dict] = {}
+    diffs = Top()
+    for tf in sorted(blobs):
+        e = idx["tfs"][tf]
+        windows = [[int(lo), int(hi)] for lo, hi in (e.get("windows") or idx["windows"])]
+        out[tf], _ = compare_tf(blobs[tf], tf, windows, conn=conn, diffs=diffs, **kw)
+    return out, diffs
+
+
+def _total(per_tf: Dict[str, dict]) -> dict:
+    keys = ("rows", "same", "differs", "flagged", "missing", "extra", "repaired", "basis", "written", "rejected",
+            "basis_symbols")
+    return {k: sum(int(st.get(k) or 0) for st in per_tf.values()) for k in keys if any(k in st for st in per_tf.values())}
+
+
+def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = None,
+                now: Optional[float] = None) -> Optional[dict]:
+    """One index. Every object sha-checked (an unreadable one marks nothing: the next pass tries again). Then:
+      * `before`: the measurement (READ ONLY), per timeframe and in total;
+      * `1` only: each WRITE_TFS timeframe whose (differs + missing) share of rows is at most `max_pct()` is installed
+        (`compare_tf(write_at=...)`, which reads every row again just before it writes); a timeframe above it is
+        REFUSED whole (`refused`, an ERROR line); bars-api's extra rows go to `PROPOSALS_KEY`; then `after`: the same
+        measurement again (the proof: differs + missing = 0 on every installed timeframe);
+    the result in `_INSTALL_FILE[mode]`, one log line, the largest differences logged; the build marked done for the
+    mode, and (`1`) the install recorded for `undo`. Never raises."""
+    m = mode or install_mode()
     try:
-        if os.environ.get("ONE_WRITER_INSTALL", "").strip() == "1":
-            log.warning("[one-writer] ONE_WRITER_INSTALL=1 is not built yet (slice 2): measuring only (dry)")
-        windows = [[int(lo), int(hi)] for lo, hi in idx["windows"]]
-        out = {"mode": m, "build": idx["build"], "asof": idx.get("asof"), "tfs": {}, "unreadable": []}
-        diffs = Top()
-        t0 = time.monotonic()
+        out = {"mode": m, "build": idx["build"], "asof": idx.get("asof"), "unreadable": []}
+        blobs: Dict[str, bytes] = {}
         for tf, entry in sorted(idx["tfs"].items()):
             blob = get(entry.get("key") or "")
             if not blob or hashlib.sha256(blob).hexdigest() != entry.get("sha256"):
                 out["unreadable"].append(tf)
-                continue
-            out["tfs"][tf], _ = compare_tf(blob, tf, windows, conn=conn, diffs=diffs)
-            del blob
+            else:
+                blobs[tf] = blob
         if out["unreadable"]:
             log.warning("[one-writer] install %s build %s: objects unreadable %s (tried again next pass)", m,
                         idx["build"], out["unreadable"])
             return out
+        t0 = time.monotonic()
+        before, diffs = _measure(idx, blobs, conn=conn)
+        out.update(tfs=before, total=_total(before))
+        if m == "1":
+            at = float(now if now is not None else time.time())
+            cap = max_pct()
+            ok, refused = {}, {}
+            for tf, st in before.items():
+                pct = 100.0 * (st["differs"] + st["missing"]) / max(1, st["rows"])
+                if tf not in WRITE_TFS:
+                    continue
+                if pct > cap:
+                    refused[tf] = round(pct, 2)
+                else:
+                    ok[tf] = blobs[tf]
+            written: set = set()
+            proposals: list = []
+            installed: Dict[str, dict] = {}
+            stopped = None
+            try:
+                for tf in sorted(ok):
+                    e = idx["tfs"][tf]
+                    windows = [[int(lo), int(hi)] for lo, hi in (e.get("windows") or idx["windows"])]
+                    installed[tf], _ = compare_tf(ok[tf], tf, windows, conn=conn, write_at=at, proposals=proposals,
+                                                  written=written)
+            except Stop as e:
+                stopped = str(e)
+            after, _ = _measure(idx, {tf: blobs[tf] for tf in installed}, conn=conn)
+            out.update(at=at, max_pct=cap, refused=refused, stopped=stopped, installed=installed,
+                       installed_total=_total(installed), after=_total(after), symbols_written=len(written))
+            out["proposals"] = len(proposals)
+            if proposals and put is not None:
+                body = json.dumps({"build": idx["build"], "at": at, "extra": proposals}, separators=(",", ":"))
+                out["proposals_published"] = bool(put(PROPOSALS_KEY.format(build=idx["build"]),
+                                                      gzip.compress(body.encode("ascii"), 6, mtime=0),
+                                                      "application/gzip"))
+            if written:
+                hist = _read_json(_INSTALLS_FILE).get("installs") or []
+                hist = (hist + [{"build": idx["build"], "at": at, "symbols": sorted(written)}])[-INSTALLS_KEEP:]
+                _write_json(_INSTALLS_FILE, {"installs": hist})
+            if refused:
+                log.error("[one-writer] install 1 build %s REFUSED %s: (differs + missing) above %s%% of the rows; "
+                          "nothing written for them", idx["build"], refused, cap)
+            if stopped:
+                log.error("[one-writer] install 1 build %s stopped: %s", idx["build"], stopped)
         out["ms"] = int((time.monotonic() - t0) * 1000)
-        out["total"] = {k: sum(st[k] for st in out["tfs"].values())
-                        for k in ("rows", "same", "differs", "flagged", "missing", "extra")}
         top = diffs.largest()
-        _write_json(_INSTALL_DRY_FILE, {"stats": out, "diffs": top, "diffs_total": diffs.seq})
-        done = _read_json(_INSTALL_DONE_FILE)
-        done[m] = idx["build"]
-        _write_json(_INSTALL_DONE_FILE, done)
-        log.warning("[one-writer] install %s %s", m, json.dumps(out, sort_keys=True))
+        _write_json(_INSTALL_FILE[m], {"stats": out, "diffs": top, "diffs_total": diffs.seq})
+        if not out.get("stopped"):
+            done = _read_json(_INSTALL_DONE_FILE)
+            done[m] = idx["build"]
+            _write_json(_INSTALL_DONE_FILE, done)
+        log.warning("[one-writer] install %s %s", m, json.dumps({k: v for k, v in out.items() if k != "installed"},
+                                                                 sort_keys=True))
         for x in top[:LOG_BARS]:
             log.warning("[one-writer] install %s %s tf=%s t=%s worker %s ours %s (volume %+d)", m, x["sym"], x["tf"],
-                        _et(x["t"]), x["worker"], x["ours"], x["dv"])
+                        _et(x["t"]) if x["tf"] != "D" else x["t"], x["worker"], x["ours"], x["dv"])
         return out
     except Exception:  # noqa: BLE001 - the next pass tries again
         log.exception("[one-writer] install run failed")
         return None
+
+
+def undo(build: Optional[str] = None) -> dict:
+    """THE OFF SWITCH'S SECOND HALF (`1`): put back every row the install of `build` (default: the newest) changed, with
+    `reseal_backfill.restore_changes(sym, since=<its instant>)` (each key's row before its first change since then;
+    refused while a reseal, cleanup or settle runs), and clear the served caches. Run it on bars-api's leader (Railway
+    ssh: `python -c "from api.services import one_writer as o; print(o.undo())"`) after ONE_WRITER_INSTALL=0.
+    {build, at, restored: {sym: {tf: n}}, skipped: {sym: [...]}, refused: {sym: why}}."""
+    from api.services import reseal_backfill as _rb
+    hist = _read_json(_INSTALLS_FILE).get("installs") or []
+    it = next((h for h in reversed(hist) if build is None or str(h.get("build")) == str(build)), None)
+    if it is None:
+        return {"build": build, "error": "no install recorded"}
+    res = {"build": it["build"], "at": it["at"], "restored": {}, "skipped": {}, "refused": {}}
+    for sym in it.get("symbols") or ():
+        r = _rb.restore_changes(sym, since=float(it["at"]))
+        if r.get("refused"):
+            res["refused"][sym] = r["refused"]
+            continue
+        res["restored"][sym] = r.get("restored") or {}
+        if r.get("skipped"):
+            res["skipped"][sym] = r["skipped"]
+        for tf in WRITE_TFS:
+            _invalidate(sym, tf)
+    log.warning("[one-writer] undo of %s at %s: %d symbols restored, %d refused", it["build"], it["at"],
+                len(res["restored"]), len(res["refused"]))
+    return res

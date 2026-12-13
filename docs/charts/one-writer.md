@@ -73,25 +73,44 @@ late-volume and vendor checks become **proposers**: what they find goes to the w
 
 | # | Slice | Size | Flag |
 |---|---|---|---|
-| 1 | **(this PR)** The worker publishes the raw rows its packs were built from (`one-writer/<build>/<tf>.ndjson.gz`, index last). bars-api measures its store against them: same / differs / flagged / missing / extra, no writes. | S | `ONE_WRITER_PUBLISH` (worker), `ONE_WRITER_INSTALL=dry` (bars-api) |
-| 2 | **Install.** `ONE_WRITER_INSTALL=1` writes the differing and missing rows. Undo log first (`reseal_backfill._log_changes`, reason `one-writer`), then `put_bars` at the install instant, then the served caches cleared (`intraday_split_heal._invalidate_served_caches` pattern). Extra rows go back to the worker as a proposal (it re-reads that session); they are not deleted. | M | same |
+| 1 | **(#5120)** The worker publishes the raw rows its packs were built from (`one-writer/<build>/<tf>.ndjson.gz`, index last). bars-api measures its store against them: same / differs / flagged / missing / extra, no writes. | S | `ONE_WRITER_PUBLISH` (worker), `ONE_WRITER_INSTALL=dry` (bars-api) |
+| 2 | **(PR after #5120)** **Install.** `ONE_WRITER_INSTALL=1` measures first (`before`). It then installs each 5m / 15m / 30m / 60m object whose (differs + missing) share is within `ONE_WRITER_INSTALL_MAX_PCT` (default 20; above that the timeframe is refused whole). Undo log first (`reseal_backfill`, reason `one-writer`), then one `put_bars` per series at the install instant, then the served caches are cleared, then it measures again (`after`). An extra row is never deleted: it goes to `one-writer/proposals/<build>.json.gz`. A spike-repaired wick stays bars-api's. A symbol on another split basis is never written. It waits for the settle and the pack reconcile to finish, and installs only the build devices hold. D can be published and measured (`ONE_WRITER_TFS=...,D`); 1m and D are never written. | M | `ONE_WRITER_INSTALL`, `ONE_WRITER_INSTALL_MAX_PCT` |
 | 3 | **Yield.** bars-api keeps `authority_through` per (symbol, tf). One door in the write path drops a closed write at or before it and records it as a proposal. Covers settle, re-heal, late volume, vendor check, own wicks, request heals, the merge correct and `_correct_bars_api`. It goes in the ONE door, never in each writer. Needs #5111's bars_sqlite work landed first. | L | `ONE_WRITER_YIELD` |
 | 4 | **Depth and history.** `ONE_WRITER_SESSIONS` up to the pack depth (5m about 13 sessions, 15m about 38, 30m about 77, 60m about 143), sharded by symbol over nights for the backlog. Then, each night, every older bar the build's delta changed (`ffseed_delta`). | M | `ONE_WRITER_SESSIONS`, a shard knob |
-| 5 | **1m, extended-hours packs and D.** `ffseed_eth` publishes its own object after its publish, over full extended windows. D goes through the corrections door on both sides. | M | `ONE_WRITER_TFS` |
+| 5 | **1m, extended-hours packs and D writes.** `ffseed_eth` publishes its own object after its publish, over full extended windows. 1m installs need the live store's 1m lock. D installs need the corrections door and W / M re-derived. Measuring D is already in slice 2. | M | `ONE_WRITER_TFS` |
 | 6 | **Retire.** Pack reconcile arbitration goes off for packed keys after 5 trading days at 0. The settle share stays as the proposal path. | S | `PACK_RECONCILE` |
 
 ## 4. Off switch
 
 Every flag is read per call; `0` (the default) reads nothing.
 - `ONE_WRITER_PUBLISH=0` on the worker: no objects.
-- `ONE_WRITER_INSTALL=0` on bars-api: nothing read or written. From slice 2, `reseal_backfill.restore_changes` with
-  reason `one-writer` undoes the installs.
+- `ONE_WRITER_INSTALL=0` on bars-api: nothing read or written. Then on bars-api's leader (Railway ssh):
+  `python -c "from api.services import one_writer as o; print(o.undo())"`. This puts the newest install back
+  (`undo("<build>")` for an older one, up to 14 kept in `one_writer_installs.json`) through
+  `reseal_backfill.restore_changes`, and clears the caches.
 - `ONE_WRITER_YIELD=0` (slice 3): every bars-api writer writes again, as today.
 
 ## 5. How we prove equality
 
+**Reading a night** (bars-api, `ONE_WRITER_INSTALL=dry`):
+- The worker logs `[one-writer] published build <B> asof <D>: {tf: {packed, symbols, rows, bytes}}`.
+- bars-api then logs `[one-writer] install dry {...}`. The same numbers, plus the 500 largest differences, are in
+  `$DATA_DIR/one_writer_install_dry.json`.
+
+**Safe to flip to `1` when all of these hold:**
+- The `dry` line's `build` is the one in `ffseed/latest.json`, and `unreadable` is `[]`.
+- Each of 5 / 15 / 30 / 60 has `rows > 0`, and `symbols` is close to the index's `packed`.
+- (differs + missing) / rows is well under 20% for every timeframe. Above that, `1` refuses the timeframe anyway.
+- `basis` is a small count: it is the split repair's problem, and those symbols are skipped.
+- The 20 logged differences are volume or a close within a tick, on the same basis. They should not be wholesale
+  price changes.
+
+After the flip, the next `install 1` line shows `after.differs + after.missing = 0`, and the next night's `dry`-style
+`before` counts fall to the new session's drift only.
+
 - Each night bars-api logs `[one-writer] install dry {...}`, and `one_writer_install_dry.json` in its DATA_DIR holds the
-  same numbers. The strict proof is `differs + missing + extra = 0` over every installed key. `flagged` is the same
+  same numbers. The strict proof is `differs + missing + extra + basis = 0` over every installed key (`repaired` is
+  a wick bars-api's spike repair removed, kept on purpose). `flagged` is the same
   noise floor the pack reconcile uses, so the two numbers line up.
 - The pack reconcile keeps comparing every packed key every night. Its `flagged` count after arbitration must go to 0
   (ROADMAP-100 exit criterion 3, five trading days in a row).

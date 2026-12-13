@@ -59,6 +59,8 @@ def _rth(rows):
 #: AAA / BBB are in every main pack, EXT only in the ext 5m pack, OUT is stored and in no pack
 WORLD = {s: _series(_fives(MON, i) + _fives(TUE, i + 1)) for i, s in enumerate(("AAA", "BBB", "EXT", "OUT"))}
 MAIN, EXT = ("AAA", "BBB"), ("EXT",)
+DAILY = {s: [{"t": d, "o": 40.0 + i, "h": 41.0 + i, "l": 39.0 + i, "c": 40.5 + i, "v": 1_000_000 + i}
+             for d in ("2026-12-07", "2026-12-08")] for i, s in enumerate(MAIN)}
 
 
 def _use(sq, path):
@@ -103,9 +105,21 @@ def _io(r2, order=None, refuse=()):
     return r2.get, put
 
 
-def _packs(r2, build="B1"):
+def _load_daily(sq, daily=None):
+    for sym, rows in (daily or DAILY).items():
+        sq.put_bars(sym, "D", rows, date_tf=True)
+
+
+def _packs(r2, build="B1", daily=False):
     """The packs devices hold (regular hours), and `ffseed/latest.json` naming them."""
     m = {"kind": fmt.KIND, "build": build, "asof": ASOF, "tfs": {}, "ext": {}}
+    if daily:
+        pb = fmt.PackBuilder("D", asof=ASOF, build=build, depth=10_000)
+        for s in MAIN:
+            pb.add_served(s, [dict(b) for b in DAILY[s]])
+        data = pb.finish()
+        r2[f"ffseed/{build}/D.ffs"] = data
+        m["tfs"]["D"] = {"key": f"ffseed/{build}/D.ffs", "sha256": hashlib.sha256(data).hexdigest()}
     for tf in ("5", "15", "30", "60"):
         for where, syms in (("tfs", MAIN), ("ext", EXT)):
             if where == "ext" and tf != "5":
@@ -227,16 +241,26 @@ def test_the_seed_loop_publishes_right_after_the_build(sq, monkeypatch):
 
 # ── bars-api measures ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def _measured(sq, r2, tmp_path, monkeypatch, *, skip_worker=(), skip_bars_api=(), tweak=None, mode="dry"):
+def _setup(sq, r2, tmp_path, monkeypatch, *, skip_worker=(), skip_bars_api=(), tweak=None, daily=None):
+    """The worker's store and packs, its publish, then bars-api's store (the active one on return)."""
     monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
     _load(sq, WORLD, skip=skip_worker)
-    _packs(r2)
+    if daily is not None:
+        _load_daily(sq)
+    _packs(r2, daily=daily is not None)
     idx = _publish(sq, r2)
     assert idx
     _use(sq, tmp_path / "bars-api.db")
     _load(sq, WORLD, skip=skip_bars_api)
+    if daily is not None:
+        _load_daily(sq, daily)
     if tweak:
         tweak(sq)
+    return idx
+
+
+def _measured(sq, r2, tmp_path, monkeypatch, *, mode="dry", **kw):
+    _setup(sq, r2, tmp_path, monkeypatch, **kw)
     monkeypatch.setenv("ONE_WRITER_INSTALL", mode)
     before = _all_rows(sq)
     assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1"
@@ -306,10 +330,143 @@ def test_bars_api_never_measures_inside_the_session_nor_on_a_follower(sq, r2, mo
     assert asked == []
 
 
-def test_install_1_is_only_a_measurement_in_this_slice(sq, r2, tmp_path, monkeypatch):
+# ── bars-api installs (slice 2) ────────────────────────────────────────────────────────────────────────────────────
+
+BIG, ONE, GONE, EXTRA = _ts(TUE, 10, 30), _ts(TUE, 11, 0), _ts(TUE, 12, 0), _ts(TUE, 14, 0)
+
+
+def _differ(s):
+    """bars-api's own rows: AAA's 5m 10:30 +4,500, BBB's 5m 11:00 +1 share."""
+    s.put_bars("AAA", "5", [dict(b, v=b["v"] + 4500) for b in WORLD["AAA"]["5"] if b["t"] == BIG])
+    s.put_bars("BBB", "5", [dict(b, v=b["v"] + 1) for b in WORLD["BBB"]["5"] if b["t"] == ONE])
+
+
+DIFFER = dict(tweak=_differ, skip_bars_api={("BBB", "15", GONE)}, skip_worker={("AAA", "30", EXTRA)})
+
+
+def _row(sq, sym, tf, t):
+    r = sq._conn().execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts=?", (sym, tf, t)).fetchone()
+    return None if r is None else list(r)
+
+
+def _worker_row(sym, tf, t):
+    b = next(b for b in WORLD[sym][tf] if b["t"] == t)
+    return [b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]]
+
+
+def _install(sq, r2, monkeypatch, *, expect="B1"):
     monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
-    assert ow.install_mode() == "dry"
-    big = _ts(TUE, 10, 30)
-    got = _measured(sq, r2, tmp_path, monkeypatch, mode="1", tweak=lambda s: s.put_bars(
-        "AAA", "5", [dict(b, v=b["v"] + 4500) for b in WORLD["AAA"]["5"] if b["t"] == big]))
-    assert got["stats"]["mode"] == "dry" and got["stats"]["total"]["flagged"] == 1
+    get, put = _io(r2)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == expect
+    path = Path(os.environ["DATA_DIR"]) / ow._INSTALL_FILE["1"]
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def test_install_1_makes_bars_apis_rows_the_workers_and_never_deletes_one(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    extra_row = _row(sq, "AAA", "30", EXTRA)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["total"]["differs"] == 2 and got["total"]["missing"] == 1 and got["total"]["extra"] == 1, "before"
+    assert got["installed_total"]["written"] == 3 and got["refused"] == {} and got["stopped"] is None
+    assert got["after"]["differs"] + got["after"]["missing"] == 0, "the proof, measured right after the writes"
+    assert got["after"]["extra"] == 1
+    for sym, tf, t in (("AAA", "5", BIG), ("BBB", "5", ONE), ("BBB", "15", GONE)):
+        assert _row(sq, sym, tf, t) == _worker_row(sym, tf, t), f"{sym} {tf}: the worker's row"
+    assert _row(sq, "AAA", "30", EXTRA) == extra_row, "a row the worker lacks is NEVER deleted"
+    prop = json.loads(gzip.decompress(r2[ow.PROPOSALS_KEY.format(build="B1")]))
+    assert prop["extra"] == [["AAA", "30", EXTRA, extra_row]] and got["proposals_published"] is True
+    logged = sq._conn().execute("SELECT sym, tf, ts, reason FROM reseal_changes ORDER BY 1, 2, 3").fetchall()
+    assert logged == [("AAA", "5", BIG, "one-writer"), ("BBB", "15", GONE, "insert"), ("BBB", "5", ONE, "one-writer")], \
+        "the undo log first, every key (a key bars-api lacked as an insert)"
+    installs = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALLS_FILE).read_text())["installs"]
+    assert [(i["build"], i["symbols"]) for i in installs] == [("B1", ["AAA", "BBB"])]
+    # once a build; the measurement next night reads zero
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "dry")
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1"
+    tot = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALL_DRY_FILE).read_text())["stats"]["total"]
+    assert tot["differs"] + tot["missing"] == 0 and tot["extra"] == 1
+
+
+def test_undo_puts_bars_apis_rows_back(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    before = _all_rows(sq)
+    _install(sq, r2, monkeypatch)
+    assert _all_rows(sq) != before
+    res = ow.undo()
+    assert res["build"] == "B1" and sorted(res["restored"]) == ["AAA", "BBB"] and res["refused"] == {}
+    assert _all_rows(sq) == before, "every row as it was, the inserted one deleted"
+
+
+def test_the_breaker_refuses_a_timeframe_too_far_from_the_workers(sq, r2, tmp_path, monkeypatch):
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    monkeypatch.setenv("ONE_WRITER_INSTALL_MAX_PCT", "0.5")    # 5m: 2 of 234 rows differ (0.85%); 15m: 1 of 52 (1.9%)
+    before5, before15 = _row(sq, "AAA", "5", BIG), _row(sq, "BBB", "15", GONE)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert sorted(got["refused"]) == ["15", "5"]
+    assert before15 is None
+    assert _row(sq, "AAA", "5", BIG) == before5 and _row(sq, "BBB", "15", GONE) is None
+    assert got["installed_total"].get("written", 0) == 0
+
+
+def test_install_waits_for_the_build_devices_hold_the_settle_and_the_reconcile(sq, r2, tmp_path, monkeypatch):
+    from api.services import pack_reconcile as pr
+    _setup(sq, r2, tmp_path, monkeypatch, **DIFFER)
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
+    before = _all_rows(sq)
+    held = json.loads(r2[ow.MAIN_MANIFEST])
+    r2[ow.MAIN_MANIFEST] = json.dumps(dict(held, build="B2")).encode()       # devices hold a newer build
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    r2[ow.MAIN_MANIFEST] = json.dumps(held).encode()
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    pr._running.set()
+    try:
+        assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
+    finally:
+        pr._running.clear()
+    assert _all_rows(sq) == before
+    assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) == "B1" and _all_rows(sq) != before
+
+
+def test_a_wick_bars_apis_spike_repair_removed_stays_removed(sq, r2, tmp_path, monkeypatch):
+    from api.services import spike_repair
+    b = next(b for b in WORLD["AAA"]["5"] if b["t"] == BIG)
+
+    def repaired(s):
+        s.put_bars("AAA", "5", [dict(b, h=max(b["o"], b["c"]))])               # bars-api cut the wick
+        spike_repair.record_keys("AAA", "5", [BIG], float(_ts(TUE, 20, 30)))
+    _setup(sq, r2, tmp_path, monkeypatch, tweak=repaired)
+    mine = _row(sq, "AAA", "5", BIG)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["tfs"]["5"]["repaired"] == 1 and got["tfs"]["5"]["differs"] == 0
+    assert _row(sq, "AAA", "5", BIG) == mine
+
+
+def test_daily_is_measured_never_written(sq, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_TFS", "5,D")
+    theirs = {s: [dict(b, v=b["v"] + 50_000) if b["t"] == "2026-12-08" else b for b in rows] for s, rows in DAILY.items()}
+    idx = _setup(sq, r2, tmp_path, monkeypatch, daily=theirs)
+    assert idx["tfs"]["D"]["windows"] == [[20261208, 20261209]]
+    assert sorted(_object(r2, idx, "D")) == ["AAA", "BBB"]
+    assert _object(r2, idx, "D")["AAA"][0][0] == 20261208
+    before = _all_rows(sq)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert got["tfs"]["D"]["differs"] == 2 and got["tfs"]["D"]["flagged"] == 2
+    assert "D" not in got["installed"] and _all_rows(sq) == before
+
+
+def test_another_split_basis_is_counted_and_never_written(sq, r2, tmp_path, monkeypatch):
+    lo, hi = _ts(TUE, 9, 30), _ts(TUE, 16, 0)
+
+    def doubled(s):                                 # bars-api's BBB 5m on another basis (a split one side applied)
+        s.put_bars("BBB", "5", [dict(b, o=b["o"] * 2, h=b["h"] * 2, l=b["l"] * 2, c=b["c"] * 2)
+                                for b in WORLD["BBB"]["5"] if lo <= b["t"] < hi and b["t"] != GONE])
+    _setup(sq, r2, tmp_path, monkeypatch, tweak=doubled, skip_bars_api={("BBB", "5", GONE)})
+    before = _row(sq, "BBB", "5", ONE)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    st = got["installed"]["5"]
+    assert got["tfs"]["5"]["basis"] == 77 and got["tfs"]["5"]["missing"] == 1 and got["tfs"]["5"]["differs"] == 0
+    assert st["basis_symbols"] == 1 and st["written"] == 0
+    assert _row(sq, "BBB", "5", GONE) is None and _row(sq, "BBB", "5", ONE) == before, "one series, one basis"
