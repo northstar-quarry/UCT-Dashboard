@@ -3177,6 +3177,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       hidden: true,
       // `colourFor` (a colour column) or `ohlcFor` (a candle's price column): which output it holds.
       [tag]: outputIndex,
+      // ⭐ (2026-12-12) and so it has no colour or width SETTING of its own ("out4 colour" named a key no member knows):
+      // the row that draws with it keeps its settings. Written as themselves (`buildDefinition`), read back settingless
+      // when the saved indicator is reopened (`paletteInputs.isSettinglessColumn`).
+      settingless: true,
+      color: WITHHELD_COLOUR_INK,
+      width: 1,
     })
     return key
   }
