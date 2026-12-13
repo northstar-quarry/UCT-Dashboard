@@ -28,7 +28,7 @@
 
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
+import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender, registerPressChart } from './boardVisibility'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -805,6 +805,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   useEffect(() => {
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
+    // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_MAX_CHARTS) this chart is one a press on a row of its list pre-renders
+    // (the typed door below re-targets it in the press's task): counted while it holds its shadow on a shown board
+    const offPress = registerPressChart(() => (alive && heldRef.current && handles[bufRef.current.front]?.state === 'visible' ? frontSym : null))
     let pending = null
     let typedTimer = 0  // the re-plan at the expiry of the typed name the last plan was made under (one per widget)
     let starve = null   // the cancel of the starved re-target's plain commit (RETARGET_STARVE_MS), one per widget
@@ -966,7 +969,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       } else schedule()
     })
     return () => {
-      alive = false; clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; offPress(); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports

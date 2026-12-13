@@ -35,6 +35,7 @@ import {
   STREAM_WATCHDOG_MS, STREAM_WATCHDOG_TICK_MS, STREAM_RECONNECT_CAP_MS, LIVE_UI_CADENCE_MS,
 } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
+import { whenInputQuiet } from '../components/chart/boardVisibility'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -50,7 +51,9 @@ let _rebuildTimer = null
 let _lastActivityAt = -Infinity   // the last subscription change or reconnect (streamRebuildDelay.js)
 let _gathering = false            // the pending reconnect is a quiet pool's REBUILD_GATHER_MS wait
 let _watchdogTimer = null
-let _snapshot = { prices: {}, staleSymbols: new Set(), connected: false }
+let _snapshot = { prices: _streamPrices, staleSymbols: _staleSymbols, connected: false }
+let _told = _snapshot             // the snapshot the subscribers were last told of
+let _connTell = null              // the cancel of a connection-only tell waiting for input quiet
 
 function _allConnected() {
   return _buckets.length > 0 && _buckets.every(b => b.connected)
@@ -67,11 +70,34 @@ const PUBLISH_THROTTLE_MS = LIVE_UI_CADENCE_MS
 let _throttleTimer = null
 let _pendingPublish = false
 
+// ⚡ (2026-12-13, the normal-PC sweep: a resubscribe ran 40-112 ms inside switches, MOS typed 112 ms, SAP / S dates 91-99 ms)
+// THE SNAPSHOT IS A NEW OBJECT ONLY WHEN SOMETHING IN IT MOVED. Every consumer reads it through useSyncExternalStore, so a new
+// object re-renders ALL of them (the list's rows, every chart header, the legends), synchronously, in whatever task told them.
+// A rebuild of the connections moves no price; with the same object React re-renders nobody. Returns whether it moved.
 function _refreshSnapshot() {
-  _snapshot = { prices: _streamPrices, staleSymbols: _staleSymbols, connected: _allConnected() }
+  const connected = _allConnected()
+  if (_snapshot.prices === _streamPrices && _snapshot.staleSymbols === _staleSymbols && _snapshot.connected === connected) return false
+  _snapshot = { prices: _streamPrices, staleSymbols: _staleSymbols, connected }
+  return true
+}
+
+// ⚡ (2026-12-13, the same sweep) A CHANGE OF THE CONNECTION FLAG ALONE IS TOLD OFF THE SWITCH'S PATH. A symbol switch changes
+// the subscriptions, so the pool rebuilds REBUILD_GATHER_MS later and its new connection opens soon after: both landed in
+// the switch's frame or in front of the next key (a typed switch waited 82 ms behind it), re-rendering every price consumer
+// for a flag. The CONNECTION is made exactly when it was (the live candle is not later); the snapshot is current at once
+// (getSnapshot, and any render, reads it); only the tell waits, in a task of its own, for the page to be input-quiet
+// (boardVisibility.whenInputQuiet: the last key / pointer press HIDDEN_QUIET_MS old, bounded). One waits at a time, and a
+// price publish meanwhile tells everyone anyway (then the waiting tell has nothing left to say).
+function _publishConnection() {
+  if (!_refreshSnapshot() || _connTell) return
+  _connTell = whenInputQuiet(() => {
+    _connTell = null
+    if (_snapshot !== _told) _publish()
+  })
 }
 
 function _notifyListeners() {
+  _told = _snapshot
   for (const sub of _subscribers.values()) {
     try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
   }
@@ -168,7 +194,7 @@ function _rebuild() {
     clearInterval(_watchdogTimer)
     _watchdogTimer = null
   }
-  _publish()
+  _publishConnection()
 }
 
 function _teardownBucket(bucket) {
@@ -205,7 +231,7 @@ function _connectBucket(bucket) {
     bucket.connected = true
     bucket.retryDelay = INITIAL_RETRY_MS
     touch()
-    _publish()
+    _publishConnection()
   }
 
   es.onmessage = (event) => {
@@ -330,7 +356,7 @@ function _watchdogSweep() {
       _teardownBucket(bucket)
       bucket.retryDelay = INITIAL_RETRY_MS
       _connectBucket(bucket)
-      _publish()
+      _publishConnection()
     }
   }
 }
@@ -452,13 +478,15 @@ export function _resetForTests() {
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
   if (_throttleTimer) { clearTimeout(_throttleTimer); _throttleTimer = null }
   _pendingPublish = false
+  if (_connTell) { _connTell(); _connTell = null }
   for (const b of _buckets) _teardownBucket(b)
   _buckets = []
   _subscribers.clear()
   _streamPrices = {}
   _staleSymbols = new Set()
   _lastResume = null
-  _snapshot = { prices: {}, staleSymbols: new Set(), connected: false }
+  _snapshot = { prices: _streamPrices, staleSymbols: _staleSymbols, connected: false }
+  _told = _snapshot
 }
 
 export function _getBuckets() {
