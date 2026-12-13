@@ -28,7 +28,7 @@
 
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { createBoardVisibility, hasPendingCurrent, whenInputQuiet } from './boardVisibility'
+import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -1080,6 +1080,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     let fm = null
     try { const p = panesNowRef.current ? panesNowRef.current() : []; fm = p[b.front]?.getDateMeta?.() || null } catch { fm = null }
     if (fm && fm.frame && fm.frame.locked && fm.frame.lock && !lockedFlipPair({ tf: code, fromTf: b.tfs[b.front] })) return
+    // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) nor on a page whose press draws run past the release: the click
+    // is the normal timeframe switch at once, never one that waits behind this draw
+    tfPrepCancelRef.current?.()
+    tfPrepCancelRef.current = null
+    if (!pressPreRenderAllowed()) return
     tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
     // ⚡ (2026-12-04) NOT IN THE PRESS'S TASK: the urgent re-target draws the layer where it runs, and a draw inside the
     // pointerdown held every paint until it finished (Event Timing counts the press). Its own task, right after: the draw is
@@ -1088,9 +1093,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // the pointerdown of an unprepared pick still painted 64-72 ms later) AFTER THE PRESS'S PAINT (utils/afterPaint: the
     // frame, then a task of its own; at once on a hidden page, 250 ms at most with no frame). The release (~100 ms after
     // the press) still finds the layer drawn, or waits out the rest of its draw and flips.
-    tfPrepCancelRef.current?.()
     // (review of #3842) the urgent re-target rendered in that task (flushSync), never left at a timer's default priority
-    tfPrepCancelRef.current = afterPaint(() => { tfPrepCancelRef.current = null; flushSync(() => { tfIntentRunRef.current?.() }) })
+    // (timed: the budget's sample)
+    tfPrepCancelRef.current = afterPaint(() => { tfPrepCancelRef.current = null; timePressRender(() => flushSync(() => { tfIntentRunRef.current?.() })) })
   })
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
     [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])
