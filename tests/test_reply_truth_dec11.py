@@ -304,3 +304,14 @@ def test_THE_WIRING_both_script_lanes_hand_their_run_record_to_the_pass_and_neit
         src = inspect.getsource(mod)
         assert 'trace["run_record"] = getattr(verdict, "record", None)' in src, mod.__name__
     assert "correction_line(" not in inspect.getsource(script_conversation)
+
+
+def test_SETTINGS_BUILT_IN_A_LOOP_ARE_NOT_SAID_TO_BE_FIXED():
+    """(2026-12-13, set d house_gallery-D003) twelve lengths declared by `S.forEach` into an `inputs` object passed by
+    name: the reply was told "Fixed in the code, not settings: Every length" over twelve editable settings."""
+    looped = ("const S=[3,5,8]\nconst inputs={},outputs={}\n"
+              "S.forEach((n,i)=>{inputs['s'+i]={type:'int',default:n,label:'EMA '+i};outputs['s'+i]={type:'line'}})\n"
+              "indicator({ name: 'g', pane: 'price', inputs, outputs, compute(bar) { return {} } })")
+    said = "It draws three averages. Every length can be changed in the settings."
+    assert rc.settings_claims(said, "js", looped) == []
+    assert rc.settings_claims(said, "js", looped.replace("inputs, outputs", "inputs: {}, outputs"))   # CONTROL: none declared

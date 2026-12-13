@@ -643,6 +643,11 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         fired = _fired(col)
         total += len(fired)
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+        # ⭐⭐ (2026-12-13, set d picture-D005: "`Turn down` fires on 29 of 29 bars, nearly every bar" over 29 dots in 1,500
+        # bars) a marker drawn AT A PRICE is empty where it does not fire, so its defined bars ARE its fired bars: it is
+        # measured over its span, from its first value to the newest bar
+        if fired and len(fired) == defined:
+            defined = len(col) - fired[0]
         # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
         if (spec.get("type") not in ("background", "arrow") and defined >= EVERY_BAR_MIN
                 and len(fired) >= EVERY_BAR_SHARE * defined):
@@ -1988,6 +1993,45 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     return kwargs
 
 
+def _all_empty(col: Any) -> bool:
+    return isinstance(col, list) and not any(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+                                             for x in col)
+
+
+def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-13, set d on 398345: ambiguous_clarify-D004 "the oil correlation" and -D001 "options flow net premium":
+    "UCT's check on 1500 bars: `Correlation with oil` has no value on any bar" under a chart that draws it) ``given`` (a
+    run's supply), noting in ``empty`` every declared read (another symbol, a timeframe, a data series) that came back with
+    NO value on these bars: the store did not hold it here or its lookup ran out of time. A build reading it computes
+    nothing HERE whatever it does on the member's chart, so the check says no silence and counts no signal over it
+    (`unread`). Never raises (``given`` as it was)."""
+    try:
+        out = dict(given or {})
+        reads = out.get("reads")
+        if isinstance(reads, Mapping) and callable(reads.get("read")):
+            inner = reads["read"]
+
+            def read(key: str) -> Any:
+                ans = inner(key)
+                if isinstance(ans, Mapping) and _all_empty(ans.get("v")):
+                    empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
+                return ans
+            out["reads"] = {**reads, "read": read}
+        for did, col in (out.get("data_columns") or {}).items():
+            if _all_empty(col):
+                empty.add(str(did))
+        return out
+    except Exception:                                  # noqa: BLE001
+        return dict(given or {})
+
+
+def unread(v: "Verdict", empty: set) -> None:
+    """``v`` with no silence said and no signal counted when a declared read had no value on the check's bars (`watched`)."""
+    if empty:
+        v.findings = [f for f in v.findings if f.code not in SILENCE_CODES]
+        v.facts = {**{k: x for k, x in v.facts.items() if k != "quiet"}, "events": [], "unread": sorted(empty)}
+
+
 def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
     NEVER raises."""
@@ -2008,6 +2052,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         supply = js_supply(source, sym, tf)
         if supply is None:
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
+        empty: set = set()                             # (2026-12-13) the declared reads that came back with no value
+        raw_supply = supply
+        supply = lambda rows_: watched(raw_supply(rows_), empty)   # noqa: E731
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
@@ -2069,6 +2116,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
             quiet_signals(v)
+        unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")

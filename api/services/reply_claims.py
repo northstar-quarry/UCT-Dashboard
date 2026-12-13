@@ -1122,8 +1122,15 @@ def _forms(n: float, unit: str) -> List[float]:
     return out
 
 
+#: (2026-12-13) a program's settings this reading cannot count (`_input_count`)
+UNCOUNTED = (-1, -1, -1)
+
+
 def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
-    """(numeric inputs, colour inputs, all inputs) a script declares."""
+    """(numeric inputs, colour inputs, all inputs) a script declares. ``UNCOUNTED`` (each -1: never 0, so no "declares no
+    setting" is said over it) when a JavaScript program's settings are not written out as an object in its
+    `indicator({ inputs: {...} })` (built in a loop or held in a variable: set d house_gallery-D003, twelve lengths declared
+    by `S.forEach`, read "Fixed in the code, not settings: Every length")."""
     code = re.sub(r"//[^\n]*", "", source)
     if lane == "pine":
         every = len(re.findall(r"\binput(?:\.\w+)?\s*\(", code))
@@ -1132,7 +1139,7 @@ def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
         return numbers, colours, every
     m = re.search(r"\binputs\s*:\s*\{", code)
     if not m:
-        return 0, 0, 0
+        return UNCOUNTED if re.search(r"\binputs\b", code) else (0, 0, 0)
     depth, i = 1, m.end()
     while i < len(code) and depth:
         depth += {"{": 1, "}": -1}.get(code[i], 0)
