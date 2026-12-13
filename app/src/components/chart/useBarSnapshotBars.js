@@ -1293,7 +1293,7 @@ export function useBarSnapshotBars({
   const _histPrependOn = isIntraday && !_isCustomTf && _intradayDeepBackfillEnabled()
     && !_hasOverride && !replayCutoff && !_pinnedFull && !_overlayActive && !!sym
   const _histRef = useRef(null)
-  _histRef.current = { on: _histPrependOn, key }
+  _histRef.current = { on: _histPrependOn, key, session: _session }
   // `dwell`: a window for the chart the member is RESTING on (the armed loop below). It goes at
   // `grid` rank: ahead of every list warm, and never behind the bars-pack ingest hold that
   // `background` waits on (a fresh profile ingests for a minute or more, and the chart on screen
@@ -1302,7 +1302,8 @@ export function useBarSnapshotBars({
     const r = _histRef.current
     if (!r?.on || !r.key) return Promise.resolve(null)
     const priority = dwell ? 'grid' : (background ? 'background' : 'urgent')
-    return store.scrollBack(r.key, { priority, ...(bars ? { bars } : {}) }).then((res) => {
+    // (FIX E) the session this chart shows: an extended chart's older window is the extended one (network `_pageSession`)
+    return store.scrollBack(r.key, { priority, session: r.session, ...(bars ? { bars } : {}) }).then((res) => {
       if (!res || _histRef.current?.key !== r.key) return null
       const added = (res.added || 0) > 0
       // A `filling` answer is the server still fetching that window: not exhausted, ask again.

@@ -342,6 +342,9 @@ describe('what is asked', () => {
     w.registry.dispatch(key, { type: 'idb-hit', payload: {
       bars: [0, 300].map((d) => ({ t: t + d, o: 1, h: 1, l: 1, c: 1, v: 1 })),
       cache_key: 'b1:SIM:5:eth-clock', history_rev: 1, series_rev: 1, sealed_spans: [[t, t + 600]], complete_through: t + 600,
+      // (2026-12-13, FIX E) the name's whole series, as the server stated it: a 2-row copy short of its view is otherwise
+      // asked whole on its chart's first request (network `_copyShort`), and this rail is the restored SEAL's delta
+      whole_from: t,
     } })
     let voided = 0
     w.registry.subscribe(key, (s) => { if (s.invalidatedFor === 'restored_seal' && s.needsFull) voided++ })
@@ -366,6 +369,7 @@ describe('what is asked', () => {
     w.registry.dispatch(key, { type: 'idb-hit', payload: {
       bars: [0, 300].map((d) => ({ t: t + d, o: 100, h: 101, l: 99, c: 100.5, v: 10 })),
       cache_key: 'b1:SIM:5:eth-clock', history_rev: 1, series_rev: 1, sealed_spans: [[t, t + 600]], complete_through: t + 600,
+      whole_from: t,   // (FIX E: the whole series, see the rail above)
     } })
     w.net.start(key)
     await vi.advanceTimersByTimeAsync(5 * 60_000)

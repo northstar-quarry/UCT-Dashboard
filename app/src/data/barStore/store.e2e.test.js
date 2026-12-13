@@ -55,6 +55,9 @@ function market(seed, tf) {
       series_rev: nowMs * 4 + 2, history_rev: 7, verified_through: now - 2, complete_through: C,
       developing: last && bucketEndUnix(last.t, tf, {}) > now ? { ...last, rev: nowMs * 4 + 2 } : null,
       tail_status: 'verified',
+      // (2026-12-13, FIX E) the market starts at OPEN: a full answer states its oldest row, as the server's does
+      // (`series_from`), so a reload's short copy of it is proven whole and asks the delta (network `_copyShort`)
+      ...(since == null && bars.length ? { series_from: bars[0].t } : {}),
     }
   }
   return { trades, agg, answer }
