@@ -56,15 +56,15 @@
       "file": "api/routers/flow_alert_receipt.py",
       "from": ".card{background:#111214;border:1px solid #2a2c31;border-radius:14px;",
       "to": ".card{background:#141518;border:1px solid #2a2c31;border-radius:14px;",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k house_palette"
+      "rail": "python -I -m pytest tests/test_flow_receipt_palette.py -q -p no:cacheprovider -k house_palette"
     },
     {
       "id": "M8",
-      "mutant": "put the chart's BB side ink on the PUT chip, so the pill claims a direction",
+      "mutant": "re-point --put at the chart's BB side ink, so the pill claims a direction",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": ".cp-p{background:#281819;color:#f24b42}",
-      "to": ".cp-p{background:#281819;color:#ff8b78}",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SIDE_INK_palette_is_EXEMPT"
+      "from": ":root{--call:#34d17c;--put:#f24b42}",
+      "to": ":root{--call:#34d17c;--put:#ff8b78}",
+      "rail": "python -I -m pytest tests/test_flow_receipt_palette.py -q -p no:cacheprovider -k SIDE_INK_palette_is_EXEMPT"
     },
     {
       "id": "M9",
@@ -81,6 +81,46 @@
       "from": "    label = _contract_label(s, cp1, k, x)",
       "to": "    label = _render_head(s, cp1, k, x, d)",
       "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k TAB_TITLE"
+    },
+    {
+      "id": "M11",
+      "mutant": "the headline premium is green whatever the contract is",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    tone = \"\" if cp is None else (\" call\" if _is_call(cp) else \" put\")",
+      "to": "    tone = \"\" if cp is None else \" call\"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k HEADLINE_PREMIUM_is_GREEN"
+    },
+    {
+      "id": "M12",
+      "mutant": "a band with NO contract defaults to the call colour, painting it bullish",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    tone = \"\" if cp is None else (\" call\" if _is_call(cp) else \" put\")",
+      "to": "    tone = \" call\" if cp is None else (\" call\" if _is_call(cp) else \" put\")",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NO_CONTRACT_means_a_NEUTRAL"
+    },
+    {
+      "id": "M13",
+      "mutant": "stop telling the band which contract it is rendering",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    parts = [head, _render_band(sm, r.get(\"prior_oi\"), cp1)]",
+      "to": "    parts = [head, _render_band(sm, r.get(\"prior_oi\"))]",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k HEADLINE_PREMIUM_is_GREEN"
+    },
+    {
+      "id": "M14",
+      "mutant": "the headline premium grows the chip's fill -- $3.37M inside a green box",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".hero .big.call{color:var(--call)}",
+      "to": ".hero .big.call{color:var(--call);background:#14251e}",
+      "rail": "python -I -m pytest tests/test_flow_receipt_palette.py -q -p no:cacheprovider -k CHIP_and_the_HEADLINE_PREMIUM"
+    },
+    {
+      "id": "M15",
+      "mutant": "the chip keeps its own literal instead of the shared property -- the two can now drift",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".cp-c{background:#14251e;color:var(--call)}",
+      "to": ".cp-c{background:#14251e;color:#34d17c}",
+      "rail": "python -I -m pytest tests/test_flow_receipt_palette.py -q -p no:cacheprovider -k CHIP_and_the_HEADLINE_PREMIUM"
     }
   ]
 }
