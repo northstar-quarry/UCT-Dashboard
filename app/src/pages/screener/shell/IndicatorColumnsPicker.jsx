@@ -44,6 +44,7 @@ const S = {
   item: { display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, fontSize: 12.5, cursor: 'pointer', overflowWrap: 'anywhere' },
   note: { margin: '4px 0', fontSize: 11.5, opacity: 0.8 },
   sub: { margin: '4px 0 0', fontSize: 12, fontWeight: 600, opacity: 0.9, overflowWrap: 'anywhere' },
+  link: { background: 'none', border: 0, padding: 0, color: 'var(--ut-gold)', cursor: 'pointer', fontSize: 11.5, textDecoration: 'underline' },
 }
 
 /**
@@ -52,7 +53,8 @@ const S = {
  * @param {Function} props.onChange `(keys) => void`
  * @param {string} [props.className] the toolbar button's class
  */
-export default function IndicatorColumnsPicker({ value, onChange, className }) {
+export default function IndicatorColumnsPicker({ value, onChange, className, conditions = [], settingsKeys = [],
+  onRemoveCondition = null, onResetSettings = null }) {
   const [open, setOpen] = useState(false)
   const catalog = useIndicatorColumnCatalog(open)
   const ref = useRef(null)
@@ -63,9 +65,13 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
     return () => { document.removeEventListener('mousedown', onDown) }
   }, [open])
   const chosen = Array.isArray(value) ? value : []
+  // ⭐ (2026-12-12, plan item 4) yes/no condition columns ("Scan with my indicator") share the server's 8
+  const conds = Array.isArray(conditions) ? conditions : []
+  const atMine = new Set(Array.isArray(settingsKeys) ? settingsKeys : [])
+  const used = chosen.length + conds.length
   const toggle = (key) => {
     const next = chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key]
-    onChange(next.slice(0, MAX_INDICATOR_COLUMNS))
+    onChange(next.slice(0, Math.max(0, MAX_INDICATOR_COLUMNS - conds.length)))
   }
   const groups = [
     ['Your indicators', catalog.filter((c) => !String(c.key).startsWith('ind:h:'))],
@@ -75,7 +81,7 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
     <span style={S.wrap} ref={ref}>
       <button type="button" className={className} aria-expanded={open} data-testid="indicator-columns-button"
         onClick={() => setOpen((o) => !o)}>
-        Indicator columns{chosen.length ? ` (${chosen.length})` : ''}
+        Indicator columns{used ? ` (${used})` : ''}
       </button>
       {open && (
         <div style={S.panel} role="dialog" aria-label="Indicator columns" data-testid="indicator-columns-panel">
@@ -86,7 +92,7 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
               <div style={S.group}>{label}</div>
               {items.map((c, i) => {
                 const on = chosen.includes(c.key)
-                const full = !on && chosen.length >= MAX_INDICATOR_COLUMNS
+                const full = !on && used >= MAX_INDICATOR_COLUMNS
                 // a many-output indicator's outputs sit under its name once (the catalog's `indicator` / `output`)
                 const sub = c.output && c.indicator
                 const head = sub && (i === 0 || items[i - 1].indicator !== c.indicator || !items[i - 1].output)
@@ -97,12 +103,33 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
                       <Checkbox checked={on} disabled={full} onChange={() => toggle(c.key)} />
                       <span>{sub ? c.output : c.label}</span>
                     </label>
+                    {on && atMine.has(c.key) && (
+                      <div style={{ ...S.note, paddingLeft: sub ? 40 : 28 }} data-at-my-settings={c.key}>
+                        At your settings{onResetSettings && (
+                          <> · <button type="button" style={S.link} onClick={() => onResetSettings(c.key)}>use defaults</button></>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
             </div>
           ) : null))}
-          {chosen.length >= MAX_INDICATOR_COLUMNS && <p style={S.note}>At most {MAX_INDICATOR_COLUMNS} indicator columns.</p>}
+          {conds.length > 0 && (
+            <div data-testid="indicator-condition-columns">
+              <div style={S.group}>Yes/no conditions</div>
+              {conds.map((c) => (
+                <div key={c.key} style={S.item} data-condition-column={c.key}>
+                  <span style={{ flex: 1 }}>{c.label || c.output}</span>
+                  {onRemoveCondition && (
+                    <button type="button" style={S.link} aria-label={`Remove the column ${c.label || c.output}`}
+                      onClick={() => onRemoveCondition(c.key)}>Remove</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {used >= MAX_INDICATOR_COLUMNS && <p style={S.note}>At most {MAX_INDICATOR_COLUMNS} indicator columns.</p>}
         </div>
       )}
     </span>
