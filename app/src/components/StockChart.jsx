@@ -192,7 +192,7 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 import { pickTimeMsOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick } from './chart/pinePick'
 import {
   setIndicatorEnabled, isIndicatorEnabled, findInstance, definitionVisibility,
-  setInstanceHidden, removeInstance, duplicateInstance,
+  setInstanceHidden, setInstancePaneHidden, removeInstance, duplicateInstance,
   setInstanceDisplayTarget,
   // ⭐ Phase 2a (A6) — the chip menu's Preset page reads the dialog's own three helpers.
   presetsOf, detectPreset, applyPresetInputs,
@@ -235,6 +235,7 @@ import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
 import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
+import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
@@ -7657,7 +7658,19 @@ function StockChartBody({
     if (next !== cs) handleUpdateChartSettings({ ...next, preset: 'custom' })
   }, [cs, handleUpdateChartSettings])
 
+  // ⭐⭐ (2026-12-12, plan V1) a chip of a multi-pane indicator's further pane names a PART (`engine/paneParts.js`), never a
+  // stored instance: its eye and its × show / hide that pane of the stored one
+  const paneOfChip = (instanceId) => {
+    const p = parsePartId(instanceId)
+    return p && !findInstance(cs, instanceId) && findInstance(cs, p.base) ? p : null
+  }
   const handleChipHidden = useCallback((instanceId) => {
+    const part = paneOfChip(instanceId)
+    if (part) {
+      const shown = !hiddenPanesOf(findInstance(cs, part.base)).includes(part.part)
+      writeInstance(setInstancePaneHidden(cs, part.base, part.part, shown))
+      return
+    }
     const inst = findInstance(cs, instanceId)
     if (!inst) return
     writeInstance(setInstanceHidden(cs, instanceId, !inst.hidden, engineRegistry))
@@ -7670,6 +7683,8 @@ function StockChartBody({
   // SURVIVES today's tests and its kill belongs to the task that ships a second
   // instance.
   const handleChipRemove = useCallback((instanceId) => {
+    const part = paneOfChip(instanceId)
+    if (part) { writeInstance(setInstancePaneHidden(cs, part.base, part.part, true)); return }
     writeInstance(removeInstance(cs, instanceId, engineRegistry))
   }, [cs, writeInstance])
 
@@ -8358,7 +8373,10 @@ function StockChartBody({
       else el.removeAttribute('data-chips-wrapped')
     }
   }
-  const handleChipSettings = useCallback((instanceId) => {
+  const handleChipSettings = useCallback((chipId) => {
+    // (2026-12-12, plan V1) a further pane of a multi-pane indicator opens its indicator's settings
+    const part = parsePartId(chipId)
+    const instanceId = part && !findInstance(cs, chipId) && findInstance(cs, part.base) ? part.base : chipId
     // ⭐ Decision C5 — ON THE PHONE SHELL THE MENU'S SETTINGS ROW OPENS THE SAME
     // STUDY EDITOR A CHIP TAP OPENS. A readout chip's tap now opens this menu, so
     // "Edit is one row away" has to land on the editor the tap used to give, not
@@ -8367,7 +8385,7 @@ function StockChartBody({
     if (typeof onLegendStudyTap === 'function') {
       const inst = (engineInstancesRef.current || []).find((i) => i && i.instanceId === instanceId)
       if (inst && inst.defId) {
-        try { onLegendStudyTap({ kind: 'study', defId: inst.defId, instanceId }) } catch { /* noop */ }
+        try { onLegendStudyTap({ kind: 'study', defId: inst.partOf ? inst.partOf.defId : inst.defId, instanceId }) } catch { /* noop */ }
         return
       }
     }
@@ -8387,7 +8405,7 @@ function StockChartBody({
       return
     }
     setSettingsInstanceId(instanceId)
-  }, [onOpenSettings, onLegendStudyTap])
+  }, [onOpenSettings, onLegendStudyTap, cs])
 
   const chipHandlers = useMemo(() => (showDrawingTools ? {
     // ⚰️ `onToggleHidden` / `onOpenSettings` / `onRemove` USED TO BE HERE, one
@@ -14145,7 +14163,11 @@ function StockChartBody({
           // listed in the legend. Render-time only: nothing is written, and the
           // member's averages are back on the next stock. An instance over another
           // SOURCE (the series itself, `sym:`, `econ:`) is kept.
-          return _econId ? kept.filter((i) => keepOnEconomicPrimary(i, engineRegistry)) : kept
+          const drawn = _econId ? kept.filter((i) => keepOnEconomicPrimary(i, engineRegistry)) : kept
+          // ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: a multi-pane indicator is drawn as one instance per pane
+          // (`engine/paneParts.js`), so the layout, the binder and the legend each handle an ordinary instance. The SAME
+          // list when no instance draws in more than one pane, and the stored list is never written from it.
+          return expandPaneParts(drawn, engineRegistry.getDefinition)
         })()
       : EMPTY_INSTANCES
     // Mirrored for the crosshair legend (B3 carry #2). The handler needs each

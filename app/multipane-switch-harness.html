@@ -1,0 +1,17 @@
+<!doctype html>
+<!--
+  (2026-12-12, plan V1) TIMEFRAME SWITCH SPEED, ONE-PANE AGAINST MULTI-PANE JAVASCRIPT INDICATOR.
+  Dev-server only (`vite build` takes `index.html` alone, so this never ships). Writes nothing.
+  Run:  npx vite   (from app/)   then   /multipane-switch-harness.html?panes=1&n=20   or   ?panes=2&n=20
+  Driven by tools/multi_pane_switch_timing.py.
+-->
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <title>multi-pane switch timing</title>
+  </head>
+  <body style="margin:0;background:#101216">
+    <div id="root">booting…</div>
+    <script type="module" src="/src/testing/panes/multiPaneSwitchHarness.jsx"></script>
+  </body>
+</html>

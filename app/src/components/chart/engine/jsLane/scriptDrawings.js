@@ -24,6 +24,10 @@
  *  not imported, so this module stays free of the formula toolchain the sandbox never needs. */
 export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
 
+/** The panes an output may name (`prelude.js`'s `__PANES`). Equal to `paneParts.PANE_PARTS` (asserted in
+ *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
+export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -49,6 +53,18 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   const hidden = (key, label) => ({ key, label, style: 'line', hidden: true })
   const packed = (colourKey) => ({ colorMode: `column:${colourKey}`, colorPacked: {} })
   for (const [key, o] of outputs) {
+    const from = [plots.length, paints.length]
+    addOutput(key, o)
+    // ⭐⭐ (2026-12-12, plan V1) the pane an output names (`pane: 'price' | 'own' | 'own2'..`), on every row it made (its
+    // colour, edge and OHLC columns too), so the chart draws them together there (`engine/paneParts.js`). An output that
+    // names none carries none: it draws where the indicator does, as every earlier document does
+    if (SCRIPT_PANES.includes(o && o.pane)) {
+      for (let i = from[0]; i < plots.length; i++) plots[i] = { ...plots[i], pane: o.pane }
+      for (let i = from[1]; i < paints.length; i++) paints[i] = { ...paints[i], pane: o.pane }
+    }
+  }
+  return { plots, paints }
+  function addOutput(key, o) {
     const label = o.label || key
     const base = { key, label, ...(o.color ? { color: o.color } : {}) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
@@ -116,7 +132,6 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       plots.push({ ...base, style: 'line', width: 2 })
     }
   }
-  return { plots, paints }
 }
 
 /** The columns a script document's run fills: every plot that holds one (an `hlines` guide holds none). */

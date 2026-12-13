@@ -92,6 +92,7 @@ import { calcTimeframeCapability } from './calcTimeframeCapability'
 import { resolveToken } from '../designTokens'
 import { TABLE_PLACES, tableChoice } from './drawnTables'
 import { nameOfColour } from './drawnColours'
+import { hiddenPanesOf } from './paneParts'
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const FN_COLOR = /^(?:rgba?|hsla?)\(\s*[-+0-9.%\s,/]+\)$/i
@@ -1566,6 +1567,28 @@ export function setInstanceAvoidLabelOverlap(cs, instanceId, on) {
       const presentation = { ...(i.presentation || {}) }
       if (on) presentation.avoidLabelOverlap = true
       else delete presentation.avoidLabelOverlap
+      if (Object.keys(presentation).length) return { ...i, presentation }
+      const { presentation: _drop, ...rest } = i
+      return rest
+    }),
+  }
+}
+
+/** ⭐⭐ (2026-12-12, plan V1) show or hide ONE pane of a multi-pane indicator (`engine/paneParts.js`):
+ *  `presentation.hiddenPanes`, absent when every pane shows. `cs` unchanged when there is nothing to write. */
+export function setInstancePaneHidden(cs, instanceId, part, hidden) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || typeof part !== 'string' || !part) return cs
+  const was = hiddenPanesOf(inst)
+  if (was.includes(part) === !!hidden) return cs
+  const now = hidden ? [...was, part] : was.filter((p) => p !== part)
+  return {
+    ...cs,
+    indicatorInstances: cs.indicatorInstances.map((i) => {
+      if (!i || i.instanceId !== instanceId || !isLiveInstance(i)) return i
+      const presentation = { ...(i.presentation || {}) }
+      if (now.length) presentation.hiddenPanes = now
+      else delete presentation.hiddenPanes
       if (Object.keys(presentation).length) return { ...i, presentation }
       const { presentation: _drop, ...rest } = i
       return rest
