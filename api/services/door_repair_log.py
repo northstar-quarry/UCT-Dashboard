@@ -66,7 +66,9 @@ _PROBLEMS = (("empty", "source is empty"), ("empty", "no script was written"), (
              ("cut-off", "output limit"), ("cut-off", "stopped at"), ("cut-off", "the script was cut off"),
              ("version", "//@version"), ("wrong-declaration", "the script must declare"), ("unknown-function", "which the script never defines"),
              ("outer-reassignment", "declared outside it"), ("brackets", "its brackets do not match"), ("does-not-compile", "does not compile"),
-             ("no-tool-call", "no tool"), ("no-tool-call", "emit_"))
+             ("no-tool-call", "no tool"), ("no-tool-call", "emit_"),
+             # (2026-12-13, live check LC11) a table-only program with no declared output: logged as `other` until now
+             ("no-output", "declares no output"))
 
 
 def problem_code(problem: Any) -> str:

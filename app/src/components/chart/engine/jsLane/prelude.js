@@ -75,11 +75,15 @@ function __markerSize(v) {
   if (typeof v === "string") return Object.prototype.hasOwnProperty.call(__MARKER_SIZES, v) ? __MARKER_SIZES[v] : null;
   return typeof v === "number" && isFinite(v) && v >= 0.25 && v <= 4 ? v : null;
 }
-function __checkOutputs(outs, inputs) {
+// (2026-12-12, plan V1) the pane an output or a drawing may name: the price chart, the indicator's own pane, or a further own pane
+var __PANES = ["price", "own", "own2", "own3", "own4"];
+function __paneOf(od, home) { return od && od.pane !== undefined ? od.pane : home; }
+function __checkOutputs(outs, inputs, home) {
   var keys = Object.keys(outs);
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
     if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
+    if (od.pane !== undefined && __PANES.indexOf(od.pane) < 0) __refuse("script:output", who + ".pane is one of " + __PANES.join(", ") + " (the pane it draws in), not " + JSON.stringify(od.pane));
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
@@ -106,6 +110,7 @@ function __checkOutputs(outs, inputs) {
         var edge = bt[e], eo = outs[edge];
         var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value", "area", "step"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
         if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram, area, step or value output nor one of " + __BUILTIN.join(", "));
+        if (eo && __paneOf(eo, home) !== __paneOf(od, home)) __refuse("script:output", who + ": the fill edge '" + edge + "' draws in the " + __paneOf(eo, home) + " pane and the fill in the " + __paneOf(od, home) + " pane; give them the same pane");
       }
     }
   }
@@ -124,7 +129,7 @@ function indicator(def) {
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
-  __checkOutputs(def.outputs, def.inputs);
+  __checkOutputs(def.outputs, def.inputs, def.pane === "price" ? "price" : "own");
   __def = def;
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
@@ -409,6 +414,9 @@ function __oput(id, kind, props, who, cells) {
   if (!was) __objs.set(id, o);
   return id;
 }
+// (2026-12-12, plan V1) a drawing's pane: 'price' stands it on the price chart whatever pane the indicator is in, 'own' (the
+// default) in the indicator's own pane
+function __opane(v, who) { return __oone(v, ["price", "own"], who + "'s pane") === "price" ? true : undefined; }
 function __drop(obj) { var out = {}; for (var k in obj) if (obj[k] !== undefined) out[k] = obj[k]; return out; }
 var __draw = {
   label: function (id, x, y, text, opts) {
@@ -416,7 +424,8 @@ var __draw = {
     return __oput(id, "label", __drop({ x: __ox(x, who), y: __oy(y), text: __otext(text, who + "'s text"),
       style: o.style === undefined ? undefined : __LABEL_STYLES[__oone(o.style, Object.keys(__LABEL_STYLES), who + "'s style")],
       color: __colour(o.color, who + ".color") || undefined, textcolor: __colour(o.textColor, who + ".textColor") || undefined,
-      size: __oone(o.size, __SIZES, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip") }), who);
+      size: __oone(o.size, __SIZES, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
+      force_overlay: __opane(o.pane, who) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.box(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -426,13 +435,14 @@ var __draw = {
       border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
       extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
       text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
-      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined }), who);
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who) }), who);
   },
   line: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.line(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
     return __oput(id, "line", __drop({ x1: __ox(x1, who), y1: __oy(y1), x2: __ox(x2, who), y2: __oy(y2),
       color: __colour(o.color, who + ".color") || undefined, width: __owidth(o.width, who + "'s width"),
-      style: __oone(o.style, __LINE_STYLES, who + "'s style"), extend: __oone(o.extend, __EXTENDS, who + "'s extend") }), who);
+      style: __oone(o.style, __LINE_STYLES, who + "'s style"), extend: __oone(o.extend, __EXTENDS, who + "'s extend"),
+      force_overlay: __opane(o.pane, who) }), who);
   },
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -600,6 +610,16 @@ var __parts = (function () {
     var o = opts === undefined || opts === null ? {} : __oopts(opts, who()), out = [];
     if (!Array.isArray(list) || !list.every(Array.isArray)) __refuse("script:object", who() + " takes rows of [label, value, format]");
     function pick(a, b) { return a === undefined || a === null ? b : a; }
+    // (2026-12-13, live check LC11) A TITLE ROW: 'header: [left, right]', and a 'label' / 'value' that is a word, not a
+    // colour ('{ label: "Metric", value: "Value" }', the two columns' titles), read as that title row. It was refused as
+    // "not a colour" and the whole build with it, twice in a row on the owner's ATR table.
+    var isInk = function (c) { return typeof c !== "string" || __HEX.test(c.trim()); };
+    var head = Array.isArray(o.header) ? o.header.slice(0, 2) : null;
+    if (!isInk(o.label) || !isInk(o.value)) {
+      head = head || [isInk(o.label) ? "" : o.label, isInk(o.value) ? "" : o.value];
+      o = Object.assign({}, o, { label: isInk(o.label) ? o.label : undefined, value: isInk(o.value) ? o.value : undefined });
+    }
+    if (head) out.push(head.length < 2 ? [{ text: String(head[0]) }] : [{ text: String(head[0]) }, { text: String(head[1]) }]);
     for (var r = 0; r < list.length; r++) {
       var row = list[r], v = row[1], f = row[2], own = row[3] === undefined || row[3] === null ? {} : __oopts(row[3], who(r)), blank = v === null || v === undefined || (typeof v === "number" && !isFinite(v));
       if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
@@ -1130,6 +1150,8 @@ function __run(IN) {
     var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };
     // ⭐⭐ (gap #2) what the stored definition needs to draw it ('jsLane/scriptPlots.js'), present only where it applies
     if (od.barColor === true) m3.barColor = true;
+    // (2026-12-12, plan V1) the pane this output draws in, where it names one (else the indicator's)
+    if (__PANES.indexOf(od.pane) >= 0) m3.pane = od.pane;
     // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
     // (2026-12-09, visual step 13) Pine's plotchar: a marker that draws a character (24 at most)

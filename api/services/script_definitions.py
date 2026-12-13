@@ -17,6 +17,8 @@ import re
 from typing import Any
 
 SCRIPT_KIND = "script"
+#: (2026-12-12, plan V1) the panes one output may name (`engine/paneParts.js::PANE_PARTS`)
+PLOT_PANES = ("price", "own", "own2", "own3", "own4")
 HASH_PREFIX = "script:sha256:"
 MAX_SOURCE_CHARS = 60000
 MAX_DEFINITION_BYTES = 128 * 1024
@@ -79,3 +81,7 @@ def validate(definition: dict) -> None:
     plots = definition.get("plots")
     if not isinstance(plots, list) or not plots or not all(isinstance(p, dict) and p.get("key") for p in plots):
         raise ValueError("plots: a JavaScript indicator declares at least one plot, each with its output key")
+    # ⭐⭐ (2026-12-12, plan V1) the pane an output draws in (`defSchema.js::validatePlotPanes`'s twin, shape only)
+    bad = [p.get("key") for p in plots if "pane" in p and p.get("pane") not in PLOT_PANES]
+    if bad:
+        raise ValueError(f"plots: {bad[0]}'s pane is one of {', '.join(PLOT_PANES)}")

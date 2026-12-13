@@ -198,6 +198,7 @@ import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './ru
 // never imported by the compute closure.
 import './lowerTfGate.js'
 import { runtimeWarmupOf, RUNTIME_OBJECTS_KEY, withRunHalfState, carriesRunHalf, runHalfOf } from './runtime/runtimeObjects'
+import { parsePartId, partDefinition, partDefinitionsOf, isMultiPane, wholeOfPart } from './paneParts'
 import { LIMIT_NAMES } from './runtime/limits'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registerObjectComputeFor } from './objectRuntimeSeam.js'
 import { manifestAtDefaults } from './paramLiteral.js'
@@ -3306,6 +3307,10 @@ function runHalfGateSignature(def) {
 //   `PARAM_SETTING_GUARD`, `SYMBOL_SETTING_GUARD` (re-exported above).
 
 export function computeFor(def, bars, inputs, ctx) {
+  // ⭐⭐ (2026-12-12, plan V1) ONE PANE OF A MULTI-PANE INDICATOR IS COMPUTED AS ITS WHOLE: one run (the lanes memoise the
+  // whole), and every part reads the same columns; only the part in the indicator's own pane carries the drawings
+  const whole = wholeOfPart(def)
+  if (whole) return partColumns(computeFor(whole, bars, inputs, ctx), def)
   // ⭐⭐ HEADLESS (R6) — THE LANE IS DECIDED BY ONE ROUTER (`computeLane.js::computeLaneOf`), the
   // function the headless export (`headlessCompute.js`) asks too, so a definition is never computed
   // down one lane on the chart and another one headless.
@@ -3367,6 +3372,22 @@ export function computeFor(def, bars, inputs, ctx) {
 // ⭐ HOST WORKER — the object reader's one runtime-document read goes through its seam
 // (`objectRuntimeSeam.js`), so the reader's closure holds no registry; written here, on import.
 registerObjectComputeFor(computeFor)
+
+const _partCols = new WeakMap()
+/** A non-home part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads)
+ *  except the drawings, which the home part draws. The home part reads the record itself. Same object per record. */
+function partColumns(cols, part) {
+  if (!cols || typeof cols !== 'object' || (part.partOf && part.partOf.home)) return cols
+  let hit = _partCols.get(cols)
+  if (hit) return hit
+  hit = {}
+  for (const k of Reflect.ownKeys(cols)) {
+    if (k === RUNTIME_OBJECTS_KEY) continue
+    Object.defineProperty(hit, k, Object.getOwnPropertyDescriptor(cols, k))
+  }
+  _partCols.set(cols, hit)
+  return hit
+}
 
 /** ⭐⭐ ENGINE 53 / DIV-4 — what an `ast` document adds to its values on THIS chart: the run-read
  *  colours (`withRuntimeColours`) and the run half (`withRunHalf`), each answering to this tab's
@@ -6409,7 +6430,23 @@ function warmRows() {
  * addressable everywhere at once, with no second lookup anybody can forget.
  */
 export function getDefinition(defId) {
-  return _byId.get(defId) || _userById.get(defId) || null
+  return _byId.get(defId) || _userById.get(defId) || partDefinitionOf(defId)
+}
+
+/** ⭐⭐ (2026-12-12, plan V1) one pane of a multi-pane definition (`paneParts.js`), resolved from its whole by id, so
+ *  nothing is installed twice and a part goes when its whole does. */
+function partDefinitionOf(defId) {
+  const id = parsePartId(defId)
+  if (!id) return null
+  const whole = _byId.get(id.base) || _userById.get(id.base)
+  return whole ? partDefinition(whole, id.part) : null
+}
+
+/** ⭐⭐ (2026-12-12, plan V1) every pane part of every installed multi-pane definition, for the layout's pane set. */
+export function listPartDefinitions() {
+  const out = []
+  for (const d of _userById.values()) if (isMultiPane(d)) out.push(...partDefinitionsOf(d))
+  return out
 }
 
 /**

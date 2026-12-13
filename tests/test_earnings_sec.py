@@ -53,6 +53,20 @@ def test_a_read_is_kept_and_not_repeated_the_same_day():
     assert es.refresh(TODAY, market, {"AAA": 5}) == {"skipped": True}
 
 
+def test_last_nights_late_read_does_not_skip_tonights():
+    """Friday's read ran at 22:30 ET; Saturday's pass at 18:00 is 19.5 hours on, and a new day."""
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat(), "day": "2026-12-09", "eps": True}, 9e6)
+    assert es.refresh(TODAY, market, {"AAA": 5}).get("kept")
+
+
+def test_a_store_read_before_the_eps_were_kept_reads_the_whole_three_years():
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat()}, 9e6)
+    asked = []
+    r = es.refresh(TODAY, lambda t, p, *a: asked.append(p) or market(t, p), {"AAA": 5})
+    assert r["whole"] and len(set(asked)) > 10
+    assert store.get(es._DONE, "*")[0] == {"whole": TODAY.isoformat(), "day": TODAY.isoformat(), "eps": True}
+
+
 def test_an_answer_from_hardly_anyone_changes_nothing():
     assert not es.refresh(TODAY, lambda t, p: market(t, p, 50), {"AAA": 5})["kept"]
     assert store.get(es._KIND, "AAA") is None and store.get(es._DONE, "*") is None
@@ -60,7 +74,7 @@ def test_an_answer_from_hardly_anyone_changes_nothing():
 
 def test_the_nightly_read_is_short_and_keeps_the_older_quarters():
     store.put(es._KIND, "AAA", {"2024-09-30": [7.0]}, 9e6)
-    store.put(es._DONE, "*", {"whole": TODAY.isoformat()}, 9e6, now=0)
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat(), "day": "2026-12-09", "eps": True}, 9e6, now=0)
     asked = []
     es.refresh(TODAY, lambda t, p: asked.append(p) or market(t, p), {"AAA": 5})
     assert len(set(asked)) < 10
@@ -312,6 +326,34 @@ def test_a_consensus_eps_alone_is_never_compared_with_the_filing():
     qs = [_eq(eps_gaap=None, eps_actual=0.49)]
     es.mark_eps("ABC", qs)
     assert qs[0]["eps_actual"] == 0.49 and "eps_filed_checked" not in qs[0]
+
+
+def _sky_gaap(filed, before=1.03):
+    store.put(es._EPS_KIND, "SKY", {"2026-09-26": filed}, 9e6)
+    return [_eq(period_end="2026-09-26", eps_gaap=None, eps_actual=0.95), _eq(period_end="2026-06-27", eps_gaap=before)]
+
+
+@pytest.mark.parametrize("filed, before, gaap", [
+    ([0.97], 1.03, 0.97),        # SKY: the release's GAAP figure, ahead of the vendor's statements
+    ([0.97, 0.98], 1.03, None),  # two filed figures that disagree: nothing settled
+    ([15500.0], 1.03, None),     # another share class
+    ([0.97], None, None),        # no GAAP line for the company in the feed
+    ([-0.60], 0.05, -0.60),      # a GAAP loss beside a small profit, 12x but within a dollar: the filing
+    ([9.80], 0.40, None),        # 24x and $9 off: another basis, left alone
+])
+def test_the_newest_quarter_takes_its_gaap_eps_from_the_filing(filed, before, gaap):
+    qs = _sky_gaap(filed, before)
+    es.mark_eps("SKY", qs)
+    assert qs[0]["eps_gaap"] == gaap and qs[0]["eps_actual"] == 0.95
+    assert (qs[0].get("eps_gaap_source") == "sec") is (gaap is not None)
+
+
+def test_only_the_newest_quarter_is_filled():
+    store.put(es._EPS_KIND, "SKY", {"2026-06-27": [0.89]}, 9e6)
+    qs = [_eq(period_end="2026-09-26", eps_gaap=None), _eq(period_end="2026-06-27", eps_gaap=None),
+          _eq(period_end="2026-03-28", eps_gaap=0.53)]
+    es.mark_eps("SKY", qs)
+    assert qs[1]["eps_gaap"] is None
 
 
 def test_the_eps_frames_keep_quarters_and_never_subtract_a_year():
