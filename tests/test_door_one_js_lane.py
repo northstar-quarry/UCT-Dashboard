@@ -1,4 +1,4 @@
-"""ONE JAVASCRIPT LANE (2026-12-12, plan "beat Deepvue" change A): with `DOOR_ONE_LANE=js`, a new indicator goes straight
+"""ONE JAVASCRIPT LANE (2026-12-12, plan "beat Deepvue" change A), on unless `DOOR_ONE_LANE=off`: a new indicator goes straight
 to the JavaScript lane, with no formula attempt and no 30 s box before it. Pine only when pasted or named; the formula lane
 only for what `one_lane_formula_reason` keeps (screener, alert, a formula named, the member's journal, a built-in by name,
 a formula-only recipe). Switched off, the door routes exactly as before."""
@@ -22,7 +22,7 @@ BUILT = {"ok": True, "turn": "patch", "disposition": "change", "reply": "Built."
 @pytest.fixture
 def lanes(monkeypatch):
     order = []
-    monkeypatch.setenv(dc.ONE_LANE_ENV, "js")
+    monkeypatch.delenv(dc.ONE_LANE_ENV, raising=False)            # on as it ships
     monkeypatch.setenv(dc.FORMULA_BOX_ENV, "30")
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: True)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: "js" in accepts)
@@ -126,7 +126,7 @@ def test_a_browser_that_does_not_run_javascript_routes_as_before(lanes, monkeypa
     assert lanes == ["formula"] and "one_lane" not in trace
 
 
-@pytest.mark.parametrize("value", ["", "0", "formula", "pine"])
+@pytest.mark.parametrize("value", ["off", "OFF ", "0", "false", "no"])
 def test_switched_off_the_formula_is_tried_first_as_before(lanes, monkeypatch, value):
     monkeypatch.setenv(dc.ONE_LANE_ENV, value)
     monkeypatch.setattr(sc, "wants_script", lambda words: False)
@@ -135,11 +135,15 @@ def test_switched_off_the_formula_is_tried_first_as_before(lanes, monkeypatch, v
     assert lanes == ["formula"] and "one_lane" not in trace and not dc.one_js_lane()
 
 
-def test_the_switch_is_read_per_turn(monkeypatch):
-    monkeypatch.delenv(dc.ONE_LANE_ENV, raising=False)
-    assert dc.one_js_lane() is False
-    monkeypatch.setenv(dc.ONE_LANE_ENV, " JS ")
+@pytest.mark.parametrize("value", [None, "", "js", " JS "])
+def test_it_is_on_unless_switched_off(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv(dc.ONE_LANE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(dc.ONE_LANE_ENV, value)
     assert dc.one_js_lane() is True
+    monkeypatch.setenv(dc.ONE_LANE_ENV, "off")                    # read per turn: the rollback needs no restart
+    assert dc.one_js_lane() is False
 
 
 @pytest.mark.parametrize("message", [

@@ -1081,14 +1081,15 @@ def formula_box_s() -> Optional[float]:
     return box if left - box - TURN_MARGIN_S >= BOXED_SCRIPT_MIN_S else None
 
 
-#: ⭐⭐ (2026-12-12, plan "beat Deepvue" change A) ONE JAVASCRIPT LANE. `DOOR_ONE_LANE=js`: a new indicator (and a
+#: ⭐⭐ (2026-12-12, plan "beat Deepvue" change A) ONE JAVASCRIPT LANE (`DOOR_ONE_LANE`): a new indicator (and a
 #: follow-up about a script) is written by the JavaScript lane FIRST, in one call plus at most its one repair, with no
 #: formula attempt before it and no 30 s box. Pine only when the member pastes Pine or names Pine. The formula lane is kept
 #: for what only it answers (`one_lane_formula_reason`): a screener or alert request, a formula named, the member's own
-#: journal, a built-in the door offers by name with no call, a measure only the formula lane has a recipe for. Off (any
-#: other value, or unset) the door routes exactly as before.
+#: journal, a built-in the door offers by name with no call, a measure only the formula lane has a recipe for.
+#: ⭐⭐ ON BY DEFAULT (2026-12-12: 69 against 53 on the same commit, slow tail 31 s against 37 s). `DOOR_ONE_LANE=off` (or
+#: 0 / false / no) is the rollback with no deploy: the door then routes exactly as before.
 ONE_LANE_ENV = "DOOR_ONE_LANE"
-ONE_LANE_JS = "js"
+ONE_LANE_OFF = frozenset({"off", "0", "false", "no"})
 _SCREENER_ASK = re.compile(
     r"\bscreen(?:er|ers|ing)\b|\b(?:screen|scan)\s+(?:for|the\s+market|stocks|names|tickers|symbols)\b|\bscanners?\b", re.I)
 _ALERT_ASK = re.compile(
@@ -1097,11 +1098,12 @@ _ALERT_ASK = re.compile(
 
 
 def one_js_lane() -> bool:
-    """Is the one-JavaScript-lane door switched on (`DOOR_ONE_LANE=js`)? Read per turn. Never raises (False)."""
+    """Is the one-JavaScript-lane door on? On unless `DOOR_ONE_LANE` is off / 0 / false / no. Read per turn. Never
+    raises (on)."""
     try:
-        return (os.environ.get(ONE_LANE_ENV) or "").strip().lower() == ONE_LANE_JS
+        return (os.environ.get(ONE_LANE_ENV) or "").strip().lower() not in ONE_LANE_OFF
     except Exception:                              # noqa: BLE001
-        return False
+        return True
 
 
 def one_lane_formula_reason(words: Any, chart: Any, can_add: Any = frozenset()) -> Optional[str]:
