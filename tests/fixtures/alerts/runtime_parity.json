@@ -83,21 +83,6 @@
     "min": 1,
     "max": 10,
     "step": 1
-   },
-   {
-    "key": "out3Color",
-    "type": "color",
-    "label": "Weak colour",
-    "default": "#c9a84c"
-   },
-   {
-    "key": "out3Width",
-    "type": "int",
-    "label": "Weak width",
-    "default": 1,
-    "min": 1,
-    "max": 10,
-    "step": 1
    }
   ],
   "plots": [
@@ -135,8 +120,8 @@
     "key": "out3",
     "label": "Weak",
     "style": "line",
-    "color": "$out3Color",
-    "width": "$out3Width",
+    "color": "chart.fg_color",
+    "width": 1,
     "role": "secondary",
     "legend": {
      "decimals": 2
