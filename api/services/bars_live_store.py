@@ -3602,6 +3602,11 @@ def _settle_loop() -> None:
             _ymd_due = _vcheck.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _vcheck.run(_ymd_due)
+            # (2026-12-13) then the daily rows still at 2 decimals, re-read into ledger rows (BARS_D_PRECISION_HEAL: off)
+            from api.services import daily_precision_heal as _dprec
+            _ymd_due = _dprec.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _dprec.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
