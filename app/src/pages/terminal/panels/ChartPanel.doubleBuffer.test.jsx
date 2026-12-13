@@ -23,7 +23,7 @@ vi.mock('../../../data/barStore/prefetch', async (orig) => ({
   warmTypedCandidates: () => null, deviceWarm: () => Promise.resolve(false),
   prepareDailyForDisplay: () => new Promise(() => {}), prepareForDisplay: () => new Promise(() => {}), prefetchBarsToIDB: () => {},
 }))
-vi.mock('../../../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
+vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../../../components/chart/engine/serverCompute', () => ({ columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {} }))
 vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: { chart_settings: SETTINGS } }) }))
 // the chart: reports each pass of its symbol to its layer (StockChart's LayerPaintContext report) and hands its view api
