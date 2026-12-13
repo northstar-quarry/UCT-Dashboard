@@ -156,3 +156,33 @@ def test_the_settle_loop_runs_it_after_the_own_wicks_pass():
     src = inspect.getsource(bls._settle_loop)
     assert "bars_own_wicks" in src and "bars_15m_from_5m" in src
     assert src.index("bars_own_wicks") < src.index("bars_15m_from_5m")
+
+
+# ---- a difference inside the 5m's own rounding is not a defect (2026-12-13, the first dry night) ---------------------
+# The 5m are stored at PRICE_DP (4); a native 15m can carry a 5th decimal (ABAT 15m 12-09 12:00 ET: o 0.82675, its 5m
+# 0.8268). Both rounded to 4 dp they differ, so the dry night planned 903 rewrites that mostly LOST precision. A price
+# within half a PRICE_DP tick of the resample is the same price: it is never a reason to rewrite, and a rewrite keeps it.
+
+HALF = 0.5 * 10 ** -bars_fetch.PRICE_DP
+
+
+def test_a_fifth_decimal_inside_half_a_tick_is_not_rewritten(sq):
+    t = bars_fetch._derived_bucket_start("15", EVE)
+    o = stored(sq, "AZO", "15")[t][0]
+    spoil(sq, "15", t, o=o - HALF)
+    before = stored(sq, "AZO", "15")[t]
+    out = run()
+    assert out["rows_15"] == 0 and out["written"] == 0, out
+    assert stored(sq, "AZO", "15")[t] == before
+
+
+def test_a_real_defect_is_repaired_and_the_precise_price_beside_it_kept(sq):
+    the_print(sq)
+    t = bars_fetch._derived_bucket_start("15", EVE)
+    o = stored(sq, "AZO", "15")[t][0]
+    spoil(sq, "15", t, o=o - HALF)
+    out = run()
+    assert out["rows_15"] == 1, out
+    got = stored(sq, "AZO", "15")[t]
+    assert got[0] == o - HALF, "the stored, more precise open stays"
+    assert got[1] < 3162.05, "the late print's high is repaired"
