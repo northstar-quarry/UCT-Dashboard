@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-12) a long reply says one thing first; the rest is one press away, never cut.",
+ "mutants": [
+  {
+   "id": "FR-1",
+   "mutant": "what is folded is lost",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "more: f.more, notIncluded: doesNot, notes: t.kind === 'script'",
+   "to": "more: '', notIncluded: doesNot, notes: t.kind === 'script'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "every build kind folds it"
+  },
+  {
+   "id": "FR-2",
+   "mutant": "a reply of ordinary length is folded too",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "export const WHOLE = 600",
+   "to": "export const WHOLE = 100",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "ordinary length"
+  },
+  {
+   "id": "FR-3",
+   "mutant": "the question is folded away",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "const ALWAYS = /\\?\\s*$|^(?:On",
+   "to": "const ALWAYS = /^(?:On",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "the question stay open"
+  },
+  {
+   "id": "FR-4",
+   "mutant": "a mark's meaning is folded before an assumption",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "[(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN]",
+   "to": "[(s) => MUST_KNOW.test(s), SHOWN]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "what is drawn"
+  },
+  {
+   "id": "FR-5",
+   "mutant": "a limit the member needs is folded away",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "a limit stays open"
+  }
+ ]
+}

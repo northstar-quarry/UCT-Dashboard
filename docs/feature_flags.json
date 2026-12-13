@@ -72,6 +72,8 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "CHART_DATA_INVARIANT_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "bars-api only (api/services/chart_data_invariant.py; ROADMAP-100 P2). 1 = from the settle loop, in the leader, at most every 5 min, keep one row per as-of session of pack reconcile's unexplained flags after arbitration (target 0), the one-writer install totals and the settle / spike share counts in DATA_DIR/chart_data_invariant.json. Reads only the JSON files those services already write; no store, R2 or vendor access. The read (bars-api GET /internal/data-invariant, service bearer; web GET /api/admin/charts/daily, admin) works with the flag off (rows computed from the files, nothing written). Rollback = unset; the file stays."},
+    "CHART_FIELD_DIGEST_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/chart_field_digest.py; ROADMAP-100 P1). 1 = from perf_beacon's housekeeping beat, digest every trading day of the last 7 that is over (members' switch share under 60 ms by client / trigger / tf / route / store / session, the 20 slowest with their recorded ds / hold causes, held:no-room switches) into DATA_DIR/chart_field_digest.json, and for a day under CHART_FIELD_DIGEST_TARGET_PCT (default 100) with at least CHART_FIELD_DIGEST_MIN_SWITCHES switches (default 50) raise ONE WARNING in the ops alert feed (chart_health_alerts; GET /api/admin/bars/alerts): a warning never pages Discord or emails. The read GET /api/admin/charts/daily (admin) computes unstored days with the flag off and sends nothing. Rollback = unset; the file stays."},
     "ONE_WRITER_PUBLISH": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "Worker-only (api/services/one_writer.py, docs/charts/one-writer.md). 1 = after each device-pack build, publish the worker's raw stored rows the published 5m/15m/30m/60m packs were built from (one-writer/<build>/<tf>.ndjson.gz, then one-writer/index.json) to the data_sync bucket, for bars-api's ONE_WRITER_INSTALL to measure (dry) or install (1). INTERNAL exposure: only bars-api reads the objects; nothing serves them to members and no edge route keys them. Never set yet (2026-12-12). Rollback = unset; published objects are left in place."},
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
@@ -1259,6 +1261,14 @@
         "web"
       ],
       "note": ""
+    },
+    "DARKPOOL_SECTORS_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-12",
+      "where": [
+        "web"
+      ],
+      "note": "Weekly Sector Rotation card (Fri 20:20 ET) \u2014 ranks GICS sectors + subsectors by SHARE SHIFT (rotating in/out) over 21 sessions vs the prior 21, with a PACE percentile against each sector's own last 126 sessions, the driver ticker and breadth. NOT a size ranking: size is constant and says nothing. Funds held out (vendor gives index ETFs a bogus sector). Arm with 1. Preview any time, gate or not, via GET /api/darkpool/sector-card?post=0 (admin). Webhook: DARKPOOL_SECTORS_WEBHOOK_URL, falling back to the EOD dark-pool channel; never to the generic hook."
     },
     "DECISION_RECORD_MEMBER_ENABLED": {
       "member_facing": {
@@ -4439,6 +4449,7 @@
       "read_at": "api/services/runtime_definitions.py::service_missing, asked by server_lane_refusal step 5 (read per call; blank counts as unset). The client that connects to it (T11, api/services/pine_runtime_client.py) reads the same name.",
       "kind": "config",
       "status": "pending",
+      "since": "2026-12-12",
       "where": [],
       "default": "unset (no runtime service configured: every server lane refuses by name, runtime:server-unavailable)",
       "owner": "pine parity programme",
@@ -4456,6 +4467,8 @@
       "owner_decision": "2026-11-02 owner decision: the Pine runtime runs server-side as a SEPARATE sandboxed service (docs/pine/SERVER-RUNTIME-DESIGN.md sections 0 and 3.6). The owner creates this key in the Railway dashboard (T20); no agent sets it. 2026-12-12: SET on pine-runtime, read from its behaviour and never from its value: the service refuses to start without it (services/pine_runtime/auth.mjs), and Railway shows it deployed and running (23a72b011d, 2026-12-12 05:06Z). On web: not verified here (no variable was read).",
       "note": "A SECRET: its value is never recorded in this ledger, in the repo, in a log, in a sentence or in a chat. W5 T12 (2026-11-02): the HMAC key that signs every request from web to the pine-runtime service (design 3.6); the SAME value is set on BOTH services (the service accepts a comma-separated list so a key can rotate). Here it is only asked about being set: server_lane_refusal step 5 answers runtime:server-unavailable while it is not, so a lane never builds a request it cannot sign. (Design 3.5 step 5 names only the URL; the secret is added to that step so a pod holding one without the other fails closed by name instead of at the first request.) Rotation without a joint restart: add the new key to the service, switch web to it, then remove the old one from the service. Rollback: blank it on web (Railway ignores null) and verify a NEW boot. Rails: tests/test_runtime_server_stage.py."
     },
+    "PACK_RECONCILE_HL": {"repo": "uct-dashboard", "read_at": "api/services/pack_reconcile.py::hl_on, read per pack compared (bars-api's comparison, when PACK_RECONCILE is dry or 1)", "kind": "gate", "status": "dark", "since": "2026-12-13", "where": [], "default": "unset = 0 (off): high and low are not compared, as before", "values": ["1", "0"], "owner": "owner", "note": "DARK until the owner turns it on with PACK_RECONCILE dry first. 1: a packed intraday bar whose high or low differs from bars-api's stored row by more than one tick (open and close within 0.5%) is flagged too (AZO 2026-12-10 19:00 ET: a 15m high of 3162.05 over its own 5m highs of 3154.99). Such a flag is arbitrated against the vendor's 15m MADE OF ITS OWN 5m (and the 30m / 60m / extended hour derived from it), never its native 15m, and goes in that form. D is never compared on high / low. Vendor cost: the arbitration's own budget (PACK_RECONCILE_ARBITRATE_N / _CALLS, half the settle's share), no new calls. Rails: tests/test_pack_reconcile.py (test_hl_*)."},
+    "PACK_RECONCILE_MISSING": {"repo": "uct-dashboard", "read_at": "api/services/pack_reconcile.py::missing_on, read per pack compared (bars-api); the worker's apply (settle_share.apply_day) inserts a row only when the object marks it", "kind": "gate", "status": "dark", "since": "2026-12-13", "where": [], "default": "unset = 0 (off): only the pack's own bars are compared, as before", "values": ["1", "0"], "owner": "owner", "note": "DARK until the owner turns it on with PACK_RECONCILE dry first. 1: a bar bars-api stores inside a symbol's packed span that the pack lacks (regular hours for main / ext, a whole extended hour for eth 60, on the pack's grid) is flagged (kind missing), unless a pack lacks more than PACK_RECONCILE_BREAKER_PCT of its compared bars (missing_breaker: an ERROR, none of that pack's go). Only the vendor's arbitration sends one, its rows marked (8th field 1); the worker inserts a marked row it does not hold next to a held neighbour on the same basis (open within 10% of its close) unless its own read is the newer. Vendor cost: the arbitration's own budget, no new calls. Rails: tests/test_pack_reconcile.py (test_missing_*)."},
     "WATCHDOG_CAPTURE_PERSIST": {
       "repo": "uct-dashboard",
       "read_at": "api/event_loop_watchdog.py::_persist_enabled, read at each stall capture.",

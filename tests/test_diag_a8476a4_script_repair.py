@@ -14,16 +14,16 @@ def _ask(conv):
 
 
 def test_a_shape_repair_runs_when_only_the_1x_rule_fits(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(conv, "another_call_fits", lambda: False)
-    monkeypatch.setattr(conv, "schema_repair_fits", lambda: True)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)
+    monkeypatch.setattr(conv, "schema_repair_fits", lambda *_, **__: True)
     client = model([writes(WRONG_VERSION), writes()])
     r = _ask(conv)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["pine"] == GOOD
 
 
 def test_CONTROL_no_shape_repair_past_the_ceiling(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(conv, "another_call_fits", lambda: True)
-    monkeypatch.setattr(conv, "schema_repair_fits", lambda: False)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: True)
+    monkeypatch.setattr(conv, "schema_repair_fits", lambda *_, **__: False)
     client = model([writes(WRONG_VERSION), writes()])
     r = _ask(conv)
     assert len(client.calls) == 1 and r["ok"] is False and r["gate"] == sc.SHAPE_GATE

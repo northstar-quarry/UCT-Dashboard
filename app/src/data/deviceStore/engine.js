@@ -54,6 +54,8 @@
 //       partial generation at once (never resumed), and either refusal records "no room" for NO_ROOM_RETRY_MS: until
 //       then this browser is asked nothing (the leader does not even fetch the manifest, workerCore). One attempt per
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
+//       ⭐ (2026-12-12, P5) the room measured back ends a record early (_roomBack), and a DISK refusal in a browser waits
+//       6 h, 12 h, 24 h, 48 h, then NO_ROOM_RETRY_MS (DISK_REFUSAL_FIRST_RETRY_MS, per pack, reset by its next write).
 //       Any other write failure removes the partial too, without the marker.
 //       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
 //       removes the ext packs (_evictSide) and tries once more; only a second refusal records "no room". In a browser
@@ -132,6 +134,18 @@ export const HEADROOM_MARGIN_BYTES = 256 * 1024 * 1024
 /** M5: how long a "no room" stands before this browser tries once more. A wrong "no room" costs a member the speed
  *  feature for a few days; a wrong retry costs up to a whole pack of download and disk churn: at most ~10 a month. */
 export const NO_ROOM_RETRY_MS = 3 * 24 * 3_600_000
+/** ⭐ (2026-12-12, P5 follow-up of #5113) A DISK REFUSAL IN A BROWSER BACKS OFF BY DOUBLING, not a flat NO_ROOM_RETRY_MS:
+ *  the 1st refusal of a pack (why 'write', or 'main': an ext pack evicted for main) waits this long, each next
+ *  consecutive one twice the last (6 h, 12 h, 24 h, 48 h), capped at NO_ROOM_RETRY_MS. Counted per pack (`strikes`,
+ *  INGEST_STATE_FILE), reset by that pack's next successful write. At most one wasted download per step, and a member
+ *  whose disk was briefly full is back within hours. Only where the PC's free disk is unknown (every browser): the
+ *  desktop app's measure ends such a record (_roomBack) and it keeps the flat NO_ROOM_RETRY_MS. */
+export const DISK_REFUSAL_FIRST_RETRY_MS = 6 * 3_600_000
+/** The wait after the `strikes`-th consecutive disk refusal of a pack in a browser (DISK_REFUSAL_FIRST_RETRY_MS). */
+export function diskRefusalRetryMs(strikes) {
+  const n = Math.max(1, Math.floor(Number(strikes)) || 1)
+  return Math.min(NO_ROOM_RETRY_MS, DISK_REFUSAL_FIRST_RETRY_MS * 2 ** Math.min(n - 1, 16))
+}
 /** M5b: the free disk a download must leave, where it is known: Chrome's own `should_remain_available` (2 GiB, or 10%
  *  of a disk smaller than 20 GiB). EXT_FLOOR_EXTRA_BYTES more for an ext pack: main matters most. */
 export const DISK_FLOOR_BYTES = 2 * 1024 ** 3
@@ -188,7 +202,7 @@ function _asofMaxOf(index) {
 }
 /** Slots whose "no room" is their own record and blocks nothing else: the W / M packs, the ext and extended-hours packs. */
 const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isSideSlot(slot)
-const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
+const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {}, strikes: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
  *  out past its schedule counted from `nowMs` (this load): "no room" at most NO_ROOM_RETRY_MS, a bad pack at most its
@@ -199,6 +213,9 @@ function _stateOf(j, nowMs) {
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
   for (const [tf, p] of Object.entries(j?.packNoRoom || {})) {
     if (_ownRoom(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
+  }
+  for (const [slot, n] of Object.entries(j?.strikes || {})) {
+    if (ALL_SLOTS.includes(slot) && Number.isSafeInteger(n) && n > 0) out.strikes[slot] = n
   }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
     if (ALL_SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
@@ -1132,8 +1149,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       spent -= held   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
       const d = _diskNow()
-      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf,
-        ...(held ? { bytes: held } : {}), ...(d ? { diskFree: d.free } : {}) } }
+      const strikes = d ? 0 : _strike(slot)   // (a browser: the doubling backoff, DISK_REFUSAL_FIRST_RETRY_MS)
+      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + (strikes ? diskRefusalRetryMs(strikes) : NO_ROOM_RETRY_MS), tf: slot, why: 'main', for: forTf,
+        ...(held ? { bytes: held } : {}), ...(d ? { diskFree: d.free } : {}), ...(strikes ? { strikes } : {}) } }
       any = true
     }
     if (any) await _saveState()
@@ -1176,10 +1194,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
     const own = _ownRoom(tf)
-    const until = at + NO_ROOM_RETRY_MS
     // (P5) the PC's free disk as known at the refusal, where it is (the desktop app): _roomBack asks it to have grown
     const d = _diskNow()
-    const rec = { at, until, tf, why, ...extra, ...(d ? { diskFree: d.free } : {}) }
+    // ...and where it is not, a DISK refusal backs off by doubling (DISK_REFUSAL_FIRST_RETRY_MS)
+    const strikes = why === 'write' && !d ? _strike(tf) : 0
+    const until = at + (strikes ? diskRefusalRetryMs(strikes) : NO_ROOM_RETRY_MS)
+    const rec = { at, until, tf, why, ...extra, ...(d ? { diskFree: d.free } : {}), ...(strikes ? { strikes } : {}) }
     if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
     else state.noRoom = rec
     await _saveState()
@@ -1189,6 +1209,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictSide). */
   function _clearNoRoom(tf) {
+    // (the refusal it undoes is not one more strike: the retry's own refusal counts instead)
+    const n = state.strikes?.[tf]
+    if (n) { const s = { ...state.strikes }; if (n > 1) s[tf] = n - 1; else delete s[tf]; state.strikes = s }
     if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
   }
   /** ⭐ (2026-12-12, ROADMAP-100 section 4 P5) A "NO ROOM" ENDS WHEN THE ROOM IS BACK, NOT DAYS LATER. Is the room that
@@ -1228,6 +1251,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     if (cleared) { roomBacks++; await _saveState() }
     return cleared
+  }
+  /** One more consecutive disk refusal of `slot` (DISK_REFUSAL_FIRST_RETRY_MS): the count now. */
+  function _strike(slot) {
+    const n = (state.strikes?.[slot] || 0) + 1
+    state.strikes = { ...(state.strikes || {}), [slot]: n }
+    return n
+  }
+  /** `slot` wrote a pack: its consecutive disk refusals are over. */
+  async function _clearStrikes(slot) {
+    if (!state.strikes?.[slot]) return
+    const s = { ...state.strikes }
+    delete s[slot]
+    state.strikes = s
+    await _saveState()
   }
   const _isBusy = () => { try { return busy() === true } catch { return false } }
   /** M5b: the PC's free disk now, as far as this engine knows it (the host's measure less what it let downloads write). */
@@ -1353,7 +1390,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     spent += want
     let r
     try { r = await _writeAny(tf, entry, cur, opts) } catch (e) { spent -= want; throw e }
-    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0 } else spent -= want
+    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0; await _clearStrikes(tf) } else spent -= want
     return r
   }
 

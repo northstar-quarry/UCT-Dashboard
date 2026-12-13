@@ -3594,6 +3594,9 @@ def _settle_loop() -> None:
             # (2026-12-12) this store against the rows the packs were built from (ONE_WRITER_INSTALL: off; dry measures)
             from api.services import one_writer as _one_writer
             _one_writer.install_step()
+            # (2026-12-12) one row per as-of session of the numbers above (CHART_DATA_INVARIANT_ENABLED: off; reads files only)
+            from api.services import chart_data_invariant as _invariant
+            _invariant.step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))

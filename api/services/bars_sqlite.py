@@ -4096,6 +4096,20 @@ def _grid_rows(ticker: str, tf: str, bars: list[dict], date_tf: bool) -> tuple[l
         return bars, []
 
 
+def _one_writer_yield(c, tf: str, rows: list) -> list:
+    """⭐ THE ONE WRITER'S GATE (docs/charts/one-writer.md slice 3; ONE_WRITER_YIELD, default 0: one env read and
+    nothing else). On: `one_writer.gate` drops a replacing write of a CLOSED regular-session row that bars-api INSTALLED
+    from the worker (its `one_writer_authority` marker) and keeps it as a proposal for the worker. Never raises: a
+    failing gate lets the write through (fail open), as today."""
+    if not rows or os.environ.get("ONE_WRITER_YIELD", "0").strip() != "1":
+        return rows
+    try:
+        from api.services import one_writer
+        return one_writer.gate(c, tf, rows)
+    except Exception:  # noqa: BLE001 - never stop a write over the gate
+        return rows
+
+
 def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
     """Upsert many tickers' bars of ONE timeframe in a single transaction.
 
@@ -4130,6 +4144,13 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 c = _conn()
                 began = _begin_immediate(c)              # the judgement and the write: one transaction
                 _ph.mark("begin")
+                rows = _one_writer_yield(c, tf, rows)
+                if not rows and not snapped_rows:
+                    if began:
+                        c.rollback()                     # the one writer's rows stand: release the write lock
+                        _rolled_back(c)
+                    _ph.done()
+                    return 0
                 _kinds: dict = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4456,6 +4477,13 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     if not rows and not snapped_rows:
                         if began:
                             c.rollback()                 # nothing to write: release the write lock
+                            _rolled_back(c)
+                        return 0
+                if not date_tf and on_conflict != "ignore" and rows:
+                    rows = _one_writer_yield(c, tf, rows)
+                    if not rows and not snapped_rows:
+                        if began:
+                            c.rollback()                 # the one writer's row stands: release the write lock
                             _rolled_back(c)
                         return 0
                 _kept = len(rows)

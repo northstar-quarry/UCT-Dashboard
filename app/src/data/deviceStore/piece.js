@@ -112,17 +112,37 @@ export function pieceUrlOf(manifestUrl, build, tf, sym) {
 }
 
 /**
+ * ⭐ (2026-12-12) THE KEYSTROKE'S PIECE WINS THE PLACE. The typed text's top name is read URGENTLY at every keystroke
+ * (components/chart/typedLocal.js, useSoloSwitch onTypedLocal: prefetch.deviceWarm), so with the switch on each keystroke
+ * that names a symbol no held file answers asks its piece: "N", "NV", "NVD", "NVDA". A cold piece takes ~300 ms, so a fast
+ * typist's earlier guesses still held all PIECE_MAX_INFLIGHT places when the last one came, and the one Enter opens was the
+ * one refused. So an urgent ask at the cap ABORTS the oldest fetch in flight of ANOTHER symbol (`superseded`): the member's
+ * newest ask is the one that matters. A fetch of the SAME symbol (its other linked timeframes) is never aborted for it.
+ * ⭐ THE NEIGHBOURS' PIECES, IN THE BACKGROUND. A background read (the rows around the selection a list warms, the row a
+ * pointer rests on, the typed text's second and third completions) asks a piece too, but never waits for it (the read
+ * answers from what is held now, so the device's background lane is never held by the network) and never competes with
+ * the member: one at a time, `priority: 'low'`, none while an urgent fetch is in flight, at most PIECE_BG_BUDGET per
+ * PIECE_BG_WINDOW_MS, and the first to go when an urgent ask needs the place. The next urgent read finds it held.
+ */
+/** Background piece fetches in flight at once. */
+export const PIECE_BG_MAX_INFLIGHT = 1
+/** Background piece fetches per window, at most (a list warm names ~80 keys; this bounds it to ~0.1-1 MB). */
+export const PIECE_BG_BUDGET = 24
+export const PIECE_BG_WINDOW_MS = 5 * 60_000
+
+/**
  * The leader's piece fetcher. `engine`: the device engine (holdPiece / pieceWanted). `manifestUrl()`: the seed manifest's
  * URL (the page's own, once an ingest asked). `seen()`: the manifest the leader's ingest read last, {at, m} or null (read
  * first, so no second manifest request while it is fresh). Every failure is a counted miss, never a throw.
  */
 export function createPieceFetcher({ engine, fetchFn, now = () => Date.now(), manifestUrl = () => null, seen = () => null,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h) } = {}) {
-  const inflight = new Map()     // `${tf}|${SYM}` -> promise
+  const inflight = new Map()     // `${tf}|${SYM}` -> {p, ctl, sym, bg}, in the order asked
   const misses = new Map()       // `${tf}|${SYM}` -> when the edge said 404
+  const bgAt = []                // when each background fetch of the window was asked
   let manifest = null            // {at, m, url}
   let manifestP = null
-  const stats = { asked: 0, held: 0, miss: 0, failed: 0, busy: 0, manifestFailed: 0, ms: [] }
+  const stats = { asked: 0, held: 0, miss: 0, failed: 0, busy: 0, aborted: 0, superseded: 0, bg: 0, bgSkipped: 0, manifestFailed: 0, ms: [] }
   /** A manifest read that failed: COUNTED (TERM-033), then no piece is asked until the next read succeeds. */
   const _manifestFailed = () => { stats.manifestFailed++; return null }
 
@@ -145,49 +165,93 @@ export function createPieceFetcher({ engine, fetchFn, now = () => Date.now(), ma
     return manifestP
   }
 
-  async function _get(S, tf) {
+  async function _get(S, tf, ctl, bg) {
     const m = await _manifest()
+    if (ctl?.signal.aborted) return 'aborted'
     const build = m ? pieceBuildOf(m, tf) : null
     if (!build) return 'failed'
-    const ctl = typeof AbortController === 'function' ? new AbortController() : null
     const timer = ctl ? setTimer(() => ctl.abort(), PIECE_TIMEOUT_MS) : null
     try {
-      const r = await fetchFn(pieceUrlOf(_url(), build, tf, S), { credentials: 'same-origin', ...(ctl ? { signal: ctl.signal } : {}) })
+      const r = await fetchFn(pieceUrlOf(_url(), build, tf, S), { credentials: 'same-origin', ...(ctl ? { signal: ctl.signal } : {}),
+        ...(bg ? { priority: 'low' } : {}) })
       if (r && r.status === 404) { misses.set(`${tf}|${S}`, now()); return 'miss' }
       if (!r || !r.ok) return 'failed'
       const raw = r.headers && typeof r.headers.get === 'function' ? r.headers.get(ENTRY_HEADER) : null
       const entry = raw ? JSON.parse(raw) : null
       const body = new Uint8Array(await r.arrayBuffer())
+      if (ctl?.signal.aborted) return 'aborted'
       if (!entry || entry.build !== build) return 'failed'
       const side = entry.pack === 'ext' ? m.ext?.[tf] : m.tfs?.[tf]
       return engine.holdPiece(tf, S, { entry, body, proven: side?.complete?.proven === true, splits: m.splits }) ? 'held' : 'failed'
+    } catch (e) {
+      if (ctl?.signal.aborted) return 'aborted'
+      throw e
     } finally { if (timer != null) clearTimer(timer) }
   }
 
+  /** Abort the fetch held under `k` and give its place up now (its own promise resolves false). */
+  function _abort(k, why) {
+    const f = inflight.get(k)
+    if (!f) return
+    inflight.delete(k)
+    stats[why]++
+    try { f.ctl?.abort() } catch { /* gone */ }
+  }
+  /** Make a place for an URGENT ask of `S`: background fetches go first, then the oldest fetch of another symbol. */
+  function _room(S) {
+    for (const [k, f] of inflight) { if (inflight.size < PIECE_MAX_INFLIGHT) return true; if (f.bg) _abort(k, 'aborted') }
+    for (const [k, f] of inflight) { if (inflight.size < PIECE_MAX_INFLIGHT) return true; if (f.sym !== S) _abort(k, 'superseded') }
+    return inflight.size < PIECE_MAX_INFLIGHT
+  }
+  /** May a BACKGROUND fetch start now (see the header)? */
+  function _bgRoom() {
+    const t = now()
+    while (bgAt.length && t - bgAt[0] >= PIECE_BG_WINDOW_MS) bgAt.shift()
+    if (bgAt.length >= PIECE_BG_BUDGET) return false
+    let n = 0
+    for (const f of inflight.values()) { if (!f.bg) return false; n++ }
+    return n < PIECE_BG_MAX_INFLIGHT
+  }
+
   return {
-    /** Fetch and hold `sym`'s piece of `tf` when the engine wants one; resolves true when one is held now. */
-    async want(sym, tf, { ext = true } = {}) {
+    /**
+     * Fetch and hold `sym`'s piece of `tf` when the engine wants one; resolves true when one is held now. `background`: a
+     * background read's ask (see the header): started only when there is room, never awaited by the caller.
+     */
+    async want(sym, tf, { ext = true, background = false } = {}) {
       const T = String(tf)
       if (!engine || typeof sym !== 'string' || !sym || !PIECE_TFS.includes(T)) return false
       if (!engine.pieceWanted(sym, T, { ext })) return false
       const S = sym.toUpperCase()
       const k = `${T}|${S}`
-      if (inflight.has(k)) return inflight.get(k)
+      const cur = inflight.get(k)
+      if (cur) {
+        // an urgent ask of a symbol only the background is fetching: it is the member's now (never aborted as background)
+        if (!background) cur.bg = false
+        return cur.p
+      }
       const missAt = misses.get(k)
       if (missAt != null && now() - missAt < PIECE_MISS_TTL_MS) return false
-      if (inflight.size >= PIECE_MAX_INFLIGHT) { stats.busy++; return false }
+      if (background) {
+        if (!_bgRoom()) { stats.bgSkipped++; return false }
+        bgAt.push(now())
+        stats.bg++
+      } else if (!_room(S)) { stats.busy++; return false }
       stats.asked++
       const t0 = now()
-      const p = _get(S, T).catch(() => 'failed').then((out) => {
-        stats[out]++
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null
+      const f = { p: null, ctl, sym: S, bg: background === true }
+      f.p = _get(S, T, ctl, f.bg).catch(() => 'failed').then((out) => {
+        if (out !== 'aborted') stats[out]++
         if (out === 'held') { stats.ms.push(now() - t0); if (stats.ms.length > 50) stats.ms.shift() }
         return out === 'held'
-      }).finally(() => { inflight.delete(k) })
-      inflight.set(k, p)
-      return p
+      }).finally(() => { if (inflight.get(k) === f) inflight.delete(k) })
+      inflight.set(k, f)
+      return f.p
     },
-    /** Diagnostics: asked / held / miss (the edge's 404) / failed / busy (over PIECE_MAX_INFLIGHT) / manifestFailed, and the
-     *  newest held fetches' times (ms, from the ask to the piece held: what the edge's answer cost this member). */
+    /** Diagnostics: asked / held / miss (the edge's 404) / failed / busy (no place) / aborted (a background fetch given up
+     *  for an urgent one) / superseded (an older symbol's fetch given up for the newest ask) / bg (background fetches
+     *  started) / bgSkipped / manifestFailed, and the newest held fetches' times (ms, ask to held). */
     stats() { return { ...stats, ms: [...stats.ms], held_now: engine?.piecesHeld?.() ?? 0 } },
   }
 }

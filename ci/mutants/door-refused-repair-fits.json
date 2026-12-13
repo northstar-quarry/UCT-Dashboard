@@ -1,33 +1,69 @@
 {
- "schema": "uct.ci-mutants/v1",
- "about": "A refused answer is repaired when its repair's measured length fits the turn (canary 2026-12-12).",
- "mutants": [
-  {
-   "id": "RR-1",
-   "mutant": "a repair is expected to take 1.5 x a long first call again",
-   "file": "api/services/definition_conversation.py",
-   "from": "    expected = max(EXPECTED_SECOND_CALL_MIN_S, min(REPAIR_EXPECTED_MAX_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get()))",
-   "to": "    expected = max(EXPECTED_SECOND_CALL_MIN_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get())",
-   "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_repair_is_expected_to_take_at_most_its_measured_length\"",
-   "expectRed": "test_a_repair_is_expected_to_take_at_most_its_measured_length"
-  },
-  {
-   "id": "RR-2",
-   "mutant": "the formula lane does not ask the repair rule",
-   "file": "api/services/definition_conversation.py",
-   "from": "            if final and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():",
-   "to": "            if False and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():",
-   "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_formula_is_repaired_where_the_long_rule_said_no\"",
-   "expectRed": "test_a_refused_formula_is_repaired_where_the_long_rule_said_no"
-  },
-  {
-   "id": "RR-3",
-   "mutant": "the JavaScript lane keeps the long rule for a refused program",
-   "file": "api/services/script_js_conversation.py",
-   "from": "            if not dconv.refused_repair_fits():",
-   "to": "            if not dconv.another_call_fits():",
-   "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no\"",
-   "expectRed": "test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no"
-  }
- ]
+  "schema": "uct.ci-mutants/v1",
+  "about": "A refused answer is repaired when its repair's measured length fits the turn (canary 2026-12-12).",
+  "mutants": [
+    {
+      "id": "RR-1",
+      "mutant": "a repair must leave its 75th percentile even when nothing is built",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return row[1 if (kept_build.held() if held is None else held) else 0]",
+      "to": "    return row[1]",
+      "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_repair_is_expected_to_take_at_most_its_measured_length\"",
+      "expectRed": "test_a_repair_is_expected_to_take_at_most_its_measured_length"
+    },
+    {
+      "id": "RR-2",
+      "mutant": "the formula lane does not ask the repair rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if final and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():",
+      "to": "            if False and attempts < MAX_MODEL_CALLS and not rechecked and refused_repair_fits():",
+      "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_formula_is_repaired_where_the_long_rule_said_no\"",
+      "expectRed": "test_a_refused_formula_is_repaired_where_the_long_rule_said_no"
+    },
+    {
+      "id": "RR-3",
+      "mutant": "the JavaScript lane keeps the long rule for a refused program",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if not dconv.refused_repair_fits(\"js_repair\") and not (fallback is None and dconv.last_repair_fits()):",
+      "to": "            if not dconv.another_call_fits(\"js_repair\"):",
+      "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no\"",
+      "expectRed": "test_a_refused_javascript_program_is_repaired_where_the_long_rule_said_no"
+    },
+    {
+      "id": "RR-4",
+      "mutant": "a refused program is given up under its repair's median",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if not dconv.refused_repair_fits(\"js_repair\") and not (fallback is None and dconv.last_repair_fits()):",
+      "to": "            if not dconv.refused_repair_fits(\"js_repair\"):",
+      "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_refused_program_with_no_build_in_hand\"",
+      "expectRed": "test_a_refused_program_with_no_build_in_hand"
+    },
+    {
+      "id": "RR-5",
+      "mutant": "Pine is started in Pine's own time after a refused script",
+      "file": "api/services/definition_conversation.py",
+      "from": "another_call_fits(\"js\" if written.get(\"gate\") == SHAPE_GATE else \"pine\")",
+      "to": "another_call_fits(\"pine\")",
+      "rail": "python -m pytest tests/test_door_call_fits.py -q -p no:cacheprovider -k \"test_no_late_pine_call\"",
+      "expectRed": "test_no_late_pine_call"
+    },
+    {
+      "id": "RR-6",
+      "mutant": "the turn never asks before Pine",
+      "file": "api/services/definition_conversation.py",
+      "from": "if written is not None and not pine_after_js_fits(written):",
+      "to": "if False:",
+      "rail": "python -m pytest tests/test_door_call_fits.py -q -p no:cacheprovider -k \"test_the_turn_asks_before\"",
+      "expectRed": "test_the_turn_asks_before"
+    },
+    {
+      "id": "RR-7",
+      "mutant": "a call our clock cut is said as unavailable",
+      "file": "api/services/script_js_conversation.py",
+      "from": "gate = dconv.TIMEOUT_GATE if dconv.cut_by_the_turn(exc) else dc.model_failure_gate(exc)",
+      "to": "gate = dc.model_failure_gate(exc)",
+      "rail": "python -m pytest tests/test_door_refused_repair_fits.py -q -p no:cacheprovider -k \"test_a_call_our_own_clock_cut\"",
+      "expectRed": "test_a_call_our_own_clock_cut"
+    }
+  ]
 }
