@@ -326,6 +326,11 @@ function validateMarker(plot, path, errors) {
   if (m.textFrom !== undefined && !(typeof m.textFrom === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.textFrom))) {
     errors.push(`${path}.marker.textFrom: the key of another output of this indicator, got ${fmt(m.textFrom)}`)
   }
+  // ⭐ (2026-12-13, M3) a marker AT A VALUE (Pine's plotshape at location.absolute): the key of another column of this
+  // definition holding the price each mark stands at
+  if (m.at !== undefined && !(typeof m.at === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(m.at) && m.at !== plot.key)) {
+    errors.push(`${path}.marker.at: the key of another column of this indicator (the price each mark stands at), got ${fmt(m.at)}`)
+  }
   // ⭐ (2026-12-09, visual step 14) Pine's plotarrow: each arrow long in proportion to |value of `of`|, between `min`
   // and `max` px
   if (m.arrow !== undefined) {

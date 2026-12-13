@@ -5,7 +5,7 @@
     {
       "id": "ME-1",
       "mutant": "a top mark stays on its bar",
-      "from": "    if (marker.positionApprox === true && marker.position !== 'inBar') m.edge",
+      "from": "    if (marker.positionApprox === true && marker.position !== 'inBar' && !atPrice) m.edge",
       "to": "    if (false) m.edge",
       "expectRed": "each mark is in the same row",
       "file": "app/src/components/chart/engine/markerPrimitive.js",
