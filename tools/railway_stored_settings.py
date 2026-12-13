@@ -70,6 +70,8 @@ SERVICES = {
     # never imports `api.main`). Its own file is `railway.json` with a pip-only build and nothing
     # else changed (`tests/test_railway_stored_settings.py` pins that). Railway reads it once the
     # service's config path is `/railway.bars.json`; its stored build command already says the same.
+    # Its watch paths (also 2026-12-12) are the files bars-api can run, computed by
+    # `tools/bars_api_closure.py` and pinned to it by `tests/test_bars_api_closure.py`.
     "bars-api": "railway.bars.json",
 }
 
