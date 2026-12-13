@@ -118,6 +118,14 @@ After the flip, the next `install 1` line shows `after.differs + after.missing =
 - Sweeps: `staged` caused by a server bar differing from the pack's goes to 0. Class 5 (a late print after the build) is
   then the worker's to re-read, and the next object carries it.
 
+**Before `ONE_WRITER_YIELD=1`.** Once an installed day is gated, bars-api's own corrections to it are only proposals.
+Until slice 4, the worker does not yet read those proposals, and the object carries only the newest `ONE_WRITER_SESSIONS`
+sessions. So a fix the worker makes to an OLDER installed day does not reach bars-api; the delta merge still carries
+upward-volume corrections within 5 days. With the default of one session the gated set is small: rewrites of the
+previous session after its install, mostly request-path heals and the pack reconcile's self-correction. The order is
+`ONE_WRITER_INSTALL=1` first, then `ONE_WRITER_YIELD=1` once a few nights show `yield_gate.dropped` small (it is in
+the install line), and slice 4 before relying on it for history.
+
 Known gap in slice 1: the worker's prewarmer can still write an as-of row between the build and the publish (prewarm
 runs until 20:00 ET; the build is after 20:15). The object then carries the newer row, and the next pack's delta carries
 it to devices. The two converge, but only on the next build.
