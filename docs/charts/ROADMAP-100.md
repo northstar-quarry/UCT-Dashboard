@@ -108,9 +108,7 @@ above. The other 12 fall into four groups:
 - bars-api restarts on about half of all merges (watch paths `api/**`, whole-frontend build). Its stored build
   command is now Python deps only (12-12), but the shared `railway.json` overrides it until 2027-01-01. #5103 gives
   bars-api its own `railway.bars.json`, and bars-api's config path then moves to it. Later: split its import closure.
-- A device that once ran out of room waits **3 days** (`NO_ROOM_RETRY_MS`) before it even reads the manifest
-  again, so a member whose disk was briefly full paints old packs for days. Fix: retry as soon as the free space
-  estimate clears the margin (checked at each recheck), and count such devices in the field digest.
+- ✅ DONE 12-12 (#5113): no-room devices re-measure at each recheck (estimate clears `headroom`; browser disk refusals back off 6/12/24/48/72 h), counted as `ds` `held:no-room`.
 - Desktop app runs in the sweep (parity).
 - A low-end device tier: a 4x CPU-throttled sweep and the `deviceMemory < 8` path checked.
 

@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createWorkerCore } from './workerCore'
-import { createDeviceEngine, NO_ROOM_RETRY_MS, HEADROOM_MARGIN_BYTES } from './engine'
+import { createDeviceEngine, NO_ROOM_RETRY_MS, HEADROOM_MARGIN_BYTES, DISK_REFUSAL_FIRST_RETRY_MS, diskRefusalRetryMs } from './engine'
 import { memoryIO } from './io'
 import { seedPackOf, synthBars } from './testing/fixtures'
 
@@ -176,7 +176,7 @@ describe('P5 a refusal the disk made', () => {
     io.open = async (...a) => {
       const h = await open(...a)
       const write = h.write.bind(h)
-      h.write = (...w) => { if (full.on) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e } return write(...w) }
+      h.write = (...w) => { if (full.on) { full.refusals = (full.refusals || 0) + 1; const e = new Error('full'); e.name = 'QuotaExceededError'; throw e } return write(...w) }
       return h
     }
     const clock = { t: T0 }
@@ -215,6 +215,63 @@ describe('P5 a refusal the disk made', () => {
     eng.setDisk({ free: 6 * GIB, total: 100 * GIB, at: 3 })
     expect(await eng.ingest(entry)).toMatchObject({ status: 'ingested' })
     expect(eng.ingestState().noRoom).toBeNull()
+  })
+
+  // ⭐ (P5 follow-up) the doubling backoff of a browser's disk refusals: 6 h, 12 h, 24 h, 48 h, then 72 h, per pack
+  const H = 3_600_000
+  /** Refuse once more at `clock.t` and answer the record's wait from then. */
+  const refuseAgain = async ({ eng, entry, clock }) => {
+    const r = await eng.ingest(entry)
+    expect(r).toMatchObject({ status: 'no-room', why: 'write' })
+    expect(r.until).toBe(eng.ingestBlocked('D').until)
+    return r.until - clock.t
+  }
+
+  it('(a) the 2nd consecutive refusal waits 12 h, not 72 h (the 1st 6 h)', async () => {
+    const ctx = await refused()
+    expect(await refuseAgain(ctx)).toBe(6 * H)
+    ctx.clock.t += 6 * H - 1
+    const tries = ctx.full.refusals
+    expect(await ctx.eng.ingest(ctx.entry)).toMatchObject({ status: 'no-room', why: 'write', until: T0 + 6 * H })   // the record, no try
+    expect(ctx.full.refusals).toBe(tries)
+    ctx.clock.t += 1
+    expect(await refuseAgain(ctx)).toBe(12 * H)
+    expect(ctx.full.refusals).toBeGreaterThan(tries)                       // the step's one try
+    expect(ctx.eng.ingestState().strikes).toEqual({ D: 2 })
+  })
+
+  it('(b) a successful write of the pack resets its strikes: the next refusal waits 6 h again', async () => {
+    const ctx = await refused()
+    expect(await refuseAgain(ctx)).toBe(6 * H)
+    ctx.clock.t += 6 * H
+    expect(await refuseAgain(ctx)).toBe(12 * H)
+    ctx.clock.t += 12 * H
+    ctx.full.on = false
+    expect(await ctx.eng.ingest(ctx.entry)).toMatchObject({ status: 'ingested' })
+    expect(ctx.eng.ingestState().strikes).toEqual({})
+    // the next build, the disk full again
+    const pack2 = seedPackOf(ROWS, { build: '20261120T2200Z' })
+    ctx.fetchFn.mockImplementation(async () => new Response(pack2))
+    ctx.full.on = true
+    ctx.clock.t += 24 * H
+    const entry2 = { tf: 'D', url: 'u2', bytes: pack2.length, sha256: sha(pack2), build: '20261120T2200Z' }
+    expect(await refuseAgain({ ...ctx, entry: entry2 })).toBe(6 * H)
+  })
+
+  it('(c) capped at NO_ROOM_RETRY_MS (72 h) from the 5th refusal on', async () => {
+    const ctx = await refused()
+    const waits = []
+    for (let i = 0; i < 6; i++) { const w = await refuseAgain(ctx); waits.push(w / H); ctx.clock.t += w }
+    expect(waits).toEqual([6, 12, 24, 48, 72, 72])
+    expect(diskRefusalRetryMs(50)).toBe(NO_ROOM_RETRY_MS)
+    expect(DISK_REFUSAL_FIRST_RETRY_MS).toBe(6 * H)
+  })
+
+  it('the desktop app (free disk known) keeps the flat NO_ROOM_RETRY_MS: its measure ends the record instead', async () => {
+    const ctx = await refused()
+    ctx.eng.setDisk({ free: 50 * GIB, total: 100 * GIB, at: 1 })
+    expect(await refuseAgain(ctx)).toBe(NO_ROOM_RETRY_MS)
+    expect(ctx.eng.ingestState().strikes).toEqual({})
   })
 
   it('CONTROL: the numbers this file leans on', () => {
