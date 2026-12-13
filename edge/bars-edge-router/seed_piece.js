@@ -116,6 +116,29 @@ export async function loadTrailer(bucket, key, tf, { cache = null, origin = "htt
 /** Test hook. */
 export function _forgetTrailers() { _trailers.clear(); }
 
+/**
+ * (2026-12-12) The pack trailer's own facts about ONE symbol, for the device that holds the piece as a one-row pack
+ * (app/src/data/deviceStore/piece.js): `whole` (the full-depth daily pack: the window is the whole served series, the
+ * symbol not in `partial`), `rth_whole` (named in the trailer's `rth_whole`) and `series_from` (its `series_from` row).
+ * Only what the trailer says: a key it does not carry is left out, and the device then claims nothing (as for an older
+ * pack). The name sets are built once per trailer object (a few per isolate, KEEP_TRAILERS).
+ */
+export function symbolFactsOf(tr, sym) {
+  const out = {};
+  if (!tr || typeof sym !== "string") return out;
+  if (tr.whole === true) {
+    if (!tr._partialSet) tr._partialSet = new Set(Array.isArray(tr.partial) ? tr.partial : []);
+    if (Array.isArray(tr.partial) && !tr._partialSet.has(sym)) out.whole = true;
+  }
+  if (Array.isArray(tr.rth_whole)) {
+    if (!tr._rthWholeSet) tr._rthWholeSet = new Set(tr.rth_whole);
+    if (tr._rthWholeSet.has(sym)) out.rth_whole = true;
+  }
+  const sf = tr.series_from && typeof tr.series_from === "object" ? tr.series_from[sym] : undefined;
+  if (Number.isSafeInteger(sf) && sf >= 0) out.series_from = sf;
+  return out;
+}
+
 /** A symbol's trailer entry as an object, or null. */
 export function entryOf(tr, sym) {
   const row = tr && tr.symbols ? tr.symbols[sym] : null;
@@ -222,9 +245,10 @@ export async function handleSeedPiece(request, env, what, ctx, { cache = null } 
   // ⛔ THE GATEWAY VALIDATES WHAT IT SENDS, wherever the bytes came from (a cache copy included)
   if (!(await blobValid(blob, e, tr))) return plain(409, "piece_mismatch");
   // the entry's own `asof` (YYYYMMDD, this symbol's series) is kept as `sym_asof`; `asof` is the pack's session
+  // (2026-12-12) + the trailer's facts about the symbol (symbolFactsOf: whole / rth_whole / series_from, where it says them)
   const header = JSON.stringify({ ...e, sym_asof: e.asof, tf: what.tf, tunit: tr.tunit, asof: tr.asof,
                                   build: tr.build || what.build, grid: tr.grid, comp: tr.comp, sym: what.sym,
-                                  pack: packKey === what.key ? "main" : "ext" });
+                                  pack: packKey === what.key ? "main" : "ext", ...symbolFactsOf(tr, what.sym) });
   const headers = { "content-type": PIECE_TYPE, "cache-control": FOREVER, [ENTRY_HEADER]: header, "x-bars-edge": from };
   if (request.method === "HEAD") return new Response(null, { status: 200, headers });
   if (tr.comp === "gzip") {

@@ -2340,7 +2340,17 @@ def _needs_fresh(last_ts: int | None, tf: str, ticker: str | None = None) -> boo
                 # while the stream's proof makes the tail current/verified; otherwise
                 # fall through so the normal rules (incl. the extended re-ask, which
                 # marks verified) can repair it — e.g. a new epoch with no minute yet.
-                if tf == "D" or intraday_tail_status(ticker, tf, last_ts)["tail_status"] in TAIL_STATUSES_PROVEN:
+                # ⛔ ONE BUCKET SHORT WITH NO PROOF IS NOT PROVEN HERE EITHER (2026-12-12). The tolerance reads such a
+                # tail `current` + `tolerance_unproven`, which the router answers `unverified`; taken as fresh here it
+                # stopped the very re-ask that could prove it. Measured on production Saturday 2026-12-12: the web
+                # pod's socket reconnected at 02:31 ET (a new epoch: no minute, so no stream proof), and AEHR 5m
+                # (Friday tail 19:50, the 19:55 final bucket did not print) read `unverified` with no provider ask, on
+                # every member request, all weekend. During a session the boundary grace below still spares the
+                # thin names the request-path heal at every roll; only a proof the stream cannot give falls through.
+                if tf == "D":
+                    return False
+                _st = intraday_tail_status(ticker, tf, last_ts)
+                if _st["tail_status"] in TAIL_STATUSES_PROVEN and not _st.get("tolerance_unproven"):
                     return False
                 if _live_proof_in_boundary_grace(ticker, tf):
                     return False

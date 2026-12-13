@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, waitFor, fireEvent } from '@testing-library/react'
-import DockEarnings from './DockEarnings'
+import DockEarnings, { filedClock } from './DockEarnings'
 import { reportViewEnd } from './earningsRows'
 
 // ── payload builders ────────────────────────────────────────────────────────
@@ -160,6 +160,30 @@ describe('a fund or an index', () => {
     expect(await screen.findByText('QQQ is a fund; a fund does not report company earnings')).toBeInTheDocument()
     expect(screen.queryByText('EPS surp.')).toBeNull()
     expect(screen.queryByText(/No earnings history/)).toBeNull()
+  })
+})
+
+
+describe('the SEC has the release', () => {
+  const at = Date.parse('2026-12-11T21:36:26Z') / 1000
+  it('says so at the top, with the release one tap away', async () => {
+    mockApi({ intel: payload({ filed: { at, url: 'https://www.sec.gov/Archives/x/ex99-1.htm' } }) })
+    render(<DockEarnings sym="AXR" />)
+    const line = await screen.findByTestId('earnings-filed')
+    expect(line.textContent).toMatch(/^Earnings release filed with the SEC at 4:36 PM ET/)
+    const link = within(line).getByRole('link', { name: 'Read the release' })
+    expect(link.getAttribute('href')).toBe('https://www.sec.gov/Archives/x/ex99-1.htm')
+    expect(link.getAttribute('target')).toBe('_blank')
+  })
+  it('says nothing when the SEC has no release waiting', async () => {
+    mockApi({ intel: payload({}) })
+    render(<DockEarnings sym="AXR" />)
+    await screen.findByText('Quarter')
+    expect(screen.queryByTestId('earnings-filed')).toBeNull()
+  })
+  it('names the day when it was not today', () => {
+    expect(filedClock(at, Date.parse('2026-12-11T23:00:00Z'))).toBe('4:36 PM ET')
+    expect(filedClock(at, Date.parse('2026-12-12T15:00:00Z'))).toBe('4:36 PM ET Dec 11')
   })
 })
 
