@@ -213,6 +213,66 @@ try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } 
 export function hiddenFeedStats() { return { ..._hiddenFeed } }
 export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hiddenFeed)) _hiddenFeed[k] = 0 }
 
+// ⭐⭐ (2026-12-13, the low-end rig: the pointerdown's hidden pre-render ran as ONE 127-269 ms task at ~6x CPU, and the click
+// that followed ~100 ms after the press waited behind it) THE PRESS'S HIDDEN PRE-RENDER HAS A BUDGET. A mouse press on a row
+// or a timeframe button draws the hidden layer for that row right after the press's paint (Watchlists onRowPress,
+// useDoubleBuffer prepareTf), and a layer a press aimed (`pressUntil`) draws every store change at once, so the click finds
+// it drawn and flips. That only pays when the draw is DONE by the release: press -> release is ~100 ms, the draw starts a
+// frame after the press. Each such draw is timed (`timePressRender`); once the median of the last PRESS_RENDER_SAMPLES is
+// over PRESS_RENDER_BUDGET_MS, the page stops drawing at the press (`pressPreRenderAllowed` false; the aimed layer's
+// changes take the input-quiet rules) and the click is the NORMAL switch at once, never one that first waits for a draw.
+// One press per PRESS_RENDER_REPROBE_MS still draws, to measure again (a page that was only busy comes back).
+// What a resting mouse names (Watchlists onRowHoverRest) is drawn before the press as ever: that is the pre-target a slow
+// PC keeps.
+// (fast PC: the draw is ~20-35 ms, far under the budget: nothing changes)
+/** The longest a press's hidden pre-render may take (median) before the page stops drawing at the press. */
+export const PRESS_RENDER_BUDGET_MS = 100
+/** How many recent pre-renders the median is taken over, and how many it needs. */
+export const PRESS_RENDER_SAMPLES = 5
+export const PRESS_RENDER_MIN_SAMPLES = 3
+/** An over-budget page still draws at one press this often (a new sample). */
+export const PRESS_RENDER_REPROBE_MS = 20000
+/** A pre-render shorter than this drew nothing (the layer already held the row): no sample. */
+export const PRESS_RENDER_NOOP_MS = 4
+const _pressRender = { samples: [], lastRun: -Infinity, ran: 0, skipped: 0, dropped: 0, overBudget: false }
+try { if (typeof window !== 'undefined') window.__uctPressRender = _pressRender } catch { /* no window */ }
+/** (rails, the rig) the press pre-renders on this page: `samples` (ms), `ran`, `skipped` (a press that drew nothing for the
+ *  budget), `dropped` (an aimed layer's change left to the input-quiet rules), `overBudget`. */
+export function pressRenderStats() { return { ..._pressRender, samples: _pressRender.samples.slice() } }
+export function __resetPressRenderForTests() {
+  _pressRender.samples.length = 0; _pressRender.lastRun = -Infinity
+  _pressRender.ran = 0; _pressRender.skipped = 0; _pressRender.dropped = 0; _pressRender.overBudget = false
+}
+/** Note one hidden pre-render's cost, ms (it ran now: the re-probe clock starts again). */
+export function notePressRenderCost(ms, now = _hiddenNow()) {
+  if (!(Number.isFinite(ms) && ms >= PRESS_RENDER_NOOP_MS)) return
+  if (now > _pressRender.lastRun) _pressRender.lastRun = now
+  const s = _pressRender.samples
+  s.push(Math.round(ms))
+  if (s.length > PRESS_RENDER_SAMPLES) s.splice(0, s.length - PRESS_RENDER_SAMPLES)
+  _pressRender.overBudget = pressRenderOverBudget()
+}
+/** Is this page's press pre-render over its budget (the median of its recent samples)? */
+export function pressRenderOverBudget() {
+  const s = _pressRender.samples
+  if (s.length < PRESS_RENDER_MIN_SAMPLES) return false
+  const sorted = s.slice().sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)] > PRESS_RENDER_BUDGET_MS
+}
+/** May a press draw the hidden layer now? False on an over-budget page, except one press per PRESS_RENDER_REPROBE_MS
+ *  (counted as run when true, skipped when false). */
+export function pressPreRenderAllowed(now = _hiddenNow()) {
+  if (pressRenderOverBudget() && now - _pressRender.lastRun < PRESS_RENDER_REPROBE_MS) { _pressRender.skipped += 1; return false }
+  _pressRender.lastRun = now
+  _pressRender.ran += 1
+  return true
+}
+/** Run a press's hidden pre-render `fn` (synchronous: wrap a React update in flushSync), timed. Returns its result. */
+export function timePressRender(fn) {
+  const t0 = _hiddenNow()
+  try { return fn() } finally { notePressRenderCost(_hiddenNow() - t0) }
+}
+
 /** The bar store's BASE feed on a CURRENT layer (the double-buffered row): forwarded while the board is shown, as ever;
  *  while it is hidden forwarded TOO, coalesced into one call in an idle task (never in a key or input task), so the
  *  slot holds the current bars when it is flipped in; the show flushes a pending call in its own task. Any other handle:
@@ -265,7 +325,10 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       try { smallNow = smallFromShown() === true } catch { smallNow = false }
     }
     // ⚡ (2026-12-04) the layer a press / rest / typed name just aimed (useDoubleBuffer `pressUntil`): ANY change, at once
-    const pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
+    let pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
+    // ⛔ (2026-12-13, PRESS_RENDER_BUDGET_MS) ...unless this page's press draws are over budget: the change takes the rules
+    // below (input quiet), and the click is the normal switch, never one that waits for this draw first
+    if (pressNow && pressRenderOverBudget()) { pressNow = false; _pressRender.dropped += 1 }
     // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
     if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
@@ -306,7 +369,14 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       // IS PAINTED (utils/afterPaint: the next frame, then a task), still synchronous and still long before the click or the
       // Enter. A hidden page draws no frames: a task of its own, as before.
       slow = false
-      const go = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }
+      // (PRESS_RENDER_BUDGET_MS) timed to the end of the task's microtasks: React renders a store's change there
+      const go = () => {
+        cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1
+        if (vis.state === 'disposed') return
+        const t0 = _hiddenNow()
+        notify()
+        queueMicrotask(() => notePressRenderCost(_hiddenNow() - t0))
+      }
       if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
       else taskCancel = afterPaintCancelable(go)
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
