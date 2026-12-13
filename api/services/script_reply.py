@@ -94,7 +94,24 @@ def behaviour_notes(src: Any) -> List[str]:
                 notes.append(note)
         if _LAST_BAR.search(text) and _DRAWS_ANY.search(text):
             notes.append(LAST_BAR_NOTE)
+        notes += [n for n in data_notes(text) if n not in notes]
         return notes
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+def data_notes(src: Any) -> List[str]:
+    """⭐⭐ D1 (2026-12-12) THE CAVEATS OF WHAT A JAVASCRIPT PROGRAM READS, from the data registry: an intraday timeframe
+    (approximate against TradingView, odd-lot volume), breadth (UCT's own counts), an estimate (a forecast), options
+    (unverified), INDEX:DJX (the Dow divided by 100). Read off the program's own declarations; the chart's timeframe is not
+    known here, so a caveat that needs it is the chart's to say. Never raises."""
+    try:
+        text = str(src or "")
+        if not re.search(r"\bindicator\s*\(", text):
+            return []
+        from api.services import data_registry, script_js_conversation as sjs
+        verdicts = data_registry.check_declaration([], sjs.declared_timeframes(text), sjs.declared_data(text))
+        return data_registry.caveats(verdicts)
     except Exception:                              # noqa: BLE001
         return []
 

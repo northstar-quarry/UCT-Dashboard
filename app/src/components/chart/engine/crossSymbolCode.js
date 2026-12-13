@@ -11,6 +11,7 @@
 // lane's declared reads (`jsLane/scriptReads.js`).
 // ⛔ A leaf: it imports the bounds file only, so any module may import it without a cycle.
 import CROSS from '../builder/authoring/crossContext.json'
+import { symbolsRefusalCode } from './dataRegistry.js'
 
 export const OTHER_SYMBOL_UNSERVABLE = 'other-symbol:unservable'
 export const OTHER_SYMBOL_AMBIGUOUS = 'other-symbol:ambiguous'
@@ -18,8 +19,6 @@ export const OTHER_SYMBOL_FAN_OUT = 'other-symbol:fan-out'
 /** The most distinct other symbols one indicator reads (and the chart fetches for it). */
 export const OTHER_SYMBOL_BUDGET = CROSS.maxOtherSymbols
 
-const TICKER_RE = new RegExp(CROSS.tickerPattern)
-const AMBIGUOUS = new Set(CROSS.ambiguousBare)
 /** `BRK.B` -> `BRK-B`, the store's key (`otherSymbols.js::storeTickerOf`'s rule for a class share). */
 export const crossStoreKey = (t) => { const m = /^([A-Z]{1,5})\.([A-Z])$/.exec(t); return m ? `${m[1]}-${m[2]}` : t }
 
@@ -28,13 +27,11 @@ export function distinctStoreTickers(tickers) {
   return new Set((tickers || []).map(crossStoreKey)).size
 }
 
-/** Why these tickers cannot all be read by one indicator, or null (they can). */
+/** Why these tickers cannot all be read by one indicator, or null (they can).
+ *  ⭐⭐ D1 (2026-12-12) answered by THE DATA REGISTRY (`dataRegistry.js::symbolsRefusalCode`, twin of the server's
+ *  `data_registry.symbols_refusal_code`): the same codes, the same order. */
 export function crossSymbolCode(tickers) {
-  if (!tickers || !tickers.length) return null
-  if (tickers.some((t) => !TICKER_RE.test(t))) return OTHER_SYMBOL_UNSERVABLE
-  if (tickers.some((t) => AMBIGUOUS.has(t))) return OTHER_SYMBOL_AMBIGUOUS
-  if (distinctStoreTickers(tickers) > OTHER_SYMBOL_BUDGET) return OTHER_SYMBOL_FAN_OUT
-  return null
+  return symbolsRefusalCode(tickers)
 }
 
 /** The sentence for an over-budget read, with the tickers it names. */

@@ -898,8 +898,11 @@ def reads_problem(source: str) -> Optional[str]:
     if code == aus.OTHER_SYMBOL_FAN_OUT:
         return f"symbols lists {len(symbols)} tickers; a script reads at most {int(cc['maxOtherSymbols'])} other symbols"
     if code is not None:
+        # ⭐⭐ D1 (2026-12-12) an index's letters: the data registry names the UCT data read and the ETF that stands in
+        from api.services import data_registry
+        named = " ".join(data_registry.index_sentence(t) for t in symbols if data_registry.index_row(t))
         return (f"symbols lists {', '.join(symbols)}: each must be a US ticker (1 to 5 letters, or a class share such as "
-                "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)")
+                "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)" + (f". {named}" if named else ""))
     bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"]]
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"

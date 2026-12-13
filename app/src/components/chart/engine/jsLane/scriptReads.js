@@ -14,6 +14,7 @@
 // look-ahead, no repaint), never forward-filled across a missing bar, and every refusal by its own name.
 // ⛔ A leaf (the bounds file and the shared guard only): `otherSymbols.js` imports it.
 import CROSS from '../../builder/authoring/crossContext.json'
+import { checkData, indexSentence } from '../dataRegistry.js'
 import { crossSymbolCode, fanOutSentence, OTHER_SYMBOL_FAN_OUT, OTHER_SYMBOL_UNSERVABLE, OTHER_SYMBOL_AMBIGUOUS } from '../crossSymbolCode.js'
 
 /** The higher timeframes a script may declare (`crossContext.json::scriptTimeframes`). */
@@ -55,14 +56,22 @@ export function scriptReadRefusal(def) {
   }
   if (code === OTHER_SYMBOL_AMBIGUOUS) {
     const bad = symbols.filter((t) => CROSS.ambiguousBare.includes(t))
+    // ⭐⭐ D1 (2026-12-12) an index's letters: the data registry names the UCT data read and the ETF that stands in
+    const named = bad.map(indexSentence).filter(Boolean).join(' ')
     return { guard: code, message: `This indicator declares ${bad.join(', ')}, letters that also name a market index or `
-      + 'commodity outside the bar store, so which instrument it means cannot be settled; it is not computed' }
+      + 'commodity outside the bar store, so which instrument it means cannot be settled; it is not computed'
+      + (named ? `. ${named.replace(/\.$/, '')}` : '') }
   }
   const badTf = timeframes.filter((t) => !SCRIPT_TIMEFRAMES.includes(t))
   if (badTf.length) {
     return { guard: SCRIPT_TIMEFRAME_GUARD, message: `This indicator declares the timeframe ${badTf.join(', ')}; a `
       + `JavaScript indicator reads ${SCRIPT_TIMEFRAMES.join(' or ')} (the last closed period), so it is not computed` }
   }
+  // ⭐⭐ D1 (2026-12-12) a declared `bar.data` id no source of the data registry owns: refused by name, as the server's
+  // `script_server_lane.read_refusal` refuses it
+  const data = isScriptDoc(def) && Array.isArray(def.compute.data) ? def.compute.data.filter((x) => typeof x === 'string') : []
+  const unknown = data.map((d) => checkData(d)).find((v) => !v.served)
+  if (unknown) return { guard: unknown.code, message: unknown.sentence.replace(/\.$/, '') }
   return null
 }
 
