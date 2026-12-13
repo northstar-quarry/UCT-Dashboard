@@ -2145,7 +2145,7 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
     ``put_bars``). One transaction under the write lock: a reader sees the old set
     or the new one, never a mix. Returns (rows deleted, rows written)."""
     tkr = ticker.upper()
-    keep, _rej = _writable_bars(tkr, tf, bars)  # MUTANT M3
+    keep, _rej = _writable_bars(tkr, tf, _grained(bars))
     rows = [(tkr, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"), b.get("c"),
              int(b.get("v") or 0)) for b in keep]
     c = _conn()
@@ -4177,7 +4177,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
-        keep, _rejected = _writable_bars(ticker.upper(), tf, bars)  # MUTANT M2
+        keep, _rejected = _writable_bars(ticker.upper(), tf, _grained(bars))
         if _rejected and rejected_out is not None:
             rejected_out.add(ticker.upper())
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
@@ -4544,7 +4544,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
         _note_unjoined(ticker, tf, add, date_tf, held)
         return n
     ticker = ticker.upper()
-    bars, _rejected = _writable_bars(ticker, tf, bars)  # MUTANT M1
+    bars, _rejected = _writable_bars(ticker, tf, _grained(bars))
     bars, snapped = _grid_rows(ticker, tf, bars, date_tf)
     if not bars and not snapped:
         return 0

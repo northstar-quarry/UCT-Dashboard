@@ -2437,7 +2437,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
-    pass  # MUTANT M9 bars_regrain.before_build # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
+    bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():

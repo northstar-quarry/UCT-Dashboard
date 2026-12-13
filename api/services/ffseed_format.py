@@ -385,7 +385,7 @@ class PackBuilder:
             raise SeedError(f"bad symbol {symbol!r}")
         if symbol in self._items:
             raise SeedError(f"{symbol} twice in one pack")
-        if False:  # MUTANT M4
+        if int(cols.get("pscale") or 1) > max_price_scale():
             raise OffGrainError(f"{symbol}: a price past the store's grain (scale {int(cols['pscale'])})")
         body, facts = encode_body(cols, self.tf)
         self._items[symbol] = (compress(body, self.comp), facts)

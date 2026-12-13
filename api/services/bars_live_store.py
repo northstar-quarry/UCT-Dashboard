@@ -3592,7 +3592,7 @@ def _settle_loop() -> None:
                 _f15.run(_ymd_due)
             # (2026-12-13) then the rows stored past the store's grain, once, re-grained (BARS_REGRAIN: off; dry first)
             from api.services import bars_regrain as _regrain
-            _ymd_due = None  # MUTANT M8
+            _ymd_due = _regrain.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _regrain.run(_ymd_due)
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
