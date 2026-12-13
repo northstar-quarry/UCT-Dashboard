@@ -1764,25 +1764,20 @@ def serve_bars(
 # heal, warm-shed, deep and replay (`to=`) machinery — and its `tail_status` is the
 # 15m tail judged against the EXTENDED frontier, i.e. the chart's own session.
 # Cost: a 4x-wider SQLite read + an in-process resample (milliseconds).
-_ETH_SRC_PER_HOUR = 4           # 15m bars per 60m bucket
+_ETH_SRC_PER_HOUR = _bars_fetch.ETH_SRC_PER_HOUR    # 15m bars per 60m bucket
 # ⛔ DEEP CAP (#1061 review F2). The client's 60m deep target is 32000 bars → 128000
 # 15m rows ×2 JSON round-trips, held in the entry-count-bounded TTLCache under a key
 # nothing else uses (pods have OOM'd on bars memory before). Capped at the 15m chart's
 # OWN deep target (`fullBarsFor('15')` = 30000, ~1.9 years of ETH hours): the deep ETH
 # read then SHARES the 15m deep cache entry instead of adding a 4x-larger one.
-_ETH_SRC_MAX = 30000
+_ETH_SRC_MAX = _bars_fetch.ETH_SRC_MAX
 _ETH_HEADERS = ("cache-control", "pragma", "server-timing", "retry-after", "x-bars-shed")
 
 
 def _eth_src_count(bars: int) -> int:
-    """15m rows to read for `bars` ETH hours. ⛔ A first paint (under the deep
-    threshold) stays under it on the 15m side too, so a 60m first paint can never
-    take the heavy synchronous deep branch it would not have taken as tf=60."""
-    n = max(1, int(bars)) * _ETH_SRC_PER_HOUR
-    thr = _bars_fetch._DEEP_REQUEST_THRESHOLD
-    if int(bars) < thr:
-        n = min(n, thr - 1)
-    return min(n, _ETH_SRC_MAX)
+    """15m rows to read for `bars` ETH hours: bars_fetch.eth_src_count, the ONE rule (the extended-hours device packs' 60m
+    `series_from` is asked through it too, ffseed_eth)."""
+    return _bars_fetch.eth_src_count(bars)
 
 
 #: How far back `_eth_src_rows` counts the stored 15m rows (one index range).

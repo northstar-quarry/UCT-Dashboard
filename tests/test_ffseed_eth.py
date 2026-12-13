@@ -136,6 +136,53 @@ def test_a_symbol_that_stops_before_the_as_of_session_is_left_out():
     assert "30" not in _build(_fake_read(t))[1]
 
 
+def _before_asof(t):
+    """`t` with no row of the as-of session: a ticker that did not trade that day."""
+    day = int(datetime(ASOF.year, ASOF.month, ASOF.day, tzinfo=ET).timestamp())
+    return {k: [r for r in rows if r[0] < day] for k, rows in t.items()}
+
+
+PREV = _days(2)[0]          # the session before the as-of one: the quiet ticker's last trade
+
+
+def test_a_ticker_proven_quiet_on_the_as_of_session_is_packed_as_the_main_build_packs_it():
+    """⭐ (2026-12-13, the night sweep: 75 extended charts the x60 pack held and the y60 did not) The main build packs a
+    symbol the post-close pass proved QUIET (ffseed.build_tf: its rows rightly end on an earlier day); these packs left
+    every such one out, so an extended chart of a thin name always waited for the server."""
+    t = _before_asof(_store())
+    assert not _build(_fake_read(t))[1], "NON-VACUITY: without the proof, nothing (as before)"
+    _m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert set(packs) == {"5", "15", "30", "60"}, "every proven timeframe; the 1m never (as the main build's)"
+    for tf in packs:
+        got = _of(packs, tf)
+        assert got and ffseed.session_ymd_of(got[-1], tf) == int(PREV.strftime("%Y%m%d")), tf
+    _m, packs = _build(_fake_read(t), thin=lambda s: True)
+    assert set(packs) == {"5", "15", "30", "60"}, "A THIN DAY: the same"
+
+
+def test_a_quiet_proof_that_does_not_cover_the_rows_packs_nothing():
+    t = _before_asof(_store())
+    older = _days(3)[0]
+    assert not _build(_fake_read(t), quiet=lambda s: older)[1], "rows after the proven last trade: not quiet"
+    assert not _build(_fake_read(t), quiet=lambda s: ASOF)[1], "a trade ON the as-of day is no quiet day"
+    assert not _build(_fake_read(t), quiet=lambda s: None, thin=lambda s: False)[1]
+
+
+def test_the_default_gate_brings_the_pass_own_quiet_proof(monkeypatch):
+    from api.services import ffseed_intraday
+    seen = {}
+
+    def quiet_day(asof, complete=None, **_):
+        seen["complete"] = complete
+        return lambda s: PREV
+    monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
+    monkeypatch.setattr(ffseed_intraday, "quiet_day", quiet_day)
+    monkeypatch.setattr(ffseed_intraday, "thin_day", lambda asof: (lambda s: False))
+    _m, packs = eth.build(ASOF, read=_fake_read(_before_asof(_store())), symbols=["AAA"], series_from=lambda *a: None,
+                          floor=lambda tf: 1, now=NOW)
+    assert set(packs) == {"5", "15", "30", "60"} and seen["complete"] is YES, "the gate's own proof, read once"
+
+
 @pytest.mark.parametrize("why, hurt", [
     ("a minute of the post-market missing", lambda rows: [r for r in rows if r[0] != rows[-90][0]]),
     ("the post-market not read yet", lambda rows: rows[:-200]),
@@ -154,7 +201,35 @@ def test_a_short_series_carries_the_servers_own_series_from():
     _m, packs = _build(_fake_read(t), series_from=lambda sym, tf, n: t[(sym, tf)][0][0])
     tr = fmt.read_trailer(packs["5"])
     assert tr["series_from"] == {"AAA": t[("AAA", "5")][0][0]}
-    assert "series_from" not in fmt.read_trailer(packs["60"])
+    assert fmt.read_trailer(packs["60"])["series_from"] == {"AAA": t[("AAA", "15")][0][0]}, "the 60m is the 15m's"
+
+
+def test_the_extended_60m_states_the_15m_series_first_row_as_deep_as_the_route_asks_it():
+    """⭐ (2026-12-13, the night sweep: ~64 slow extended 1h switches) A 15m series longer than the pack (so its 15m is full
+    depth and needs no proof) is still a SHORT 60m: a quarter as many hours. That copy carried no `series_from`, so the
+    device could not prove it whole (prefetch `_wholeSeries`) and the switch waited for the lake and a full ask."""
+    from api.services import bars_fetch
+    t, asked = _store() | {("AAA", "15"): _rows(15, 15)}, []     # 15 days of 64 quarters: 960 rows, the pack 600 deep
+
+    def series_from(sym, tf, n):
+        asked.append((sym, tf, n))
+        return t[(sym, tf)][0][0]
+    _m, packs = _build(_fake_read(t), series_from=series_from)
+    assert len(_of(packs, "15")) == 600 and "series_from" not in fmt.read_trailer(packs["15"]), "NON-VACUITY: 15m full"
+    hours = _of(packs, "60")
+    assert 200 < len(hours) < 600, "a short 60m"
+    first = t[("AAA", "15")][0][0]
+    assert fmt.read_trailer(packs["60"])["series_from"] == {"AAA": first}
+    assert hours[0]["t"] <= first, "the copy reaches back to it (the client's rule: bars[0].t <= series_from)"
+    # asked of the STORED 15m series, as deep as /api/bars asks it for an ETH 60m answer of the pack's depth
+    assert ("AAA", "15", bars_fetch.eth_src_count(600)) in asked and ("AAA", "60", 600) not in asked
+
+
+def test_a_60m_cut_from_its_15m_states_nothing():
+    """A 15m series as deep as the 15m read or deeper: the 60m is not proven every hour of it, so it claims nothing."""
+    for t in (_store(), _store() | {("AAA", "15"): _rows(15, 45)[-2400:]}):     # 2,880 quarters; exactly the 2,400 read
+        _m, packs = _build(_fake_read(t), series_from=lambda sym, tf, n, t=t: t[(sym, tf)][0][0])
+        assert "60" in packs and "series_from" not in fmt.read_trailer(packs["60"])
 
 
 # ---- bounded ------------------------------------------------------------------------------------

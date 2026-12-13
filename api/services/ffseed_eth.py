@@ -127,11 +127,41 @@ def reread_symbols(asof: date) -> frozenset:
         return frozenset()
 
 
-def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str) -> List[dict]:
-    """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session."""
+def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str,
+               ended: Optional[Callable[[int], bool]] = None) -> List[dict]:
+    """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session, unless
+    `ended(the session they end on)` says the post-close pass PROVED nothing traded after it (QUIET, below)."""
     out = [b for b in served if not isinstance(b.get("t"), bool) and isinstance(b.get("t"), (int, float))
            and ffseed.session_ymd_of(b, tf) <= asof_ymd][-n:]
-    return out if out and ffseed.session_ymd_of(out[-1], tf) == asof_ymd else []
+    if not out:
+        return []
+    last = ffseed.session_ymd_of(out[-1], tf)
+    return out if last == asof_ymd or (ended is not None and last < asof_ymd and ended(last)) else []
+
+
+# ── QUIET (2026-12-13): a symbol that did not trade on the as-of session ───────────────────────────────────────────────
+# The rows above had to reach the as-of session, so a ticker that printed nothing that day was in no extended pack,
+# while the main build packs it (ffseed.build_tf QUIET / A THIN DAY: proven complete, its rows rightly end earlier). The
+# ext universe is mostly such thin names: the night sweep of 12-13 found 75 extended charts whose ticker the x60 pack held
+# and the y60 pack did not, each a network paint. The main build's two proofs, unchanged (`ffseed_intraday.quiet_day`:
+# the 15m proven complete for the session and the stored 15m, both sessions, ends on an earlier day, with no daily of the
+# as-of day; `thin_day`: proven complete and the stored daily under the thin-day limit), now hold here too, for 5 / 15 /
+# 30 / 60 (the 1m never: as the main build's). A device holds such a copy complete through the as-of day, as the server
+# answers it. The default proofs go with the default gate only (a caller's own `complete` names its own, or none).
+
+def _ended(sym: str, asof_ymd: int, quiet: Optional[Callable[[str], Optional[date]]],
+           thin: Optional[Callable[[str], bool]]) -> Callable[[int], bool]:
+    """`last session ymd -> bool`: did the pass prove `sym` traded after none of it, through the as-of session?"""
+    def ended(last_ymd: int) -> bool:
+        try:
+            q = quiet(sym) if quiet is not None else None
+            q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
+            if q_ymd is not None and q_ymd < asof_ymd and last_ymd <= q_ymd:
+                return True
+            return bool(thin(sym)) if thin is not None else False
+        except Exception:  # noqa: BLE001 - unknown is not quiet
+            return False
+    return ended
 
 
 def eth_hours(fifteens: List[dict], cut: bool) -> List[dict]:
@@ -161,13 +191,16 @@ def minutes_whole(ones: List[dict], fives: List[dict]) -> bool:
                for b in fives if int(b["t"]) >= start)
 
 
-def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool]
+def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
+                quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None
                 ) -> Dict[str, Tuple[List[dict], bool]]:
-    """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session."""
+    """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
+    `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
+    ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
     def take(tf: str, served: List[dict], every: bool) -> None:
-        rows = _last_rows(served, n, asof_ymd, tf)
+        rows = _last_rows(served, n, asof_ymd, tf, ended)
         # (2026-12-11) the main packs' known-wrong list holds here too: corrected, or the ticker's timeframe left out
         rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
@@ -187,7 +220,9 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
         served, raw = read_day("15", want)
         take("15", served, raw < want)
         if served and "15" in out:
-            take("60", eth_hours(served, raw >= want), False)       # (no `series_from`: the server states the 15m's)
+            # every stored 15m row read (`raw < want`): the 60m is every hour of the series, so a short one carries the
+            # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it
+            take("60", eth_hours(served, raw >= want), raw < want)
     if "5" in out:
         served, raw = read_day("1", n)
         rows = _last_rows(served, n, asof_ymd, "1")
@@ -197,13 +232,30 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
     return out
 
 
+def series_start(sym: str, tf: str, n: int, series_from: Callable[[str, str, int], Optional[int]]) -> Optional[int]:
+    """The `series_from` a short pack row of `n` rows deep states: the server's own (bars_fetch.series_from, the ONE
+    authority) for the STORED series the chart is read from. ⭐ (2026-12-13, the night sweep's ~64 slow extended 1h switches)
+    THE 60m IS THE 15m's: an extended 60m is derived on read from 15m (bar_contract.source_series), so its proof is the
+    15m series' first row, asked as deep as the /api/bars ETH 60m answer of `n` hours asks it (bars_fetch.eth_src_count:
+    `_stamp_series_from`, the same statement through the same code). Without it a thin name's 60m copy proved nothing
+    and the switch waited for the lake and then a full ask (prefetch `_wholeSeries`). None = no claim."""
+    if tf != "60":
+        return series_from(sym, tf, n)
+    from api.services import bars_fetch
+    return series_from(sym, "15", bars_fetch.eth_src_count(n))
+
+
 def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
               complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
+              quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
               clock: Callable[[], float] = time.monotonic) -> dict:
     """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
-    stopped after `limit` seconds."""
+    stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`."""
     from api.services import bars_fetch, ffseed_intraday
-    complete = complete or ffseed_intraday.known_complete(asof)
+    if complete is None:
+        complete = ffseed_intraday.known_complete(asof)
+        quiet = quiet or ffseed_intraday.quiet_day(asof, complete=complete)
+        thin = thin or ffseed_intraday.thin_day(asof)
     series_from = series_from or bars_fetch.series_from
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
@@ -213,7 +265,7 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             out["count"]["not_reached"] += 1
             continue
         try:
-            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete)
+            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
@@ -224,7 +276,7 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             except fmt.SeedError:
                 out["count"]["inexact"] += 1
                 continue
-            first = series_from(sym, tf, n) if every and len(rows) < n else None
+            first = series_start(sym, tf, n, series_from) if every and len(rows) < n else None
             out["tfs"][tf][sym] = (*pbs[tf]._items[sym], None if first is None else int(first))
     return out
 
