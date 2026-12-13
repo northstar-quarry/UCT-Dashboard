@@ -176,9 +176,65 @@ def declared_data(source: str) -> List[str]:
     return _declared(_DATA_LIST_RX, source)
 
 
+#: ⭐⭐ (2026-12-13, rank 4) a symbol SETTING, `vs: { type: 'symbol', default: 'QQQ', label: 'Benchmark' }`: its default
+_SYMBOL_SETTING_RX = re.compile(r"\b[A-Za-z_$][\w$]*\s*:\s*\{[^{}]*?\btype\s*:\s*['\"]symbol['\"][^{}]*\}")
+_DEFAULT_RX = re.compile(r"\bdefault\s*:\s*['\"]([^'\"]+)['\"]")
+
+
+def symbol_setting_defaults(source: Any) -> List[str]:
+    """The default tickers of a source's symbol settings, upper-cased (`jsLane/prelude.js::__inputSymbols` reads them)."""
+    out: List[str] = []
+    for m in _SYMBOL_SETTING_RX.finditer(source if isinstance(source, str) else ""):
+        d = _DEFAULT_RX.search(m.group(0))
+        if d and d.group(1).strip():
+            out.append(d.group(1).strip().upper())
+    return out
+
+
 def declared_symbols(source: str) -> List[str]:
-    """⭐⭐ (2026-11-30, gap #1) the tickers a source declares in ``symbols: [...]``, upper-cased (the sandbox's reading)."""
-    return list(dict.fromkeys(s.strip().upper() for s in _declared(_SYMBOLS_LIST_RX, source) if s.strip()))
+    """⭐⭐ (2026-11-30, gap #1) the tickers a source declares in ``symbols: [...]``, upper-cased (the sandbox's reading),
+    and (2026-12-13, rank 4) its symbol settings' defaults, which the sandbox declares too."""
+    listed = [s.strip().upper() for s in _declared(_SYMBOLS_LIST_RX, source) if s.strip()]
+    return list(dict.fromkeys(listed + symbol_setting_defaults(source)))
+
+
+#: ⭐⭐ (2026-12-13, rank 4 of path-69-to-99; set A state_machine-031 "RS vs QQQ", relative_strength-021 SMH) THE ONE OTHER
+#: SYMBOL A FIRST BUILD READS IS A SETTING, with no call: the program read it as a literal, so changing the benchmark
+#: needed a chat turn. Only when every `bar.symbol` reads that one literal ticker and the program declares no symbol setting;
+#: named "Benchmark" when the program is relative to it (`relative_symbols`), else "Symbol". The caller keeps the original
+#: when the rewritten program does not pass its check.
+_LITERAL_SYMBOL_CALL = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*(['\"])([^'\"]+)\1")
+_INPUTS_OPEN = re.compile(r"\binputs\s*:\s*\{")
+_INDICATOR_OPEN = re.compile(r"\bindicator\s*\(\s*\{")
+
+
+def with_benchmark_setting(source: Any) -> Any:
+    """``source`` with its one literal other symbol made a symbol setting (above), or ``source`` as it was."""
+    if not isinstance(source, str) or "bar.symbol" not in source.replace(" ", "") or symbol_setting_defaults(source):
+        return source
+    calls = list(_LITERAL_SYMBOL_CALL.finditer(source))
+    every = re.findall(r"\bbar\s*\.\s*symbol\s*\(", source)
+    tickers = {m.group(2).strip().upper() for m in calls}
+    if not calls or len(calls) != len(every) or len(tickers) != 1:
+        return source
+    ticker = next(iter(tickers))
+    if any(t != ticker for t in declared_symbols(source)) or len(_SYMBOLS_LIST_RX.findall(source)) > 1:
+        return source
+    bench = ticker in relative_symbols(source)
+    key = next((k for k in (("benchmark", "vsSymbol") if bench else ("symbol", "otherSymbol"))
+                if not re.search(r"\b" + k + r"\b", source)), None)
+    if key is None:
+        return source
+    spec = f"{key}: {{ type: 'symbol', default: '{ticker}', label: '{'Benchmark' if bench else 'Symbol'}' }}, "
+    out = _LITERAL_SYMBOL_CALL.sub(f"bar.symbol(bar.input.{key}", source)
+    out = _SYMBOLS_LIST_RX.sub("symbols: []", out, count=1)
+    opened = _INPUTS_OPEN.search(out)
+    if opened:
+        return out[:opened.end()] + " " + spec + out[opened.end():]
+    opened = _INDICATOR_OPEN.search(out)
+    if not opened:
+        return source
+    return out[:opened.end()] + "\n  inputs: { " + spec + "}," + out[opened.end():]
 
 
 #: (review of #3886, B3) `const spy = bar.symbol('SPY', 'close')`
@@ -1806,6 +1862,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if cut is not None:
                 declined = answered = False
                 problem = cut
+            # ⭐⭐ (2026-12-13, rank 4) a first build's one literal other symbol becomes a "Benchmark" setting, with no call,
+            # kept only when the rewritten program passes the same check
+            if problem is None and not answered and not declined and prior is None:
+                hoisted = with_benchmark_setting(source)
+                if hoisted != source and program_check(hoisted)[0] is None:
+                    trace["js"]["benchmark_setting"] = True
+                    source = answer["source"] = hoisted
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:

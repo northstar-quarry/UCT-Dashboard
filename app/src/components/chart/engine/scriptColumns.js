@@ -21,7 +21,7 @@
 //     ...), with the sandbox's own message; nothing is drawn from it.
 import { withColumnErrors, columnErrors, otherSymbolReport } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
-import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
+import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf } from './otherSymbols.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
@@ -228,7 +228,8 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   if (dataSupply.pending) return {}
   const data = dataSupply.columns
   // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
-  const reads = readSupply(def, list, ctx, computeFor)
+  // (2026-12-13, rank 4) the member's symbol settings are reads too
+  const reads = readSupply(scriptDocumentAt(def, inputs), list, ctx, computeFor)
   if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
   if (reads.pending) return {}
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)

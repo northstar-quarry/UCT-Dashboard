@@ -168,24 +168,27 @@ bars you called it on, so it is safe inside an `if`.
 
 ## Other symbols and timeframes: a worked example
 
-Relative strength against SPY, and the chart's weekly trend, on a daily chart:
+Relative strength against a benchmark the member can change (SPY by default), and the chart's weekly trend, on a daily chart:
 
 ```javascript
 indicator({
-  name: 'RS vs SPY + weekly trend',
+  name: 'RS vs benchmark + weekly trend',
   pane: 'own',
-  inputs: { len: { type: 'int', default: 50, min: 2, max: 500, label: 'RS average' } },
+  inputs: {
+    len: { type: 'int', default: 50, min: 2, max: 500, label: 'RS average' },
+    vs:  { type: 'symbol', default: 'SPY', label: 'Benchmark' },
+  },
   data: [],
-  symbols: ['SPY'],
+  symbols: [],
   timeframes: ['W'],
   outputs: {
-    rs:    { type: 'line', label: 'RS vs SPY', color: '#2962ff' },
+    rs:    { type: 'line', label: 'RS line', color: '#2962ff' },
     rsAvg: { type: 'line', label: 'RS average', color: '#ff9800' },
     up:    { type: 'marker', label: 'Last week closed up', position: 'below', color: '#26a69a' },
   },
   compute(bar) {
-    const spy = bar.symbol('SPY', 'close')
-    const rs = bar.set('rs', spy === null ? null : bar.close / spy)  // a ratio; null where SPY has no bar
+    const b = bar.symbol(bar.input.vs, 'close')
+    const rs = bar.set('rs', b === null ? null : bar.close / b)      // a ratio; null where the benchmark has no bar
     const wk = bar.tf('W', 'close')                                  // the last CLOSED week's close
     const wkOpen = bar.tf('W', 'open')                               // and that same week's open
     return { rs, rsAvg: bar.ta.sma('rs', bar.input.len), up: wk !== null && wkOpen !== null && wk > wkOpen }
@@ -206,7 +209,12 @@ A trend-coloured EMA with the area between it and price filled in the trend's co
 indicator({
   name: 'Trend EMA',
   pane: 'price',
-  inputs: { len: { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' } },
+  inputs: {
+    len:      { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' },
+    upCol:    { type: 'color', default: '#26a69a', label: 'Uptrend colour' },
+    downCol:  { type: 'color', default: '#ef5350', label: 'Downtrend colour' },
+    showFill: { type: 'bool', default: true, label: 'Show trend fill' },
+  },
   data: [],
   outputs: {
     ema:  { type: 'line', label: 'EMA', color: '#2962ff', barColor: true },
@@ -215,10 +223,10 @@ indicator({
   compute(bar) {
     const e = bar.ta.ema('close', bar.input.len)
     if (e === null) return { ema: null, band: null }
-    const up = bar.close >= e
+    const col = bar.close >= e ? bar.input.upCol : bar.input.downCol
     return {
-      ema: { value: e, color: up ? '#26a69a' : '#ef5350' },
-      band: up ? '#26a69a33' : '#ef535033',
+      ema: { value: e, color: col },
+      band: bar.input.showFill ? col.slice(0, 7) + '33' : null,
     }
   },
 })

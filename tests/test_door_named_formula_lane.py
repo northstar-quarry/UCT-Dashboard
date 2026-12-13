@@ -28,6 +28,8 @@ def _formula_first_routing(monkeypatch):
 
 
 NAMED = "Write me this as a simple formula only, no script: percent distance of close from the 21 EMA"
+#: (2026-12-13, set A lane_specific-010) the lane named by its name, at the head of the ask: it was built in JavaScript
+NAMED_LANE = "Formula lane: (close - lowest(low, 52 weeks)) / (highest(high, 52 weeks) - lowest(low, 52 weeks)) * 100"
 UNNAMED = "Write me a script: percent distance of close from the 21 EMA"
 
 
@@ -37,13 +39,15 @@ def built():
 
 
 @pytest.mark.parametrize("words", [NAMED, "give me RSI as a formula", "no script please, just the 20 EMA",
-                                   "the 50 SMA as a plain formula", "formula only: close over the 200 SMA"])
+                                   "the 50 SMA as a plain formula", "formula only: close over the 200 SMA",
+                                   NAMED_LANE, "use the formula lane for RSI", "formula: close over the 50 SMA"])
 def test_THE_DETECTOR_names_the_formula_lane(words):
     assert dc.asks_for_formula(words), words
 
 
 @pytest.mark.parametrize("words", [UNNAMED, "label each new high", "write a Pine script for RSI",
-                                   "do it as a script, not as a formula", "what formula does RSI use", "", None])
+                                   "do it as a script, not as a formula", "what formula does RSI use", "", None,
+                                   "not the formula lane, write a script", "which formula: RSI or MACD?"])
 def test_CONTROL_no_naming_or_a_negation_names_nothing(words):
     assert not dc.asks_for_formula(words), words
 
@@ -67,3 +71,11 @@ def test_CONTROL_a_named_formula_decline_is_still_handed_on(conv, clean_env, mod
     r = conv.converse(NAMED, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME]
     assert r["turn"] == "js"
+
+
+def test_THE_CASE_one_js_lane_keeps_a_named_formula_lane_for_the_formula_lane(monkeypatch):
+    """(2026-12-13, set A lane_specific-010) under the default one JavaScript lane, "Formula lane: ..." is the formula
+    lane's (`one_lane_formula_reason`); CONTROL: the same maths unnamed is the JavaScript lane's."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "on")
+    assert dc.one_lane_formula_reason(NAMED_LANE, None) == "named_formula"
+    assert dc.one_lane_formula_reason(NAMED_LANE.split(": ", 1)[1], None) != "named_formula"
