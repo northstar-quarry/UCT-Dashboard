@@ -18962,8 +18962,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 answer = {**answer, "reply": said, "envelope": {**answer["envelope"], "reply": said}}
             return answer
     if pasted is not None:
-        if js_open and one_js_lane():
-            # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript
+        if js_open and one_js_lane() and pasted != code_paste.PINE:
+            # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
+            # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
             return js(prior=None)
         return script()

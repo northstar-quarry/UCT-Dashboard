@@ -113,6 +113,16 @@ def test_pasted_code_that_is_not_pine_is_translated_into_javascript(lanes, monke
     assert route(lanes, "function compute(bar) { return bar.close }")["ok"] and lanes == ["js"]
 
 
+def test_pasted_pine_the_first_look_refuses_stays_in_pine(lanes, monkeypatch):
+    from api.services import code_paste
+    monkeypatch.setattr(code_paste, "kind_of", lambda words: code_paste.PINE)
+    monkeypatch.setattr(code_paste, "instructed", lambda words: False)
+    monkeypatch.setattr(sc, "pasted_pine_turn", lambda *a, **k: None)          # the first look refused it
+    trace = {}
+    route(lanes, "// licence header\nindicator('x')\nplot(close)", trace=trace)
+    assert lanes == ["pine"] and "one_lane" not in trace
+
+
 def test_a_carried_javascript_script_is_edited_in_javascript(lanes):
     carried = {"lane": "js", "source": "indicator({name:'x'}); plot(bar.close)", "name": "x"}
     route(lanes, "make the line red", carried=carried)
