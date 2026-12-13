@@ -4117,6 +4117,26 @@ function settleOnMetaLanded(s, inp) {
 }
 
 /**
+ * The time scale's view `lr` (LOGICAL indexes) in CANDLE-index space, for a chart whose candle series holds `n` rows of the
+ * filtered bars: the inverse of `setCandleFrame` below. The library numbers its logical indexes over every series' points,
+ * so while the axis holds points the candles do not (the previous symbol's or timeframe's series a split hidden pass has
+ * not replaced yet, a compare series' interior times) candle `n - 1` sits k slots right of its candle index, and a view
+ * read as it is was reported k bars off (getDateMeta's frame: the double buffer's parity and mirror, UCT Agent's
+ * read-backs). k is read from that candle's own row (by index, never a copy of the rows); unknown, or not a shift right,
+ * the view is returned as it is (as before).
+ */
+function candleFrameOf(ts, lr, candleSeries, n) {
+  if (!lr || !(n > 0)) return lr
+  try {
+    const row = candleSeries?.dataByIndex?.(n - 1)
+    if (!row || isWhitespacePoint(row)) return lr
+    const li = ts?.timeToIndex?.(row.time, false)
+    const k = typeof li === 'number' && Number.isFinite(li) ? li - (n - 1) : 0
+    return k > 0 ? { from: lr.from - k, to: lr.to - k } : lr
+  } catch { return lr }
+}
+
+/**
  * Set `r`, a range in CANDLE-index space (the candle series' rows), on the time scale, stated as a distance from the
  * newest real candle: the double buffer's `restoreView` (`settleOnMetaLanded` above restates the same way inline, and
  * updateChart's pass with `_logicalOffsetOf`). The axis is LOGICAL: while it holds points the candles do not (a compare
@@ -21702,7 +21722,9 @@ function StockChartBody({
     let atDefaultView = false
     let frame = null
     try {
-      const cur = _viewNow(chartRef.current?.timeScale())
+      // (2026-12-12 sweep, group B) the view in CANDLE indexes: read off a logical axis that holds points the candles do
+      // not, it reported a pinned chart hundreds of bars off its pin (candleFrameOf)
+      const cur = candleFrameOf(chartRef.current?.timeScale(), _viewNow(chartRef.current?.timeScale()), candleSeriesRef.current, bars.length)
       if (cur && Number.isFinite(cur.to)) {
         // floor, not round: the right-edge date is the LAST bar actually on screen
         // (round could pick the just-off-screen next bar — e.g. Jan-next after a

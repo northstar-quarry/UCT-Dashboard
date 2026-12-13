@@ -77,7 +77,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
       attachPrimitive: () => {}, detachPrimitive: () => {},
       priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => s.__options,
       moveToPane: () => {}, getPane: () => ({ getHeight: () => 300, paneIndex: () => 0 }),
-      dataByIndex: () => null, data: () => s.__data, barsInLogicalRange: () => null,
+      dataByIndex: (i) => (Number.isInteger(i) && i >= 0 ? s.__data[i] ?? null : null), data: () => s.__data, barsInLogicalRange: () => null,
       priceFormatter: () => ({ format: (p) => String(p) }),
     }
     T.series.push(s)
@@ -225,5 +225,28 @@ it('restoreView states its frame from the newest candle whatever else the axis h
   T.series.splice(T.series.indexOf(stray), 1); touch()
   expect(gapOnAxis(), 'and still, once the stray points went').toBe(5)
   expect(m.rows, 'the rows').toBe(1210)
+  cleanup()
+}, 20000)
+
+// ⭐ (2026-12-12 sweep, group B: CLF / SF daily views on a linked board flipped in with the newest candle's logical index
+// 385 / 430 past its row, the view blank) THE FRAME A CHART REPORTS IS COUNTED IN ITS CANDLES, WHATEVER ELSE THE AXIS
+// HOLDS. getDateMeta read the library's logical view against `rows - 1`: with k points the candles do not hold on the axis,
+// a pinned chart reported itself k bars off its pin, so the mirror wrote over a chart that was where it should be and a
+// lock's frame check (doubleBuffer viewParity `view-frame`) read the wrong distance (StockChart candleFrameOf).
+it('the frame getDateMeta reports is the pin while the axis holds points the candles do not', async () => {
+  serve(weeks(1210))
+  let api = null
+  render(<StockChart sym="SYN" tf="W" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} />)
+  await wait(600)
+  const pinned = api.getDateMeta()
+  const want = { fromRight: r3(pinned.frame.fromRight), toRight: r3(pinned.frame.toRight) }
+  T.series.push(stray); touch()
+  expect(gapOnAxis(), 'NON-VACUITY: the library kept the pin as the axis grew').toBe(r3(-pinned.frame.toRight))
+  const m = api.getDateMeta()
+  expect({ fromRight: r3(m.frame.fromRight), toRight: r3(m.frame.toRight) }, 'the frame it reports (8 bars off before the fix)').toEqual(want)
+  expect(mirrorFrameFor({ ...pinned, frame: { ...pinned.frame } }, m, { tf: 'W' }), 'nothing for the mirror to write').toBe(null)
+  T.series.splice(T.series.indexOf(stray), 1); touch()
+  const m2 = api.getDateMeta()
+  expect({ fromRight: r3(m2.frame.fromRight), toRight: r3(m2.frame.toRight) }, 'and on the clean axis').toEqual(want)
   cleanup()
 }, 20000)
