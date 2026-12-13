@@ -79,9 +79,10 @@ test('Enter: the backdrop leaves rendering in the next frame callback, before th
   const root = document.querySelector('[aria-label="Symbol search"]').parentElement
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(root.style.display).toBe('')                   // the key task: still a cover
-  await act(async () => { await new Promise((r) => requestAnimationFrame(() => r())) })
-  expect(root.isConnected).toBe(true)                   // the teardown task has not run yet...
-  expect(root.style.display).toBe('none')               // ...and the cover is already out of rendering
+  // read INSIDE a frame callback queued after the submit's own: the teardown task it schedules has not run yet
+  let seen = null
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => { seen = { connected: root.isConnected, display: root.style.display }; r() })) })
+  expect(seen).toEqual({ connected: true, display: 'none' })   // still in the document, already out of rendering
   await afterFrame()
   expect(root.isConnected).toBe(false)
 })
