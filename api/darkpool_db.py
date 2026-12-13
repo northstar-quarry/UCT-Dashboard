@@ -1216,8 +1216,27 @@ def _percentile_of(value: float, population: list):
     return below / len(population) * 100.0
 
 
+def _pace_multiple(value: float, population: list):
+    """This window's $/session over the MEDIAN of the sector's own trailing
+    windows. "2.3x usual".
+
+    ⭐ MEDIAN, never the mean: one enormous session in the baseline would drag
+    the mean up and make a genuinely busy window read as ordinary. Same
+    ROTATION_MIN_BASELINE bar as the percentile, because a multiple off four
+    samples is not a baseline either."""
+    if not population or len(population) < ROTATION_MIN_BASELINE:
+        return None
+    srt = sorted(population)
+    n = len(srt)
+    med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2.0
+    if med <= 0:
+        return None
+    return value / med
+
+
 def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
-                   prior_total: float, percentiles: dict, min_notional: float):
+                   prior_total: float, percentiles: dict, min_notional: float,
+                   multiples: dict = None):
     """Build a rotation row per key. Pure; ``cur_map``/``prior_map`` are
     ``key -> {notional, prints, tickers:{sym: notional}}``."""
     rows = []
@@ -1256,6 +1275,13 @@ def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
             if driver_d >= 0:
                 driver_t, driver_d = None, 0.0
 
+        # ⭐ Concentration by DOLLARS, not by count. "191 of 313 names" treats a
+        # $20M name and a $20B name alike, so it cannot tell a broad bid from
+        # five large tickets. The top five's share of the gross move can.
+        in_dir = sorted((d for d in deltas.values()
+                         if (d > 0 if rising else d < 0)), key=abs, reverse=True)
+        top5 = sum(abs(d) for d in in_dir[:5])
+
         rows.append({
             "key": key,
             "notional": round(cur["notional"], 2),
@@ -1270,6 +1296,8 @@ def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
             "driver": ({"t": driver_t, "delta": round(driver_d, 2),
                         "pctOfMove": (abs(driver_d) / base * 100.0) if base else None}
                        if driver_t else None),
+            "paceMultiple": (multiples or {}).get(key),
+            "topNPctOfMove": (top5 / base * 100.0) if base else None,
             "breadth": {"moved": moved, "total": len(names)},
         })
     return rows
@@ -1451,8 +1479,10 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
     n_base = 0
 
     def percentiles_for(series_map, cur_map):
+        """Percentile AND multiple off the same trailing population, so the two
+        can never disagree about what 'usual' means for a sector."""
         nonlocal n_base
-        out = {}
+        out, mult = {}, {}
         for key, by_date in series_map.items():
             series = [by_date.get(d, 0.0) for d in ordered]
             pop = _rolling_means(series, days)
@@ -1460,14 +1490,18 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
             cur = cur_map.get(key)
             if not cur:
                 continue
-            out[key] = _percentile_of(cur["notional"] / days, pop)
-        return out
+            cur_mean = cur["notional"] / days
+            out[key] = _percentile_of(cur_mean, pop)
+            mult[key] = _pace_multiple(cur_mean, pop)
+        return out, mult
 
-    sec_pct = percentiles_for(sec_series, cur_sec)
-    sub_pct = percentiles_for(sub_series, cur_sub)
+    sec_pct, sec_mult = percentiles_for(sec_series, cur_sec)
+    sub_pct, sub_mult = percentiles_for(sub_series, cur_sub)
 
-    sec_rows = _rotation_rows(cur_sec, pri_sec, cur_total, pri_total, sec_pct, min_notional)
-    sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct, min_notional)
+    sec_rows = _rotation_rows(cur_sec, pri_sec, cur_total, pri_total, sec_pct,
+                              min_notional, sec_mult)
+    sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct,
+                              min_notional, sub_mult)
 
     # Name the subsector and ticker driving each sector, so a row reads as a
     # chain: Technology <- Semiconductors <- NVDA.
