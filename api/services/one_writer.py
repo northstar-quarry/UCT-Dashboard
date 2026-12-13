@@ -56,7 +56,10 @@ log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
 KIND = "one-writer-closed-rows"
-VERSION = 1
+#: 2 (slice 4): a line may carry its OWN windows as a third element (`[SYM, rows, windows]`): the older days the build
+#: changed for that symbol beside the index's windows. A reader takes 1 and 2.
+VERSION = 2
+VERSIONS = (1, 2)
 KEY = "one-writer/{build}/{tf}.ndjson.gz"
 INDEX_KEY = "one-writer/index.json"
 #: the manifest devices read (`ffseed.PREFIX`/latest.json; bars-api never imports ffseed)
@@ -234,26 +237,149 @@ def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Opti
 
 # ── the worker: publish ────────────────────────────────────────────────────────────────────────────────────────────
 
-def build_tf_object(c, symbols: Iterable[str], tf: str, windows: List[List[int]], path: str) -> dict:
-    """Write the gzipped NDJSON of (`symbols`, `tf`) over `windows` to `path`, one symbol in memory at a time.
-    Returns {symbols, rows, empty} (`empty`: packed symbols with no stored row in the windows: no line)."""
+def _merge_windows(base: List[List[int]], more: Iterable[List[int]]) -> List[List[int]]:
+    return sorted({(int(lo), int(hi)) for lo, hi in list(base) + list(more or ())})
+
+
+def build_tf_object(c, symbols: Iterable[str], tf: str, windows: List[List[int]], path: str,
+                    extra: Optional[Dict[str, List[List[int]]]] = None) -> dict:
+    """Write the gzipped NDJSON of (`symbols`, `tf`) over `windows` to `path`, one symbol in memory at a time; a symbol
+    in `extra` gets its own windows (`windows` + its older days) as the line's third element.
+    Returns {symbols, rows, empty, carried} (`empty`: packed symbols with no stored row in the windows: no line;
+    `carried`: the symbols whose line carries older days)."""
     from api.services import bars_sqlite
-    st = {"symbols": 0, "rows": 0, "empty": 0}
+    st = {"symbols": 0, "rows": 0, "empty": 0, "carried": 0}
+    extra = extra or {}
     with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0) as gz:
         for sym in symbols:
-            rows = _rows(c or bars_sqlite._conn(), sym, tf, windows)
+            own = [list(w) for w in _merge_windows(windows, extra[sym])] if extra.get(sym) else None
+            rows = _rows(c or bars_sqlite._conn(), sym, tf, own or windows)
             if not rows:
                 st["empty"] += 1
                 continue
-            gz.write(json.dumps([sym, rows], separators=(",", ":")).encode("ascii") + b"\n")
+            line = [sym, rows, own] if own else [sym, rows]
+            gz.write(json.dumps(line, separators=(",", ":")).encode("ascii") + b"\n")
             st["symbols"] += 1
             st["rows"] += len(rows)
+            st["carried"] += 1 if own else 0
     return st
+
+
+_CARRY_FILE = "one_writer_carry.json"
+#: (slice 4) at most this many older days per (symbol, tf) a line carries (the newest first)
+CARRY_DAYS_DEFAULT = 30
+
+
+def carry_days() -> int:
+    try:
+        return max(0, int(os.environ.get("ONE_WRITER_CARRY_DAYS", CARRY_DAYS_DEFAULT)))
+    except ValueError:
+        return CARRY_DAYS_DEFAULT
+
+
+def _rth_window(ymd: int) -> List[int]:
+    from api.services import bars_fetch
+    lo, hi = bars_fetch._session_window(date(ymd // 10000, ymd // 100 % 100, ymd % 100), "rth")
+    return [int(lo), int(hi)]
+
+
+def _bar_differs(a: dict, b: dict) -> bool:
+    return (any(round(float(a[k]), 4) != round(float(b[k]), 4) for k in "ohlc")
+            or int(round(float(a.get("v") or 0))) != int(round(float(b.get("v") or 0))))
+
+
+def changed_days(old: bytes, new: bytes, before_ts: int, symbols: Iterable[str]) -> Dict[str, set]:
+    """{SYM: {ymd}}: the ET days before `before_ts` on which the pack `new` holds a bar that the pack `old` (the build
+    devices held before) holds otherwise, or did not hold inside its own span (a hole filled): the bars the delta to
+    devices changes, so the rows bars-api must take again. Symbols `old` lacks are new to devices: nothing changed."""
+    from api.services import ffseed_format as fmt
+    tro, trn = fmt.read_trailer(old), fmt.read_trailer(new)
+    held = set(fmt.iter_symbols(tro))
+    out: Dict[str, set] = {}
+    for sym in symbols:
+        if sym not in held:
+            continue
+        a = {int(b["t"]): b for b in (fmt.read_served(old, sym, tro) or [])}
+        if not a:
+            continue
+        first = min(a)
+        for b in fmt.read_served(new, sym, trn) or []:
+            t = int(b["t"])
+            if t >= before_ts or t < first:
+                continue
+            o = a.get(t)
+            if o is None or _bar_differs(o, b):
+                out.setdefault(sym, set()).add(int(datetime.fromtimestamp(t, _ET).strftime("%Y%m%d")))
+    return out
+
+
+def older_days(m: dict, tf: str, windows: List[List[int]], pack_bytes, symbols: set, *,
+               carry: Optional[dict] = None) -> Dict[str, List[List[int]]]:
+    """(slice 4) {SYM: [[lo, hi), ...]}: the regular-session windows of the older days this build's line must carry for
+    (SYM, tf), beyond `windows`: (a) the days the build CHANGED against the build last published here
+    (`changed_days`, main and ext packs; the previous build's entries are this worker's own record, sha-checked), and
+    (b) the days the proposals re-read wrote (`_CARRY_FILE`). The newest `carry_days()` days per symbol. Never raises:
+    an unreadable previous pack carries (b) only."""
+    days: Dict[str, set] = {}
+    lo0 = min((int(w[0]) for w in windows), default=0)
+    try:
+        prev = _read_json(_PUBLISHED_FILE)
+        if prev.get("build") and prev.get("build") != m.get("build"):
+            for where in ("tfs", "ext"):
+                e_old, e_new = (prev.get(where) or {}).get(tf), (m.get(where) or {}).get(tf)
+                if not (isinstance(e_old, dict) and isinstance(e_new, dict) and e_old.get("key")):
+                    continue
+                name = tf if where == "tfs" else f"ext-{tf}"
+                old, new = pack_bytes(e_old, str(prev["build"]), name), pack_bytes(e_new, str(m["build"]), name)
+                if old is None or new is None:
+                    log.warning("[one-writer] tf %s %s: the previous build's pack cannot be read: no changed days",
+                                tf, where)
+                    continue
+                for sym, ys in changed_days(old, new, lo0, symbols).items():
+                    days.setdefault(sym, set()).update(ys)
+    except Exception:  # noqa: BLE001
+        log.exception("[one-writer] changed days of tf %s could not be read", tf)
+    for sym, by_tf in (carry or {}).items():
+        if sym in symbols and isinstance(by_tf, dict):
+            days.setdefault(sym, set()).update(int(y) for y in by_tf.get(tf) or ())
+    own = {int(datetime.fromtimestamp(int(w[0]), _ET).strftime("%Y%m%d")) for w in windows}
+    cap = carry_days()
+    out = {}
+    for sym, ys in days.items():
+        keep = sorted(y for y in ys if y not in own)[-cap:] if cap else []
+        if keep:
+            out[sym] = [_rth_window(y) for y in keep]
+    return out
+
+
+def _add_carry(sym: str, tfs_: Iterable[str], ymd: int) -> None:
+    c = _read_json(_CARRY_FILE)
+    d = c.setdefault(sym.upper(), {})
+    for tf in tfs_:
+        d[tf] = sorted(set(int(x) for x in d.get(tf) or ()) | {int(ymd)})
+    _write_json(_CARRY_FILE, c)
+
+
+def _clear_carry(used: Optional[dict]) -> None:
+    """Drop from the carry file what a published object carried (`used`, the file as the publish read it)."""
+    if not used:
+        return
+    c = _read_json(_CARRY_FILE)
+    for sym, by_tf in used.items():
+        for tf, ys in (by_tf or {}).items():
+            left = sorted(set((c.get(sym) or {}).get(tf) or ()) - set(ys or ()))
+            if left:
+                c[sym][tf] = left
+            elif sym in c:
+                c[sym].pop(tf, None)
+        if sym in c and not c[sym]:
+            c.pop(sym)
+    _write_json(_CARRY_FILE, c)
 
 
 def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
             pack_bytes: Callable[[dict, str, str], Optional[bytes]], conn=None,
-            now: Optional[float] = None) -> Optional[dict]:
+            now: Optional[float] = None, carry: Optional[dict] = None) -> Optional[dict]:
     """Publish the closed-rows objects of build `m` (see the module doc), the index LAST. Returns the index, or None
     when nothing could be published (no pack readable, an upload refused)."""
     build, asof = str(m["build"]), date.fromisoformat(str(m["asof"]))
@@ -269,7 +395,8 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
         path = _data(f"one_writer_{tf}.ndjson.gz.tmp")
         try:
             tw = tf_windows(tf, windows)
-            st = build_tf_object(conn, syms, tf, tw, path)
+            extra = older_days(m, tf, tw, pack_bytes, set(syms), carry=carry) if tf in WRITE_TFS else {}
+            st = build_tf_object(conn, syms, tf, tw, path, extra=extra)
             with open(path, "rb") as f:
                 blob = f.read()
         finally:
@@ -313,10 +440,16 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
         if pack_bytes is None:
             from api.services import ffseed            # the worker's local copy of each pack first, else R2
             pack_bytes = ffseed._base_pack
-        idx = publish(m, put=put, pack_bytes=pack_bytes, conn=conn, now=now)
+        carry = _read_json(_CARRY_FILE)
+        idx = publish(m, put=put, pack_bytes=pack_bytes, conn=conn, now=now, carry=carry)
         if idx is None:
             return None
-        _write_json(_PUBLISHED_FILE, {"build": m["build"], "at": idx["at"]})
+        _write_json(_PUBLISHED_FILE, {"build": m["build"], "at": idx["at"], "asof": m["asof"],
+                                      "tfs": {tf: {k: e.get(k) for k in ("key", "sha256")}
+                                              for tf, e in (m.get("tfs") or {}).items() if isinstance(e, dict)},
+                                      "ext": {tf: {k: e.get(k) for k in ("key", "sha256")}
+                                              for tf, e in (m.get("ext") or {}).items() if isinstance(e, dict)}})
+        _clear_carry(carry)
         log.warning("[one-writer] published build %s asof %s: %s", m["build"], m["asof"], json.dumps(
             {tf: {k: e[k] for k in ("packed", "symbols", "rows", "bytes")} for tf, e in idx["tfs"].items()},
             sort_keys=True))
@@ -328,12 +461,14 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
 
 # ── bars-api: measure (`dry`) and install (`1`) ───────────────────────────────────────────────────────────────────
 
-def _lines(blob: bytes) -> Iterator[Tuple[str, List[list]]]:
+def _lines(blob: bytes) -> Iterator[Tuple[str, List[list], Optional[List[List[int]]]]]:
+    """(SYM, rows, the line's own windows or None) of each line (VERSION 1 lines have no windows)."""
     with gzip.GzipFile(fileobj=io.BytesIO(blob), mode="rb") as gz:
         for line in gz:
             if line.strip():
-                sym, rows = json.loads(line)
-                yield str(sym).upper(), rows
+                x = json.loads(line)
+                own = [[int(lo), int(hi)] for lo, hi in x[2]] if len(x) > 2 and x[2] else None
+                yield str(x[0]).upper(), x[1], own
 
 
 def _same(a: list, r) -> bool:
@@ -431,7 +566,9 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
     if write_at is not None:
         st.update(written=0, rejected=0, basis_symbols=0)
     diffs = diffs if diffs is not None else Top()
-    for sym, rows in _lines(blob):
+    tf_windows_ = windows
+    for sym, rows, own in _lines(blob):
+        windows = own or tf_windows_
         st["symbols"] += 1
         # `conn` None: this thread's CURRENT connection at every symbol (a snapshot swap mid-run replaces it: #5034's
         # fix in pack_reconcile.arbitrate)
@@ -481,7 +618,7 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
             if written is not None:
                 written.add(sym)
         if write_at is not None and marks is not None and not basis:
-            marks.append(sym)                # the worker's rows ARE bars-api's here now: the yield gate keeps them
+            marks.append((sym, windows))     # the worker's rows ARE bars-api's here now: the yield gate keeps them
     return st, diffs
 
 
@@ -561,7 +698,7 @@ def load_index(get) -> Optional[dict]:
         idx = json.loads(raw) if raw else None
     except Exception:  # noqa: BLE001
         return None
-    ok = (isinstance(idx, dict) and idx.get("kind") == KIND and idx.get("version") == VERSION and idx.get("build")
+    ok = (isinstance(idx, dict) and idx.get("kind") == KIND and idx.get("version") in VERSIONS and idx.get("build")
           and isinstance(idx.get("tfs"), dict) and isinstance(idx.get("windows"), list))
     return idx if ok else None
 
@@ -635,7 +772,7 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
                         installed[tf], _ = compare_tf(ok[tf], tf, windows, conn=conn, write_at=at,
                                                       proposals=proposals, written=written, marks=marks)
                     finally:
-                        marked[tf] = mark(marks, tf, windows, str(idx["build"]), at)
+                        marked[tf] = mark(marks, tf, str(idx["build"]), at)
             except Stop as e:
                 stopped = str(e)
             after, _ = _measure(idx, {tf: blobs[tf] for tf in installed}, conn=conn)
@@ -870,13 +1007,13 @@ def take_yielded(limit: int = PROPOSALS_MAX) -> List[list]:
     return [[g[0], g[1], int(g[2]), [int(g[2]), g[3], g[4], g[5], g[6], int(g[7] or 0)], float(g[8]), g[9]] for g in got]
 
 
-def mark(symbols: Iterable[str], tf: str, windows: List[List[int]], build: str, at: float) -> int:
-    """(`1`) The (symbol, tf, ET day) of each window as INSTALLED (the yield gate keeps their rows); markers older than
-    MARK_KEEP_DAYS pruned. The markers written. Never raises."""
-    syms = sorted({str(s).upper() for s in symbols})
-    if not syms or tf not in WRITE_TFS:
+def mark(entries: Iterable[Tuple[str, List[List[int]]]], tf: str, build: str, at: float) -> int:
+    """(`1`) The (symbol, tf, ET day) of each (symbol, its windows) as INSTALLED (the yield gate keeps their rows);
+    markers older than MARK_KEEP_DAYS pruned. The markers written. Never raises."""
+    rows = sorted({(str(s).upper(), int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d")))
+                   for s, wins in entries for lo, _hi in wins})
+    if not rows or tf not in WRITE_TFS:
         return 0
-    ymds = sorted({int(datetime.fromtimestamp(int(lo), _ET).strftime("%Y%m%d")) for lo, _hi in windows})
     from api.services import bars_sqlite
     floor = int((datetime.fromtimestamp(float(at), _ET) - timedelta(days=MARK_KEEP_DAYS)).strftime("%Y%m%d"))
     try:
@@ -884,12 +1021,12 @@ def mark(symbols: Iterable[str], tf: str, windows: List[List[int]], build: str, 
             c = bars_sqlite._conn()
             c.execute(AUTHORITY_DDL)
             c.executemany("INSERT OR REPLACE INTO one_writer_authority (ticker, tf, ymd, build, at) VALUES (?, ?, ?, ?, ?)",
-                          [(s, tf, y, build, float(at)) for s in syms for y in ymds])
+                          [(s, tf, y, build, float(at)) for s, y in rows])
             c.execute("DELETE FROM one_writer_authority WHERE ymd < ?", (floor,))
             c.commit()
-        return len(syms) * len(ymds)
+        return len(rows)
     except Exception:  # noqa: BLE001
-        log.warning("[one-writer] could not mark %d symbols of tf %s", len(syms), tf)
+        log.warning("[one-writer] could not mark %d (symbol, day) of tf %s", len(rows), tf)
         return 0
 
 
@@ -909,3 +1046,209 @@ def unmark(build: str) -> int:
 
 def yield_stats() -> dict:
     return dict(_yield_stats, buffered=len(_yielded_buf), mode=yield_mode())
+
+
+# ── the worker: the proposals re-read (slice 4) ───────────────────────────────────────────────────────────────────
+#
+# ONE_WRITER_REREAD = 0 (the default) | dry | 1, the worker, from `ffseed.share_steps` (after the settle share, before
+# the spike share: a vendor row never lands after the spike repair's high / low) in `spike_share.due`'s window. bars-api
+# publishes what it would have written and could not (`yielded`: the gate) and what it holds that the worker does not
+# (`extra`) in `PROPOSALS_KEY` of each installed build. The worker groups them by (symbol, ET day) and, for the largest
+# groups, re-reads THAT day from the vendor: 5m and the NATIVE 15m (`ffseed_intraday._fetch`, as its post-close pass
+# reads them); 30m / 60m are re-derived from the stored 15m (`ffseed_intraday._derive`). A row is written only where the
+# vendor's differs from ours on the SAME basis (open and close within BASIS_TOL; a series with any row on another basis
+# is not written at all); a key our spike repair changed keeps our high / low. The days written go to `_CARRY_FILE`,
+# so the next object carries them to bars-api (`older_days`).
+#   ⛔ BUDGET: at most ONE_WRITER_REREAD_DAYS (default 150) days a night = 2 vendor calls each = 300 calls, paced at
+#   ONE_WRITER_REREAD_RATE calls/s (default 1: a small share of the shared key's ~300/min), stopped at
+#   ONE_WRITER_REREAD_MAX_S (default 900 s).
+#   ⛔ THE MEMORIAL-DAY RULE (bars_fetch: an empty answer re-fired every cycle saturated the shared key on 2026-05-25):
+#   only NYSE trading days before today are read; every (symbol, day) read is in the ledger, an EMPTY or failed answer
+#   included, and is not read again for REREAD_COOLDOWN_DAYS.
+
+_REREAD_DONE_FILE = "one_writer_reread_done.json"
+_REREAD_LEDGER_FILE = "one_writer_reread_ledger.json"
+REREAD_DAYS_DEFAULT = 150
+REREAD_COOLDOWN_DAYS = 7
+REREAD_MAX_S_DEFAULT = 900
+
+
+def reread_mode() -> str:
+    """"0" (off, the default), "dry" or "1". Read per call (the worker)."""
+    m = os.environ.get("ONE_WRITER_REREAD", "0").strip().lower()
+    return m if m in ("dry", "1") else "0"
+
+
+def _env_num(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.environ.get(name, default)))
+    except ValueError:
+        return float(default)
+
+
+def proposal_days(obj: dict, today_ymd: int) -> List[Tuple[str, int, int]]:
+    """[(SYM, ymd, keys)]: the proposals of `obj` (`extra`: [sym, tf, t, row]; `yielded`: [sym, tf, t, row, at, src]) by
+    (symbol, ET day), regular hours of NYSE trading days before `today_ymd` only, the most keys first."""
+    from api.services.rth_calendar import is_trading_day
+    n: Dict[Tuple[str, int], int] = {}
+    for x in list(obj.get("extra") or ()) + list(obj.get("yielded") or ()):
+        try:
+            sym, tf, t = str(x[0]).upper(), str(x[1]), int(x[2])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if tf not in WRITE_TFS:
+            continue
+        ymd = _rth_ymd(t)
+        if ymd is None or ymd >= today_ymd or not is_trading_day(date(ymd // 10000, ymd // 100 % 100, ymd % 100)):
+            continue
+        n[(sym, ymd)] = n.get((sym, ymd), 0) + 1
+    return sorted(((s, y, k) for (s, y), k in n.items()), key=lambda x: (-x[2], x[0], x[1]))
+
+
+def _vendor_read(sym: str, ymd: int) -> Tuple[list, list, float]:
+    """(the vendor's 5m, its NATIVE 15m of that ET day, the read's instant): the worker's own provider read
+    (`ffseed_intraday._fetch`). Two vendor calls; raises on a failed read."""
+    from api.services import ffseed_intraday
+    d = date(ymd // 10000, ymd // 100 % 100, ymd % 100)
+    at = time.time()
+    return list(ffseed_intraday._fetch(sym, "5", d, d)), list(ffseed_intraday._fetch(sym, "15", d, d)), at
+
+
+def _store_rows(sym: str, tf: str, bars: List[dict], at: float) -> int:
+    from api.services import ffseed_intraday
+    return int(ffseed_intraday._store(sym, tf, bars, at) or 0)
+
+
+def _derived(sym: str, tf: str, lo: int) -> List[dict]:
+    from api.services import ffseed_intraday
+    return list(ffseed_intraday._derive(sym, tf, lo))
+
+
+def apply_vendor_day(sym: str, ymd: int, five: list, fifteen: list, at: float, *, write: bool, conn=None) -> dict:
+    """The vendor's day against ours (module block above). {tf: {same, differs, basis, repaired, written}}."""
+    from api.services import bars_sqlite, spike_share
+    lo, hi = _rth_window(ymd)
+    out: Dict[str, dict] = {}
+
+    def judge(tf: str, vend: Iterable[dict]) -> List[dict]:
+        st = out.setdefault(tf, {"same": 0, "differs": 0, "basis": 0, "repaired": 0, "written": 0})
+        held = {r[0]: r for r in _rows(conn or bars_sqlite._conn(), sym, tf, [[lo, hi]])}
+        todo = []
+        for b in vend:
+            t = int(b["t"])
+            if not (lo <= t < hi) or None in (b.get("o"), b.get("h"), b.get("l"), b.get("c")):
+                continue
+            a = [t, float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(round(float(b.get("v") or 0)))]
+            r = held.get(t)
+            if r is not None and _same(a, r):
+                st["same"] += 1
+                continue
+            if r is not None and not (spike_share._near(a[1], r[1]) and spike_share._near(a[4], r[4])):
+                st["basis"] += 1
+                continue
+            k = _kept_hl(sym, tf, a, r) if r is not None else a
+            if r is not None and _same(k, r):
+                st["repaired"] += 1
+                continue
+            st["differs"] += 1
+            todo.append(_bar(k))
+        if st["basis"]:
+            return []                         # one series, one basis: the split repair's, never ours here
+        return todo
+
+    wrote = False
+    for tf, vend in (("5", five), ("15", fifteen)):
+        todo = judge(tf, vend)
+        if todo and write:
+            out[tf]["written"] = _store_rows(sym, tf, todo, at)
+            wrote = wrote or out[tf]["written"] > 0
+    if wrote:
+        for tf in ("30", "60"):
+            todo = judge(tf, _derived(sym, tf, lo))
+            if todo:
+                out[tf]["written"] = _store_rows(sym, tf, todo, at)
+    return out
+
+
+def reread_due(now: Optional[datetime] = None, *, get=None, read=None, sleep=time.sleep,
+               clock=time.monotonic) -> Optional[dict]:
+    """The worker (module block above): once per installed build whose proposals bars-api published. Off (the
+    default): nothing is read. Never raises."""
+    try:
+        m = reread_mode()
+        if m == "0":
+            return None
+        from api.services import spike_share
+        if spike_share.due(now) is None:
+            return None
+        if get is None:
+            from api.services import data_sync
+            if not data_sync.credentials_ok():
+                return None
+            get = data_sync.get_bytes
+        idx = load_index(get)
+        if idx is None or _read_json(_REREAD_DONE_FILE).get(m) == idx["build"]:
+            return None
+        raw = get(PROPOSALS_KEY.format(build=idx["build"]))
+        if not raw:
+            return None                       # not published (yet): bars-api installs after this build's publish
+        obj = json.loads(gzip.decompress(raw))
+        now_dt = now or datetime.now(_ET)
+        today = now_dt.year * 10000 + now_dt.month * 100 + now_dt.day
+        ledger = _read_json(_REREAD_LEDGER_FILE)
+        floor = time.time() - REREAD_COOLDOWN_DAYS * 86400
+        ledger = {k: v for k, v in ledger.items() if float(v) >= floor}
+        groups = [g for g in proposal_days(obj, today) if f"{g[0]}@{g[1]}" not in ledger]
+        cap = int(_env_num("ONE_WRITER_REREAD_DAYS", REREAD_DAYS_DEFAULT))
+        rate = _env_num("ONE_WRITER_REREAD_RATE", 1.0)
+        max_s = _env_num("ONE_WRITER_REREAD_MAX_S", REREAD_MAX_S_DEFAULT)
+        st = {"mode": m, "build": idx["build"], "days": len(groups), "read": 0, "calls": 0, "empty": 0, "failed": 0,
+              "wrote_days": 0, "written": {}, "basis_days": 0, "cut": None, "cooldown": len(proposal_days(obj, today))
+              - len(groups)}
+        plan = groups[:cap]
+        st["over_budget"] = max(0, len(groups) - cap)
+        t0 = clock()
+        read = read or _vendor_read
+        listed = []
+        for sym, ymd, keys in plan:
+            if m == "dry":
+                listed.append([sym, ymd, keys])
+                continue
+            if clock() - t0 > max_s:
+                st["cut"] = "deadline"
+                break
+            ledger[f"{sym}@{ymd}"] = time.time()          # BEFORE the read: a failed or empty one is not re-fired
+            try:
+                five, fifteen, at = read(sym, ymd)
+                st["calls"] += 2
+            except Exception as e:  # noqa: BLE001
+                st["failed"] += 1
+                log.warning("[one-writer] reread %s %s failed: %s", sym, ymd, type(e).__name__)
+                continue
+            finally:
+                if rate > 0:
+                    sleep(2.0 / rate)
+            st["read"] += 1
+            if not five and not fifteen:
+                st["empty"] += 1
+                continue
+            res = apply_vendor_day(sym, ymd, five, fifteen, at, write=True)
+            if any(r["basis"] for r in res.values()):
+                st["basis_days"] += 1
+            done_tfs = [tf for tf, r in res.items() if r.get("written")]
+            for tf in done_tfs:
+                st["written"][tf] = st["written"].get(tf, 0) + res[tf]["written"]
+            if done_tfs:
+                st["wrote_days"] += 1
+                _add_carry(sym, done_tfs, ymd)
+        _write_json(_REREAD_LEDGER_FILE, ledger)
+        _write_json(f"one_writer_reread_{m}.json", {"stats": st, "listed": listed[:TOP_FILE]})
+        if not st["cut"]:
+            done = _read_json(_REREAD_DONE_FILE)
+            done[m] = idx["build"]
+            _write_json(_REREAD_DONE_FILE, done)
+        log.warning("[one-writer] reread %s %s", m, json.dumps(st, sort_keys=True))
+        return st
+    except Exception:  # noqa: BLE001 - the next pass tries again
+        log.exception("[one-writer] reread failed")
+        return None
