@@ -52,14 +52,14 @@ _MOVE_DAYS = 3                        # a report date this far from the release'
 
 _MONTHS = ("january february march april may june july august september october november "
            "december").split()
-_THREE = re.compile(r"(?:three|3)\s+months?\s+(?:period\s+)?ended", re.I)
+_THREE = re.compile(r"(?:three|3)\s+months?\s+(?:period\s+)?ended|\bquarter\s+ended", re.I)
 # The date may follow another period's name: "Three Months Ended Nine Months Ended September 30, ..."
 _MONTH_DAY = re.compile(r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})\b|\b(\d{1,2})\s+(" + "|".join(_MONTHS) + r")\b", re.I)
 _REV = re.compile(r"^(total\s+)?(net\s+)?(revenues?|sales|net sales|product net sales|net product sales"
                   r"|total net revenues?|revenues?,\s*net)(\s*,?\s*net)?(\s*\(note \d+\))?:?$", re.I)
 _UNITS = re.compile(r"\bin\s+(thousands|millions|billions)\b|\b(thousands|millions|billions)\s+of\b", re.I)
 _PERIODS = re.compile(r"\b(three|six|nine|twelve|3|6|9|12)[\s-]+months?\s+(?:period\s+)?ended"
-                      r"|\b(?:fiscal\s+)?year\s+ended", re.I)
+                      r"|\b(quarter)\s+ended|\b(year)\s+to\s+date|\b(?:fiscal\s+)?year\s+ended", re.I)
 _FACTORS = (1.0, 1e3, 1e-3, 1e6, 1e-6)  # two releases of one company in different stated units
 _OTHER_MONEY = re.compile(r"€|£|¥|\bEUR\b|\bGBP\b|\bJPY\b|\bRMB\b|\bCHF\b|\bCAD\b|\bNIS\b|\bDKK\b|\bSEK\b|"
                           r"\bNT\$|\bHK\$|\bR\$|\bA\$|\bC\$|\bS\$", re.I)
@@ -70,7 +70,8 @@ _SCALE = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
 
 # ── reading one release ─────────────────────────────────────────────────────
 def _heading(table) -> str:
-    """The table's text above its first row of figures."""
+    """The table's text above its first row of figures, a word run on to a date parted from it
+    (Grab: "Three months endedSeptember 30,")."""
     out = []
     for cells in table:
         texts = [c.strip() for c in cells if c and c.strip()]
@@ -78,7 +79,7 @@ def _heading(table) -> str:
         if any(v is not None and not (v.is_integer() and 1990 <= v <= 2100) for v in nums):
             break
         out += texts
-    return " ".join(out)
+    return re.sub(r"(?i)(ended)(?=[a-z])", r"\1 ", " ".join(out))
 
 
 def _end(heading: str) -> str | None:
@@ -99,19 +100,28 @@ def _three_cols(heading: str, width: int) -> tuple[int, int] | None:
     """(the three months' column, the year-before column) of a table whose rows of figures are `width`
     wide, from its heading's periods and years. Each period has two columns, newest first; a year
     printed last may have one. Camtek's statements run "Nine months | Three months | Year": the first
-    two columns are not the quarter. None where the heading and the width do not agree."""
-    periods = [(m.group(1) or "year").lower() for m in _PERIODS.finditer(heading)]
+    two columns are not the quarter. The two years under the quarter say which column is which. None
+    where the heading and the width do not agree."""
+    # "Quarter ended" is the three months; "year to date" is a period of two columns like any other.
+    periods = [{"quarter": "three"}.get(w, w) for w in
+               ((m.group(1) or m.group(2) or ("ytd" if m.group(3) else "year")).lower() for m in _PERIODS.finditer(heading))]
     years = [int(y) for y in er._YEAR.findall(heading)]
     if not periods or periods.count("three") + periods.count("3") != 1:
         return None
     k = next(i for i, w in enumerate(periods) if w in ("three", "3"))
     n = len(periods)
+    if n == 1 and width == 3 and re.search(r"(?i)\byoy\b|y/y|% ?change|change ?%", heading):
+        width = 2                            # the quarter, the year before, and the change (Sea's "YOY%")
     if not (width == 2 * n or (width == 2 * n - 1 and periods[-1] == "year" and k < n - 1)):
         return None
     tail = years[-width:]
     a, b = 2 * k, 2 * k + 1
-    if len(tail) == width and tail[a] == tail[b] + 1:
+    if len(tail) != width:
+        return None
+    if tail[a] == tail[b] + 1:
         return a, b
+    if tail[b] == tail[a] + 1:               # the year before printed first (Sea, Global-e: "2025 | 2026")
+        return b, a
     return None
 
 
@@ -124,7 +134,8 @@ def parse(html: str) -> dict | None:
     for t in er.tables(html):
         head = _heading(t)
         end = _end(head)
-        widths = [len(x) for _, x in er._rows(t) if len(x) >= 2]
+        widths = [len(x) for _, x in er._rows(t)          # a row of years is the heading's, not a figure row
+                  if len(x) >= 2 and not all(v.is_integer() and 1990 <= v <= 2100 for v in x)]
         n = max(set(widths), key=widths.count) if widths else 0
         cols = _three_cols(head, n) if end else None
         if not cols or _OTHER_MONEY.search(head):
@@ -237,13 +248,17 @@ def correct(sym: str, quarters: list) -> None:
 
 
 def _copied(q: dict, quarters: list, good: dict, places: dict) -> bool:
-    """Is this quarter's EPS another quarter's: that quarter's proven release figure, or the figure the
-    record shows for another quarter, while its own release says otherwise?"""
+    """Is this quarter's EPS the next or the previous quarter's: that quarter's proven release figure,
+    or the figure the record shows for it, while its own release says otherwise? ARGX's rows slid one
+    quarter. Only a neighbour: Sea's $0.54 (adjusted) equalled a release five quarters back by chance."""
     v, own = q.get("eps_actual"), (good.get(places.get(id(q))) or {}).get("eps")
-    if v is None or own is None or abs(v - own) <= _CENT:
+    end = str(q.get("period_end") or "")[:10]
+    if v is None or own is None or abs(v - own) <= _CENT or len(end) < 10:
         return False
-    others = [good[e]["eps"] for e in good if e != places.get(id(q)) and good[e]["eps"] is not None]
-    others += [o.get("eps_actual") for o in quarters if o is not q and o.get("reported") and o.get("eps_actual") is not None]
+    beside = lambda e: 60 <= abs(_days(str(e)[:10], end)) <= 120  # noqa: E731
+    others = [good[e]["eps"] for e in good if beside(e) and good[e]["eps"] is not None]
+    others += [o.get("eps_actual") for o in quarters if o is not q and o.get("reported")
+               and o.get("eps_actual") is not None and len(str(o.get("period_end") or "")) >= 10 and beside(o["period_end"])]
     return any(abs(v - o) <= _CENT for o in others)
 
 

@@ -78,6 +78,49 @@ def test_a_release_with_an_adjusted_eps_says_so():
     assert not ef.parse(release(text="Product net sales grew 53%."))["adjusted"]
 
 
+def _table(heads, years, rows):
+    cells = lambda xs: "".join(f"<td>{x}</td>" for x in xs)  # noqa: E731
+    return ("<table>" + f"<tr><td></td>{cells(heads)}</tr><tr><td></td>{cells(years)}</tr>"
+            + "".join(f"<tr><td>{label}</td>{cells(nums)}</tr>" for label, nums in rows) + "</table>")
+
+
+def test_quarter_ended_and_year_to_date():
+    """NICE: "Quarter ended | Year to date"."""
+    got = ef.parse(_table(["Quarter ended", "Year to date"], ["September 30,", "September 30,", "2026", "2025", "2026", "2025"],
+                          [("Total revenue", ["790,741", "731,999", "2,331,000", "2,150,000"]),
+                           ("Diluted earnings per share", ["1.60", "2.29", "4.90", "5.80"])]))
+    assert got["end"] == "2026-09-30" and got["rev"] == [790741, 731999] and got["eps"] == [1.60, 2.29]
+
+
+def test_a_word_run_on_to_its_date():
+    """Grab: "Three months endedSeptember 30," as the page's text runs."""
+    got = ef.parse(_table(["Three months endedSeptember 30,", "Nine months endedSeptember 30,"],
+                          ["2026", "2025", "2026", "2025", "($ in millions)"], [("Revenue", ["1,112", "873", "3,100", "2,400"])]))
+    assert got["end"] == "2026-09-30" and got["rev"] == [1112, 873] and got["scale"] == 1e6
+
+
+def test_the_year_before_printed_first():
+    """Global-e: "2025 | 2026": the quarter is the second column."""
+    got = ef.parse(_table(["Three Months Ended", "Nine Months Ended"], ["September 30,", "September 30,", "2025", "2026", "2025", "2026"],
+                          [("Revenue", ["220,779", "314,073", "625,538", "865,159"]),
+                           ("Diluted net profit per share", ["0.07", "0.47", "0.20", "1.10"])]))
+    assert got["rev"] == [314073, 220779] and got["eps"] == [0.47, 0.07]
+
+
+def test_a_change_column_the_heading_names_is_set_aside():
+    """Sea: "2025 | 2026 | YOY%"."""
+    rows = [("Total revenue", ["5,986,024", "8,582,284", "43.4"])]
+    got = ef.parse(_table(["For the Three Months ended September 30,"], ["2025", "2026", "YOY%"], rows))
+    assert got["rev"] == [8582284, 5986024]
+    assert ef.parse(_table(["For the Three Months ended September 30,"], ["2025", "2026", ""], rows)) is None
+
+
+def test_a_quarter_beside_the_quarter_before_is_not_a_year_apart():
+    """Tower: "September 30 | June 30, 2026 2026": no year-before column."""
+    assert ef.parse(_table(["Three months ended"], ["September 30,", "June 30,", "2026", "2026"],
+                           [("REVENUE", ["526,161", "490,000"])])) is None
+
+
 # ── proving releases against each other ─────────────────────────────────────
 def _rels(**over):
     rels = {"2026-09-30": {"rev": [1721e6, 1127e6], "eps": [7.80, 5.18], "adjusted": False, "filed": "2026-10-22", "url": "u3"},
@@ -126,8 +169,8 @@ def _q(end, **kw):
 def test_a_slid_quarter_takes_the_figures_and_date_its_releases_prove():
     store.put(ef._KIND, "ARGX", {"releases": _rels()}, 9e6)
     qs = [_q("2026-09-30", revenue_actual=None, eps_actual=7.8, report_date=None, revenue_note="half_year_figure"),
-          _q("2025-09-30", revenue_actual=947961000, eps_actual=7.80, report_date="2025-10-30"),   # Q3 2026's
-          _q("2025-06-30", revenue_actual=949e6)]
+          _q("2025-09-30", revenue_actual=947961000, eps_actual=3.74, report_date="2025-10-30"),   # Q2's, slid
+          _q("2025-06-30", revenue_actual=949e6, eps_actual=3.74)]
     ef.correct("ARGX", qs)
     assert qs[0]["revenue_actual"] == 1721e6 and "revenue_note" not in qs[0]
     assert qs[0]["report_date"] == "2026-10-22" and qs[0]["report_date_source"] == "release"
@@ -160,6 +203,14 @@ def test_an_analysts_eps_that_is_no_copy_stands():
     qs = [_q("2025-09-30", eps_actual=6.80, eps_gaap=None), _q("2026-09-30", eps_actual=7.80)]
     ef.correct("ARGX", qs)
     assert qs[0]["eps_actual"] == 6.80 and qs[0]["eps_gaap"] == 5.18 and "eps_checked" not in qs[0]
+
+
+def test_a_figure_equal_to_a_quarter_far_away_is_no_copy():
+    """Sea: adjusted $0.54 for Q3 2024 equalled a release five quarters before, by chance."""
+    store.put(ef._KIND, "ARGX", {"releases": _rels()}, 9e6)
+    qs = [_q("2026-09-30", eps_actual=5.18), _q("2025-09-30", eps_actual=5.18)]
+    ef.correct("ARGX", qs)
+    assert qs[0]["eps_actual"] == 5.18 and qs[0]["eps_gaap"] == 7.80
 
 
 def test_a_record_counted_per_another_share_keeps_its_eps():
