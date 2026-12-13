@@ -122,3 +122,21 @@ describe('bar.rows on every bar', () => {
     expect(() => run("indicator({ outputs: { x: {} }, compute(bar) { bar.rows('t', 'top_right', [['A', 1, 'dollars']]); return { x: 1 } } })", DAYS)).toThrow(/one of price, pct/)
   })
 })
+
+// ⭐ (2026-12-13, live check LC11) "{ label: 'Metric', value: 'Value' }" is the two columns' titles, never a refusal: the
+// owner's ATR table was refused twice ("cell [0][0].color: 'Metric' is not a colour") and nothing was built
+describe('bar.rows: a title row', () => {
+  it('⭐ words in label / value are a title row above the rows; colours stay colours', () => {
+    const t = table("[['ATR', 2.5, 'price'], ['Used', 40, 'pct']]", ", { label: 'Metric', value: 'Value' }")
+    expect(t.map((r) => r.map((c) => c.text))).toEqual([['Metric', 'Value'], ['ATR', '2.50'], ['Used', '40.00%']])
+    expect(t[1][0].text_color).toBe(undefined)
+    const inked = table("[['ATR', 2.5, 'price']]", ", { label: '#FF0000' }")
+    expect(inked.map((r) => r.map((c) => c.text))).toEqual([['ATR', '2.50']])
+    expect(inked[0][0].text_color).toBe('#FF0000')
+  })
+  it('header: [left, right] is a title row too', () => {
+    expect(texts("[['ATR', 2.5, 'price']]").length).toBe(1)
+    const t = table("[['ATR', 2.5, 'price']]", ", { header: ['Metric', 'Value'] }")
+    expect(t.map((r) => r.map((c) => c.text))).toEqual([['Metric', 'Value'], ['ATR', '2.50']])
+  })
+})

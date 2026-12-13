@@ -1171,6 +1171,12 @@ def _build(sym: str) -> dict:
     _split_basis(quarters)
     _gaap_placeholders(quarters)
     annual = _annual(sym)         # read before the repairs: a year's sales confirm its quarters
+    if not scale:                 # a foreign filer's quarters, from its own releases (before the repairs and growth)
+        try:
+            from api.services import earnings_foreign
+            earnings_foreign.correct(sym, ordered)
+        except Exception as e:  # noqa: BLE001 -- a correction is an extra
+            _log.debug("foreign releases failed for %s: %s", sym, e)
     if not scale:                 # a figure placed twice by the feed takes the one filed (before growth reads it)
         try:
             from api.services import earnings_sec

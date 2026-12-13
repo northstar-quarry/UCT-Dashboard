@@ -77,7 +77,7 @@
 import { isInstanceTombstone } from '../chartDefaults'
 import { applyPaneSizes, applyPaneMins } from './paneSizes'
 import { tableRoomPx } from './objectTableLook.js'
-import { getDefinition, listAllDefinitions, registryGeneration } from './nativeRegistry'
+import { getDefinition, listAllDefinitions, listPartDefinitions, registryGeneration } from './nativeRegistry'
 
 /**
  * The height lightweight-charts gives a pane separator, in CSS pixels.
@@ -234,7 +234,8 @@ function paneTargetIds() {
   if (_paneTargetIds === null || _paneTargetGeneration !== generation) {
     _paneTargetGeneration = generation
     _paneTargetIds = new Set(
-      listAllDefinitions()
+      // (2026-12-12, plan V1) …and each own pane of a multi-pane indicator (`paneParts.js`)
+      [...listAllDefinitions(), ...listPartDefinitions()]
         .filter((d) => d && d.placement && d.placement.target === 'pane')
         .map((d) => d.id),
     )

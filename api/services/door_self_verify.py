@@ -1144,14 +1144,73 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+#: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
+#: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
+PANES = ("price", "own", "own2", "own3", "own4")
+
+
+def _home_pane(meta: Mapping[str, Any]) -> str:
+    return "price" if meta.get("pane") == "price" else "own"
+
+
+def pane_of(meta: Mapping[str, Any], spec: Mapping[str, Any]) -> str:
+    """The pane one output draws in."""
+    p = spec.get("pane") if isinstance(spec, Mapping) else None
+    return p if p in PANES else _home_pane(meta)
+
+
+def pane_metas(meta: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """One meta per pane a program draws in, each as a one-pane program (`pane` its pane, `outputs` the outputs drawn
+    there), so every check that reads a pane's scale or range judges each pane on its own. A one-pane program is
+    ``[meta]`` itself, so every earlier program is checked exactly as before."""
+    if not isinstance(meta, Mapping):
+        return [meta]
+    outs = _outputs(meta)
+    panes: List[str] = []
+    for spec in outs.values():
+        p = pane_of(meta, spec)
+        if p not in panes:
+            panes.append(p)
+    if len(panes) <= 1 and (not panes or panes[0] == _home_pane(meta)):
+        return [meta]
+    return [{**meta, "pane": "price" if p == "price" else "own", "panePart": p,
+             "outputs": {k: v for k, v in outs.items() if pane_of(meta, v) == p}} for p in panes]
+
+
+def _per_pane(check: Any, meta: Mapping[str, Any], *args: Any) -> List[Finding]:
+    out: List[Finding] = []
+    for m in pane_metas(meta):
+        out += check(m, *args)
+    return out
+
+
+def check_panes(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-12, plan V1) a program that draws in more than one pane: every pane it names draws something (a line,
+    a marker, a level, a shade). A pane named only by values nothing draws is an empty rectangle on the member's chart."""
+    metas = pane_metas(meta)
+    if len(metas) < 2:
+        return []
+    out: List[Finding] = []
+    for m in metas:
+        outs = _outputs(m)
+        drawn = [k for k, s in outs.items() if not s.get("hidden") and s.get("type", "line") not in UNDRAWN_TYPES]
+        if outs and not drawn:
+            key = next(iter(outs))
+            out.append(Finding("pane-empty", key,
+                               f"the {m.get('panePart')} pane holds only `{_label(key, outs[key])}`, which is not drawn, "
+                               "so that pane would be empty; draw something there or move it to another pane"))
+    return out
+
+
 def run_advice(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent,
                bars: Sequence[Mapping[str, Any]] = ()) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V) the LOOK the member may choose to change, never a repair (`Verdict.advice`). The
     architecture lane's look round may act on `level-off-view` and `labels-overlap` through PRESENTATION only (pane,
-    text length, size, side, colour), never a value, a condition or which bars are marked."""
-    return (check_crowded(meta, columns, intent) + check_raw_digits(meta, columns)
-            + check_level_view(meta, columns, bars) + check_labels_overlap(meta, columns)
-            + ([] if intent.one_pane else check_one_scale(meta, columns)))
+    text length, size, side, colour), never a value, a condition or which bars are marked.
+    (2026-12-12, plan V1) The checks of a pane's scale and view are made pane by pane (`pane_metas`)."""
+    return (check_crowded(meta, columns, intent) + _per_pane(check_raw_digits, meta, columns)
+            + _per_pane(check_level_view, meta, columns, bars) + check_labels_overlap(meta, columns)
+            + ([] if intent.one_pane else _per_pane(check_one_scale, meta, columns)))
 
 
 def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[str, Any]]) -> bool:
@@ -1167,10 +1226,12 @@ def a_held_level(meta: Mapping[str, Any], column: Any, bars: Sequence[Mapping[st
 
 def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
                prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
+    # (2026-12-12, plan V1) a pane's levels and scale are judged pane by pane (`pane_metas`), and every pane draws
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
-             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars)
-             + check_states(meta, columns, intent))
-    found = [f for f in found if f.code != "plots-flat" or not a_held_level(meta, columns.get(f.key), bars)]
+             + _per_pane(check_levels, meta, columns, bars) + _per_pane(check_scale, meta, columns, bars)
+             + check_states(meta, columns, intent) + check_panes(meta, columns))
+    held = {k: m for m in pane_metas(meta) for k in _outputs(m)} if isinstance(meta, Mapping) else {}
+    found = [f for f in found if f.code != "plots-flat" or not a_held_level(held.get(f.key, meta), columns.get(f.key), bars)]
     if prefix is not None:
         found += check_lookahead(meta, columns, prefix)
     return found
@@ -1320,7 +1381,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", TEXT_UNREADABLE)},
 }

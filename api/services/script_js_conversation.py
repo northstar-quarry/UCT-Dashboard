@@ -478,6 +478,25 @@ NO_OUTPUT_PROBLEM = ("the program declares no output, and the chart adds an indi
                      "compute() returning `{ v: bar.close }`")
 
 
+_EMPTY_OUTPUTS = re.compile(r"\boutputs\s*:\s*\{\s*\}")
+_COMPUTE_PARAM = re.compile(r"\bcompute\s*(?::\s*function\s*)?\(\s*([A-Za-z_$][\w$]*)\s*\)")
+
+
+def mend_no_output(source: Any) -> Optional[str]:
+    """⭐ (2026-12-13, live check LC11) THE NO-OUTPUT PROGRAM, MENDED WITHOUT A MODEL CALL. A table-only answer written with
+    ``outputs: {}`` is refused by the chart (``NO_OUTPUT_PROBLEM``), and its repair call could fail on something else, so the
+    owner's ATR table was "refused for good" twice. The fix is the one the problem itself names: declare one value output
+    (a number per bar that is not drawn) and return the bar's close for it. The program is mended only where it is plain
+    (one empty ``outputs``, a named ``compute`` parameter); it is shipped only if it then runs clean (``program_check``)."""
+    if not isinstance(source, str) or len(_EMPTY_OUTPUTS.findall(source)) != 1:
+        return None
+    m = _COMPUTE_PARAM.search(source)
+    if not m:
+        return None
+    out = _EMPTY_OUTPUTS.sub("outputs: { v: { type: 'value', label: 'Close' } }", source)
+    return re.sub(r"\breturn\s*\{\s*\}", "return { v: " + m.group(1) + ".close }", out)
+
+
 def blank_on_probe(problem: Any, source: Any) -> bool:
     """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
     state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
@@ -1810,6 +1829,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             scale = None
             if problem is None and not answered:
                 problem, scale = program_check(source)
+                if isinstance(problem, str) and problem.startswith(NO_OUTPUT_PROBLEM):
+                    mended = mend_no_output(source)
+                    again = program_check(mended) if mended else (problem, scale)
+                    if mended and again[0] is None:
+                        trace["js"]["mended_no_output"] = True
+                        source = answer["source"] = mended
+                        problem, scale = again
                 if blank_on_probe(problem, source):
                     # the chart's OWN bars decide (`verified`, below): blank there too, the program is sent back once and, if
                     # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested

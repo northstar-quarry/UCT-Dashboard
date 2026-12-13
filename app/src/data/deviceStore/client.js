@@ -161,8 +161,9 @@ export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
  * list's neighbours, a hovered row), inside a budget (piece.js PIECE_BG_BUDGET).
  */
 export const PIECES_KEY = 'uct.deviceStore.piece'
-/** OFF until a sweep with the key set (and the ext packs off, `uct.deviceStore.ext` = '0') has read it clean. */
-export const PIECES_DEFAULT = false
+/** ON (2026-12-13): the v4 pieces A/B on build #4's data read it clean (staged 0 on the piece-served switches). Per-browser
+ *  off: localStorage `uct.deviceStore.piece` = '0'. Everyone off: set this back to false. */
+export const PIECES_DEFAULT = true
 /** (2026-12-10) `'1'`: today's bars are kept across a page reload (lib/minuteFrames/dayKeep.js), instead of the whole day so
  *  far being read again. OFF until it has been swept. */
 export const KEEP_TODAY_KEY = 'uct.deviceStore.keepToday'

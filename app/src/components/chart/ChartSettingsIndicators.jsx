@@ -254,7 +254,7 @@ import { sourceInputsOf, parseSource } from './engine/sourceRef'
 import { ohlcCapableFor, sourceCapabilityFor } from './engine/styleCapability'
 import { labelSpacingOn } from './engine/objectLabelSpread.js'
 import { drawsHouseTable, tablePanelOn } from './engine/objectTableLook.js'
-import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceTablePanel, setInstanceDrawn, dotPlotsOf, DOT_SIZE_OPTIONS,
+import { setInstancePlotStyle, setInstanceDisplayTarget, setInstanceDotSize, setInstancePlotLineStyle, setInstancePlotLook, setInstanceAvoidLabelOverlap, setInstanceGuideLines, setInstanceLabelSpacing, setInstanceTable, setInstanceTablePanel, setInstanceDrawn, setInstancePaneHidden, dotPlotsOf, DOT_SIZE_OPTIONS,
   instanceDotSizeReading, DOT_SIZE_MIXED, setInstancePinScale } from './engine/instanceControls'
 import { pinScaleOf, pinScaleOffered, PIN_SCALE_CHOICES, PIN_SCALE_LABELS } from './engine/placement'
 // ⭐ UCT RS PHASE 2a VISUAL (A6) — the Inspector's Preset row reads and writes
@@ -277,6 +277,8 @@ import { paneMap, paneRowMeta, activeIndicatorRows } from './chartDataMap'
 // two paths cannot produce different stored states — asserted in
 // `engine/__tests__/paneOrder.test.js`.
 import { movePane, movePaneTo } from './engine/paneOrder'
+// ⭐⭐ (2026-12-12, plan V1) one indicator, many panes: each pane shown or not, and moved in the stack
+import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_LABELS } from './engine/paneParts'
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
 import { tagRestatesName } from './shortTag'
@@ -493,6 +495,8 @@ export default function ChartSettingsIndicators({
   // ⚠️ A REF **AND** STATE. The ref is what the drag handlers read (they fire
   // between renders); the state is only what paints the indicator.
   const dragKeyRef = useRef(null)
+  // (2026-12-12, plan V1) the chart's pane keys and options, for the Panes rows of a multi-pane indicator
+  const paneArrangeRef = useRef(null)
   const [dragging, setDragging] = useState(null)
   const [dropBefore, setDropBefore] = useState(null)   // rowId — ONE at a time (§11)
   /* ⛔⛔ THE SERIES DRAG KEEPS ITS OWN THREE, AND IT IS NOT TIDINESS. `dragging` /
@@ -1542,8 +1546,12 @@ export default function ChartSettingsIndicators({
   // not exist.
   const arrangeable = paneGroups.filter((g) => ['price', 'volume', 'pane'].includes(g.kind))
   const arrangeableIds = new Set(arrangeable.map((g) => g.id))
-  const paneKeysNow = paneGroups.filter((g) => g.kind === 'pane').map((g) => g.id)
+  // ⭐⭐ (2026-12-12, plan V1) …with every further own pane of a multi-pane indicator in it (`engine/paneParts.js`), as the
+  // chart lays them out, so a move here keeps each part's place in the stack
+  const paneKeysNow = expandPaneKeys(paneGroups.filter((g) => g.kind === 'pane').map((g) => g.id),
+    settings && settings.indicatorInstances, (id) => registry?.getDefinition?.(id) || null)
   const paneOpts = { volumePane: arrangeable.some((g) => g.kind === 'volume') }
+  paneArrangeRef.current = { keys: paneKeysNow, opts: paneOpts }
   const canMove = (id, delta) => {
     const at = arrangeable.findIndex((g) => g.id === id)
     return at >= 0 && at + delta >= 0 && at + delta < arrangeable.length
@@ -3332,6 +3340,44 @@ export default function ChartSettingsIndicators({
     )
   }, [settings, registry, onChange])
 
+  const panePartsRows = (row, def, inst) => {
+    const parts = panePartsOf(def)
+    if (parts.length < 2) return []
+    const hidden = hiddenPanesOf(inst)
+    const { keys = [], opts = {} } = paneArrangeRef.current || {}
+    return parts.map((part, k) => {
+      const shown = !hidden.includes(part)
+      const key = k === 0 ? row.instanceId : partInstanceId(row.instanceId, part)
+      const at = keys.indexOf(key)
+      const movable = part !== 'price' && shown && at >= 0
+      const word = PANE_PART_LABELS[part] || part
+      const move = (d) => {
+        const next = movePane(settings, keys, key, d, opts)
+        if (next !== settings) onChange?.(next)
+      }
+      return (
+        <div className={styles.insField} data-field={`__panePart__:${part}`} data-measure="compact" key={`pane-part-${part}`}>
+          <span className={styles.insFieldLabel}>{`${word} shown`}</span>
+          <span className={styles.insFieldCtl}>
+            <Switch
+              checked={shown} aria-label={`${row.label} ${word.toLowerCase()} shown`}
+              className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+              onClick={() => {
+                const next = setInstancePaneHidden(settings, row.instanceId, part, shown)
+                if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+              }}
+            />
+            {movable && [['up', -1], ['down', 1]].map(([dir, d]) => (
+              <button key={dir} type="button" className={styles.insArrBtn}
+                aria-label={`Move ${row.label} ${word.toLowerCase()} ${dir}`} title={`Move pane ${dir}`}
+                onClick={() => move(d)}>{d < 0 ? '↑' : '↓'}</button>
+            ))}
+          </span>
+        </div>
+      )
+    })
+  }
+
   /**
    * The PLOT STYLE control — how this output draws, as opposed to what it reads.
    *
@@ -3382,7 +3428,10 @@ export default function ChartSettingsIndicators({
     // style, through `setInstanceDotSize` (the dialog's Style tab and the `setDotSize`
     // agent op share it). A definition with neither has nothing here.
     const dots = dotPlotsOf(def)
-    if (!restyleable.length && !dots.length) return null
+    // ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: each pane it draws in, shown or not, and its own panes moved
+    // up or down in the chart's stack (the chart's one pane order, `paneOrder.movePane`)
+    const paneRows = panePartsRows(row, def, inst)
+    if (!restyleable.length && !dots.length) return paneRows.length ? paneRows : null
 
     // ⭐ ONE OUTPUT ⇒ NO OUTPUT NAME. Printing "Value" above a single control,
     // inside a panel already titled `QQQ`, is furniture.
@@ -3673,6 +3722,7 @@ export default function ChartSettingsIndicators({
         </div>,
       )
     }
+    rows.push(...paneRows)
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the
       // instance level; the writer deletes per-dot sizes on any word chosen.

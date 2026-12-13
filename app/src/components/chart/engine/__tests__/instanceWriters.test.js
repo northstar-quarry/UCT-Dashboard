@@ -462,9 +462,10 @@ describe('⛔ the writer census (2a-12)', () => {
     expect(writers).toEqual([
       'setInstanceAppearance', 'setInstanceAvoidLabelOverlap', 'setInstanceCalculationTimeframe', 'setInstanceCandleColor',
       'setInstanceDisplayTarget', 'setInstanceDotSize', 'setInstanceDrawn', 'setInstanceDrawnColor', 'setInstanceGuideLines', 'setInstanceHidden', 'setInstanceInput',
-      'setInstanceLabelSpacing', 'setInstanceNumbers', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceTable', 'setInstanceTablePanel',
+      'setInstanceLabelSpacing', 'setInstanceNumbers', 'setInstancePaneHidden', 'setInstancePanePosition', 'setInstancePinScale', 'setInstancePlotLineStyle', 'setInstancePlotLook', 'setInstancePlotStyle', 'setInstanceTable', 'setInstanceTablePanel',
       'setInstanceVisibility',
     ])
+    // setInstancePaneHidden (2026-12-12, plan V1): one pane of a multi-pane indicator shown or hidden, railed in jsLaneMultiPane.test.js.
     // setInstanceTablePanel (2026-12-12): "Table background", railed in objectTableLook.test.js.
     // setInstanceGuideLines (2026-12-12): "Guide lines", an indicator's fixed levels on or off, railed in houseLines.test.js.
     // setInstanceLabelSpacing (2026-12-12): "Label spacing", railed in objectLabelSpread.test.js.
