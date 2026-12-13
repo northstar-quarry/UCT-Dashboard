@@ -41,10 +41,17 @@ export function noteChartSession(key, extended) {
  * 60m has its own key. While a chart shows the 24-hour view (its night bars are in no pack): regular hours.
  */
 export function deviceTfOf(cacheTf, key = null) {
+  return deviceSlotFor(cacheTf, _asker.get(key) ?? viewShowExtended())
+}
+
+/** The device timeframe a read of store cache-tf `cacheTf` asks for, by a chart that shows extended hours or not (`extended`),
+ *  or null: the one rule behind deviceTfOf. (2026-12-13) The switch diagnostics ask the worker's rule of THIS slot
+ *  (hooks/useSymbolHandoff): asked of the regular-hours one, an extended chart's refusal read as that file's rule. */
+export function deviceSlotFor(cacheTf, extended) {
   const tf = String(cacheTf)
   if (ethPacksWanted() && !viewShowOvernight()) {
     if (tf === '60e') return ethSlot('60')
-    if (tf !== '60' && ETH_TFS.includes(tf) && (_asker.get(key) ?? viewShowExtended())) return ethSlot(tf)
+    if (tf !== '60' && ETH_TFS.includes(tf) && extended) return ethSlot(tf)
   }
   return deviceServesTf(tf) ? tf : null
 }

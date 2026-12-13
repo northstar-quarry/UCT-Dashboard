@@ -1217,6 +1217,7 @@ export const ADMIN_TOOLS = [
   { to: '/admin/chart-health', label: 'Chart health', icon: 'chart', line: 'Bars audit, liveness and source health.' },
   { to: '/admin/ai-spend', label: 'AI spend', icon: 'dollar', line: 'Every Claude call by feature, model and day, with cache hits.' },
   { to: '/admin/indicator-demand', label: 'Indicator demand', icon: 'ruler', line: 'What members asked Create Indicator for and did not get, ranked.' },
+  { to: '/admin/scoreboard', label: 'Indicator scoreboard', icon: 'chart', line: 'The 100-idea score per commit, the live check, Pine coverage and alert parity.' },
   { to: '/admin/wisdom', label: 'Wisdom loop', icon: 'book', line: 'Review queue, metrics with sample sizes, capture, jobs and reports.' },
   { to: '/admin/pattern-review', label: 'Pattern review', icon: 'eye', line: 'The vision judge\u2019s verdicts. Thumbs and drawn corrections teach it.' },
   { to: '/admin/patterns', label: 'Pattern verification', icon: 'patterns', line: 'Gate 5 shadow-mode operator review.' },

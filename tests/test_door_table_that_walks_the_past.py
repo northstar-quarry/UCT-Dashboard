@@ -18,6 +18,14 @@ from tests.test_door_pine_decline_to_js import js_declines, js_writes, tools_cal
 from tests.test_p2_truth_server import conv, empty_view, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 AAPL = {"sym": "AAPL", "tf": "D"}
 JS = ["note.by", "offer", "script", "js"]
 OWNER = ("Lets make a table that shows ATR, ATR %, Position sizing for 100K account with LOD stop, % of ATR used on current candle, "

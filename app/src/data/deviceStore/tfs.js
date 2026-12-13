@@ -73,11 +73,33 @@ export const PACK_TFS = Object.freeze(['W', 'M'])
 export const FILE_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
 /**
  * ⭐ THE FIRST SEED OF A TIMEFRAME ON SCREEN SKIPS THE DOWNLOAD JITTER (2026-12-04; workerCore DOWNLOAD_JITTER_MS). These
- * are the timeframes that may: every file but D. The full-depth D pack is ~138 MB, the download the jitter was ruled
- * for, and a new member's D / W / M charts already paint from the IndexedDB bars pack (lib/barsPackClient.js PACK_DAILY),
- * so D always waits its turn after the jitter, on screen or not.
+ * are the timeframes that may, held or not (a held copy that no longer serves: workerCore's second exception): every
+ * file but D. The full-depth D pack (~147 MB) is the download the jitter was ruled for; D has its own, narrower rule
+ * below (FIRST_SEED_D).
  */
 export const FIRST_SEED_TFS = Object.freeze(FILE_TFS.filter((tf) => tf !== 'D'))
+/**
+ * ⭐ D TOO, ON A DEVICE THAT HOLDS NO GENERATION OF IT (2026-12-13; workerCore THE FIRST SEED). D was left out of the first
+ * seed on the premise that "a new member's D / W / M charts already paint from the IndexedDB bars pack
+ * (lib/barsPackClient.js PACK_DAILY)". Measured, they do not: a fresh signed-in profile on production (rig
+ * v3-20261213T0135Z-c, 15 min) held every other pack by 78 s and D at 543 s, and 30 of its 56 slow switches were D / W / M
+ * charts read from the network: D 'no-file', W / M 'no-daily' (their packs were held, but answer only beside the D copy
+ * of their build: resample.composeServed / composeExceptions). The bars pack is ingested only after the first chart paint
+ * and idle, its ~300 rows per symbol do not cover a view (barStore/coverRows.js), and a saved copy whose deep history is
+ * due holds the switch for the network (hooks/useSymbolHandoff.js dailyHoldWhy 'deep-device'): in that run the W / M
+ * switches that held one (`pre: held:idb`) waited on `route:daily-hold:deep-device` and painted from the network.
+ * So a D chart on screen, or a W / M chart (FIRST_SEED_NEEDS_D: the page names D for it, client.js), downloads D at once on
+ * a device holding NO generation of D: after every smaller first seed, yielding to any named while it downloads (its
+ * bytes are kept and it resumes), and never with its ext pack (xD waits the jitter). A HELD D, of any build, waits the
+ * jitter exactly as ruled: the returning browsers at the bell all hold one. No paint rule changes: D lands sooner, and
+ * every read answers as the same file always did (W / M stay null until it lands, never part-built from the pack alone).
+ * `localStorage['uct.deviceStore.firstSeedD'] = '0'`: this browser's pages name D for nothing (client.js FIRST_SEED_D_KEY).
+ */
+export const FIRST_SEED_D = 'D'
+/** The timeframes whose device answer needs the D copy (their packs answer only beside it): a page naming one names D. */
+export const FIRST_SEED_NEEDS_D = PACK_TFS
+/** Every timeframe a page may name as on screen (the ingest ask's `inView`): the first-seed ones, then D. */
+export const IN_VIEW_TFS = Object.freeze([...FIRST_SEED_TFS, FIRST_SEED_D])
 /**
  * ⭐ THE EXT PACKS (2026-12-04): EVERY SYMBOL THE BUILD PUBLISHES, ON THE DEVICE. The build writes, per stored timeframe,
  * a second pack of the barspack-universe symbols the device packs do not hold (api/services/ffseed.py `ext_universe`,
@@ -108,12 +130,21 @@ export const ETH_TFS = Object.freeze(['5', '60', '15', '30', '1'])
 export const ethSlot = (tf) => `e${tf}`
 export const isEthSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 101 && ETH_TFS.includes(slot.slice(1))
 export const ETH_SLOTS = Object.freeze(ETH_TFS.map(ethSlot))
-/** A slot beside the main files: an ext pack's or an extended-hours pack's. */
-export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot)
-/** The timeframe a slot's FILE is written in ('e5' and 'x5' -> '5'). */
-export const packTfOf = (slot) => (isEthSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
+/**
+ * ⭐ THE EXTENDED-HOURS EXT PACKS (2026-12-13): the extended-hours rows of the ext universe (api/services/ffseed_eth.py THE EXT
+ * PACKS, their manifest's `ext`), as an ext pack mirrors a main one: a SECOND FILE beside 'e5' under its own slot ('y5':
+ * `y5.<gen>.pack`). A page still asks for 'e5'; the engine reads the extended-hours pack first, then this one, and only
+ * while the page's ext packs are on. ⛔ THE MAIN ONES FIRST: these come after them, and give up their room first.
+ */
+export const ethExtSlot = (tf) => `y${tf}`
+export const isEthExtSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 121 && ETH_TFS.includes(slot.slice(1))
+export const ETH_EXT_SLOTS = Object.freeze(ETH_TFS.map(ethExtSlot))
+/** A slot beside the main files: an ext pack's or an extended-hours pack's (or an extended-hours ext pack's). */
+export const isSideSlot = (slot) => isExtSlot(slot) || isEthSlot(slot) || isEthExtSlot(slot)
+/** The timeframe a slot's FILE is written in ('e5', 'y5' and 'x5' -> '5'). */
+export const packTfOf = (slot) => (isEthSlot(slot) || isEthExtSlot(slot) ? slot.slice(1) : tfOfSlot(slot))
 /** Every slot a file may be held under. */
-export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS])
+export const ALL_SLOTS = Object.freeze([...SLOTS, ...ETH_SLOTS, ...ETH_EXT_SLOTS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS

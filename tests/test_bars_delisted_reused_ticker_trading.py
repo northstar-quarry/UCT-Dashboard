@@ -47,8 +47,16 @@ RECORDS = {
 TRADING_AGAIN = ["AGII", "MAPS", "NLST", "SBDS"]
 
 
-def _day(days_ago: int) -> str:
-    return (datetime.now(ET).date() - timedelta(days=days_ago)).isoformat()
+def _day(sessions_ago: int) -> str:
+    """The NYSE session `sessions_ago` sessions before today. A CALENDAR day here was red every weekend and
+    holiday (Sun 2026-12-13): `put_bars` refuses a D row on a non-session date, so "yesterday" = Saturday planted
+    nothing and the trade the test reads was never stored (and the zero-volume ghost rows tested nothing)."""
+    from api.services import date_bar_keys as _dk
+    d, n = datetime.now(ET).date(), 0
+    while n < sessions_ago:
+        d -= timedelta(days=1)
+        n += _dk.is_session_date(d)
+    return d.isoformat()
 
 
 def _row(iso, v, c=10.0):

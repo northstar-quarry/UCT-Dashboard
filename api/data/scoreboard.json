@@ -1,0 +1,190 @@
+{
+ "alerts": {
+  "at": "2026-12-12T21:36:53",
+  "by": {
+   "builtin/5": {
+    "chart_fires": 41320,
+    "extra": 0,
+    "missed": 0,
+    "options": 293,
+    "options_equal": 293
+   },
+   "builtin/D": {
+    "chart_fires": 28772,
+    "extra": 0,
+    "missed": 0,
+    "options": 293,
+    "options_equal": 293
+   },
+   "formula/5": {
+    "chart_fires": 3388,
+    "extra": 0,
+    "missed": 0,
+    "options": 23,
+    "options_equal": 23
+   },
+   "formula/D": {
+    "chart_fires": 2387,
+    "extra": 0,
+    "missed": 0,
+    "options": 23,
+    "options_equal": 23
+   }
+  },
+  "chart_fires": 75867,
+  "commit": "20d962b5b1",
+  "extra": 0,
+  "missed": 0,
+  "options": 632,
+  "options_equal": 632,
+  "unoffered": 0
+ },
+ "census": [
+  {
+   "commit": "76268147c5",
+   "coverage": 48.0,
+   "name": "census11",
+   "scripts": 5091,
+   "servable": 4276,
+   "served": 2053
+  },
+  {
+   "commit": "998311762c",
+   "coverage": 49.5,
+   "name": "census13",
+   "scripts": 5091,
+   "servable": 4279,
+   "served": 2120
+  }
+ ],
+ "eval": [
+  {
+   "arm": "N100-ONELANE-on",
+   "at": "2026-12-12T20:03:45",
+   "commit": "c64bc5fbc22b",
+   "headline": 69.0,
+   "ideas": 100,
+   "mean": 61.4,
+   "p50_s": 11.4,
+   "p90_s": 28.2,
+   "raw_p50_s": 12.9,
+   "raw_p90_s": 31.0,
+   "strict": 65.0,
+   "turns": 155
+  },
+  {
+   "arm": "N100-a4cdfa",
+   "at": "2026-12-12T17:56:01",
+   "commit": "a4cdfa53f963",
+   "headline": 56.0,
+   "ideas": 100,
+   "mean": 59.0,
+   "p50_s": 11.7,
+   "p90_s": 34.8,
+   "raw_p50_s": 12.8,
+   "raw_p90_s": 36.5,
+   "strict": 53.0,
+   "turns": 155
+  },
+  {
+   "arm": "N100-2931c7",
+   "at": "2026-12-12T17:09:02",
+   "commit": "2931c7edbccc",
+   "headline": 63.0,
+   "ideas": 100,
+   "mean": 60.0,
+   "p50_s": 11.2,
+   "p90_s": 28.2,
+   "raw_p50_s": 12.4,
+   "raw_p90_s": 30.7,
+   "strict": 58.0,
+   "turns": 155
+  },
+  {
+   "arm": "N100-b80333",
+   "at": "2026-12-12T16:13:55",
+   "commit": "b80333abad0e",
+   "headline": 61.0,
+   "ideas": 100,
+   "mean": 60.7,
+   "p50_s": 11.3,
+   "p90_s": 31.8,
+   "raw_p50_s": 12.3,
+   "raw_p90_s": 33.2,
+   "strict": 56.0,
+   "turns": 155
+  },
+  {
+   "arm": "N100-NEW",
+   "at": "2026-12-12T11:53:54",
+   "commit": "8240196a8af8",
+   "headline": 55.0,
+   "ideas": 100,
+   "mean": 56.4,
+   "p50_s": 12.5,
+   "p90_s": 39.0,
+   "raw_p50_s": 13.7,
+   "raw_p90_s": 42.4,
+   "strict": 51.0,
+   "turns": 155
+  },
+  {
+   "arm": "N100-BASE",
+   "at": "2026-12-12T10:24:35",
+   "commit": "f54c44b847f4",
+   "headline": 66.0,
+   "ideas": 100,
+   "mean": 64.4,
+   "p50_s": 12.4,
+   "p90_s": 42.4,
+   "raw_p50_s": 13.8,
+   "raw_p90_s": 43.7,
+   "strict": 61.0,
+   "turns": 155
+  }
+ ],
+ "live_check": [
+  {
+   "asks": 13,
+   "at": "2026-12-12T16:45:14",
+   "commit": "998311762ce5",
+   "complete": true,
+   "max_s": 66.9,
+   "p50_s": 19.5,
+   "passed": 12,
+   "usd": 1.8
+  },
+  {
+   "asks": 13,
+   "at": "2026-12-12T11:34:53",
+   "commit": "7dbe58de5966",
+   "complete": true,
+   "max_s": 64.7,
+   "p50_s": 27.4,
+   "passed": 12,
+   "usd": 1.73
+  },
+  {
+   "asks": 10,
+   "at": "2026-12-12T10:24:20",
+   "commit": "9357f8c80ef1",
+   "complete": true,
+   "max_s": 49.6,
+   "p50_s": 25.2,
+   "passed": 10,
+   "usd": 1.24
+  },
+  {
+   "asks": 1,
+   "at": "2026-12-12T09:32:01",
+   "commit": "6bbab4f96754",
+   "complete": false,
+   "max_s": 69.9,
+   "p50_s": 69.9,
+   "passed": 1,
+   "usd": 0.24
+  }
+ ],
+ "published_at": "2026-12-13T03:37:37Z",
+ "schema": "uct.admin-scoreboard/1"
+}

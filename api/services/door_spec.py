@@ -468,8 +468,9 @@ def _charge_house(market_date: str, ins: int, outs: int, cache_read: int, cache_
         from api.services import definition_concierge as dc
         if not (ins or outs or cache_read or cache_write):
             ins = len(json.dumps(messages, default=str)) // 3 + len(SYSTEM_PROMPT) // 3
-            from api.services import door_call_shape
+            from api.services import door_call_shape, door_speed
             outs = door_call_shape.output_cap(SPEC_MAX_TOKENS)
+            model = door_speed.unreported_as(model or dc.MODEL)     # (2026-12-12) sent fast: its worst case at the fast price
         return cost_guard.record(market_date, HOUSE_TICKER, model or dc.MODEL, ins, outs,
                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
     except Exception:                               # noqa: BLE001
@@ -498,13 +499,15 @@ def compute(message: Any, *, user_id: Any = None, cap_usd: float = 0.0, view: An
         from api.services.engine import _get_anthropic_client
         client = _get_anthropic_client().with_options(max_retries=0, timeout=CALL_TIMEOUT_S)
         try:
-            from api.services import door_call_shape
-            msg = door_call_shape.create(lambda **r: client.messages.create(**r), dict(
+            from api.services import door_call_shape, door_speed
+            # (2026-12-12) fast mode, held to the HOUSE limits (`door_speed.HOUSE`: background limit + hard ceiling)
+            msg = door_call_shape.create(lambda **r: door_speed.send(lambda **x: client.messages.create(**x), r,
+                                                                     room=door_speed.HOUSE), dict(
                 model=dc.MODEL, max_tokens=SPEC_MAX_TOKENS, system=system_blocks(), tools=[tool()],
                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **_effort()))
         except Exception as exc:                    # noqa: BLE001 -- a call that raised may still be a billed call
             out["usd"] = round(cost_guard.charge_unreported_call(
-                market_date, HOUSE_TICKER, dc.MODEL, {"system": system_blocks(), "messages": messages, "tools": [tool()],
+                market_date, HOUSE_TICKER, door_speed.unreported_as(dc.MODEL), {"system": system_blocks(), "messages": messages, "tools": [tool()],
                                                  "max_tokens": door_call_shape.output_cap(SPEC_MAX_TOKENS)}, exc), 6)
             raise
         usage = getattr(msg, "usage", None)

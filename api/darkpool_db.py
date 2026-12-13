@@ -1119,15 +1119,12 @@ ROTATION_MIN_BASELINE = 20   # rolling samples needed before a percentile is hon
 
 
 def _rolling_means(series: list, win: int) -> list:
-    """Every contiguous ``win``-length mean in ``series`` (oldest → newest)."""
+    """Every contiguous ``win``-length mean in ``series`` (oldest → newest).
+    Each window is re-summed: a running subtract-and-add total drifts in float,
+    so a percentile would depend on how far back the history started."""
     if win <= 0 or len(series) < win:
         return []
-    out, run = [], sum(series[:win])
-    out.append(run / win)
-    for i in range(win, len(series)):
-        run += series[i] - series[i - win]
-        out.append(run / win)
-    return out
+    return [sum(series[i - win:i]) / win for i in range(win, len(series) + 1)]
 
 
 def _percentile_of(value: float, population: list):

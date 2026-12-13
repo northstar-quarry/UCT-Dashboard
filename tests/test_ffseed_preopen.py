@@ -301,11 +301,11 @@ def test_a_failed_publish_is_retried_without_reading_the_vendor_again(world, mon
     real = eth.publish
     tries = []
 
-    def flaky(asof, main):
+    def flaky(asof, main, **kw):
         tries.append(1)
         if len(tries) == 1:
             raise ffseed.SeedBuildError("upload failed")
-        return real(asof, main)
+        return real(asof, main, **kw)
     monkeypatch.setattr(eth, "publish", flaky)
     _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
     assert _eth_build(w) == w["held"]["build"] and w["main"] == [FRI]

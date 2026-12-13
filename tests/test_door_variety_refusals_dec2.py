@@ -32,6 +32,14 @@ from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_ai_edit_script_indicators import lane  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 CLOSE, HIGH, LOW, VOLUME = ({"type": "series", "name": n} for n in ("close", "high", "low", "volume"))
 SESSION = {"type": "series", "name": "sessionfirst"}
 HLC3 = op("/", op("+", op("+", HIGH, LOW), CLOSE), num(3))

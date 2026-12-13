@@ -20,6 +20,14 @@ from tests.test_p2_truth_server import conv, emits, env, empty_view, model  # no
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane, writes  # noqa: F401 -- fixtures by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
 DAILY = {"sym": "MSFT", "tf": "D"}
 

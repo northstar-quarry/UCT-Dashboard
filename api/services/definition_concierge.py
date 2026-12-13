@@ -2026,8 +2026,10 @@ def charge_unreported(exc: Optional[BaseException], user_id: Any, market_date: s
     grows. Only an HTTP error response (`exc` is one) is free. Never raises.
     """
     from api.services.uct_agent import budget
+    from api.services import door_speed
     if exc is not None and budget._is_provider_error_response(exc):
         return 0.0
+    model = door_speed.unreported_as(model)        # (2026-12-12) a call sent fast is charged its worst case at the fast price
     try:
         spent = cost_guard.record(market_date, f"concierge:{user_id}", model,
                                   budget.request_bytes(request) + budget.FRAMING_TOKENS, max_tokens)

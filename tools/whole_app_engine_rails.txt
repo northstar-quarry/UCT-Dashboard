@@ -65,6 +65,8 @@
 # a guide line at a setting over).
 # 2026-12-12 (#5074): + jsLaneStepColour.test.js, which reads tests/fixtures/js_drawings_parity.json (the bars it runs a
 # step line's colours over).
+# 2026-12-13: + alertRuntimeParity.test.js, which reads app/src/pages/parityBars/intraday5m.json (the 5-minute bars
+# its alert-cycle parity runs over).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -108,6 +110,7 @@ src/components/chart/engine/__tests__/volumePaneResidency.test.js
 src/components/chart/engine/__tests__/vwapUtcBucketing.test.js
 src/components/chart/engine/__tests__/w9T11F1ChartWindow.test.jsx
 src/components/chart/engine/__truth__/p0.pineack.truth.test.js
+src/components/chart/engine/alertRuntimeParity.test.js
 src/components/chart/engine/ast/budget.test.js
 src/components/chart/engine/ast/freshness.test.js
 src/components/chart/engine/ast/interpret.test.js
