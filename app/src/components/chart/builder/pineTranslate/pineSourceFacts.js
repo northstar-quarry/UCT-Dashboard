@@ -136,6 +136,9 @@ export function callArgs(toks, open) {
 const TITLE_POSITION = Object.freeze({ plot: 1, plotshape: 1, plotchar: 1, plotarrow: 1, hline: 1, plotcandle: 4,
   plotbar: 4, fill: 3, bgcolor: 4, barcolor: 4 })
 
+/** A lone identifier's name, or null. */
+const nameOf = (toks) => (toks && toks.length === 1 && toks[0].kind === 'ident' ? toks[0].value : null)
+
 /** A literal token's value: a number (a leading minus included), a string, a bool, or null. */
 function literalOf(toks) {
   if (!toks || !toks.length) return null
@@ -176,7 +179,11 @@ export function outputsOf(source) {
       outputs.push({ ordinal: outputs.length, kind: t.value, line: t.line, title: typeof title === 'string' ? title : null,
         assigned: assignedNamesOf(st), valueNames: [...identsOf([...valueToks, ...ctx])],
         allNames: [...identsOf([...toks, ...ctx])],
-        hlinePrice: t.value === 'hline' ? literalOf((named.price) || (pos[0] && pos[0].toks)) : null })
+        hlinePrice: t.value === 'hline' ? literalOf((named.price) || (pos[0] && pos[0].toks)) : null,
+        // a level at a setting (`hline(obLevel)`): the name, so the level is the setting's own
+        // a fill's two edges, as the plot handles it names (`fill(p1, p2, ...)`)
+        edgeNames: t.value === 'fill' ? pos.slice(0, 2).map((a) => nameOf(a.toks)).filter(Boolean) : [],
+        hlineName: t.value === 'hline' ? nameOf((named.price) || (pos[0] && pos[0].toks)) : null })
       break
     }
   })

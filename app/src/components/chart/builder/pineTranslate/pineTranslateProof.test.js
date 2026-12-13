@@ -61,6 +61,10 @@ describe('the Pine source facts', () => {
     expect(inputs.map((i) => [i.name, i.kind, i.title, i.default, i.min, i.max])).toEqual([
       ['len', 'int', 'Length', 14, 1, 200], ['show', 'bool', 'Show MA', true, null, null]])
   })
+  it('reads a level at a setting by the setting\'s name', () => {
+    const { outputs } = outputsOf('//@version=5\nindicator("t")\nob = input.int(70, "OB")\nhline(ob, "Upper")\n')
+    expect(outputs[0]).toMatchObject({ kind: 'hline', hlinePrice: null, hlineName: 'ob' })
+  })
   it('reads outputs by line, kind and title', () => {
     const { outputs } = outputsOf(PINE)
     expect(outputs.map((o) => [o.line, o.kind, o.title])).toEqual([
@@ -222,5 +226,17 @@ describe('the proof', () => {
     expect(off.drawingsProof).toBe(null)
     expect(off.drawings).toMatch(/differ/)
     expect(off.servedSource).not.toBe(null)
+  }, 120000)
+  it('serves a one-colour fill between two served edges in the Pine fill\'s colour, and refuses another shade', () => {
+    const pine = PINE.replace('plot(r, "RSI", color=color.purple)', 'p1 = plot(r, "RSI", color=color.purple)')
+      .replace('plot(show ? m : na, "MA", color=color.orange)', 'p2 = plot(show ? m : na, "MA", color=color.orange)')
+      .replace('plotshape(', 'fill(p1, p2, color=color.new(color.green, 80), title="Band")\nplotshape(')
+    const js = (c) => JS(`const m = bar.ta.sma('r', 9)`)
+      .replace("cross: { type: 'marker'", `band: { type: 'fill', label: 'Band', between: ['rsi', 'ma'], color: '${c}' },\n    cross: { type: 'marker'`)
+    const map = [...MAP.slice(0, 4), { key: 'band', pine_line: 13 }, { key: 'cross', pine_line: 14 }]
+    const ok = prove(Q, { pine, js: js('#4CAF5033'), map, sets, captures: [] })
+    expect(ok.outputs.band && ok.outputs.band.proof).toBe('static')
+    const off = prove(Q, { pine, js: js('#4CAF5066'), map, sets, captures: [] })
+    expect(off.outputs.band).toBeUndefined()
   }, 120000)
 })

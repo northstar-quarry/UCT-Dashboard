@@ -210,7 +210,8 @@ function engineColumns(program, set) {
     return { kind: p.kind, line: p.line ?? null, colours: Array.isArray(all) ? paintRenderColours(p, all, n) : null }
   })
   return { columns, outputs, paints, drawings: engineDrawings(pane, set),
-    levels: ((pane.translation.presentation || {}).levels) || [] }
+    levels: ((pane.translation.presentation || {}).levels) || [],
+    fills: ((pane.translation.presentation || {}).fills) || [] }
 }
 
 const DRAWN_FAMILIES = new Set(['label', 'line', 'box', 'table'])
@@ -547,6 +548,7 @@ function proveInner(Q, req, t0) {
     if (!src) continue
     variants.push({ name: p.name, value: v, pine: src })
   }
+  const fills = []
   // one partial run per changed setting, shared by every output (computed the first time an output asks)
   const variantRuns = new Map()
   const variantRun = (v) => {
@@ -583,10 +585,13 @@ function proveInner(Q, req, t0) {
     if (!pout) { refused.push({ ...rec, why: 'it is not mapped to an output of the Pine script' }); continue }
     if (type === 'hline') {
       const lv = (engineA.find((e) => e.levels) || {}).levels || []
-      const pinePrice = pout.hlinePrice ?? (lv.find((l) => l.line === line) || {}).value
+      const pineInput = pout.hlineName ? ins.inputs.find((i) => i.name === pout.hlineName) : null
+      const pinePrice = pout.hlinePrice ?? (pineInput ? pineInput.default : (lv.find((l) => l.line === line) || {}).value)
       const jsPrice = typeof om.price === 'number' ? om.price
         : (meta.inputs && meta.inputs[om.price] ? meta.inputs[om.price].default : null)
-      if (typeof pinePrice === 'number' && typeof jsPrice === 'number' && Math.abs(pinePrice - jsPrice) <= ABS_TOL) {
+      // a level at a setting must stand at THAT setting on both sides (the settings check already holds its default)
+      const sameSetting = !pineInput || om.price === pineInput.name
+      if (sameSetting && typeof pinePrice === 'number' && typeof jsPrice === 'number' && Math.abs(pinePrice - jsPrice) <= ABS_TOL) {
         outputs[key] = { ...rec, proof: PROOF_STATIC }
       } else refused.push({ ...rec, why: `its level ${jsPrice} is not the Pine level ${pinePrice}` })
       continue
@@ -596,6 +601,7 @@ function proveInner(Q, req, t0) {
     if (paint ? pout.kind !== (type === 'background' ? 'bgcolor' : 'barcolor') : false) {
       refused.push({ ...rec, why: `a ${type} is not how this check compares a Pine ${pout.kind}` }); continue
     }
+    if (type === 'fill' && pout.kind === 'fill') { fills.push({ key, om, pout, rec }); continue }   // after its edges
     if (!(DRAWN_VALUE.has(type) || marker || paint)) {
       refused.push({ ...rec, why: `a ${type} has no comparison yet` }); continue
     }
@@ -672,6 +678,43 @@ function proveInner(Q, req, t0) {
     if (!proofs.length) { refused.push({ ...rec, why: engineWhy || tvWhy || 'no reference computes it' }); continue }
     outputs[key] = { ...rec, proof: proofs[0].proof, proofs }
     if (om.barColor === true) flatColour.push(key)
+  }
+  // FILLS, after their edges: a fill of ONE colour between two outputs that are themselves served is served when its
+  // colour is the Pine fill's (the engine's own reading of it, `presentation.fills`, k-th fill call = k-th entry) and it
+  // is drawn on exactly the bars both edges have a value. A fill whose colour changes bar by bar has no comparison yet.
+  const pineFills = facts.outputs.filter((o) => o.kind === 'fill')
+  const engFills = ((engineA.find((e) => e && e.fills) || {}).fills) || null
+  for (const { key, om, pout, rec } of fills) {
+    const k = pineFills.indexOf(pout)
+    const ef = engFills && engFills.length === pineFills.length ? engFills[k] : null
+    const edgeLines = pout.edgeNames.map((n) => (facts.outputs.find((o) => o.assigned.includes(n)) || {}).line)
+    const between = Array.isArray(om.between) ? om.between : []
+    const jsLines = between.map((b) => map[b])
+    let why = null
+    if (!ef) why = 'the engine does not read this fill'
+    else if (ef.colorCondition || typeof ef.color !== 'string') why = 'a fill whose colour changes bar by bar has no comparison yet'
+    else if (pout.allNames.some((n) => taint.tainted.has(n))) why = 'it reads a statement the engine refused'
+    else if (between.length !== 2 || !between.every((b) => outputs[b])) why = 'its edges are not both served'
+    else if (JSON.stringify([...jsLines].sort()) !== JSON.stringify([...edgeLines].sort())) why = 'its edges are not the Pine fill\'s edges'
+    else {
+      const want = normalizeColor(ef.color)
+      const alpha = Math.round(255 * (typeof ef.opacity === 'number' ? ef.opacity : 1))
+      const colour = want ? `${want.slice(0, 7)}${alpha.toString(16).padStart(2, '0')}` : null
+      for (let s = 0; s < sets.length && !why; s++) {
+        const c = base[s].columns[`${key}__color`]
+        const ea = base[s].columns[between[0]]
+        const eb = base[s].columns[between[1]]
+        for (let i = 0; c && i < c.length; i++) {
+          const has = Number.isFinite(ea[i]) && Number.isFinite(eb[i])
+          const got = unpackJsColour(Number.isNaN(c[i]) ? null : c[i])
+          if (!has) continue
+          if (!got || !coloursAgree(got, colour)) { why = `its colour on ${sets[s].name}, bar ${i}: ${got || 'none'} vs ${colour}`; rec.mismatch = true; break }
+        }
+        if (!c) why = 'it computed no colour'
+      }
+    }
+    if (why) refused.push({ ...rec, why })
+    else outputs[key] = { ...rec, proof: PROOF_STATIC, edges: between }
   }
   // THE DRAWINGS, as one set: proven against the engine on every set and every changed setting, or none is drawn
   const drawingsMade = base.some((r) => (r.drawings || []).length)
