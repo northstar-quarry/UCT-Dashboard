@@ -78,8 +78,8 @@
    "id": "SW9",
    "mutant": "the benchmark note and flips ride on a formula that compares with nothing (T072)",
    "file": "api/services/definition_conversation.py",
-   "from": "    return [u for u in used if u[0] not in BENCHMARK_QUESTIONS]",
-   "to": "    return used",
+   "from": "        used = [u for u in used if u[0] not in BENCHMARK_QUESTIONS]",
+   "to": "        used = list(used)",
    "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider",
    "expectRed": "ride_only"
   },

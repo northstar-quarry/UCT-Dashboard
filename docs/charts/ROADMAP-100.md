@@ -47,8 +47,8 @@ ours, and every other miss seen, explained and owned.
    cycle. Structural fix: one writer for closed bars (Phase 4).
    Progress 12-13: one writer slices 1-4 merged, every flag off (#5120 publish + measure, #5127 install,
    #5131 yield gate, #5134 older changed days + proposals re-read; design `docs/charts/one-writer.md`).
-   Open, flags off: #5145 (reconcile compares high/low and flags bars the pack lacks), #5146 (a 15m that is
-   not its own 5m is rebuilt from it).
+   Merged 12-13, flags off: #5145 (reconcile compares high/low, `PACK_RECONCILE_HL`, and flags bars the pack
+   lacks, `PACK_RECONCILE_MISSING`). Open, flag off: #5146 (a 15m that is not its own 5m is rebuilt from it).
 2. **Extended hours are not fully on the device path.** The 1m extended pack was refused (too few post-market
    rows), and extended-hours mode is still behind its flag (#4623). Switches fall back to the network, so p95 sits
    at 330-509 ms.
@@ -97,8 +97,8 @@ above. The other 12 fall into four groups:
   Fixed by #5130 (a mirrored frame is stated from the newest candle).
 - B: 2 daily views first drew empty and then filled 135 bars (CLF, SF). Part fixed by #5139 (the frame a
   chart reports is counted in its candles); SF's saved daily copy now waits for the device (#5141).
-- 4 half-cent rounding moves (0.006% or less), plus one 60m high off by 0.22% (AZO). Open, flags off: #5147
-  (re-read 2-decimal daily rows), #5145 + #5146 (AZO's 15m high).
+- 4 half-cent rounding moves (0.006% or less), plus one 60m high off by 0.22% (AZO). #5145 merged (flags off) flags
+  AZO's high; open, flags off: #5146 (AZO's 15m rebuilt from its 5m), #5147 (re-read 2-decimal daily rows).
 - 1 5m candle added inside the view (BEKE). Open.
 
 **Hang/blank/page errors** fell from 10 to 3 (3 again at 22:03Z). These are traced in Phase 1.
@@ -110,7 +110,8 @@ above. The other 12 fall into four groups:
   10:30 CT, both sessions, popular and wide lists; alerts through `digest.py`. Each run writes its ledger;
   `sumsweep.py` compares it with the last run.
 - A daily field digest from real members; any day under target raises an alert with its slowest switches.
-  ✅ Built (#5136) and staged on 12-13: `CHART_FIELD_DIGEST=1`, target 95%. `api/services/chart_field_digest.py`, read at admin
+  ✅ Built (#5136; flag renamed `CHART_FIELD_DIGEST_ENABLED` by #5151) and set on 12-13: `CHART_FIELD_DIGEST_ENABLED=1`,
+  target 95%. `api/services/chart_field_digest.py`, read at admin
   `GET /api/admin/charts/daily` (`field_digest`); a day under target is one WARNING in the ops alert feed
   (`GET /api/admin/bars/alerts`, never paged) and is kept in the stored digest.
 - Every rig proves it can fail (`--inject staged|candle|blank`) before its numbers count.
@@ -119,7 +120,8 @@ above. The other 12 fall into four groups:
 - Every night: pack reconcile compares every packed key with bars-api, the vendor arbitrates the largest
   differences, and both stores take the vendor's bar (undo-logged). The daily flag count is published, and the
   target is 0 after arbitration.
-  ✅ Built (#5136) and staged on 12-13 (`CHART_DATA_INVARIANT=1`, bars-api): one row per as-of session in
+  ✅ Built (#5136; flag renamed `CHART_DATA_INVARIANT_ENABLED` by #5151) and set on 12-13
+  (`CHART_DATA_INVARIANT_ENABLED=1`, bars-api): one row per as-of session in
   `chart_data_invariant.json` (unexplained after arbitration, one-writer totals, settle / spike counts), read at
   `GET /api/admin/charts/daily` (`data_invariant`).
 - Breakers stay: a pack with too many flags publishes nothing rather than a wrong repair.
@@ -156,7 +158,7 @@ above. The other 12 fall into four groups:
   differ 114 -> 28, Fri 16:00 staged 124 -> 46, hang 3 (agent CPU load: correctness only).
 - Count the distinct flagged symbols so the backlog has a finish date.
 - [done 12-12] Classify the price/bar staged charts (section 3); hang/blank 3 left to trace.
-- [done 12-13] Master reds that blocked the queue: #5124, #5132, #5140.
+- [done 12-13] Master reds that blocked the queue: #5124, #5132, #5140, #5151; #5154 and #5155 armed.
 - Exit: staged and candle-differ counts measured on repaired packs; backlog sized.
 
 **Phase 1: Monday 12-14. The verdict.**
@@ -171,14 +173,14 @@ above. The other 12 fall into four groups:
   then on; typed/click on tickers outside the packs measured separately.
 - 8-linked typed: view-sized rows and coalesced commits; ABBA to <= 60 ms.
 - Fixes for whatever Phase 0 classified: [done] groups A (#5130), B part (#5139), SF saved D (#5141);
-  [open, flags off] #5145 #5146 #5147; hang/blank 3 to trace.
+  [merged, flags off] #5145; [open, flags off] #5146 #5147; hang/blank 3 to trace.
 - Reconcile backlog to 0 unarbitrated.
 
 **Phase 3: week of 12-21. Make it permanent.**
 - [done 12-13] Scheduled sweeps (nightly 00:30 CT, weekdays 10:30 CT, alerts via `digest.py`).
-- [staged on 12-13] The daily field digest with alerts (P1, #5136, `CHART_FIELD_DIGEST=1`, target 95%).
+- [staged on 12-13] The daily field digest with alerts (P1, #5136, `CHART_FIELD_DIGEST_ENABLED=1`, target 95%).
 - The CI speed gate live (P4).
-- [staged on 12-13] The daily data-invariant count reported (P2, #5136, `CHART_DATA_INVARIANT=1`).
+- [staged on 12-13] The daily data-invariant count reported (P2, #5136, `CHART_DATA_INVARIANT_ENABLED=1`).
 
 **Phase 4: January. Remove the classes for good.**
 - One writer for closed bars (class 1 gone). [in progress] slices 1-4 of 6 merged, flags off (#5120 #5127

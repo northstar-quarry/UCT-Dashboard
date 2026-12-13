@@ -157,7 +157,7 @@ TOOL = {
                           "description": reply_voice.NOT_BUILT_RULE},
             # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
-            "parts": picture_parts.PARTS_FIELD,
+            **({} if picture_parts.SIMPLE else {"parts": picture_parts.PARTS_FIELD}),
             "use_built_in": {"type": "boolean",
                              "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
                                              "built-in covers everything asked (no script is then needed).")},
@@ -416,20 +416,35 @@ NOT_BUILT_LINE = reply_voice.NOT_INCLUDED_LINE
 ESTIMATES_LINE = "Estimates, not read values: {what}."
 
 
+#: an item of UCT's own lists is at most this long
+ITEM_MAX = 140
+#: words no phrase ends on
+_DANGLING = re.compile(r"(?:[\s,;:(]+(?:a|an|the|of|for|with|and|or|to|by|in|on|at|from|as|than|is|are|its|their|that|which|because|standing|so|but))+$", re.I)
+
+
+def whole_item(text: str, limit: int = ITEM_MAX) -> str:
+    """``text`` within ``limit``, ended where a CLAUSE ends. ⚰️ (2026-12-12, 7 saved replies and 6 of the round's ideas) cut at a whole
+    word it read "each bar's whole volume is placed at its average of high, low and close, standing in for the."."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit + 1]
+    end = max(head.rfind(mark) for mark in (", ", "; ", ": ", " ("))
+    if end <= 40:
+        space = head.rfind(" ")
+        end = space if space > 40 else limit
+    return _DANGLING.sub("", head[:end].rstrip(" ,;:(")).rstrip(" ,;:(")
+
+
 def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
     """The tool answer's `not_built` (or ``key``) parts, cleaned: strings only, at most four, each one line, no
-    trailing stop, cut at a whole word (2026-12-09, communication audit D8: never mid-word)."""
+    trailing stop, ended at a whole clause (`whole_item`)."""
     items = answer.get(key) if isinstance(answer, dict) else None
     if not isinstance(items, list):
         return []
     out = []
     for it in items[:4]:
         if isinstance(it, str):
-            t = re.sub(r"\s+", " ", it).strip().rstrip(".;")
-            if len(t) > 140:
-                cut = t[:140]
-                space = cut.rfind(" ")
-                t = (cut[:space] if space > 40 else cut).rstrip(" ,;:(")
+            t = whole_item(re.sub(r"\s+", " ", it).strip().rstrip(".;"))
             if t:
                 out.append(t)
     return out
@@ -493,7 +508,7 @@ def pasted_pine_turn(message: str, *, revision: int, contract: str,
     script turn rewrites it. It is the member's own code, so no "built from your description" line is added."""
     from api.services import runtime_definitions
     pine = code_paste.pine_of(message)
-    if pine_authoring.script_problem(pine, strategy=True) is not None:     # the member's own strategy goes to the gate too
+    if pine_authoring.script_problem(pine, strategy=True, versions=pine_authoring.MEMBER_VERSIONS) is not None:     # the member's own strategy goes to the gate too
         return None
     trace = trace if trace is not None else {}
     title = _PINE_TITLE.search(pine)
@@ -543,7 +558,7 @@ def script_refusal(raw: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(raw, Mapping):
         return None
     pine = raw.get("pine")
-    if pine_authoring.script_problem(pine, strategy=True) is not None:     # a refused script of ours may be a strategy
+    if pine_authoring.script_problem(pine, strategy=True, versions=pine_authoring.MEMBER_VERSIONS) is not None:     # a refused script of ours may be a strategy
         return None
     errors = [re.sub(r"\s+", " ", e).strip()[:REFUSAL_MAX_CHARS] for e in (raw.get("errors") or [])
               if isinstance(e, str) and e.strip()] if isinstance(raw.get("errors"), list) else []
@@ -711,12 +726,13 @@ def recent_turns_text(turns: Any) -> str:
             + "</recent_turns> The conversation so far, oldest first: read the request in its light.")
 
 
-def edit_text(prior: Optional[Mapping[str, Any]], lane: str) -> str:
+def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5") -> str:
     """The working script and the edit task ('' for a new indicator). `lane` is "pine" or "js"."""
     if not prior:
         return ""
     data = {"name": str(prior.get("name") or ""), "source": str(prior.get("source") or "")}
-    tail = (" Keep it `//@version=5` (an older script is converted as part of the change)." if lane == "pine" else "")
+    tail = ("" if lane != "pine" else f" Keep it `//@version={version}`" + (" (an older script is converted as part of the "
+            "change)." if version == "5" else "."))
     problem = prior.get("problem")
     fix = (f" The script as it stands has this problem, which the changed script must not keep: {problem}."
            if isinstance(problem, str) and problem else "")
@@ -753,7 +769,8 @@ def script_picture_note() -> str:
     from api.services import definition_conversation as _dconv
     return (SCRIPT_PICTURE_NOTE.replace("{clean_room}", _dconv.PICTURE_CLEAN_ROOM)
             + " " + _dconv.VOLUME_PROFILE_FACT + ": draw its rows as boxes. "
-            + picture_parts.PICTURE_CORE_RULE + ". " + picture_parts.PICTURE_FIDELITY_RULE + ".")
+            + ("" if picture_parts.SIMPLE else picture_parts.PICTURE_CORE_RULE + ". ")
+            + picture_parts.PICTURE_FIDELITY_RULE + ".")
 
 
 def with_picture(content: str, picture: Optional[Mapping[str, str]]) -> Any:
@@ -852,6 +869,14 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
     return RECIPE_BACK_LINE.replace("{recipes}", " / ".join(f"`{r['title']}`" for r in handed))
 
 
+def version_for(message: Any, prior: Optional[Mapping[str, Any]] = None) -> str:
+    """The Pine version this turn's script is written in (`pine_authoring.wanted_version`): the member's own words first, then
+    the script they pasted or are changing."""
+    pasted = code_paste.kind_of(message) == code_paste.PINE if isinstance(message, str) else False
+    words = code_paste.instruction_of(message) if pasted else message
+    return pine_authoring.wanted_version(words, code_paste.pine_of(message) if pasted else (prior or {}).get("source"))
+
+
 def from_js_text(source: Optional[str]) -> str:
     """⭐⭐ (2026-12-12) The UCT JavaScript indicator a member asks for "in Pine", as DATA beside their own words. ⚰️ Put into the
     message itself it read as a pasted Deepvue program, and the reply said "Translated from your Deepvue code"."""
@@ -865,8 +890,10 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
               core_only: bool = False, picture: Optional[Mapping[str, str]] = None, from_js: Optional[str] = None) -> List[dict]:
+    version = version_for(message, prior)
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
-                                                    + edit_text(prior, "pine") + kept_text(kept) + from_js_text(from_js))}]
+                                                    + edit_text(prior, "pine", version) + kept_text(kept) + from_js_text(from_js)
+                                                    + (pine_authoring.V6_TASK if version == "6" else ""))}]
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     out[0]["content"] = with_picture(out[0]["content"], picture)      # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
@@ -1244,7 +1271,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             dc.note_model_answered()
             reply_state["last_call_s"] = last_call_s
         except Exception as exc:                   # noqa: BLE001 -- never raises out
-            gate = dc.model_failure_gate(exc)
+            from api.services import definition_conversation as _dcn
+            gate = _dcn.TIMEOUT_GATE if _dcn.cut_by_the_turn(exc) else dc.model_failure_gate(exc)
             # ⭐ 2026-11-20: the script turn logged an account refusal as a WARNING "model call failed", the one
             # door of three that did; it says what the others say now (ERROR, with the kind of refusal)
             if gate == "model:unavailable":
@@ -1252,7 +1280,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             else:
                 logger.warning("[converse:script] model call failed: %s", type(exc).__name__)
             dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
-            return ship(*fallback) if fallback is not None else _refused(gate, **extra())
+            return ship(*fallback) if fallback is not None else _refused(
+                gate, _dcn.REFUSALS[gate] if gate == _dcn.TIMEOUT_GATE else None, **extra())
         usage = getattr(msg, "usage", None)
         cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
@@ -1324,7 +1353,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             pine = inked
         # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
-        problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
+        problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy,
+                                                                                   versions=(version_for(message, prior),))
                                                      or pine_authoring.compile_problem(pine))
         # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
         cut = cut_problem(msg)
@@ -1360,7 +1390,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if answered and repaint_unanswered(message, reply):
             # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left, else said
             from api.services import definition_conversation as _dcv
-            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits():
+            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits("pine_repair"):
                 trace["script"]["repaint_repaired"] = True
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
@@ -1383,7 +1413,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             from api.services import definition_conversation as _dcp
             if (not strategy and not named_pine_repaired and tool_use_id and attempts < MAX_SCRIPT_CALLS
                     and _dcp.asks_for_pine(message) and not data_catalogue.impossible_asked(message)
-                    and _dcp.another_call_fits()):      # (never argued with over what no lane serves)
+                    and _dcp.another_call_fits("pine_repair")):      # (never argued with over what no lane serves)
                 named_pine_repaired = True
                 trace["script"]["named_pine_repaired"] = True
                 messages = messages + [
@@ -1401,7 +1431,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             trace["script"]["unchanged"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
-        hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        hint_fits = _dct.soft_repair_fits("pine_repair")    # (2026-12-06 exam class A) a hint never runs a turn long
         if problem is None:                        # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
             hold(answer, reply, pine)
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
@@ -1515,9 +1545,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         door_repair_log.came_back("script", answer, problem, TOOL["input_schema"])
         from api.services import definition_conversation as _dcf
         # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
-        # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
-        # 1.5x rule skipped the repair of a checked Darvas Box script that would have ended inside 90 s.
-        if not _dcf.schema_repair_fits():
+        # is started when a Pine repair's own measured time fits (`call_fits`). A rule read off the first call skipped the
+        # repair of a checked Darvas Box script that would have ended inside 90 s.
+        if not _dcf.schema_repair_fits("pine_repair"):
             # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
             trace["script"]["no_room_for_repair"] = True
             break
@@ -1533,4 +1563,5 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     if fallback is None:
         # ⭐ (2026-12-10, drawing_set-018) a refusal names its cause: the recorded one kept none, and 5 of 5 reruns built
         logger.warning("[converse:script] script:shape refused: %s", trace["script"].get("shape"))
+        door_repair_log.refused("script", SHAPE_GATE, trace["script"])
     return ship(*fallback) if fallback is not None else _refused(SHAPE_GATE, **extra())
