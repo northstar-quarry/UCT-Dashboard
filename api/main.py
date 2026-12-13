@@ -344,6 +344,7 @@ from api.routers import charts_list_sources as charts_list_sources_router
 from api.routers import discord_interactions as discord_interactions_router
 from api.routers import rs_discord as rs_discord_router  # UCT RS nightly Discord post: admin door + status (2b-08)
 from api.routers import user_definitions as user_definitions_router
+from api.routers import pine_translate as pine_translate_router  # proven Pine -> JS translation (dark)
 from api.routers import theme_index as theme_index_router
 from api.routers import theme_engine as theme_engine_router
 from api.routers import ai_search as ai_search_router
@@ -13291,6 +13292,7 @@ app.include_router(workspace_doc_router.router)  # /api/workspace/doc/* — TERM
 app.include_router(artifact_versions_router.router)  # /api/artifact-versions/* — COV-06, 404 unless ARTIFACT_VERSIONS_ENABLED
 app.include_router(charts_list_sources_router.router)  # /api/charts/list-sources/* — COV-10, 404 unless CHARTS_LIST_SUBSCRIBE_ENABLED
 app.include_router(user_definitions_router.router)  # /api/user-definitions/* — Phase D
+app.include_router(pine_translate_router.router)  # /api/pine/translate — dark behind PINE_TRANSLATE_ENABLED
 from api.routers import indicator_vision as indicator_vision_router  # noqa: E402
 app.include_router(indicator_vision_router.router)  # /api/indicator-vision/* — a screenshot in, ranked candidate indicators out
 from api.routers import indicator_telemetry as indicator_telemetry_router  # noqa: E402
