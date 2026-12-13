@@ -589,7 +589,7 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             # state. (A held price level is excused below: `a_held_level`.)
             if ((intent.states or intent.events) and not intent.constant_ok and len(vals) >= MIN_RANGE_VALUES
                     and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
-                out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
+                out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))
             continue
         if not vals:
             out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
@@ -599,8 +599,19 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
                                f"history to use, so it is not working on this chart"))
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
               and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
-            out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
+            out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))
     return out
+
+
+def plain_number(v: float) -> str:
+    """⭐ (2026-12-13, multi_part-023: "the same value (2.23e+07)") a number as a member reads it, never in e-notation."""
+    if v == 0 or not math.isfinite(v):
+        return "0" if v == 0 else str(v)
+    if abs(v) >= 1e4:
+        return f"{v:,.0f}"
+    if abs(v) < 1e-3:
+        return f"{v:.8f}".rstrip("0").rstrip(".")
+    return f"{v:.4g}"
 
 
 #: ⭐⭐ (2026-12-13) an arrow (Pine's plotarrow) marks the bars it is non-zero on: a signal, whose silence is judged as a
@@ -1550,11 +1561,17 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     return DROPPED_LINE.format(what=what)
 
 
+#: ⭐⭐ (2026-12-13, failure study M5: state_machine-031, style_heavy-005, ambiguous_clarify-013) advice a member never reads:
+#: the contrast check's own words (a colour code, a background code, a ratio) are the look round's input, not an offer
+NOT_SAID_ADVICE = (TEXT_UNREADABLE,)
+
+
 def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
     """(2026-12-11, lane V) the ONE offer a clean run makes about the look (`Verdict.advice`), or None."""
-    if verdict is None or not verdict.ran or not verdict.advice:
+    said = [f for f in (verdict.advice if verdict is not None else []) if f.code not in NOT_SAID_ADVICE]
+    if verdict is None or not verdict.ran or not said:
         return None
-    return f"A choice for you: {member_sentence(verdict.advice[0])}."
+    return f"A choice for you: {member_sentence(said[0])}."
 
 
 #: a UCT series that starts inside this many days is one whose start a member sees as a half-empty pane

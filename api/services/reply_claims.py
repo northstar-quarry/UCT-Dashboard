@@ -652,6 +652,38 @@ def scrub_internal_ids(text: Any) -> Any:
         return text
 
 
+#: ⭐⭐ (2026-12-13, failure study M5) a sentence holding the self-check's own working: the contrast check (a ratio, "too faint
+#: to read on #17181A", a colour code laid on a colour code). A member reads what to do about the chart, never the check.
+_CHECK_INTERNAL = re.compile(r"\(\d+(?:\.\d+)?:1\)|\btoo\s+faint\s+to\s+read\b|\bcontrast\s+(?:check|ratio)\b|"
+                             r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b[^.\n]{0,40}\bon\s+#[0-9A-Fa-f]{6}\b", re.I)
+#: a number in e-notation (`2.23e+07`), as the self-check's own formatting wrote it
+_E_NUMBER = re.compile(r"(?<![\w.])(-?\d+(?:\.\d+)?)[eE]([+-]?\d{1,3})(?![\w.])")
+
+
+def _plain(m: "re.Match[str]") -> str:
+    v = float(m.group(0))
+    return f"{v:,.0f}" if abs(v) >= 1e4 else f"{v:.8f}".rstrip("0").rstrip(".")
+
+
+def scrub_check_internals(text: Any) -> Any:
+    """``text`` without any sentence that carries the self-check's working (`_CHECK_INTERNAL`), and with each number in
+    e-notation written out. Line by line, so a list keeps its shape; a line left empty goes. Never raises."""
+    if not isinstance(text, str) or not (_CHECK_INTERNAL.search(text) or _E_NUMBER.search(text)):
+        return text
+    try:
+        lines = []
+        for line in text.split("\n"):
+            if _CHECK_INTERNAL.search(line):
+                kept = [s for s in re.split(r"(?<=[.!?])\s+", line) if not _CHECK_INTERNAL.search(s)]
+                line = " ".join(kept)
+                if not line.strip() or re.fullmatch(r"\s*(?:[-*•]|\d+[.)])\s*", line):
+                    continue
+            lines.append(_E_NUMBER.sub(_plain, line))
+        return "\n".join(lines).strip()
+    except Exception:                              # noqa: BLE001
+        return text
+
+
 _HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
 #: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
 _ALERT_PURPOSE = re.compile(
@@ -795,7 +827,8 @@ DRAWN_CLAIMS: Tuple[Tuple[str, "re.Pattern[str]", frozenset, str], ...] = (
      frozenset({"table"}), "draws no table"),
     ("box", re.compile(r"(?<!tick\s)(?<!ticker\s)(?<!check\s)(?<!text\s)(?<!input\s)\b(?:boxes|box|rectangles?)" + _TAIL, re.I),
      frozenset({"box", "label", "marker_text"}), "draws no box"),
-    ("label", re.compile(r"\b(?:a|an|small|tiny|text|price|(?:" + "|".join(_COLOURS) + r")|\"[^\"]{1,30}\"|'[^']{1,30}')\s+"
+    ("label", re.compile(r"\b(?:a|an|small|tiny|text|price|volume|percent(?:age)?|value|count|number|date|ticker|change|gap|"
+                         r"return|(?:" + "|".join(_COLOURS) + r")|\"[^\"]{1,30}\"|'[^']{1,30}')\s+"
                          r"(?:text\s+)?labels?" + _TAIL
                          + r"|\blabels?\s+(?:above|below|under|over|beside|next\s+to|at\s+the|showing|reading|that\s+(?:shows?|reads?)|"
                          r"naming|with\s+the|prints?|marks?)\b", re.I),

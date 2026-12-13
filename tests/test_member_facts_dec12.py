@@ -53,7 +53,7 @@ def test_every_code_a_check_can_raise_is_registered_with_its_member_words():
 def test_no_code_can_carry_an_instruction_to_a_member(code, text):
     f = dsv.Finding(code, "table", text)
     plain = [dsv.off_line(FACTS, [f]), dsv.advice_line(dsv.Verdict(ran=True, advice=[f]))]
-    for said in plain:
+    for said in [p for p in plain if p is not None or f.code not in dsv.NOT_SAID_ADVICE]:   # (advice never said: None)
         assert dsv.member_safe(said), said
 
 

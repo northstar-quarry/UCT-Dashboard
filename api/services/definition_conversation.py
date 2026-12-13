@@ -19962,7 +19962,10 @@ def without_internal_ids(result: Mapping[str, Any]) -> Dict[str, Any]:
     scrubbed (`reply_claims.scrub_internal_ids`). The ops and the script keep their ids: they are code, not words.
     Returns a NEW result; never raises."""
     from api.services import reply_claims
-    scrub = reply_claims.scrub_internal_ids
+
+    def scrub(text: Any) -> Any:
+        # ⭐⭐ (2026-12-13) ...nor the self-check's own working (a contrast ratio, a number in e-notation)
+        return reply_claims.scrub_check_internals(reply_claims.scrub_internal_ids(text))
     out = dict(result)
     try:
         for k in ("reply", "reason"):

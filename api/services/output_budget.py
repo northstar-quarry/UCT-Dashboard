@@ -233,14 +233,51 @@ def later_parts(answer: Any) -> List[str]:
     return out[:LATER_MAX]
 
 
+#: words of an ask part that name nothing a build declares (articles, verbs of asking, chart words)
+_PART_STOP = frozenset("""a an the and or plus also then with of for to on in at by from as its it this that these those my me
+i want would like please add show plot draw mark make create give put display indicator chart pane line lines each every when
+whenever if is are be over under above below than into one all some any new same own their them there here just only""".split())
+#: the parts a line names before it says how many more (the press carries every one)
+UNBUILT_MAX = 6
+
+
+def unbuilt_parts(asked: Any, source: Any) -> List[str]:
+    """⭐⭐ (2026-12-13, failure study M9: wild-005 built 7 of ~22 parts and said nothing of the rest) THE PARTS OF A BIG ASK
+    THE BUILD DOES NOT NAME AT ALL. Each part of the ask (its separators, `_PART_SPLIT`) whose every content word (four
+    letters or more, not `_PART_STOP`) is absent from the program's source (its names, labels and comments included) is
+    listed in the member's own words. Only for a big ask (`big_ask`), and only when the writer listed nothing itself.
+    Read off the build's declaration, never guessed: a part named anywhere in the program is never listed. Never raises."""
+    try:
+        if not big_ask(asked) or not isinstance(source, str) or not source.strip():
+            return []
+        code = source.lower()
+        out: List[str] = []
+        for piece in _PART_SPLIT.split(str(asked)):
+            text = re.sub(r"\s+", " ", piece or "").strip(" .;,:-*•")
+            words = [w for w in re.findall(r"[a-z][a-z0-9%]{3,}", text.lower()) if w not in _PART_STOP]
+            if not words or any(w in code or w.rstrip("s") in code for w in words):
+                continue
+            if text and text.lower() not in {o.lower() for o in out}:
+                out.append(text[:80])
+        return out[:LATER_MAX]
+    except Exception:                              # noqa: BLE001
+        return []
+
+
 def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any = "") -> Dict[str, Any]:
     """A script build with the parts it left for later said in one plain line and offered as ONE press (the dock's
     ``next_step`` button). Unchanged when it left none. ``with_line(reply, line)`` is the lane's own way to add UCT's line; ``asked`` the member's words (an ask
-    for alerts carries into the press, `NEXT_PARTS_ALERTS`)."""
+    for alerts carries into the press, `NEXT_PARTS_ALERTS`).
+    ⭐⭐ (2026-12-13) A big ask whose writer listed nothing left out says the parts its program names nowhere
+    (`unbuilt_parts`), on the same line and the same press."""
     parts = later_parts(answer)
+    if not parts and isinstance(answer, Mapping) and not answer.get("not_built"):
+        parts = unbuilt_parts(asked, answer.get("source"))
     if not parts:
         return result
-    said = with_line(result.get("reply"), LATER_LINE.format(parts=", ".join(parts)))
+    extra = len(parts) - UNBUILT_MAX
+    shown = parts[:UNBUILT_MAX] + ([f"and {extra} more"] if extra > 0 else [])
+    said = with_line(result.get("reply"), LATER_LINE.format(parts=", ".join(shown)))
     env = result.get("envelope")
     return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {}),
             "next_step": {"label": NEXT_PARTS_LABEL, "message": _press(parts, asked)}}

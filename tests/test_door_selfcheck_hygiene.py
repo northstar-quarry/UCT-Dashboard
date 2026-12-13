@@ -148,3 +148,67 @@ def test_THE_RUN_a_state_machine_that_never_leaves_its_first_state_fails_the_che
 def test_THE_RUN_a_build_that_draws_passes():
     v = dsv.verify_js(DRAWS, "close minus open", CHART, bars=BARS)
     assert v.ok, v.findings
+
+
+# ------------------------------------------------------------------------------------------------ fix 3: the reply
+
+from api.services import output_budget, reply_claims  # noqa: E402
+
+
+def test_the_contrast_check_is_never_offered_to_a_member():
+    faint = dsv.Finding(dsv.TEXT_UNREADABLE, "", 'the label text "Vol" in #FFFFFF22 is too faint to read on #17181A (1.4:1); '
+                                               'a lighter or darker text colour would fix it, and nothing else changes')
+    assert dsv.advice_line(dsv.Verdict(ran=True, advice=[faint])) is None
+    crowded = dsv.Finding("marks-crowded", "m", "`Up` marks 120 of 260 bars")
+    assert dsv.advice_line(dsv.Verdict(ran=True, advice=[faint, crowded])).startswith("A choice for you: `Up` marks")
+
+
+def test_the_checks_working_is_scrubbed_from_any_reply_and_a_list_keeps_its_shape():
+    reply = ("It draws volume labels. The label text \"Vol\" in #FFFFFF22 is too faint to read on #17181A (1.4:1).\n"
+             "- Green: buying\n- Red: the contrast check found 1.4:1 (1.4:1)\n- Grey: neutral")
+    out = reply_claims.scrub_check_internals(reply)
+    assert "faint" not in out and ":1)" not in out and "#17181A" not in out
+    assert out.startswith("It draws volume labels.") and "- Green: buying\n- Grey: neutral" in out
+    assert reply_claims.scrub_check_internals("a 3:1 reward to risk target") == "a 3:1 reward to risk target"
+    assert reply_claims.scrub_check_internals("It is the same value (2.23e+07) on every bar.") == \
+        "It is the same value (22,300,000) on every bar."
+
+
+def test_the_whole_turn_scrub_carries_the_checks_working_out():
+    from api.services import definition_conversation as dconv
+    r = dconv.without_internal_ids({"ok": True, "reply": "Done. Contrast check: (1.2:1) too faint to read on #17181A.",
+                                    "envelope": {"reply": "Done. (1.2:1)"}})
+    assert r["reply"] == "Done." and r["envelope"]["reply"] == "Done."
+
+
+def test_a_flat_value_is_said_without_e_notation():
+    meta = {"pane": "own", "outputs": {"v": {"type": "line", "label": "Volume avg"}}}
+    found = dsv.check_plots(meta, {"v": [22297738.5] * N}, NO)
+    assert "(22,297,738)" in found[0].sentence or "(22,297,739)" in found[0].sentence and "e+" not in found[0].sentence
+
+
+def test_volume_labels_the_build_does_not_declare_are_a_claim():
+    claims = reply_claims.drawn_claims("It prints volume labels above each bar.", frozenset({"line"}))
+    assert [c["kind"] for c in claims] == ["label"]
+    assert reply_claims.drawn_claims("It prints volume labels above each bar.", frozenset({"label"})) == []
+    assert reply_claims.drawn_claims("I can add volume labels if you want.", frozenset({"line"})) == []
+
+
+BIG = ("RSI 14, MACD histogram, bollinger bands, keltner channel, stochastic oscillator, money flow, "
+       "volume profile, anchored vwap from earnings, pivot points, ichimoku cloud and supertrend")
+BUILT = "indicator({ name: 'Momentum set', outputs: { rsi: {}, macd: {}, bb: {} }, compute(bar) { /* bollinger, stochastic */ } })"
+
+
+def test_a_big_ask_built_in_part_lists_what_the_program_names_nowhere():
+    parts = output_budget.unbuilt_parts(BIG, BUILT)
+    assert "keltner channel" in parts and "ichimoku cloud" in parts
+    assert not any("bollinger" in p or "stochastic" in p for p in parts)
+    assert len(parts) == 7
+    r = output_budget.next_parts({"reply": "Built the momentum set."}, {"source": BUILT, "not_built": []},
+                                 lambda reply, line: f"{reply} {line}", BIG)
+    assert "Not added yet: " in r["reply"] and "keltner channel" in r["reply"] and "and 1 more" in r["reply"]
+    assert "supertrend" in r["next_step"]["message"]                             # the press carries every part
+    # the writer's own list wins; a small ask is never read this way
+    assert output_budget.next_parts({"reply": "x"}, {"source": BUILT, "later": ["OBV"]}, lambda a, b: f"{a} {b}",
+                                    BIG)["reply"] == "x Not added yet: OBV."
+    assert output_budget.unbuilt_parts("RSI and keltner channel", BUILT) == []

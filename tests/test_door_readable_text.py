@@ -132,5 +132,7 @@ def test_THE_WIRING_a_javascript_build_is_checked():
     bad = v.verify_js(SOURCE % ", color: '#363A45'", "a table", chart, bars=bars)
     good = v.verify_js(SOURCE % "", "a table", chart, bars=bars)
     assert bad.ran and "text-unreadable" in [f.code for f in bad.advice], (bad.skipped, bad.findings)
-    assert bad.ok and "Entry" in v.line_for(bad)                      # said, and never sent back to the model
+    # (2026-12-13, failure study M5) kept for the look round, never said to the member (its colour codes and ratio leaked)
+    # and never sent back to the model
+    assert bad.ok and "faint" not in (v.line_for(bad) or "") and ":1)" not in (v.line_for(bad) or "")
     assert good.ran and "text-unreadable" not in [f.code for f in good.advice], (good.skipped, good.findings)
