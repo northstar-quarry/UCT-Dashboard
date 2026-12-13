@@ -4,8 +4,9 @@
 // hits, the coverage, and the refusals by name. A scan not run yet says when it will be; a night the whole scan was
 // refused says why.
 import { useState } from 'react'
-import { describeTest, reasonTitle, gateTitle } from './scanConditions'
+import { reasonTitle, gateTitle } from './scanConditions'
 import { formatIndicatorValue } from '../../watchlist/indicatorColumns'
+import { hitValueParts, conditionsOf, describeScan } from './builderModel'
 import styles from './IndicatorScan.module.css'
 
 function ranAt(sec) {
@@ -15,7 +16,7 @@ function ranAt(sec) {
   } catch { return null }
 }
 
-function NightlyList({ list }) {
+function NightlyList({ list, reads }) {
   if (!list || !list.result) {
     return <p className={styles.muted} data-testid="saved-not-run">Not run yet. Saved scans run every night at 03:10 ET over the whole universe.</p>
   }
@@ -48,7 +49,10 @@ function NightlyList({ list }) {
         <ul className={styles.symRow} aria-label="Nightly hits">
           {hits.map((h) => (
             <li key={h.sym} className={styles.symChip} title={h.t ? `On the ${h.t} close` : undefined}>
-              {h.sym}{Number.isFinite(h.value) ? <span className={styles.muted}> {formatIndicatorValue(h.value)}</span> : null}
+              {h.sym}{Array.isArray(h.values)
+                ? hitValueParts(h.values, reads).map((p, i) => (
+                  <span key={i} className={styles.muted}> {i ? '· ' : ''}{p.label} {p.text}</span>))
+                : (Number.isFinite(h.value) ? <span className={styles.muted}> {formatIndicatorValue(h.value)}</span> : null)}
             </li>
           ))}
         </ul>
@@ -58,7 +62,10 @@ function NightlyList({ list }) {
         <ul className={styles.refusals} aria-label="Nightly refusals">
           {refusals.map(([code, e]) => (
             <li key={code} className={styles.refusal} data-refusal={code}>
-              <p className={styles.refusalHead}><b>{reasonTitle(code)}</b> <code className={styles.code}>{code}</code> · {e.count}</p>
+              <p className={styles.refusalHead}>
+                <b>{reasonTitle(code)}</b> <code className={styles.code}>{code}</code> · {e.count}
+                {Number.isInteger(e.cond) && reads.length > 1 ? <> · condition {e.cond + 1}</> : null}
+              </p>
               {e.why && <p className={styles.refusalWhy}>{e.why}</p>}
               {Array.isArray(e.symbols) && e.symbols.length > 0 && (
                 <p className={styles.muted}>{e.symbols.join(', ')}{e.count > e.symbols.length ? ` and ${e.count - e.symbols.length} more` : ''}</p>
@@ -115,14 +122,17 @@ export default function SavedIndicatorScans({ status, error, scans, onRetry, onD
       {deleteError && <p className={styles.error} role="alert">{deleteError}</p>}
       <ul className={styles.savedList} data-testid="saved-scans">
         {scans.map((s) => {
-          const title = s.name || describeTest(s.output, s.test, (k) => outputLabelOf(s.def_id, k))
+          const labelOf = (k) => outputLabelOf(s.def_id, k)
+          const rule = describeScan(s, labelOf)
+          const title = s.name || rule
+          const reads = conditionsOf(s).map((c) => ({ label: labelOf(c.output), kind: c.test && c.test.kind }))
           return (
             <li key={s.scan_id} className={styles.savedItem} data-scan-id={s.scan_id}>
               <div className={styles.savedHead}>
                 <div>
                   <h4 className={styles.h4}>{title}</h4>
                   <p className={styles.muted}>
-                    {nameOf(s.def_id)}{s.name ? ` · ${describeTest(s.output, s.test, (k) => outputLabelOf(s.def_id, k))}` : ''}
+                    {nameOf(s.def_id)}{s.name ? ` · ${rule}` : ''}
                     {s.params && Object.keys(s.params).length ? ' · your settings' : ' · default settings'}
                   </p>
                 </div>
@@ -142,7 +152,7 @@ export default function SavedIndicatorScans({ status, error, scans, onRetry, onD
                   )}
                 </div>
               </div>
-              <NightlyList list={s.list} />
+              <NightlyList list={s.list} reads={reads} />
             </li>
           )
         })}

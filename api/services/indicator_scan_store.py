@@ -14,6 +14,12 @@ COST CAPS, each named in the list it limits: scans per member (``MAX_PER_MEMBER`
 universe (``UNIVERSE_CAP``); a Pine-engine scan's symbols per night (``RUNTIME_NIGHTLY_SYMBOLS``: each symbol is one
 request to the runtime service, so the rest of the universe is ``not-reached`` by name, never a "no").
 
+SEVERAL CONDITIONS (2026-12-12 follow-up): a saved scan may hold up to ``indicator_scan.MAX_CONDITIONS`` conditions on
+its indicator, joined by AND or OR (``conditions_json``, ``op``; ``output`` / ``test_json`` keep the FIRST, so a row
+written before the change, or read by code that knows one condition, still reads as it was). Each condition is one run
+inside the night's budget, joined per symbol by ``indicator_scan.combine`` (a refusal is never a "no"). It is still ONE
+scan against ``MAX_PER_MEMBER`` and ``NIGHTLY_CAP``; the universe and Pine-engine caps apply to it whole.
+
 Stored in ``user_definitions.db`` beside the rows they key on, and erased with the member
 (``user_definitions_erasure.MEMBER_TABLES``). A kill switch (``indicator_scan.FLAG``) stops the job and refuses new
 saves; the saved scans and their lists stay (a stop is never a delete).
@@ -56,11 +62,19 @@ class SaveRefused(ValueError):
         self.sentence = sentence
 
 
+#: (2026-12-12 follow-up) columns added after the table shipped: added when missing, never rewritten
+_ADDED_COLUMNS = (("conditions_json", "TEXT"), ("op", "TEXT"))
+
+
 def _conn():
     from api.services import user_definitions as svc
     c = svc._connect()
     svc._ensure(c)
     c.executescript(_SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(indicator_scan_saved)").fetchall()}
+    for col, kind in _ADDED_COLUMNS:
+        if col not in have:
+            c.execute(f"ALTER TABLE indicator_scan_saved ADD COLUMN {col} {kind}")
     return c
 
 
@@ -78,18 +92,33 @@ def _clean_params(definition: Mapping[str, Any], params: Any) -> dict:
     return {str(k): v for k, v in params.items() if str(k) in keys and isinstance(v, (str, int, float, bool))}
 
 
-def save(user_id: Any, def_id: str, output: str, test: Any, *, params: Any = None, name: Optional[str] = None,
-         now: Optional[float] = None) -> dict:
-    """Save one scan condition. Refused by name (the rule's own gate, or ``too-many``), never stored half-valid."""
+def save(user_id: Any, def_id: str, output: Optional[str] = None, test: Any = None, *, params: Any = None,
+         name: Optional[str] = None, now: Optional[float] = None,
+         conditions: Optional[Sequence[Mapping[str, Any]]] = None, op: Optional[str] = None) -> dict:
+    """Save a scan: one condition (``output``, ``test``), or several (``conditions``: ``[{output, test}]``, joined by
+    ``op``). Refused by name (a condition's own gate, ``condition`` for the shape, or ``too-many``), never stored
+    half-valid: every condition is admitted before anything is written."""
     from api.services import user_definitions as svc
     try:
         row = svc.get(user_id, def_id)
     except ValueError:
         row = None
-    try:
-        rule = isc.admit(row, output, test)
-    except isc.ScanConditionRefused as exc:
-        raise SaveRefused(exc.gate, exc.sentence) from exc
+    asked = list(conditions) if conditions else [{"output": output, "test": test}]
+    if len(asked) > isc.MAX_CONDITIONS:
+        raise SaveRefused(isc.G_CONDITION, f"a saved scan holds at most {isc.MAX_CONDITIONS} conditions")
+    op = (op or isc.OP_AND) if len(asked) > 1 else isc.OP_AND
+    if op not in isc.OPS:
+        raise SaveRefused(isc.G_CONDITION, f"{op!r} is not a way to join conditions ({', '.join(isc.OPS)})")
+    rules = []
+    for n, c in enumerate(asked):
+        if not isinstance(c, Mapping) or not isinstance(c.get("output"), str) or not c.get("output"):
+            raise SaveRefused(isc.G_CONDITION, f"condition {n + 1} names no output")
+        try:
+            rules.append({"output": c["output"], "test": isc.admit(row, c["output"], c.get("test"))})
+        except isc.ScanConditionRefused as exc:
+            where = f"condition {n + 1}: " if len(asked) > 1 else ""
+            raise SaveRefused(exc.gate, f"{where}{exc.sentence}") from exc
+    output, rule = rules[0]["output"], rules[0]["test"]
     settings = _clean_params(row["definition"], params)
     now = time.time() if now is None else now
     with svc._WRITE_LOCK, contextlib.closing(_conn()) as c:
@@ -99,9 +128,10 @@ def save(user_id: Any, def_id: str, output: str, test: Any, *, params: Any = Non
                                           "to save another")
         scan_id = "isc_" + secrets.token_hex(6)
         c.execute("INSERT INTO indicator_scan_saved (user_id, scan_id, def_id, output, params_json, test_json, name,"
-                  " created_at) VALUES (?,?,?,?,?,?,?,?)",
+                  " created_at, conditions_json, op) VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (str(user_id), scan_id, def_id, output, json.dumps(settings, sort_keys=True),
-                   json.dumps(rule, sort_keys=True), (str(name).strip()[:NAME_MAX] or None) if name else None, now))
+                   json.dumps(rule, sort_keys=True), (str(name).strip()[:NAME_MAX] or None) if name else None, now,
+                   json.dumps(rules, sort_keys=True) if len(rules) > 1 else None, op))
         c.commit()
     return get(user_id, scan_id)
 
@@ -110,6 +140,10 @@ def _row(r) -> dict:
     d = dict(r)
     d["params"] = json.loads(d.pop("params_json") or "{}")
     d["test"] = json.loads(d.pop("test_json") or "{}")
+    # every row reads with its conditions: a one-condition row (or one written before they existed) is its own one
+    raw = d.pop("conditions_json", None)
+    d["conditions"] = json.loads(raw) if raw else [{"output": d["output"], "test": d["test"]}]
+    d["op"] = d.get("op") or isc.OP_AND
     return d
 
 
@@ -174,17 +208,22 @@ def _last_ran(saved: Mapping[str, Any]) -> float:
 # ─── the night ───────────────────────────────────────────────────────────────
 
 def _compact(result: Mapping[str, Any], session: Optional[str]) -> dict:
-    """What a list keeps: the hits (named up to ``MAX_LISTED``, each with its value and bar) and the coverage."""
+    """What a list keeps: the hits (named up to ``MAX_LISTED``, each with its value and bar; with several conditions
+    each condition's value, ``values``) and the coverage; a refusal of a several-condition scan names the condition
+    that decided it (``cond``, 0-based)."""
     res = result.get("results") or {}
-    hits = [{"sym": s, "t": res[s].get("t"), "value": res[s].get("value")} for s in result.get("hits") or []]
+    hits = [{"sym": s, "t": res[s].get("t"), "value": res[s].get("value"),
+             **({"values": res[s]["values"]} if "values" in res[s] else {})} for s in result.get("hits") or []]
     refusals: dict = {}
     for s, r in res.items():
         if r.get("state") == isc.REFUSED:
-            e = refusals.setdefault(r["reason"], {"count": 0, "why": r.get("why"), "symbols": []})
+            e = refusals.setdefault(r["reason"], {"count": 0, "why": r.get("why"), "symbols": [],
+                                                  **({"cond": r["cond"]} if "cond" in r else {})})
             e["count"] += 1
             if len(e["symbols"]) < 20:
                 e["symbols"].append(s)
     return {"state": "done", "session": session, "rule": result.get("rule"), "output": result.get("output"),
+            **({"op": result["op"]} if result.get("op") else {}),
             "settings": result.get("settings"), "coverage": result.get("coverage"), "hit_count": len(hits),
             "hits": hits[:MAX_LISTED], "refusals": refusals}
 
@@ -209,12 +248,22 @@ def run_saved(saved: Mapping[str, Any], *, now: float, universe: Sequence[str], 
     runtime_cut = 0
     if aus.is_runtime_document(row.get("definition") or {}) and len(syms) > RUNTIME_NIGHTLY_SYMBOLS:
         runtime_cut = len(syms) - RUNTIME_NIGHTLY_SYMBOLS
-    try:
-        result = isc.run(row, saved["output"], saved["test"], syms[:len(syms) - runtime_cut], now=now, reader=reader,
-                         params=saved.get("params") or {}, budget_s=budget_s, pause=pause)
-    except isc.ScanConditionRefused as exc:
-        return row.get("version"), {"state": "refused", "session": session, "gate": exc.gate, "why": exc.sentence,
-                                    "hits": [], "hit_count": 0}
+    run_syms = syms[:len(syms) - runtime_cut]
+    conds = saved.get("conditions") or [{"output": saved["output"], "test": saved["test"]}]
+    started = time.monotonic()
+    runs = []
+    for n, c in enumerate(conds):
+        # each condition gets what is left of this scan's budget; a symbol a later one did not reach is named
+        left = max(0.0, budget_s - (time.monotonic() - started))
+        try:
+            runs.append(isc.run(row, c["output"], c["test"], run_syms, now=now, reader=reader,
+                                params=saved.get("params") or {}, budget_s=left, pause=pause))
+        except isc.ScanConditionRefused as exc:
+            where = f"condition {n + 1}: " if len(conds) > 1 else ""
+            return row.get("version"), {"state": "refused", "session": session, "gate": exc.gate,
+                                        "why": f"{where}{exc.sentence}", "hits": [], "hit_count": 0,
+                                        **({"cond": n} if len(conds) > 1 else {})}
+    result = runs[0] if len(runs) == 1 else isc.combine(runs, saved.get("op") or isc.OP_AND, run_syms)
     out = _compact(result, session)
     if runtime_cut:
         cov = dict(out["coverage"])

@@ -500,3 +500,60 @@ def run(row: Mapping[str, Any], output: str, test: Any, symbols: Sequence[str], 
             "coverage": {"universe": len(syms), "answered": answered, "hits": len(hits), "refused": refused_n,
                          "not_reached": not_reached, "by_reason": by_reason,
                          "seconds": round(clock() - started, 3)}}
+
+
+# ─── ⭐ (2026-12-12, plan item 4 follow-up) SEVERAL CONDITIONS, ONE ANSWER PER SYMBOL ───────────────────────────────
+# A saved scan may hold several conditions on one indicator at one set of settings, joined by AND or OR. Each condition
+# is its own `run` (the same engine, the same decider, the same per-symbol cache, so the indicator is computed once per
+# symbol); this joins their answers per symbol with THREE-VALUED logic, so a refusal is never read as a "no":
+#   AND: any miss -> miss; else any refusal -> refused (the first one, named); else hit.
+#   OR:  any hit  -> hit;  else any refusal -> refused (the first one, named); else miss.
+# The browser's builder joins on-demand runs by the same rule (`app/src/pages/screener/indicatorScan/scanConditions.js`).
+
+OP_AND, OP_OR = "and", "or"
+OPS = (OP_AND, OP_OR)
+#: conditions per saved scan: each is a run over the universe inside the night's budget
+MAX_CONDITIONS = 4
+
+
+def combine(runs: Sequence[Mapping[str, Any]], op: str, symbols: Sequence[str]) -> dict:
+    """The conditions' ``run`` results joined per symbol: ``run``'s own shape (``hits``, ``results``, a coverage that
+    closes), each symbol's ``value`` the first condition's and ``values`` every condition's, a refusal carrying the
+    condition (``cond``, 0-based) that decided it."""
+    if op not in OPS:
+        raise ValueError(f"{op!r} is not a way to join conditions ({', '.join(OPS)})")
+    syms = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+    results: Dict[str, dict] = {}
+    for sym in syms:
+        answers = [(r.get("results") or {}).get(sym) or refused(R_NOT_REACHED, "this condition did not answer for "
+                                                                               f"{sym}") for r in runs]
+        states = [a["state"] for a in answers]
+        refusals = [(i, a) for i, a in enumerate(answers) if a["state"] not in (HIT, MISS)]
+        if op == OP_OR:
+            verdict = HIT if HIT in states else (REFUSED if refusals else MISS)
+        else:
+            verdict = MISS if MISS in states else (REFUSED if refusals else HIT)
+        if verdict == REFUSED:
+            i, a = refusals[0]
+            results[sym] = refused(a.get("reason") or R_NOT_COMPUTABLE, a.get("why") or "", cond=i,
+                                   **({"t": a["t"]} if a.get("t") else {}))
+            continue
+        t = next((a.get("t") for a in answers if a.get("t")), None)
+        values = [a.get("value") if a["state"] in (HIT, MISS) and _finite(a.get("value")) else None for a in answers]
+        results[sym] = {"state": verdict, "value": values[0], "values": values, **({"t": t} if t else {})}
+    hits = [s for s in syms if results[s]["state"] == HIT]
+    answered = sum(1 for r in results.values() if r["state"] in (HIT, MISS))
+    by_reason: Dict[str, int] = {}
+    for r in results.values():
+        if r["state"] == REFUSED:
+            by_reason[r["reason"]] = by_reason.get(r["reason"], 0) + 1
+    not_reached = by_reason.get(R_NOT_REACHED, 0)
+    refused_n = sum(by_reason.values()) - not_reached
+    _assert_closes(len(syms), answered, refused_n, not_reached)
+    first = runs[0] if runs else {}
+    return {"rule": [r.get("rule") for r in runs], "op": op, "output": first.get("output"),
+            "def_id": first.get("def_id"), "version": first.get("version"), "settings": first.get("settings") or {},
+            "hits": hits, "results": results,
+            "coverage": {"universe": len(syms), "answered": answered, "hits": len(hits), "refused": refused_n,
+                         "not_reached": not_reached, "by_reason": by_reason,
+                         "seconds": round(sum(float((r.get("coverage") or {}).get("seconds") or 0) for r in runs), 3)}}

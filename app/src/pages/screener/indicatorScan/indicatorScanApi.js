@@ -58,8 +58,11 @@ export async function listScans({ fetcher = defaultFetch } = {}) {
   return { ok: true, scans: Array.isArray(got.body.scans) ? got.body.scans : [] }
 }
 
-export async function saveScan({ defId, output, test, params, name }, { fetcher = defaultFetch } = {}) {
-  const payload = { def_id: defId, output, test }
+/** Save one condition (`output`, `test`), or several (`conditions: [{output, test}]` joined by `op`). */
+export async function saveScan({ defId, output, test, conditions, op, params, name }, { fetcher = defaultFetch } = {}) {
+  const many = Array.isArray(conditions) && conditions.length > 1
+  const one = Array.isArray(conditions) && conditions.length === 1 ? conditions[0] : { output, test }
+  const payload = many ? { def_id: defId, conditions, op: op || 'and' } : { def_id: defId, output: one.output, test: one.test }
   if (params && Object.keys(params).length) payload.params = params
   if (name && name.trim()) payload.name = name.trim().slice(0, 80)
   const got = await send(fetcher, SCANS_URL, jsonInit('POST', payload))

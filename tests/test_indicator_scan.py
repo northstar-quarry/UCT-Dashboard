@@ -219,6 +219,93 @@ def test_a_saved_scan_runs_nightly_and_keeps_its_list(store):
     assert store_mod.delete(USER, saved["scan_id"]) and store_mod.scans_for(USER) == []
 
 
+ABOVE_150 = {"kind": "level", "condition": "above", "threshold": 150}
+UP = {"kind": "signal", "policy": "is_true"}
+BELOW_50 = {"kind": "level", "condition": "below", "threshold": 50}
+
+
+def _nightly_list(reader, universe=("AAPL", "LOW", "NONE")):
+    store_mod.run_nightly(now=NIGHT, universe=list(universe), reader=reader, pause=_no_pause)
+    return {s["scan_id"]: s for s in store_mod.scans_for(USER)}
+
+
+def test_a_saved_scan_holds_several_conditions_joined_by_and_or_or(store):
+    """(follow-up) AND: a miss decides, else a refusal, else a hit; OR: a hit decides, else a refusal, else a miss.
+    A refused symbol is never a "no", and the coverage closes."""
+    row = _save(_sma_len_doc())
+    both = store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150},
+                                                           {"output": "up", "test": UP}], op="and", params={"off": -3.5})
+    either = store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150},
+                                                             {"output": "value", "test": BELOW_50}], op="or")
+    assert both["op"] == "and" and [c["output"] for c in both["conditions"]] == ["value", "up"]
+    assert both["output"] == "value" and both["test"] == ABOVE_150        # the first, for one-condition readers
+    reader = Store({"AAPL": _bars(DAYS[:100]), "LOW": _bars(DAYS[:100], [10.0] * 100)})
+    got = _nightly_list(reader)
+    a = got[both["scan_id"]]["list"]["result"]
+    assert a["op"] == "and" and [h["sym"] for h in a["hits"]] == ["AAPL"]
+    assert a["hits"][0]["values"][0] == pytest.approx(194.5) and a["hits"][0]["values"][1] == 1
+    assert a["refusals"][isc.R_NO_BARS]["symbols"] == ["NONE"] and a["refusals"][isc.R_NO_BARS]["cond"] == 0
+    cov = a["coverage"]
+    assert (cov["universe"], cov["hits"], cov["answered"], cov["refused"]) == (3, 1, 2, 1)
+    o = got[either["scan_id"]]["list"]["result"]
+    assert o["op"] == "or" and sorted(h["sym"] for h in o["hits"]) == ["AAPL", "LOW"]
+    assert o["refusals"][isc.R_NO_BARS]["symbols"] == ["NONE"]
+
+
+def test_combine_never_reads_a_refusal_as_a_no():
+    hit = {"state": isc.HIT, "value": 1.0}
+    miss = {"state": isc.MISS, "value": 0.0}
+    late = isc.refused(isc.R_DATA_LATE, "late")
+    runs = [{"results": {"A": hit, "B": hit, "C": late, "D": miss}},
+            {"results": {"A": hit, "B": miss, "C": hit, "D": late}}]
+    and_ = isc.combine(runs, "and", ["A", "B", "C", "D", "E"])
+    assert {s: r["state"] for s, r in and_["results"].items()} == {
+        "A": isc.HIT, "B": isc.MISS, "C": isc.REFUSED, "D": isc.MISS, "E": isc.REFUSED}
+    assert and_["results"]["C"]["reason"] == isc.R_DATA_LATE and and_["results"]["C"]["cond"] == 0
+    assert and_["results"]["E"]["reason"] == isc.R_NOT_REACHED          # nobody answered: named, never a "no"
+    assert and_["coverage"] == {**and_["coverage"], "universe": 5, "hits": 1, "answered": 3, "refused": 1,
+                                "not_reached": 1}
+    or_ = isc.combine(runs, "or", ["A", "B", "C", "D"])
+    assert {s: r["state"] for s, r in or_["results"].items()} == {
+        "A": isc.HIT, "B": isc.HIT, "C": isc.HIT, "D": isc.REFUSED}
+    with pytest.raises(ValueError):
+        isc.combine(runs, "xor", ["A"])
+
+
+def test_a_several_condition_save_is_refused_by_name_and_keeps_the_caps(store):
+    row = _save(_sma_len_doc())
+    with pytest.raises(store_mod.SaveRefused) as exc:      # condition 2 is a signal rule on a number
+        store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150},
+                                                        {"output": "value", "test": UP}])
+    assert exc.value.gate == isc.G_CONDITION and exc.value.sentence.startswith("condition 2: ")
+    with pytest.raises(store_mod.SaveRefused) as exc:
+        store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150}] * 5)
+    assert exc.value.gate == isc.G_CONDITION and "at most 4" in exc.value.sentence
+    with pytest.raises(store_mod.SaveRefused) as exc:
+        store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150}] * 2, op="xor")
+    assert exc.value.gate == isc.G_CONDITION
+    assert store_mod.scans_for(USER) == []                  # nothing stored half-valid
+    for _ in range(store_mod.MAX_PER_MEMBER):              # a several-condition scan is ONE scan against the cap
+        store_mod.save(USER, row["def_id"], conditions=[{"output": "value", "test": ABOVE_150},
+                                                        {"output": "up", "test": UP}], op="or")
+    with pytest.raises(store_mod.SaveRefused) as exc:
+        store_mod.save(USER, row["def_id"], "value", ABOVE_150)
+    assert exc.value.gate == "too-many"
+
+
+def test_a_row_saved_before_several_conditions_reads_as_its_one(store, monkeypatch):
+    """A table created before `conditions_json` / `op` existed gains them, and its rows read as one condition."""
+    import contextlib
+    with contextlib.closing(svc._connect()) as c:
+        c.executescript(store_mod._SCHEMA)
+        c.execute("INSERT INTO indicator_scan_saved (user_id, scan_id, def_id, output, params_json, test_json, name,"
+                  " created_at) VALUES (?,?,?,?,?,?,?,?)", (USER, "isc_old", "u_x", "value", "{}",
+                                                            '{"kind": "signal", "policy": "is_true"}', None, 1.0))
+        c.commit()
+    [old] = store_mod.scans_for(USER)
+    assert old["conditions"] == [{"output": "value", "test": UP}] and old["op"] == "and"
+
+
 def test_the_member_tables_leave_with_the_member():
     from api.services import user_definitions_erasure as ude
     assert {"indicator_scan_saved", "indicator_scan_lists"} <= set(ude.MEMBER_TABLES)
@@ -255,3 +342,10 @@ def test_the_http_doors(store, monkeypatch):
         {"key": "cond:x", "def_id": row["def_id"], "output": "value", "test": body["test"]}]})
     assert r.status_code == 200 and r.json()["columns"]["cond:x"]["cells"]["AAPL"]["fired"] is True
     assert c.post("/api/user-definitions/columns", json={"keys": [], "syms": ["AAPL"]}).status_code == 422
+    two = {"def_id": row["def_id"], "op": "or", "conditions": [
+        {"output": "value", "test": body["test"]}, {"output": "value", "test": BELOW_50}]}
+    r = c.post("/api/user-definitions/scans", json=two)
+    assert r.status_code == 200, r.text
+    assert r.json()["scan"]["op"] == "or" and len(r.json()["scan"]["conditions"]) == 2
+    assert c.post("/api/user-definitions/scans", json={**two, "output": "value"}).status_code == 422
+    assert c.post("/api/user-definitions/scans", json={"def_id": row["def_id"]}).status_code == 422
