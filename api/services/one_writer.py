@@ -34,6 +34,7 @@ THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
       proposal (`PROPOSALS_KEY`) for the worker to re-read. Then the measurement again (`after`: differs + missing = 0
       on every installed timeframe). `1` waits out the settle and the pack reconcile, and installs only the index of
       the build devices hold now. 1m and D are measured, never written. `undo()` puts an install back.
+  * THE EXTENDED-HOURS PACKS (2026-12-13, ONE_WRITER_ETH, default 1 when the slices above are on): below.
 """
 from __future__ import annotations
 
@@ -200,9 +201,9 @@ def _rows(c, sym: str, tf: str, windows: List[List[int]]) -> List[list]:
     return out
 
 
-def _manifest(get) -> Optional[dict]:
+def _manifest(get, key: str = MAIN_MANIFEST) -> Optional[dict]:
     try:
-        raw = get(MAIN_MANIFEST)
+        raw = get(key)
         m = json.loads(raw) if raw else None
     except Exception:  # noqa: BLE001
         return None
@@ -459,6 +460,150 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
         return None
 
 
+# ── THE EXTENDED-HOURS PACKS (2026-12-13) ─────────────────────────────────────────────────────────────────────────
+# The objects above carry the regular-session windows of the main and ext packs, so the extended-hours packs (`e` and
+# their EXT packs, the `y` slots: ffseed_eth) were in no object: bars-api's pre- and post-market rows stayed its own,
+# and a device painted the pack's extended bar and then repainted the server's (the 12-13 sweep: ~21 staged switches).
+# So, with ONE_WRITER_ETH (default 1; 0: off) and the slices on, the same two steps for them:
+#   * THE WORKER (`publish_eth_due`, from the builder loop right after the extended-hours build, before the share steps
+#     write anything): once per extended build (`ffseed/eth/latest.json`), for each stored series those packs are read
+#     from (`eth_tfs`: 5 / 15 / 30, 1 on request; their 60m is the 15m resampled on read, so the 15m carries it), the
+#     worker's RAW rows of every symbol the `e` and `y` packs hold, over the EXTENDED part of the newest `sessions()`
+#     sessions (`eth_windows`: 04:00 to the open, the close to 20:00; the regular hours are the main objects'). Its own
+#     index (`ETH_INDEX_KEY`, `session` "eth"), LAST; streamed per symbol (`build_tf_object`), as above.
+#   * BARS-API (`install_step`, the main index first): the same measurement and the same install (`compare_tf`: the
+#     same rows rule, basis, spike-repair wicks; the undo log; `ONE_WRITER_INSTALL_MAX_PCT` refuses a timeframe whole),
+#     `1` only for the extended build devices hold now, once a build and mode (`eth:<mode>` in the done file). Its
+#     result in `_ETH_INSTALL_FILE`. It writes NO yield-gate markers (the gate keeps regular-hours rows only) and
+#     publishes NO proposals (an extra extended row is counted; the worker's re-read takes regular hours only).
+ETH_MANIFEST = "ffseed/eth/latest.json"
+ETH_INDEX_KEY = "one-writer/eth/index.json"
+ETH_KEY = "one-writer/eth/{build}/{tf}.ndjson.gz"
+#: the STORED series the extended-hours packs are read from (ffseed_eth: 5 / 15 / 30 / 1; the 60m is the 15m's)
+ETH_STORED_TFS = ("5", "15", "30", "1")
+ETH_DONE_PREFIX = "eth:"
+_ETH_PUBLISHED_FILE = "one_writer_eth_published.json"
+_ETH_INSTALL_FILE = {"dry": "one_writer_eth_install_dry.json", "1": "one_writer_eth_install_1.json"}
+
+
+def eth_enabled() -> bool:
+    """ONE_WRITER_ETH (default 1; "0": off). Read per call; the slices' own flags still decide whether anything runs."""
+    return os.environ.get("ONE_WRITER_ETH", "1").strip() != "0"
+
+
+def is_eth_index(idx: Optional[dict]) -> bool:
+    return isinstance(idx, dict) and idx.get("session") == "eth"
+
+
+def eth_tfs() -> Tuple[str, ...]:
+    """The stored series of `tfs()` the extended-hours packs are read from (a 60m asked for is its 15m)."""
+    want = set(tfs())
+    return tuple(tf for tf in ETH_STORED_TFS if tf in want or (tf == "15" and "60" in want))
+
+
+def eth_windows(asof: date, n: int) -> List[List[int]]:
+    """[[lo, hi), ...]: the EXTENDED parts of the newest `n` trading days through `asof`, oldest first: the pre-market
+    (the extended open to the regular open) and the post-market (the regular close, early on a half day, to the extended
+    close), `bars_fetch._session_window`'s."""
+    from api.services import bars_fetch
+    out: List[List[int]] = []
+    for lo, hi in session_windows(asof, n):
+        d = datetime.fromtimestamp(int(lo), _ET).date()
+        elo, ehi = bars_fetch._session_window(d, "eth")
+        out += [[int(a), int(b)] for a, b in ((elo, lo), (hi, ehi)) if int(a) < int(b)]
+    return sorted(out)
+
+
+def eth_packed_symbols(e: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]]) -> Optional[List[str]]:
+    """The symbols the extended build's `e` and `y` packs of `tf` hold, sorted; None when it names neither, or a named
+    one cannot be read whole (sha256)."""
+    from api.services import ffseed_format as fmt
+    entries = [x for x in ((e.get("tfs") or {}).get(tf), (e.get("ext") or {}).get(tf)) if isinstance(x, dict)]
+    if not entries:
+        return None
+    syms: set = set()
+    for i, entry in enumerate(entries):
+        data = pack_bytes(entry, str(entry.get("build") or e["build"]), f"eth-{tf}" if i == 0 else f"eth-ext-{tf}")
+        if data is None:
+            return None
+        syms.update(str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data)))
+        del data
+    return sorted(syms)
+
+
+def publish_eth(e: dict, *, put: Callable[[str, bytes, str], bool],
+                pack_bytes: Callable[[dict, str, str], Optional[bytes]], conn=None,
+                now: Optional[float] = None) -> Optional[dict]:
+    """Publish the closed-rows objects of the extended build `e` (the block above), its index LAST. The index, or None
+    when nothing could be published."""
+    build, asof = str(e["build"]), date.fromisoformat(str(e["asof"]))
+    windows = eth_windows(asof, sessions())
+    idx = {"kind": KIND, "version": VERSION, "session": "eth", "build": build, "asof": asof.isoformat(),
+           "main_build": e.get("main_build"), "at": float(now if now is not None else time.time()),
+           "windows": windows, "tfs": {}, "skipped": {}}
+    t0 = time.monotonic()
+    for tf in eth_tfs():
+        syms = eth_packed_symbols(e, tf, pack_bytes)
+        if syms is None:
+            idx["skipped"][tf] = "no readable pack"
+            continue
+        path = _data(f"one_writer_eth_{tf}.ndjson.gz.tmp")
+        try:
+            st = build_tf_object(conn, syms, tf, windows, path)
+            with open(path, "rb") as f:
+                blob = f.read()
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        key = ETH_KEY.format(build=build, tf=tf)
+        if not put(key, blob, "application/gzip"):
+            log.warning("[one-writer] upload of %s refused: nothing published for extended build %s", key, build)
+            return None
+        idx["tfs"][tf] = dict(st, key=key, sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob),
+                              packed=len(syms), windows=windows)
+        del blob
+    if not idx["tfs"]:
+        log.warning("[one-writer] extended build %s: no pack to publish rows for (%s)", build, idx["skipped"])
+        return None
+    idx["ms"] = int((time.monotonic() - t0) * 1000)
+    if not put(ETH_INDEX_KEY, json.dumps(idx, sort_keys=True).encode("ascii"), "application/json"):
+        return None
+    return idx
+
+
+def publish_eth_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional[float] = None) -> Optional[dict]:
+    """The worker, from the builder loop right after the extended-hours build (`ffseed._loop`): once per extended build
+    devices hold, its closed-rows objects. Off (ONE_WRITER_PUBLISH unset, or ONE_WRITER_ETH=0): nothing is read.
+    Never raises."""
+    try:
+        if publish_mode() == "0" or not eth_enabled():
+            return None
+        if get is None or put is None:
+            from api.services import data_sync
+            if not data_sync.credentials_ok():
+                return None
+            get = get or data_sync.get_bytes
+            put = put or data_sync.put_bytes
+        e = _manifest(get, ETH_MANIFEST)
+        if e is None:
+            return None
+        if _read_json(_ETH_PUBLISHED_FILE).get("build") == e["build"]:
+            return {"published": True, "build": e["build"]}
+        idx = publish_eth(e, put=put, pack_bytes=pack_bytes or _r2_pack(get), conn=conn, now=now)
+        if idx is None:
+            return None
+        _write_json(_ETH_PUBLISHED_FILE, {"build": e["build"], "at": idx["at"], "asof": e["asof"]})
+        log.warning("[one-writer] published extended build %s asof %s: %s", e["build"], e["asof"], json.dumps(
+            {tf: {k: x[k] for k in ("packed", "symbols", "rows", "bytes")} for tf, x in idx["tfs"].items()},
+            sort_keys=True))
+        return idx
+    except Exception:  # noqa: BLE001 - the next tick tries again
+        log.exception("[one-writer] extended publish failed")
+        return None
+
+
 # ── bars-api: measure (`dry`) and install (`1`) ───────────────────────────────────────────────────────────────────
 
 def _lines(blob: bytes) -> Iterator[Tuple[str, List[list], Optional[List[List[int]]]]]:
@@ -665,13 +810,9 @@ def install_step(now: Optional[datetime] = None, *, get=None, put=None, conn=Non
             if not data_sync.credentials_ok():
                 return None
             get, put = data_sync.get_bytes, put or data_sync.put_bytes
-        idx = load_index(get)
-        if idx is None or _read_json(_INSTALL_DONE_FILE).get(m) == idx["build"]:
+        idx = _due_index(get, m)
+        if idx is None:
             return None
-        if m == "1":
-            held = _manifest(get)
-            if held is None or str(held["build"]) != str(idx["build"]):
-                return None                   # not the build devices hold (yet, or any more): the next index is
         _running.set()
 
         def go():
@@ -684,17 +825,39 @@ def install_step(now: Optional[datetime] = None, *, get=None, put=None, conn=Non
             threading.Thread(target=_cpu_pin.bg(go), daemon=True, name="one-writer").start()
         else:
             go()
-        return str(idx["build"])
+        return (ETH_DONE_PREFIX if is_eth_index(idx) else "") + str(idx["build"])
     except Exception as e:  # noqa: BLE001
         _running.clear()
         log.warning("[one-writer] install step failed: %s", type(e).__name__)
         return None
 
 
-def load_index(get) -> Optional[dict]:
-    """The published index (`INDEX_KEY`) when it reads as one, else None. Never raises."""
+def _due_index(get, m: str) -> Optional[dict]:
+    """The index `install_step` runs now in mode `m`, or None: the main one (`INDEX_KEY`) when not done in this mode,
+    then the extended-hours one (`ETH_INDEX_KEY`, THE EXTENDED-HOURS PACKS). `1` only for the build devices hold now
+    (the manifest the index's packs are named in)."""
+    done = _read_json(_INSTALL_DONE_FILE)
+    idx = load_index(get)
+    if idx is not None and done.get(m) != idx["build"]:
+        held = _manifest(get) if m == "1" else None
+        if m != "1" or (held is not None and str(held["build"]) == str(idx["build"])):
+            return idx
+    if not eth_enabled():
+        return None
+    e = load_index(get, ETH_INDEX_KEY)
+    if e is None or not is_eth_index(e) or done.get(ETH_DONE_PREFIX + m) == e["build"]:
+        return None
+    if m == "1":
+        held = _manifest(get, ETH_MANIFEST)
+        if held is None or str(held["build"]) != str(e["build"]):
+            return None                       # not the extended build devices hold (yet, or any more)
+    return e
+
+
+def load_index(get, key: str = INDEX_KEY) -> Optional[dict]:
+    """The published index (`key`: `INDEX_KEY`, or `ETH_INDEX_KEY`) when it reads as one, else None. Never raises."""
     try:
-        raw = get(INDEX_KEY)
+        raw = get(key)
         idx = json.loads(raw) if raw else None
     except Exception:  # noqa: BLE001
         return None
@@ -730,8 +893,11 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
     the result in `_INSTALL_FILE[mode]`, one log line, the largest differences logged; the build marked done for the
     mode, and (`1`) the install recorded for `undo`. Never raises."""
     m = mode or install_mode()
+    eth = is_eth_index(idx)
     try:
         out = {"mode": m, "build": idx["build"], "asof": idx.get("asof"), "unreadable": []}
+        if eth:
+            out["session"] = "eth"
         blobs: Dict[str, bytes] = {}
         for tf, entry in sorted(idx["tfs"].items()):
             blob = get(entry.get("key") or "")
@@ -759,7 +925,9 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
                 else:
                     ok[tf] = blobs[tf]
             written: set = set()
-            proposals: list = []
+            # (THE EXTENDED-HOURS PACKS) no proposals: bars-api's extra extended rows are counted, never re-read (the
+            # worker's re-read takes regular hours only), and the yield gate's kept rows stay for the main install
+            proposals: Optional[list] = None if eth else []
             installed: Dict[str, dict] = {}
             marked: Dict[str, int] = {}
             stopped = None
@@ -767,20 +935,22 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
                 for tf in sorted(ok):
                     e = idx["tfs"][tf]
                     windows = [[int(lo), int(hi)] for lo, hi in (e.get("windows") or idx["windows"])]
-                    marks: list = []
+                    # (THE EXTENDED-HOURS PACKS) no markers: the yield gate keeps regular-hours rows only, and a marker
+                    # of the day would keep those rows whatever this timeframe's main install did
+                    marks: Optional[list] = None if eth else []
                     try:
                         installed[tf], _ = compare_tf(ok[tf], tf, windows, conn=conn, write_at=at,
                                                       proposals=proposals, written=written, marks=marks)
                     finally:
-                        marked[tf] = mark(marks, tf, str(idx["build"]), at)
+                        marked[tf] = mark(marks or [], tf, str(idx["build"]), at)
             except Stop as e:
                 stopped = str(e)
             after, _ = _measure(idx, {tf: blobs[tf] for tf in installed}, conn=conn)
             out.update(at=at, max_pct=cap, refused=refused, stopped=stopped, installed=installed,
                        installed_total=_total(installed), after=_total(after), symbols_written=len(written))
             out["marked"] = marked
-            yielded = take_yielded()
-            out["proposals"], out["yielded"] = len(proposals), len(yielded)
+            yielded = [] if eth else take_yielded()
+            out["proposals"], out["yielded"] = len(proposals or ()), len(yielded)
             if (proposals or yielded) and put is not None:
                 body = json.dumps({"build": idx["build"], "at": at, "extra": proposals, "yielded": yielded},
                                   separators=(",", ":"))
@@ -798,13 +968,14 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
                 log.error("[one-writer] install 1 build %s stopped: %s", idx["build"], stopped)
         out["ms"] = int((time.monotonic() - t0) * 1000)
         top = diffs.largest()
-        _write_json(_INSTALL_FILE[m], {"stats": out, "diffs": top, "diffs_total": diffs.seq})
+        _write_json((_ETH_INSTALL_FILE if eth else _INSTALL_FILE)[m], {"stats": out, "diffs": top,
+                                                                         "diffs_total": diffs.seq})
         if not out.get("stopped"):
             done = _read_json(_INSTALL_DONE_FILE)
-            done[m] = idx["build"]
+            done[(ETH_DONE_PREFIX if eth else "") + m] = idx["build"]
             _write_json(_INSTALL_DONE_FILE, done)
-        log.warning("[one-writer] install %s %s", m, json.dumps({k: v for k, v in out.items() if k != "installed"},
-                                                                 sort_keys=True))
+        log.warning("[one-writer] install %s%s %s", m, " eth" if eth else "",
+                    json.dumps({k: v for k, v in out.items() if k != "installed"}, sort_keys=True))
         for x in top[:LOG_BARS]:
             log.warning("[one-writer] install %s %s tf=%s t=%s worker %s ours %s (volume %+d)", m, x["sym"], x["tf"],
                         _et(x["t"]) if x["tf"] != "D" else x["t"], x["worker"], x["ours"], x["dv"])
