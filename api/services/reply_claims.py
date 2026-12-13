@@ -1713,6 +1713,46 @@ def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str,
                 if not any(name in h or h in name for h in have):
                     out.append({"sentence": s, "start": m.start(), "kind": "legend",
                                 "why": f"has no output named \"{name}\""})
+        if lane == "js":
+            out += _undrawn_in_legend(reply, built, {c["sentence"] for c in out})
     except Exception:                                   # noqa: BLE001
         return []
     return out
+
+
+#: (2026-12-13) a sentence that places something in the legend
+_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
+_LABEL_STOP = frozenset({"the", "and", "for", "with", "line", "value", "values", "days", "bars", "level", "count", "total",
+                         "totals", "this", "that", "from"})
+
+
+def _label_words(label: str) -> "set[str]":
+    return {w for w in re.findall(r"[a-z][a-z-]{2,}", (label or "").lower()) if w not in _LABEL_STOP}
+
+
+def _undrawn_in_legend(reply: str, built: Any, seen: "set[str]") -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-13, set d volume-D007 / event_memory-D007 / -D004: "the up-day and down-day dollar totals are shown as
+    values in the legend" over two `value` outputs) each sentence that places in the legend a figure only a `value`
+    output holds: a value is computed and never drawn, so the chart's legend never shows it. Matched by a word of the
+    value's label that no drawn output's label carries."""
+    from api.services import script_js_conversation as sjc       # noqa: PLC0415
+    from api.services import reply_voice                          # noqa: PLC0415
+    outs = sjc.declared_outputs(built)
+    drawn = set().union(*[_label_words(o["label"] or o["key"]) for o in outs if o["type"] not in ("value", "hline")] or [set()])
+    own = {w for o in outs if o["type"] == "value" for w in _label_words(o["label"] or o["key"])} - drawn
+    found: List[Dict[str, Any]] = []
+    if not own:
+        return found
+    for sentence in reply_voice.sentences(reply):
+        s = sentence.strip()
+        m = _IN_LEGEND.search(s)
+        if not m:
+            continue
+        clause = re.split(r"[;:]\s|,\s|\.\s", s[:m.start()])[-1]       # its own clause: lists join claims with commas
+        if s in seen or s.endswith("?") or _DRAWN_NOT_CLAIMED.search(clause):
+            continue
+        hit = sorted(w for w in own if re.search(r"(?<![a-z-])" + re.escape(w) + r"(?![a-z])", s.lower()))
+        if hit:
+            found.append({"sentence": s, "start": m.start(), "kind": "legend",
+                          "why": f"names `{hit[0]}`, a value that is never drawn, so the legend does not show it"})
+    return found

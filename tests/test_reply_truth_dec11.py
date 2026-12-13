@@ -315,3 +315,28 @@ def test_SETTINGS_BUILT_IN_A_LOOP_ARE_NOT_SAID_TO_BE_FIXED():
     said = "It draws three averages. Every length can be changed in the settings."
     assert rc.settings_claims(said, "js", looped) == []
     assert rc.settings_claims(said, "js", looped.replace("inputs, outputs", "inputs: {}, outputs"))   # CONTROL: none declared
+
+
+FLOW_JS = """indicator({ name: 'Net money flow ($)', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [],
+  outputs: {
+    nmf: { type: 'histogram', label: 'Net money flow ($)', color: '#26a69a' },
+    upFlow: { type: 'value', label: 'Up-day flow ($)' },
+    dnFlow: { type: 'value', label: 'Down-day flow ($)' },
+  },
+  compute(bar) { return { nmf: 1, upFlow: 2, dnFlow: -1 } },
+})"""
+
+
+def test_A_VALUE_IS_NEVER_SAID_TO_BE_IN_THE_LEGEND():
+    """(2026-12-13, set d volume-D007 / event_memory-D007) "the up-day and down-day dollar totals are shown as values in
+    the legend" over two `value` outputs: a value is never drawn, and the legend showed only the net columns."""
+    said = ("Columns show net money flow. The colours can be changed in the settings, the up-day and down-day dollar "
+            "totals are shown as values in the legend, and the first bars stay blank. The legend shows the net flow.")
+    claims = rc.legend_claims(said, "js", FLOW_JS)
+    assert len(claims) == 1 and "down-day" in claims[0]["why"]
+    cut = rc.cut_claims(said, claims)
+    assert "up-day" not in cut and "The legend shows the net flow." in cut
+    # CONTROLS: a drawn output in the legend, and a value named with no legend claim, are left as they are
+    assert rc.legend_claims("The net money flow reads in the legend.", "js", FLOW_JS) == []
+    assert rc.legend_claims("Up-day flow feeds the column colour.", "js", FLOW_JS) == []
+    assert rc.legend_claims("You could show the up-day totals in the legend if you want.", "js", FLOW_JS) == []
