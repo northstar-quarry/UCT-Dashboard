@@ -204,12 +204,13 @@ def _key(tf: str, b: dict) -> int:
 
 def differing(sym: str, tf: str, rows: List[dict]) -> List[Tuple[dict, Optional[tuple]]]:
     """[(answer bar, the stored row at its key or None)] of the bars the store does not hold as answered."""
-    from api.services import bars_sqlite
+    from api.services import bars_corrections, bars_sqlite
     if not rows:
         return []
     ks = [_key(tf, b) for b in rows]
     lo, hi = min(ks), max(ks)
-    held = {int(r[0]): r for r in bars_sqlite.get_bars_before(sym, tf, len(rows) + 64, hi) if int(r[0]) >= lo}
+    with bars_corrections.raw_reads():     # the rows AS STORED: a published correction is not the vendor's answer
+        held = {int(r[0]): r for r in bars_sqlite.get_bars_before(sym, tf, len(rows) + 64, hi) if int(r[0]) >= lo}
     out = []
     for b, k in zip(rows, ks):
         r = held.get(k)
@@ -221,13 +222,15 @@ def differing(sym: str, tf: str, rows: List[dict]) -> List[Tuple[dict, Optional[
 def minutes_short(sym: str, asof: date) -> bool:
     """Does the stored 1m of `asof`'s extended session hold less than the stored 5m in any 5m bucket (the extended 1m
     pack's own test, `ffseed_eth.minutes_whole`)?"""
-    from api.services import bars_fetch, bars_sqlite
+    from api.services import bars_corrections, bars_fetch, bars_sqlite
     lo, hi = (int(x) for x in bars_fetch._session_window(asof, "eth"))
-    fives = [r for r in bars_sqlite.get_bars_before(sym, "5", 256, hi - 1) if int(r[0]) >= lo]
+    with bars_corrections.raw_reads():
+        fives = [r for r in bars_sqlite.get_bars_before(sym, "5", 256, hi - 1) if int(r[0]) >= lo]
+        ones = bars_sqlite.get_bars_before(sym, "1", 1280, hi - 1) if fives else []
     if not fives:
         return False
     vol: Dict[int, float] = {}
-    for r in bars_sqlite.get_bars_before(sym, "1", 1280, hi - 1):
+    for r in ones:
         if int(r[0]) >= lo:
             k = int(r[0]) // 300 * 300
             vol[k] = vol.get(k, 0.0) + float(r[5] or 0)
@@ -244,11 +247,12 @@ def _grouped(asof: date) -> dict:
 def daily_differs(sym: str, asof: date, g: Optional[dict]) -> bool:
     """Does the whole-market answer show `sym`'s daily bar of the session other than the store holds it (its volume in
     whole shares, its close)? Not in the answer: nothing says it changed."""
-    from api.services import bars_sqlite
+    from api.services import bars_corrections, bars_sqlite
     if not g:
         return False
     ymd = int(asof.strftime("%Y%m%d"))
-    rows = bars_sqlite.get_bars_before(sym, "D", 1, ymd)
+    with bars_corrections.raw_reads():     # as stored: a corrected daily would read as changed every night
+        rows = bars_sqlite.get_bars_before(sym, "D", 1, ymd)
     r = rows[-1] if rows and int(rows[-1][0]) == ymd else None
     if r is None:
         return True
