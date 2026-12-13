@@ -168,8 +168,12 @@ def test_the_device_engine_reads_ext_packs_MAIN_FIRST():
     tfs, eng = code(root / "tfs.js"), code(root / "engine.js")
     assert "export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])" in tfs
     assert "manifest?.ext?.[tfOfSlot(" in eng and "manifest?.tfs?.[" in eng
-    # every read of the manifest's ext is keyed by an ext slot's timeframe, never a bare name
-    assert len(re.findall(r"manifest\?\.ext\b", eng)) == len(re.findall(r"manifest\?\.ext\?\.\[tfOfSlot\(", eng)) >= 2
+    # every read of the manifest's ext is keyed by an ext slot's timeframe, never a bare name. (2026-12-13) The one
+    # exception is the EXTENDED-HOURS manifest's ext (#5184, ingestEth): keyed by an ETH timeframe, beside its y slot.
+    by_slot = len(re.findall(r"manifest\?\.ext\?\.\[tfOfSlot\(", eng))
+    by_eth = len(re.findall(r"const slot = ethExtSlot\(tf\)\s*\n\s*const e = manifest\?\.ext\?\.\[tf\]", eng))
+    assert by_slot >= 2 and by_eth == 1
+    assert len(re.findall(r"manifest\?\.ext\b", eng)) == by_slot + by_eth
 
 
 # ── the measurement: read-only by construction ────────────────────────────────────────────────────────────────

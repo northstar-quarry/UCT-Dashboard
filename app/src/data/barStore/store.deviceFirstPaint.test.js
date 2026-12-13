@@ -365,6 +365,37 @@ describe('a held intraday copy that ends with after-hours rows (5m, the weekend)
     store.dispose()
   })
 
+  // (2026-12-13) the stamp of a regular-hours device copy is UTC midnight after its as-of day: 19:00 ET in winter. A saved
+  // EXTENDED answer of that evening (its last buckets 19:00-19:55 ET) read newer than the stamp and refused the device copy
+  // ('held-newer', 'stamped'): 318 such refusals in a 15-minute sweep on a fresh profile, 12-13. In summer (EDT) the same
+  // stamp is 20:00 ET and the same copy joined. The tail is the held copy's newest regular row whatever the season.
+  it('A3 an unstamped copy that ends with the extended session\'s LAST hour (19:00-19:55 ET, past the stamp in winter) is joined', async () => {
+    const SAVED = [...rth(FRI, 5), ...after(FRI, 48)]                       // 16:00 .. 19:55 ET
+    expect(SAVED.at(-1).t).toBeGreaterThan(THROUGH)                         // the case: past the device copy's stamp
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_5, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars[0].t).toBe(DEV_5[0].t)
+    expect(s.bars.at(-1).t).toBe(SAVED.at(-1).t)
+    expect(s.bars.length).toBe(DEV_5.length + 48)
+    store.dispose()
+  })
+
+  it('A3b CONTROL ...but the post-market of a LATER session than the device copy\'s last is never joined', async () => {
+    // the device copy ends at Thursday's close (a copy short by a session: refused whatever its stamp says) while the saved
+    // copy holds Friday's whole regular session and its post-market
+    const DEV_THU = [...rth(WED, 5), ...rth(THU, 5)]
+    const SAVED = [...rth(FRI, 5), ...after(FRI, 48)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_THU, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(store.peek(key).source).toBe('idb')
+    expect(store.peek(key).bars.length).toBe(SAVED.length)
+    store.dispose()
+  })
+
   it('A2 a held copy whose newer rows include a REGULAR-session bucket is still never joined', async () => {
     const DEV_SHORT = [...rth(THU, 5), ...rth(FRI, 5, 70)]                 // stops before Friday's last buckets
     const SAVED = [...rth(FRI, 5), ...after(FRI)]
@@ -466,5 +497,37 @@ describe('the refusals that stay', () => {
     expect(s.source).toBe('idb')
     expect(pf.devicePaints('NEWB', 'D')).toBe(false)
     store.dispose()
+  })
+})
+
+// ⭐ (2026-12-13, the 12-13 sweep: ~12 charts painted a saved copy of 3,000 rows ending on the device copy's own last row, and
+// the server's answer then changed bars the device copy held right) A SAVED SERVER ANSWER AS NEW AND DEEPER, OF AN OLDER
+// HISTORY THAN THE DEVICE PACK'S BUILD, gives the device copy the bars the two share (persist `_joinRefused`, reducer
+// `deviceBuiltSince`); its deeper rows stay. S2 above is the same copy with no build known: refused, as before.
+describe('a saved server answer of an older history than the device pack\'s build', () => {
+  const builtAt = (dev, at) => ({
+    peek: vi.fn((...a) => { const h = dev.peek(...a); return h ? { ...h, builtAt: at } : h }),
+    read: vi.fn((...a) => dev.read(...a).then((h) => (h ? { ...h, builtAt: at } : h))),
+  })
+  const HIST = SAT - 2 * 86400 * 1000                          // the saved answer's history_rev: two days before
+  it('S4 as new and DEEPER: joined, the shared bars the device\'s, the deeper saved rows kept; a build older than the history: refused (CONTROL)', async () => {
+    const key = keyOf({ sym: 'NEWB', tf: 'D' })
+    const meta = { ...stampOf(key), historyRev: HIST }
+    const saved = { bars: withRevised(savedRows(60)), savedAt: SAVED_AT, meta }
+    const { store, pf } = boot({ device: builtAt(fakeDevice(DEVICE_D, { delayMs: 5 }), SAT - 12 * 3600 * 1000), saved })
+    pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars.length).toBe(60)                              // the saved 60 sessions: the device's 40 are among them
+    expect(rowAt(s, dayUnix(REVISED)).c).toBe(px(REVISED).c)     // the device's value, not the saved one
+    expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    store.dispose()
+    const x = boot({ device: builtAt(fakeDevice(DEVICE_D, { delayMs: 5 }), HIST - 1), saved })
+    x.pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(x.store.peek(key).source).toBe('idb')
+    expect(rowAt(x.store.peek(key), dayUnix(REVISED)).c).toBe(px(REVISED).c + 3)
+    x.store.dispose()
   })
 })

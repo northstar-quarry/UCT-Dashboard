@@ -36,7 +36,7 @@ import { BOARD_ADDRESS_RE, findBoard } from './boardModel'
 import styles from './TerminalShell.module.css'
 import Input from '../../components/ui/Input'
 import { pushHistory, readHistory } from './commandHistory'
-import { primeSoloCharts } from '../../components/chart/soloPrime'
+import { primeSoloCharts, typedSoloCharts } from '../../components/chart/soloPrime'
 
 // The history helpers live in commandHistory.js; re-exported so existing importers keep one source.
 export { HISTORY_KEY, HISTORY_MAX, pushHistory, readHistory } from './commandHistory'
@@ -344,6 +344,11 @@ export default function CommandLine({
 
   // The board's price charts read this security from the device now (no network), so Enter finds it in (chart/soloPrime).
   useEffect(() => { if (parsedSym) primeSoloCharts(parsedSym) }, [parsedSym])
+  // ...and the charts' typed lane (chart/soloTyped.js) is told the security the line names now: once the text holds, the
+  // charts prepare it as /charts prepares a typed ticker, and their hidden layer draws it, so Enter flips to it. A text that
+  // names none (and the line going away) says so: nothing older is named after it.
+  useEffect(() => { typedSoloCharts(parsedSym) }, [parsedSym])
+  useEffect(() => () => typedSoloCharts(null), [])
 
   // The echo's "did you mean": does the ticker search know the security this line names?
   useEffect(() => {

@@ -822,6 +822,50 @@ def test_the_extended_install_waits_for_the_extended_build_devices_hold_and_has_
     assert "5" not in got["refused"] and _row(sq, "AAA", "5", PRE) != before, "5m: 1 of 3 x 114 rows (0.29%)"
 
 
+def test_eth_dry_installs_main_and_only_measures_the_extended_rows_then_1_installs_them(sq, r2, tmp_path, monkeypatch,
+                                                                                      caplog):
+    """ONE_WRITER_ETH=dry (dry first: an undo needs a shell on the pod). With ONE_WRITER_INSTALL=1 the main index is
+    installed as ever; the extended one is MEASURED only, and its done mark never stops a later "1"."""
+    import logging
+    monkeypatch.setenv("ONE_WRITER_ETH", "dry")
+    _eth_setup(sq, r2, tmp_path, monkeypatch)                     # the worker publishes on "dry" too
+    assert json.loads(r2[ow.ETH_INDEX_KEY])["build"] == "E1"
+    big_before = _row(sq, "AAA", "5", BIG)
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
+    get, put = _io(r2)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "B1"
+    assert (Path(os.environ["DATA_DIR"]) / ow._INSTALL_FILE["1"]).exists() and _row(sq, "AAA", "5", BIG) == big_before
+    pre_before, before = _row(sq, "AAA", "5", PRE), _all_rows(sq)
+    caplog.set_level(logging.WARNING, logger="api.services.one_writer")
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "eth:E1"
+    assert _all_rows(sq) == before and _row(sq, "AAA", "5", PRE) == pre_before, "dry writes NOTHING"
+    assert not (Path(os.environ["DATA_DIR"]) / ow._ETH_INSTALL_FILE["1"]).exists()
+    got = json.loads((Path(os.environ["DATA_DIR"]) / "one_writer_install_eth_dry.json").read_text())
+    st = got["stats"]
+    assert st["mode"] == "dry" and st["session"] == "eth" and "installed" not in st and "refused" not in st
+    assert st["tfs"]["5"]["differs"] == 1 and st["tfs"]["15"]["missing"] == 1 and st["total"]["rows"] > 0
+    assert [(d["sym"], d["tf"], d["t"]) for d in got["diffs"]][:2] == [("AAA", "5", PRE), ("EXT", "15", POST)]
+    assert any(r.getMessage().startswith("[one-writer] install dry eth {") for r in caplog.records)
+    done = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALL_DONE_FILE).read_text())
+    assert done == {"1": "B1", "eth:dry": "E1"}, "no eth:1 mark"
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) is None, "measured once a build"
+    monkeypatch.setenv("ONE_WRITER_ETH", "1")                     # the dry was read: on
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "eth:E1"
+    assert _row(sq, "AAA", "5", PRE) == _worker_row("AAA", "5", PRE) and _row(sq, "EXT", "15", POST) is not None
+
+
+def test_eth_mode_values():
+    import os as _os
+    for raw, want in (("0", "0"), ("dry", "dry"), (" DRY ", "dry"), ("1", "1"), ("", "1"), ("x", "1")):
+        _os.environ["ONE_WRITER_ETH"] = raw
+        try:
+            assert ow.eth_mode() == want, raw
+            assert ow.eth_enabled() is (want != "0")
+            assert ow.eth_install_mode("1") == ("dry" if want == "dry" else "1")
+        finally:
+            _os.environ.pop("ONE_WRITER_ETH", None)
+
+
 def test_the_builder_loop_publishes_the_extended_rows_before_the_share_steps(monkeypatch):
     from api.services import ffseed, ffseed_eth, ffseed_preopen
     order = []

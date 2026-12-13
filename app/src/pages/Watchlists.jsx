@@ -32,7 +32,7 @@ import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
-import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
+import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -3558,11 +3558,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
     pressNameRef.current?.()
+    pressNameRef.current = null
+    // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING
+    // at the press: the click is the normal switch at once, never one that waits behind this draw (a resting mouse's
+    // name, onRowHoverRest, still prepares the row before the press)
+    if (!pressPreRenderAllowed()) return
     pressNameRef.current = afterPaint(() => {
       pressNameRef.current = null
       // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
       // timer's update would wait at default priority, behind whatever else is queued, until the click
-      if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(cur, sym))
+      // (timed: the budget's sample)
+      if (rowStateRef.current.hubSym === cur) timePressRender(() => flushSync(() => nameRowNext(cur, sym)))
     })
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
