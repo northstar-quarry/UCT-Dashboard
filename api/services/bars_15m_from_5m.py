@@ -89,15 +89,12 @@ def _valid(r) -> bool:
 _PX = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
 
 
-def _half_tick() -> float:
-    from api.services.bars_fetch import PRICE_DP
-    return 0.5 * 10 ** -PRICE_DP + 1e-9
-
-
 def _same_px(a, b) -> bool:
     """One price, inside the 5m's own rounding: the 5m are stored at PRICE_DP, a native 15m may carry a 5th decimal
-    (ABAT 15m 2026-12-09 12:00 ET: o 0.82675 over its 5m's 0.8268). Rounded apart, they are still the same price."""
-    return abs(float(a) - float(b)) <= _half_tick()
+    (ABAT 15m 2026-12-09 12:00 ET: o 0.82675 over its 5m's 0.8268). Rounded apart, they are still the same price
+    (`bars_fetch.same_price`, the one definition)."""
+    from api.services.bars_fetch import same_price
+    return same_price(a, b)
 
 
 def _differs(b: dict, r) -> bool:

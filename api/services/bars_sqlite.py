@@ -4369,6 +4369,48 @@ def _rescaled(o, c, o0, c0) -> bool:
     return abs(ro - 1) > _SAME_PRICE and abs(rc - 1) > _SAME_PRICE and abs(ro / rc - 1) <= _SAME_PRICE
 
 
+def _restates(old, new) -> bool:
+    """Is `new` (o, h, l, c, v) the stored row `old` again, told apart only BELOW the store's grain: every price the same
+    price (`bars_fetch.same_price`, half a PRICE_DP tick) and the volume the same whole shares? An identical row is not
+    a restatement (it is written as before), nor is a row with a missing value."""
+    if len(old) < 5 or len(new) < 5 or None in old[:5] or None in new[:5]:
+        return False
+    from api.services.bars_fetch import same_price
+    try:
+        if tuple(float(x) for x in old[:5]) == tuple(float(x) for x in new[:5]):
+            return False
+        if int(float(old[4])) != int(float(new[4])):
+            return False
+        return all(same_price(a, b) for a, b in zip(old[:4], new[:4]))
+    except (TypeError, ValueError):
+        return False
+
+
+def _without_restatements(c, ticker: str, tf: str, rows: list) -> list:
+    """`rows` (a replacing write of one series) without those that only RESTATE the stored row (`_restates`).
+
+    ⛔ WHY (2026-12-13, the extended-hours sweep): rows stored before the grain held everywhere (the live feed's
+    0.270001 before 2026-12-10, a fractional volume 925.276412) were served as they are; the first view of such a
+    series kicked a deeper read of the vendor, whose rows come in AT the grain (0.27, 925), and that write replaced
+    them, moved `history_rev` and sent every holder a re-read: IRAB-WS, COPR-WS, BWIV-WS and FLYX-WS redrew 1 to 12
+    candles 150-600 ms after their first paint, by 0.0001 or less. A row that is the same bar at the grain is not a
+    change: the stored row (and its digits) stays, no revision moves. A real change (a tick or more, any whole share)
+    is written as before, and so is an upgrade of a row stored coarser than the grain (0.94 -> 0.9427).
+    Never raises: what cannot be read leaves the write as it is."""
+    if not rows:
+        return rows
+    try:
+        held = {int(r[0]): r[1:] for r in c.execute(
+            "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+            (ticker, tf, min(int(r[2]) for r in rows), max(int(r[2]) for r in rows)))}
+        if not held:
+            return rows
+        out = [r for r in rows if not (int(r[2]) in held and _restates(held[int(r[2])], r[3:8]))]
+        return rows if len(out) == len(rows) else out
+    except Exception:  # noqa: BLE001 - the write goes ahead as asked
+        return rows
+
+
 def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
     """`rows` (a replacing intraday write of one series) without those that may not be written (see the block above).
     Never raises: what cannot be read leaves the write as it is."""
@@ -4490,6 +4532,10 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
                     rows = _without_late_wicks(c, ticker, tf, rows)
                 _kept -= len(rows)
+                if on_conflict != "ignore" and rows:
+                    _n = len(rows)
+                    rows = _without_restatements(c, ticker, tf, rows)
+                    _kept += _n - len(rows)              # held at the grain already: accepted, as a kept wick is
                 if not rows and not snapped_rows:
                     if began:
                         c.rollback()                     # every bar stays as it is: release the write lock

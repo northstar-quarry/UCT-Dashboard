@@ -140,6 +140,13 @@ def _px(value) -> float:
     return round(float(value), PRICE_DP)
 
 
+def same_price(a, b) -> bool:
+    """Two prices the store's grain cannot tell apart: within half a PRICE_DP tick (a stored 5th decimal beside its
+    own rounding, 0.82675 beside 0.8268; a raw 0.270001 beside 0.27). The one definition (`bars_15m_from_5m`,
+    `bars_sqlite._restates`)."""
+    return abs(float(a) - float(b)) <= 0.5 * 10 ** -PRICE_DP + 1e-9
+
+
 def _safe_volume(value) -> int:
     """A provider volume as a non-negative int. None / NaN / junk → 0, never a raise.
 
