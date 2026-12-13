@@ -30,6 +30,7 @@ on:
       - 'app/src/components/chart/indicators.js'
       - 'app/src/components/chart/timeframes.js'
       - 'app/src/components/chart/builder/authoring/crossContext.json'
+      - 'app/src/components/chart/builder/authoring/dataRegistry.json'
       - 'app/package*.json'
       - 'app/vite.config.js'
       - 'tools/pine_runtime_host_parity.mjs'
