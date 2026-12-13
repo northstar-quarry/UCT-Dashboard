@@ -784,8 +784,11 @@ def record_trigger(alert_id: int, last_value: float, *,
 
     # ⭐ AL3: a runtime document's alert() target fires once per closed bar with an event
     from api.services import alert_user_series as _aus
-    key = alert_fired_log.fire_key(row["condition"], bar_time, row["arm_epoch"],
-                                   per_bar=_aus.is_alert_calls_address(row["indicator"]))
+    # ⭐ (2026-12-12) and a script's MARKER is an event per bar too: the chart draws one mark on each marked bar, so
+    # "is true" on a marker tells the member once per mark (`alert_user_series.drawn_signal`), never once per run of them
+    per_bar = (_aus.is_alert_calls_address(row["indicator"])
+               or _aus.drawn_signal_of_alert(row) == _aus.DRAWN_MARKS)
+    key = alert_fired_log.fire_key(row["condition"], bar_time, row["arm_epoch"], per_bar=per_bar)
     landed = alert_fired_log.record_fire(
         alert_id=int(alert_id),
         user_id=str(row["user_id"]),

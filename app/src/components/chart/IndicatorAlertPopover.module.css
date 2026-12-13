@@ -304,3 +304,12 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* (2026-12-12) the levels an indicator draws, one tap each */
+.levelChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.levelChip {
+  background: #1a1b1f; color: #ededed; border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer;
+}
+.levelChip[aria-pressed="true"] { border-color: var(--ut-gold); color: var(--ut-gold); }
+@media (max-width: 1024px) { .levelChip { min-height: var(--tap-min); min-width: var(--tap-min); } }
