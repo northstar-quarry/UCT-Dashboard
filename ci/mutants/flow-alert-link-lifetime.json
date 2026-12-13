@@ -1,0 +1,70 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "note": "The expired line must report the LINK's own lifetime, never today's setting.",
+  "mutants": [
+    {
+      "id": "L1",
+      "mutant": "read today's SETTING instead of the token -- the exact 2026-12-12 bug",
+      "file": "api/flow_alert_link.py",
+      "from": "    span = payload[\"exp\"] - payload[\"iat\"]",
+      "to": "    span = ttl_seconds()",
+      "rail": "python -I -m pytest tests/test_flow_alert_link.py -q -p no:cacheprovider -k IGNORES_the_setting"
+    },
+    {
+      "id": "L2",
+      "mutant": "a LIVE link is allowed to render expired copy",
+      "file": "api/flow_alert_link.py",
+      "from": "    if moment < payload[\"exp\"]:",
+      "to": "    if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_link.py -q -p no:cacheprovider -k NONE_unless_OURS_IN_SCOPE"
+    },
+    {
+      "id": "L3",
+      "mutant": "answer for a token minted for ANOTHER contract",
+      "file": "api/flow_alert_link.py",
+      "from": "    if not hmac.compare_digest(scope, expect_scope):",
+      "to": "    if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_link.py -q -p no:cacheprovider -k NONE_unless_OURS_IN_SCOPE"
+    },
+    {
+      "id": "L4",
+      "mutant": "verify hands the body back on EXPIRED, breaking its own invariant",
+      "file": "api/flow_alert_link.py",
+      "from": "        return EXPIRED, None",
+      "to": "        return EXPIRED, payload",
+      "rail": "python -I -m pytest tests/test_flow_alert_link.py -q -p no:cacheprovider -k STILL_WITHHOLDS_the_body"
+    },
+    {
+      "id": "L5",
+      "mutant": "an unreadable lifetime falls back to the setting -- the bug, one level up",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if seconds is None:",
+      "to": "    if seconds is None and False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k UNREADABLE_lifetime"
+    },
+    {
+      "id": "L6",
+      "mutant": "always plural: 'good for 1 days'",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "        return f\"This link has expired. It was good for {days:,} day{'' if days == 1 else 's'}.\"",
+      "to": "        return f\"This link has expired. It was good for {days:,} days.\"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SINGULAR_day"
+    },
+    {
+      "id": "L7",
+      "mutant": "a sub-day link rounds down to nothing instead of reporting hours",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    hours = seconds // 3600",
+      "to": "    hours = 0",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SUB_DAY_link"
+    },
+    {
+      "id": "L8",
+      "mutant": "the page drops the derived line and prints the bare fixed string",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    return _expired_message(_link.expired_lifetime_seconds(t, scope))",
+      "to": "    return _MESSAGE[_link.EXPIRED]",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k LINKS_OWN_lifetime"
+    }
+  ]
+}
