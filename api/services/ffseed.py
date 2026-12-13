@@ -2565,6 +2565,10 @@ def _loop() -> None:
         ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         from api.services import ffseed_preopen
         ffseed_preopen.run_due()    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
+        # (2026-12-13) the rows the extended-hours packs were built from, for bars-api (one_writer THE EXTENDED-HOURS
+        # PACKS; ONE_WRITER_PUBLISH): right after they are out, BEFORE `share_steps` writes anything. Never raises.
+        from api.services import one_writer
+        one_writer.publish_eth_due()
         share_steps()
         time.sleep(_SLEEP_SECONDS)
 

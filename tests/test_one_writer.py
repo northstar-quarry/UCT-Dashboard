@@ -696,3 +696,148 @@ def test_reread_dry_lists_and_reads_nothing(sq, r2, monkeypatch):
     assert read.calls == [] and st["days"] == 1
     got = json.loads((Path(os.environ["DATA_DIR"]) / "one_writer_reread_dry.json").read_text())
     assert got["listed"] == [["AAA", 20261207, 1]]
+
+
+# ── the extended-hours packs (2026-12-13) ──────────────────────────────────────────────────────────────────────────
+#: the 12-13 sweep's ~21 staged extended switches: bars-api's pre- / post-market rows stayed its own, so a device painted
+#: the e / y pack's bar and repainted the server's. AAA / BBB in the `e` packs, EXT in their EXT pack (the `y` slots).
+
+PRE, POST = _ts(TUE, 8, 0), _ts(TUE, 17, 0)
+
+
+def _eth_packs(r2, build="E1"):
+    """The extended-hours packs devices hold (both sessions), and `ffseed/eth/latest.json` naming them."""
+    m = {"kind": fmt.KIND, "session": "eth", "build": build, "asof": ASOF, "tfs": {}, "ext": {}}
+    for tf in ("5", "15", "30", "60"):
+        for where, syms in (("tfs", MAIN), ("ext", EXT)):
+            pb = fmt.PackBuilder(tf, asof=ASOF, build=build, depth=10_000)
+            for s in syms:
+                pb.add_served(s, bars_fetch._session_resample_hourly([dict(b) for b in WORLD[s]["15"]], grid="eth")
+                              if tf == "60" else [dict(b) for b in WORLD[s][tf]])
+            data = pb.finish()
+            key = f"ffseed/eth/{build}/{'ext/' if where == 'ext' else ''}{tf}.ffs"
+            r2[key] = data
+            m[where][tf] = {"key": key, "sha256": hashlib.sha256(data).hexdigest(),
+                            **({"build": build} if where == "ext" else {})}
+    r2[ow.ETH_MANIFEST] = json.dumps(m).encode()
+    return m
+
+
+def _eth_publish(r2, **kw):
+    get, put = _io(r2, **kw)
+    return ow.publish_eth_due(get=get, put=put, now=float(_ts((2026, 12, 8), 23, 0)))
+
+
+def test_the_worker_publishes_the_extended_rows_of_the_e_and_y_packs_index_last(sq, r2, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _packs(r2)
+    _eth_packs(r2)
+    order = []
+    idx = _eth_publish(r2, order=order)
+    assert idx and order[-1] == ow.ETH_INDEX_KEY and idx["session"] == "eth" and idx["build"] == "E1"
+    assert sorted(idx["tfs"]) == ["15", "30", "5"], "the stored series the packs are read from (the 60m is the 15m's)"
+    pre, post = [_ts(TUE, 4, 0), _ts(TUE, 9, 30)], [_ts(TUE, 16, 0), _ts(TUE, 20, 0)]
+    assert idx["windows"] == [pre, post], "the EXTENDED part of the as-of session: the regular hours are the main objects'"
+    for tf in ("5", "15", "30"):
+        obj = _object(r2, idx, tf)
+        assert set(obj) == set(MAIN) | set(EXT), f"tf {tf}: the e and the y packs' symbols (OUT is in neither)"
+        for s, rows in obj.items():
+            stored = [list(r) for w in (pre, post) for r in sq._conn().execute(
+                "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? ORDER BY ts",
+                (s, tf, *w)).fetchall()]
+            assert rows == stored and any(r[0] == PRE for r in rows) and any(r[0] == POST for r in rows), (s, tf)
+            assert not any(_ts(TUE, 9, 30) <= r[0] < _ts(TUE, 16, 0) for r in rows), "no regular-hours row"
+    # once an extended build; the main publish is its own
+    n = len(order)
+    assert _eth_publish(r2, order=order) == {"published": True, "build": "E1"} and len(order) == n
+    assert ow.INDEX_KEY not in r2
+
+
+def test_the_extended_publish_is_off_with_its_flags(sq, r2, monkeypatch):
+    _packs(r2)
+    _eth_packs(r2)
+    asked = []
+    assert ow.publish_eth_due(get=lambda k: asked.append(k), put=lambda *a: asked.append(a)) is None and asked == []
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    monkeypatch.setenv("ONE_WRITER_ETH", "0")
+    assert ow.publish_eth_due(get=lambda k: asked.append(k), put=lambda *a: asked.append(a)) is None and asked == []
+
+
+def _eth_setup(sq, r2, tmp_path, monkeypatch, tweak=None):
+    """The worker's store, main and extended packs, both publishes, then bars-api's store (the active one on return):
+    AAA's 5m 08:00 holds +450,000 at bars-api (a late block), EXT's 15m 17:00 is missing there."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _packs(r2)
+    _eth_packs(r2)
+    assert _publish(sq, r2) and _eth_publish(r2)
+    _use(sq, tmp_path / "bars-api.db")
+    _load(sq, WORLD, skip={("EXT", "15", POST)})
+    sq.put_bars("AAA", "5", [dict(b, v=b["v"] + 450_000) for b in WORLD["AAA"]["5"] if b["t"] == PRE])
+    if tweak:
+        tweak(sq)
+
+
+def test_bars_api_installs_the_extended_rows_after_the_main_ones_and_marks_none(sq, r2, tmp_path, monkeypatch):
+    _eth_setup(sq, r2, tmp_path, monkeypatch)
+    assert _row(sq, "AAA", "5", PRE) != _worker_row("AAA", "5", PRE) and _row(sq, "EXT", "15", POST) is None
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
+    get, put = _io(r2)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "B1", "the main index first"
+    assert _row(sq, "AAA", "5", PRE) != _worker_row("AAA", "5", PRE), "the main objects hold regular hours only"
+    markers = _markers(sq)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "eth:E1"
+    got = json.loads((Path(os.environ["DATA_DIR"]) / ow._ETH_INSTALL_FILE["1"]).read_text())["stats"]
+    assert got["session"] == "eth" and got["refused"] == {} and got["stopped"] is None
+    assert got["tfs"]["5"]["differs"] == 1 and got["tfs"]["15"]["missing"] == 1, "before"
+    assert got["after"]["differs"] + got["after"]["missing"] == 0, "the proof"
+    assert _row(sq, "AAA", "5", PRE) == _worker_row("AAA", "5", PRE), "the e pack's row"
+    assert _row(sq, "EXT", "15", POST) == _worker_row("EXT", "15", POST), "the y pack's row"
+    assert _markers(sq) == markers and set(got["marked"].values()) == {0}, "no yield-gate marker"
+    assert got["proposals"] == 0 and got["yielded"] == 0
+    assert ow.PROPOSALS_KEY.format(build="E1") not in r2
+    installs = json.loads((Path(os.environ["DATA_DIR"]) / ow._INSTALLS_FILE).read_text())["installs"]
+    assert installs[-1]["build"] == "E1" and installs[-1]["symbols"] == ["AAA", "EXT"]
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) is None, "once a build and mode"
+    res = ow.undo("E1")
+    assert sorted(res["restored"]) == ["AAA", "EXT"] and _row(sq, "EXT", "15", POST) is None, "undo puts it back"
+
+
+def test_the_extended_install_waits_for_the_extended_build_devices_hold_and_has_its_breaker(sq, r2, tmp_path,
+                                                                                           monkeypatch):
+    _eth_setup(sq, r2, tmp_path, monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_INSTALL", "1")
+    get, put = _io(r2)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "B1"
+    held = json.loads(r2[ow.ETH_MANIFEST])
+    r2[ow.ETH_MANIFEST] = json.dumps(dict(held, build="E2")).encode()
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) is None, "not the extended build devices hold"
+    r2[ow.ETH_MANIFEST] = json.dumps(held).encode()
+    monkeypatch.setenv("ONE_WRITER_INSTALL_MAX_PCT", "0.5")       # 15m: 1 of 3 x 38 extended rows missing (0.88%)
+    before = _row(sq, "AAA", "5", PRE)
+    assert ow.install_step(SAT_NIGHT, get=get, put=put, background=False) == "eth:E1"
+    got = json.loads((Path(os.environ["DATA_DIR"]) / ow._ETH_INSTALL_FILE["1"]).read_text())["stats"]
+    assert "15" in got["refused"] and _row(sq, "EXT", "15", POST) is None, "refused whole"
+    assert "5" not in got["refused"] and _row(sq, "AAA", "5", PRE) != before, "5m: 1 of 3 x 114 rows (0.29%)"
+
+
+def test_the_builder_loop_publishes_the_extended_rows_before_the_share_steps(monkeypatch):
+    from api.services import ffseed, ffseed_eth, ffseed_preopen
+    order = []
+
+    class Stop(Exception):
+        pass
+
+    def sleep(s):
+        if order:
+            raise Stop
+    monkeypatch.setattr(ffseed.time, "sleep", sleep)
+    monkeypatch.setattr(ffseed, "_loop_once", lambda: order.append("build"))
+    monkeypatch.setattr(ffseed_eth, "run_due", lambda: order.append("eth"))
+    monkeypatch.setattr(ffseed_preopen, "run_due", lambda: order.append("preopen"))
+    monkeypatch.setattr(ow, "publish_eth_due", lambda: order.append("one-writer-eth"))
+    monkeypatch.setattr(ffseed, "share_steps", lambda: order.append("share"))
+    with pytest.raises(Stop):
+        ffseed._loop()
+    assert order == ["build", "eth", "preopen", "one-writer-eth", "share"]
