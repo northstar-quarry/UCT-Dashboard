@@ -12,7 +12,8 @@
 //   {id, op:'ds'}                       → {id, ok, res: {supported, held, noRoom, gap} | {supported: false} | null}
 //   {id, op:'ingest', manifestUrl, recheck?, inView?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
 //                                         status: 'started' | 'running' (one ingest at a time) | 'fresh' (a RE-CHECK
-//                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
+//                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5;
+//                                         P5: only while the room is still short at this ask)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
 //   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
@@ -51,6 +52,7 @@ import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, i
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
+import { createPieceFetcher } from './piece'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -63,6 +65,8 @@ import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
  * The feed stops then (its overlay cleared), on the next visibility report or ingest, and starts again once a seed
  * that serves lands (engine.serves).
  * ⭐ NO ROOM (M5): while the engine's "no room" marker stands, an ingest asks NOTHING, not even the manifest.
+ * ⭐ ...ONLY WHILE THE ROOM IS SHORT (P5, 2026-12-12): each ask the marker would stop first measures the room again
+ * (engine.recheckRoom, no network); room back, the marker goes and this ask reads the manifest as any other.
  */
 export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
 /**
@@ -180,6 +184,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
+  /** (2026-12-12, piece.js) the leader's fetcher of ONE symbol's window from the edge, for a page that asked `piece: true` */
+  let pieces = null
+  /** ...and the seed manifest this leader's ingest read last ({at, m}), so a piece reads no second manifest while fresh */
+  let seedSeen = null
   let ingesting = null
   let jittering = false      // the ingest in flight is waiting out its download jitter (DOWNLOAD_JITTER_MS)
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
@@ -397,7 +405,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   }
 
   /** ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS (client.dsOf): the main packs held, those not held for want of
-   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'), and whether the minute feed has a
+   *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'; P5: HELD ones too, whose next build
+   *  cannot land: client.dsOf 'held:no-room'), and whether the minute feed has a
    *  regular-session hole today (live.js `gapRth`: the overlay then serves no intraday copy). Small on purpose: the page
    *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only. */
   function _dsFacts() {
@@ -405,7 +414,6 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     const held = Object.keys(tfs)
     const noRoom = []
     for (const tf of FILE_TFS) {
-      if (tfs[tf]) continue
       let blocked = false
       try { blocked = !!engine.ingestBlocked(tf) } catch { blocked = false }
       if (blocked || (lastIngest || []).some((r) => r && r.status === 'no-room' && r.ext !== true && String(r.tf) === tf)) noRoom.push(tf)
@@ -417,6 +425,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   function _withBuild(cols, tf) {
     if (!cols) return null
+    if (cols.piece === true) return cols   // (a piece carries its own build: engine.js _orPiece)
     cols.build = engine.buildOf(tf, cols.ext === true)
     return cols
   }
@@ -431,6 +440,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
     const firstEth = eth && !ethManifest
     if (recheck && !firstEth && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
+    // ⭐ P5 (2026-12-12): a "no room" marker whose room is back ends HERE, at this (re-)check, not days on
+    // (engine.recheckRoom: the free-space measure, no network); still short, it stands and nothing is asked
+    if (engine.ingestBlocked()) {
+      try { await engine.recheckRoom() } catch { /* the marker stands */ }
+      if (!engine) return { status: 'unsupported' }
+      if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
+    }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
@@ -447,6 +463,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!r.ok) return [{ status: 'error', error: `manifest ${r.status}` }]
       const manifest = await r.json()
       if (!manifest || manifest.v !== 1 || manifest.kind !== 'ffseed' || !manifest.build || !manifest.tfs) return [{ status: 'error', error: 'manifest shape' }]
+      seedSeen = { at: now(), m: manifest }
       // ⭐ THE FIRST SEED (DOWNLOAD_JITTER_MS): each timeframe named as on screen of which NO generation is held, now,
       // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
       const first = []
@@ -548,7 +565,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (req?.op === 'ds') return engine ? _dsFacts() : { supported: false }
     if (!engine || !req) return null
     switch (req.op) {
-      case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
+      case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
       case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
@@ -593,6 +610,16 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return null
     }
     const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+    // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only the
+    // member's own read (urgent) of one symbol, and only once the held files answered null (a held symbol's read is the one
+    // read it always was: no second decode), fetches one; the engine then serves it with every rule of a pack's row. A
+    // background warm, a readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
+    if (req.op === 'read' && req.urgent === true && req.piece === true && pieces) {
+      const first = rd(req.sym)
+      if (first != null) return first
+      try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
+      if (!engine) return null
+    }
     return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
   }
 
@@ -610,6 +637,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           ...engineOpts,
           onEvent: (ev) => { xt.broadcast(ev); post({ type: 'event', event: ev }) },
         })
+        pieces = createPieceFetcher({ engine, fetchFn, now, manifestUrl: () => lastAsk?.manifestUrl || null, seen: () => seedSeen,
+          ...(setTimer ? { setTimer } : {}), ...(clearTimer ? { clearTimer } : {}) })
       })()
       ready = (async () => {
         await made
@@ -630,7 +659,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
             ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
@@ -649,6 +678,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     feed: () => feed,
     close() {
       xt.close(); try { feed?.stop() } catch { /* gone */ } feed = null; try { engine?.close() } catch { /* gone */ } engine = null
+      pieces = null
       try { appliedCh?.close() } catch { /* gone */ } appliedCh = null
     },
   }

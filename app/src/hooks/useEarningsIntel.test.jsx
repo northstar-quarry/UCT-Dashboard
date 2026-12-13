@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn(), earningsChangedAt: vi.fn(() => 0), onEarningsChanged: vi.fn(() => () => {}) }))
 import { earningsChangedAt, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
-import useEarningsIntel, { withFlash } from './useEarningsIntel'
+import useEarningsIntel, { withFiled, withFlash } from './useEarningsIntel'
 
 const rec = (n, at) => ({ quarters: [{ eps_actual: n }], meta: { retrieved_at: at } })
 const wrapper = ({ children }) => <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
@@ -86,5 +86,20 @@ describe('withFlash', () => {
     expect(withFlash(intel, { fiscal_year: 2026, fiscal_quarter: 3 })).toBe(intel)
     expect(withFlash(intel, undefined)).toBe(intel)
     expect(withFlash(undefined, flash)).toBeUndefined()
+  })
+})
+
+describe('withFiled', () => {
+  const at = Date.parse('2026-12-11T21:36:26Z') / 1000          // 4:36 PM ET, Dec 11
+  const filed = { at, url: 'https://www.sec.gov/x/ex99-1.htm' }
+  it('says the company has reported until the record shows a quarter reported around the filing', () => {
+    const before = { quarters: [{ report_date: '2026-09-10' }] }
+    expect(withFiled(before, filed)).toEqual({ ...before, filed })
+    expect(withFiled({ quarters: [{ report_date: '2026-12-11' }] }, filed).filed).toBeUndefined()
+    expect(withFiled({ quarters: [{ report_date: '2026-12-08' }] }, filed).filed).toBeUndefined()   // dated the day before the filing
+    expect(withFiled({ quarters: [{ report_date: '2026-12-01' }] }, filed).filed).toEqual(filed)
+    expect(withFiled({ quarters: [{ report_date: null }] }, filed).filed).toEqual(filed)
+    expect(withFiled(before, undefined)).toBe(before)
+    expect(withFiled(undefined, filed)).toBeUndefined()
   })
 })

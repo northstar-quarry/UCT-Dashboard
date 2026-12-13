@@ -144,6 +144,16 @@ export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
 export const FEED_AT_OPEN_KEY = 'uct.deviceStore.feedAtOpen'
+/**
+ * ⭐ ONE SYMBOL'S WINDOW FROM THE EDGE (2026-12-12, piece.js; docs/charts/ROADMAP-100.md class 3). A symbol whose pack this
+ * browser does not hold (a new device before its downloads finish, ext packs removed for room or switched off) is read
+ * from the edge as one small piece (`/api/seed/v1/<build>/<tf>/sym/<s-SYMBOL>`) on the member's own read, and the leader
+ * serves it with every rule of a pack's row. '1' here: on in this browser; '0': off; anything else: PIECES_DEFAULT. Read
+ * ONCE per page load (a worker has no localStorage); only URGENT reads carry `piece: true`.
+ */
+export const PIECES_KEY = 'uct.deviceStore.piece'
+/** OFF until a sweep with the key set (and the ext packs off, `uct.deviceStore.ext` = '0') has read it clean. */
+export const PIECES_DEFAULT = false
 /** (2026-12-10) `'1'`: today's bars are kept across a page reload (lib/minuteFrames/dayKeep.js), instead of the whole day so
  *  far being read again. OFF until it has been swept. */
 export const KEEP_TODAY_KEY = 'uct.deviceStore.keepToday'
@@ -204,6 +214,14 @@ const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '
 
 const _keepToday = () => { try { return localStorage.getItem(KEEP_TODAY_KEY) === '1' } catch { return false } }
 const _feedAtOpen = () => { try { return localStorage.getItem(FEED_AT_OPEN_KEY) !== '0' } catch { return true } }
+/** This browser's piece switch (PIECES_KEY): '1' on, '0' off, anything else (or unreadable) the default. */
+export function piecesOn({ dflt = PIECES_DEFAULT, read = null } = {}) {
+  let v = null
+  try { v = read ? read(PIECES_KEY) : (globalThis.localStorage?.getItem(PIECES_KEY) ?? null) } catch { v = null }
+  if (v === '1') return true
+  if (v === '0') return false
+  return dflt === true
+}
 
 /** The page's navigation start, wall ms (the leader times its feed from it: workerCore liveTiming), or null. */
 const _openedAt = () => { try { const t = performance.timeOrigin; return Number.isFinite(t) ? Math.round(t) : null } catch { return null } }
@@ -247,6 +265,7 @@ export function createDeviceClient({
   ethHeld = noteEthHeld,
   lastInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE)),
   feedAtOpen = _feedAtOpen,
+  pieces = piecesOn,
   openedAt = _openedAt,
   diskSpace = _desktopDisk,
   skew = serverSkewMs,
@@ -266,6 +285,10 @@ export function createDeviceClient({
   try { extOff = extPacks() === false } catch { extOff = false }
   /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
   const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
+  /** `piece: true` on an URGENT read when this browser takes the edge's pieces (PIECES_KEY, read once); else nothing. */
+  let piecesWanted = false
+  try { piecesWanted = pieces() === true } catch { piecesWanted = false }
+  const PIECE = piecesWanted ? Object.freeze({ piece: true }) : Object.freeze({})
   /** `eth: true` on an ask while this device keeps the extended-hours packs (extHours.js); else nothing. */
   /** `keepToday: true` on an ask while this device keeps today's frames across a reload; else nothing. */
   const _keep = () => { try { return keepToday() === true ? { keepToday: true } : null } catch { return null } }
@@ -577,7 +600,7 @@ export function createDeviceClient({
       if (background) backgroundOut++
       // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
       // yields to it every slice and never waits on its I/O, workerCore)
-      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...(background ? {} : { urgent: true, ...PIECE }) }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -801,6 +824,8 @@ export function createDeviceClient({
      *   'no-quota'      the pack is not held for want of room    'seeding'    the pack is not held yet
      *   'gap'           held, but the minute feed has a regular-session hole today (no intraday copy is served)
      *   'ready'         held, no hole
+     *   'held:no-room'  held, but a "no room" stands for it (P5, 2026-12-12): its next build cannot land, so what it
+     *                   paints may be an older build's (before 'gap': the room is what to count)
      * Field data only: read by no decision.
      */
     dsOf(tf) {
@@ -812,6 +837,7 @@ export function createDeviceClient({
       if (f.supported === false) return 'no-opfs'
       const T = String(tf)
       if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
+      if (f.noRoom.has(T)) return 'held:no-room'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up

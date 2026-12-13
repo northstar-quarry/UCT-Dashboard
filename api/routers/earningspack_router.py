@@ -20,7 +20,7 @@ from fastapi.responses import Response
 
 from api.bars_auth import require_bars_access
 from api.middleware.auth_middleware import require_admin
-from api.services import data_sync, earnings_coverage, earnings_flash, earnings_live, earnings_pack
+from api.services import data_sync, earnings_coverage, earnings_filed, earnings_flash, earnings_live, earnings_pack
 
 router = APIRouter(prefix="/api/earningspack", tags=["earningspack"])
 
@@ -91,9 +91,11 @@ def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
 @router.get("/changed")
 def changed(since: float = 0, _access: dict = Depends(require_bars_access)):
     """{symbol: when its record was rebuilt} for every company that has reported since `since`.
-    And {symbol: preliminary quarter} for each whose result only the newswire has so far.
+    And {symbol: preliminary quarter} for each whose result only the newswire has so far, and
+    {symbol: {at, url}} for each whose earnings release the SEC has accepted (last 36 hours).
     Asked several times a minute; from memory, and almost always empty."""
-    return Response(content=json.dumps({"changed": earnings_live.changed(since), "flash": earnings_flash.current()}),
+    return Response(content=json.dumps({"changed": earnings_live.changed(since), "flash": earnings_flash.current(),
+                                        "filed": earnings_filed.waiting(earnings_live.changed_at)}),
                     media_type="application/json", headers=_NO_CACHE)
 
 
