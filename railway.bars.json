@@ -385,6 +385,7 @@
       "requirements.txt",
       "nixpacks.toml",
       "runtime.txt",
+      "railway.json",
       "railway.bars.json"
     ]
   },

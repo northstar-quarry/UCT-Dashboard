@@ -75,7 +75,9 @@ def test_the_list_holds_the_bars_stack_and_its_build_files(reach, computed):
         assert path in computed, f"{path} is something bars-api runs or reads, and the list lost it"
     for path in ("requirements.txt", "nixpacks.toml", "runtime.txt", "railway.bars.json"):
         assert path in computed
-    assert "railway.json" not in computed, "bars-api builds from railway.bars.json (railway.json's twin)"
+    assert "railway.json" in computed, (
+        "bars-api BUILDS FROM the root railway.json (Railway drops a /railway.bars.json config path), so a "
+        "change to its start command, build or health check must restart bars-api")
     assert 200 < len(reach.modules) < 800, f"{len(reach.modules)} modules: the walk changed scale, read why"
 
 
