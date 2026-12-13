@@ -18666,6 +18666,25 @@ def with_parts_left(result: Mapping[str, Any], parts: Any, missing: List[Dict[st
             **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
 
 
+def pasted_translation(words: Any, refused: Mapping[str, Any], *, revision: int,
+                       trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-13, #5163) THE ENGINE REFUSED THE MEMBER'S OWN PASTED PINE: it is answered with its PROVEN translation
+    (`pine_translate.door_answer`: each output drawn only where it equals UCT's Pine engine or TradingView, every other
+    output named), or told the translation is under way, never rewritten by a model into a script nobody proved. Only the
+    first refusal of the paste exactly as written; anything else (an edit, a script this door wrote, the switch off, a
+    translation that proved nothing) is None and the door repairs as before. Never raises."""
+    try:
+        from api.services import pine_translate
+        if code_paste.kind_of(words) != code_paste.PINE or refused.get("round") != 1:
+            return None
+        if code_paste.pine_of(words).strip() != str(refused.get("pine") or "").strip():
+            return None
+        return pine_translate.door_answer(refused["pine"], revision=revision, contract=PATCH_CONTRACT, trace=trace)
+    except Exception:                              # noqa: BLE001 -- the door goes on as before
+        logger.exception("[converse] pine translation hook failed")
+        return None
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -18924,7 +18943,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                    "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
     refused = sc.script_refusal(script_refusal)
     if refused is not None:
-        return script(refused)
+        proven = pasted_translation(words, refused, revision=revision, trace=trace)
+        return proven if proven is not None else script(refused)
     # ⭐ C (2026-11-25): PASTED CODE. Pine that passes the first look is the member's own script, opened with no model
     # call; any other paste (Deepvue's, or Pine the first look refuses) is written by the script turn, as a translation
     pasted = code_paste.kind_of(words)

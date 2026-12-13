@@ -146,10 +146,19 @@ def test_the_reply_names_each_proof_and_each_refusal():
     assert "Not shown, because it could not be proven equal: HTF close" in line
 
 
-def test_off_by_default_no_model_no_record(monkeypatch):
-    monkeypatch.delenv(pt.FLAG, raising=False)
+@pytest.mark.parametrize("off", ["0", "off", "false", "no"])
+def test_the_kill_switch_means_no_model_no_record(monkeypatch, off):
+    monkeypatch.setenv(pt.FLAG, off)
     assert pt.record_for(PINE) == {"status": "disabled"}
     assert pt.door_answer(PINE, revision=0, contract="c") is None
+
+
+def test_on_by_default_everything_live_prelaunch(monkeypatch):
+    """(2026-12-13, owner: every indicator feature live for everyone, with a kill switch)"""
+    monkeypatch.delenv(pt.FLAG, raising=False)
+    assert pt.enabled() is True
+    monkeypatch.setenv(pt.FLAG, "1")
+    assert pt.enabled() is True
 
 
 def test_the_door_answers_with_the_served_program(monkeypatch):
@@ -195,3 +204,67 @@ def test_reference_sets_are_three_charts_within_the_lane():
     assert all(0 < len(s["bars"]) <= pt.JS_MAX_BARS for s in sets)
     assert sets[0]["tf"] == "D" and isinstance(sets[0]["bars"][0]["t"], str)
     assert sets[2]["tf"] != "D" and isinstance(sets[2]["bars"][0]["t"], int)
+
+
+# ─── the door's hook: the engine refused the member's OWN paste (2026-12-13) ────────────────────────────────────────
+#: a paste the door detects as Pine (the paste door's own sample, `tests/test_code_paste_door.py`)
+PASTED = "//@version=5\nindicator(\"My Two EMAs\", overlay=true)\nfast = ta.ema(close, 9)\nslow = ta.ema(close, 21)\nplot(fast)\nplot(slow)\n"
+
+
+def _served_state(monkeypatch, status="served"):
+    asked = []
+    state = ({"status": "served", "hash": "h", "outputs": SERVED["outputs"], "refused": SERVED["refused"],
+              "served_source": "// served\nindicator({ name: 'Smoke' })"} if status == "served" else {"status": status})
+    monkeypatch.setattr(pt, "record_for", lambda pine: asked.append(pine) or dict(state))
+    return asked
+
+
+def _refusal(pine=PASTED, rnd=1):
+    return {"pine": pine, "errors": ["the engine does not run this script: x"], "round": rnd}
+
+
+def test_THE_HOOK_a_refused_paste_is_answered_with_its_proven_translation(monkeypatch):
+    from api.services import definition_conversation as dconv
+    asked = _served_state(monkeypatch)
+    r = dconv.pasted_translation("Add this to my chart: " + PASTED, _refusal(), revision=3, trace={})
+    assert asked == [PASTED] and r["ok"] is True and r["turn"] == "js" and r["model"] is None
+    assert r["script"]["source"].startswith("// served") and r["script"]["proven"]["outputs"] == SERVED["outputs"]
+
+
+def test_THE_HOOK_while_it_is_translated_the_member_is_told(monkeypatch):
+    from api.services import definition_conversation as dconv
+    _served_state(monkeypatch, "pending")
+    r = dconv.pasted_translation(PASTED, _refusal(), revision=3, trace={})
+    assert r["reply"] == pt.PENDING_REPLY and "script" not in r
+
+
+@pytest.mark.parametrize("words, refused", [
+    ("make me an RSI", _refusal()),                                          # not a paste
+    (PASTED, _refusal(PASTED.replace("21", "34"))),                             # a script this door rewrote, not the paste
+    (PASTED, _refusal(rnd=2)),                                                 # a later round: the repair goes on as before
+])
+def test_CONTROL_the_hook_answers_only_the_first_refusal_of_the_paste_as_written(monkeypatch, words, refused):
+    from api.services import definition_conversation as dconv
+    asked = _served_state(monkeypatch)
+    assert dconv.pasted_translation(words, refused, revision=3, trace={}) is None and asked == []
+
+
+def test_CONTROL_a_translation_that_proved_nothing_leaves_the_door_as_it_was(monkeypatch):
+    from api.services import definition_conversation as dconv
+    _served_state(monkeypatch, "refused")
+    assert dconv.pasted_translation(PASTED, _refusal(), revision=3, trace={}) is None
+
+
+def test_THE_ROUTE_the_door_asks_the_hook_before_any_model_rewrite(monkeypatch):
+    """Through the door's own routing (`_with_script_lane`, an empty bench): the refused paste never reaches the script
+    turn's rewrite when its translation is served; with the hook answering None, the rewrite runs as before."""
+    from tests.test_door_frontier_routing_gates import _bench, _answer
+    from tests.test_p2_truth_server import empty_view
+    _served_state(monkeypatch)
+    got, order = _bench(monkeypatch, _answer("unsupported", None), script_refusal=_refusal(), view_=empty_view(0),
+                        words=PASTED)
+    assert got["turn"] == "js" and got["script"]["source"].startswith("// served") and order == []
+    _served_state(monkeypatch, "refused")
+    got, order = _bench(monkeypatch, _answer("unsupported", None), script_refusal=_refusal(), view_=empty_view(0),
+                        words=PASTED)
+    assert [o[0] for o in order] == ["pine"]

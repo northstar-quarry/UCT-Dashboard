@@ -18,7 +18,7 @@ engine serves stays on the engine.
   3. THE RECORD, cached per script hash (``record_for``): the model runs once per script, never per view. It names the
      proof each served output passed, and every refused output with its reason.
 
-⛔ NOT ARMED. ``PINE_TRANSLATE_ENABLED`` unset (the default) and every entry here answers ``disabled`` without a model
+⭐ ARMED BY DEFAULT (2026-12-13). ``PINE_TRANSLATE_ENABLED=0`` is the kill switch: then every entry answers ``disabled`` without a model
 call. ⛔ The bundle is PINNED as the door's self-check is (``door_verify_engine.pin_problem``, plus the QuickJS wasm's
 sha256): a bundle built from other source is never run. ⛔ NEVER RAISES out of ``translate`` / ``record_for``.
 ⛔ The member's script is stored only as its hash; the served program is the member's own derived code, kept in the
@@ -113,7 +113,9 @@ TradingView: an output that differs on any bar is not shown, so reproduce Pine's
 
 
 def enabled() -> bool:
-    return os.environ.get(FLAG, "").strip() == "1"
+    """⭐ (2026-12-13, owner: every indicator feature live for everyone, pre-launch) ON unless switched off:
+    ``PINE_TRANSLATE_ENABLED=0`` (or off/false/no) is the kill switch."""
+    return (os.environ.get(FLAG) or "1").strip().lower() not in ("0", "off", "false", "no")
 
 
 def script_hash(pine: str) -> str:
