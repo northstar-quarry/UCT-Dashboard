@@ -1,13 +1,15 @@
 // ⭐⭐ (2026-12-13, the low-end rig: the pointerdown's hidden pre-render ran as one 127-269 ms task and the click waited behind
 // it) THE PRESS'S HIDDEN PRE-RENDER HAS A BUDGET (boardVisibility PRESS_RENDER_BUDGET_MS):
 //   B1 CONTROL (fast PC): draws under the budget change nothing: every press draws, an aimed layer's change runs after the frame
-//   B2 over budget: a press draws nothing (`pressPreRenderAllowed` false), and an aimed layer's change is NOT drawn at the
-//      frame after the press: it takes the input-quiet rules (and still runs: nothing is lost)
+//   B2a over budget: a press draws nothing (`pressPreRenderAllowed` false)
+//   B2b ...and an aimed layer's change is NOT drawn at the frame after the press: it takes the input-quiet rules (and still
+//      runs: nothing is lost)
 //   B3 an over-budget page draws at one press per PRESS_RENDER_REPROBE_MS, and a fast sample brings it back
 //   B4 the median decides: one slow draw among fast ones changes nothing; fewer than PRESS_RENDER_MIN_SAMPLES decide nothing;
 //      a draw that drew nothing (< PRESS_RENDER_NOOP_MS) is no sample
 //   B5 `timePressRender` times its function (and returns its result), and the stats are on the page (window.__uctPressRender)
-// Mutation proof: the budget check in forwardWhileCurrent removed -> B2 red; `pressPreRenderAllowed` always true -> B2, B3 red.
+// Mutation proof (remote runs): `pressPreRenderAllowed` always true -> B2a, B3 red; the budget check in forwardWhileCurrent
+// removed -> B2b red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   createBoardVisibility, forwardWhileCurrent, noteBoardInput, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests,
@@ -45,11 +47,15 @@ describe('the press pre-render budget', () => {
     f.stop()
   })
 
-  it('B2 over budget: the press draws nothing, and an aimed change waits for input quiet (then still runs)', async () => {
+  it('B2a over budget: a press draws nothing', () => {
     slow()
     expect(pressRenderOverBudget()).toBe(true)
     expect(pressPreRenderAllowed(), 'a press drew on an over-budget page').toBe(false)
     expect(pressRenderStats().skipped).toBe(1)
+  })
+
+  it('B2b over budget: an aimed change waits for input quiet (then still runs)', async () => {
+    slow()
     const v = aimed(1500)
     const notify = vi.fn()
     const f = forwardWhileCurrent(v, notify, undefined, { smallFromShown: () => false, idleNotify: vi.fn() })

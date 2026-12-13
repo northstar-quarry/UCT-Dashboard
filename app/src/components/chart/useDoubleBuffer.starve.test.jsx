@@ -4,12 +4,13 @@
 // issued as a transition is still uncommitted when the clock passes RETARGET_STARVE_MS (on the slow PC: every urgent update
 // restarted its render). A press rendered after that, in the same batch, reads the layers as React commits them NOW.
 //   S1 starved: the plain commit lands with the next urgent render, so a press finds the hidden layer SET to the row
-//      ('shadow-unreported': its chart has not reported yet, the flip proof is untouched), never 'shadow-other-row'
+//      ('shadow-unreported': its chart has not reported yet, the flip proof is untouched), never 'no-shadow' (the mount's
+//      layer still empty) or 'shadow-other-row'
 //   S2 CONTROL (the fast PC): a transition that commits in time changes nothing: no starve, the page stays on
 //      transitions, the front never moves
 //   S3 once a re-target starved, the page's next re-targets commit plainly at once (no second wait)
 //   S4 the stage clocks are on the page from the module's load (window.__uctDoubleBuffer.retargetLog)
-// Mutation proof: the starve timer removed -> S1 red ('shadow-other-row'); `plain` ignoring the page flag -> S3 red.
+// Mutation proof (remote run 49122375946): the starve timer disabled -> S1 red ('no-shadow'), S3 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -55,6 +56,8 @@ describe('a starved hidden re-target commits as a plain update', () => {
       vi.advanceTimersByTime(RETARGET_STARVE_MS + HIDDEN_QUIET_MS + 5)   // still uncommitted: starved
       h.rerender({ ...base(), sym: 'BBB' })                     // the press to the row ahead
     })
+    // (without the plain commit the layer is still on its old row: none at mount, 'no-shadow'; a previous row, 'shadow-other-row')
+    expect(why()['no-shadow'], `the hidden layer was not set to the row: ${JSON.stringify(why())}`).toBeUndefined()
     expect(why()['shadow-other-row'], `the hidden layer was still on the old row: ${JSON.stringify(why())}`).toBeUndefined()
     expect(why()['shadow-unreported'], JSON.stringify(why())).toBe(1)
     expect(db.doubleBufferStats().flips, 'no flip before the layer reported (the proof is unchanged)').toBe(0)
