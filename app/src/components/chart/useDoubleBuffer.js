@@ -42,7 +42,7 @@ import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, barsCurrentInRthView, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
@@ -574,7 +574,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         let need = 0
         try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
         // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
-        proved = !!now && (barsCurrentFor(now, r.bars, need) ? true : (p.d.tail && barsCurrentButTail(now, r.bars, need) ? 'tail' : false))
+        // (2026-12-13) ...or the same regular-hours view (doubleBuffer barsCurrentInRthView): its catch-up after the paint too
+        proved = !!now && (barsCurrentFor(now, r.bars, need) ? true : (p.d.tail && barsCurrentButTail(now, r.bars, need) ? 'tail'
+          : (p.d.rthView && !r.ext && barsCurrentInRthView(now, r.bars, need) ? 'tail' : false)))
       } catch { proved = false }
     }
     if (proved) handles[f].showsCurrent = proved
