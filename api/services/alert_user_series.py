@@ -485,18 +485,11 @@ def store_ticker(ticker: str) -> str:
 
 
 def cross_symbol_refusal(tickers: Sequence[str]) -> Optional[str]:
-    """⭐ PHASE 5 -- why this lane cannot supply ``tickers``, or ``None`` (it can)."""
-    if not tickers:
-        return None
-    cc = _cross_context()
-    pattern = re.compile(cc["tickerPattern"])
-    if any(not pattern.match(t) for t in tickers):
-        return OTHER_SYMBOL_UNSERVABLE
-    if any(t in set(cc["ambiguousBare"]) for t in tickers):
-        return OTHER_SYMBOL_AMBIGUOUS
-    if len({store_ticker(t) for t in tickers}) > int(cc["maxOtherSymbols"]):
-        return OTHER_SYMBOL_FAN_OUT
-    return None
+    """⭐ PHASE 5 -- why this lane cannot supply ``tickers``, or ``None`` (it can).
+    ⭐⭐ D1 (2026-12-12) answered by THE DATA REGISTRY (``data_registry.symbols_refusal_code``), the chart's own answer
+    (``engine/dataRegistry.js::symbolsRefusalCode``): the same codes, the same order."""
+    from api.services import data_registry
+    return data_registry.symbols_refusal_code(list(tickers or []))
 
 
 #: ⭐ PHASE 5 -- a SHORT-LIVED cache of another symbol's bars, so the alerts of one
@@ -612,6 +605,11 @@ def _unsupplied_reason(tree: Any, codes: Sequence[str]) -> str:
         parts.append("it reads %s, letters that also name a market index or commodity, "
                      "so which instrument it means cannot be settled"
                      % ", ".join("`sym('%s', …)`" % t for t in tickers))
+        # ⭐⭐ D1 -- an index's letters: the registry names the UCT data read that serves it and the ETF that stands in
+        from api.services import data_registry
+        named = [data_registry.index_sentence(t) for t in tickers if data_registry.index_row(t)]
+        if named:
+            parts.append(" ".join(n.rstrip(".") for n in named))
     if OTHER_SYMBOL_FAN_OUT in codes:
         parts.append("it reads %d other symbols (%s); an alert may read at most %d"
                      % (len(tickers), ", ".join(tickers), int(_cross_context()["maxOtherSymbols"])))
