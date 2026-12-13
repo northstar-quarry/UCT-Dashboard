@@ -186,6 +186,23 @@ describe('estimates and surprises on every result', () => {
 })
 
 
+describe('a company that reports every six months', () => {
+  it('names its periods halves in the menus and the growth column', async () => {
+    mockApi({ intel: payload({ period_months: 6 }) })
+    render(<DockEarnings sym="RIO" />)
+    expect(await screen.findByRole('button', { name: /Half-yearly/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Quarterly/ })).toBeNull()
+    expect(screen.getAllByText('Half')[0]).toBeInTheDocument()
+  })
+  it('a quarterly reporter keeps Quarterly', async () => {
+    mockApi({ intel: payload({}) })
+    render(<DockEarnings sym="MU" />)
+    expect(await screen.findByRole('button', { name: /Quarterly/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Half-yearly/ })).toBeNull()
+  })
+})
+
+
 describe('the SEC has the release', () => {
   const at = Date.parse('2026-12-11T21:36:26Z') / 1000
   it('says so at the top, with the release one tap away', async () => {
