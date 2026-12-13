@@ -48,7 +48,7 @@ import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
 import { createDayKeep, KEEP_FILE } from '../../lib/minuteFrames/dayKeep'
-import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, FIRST_SEED_D, IN_VIEW_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
@@ -81,8 +81,8 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * The worker entry (deviceStore.worker.js) passes it; a core made without `jitterMs` (the tests' fakes) waits nothing.
  * ⭐ ONE EXCEPTION, THE FIRST SEED OF A TIMEFRAME ON SCREEN (2026-12-04). A new browser held no device copy at all for up
  * to ten minutes (measured: zero files after 480 s on the charts page, every switch 'no-file'), the member's first
- * impression. So a timeframe a page names as on screen (the ask's `inView`), that may (tfs.FIRST_SEED_TFS: never D,
- * the ~138 MB pack this ruling was made for) and of which this browser holds NO generation, is downloaded at once,
+ * impression. So a timeframe a page names as on screen (the ask's `inView`), that may (tfs.FIRST_SEED_TFS: not D,
+ * the ~147 MB pack this ruling was made for; D's own rule is below) and of which this browser holds NO generation, is downloaded at once,
  * before the wait, one at a time in ingest order, under every rule of any other download (room, backoff, "no room").
  * A page that names one while the ingest waits out its jitter wakes it for that timeframe (no second ingest; after the
  * wait it is too late: the rest is already downloading, in order). Everything else waits as ruled: the other
@@ -104,6 +104,13 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * expired is downloaded at once when the manifest offers a DELTA from the build held (any file: D, W, M and the ext
  * packs too), and, with no delta, when its timeframe is named as on screen and may first-seed (FIRST_SEED_TFS; its ext
  * pack with it). A full D pack still waits, as ruled. A held copy that still serves waits the jitter as before.
+ * ⭐ D, ON A DEVICE THAT HOLDS NONE (2026-12-13, tfs.FIRST_SEED_D). A new device's D / W / M charts all read the network
+ * until D lands (W / M packs answer only beside it), and D waited its jitter: held at 543 s in a fresh-profile run on
+ * production, every other pack by 78 s. So D named on screen (the page names it for a D, W or M chart), with NO generation
+ * of D held, is first-seeded too: LAST, once no smaller first seed is due, and only the main pack (xD waits the jitter).
+ * While it downloads, an ask naming a smaller first seed that is due ABORTS it (`dSeed`): what arrived stays on disk
+ * (engine .prog), the small one goes, and D resumes from those bytes. So an intraday first seed never waits on D. A HELD
+ * D (any build, expired or not) waits the jitter as ruled, unless a delta from it is offered (the exception above).
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 
@@ -193,7 +200,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
   let firstWant = new Set()  // the ingest in flight: the timeframes its asks named as on screen (the first seed)
   let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
-  let lastIngest = null      // the last ingest's per-timeframe outcome (diagnostics: `info`)
+  let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
+  let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
@@ -430,12 +438,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return cols
   }
 
+  /** D's first seed downloading gives way to a smaller first seed now due (DOWNLOAD_JITTER_MS, D's rule): aborted, its
+   *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). */
+  function _yieldD() {
+    try { if (dSeed && !dSeed.ctl.signal.aborted && dSeed.smallDue()) dSeed.ctl.abort() } catch { /* D runs on */ }
+  }
+
   async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
     if (!engine) return { status: 'unsupported' }
-    const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
-    // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
+    const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
+    // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait,
+    // and a D first seed downloading yields to a smaller one now due: _yieldD)
     if (ingesting && eth === true && !ethManifest) ethNext = true   // (never dropped until the next re-check, half an hour on)
-    if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
+    if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() } return { status: 'running' } }
     if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth }
     // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
     const firstEth = eth && !ethManifest
@@ -445,7 +460,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (engine.ingestBlocked()) {
       try { await engine.recheckRoom() } catch { /* the marker stands */ }
       if (!engine) return { status: 'unsupported' }
-      if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
+      if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() } return { status: 'running' } }
     }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
@@ -468,29 +483,50 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
       const first = []
       const tried = new Set()
+      /** The slots to first-seed now, D's own rule aside (`held`: engine.info()). */
+      const smallFirst = (held) => {
+        const only = []
+        for (const tf of held ? FIRST_SEED_TFS : []) {
+          if (!firstWant.has(tf) || !manifest.tfs[tf]) continue
+          if (!tried.has(tf) && !held.tfs[tf]) only.push(tf)
+          // ...and its ext pack, of which no generation is held (the engine downloads it only beside this build's main)
+          const x = extSlot(tf)
+          if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
+        }
+        // ...and each held file that no longer serves (the second exception above)
+        for (const slot of held ? engine.due(manifest, { ext: useExt }) : []) {
+          if (tried.has(slot) || only.includes(slot) || !engine.expired(slot)) continue
+          const x = isExtSlot(slot)
+          const tf = tfOfSlot(slot)
+          const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
+          const byDelta = !!delta && typeof delta === 'object' && delta.base === engine.buildOf(tf, x)
+          if (byDelta || (firstWant.has(tf) && FIRST_SEED_TFS.includes(tf))) only.push(slot)
+        }
+        return only
+      }
       const seedFirst = async () => {
         for (;;) {
           const held = engine ? engine.info() : null
-          const only = []
-          for (const tf of held ? FIRST_SEED_TFS : []) {
-            if (!firstWant.has(tf) || !manifest.tfs[tf]) continue
-            if (!tried.has(tf) && !held.tfs[tf]) only.push(tf)
-            // ...and its ext pack, of which no generation is held (the engine downloads it only beside this build's main)
-            const x = extSlot(tf)
-            if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
+          if (!held) return
+          const only = smallFirst(held)
+          if (only.length) {
+            for (const slot of only) tried.add(slot)
+            first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
+            _startFeedWhenQuiet()
+            continue
           }
-          // ...and each held file that no longer serves (the second exception above)
-          for (const slot of held ? engine.due(manifest, { ext: useExt }) : []) {
-            if (tried.has(slot) || only.includes(slot) || !engine.expired(slot)) continue
-            const x = isExtSlot(slot)
-            const tf = tfOfSlot(slot)
-            const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
-            const byDelta = !!delta && typeof delta === 'object' && delta.base === engine.buildOf(tf, x)
-            if (byDelta || (firstWant.has(tf) && FIRST_SEED_TFS.includes(tf))) only.push(slot)
-          }
-          if (!only.length) return
-          for (const slot of only) tried.add(slot)
-          first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
+          // ⭐ D, LAST (tfs.FIRST_SEED_D): named on screen, NO generation of it held, nothing smaller due. Main pack only.
+          const D = FIRST_SEED_D
+          if (!firstWant.has(D) || tried.has(D) || held.tfs[D] || !manifest.tfs[D]) return
+          tried.add(D)
+          const ctl = typeof AbortController === 'function' ? new AbortController() : null
+          // (an ask naming a smaller first seed that is due aborts it: _yieldD)
+          dSeed = ctl ? { ctl, smallDue: () => { const h = engine ? engine.info() : null; return !!h && smallFirst(h).length > 0 } } : null
+          let out
+          try { out = await engine.ingestAll(manifest, { base: manifestUrl, only: [D], ext: useExt, ...(ctl ? { signal: ctl.signal } : {}) }) } finally { dSeed = null }
+          // yielded: its bytes stay on disk (engine .prog); the smaller ones go, then D again, resuming from them
+          if (ctl?.signal.aborted && !out.some((r) => r?.tf === D && r.status === 'ingested')) { tried.delete(D); continue }
+          first.push(...out)
           _startFeedWhenQuiet()
         }
       }
