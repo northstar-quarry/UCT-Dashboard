@@ -224,7 +224,7 @@ export const HYDRATE_WAIT_MS = 120
 export const INTENT_HYDRATE_RACE_MS = 60
 /** How long the newest typed text's intraday key is held at most (`_holdTyped`): the typed name's own life
  *  (components/chart/neighborFrames TYPED_NEXT_MS), so a search left open does not pin it for good. */
-export const TYPED_HOLD_MS = 15_000
+export const HOLD_TYPED_KEY_MS = 15_000
 /** How long a list selection must rest before the hold deepens the next rows (createNeighborHold
  *  `deep`). Past the chart's own DEEP_ARM_MS (250) and its first window, so the visible chart's
  *  deep history always goes first. */
@@ -567,7 +567,7 @@ export function createPrefetch(o = {}) {
   }
   let typed = null   // { key, ctl, kept }
   // ⭐⭐ (2026-12-13, 8 linked charts, typed Enter: every pane refused 'shadow-other-row') THE NEWEST TYPED TEXT'S KEY IS
-  // HELD (a registry pin) from its warm until the next text's, or TYPED_HOLD_MS. On a board whose shown and hidden charts
+  // HELD (a registry pin) from its warm until the next text's, or HOLD_TYPED_KEY_MS. On a board whose shown and hidden charts
   // hold more bars than the registry's budget (8 linked charts and their shadows: lib/barBudget.js sizes it for a 2-chart
   // board), an idle entry is evicted at the next release, and the warm's own read pin (_hydrate) WAS that release: the key
   // the warm had just answered 'cache' for was gone before the chart asked for its rows. The chart's `covers()`
@@ -591,7 +591,7 @@ export function createPrefetch(o = {}) {
         if (typedHold && typedHold.end === end) typedHold = null
         S().registry.release(key, { soon: true })
       }
-      timer = setTimeout(end, TYPED_HOLD_MS)
+      timer = setTimeout(end, HOLD_TYPED_KEY_MS)
       typedHold = { key, end }
     }
     if (was) was.end()

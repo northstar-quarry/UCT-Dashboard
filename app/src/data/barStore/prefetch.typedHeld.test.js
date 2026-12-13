@@ -77,12 +77,12 @@ describe('the typed text\'s key, held', () => {
 
   it('H3 the hold has a backstop: a search left open does not pin the key for good', async () => {
     const w = await boot()
-    const { TYPED_HOLD_MS } = await import('./prefetch')
+    const { HOLD_TYPED_KEY_MS } = await import('./prefetch')
     await w.known('LOC')
     await w.idb.idbPutMonotonic('LOC', '5', w.rows())
     await expect(w.pf.warmTypedSymbol('LOC', '5')).resolves.toBe('cache')
     expect(w.registry.refs(w.k('LOC', '5'))).toBe(1)
-    await vi.advanceTimersByTimeAsync(TYPED_HOLD_MS + 10)
+    await vi.advanceTimersByTimeAsync(HOLD_TYPED_KEY_MS + 10)
     expect(w.registry.refs(w.k('LOC', '5'))).toBe(0)
   })
 })
