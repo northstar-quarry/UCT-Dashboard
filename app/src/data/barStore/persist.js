@@ -627,18 +627,41 @@ export function createPersist({
    * it, oldest first: {at, why, vouched, through, last, tail, dev}. why: 'joined' | a rule of _joinRefused ('answered' |
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
    * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
-   * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
+   * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out) |
+   * 'replaced:<source>/<invalidatedFor>' (2026-12-13: a saved copy's dispatch took the key from the device copy; `saved`, _savedOf). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
   const trail = DEV && deviceDiagOn() ? new Map() : null
-  const _note = (key, why, got = null, before = null, vouched = false) => {
+  const _note = (key, why, got = null, before = null, vouched = false, saved = null) => {
     if (!trail) return
     const list = trail.get(key) || []
     trail.delete(key)
-    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null })
+    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null, ...(saved ? { saved } : {}) })
     if (list.length > 6) list.shift()
     trail.set(key, list)
     if (trail.size > 300) trail.delete(trail.keys().next().value)
+  }
+  /**
+   * (2026-12-13, diagnostics) WHAT A SAVED COPY IS, on the note that names it (`saved`): where its rows start and end, how
+   * many, its stamp (cacheKey / historyRev / completeThrough), its sealed spans ([count, first start, last end]) and its own
+   * forming bar ({t, src}), its source, and whether the device's rows are still in it (`deviceRows`: a join keeps them). The 12-12 extended-hours sweeps: 54 typed switches whose device copy joined,
+   * then lost the key to a saved copy ('stamped') that ended on the same row; no rail made from what the trail said
+   * reproduces it. Null without a tester's trail. Decides nothing.
+   */
+  const _savedOf = (s) => {
+    if (!trail || !s) return null
+    const sp = s.sealedSpans && s.sealedSpans.length ? s.sealedSpans : null
+    return { source: s.source ?? null, deviceRows: s.deviceRows === true, first: s.bars?.length ? s.bars[0].t : null, last: s.bars?.length ? s.bars[s.bars.length - 1].t : null,
+      n: s.bars?.length ?? 0, cacheKey: s.cacheKey ?? null, historyRev: s.historyRev ?? null, completeThrough: s.completeThrough ?? null,
+      sealed: sp ? [sp.length, sp[0][0], sp[sp.length - 1][1]] : null, forming: s.developing ? { t: s.developing.t, src: s.developing.src ?? null } : null }
+  }
+  /** (diagnostics) A saved copy's dispatch (`kind`: 'mem' | 'idb') took away a key the DEVICE copy held: noted as
+   *  `replaced:<source>/<invalidatedFor>`, with what the key holds now (`saved`). */
+  const _noteReplaced = (key, before, kind) => {
+    if (!trail || !before || before.source !== 'device' || before.restSeen) return
+    const after = registry.peek(key)
+    if (!after || after === before || after.source === 'device') return
+    _note(key, `replaced:${after.source ?? kind}/${after.invalidatedFor ?? '-'}`, null, before, false, _savedOf(after))
   }
   /** key → `through` (unix s) of the device copy the entry holds: how far it is complete (deviceStore
    *  fresh.js / prefetch.devicePaints read it). Bounded, oldest out. */
@@ -743,7 +766,7 @@ export function createPersist({
     // (_savedHeld), asked again now: a chart that subscribed while the read was out keeps its first paint
     if (vouched && !_deviceMay(before) && !_savedHeld(before)) { _note(key, 'shown', got, before, vouched); return false }
     const refused = _joinRefused(before, p, got, ownDev, vouched)
-    if (refused) { _note(key, refused, got, before, vouched); return false }
+    if (refused) { _note(key, refused, got, before, vouched, refused === 'stamped' ? _savedOf(before) : null); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -1056,7 +1079,9 @@ export function createPersist({
         // reducer ingestRows): applied once, not again
         if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
           const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+          const was = trail ? registry.peek(key) : null
           registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
+          _noteReplaced(key, was, 'mem')
           const n = _memAppliedOf(key, m) + 1
           _memApplied.delete(key)
           _memApplied.set(key, { tok: _memTok(m), n })
@@ -1192,7 +1217,10 @@ export function createPersist({
         // (held0 is read after the rows were built ahead: the entry as the dispatch would find it)
         const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
           && !(tail.history_rev > held0.historyRev)
-        if (!overWm) registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+        if (!overWm) {
+          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
+          _noteReplaced(key, held0, 'idb')
+        }
         // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
         // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
         // OWN stamp and envelope, never now (every age rule still judges it by its write

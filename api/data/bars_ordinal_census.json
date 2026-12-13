@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 64,
+    "positional_count": 65,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -35,6 +35,7 @@
       "api/services/discord_render/symbols.py",
       "api/services/ffseed_intraday.py",
       "api/services/ffseed_onemin.py",
+      "api/services/ffseed_preopen.py",
       "api/services/fundamentals_pit/beta_store.py",
       "api/services/indicator_alert_evaluator.py",
       "api/services/intraday_gap_audit.py",
@@ -454,6 +455,27 @@
       "evidence": {
         "pattern": "int-subscript",
         "index": 0
+      }
+    },
+    "api/services/ffseed_preopen.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 5
       }
     },
     "api/services/fundamentals_pit/beta_store.py": {

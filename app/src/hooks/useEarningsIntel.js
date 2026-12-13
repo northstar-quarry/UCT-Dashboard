@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { sectionFetcher } from '../components/research/sections/sectionFetch'
-import { earningsChangedAt, earningsFlash, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
+import { earningsChangedAt, earningsFiled, earningsFlash, newerEarnings, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
 
 export const earningsIntelKey = (sym) => sym ? `/api/earnings-intel/${encodeURIComponent(sym)}` : null
 
@@ -13,6 +13,20 @@ export function withFlash(intel, flash) {
   const there = (intel.quarters || []).some(q => q.fiscal_year === flash.fiscal_year
     && q.fiscal_quarter === flash.fiscal_quarter)
   return there ? intel : { ...intel, flash }
+}
+
+const DAY_MS = 86400000
+
+/** `intel` carrying the SEC's word that the company has reported as `filed` ({at, url}), unless the
+ *  record already shows a quarter reported within four days of the filing (it has the result). */
+export function withFiled(intel, filed) {
+  if (!intel || !filed?.at) return intel
+  const at = filed.at * 1000
+  const there = (intel.quarters || []).some(q => {
+    const d = Date.parse(String(q.report_date || '').slice(0, 10))
+    return Number.isFinite(d) && d >= at - 4 * DAY_MS
+  })
+  return there ? intel : { ...intel, filed }
 }
 
 /**
@@ -40,6 +54,8 @@ export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {})
   // Seconds after a report only the newswire has it. It stands beside the record, never in it,
   // and gives way the moment the record carries that quarter itself.
   const flash = useSyncExternalStore(onEarningsChanged, () => earningsFlash(sym))
-  const shown = useMemo(() => withFlash(intel, flash), [intel, flash])
+  // Before that, the SEC's feed says it has reported, and where the release is.
+  const filed = useSyncExternalStore(onEarningsChanged, () => earningsFiled(sym))
+  const shown = useMemo(() => withFiled(withFlash(intel, flash), filed), [intel, flash, filed])
   return { data: shown, error, isLoading: isLoading && !intel, mutate }
 }

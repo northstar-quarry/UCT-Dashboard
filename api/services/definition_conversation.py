@@ -57,6 +57,7 @@ import logging
 import math
 import os
 import re
+import sys
 import time
 import threading
 from collections import OrderedDict
@@ -16501,6 +16502,16 @@ def routes_of(trace: Any) -> Optional[str]:
         return None
 
 
+def _pod_up_s() -> Optional[int]:
+    """Whole seconds this process has been up, from `boot_probe`'s clock (imported at app start), or None where it was
+    never loaded (a test, a tool): a clock started by this call would read as a pod that just booted."""
+    probe = sys.modules.get("api.services.boot_probe")
+    try:
+        return int(probe.boot_age()) if probe is not None else None
+    except Exception:                              # noqa: BLE001 -- a count never fails a turn
+        return None
+
+
 def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              outcome: str, admin: bool, cap_usd: float,
              repair_gate: Optional[str] = None,
@@ -16508,8 +16519,13 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
              input_wrapper: Optional[str] = None,
              examples: Optional[int] = None, mended: Optional[str] = None,
              house: Optional[List[Dict[str, Any]]] = None, routes: Optional[str] = None,
-             times: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+             times: Optional[List[Dict[str, Any]]] = None,
+             turn_s: Optional[float] = None) -> Dict[str, Any]:
     """The turn's cost record: returned to the caller as ``usage`` and logged.
+
+    ⭐⭐ (2026-12-12, LC03's 66.9 s) ``turn_s`` is the door's own wall time for the turn and ``pod_up_s`` how long this
+    process had been up when it ended (`_pod_up_s`). What a member waited minus ``turn_s`` is time spent BEFORE the door
+    ran (a deploy swap, a booting leader, the proxy); a small ``pod_up_s`` says the turn ran on a pod still booting.
 
     ⭐⭐ (2026-12-10) ``house`` is the turn's HOUSE calls (`door_spec.house_calls`: the intent spec, behind DOOR_SPEC):
     UCT checking its own work, never charged to the member. They are LISTED (``calls`` counts them, ``per_call`` holds
@@ -16544,6 +16560,8 @@ def _account(user_id: Any, conversation_id: Any, calls: List[Dict[str, Any]], *,
         "conversation": None,
         # ⭐ (2026-12-12) what each request really took, in seconds, the cut ones included (`door_call_times`)
         "call_times": [dict(t) for t in times or []],
+        "turn_s": round(float(turn_s), 1) if isinstance(turn_s, (int, float)) and math.isfinite(turn_s) else None,
+        "pod_up_s": _pod_up_s(),
     }
     if house:
         usage["house_calls"] = len(house)
@@ -16844,7 +16862,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                    browser_codes=trace.get("browser_codes"),
                                    input_wrapper=trace.get("input_wrapper"),
                                    examples=trace.get("examples"), mended=trace.get("mended"), routes=routes_of(trace),
-                                   house=door_spec.house_calls(spec_handle), times=_as_it_stood(times))
+                                   house=door_spec.house_calls(spec_handle), times=_as_it_stood(times),
+                                   turn_s=latency_ms / 1000.0)
     except Exception:                              # noqa: BLE001 -- telemetry never breaks a turn
         logger.exception("[converse] usage accounting failed")
     # ⭐⭐ (2026-12-11, picture round 6) what the picture review did, in counts and scores only (never a picture, never

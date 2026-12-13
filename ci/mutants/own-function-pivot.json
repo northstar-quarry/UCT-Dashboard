@@ -24,8 +24,8 @@
    "id": "OP3",
    "mutant": "a script's own function called cross counts as Pine's (the bare v4 spelling)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "(!fnByName.has(v) && OWN_FN_WRONG.has(`ta.${v}`))",
-   "to": "OWN_FN_WRONG.has(`ta.${v}`)",
+   "from": "(!fnByName.has(v) && (OWN_FN_WRONG.has(`ta.${v}`) || OWN_FN_UNCAPTURED.has(`ta.${v}`)))",
+   "to": "(OWN_FN_WRONG.has(`ta.${v}`) || OWN_FN_UNCAPTURED.has(`ta.${v}`))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionPivotInAnIf.test.js",
    "expectRed": "called `cross` is its own"
   }

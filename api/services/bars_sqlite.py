@@ -453,6 +453,16 @@ def init_db() -> None:
 #   proof_floor       unix seconds: a DELETE of the series' rows invalidates every proof
 #                     taken before it (verified_through is cleared and a late flush of an
 #                     older proof is refused).
+#   verified_checked_at  unix seconds: WHEN the proof in verified_through was asked. ⛔ A proof
+#                     is void when its ASK predates the floor, never because of the instant it
+#                     proves through (the seal's rule, `_seal_state`). Since review #2732
+#                     (2026-11-25) a proof reaches only as far as the provider had PUBLISHED
+#                     (`bars_fetch._heal_intraday_tail`), so after a session closes every proof
+#                     of it is the session's end however late it was asked: judged by that value,
+#                     a delete made after the close voided every later re-ask too, and a quiet
+#                     name read `unverified` (and was re-asked every cooldown) until the next
+#                     session (AEHR 5m, Saturday 2026-12-12). NULL = a proof stored before this
+#                     column: judged by its value, as it always was.
 #
 # ⛔ ONE WRITER RULE. Row writers go through `bump_series_revs` inside their own
 # transaction; wholesale writers (snapshot install, bulk heals that delete across
@@ -475,6 +485,7 @@ _META_DDL = (
     " adj_basis TEXT,"
     " history_changed_from INTEGER,"
     " history_changed_since INTEGER,"
+    " verified_checked_at REAL,"
     " PRIMARY KEY (ticker, tf)) WITHOUT ROWID",
     "CREATE TABLE IF NOT EXISTS store_meta (k TEXT PRIMARY KEY, v REAL)",
 )
@@ -512,12 +523,24 @@ _REV_DELETE_UPSERT_SQL = (
     " WHEN excluded.unsealed_from IS NULL THEN series_meta.unsealed_from "
     " WHEN series_meta.unsealed_from IS NULL THEN excluded.unsealed_from "
     " ELSE min(series_meta.unsealed_from, excluded.unsealed_from) END")
+#: A proof (through, checked_at) against the floor it must postdate: the series' own and the store's (`:sf`).
+#: Refused when its ASK predates the floor; it REPLACES a stored proof the floor has voided (a lower value
+#: included: what was proven before a delete is not proven now); otherwise both are max()-merged.
+_VERIFIED_FLOOR = "max(COALESCE(series_meta.proof_floor, 0), :sf)"
+_VERIFIED_NEW_VOID = f"excluded.verified_checked_at <= {_VERIFIED_FLOOR}"
+_VERIFIED_OLD_VOID = ("series_meta.verified_through IS NULL OR COALESCE(series_meta.verified_checked_at, "
+                      f"series_meta.verified_through) <= {_VERIFIED_FLOOR}")
 _VERIFIED_UPSERT_SQL = (
-    "INSERT INTO series_meta(ticker, tf, rev, verified_through) VALUES (?, ?, 0, ?) "
+    "INSERT INTO series_meta(ticker, tf, rev, verified_through, verified_checked_at) VALUES (:t, :tf, 0, :vt, :ck) "
     "ON CONFLICT(ticker, tf) DO UPDATE SET verified_through = CASE "
-    " WHEN excluded.verified_through <= COALESCE(series_meta.proof_floor, 0) "
-    "   THEN series_meta.verified_through "
-    " ELSE max(COALESCE(series_meta.verified_through, 0), excluded.verified_through) END")
+    f" WHEN {_VERIFIED_NEW_VOID} THEN series_meta.verified_through "
+    f" WHEN {_VERIFIED_OLD_VOID} THEN excluded.verified_through "
+    " ELSE max(series_meta.verified_through, excluded.verified_through) END, "
+    "verified_checked_at = CASE "
+    f" WHEN {_VERIFIED_NEW_VOID} THEN series_meta.verified_checked_at "
+    f" WHEN {_VERIFIED_OLD_VOID} THEN excluded.verified_checked_at "
+    " ELSE max(COALESCE(series_meta.verified_checked_at, series_meta.verified_through), "
+    "excluded.verified_checked_at) END")
 #: `sealed_through` (unix s): every bucket of the series that ENDED at or before it is
 #: final in this store. Advanced only by a provider answer whose rewritten window
 #: STARTS at or before the current value (a contiguous proof), to its instant minus the
@@ -664,7 +687,8 @@ def _create_meta_tables(c: sqlite3.Connection) -> None:
     for col, typ in (("sealed_through", "REAL"), ("sealed_checked_at", "REAL"),
                      ("unsealed_from", "INTEGER"), ("covered_at", "REAL"),
                      ("adj_basis", "TEXT"), ("history_changed_from", "INTEGER"),
-                     ("history_changed_since", "INTEGER"), ("history_change_kind", "TEXT")):
+                     ("history_changed_since", "INTEGER"), ("history_change_kind", "TEXT"),
+                     ("verified_checked_at", "REAL")):
         if col not in cols:
             c.execute(f"ALTER TABLE series_meta ADD COLUMN {col} {typ}")
 
@@ -1175,7 +1199,7 @@ def bump_store_floor(reason: str = "", deleted_from: int | None = None, persist:
     _ensure_meta_flusher()
 
 
-# Write-behind buffers: verified_through (TICKER, tf) -> newest checked_at, and seals
+# Write-behind buffers: verified_through (TICKER, tf) -> (through, checked_at) of the newest proof, and seals
 # (TICKER, tf) -> [(sealed, window_start, checked_at), ...] in the order they happened.
 _pending_lock = threading.Lock()
 _pending_verified: dict = {}
@@ -1281,15 +1305,25 @@ def _seal_state(row: tuple, pending, pfloor: float, glob: tuple) -> tuple:
     return state
 
 
-def record_verified(ticker: str, tf: str, checked_at: float) -> None:
-    """Queue a proof (see `_VERIFIED_UPSERT_SQL`). Readers see it at once in this
-    process (`series_meta` merges the buffer); other processes after the next flush."""
+def _merge_proof(prev, new) -> tuple:
+    """Two queued proofs of one series, (through, checked_at) each: both max()-merged (a later ask never proves less:
+    its reach is the market's publication watermark, which only grows). A delete drops the queued ones
+    (`_drop_pending_verified`), a wholesale change all of them, so the floor is judged at the flush and the read."""
+    if prev is None:
+        return new
+    return (max(prev[0], new[0]), max(prev[1], new[1]))
+
+
+def record_verified(ticker: str, tf: str, through: float, checked_at: float | None = None) -> None:
+    """Queue a proof (see `_VERIFIED_UPSERT_SQL`): the provider, asked at `checked_at`, had
+    nothing newer through `through` (None = asked at `through` itself, the old reading).
+    Readers see it at once in this process (`series_meta` merges the buffer); other
+    processes after the next flush."""
     _roles.leader_only("verified proof")
     key = (ticker.upper(), str(tf))
+    proof = (float(through), float(through if checked_at is None else max(float(checked_at), float(through))))
     with _pending_lock:
-        prev = _pending_verified.get(key)
-        if prev is None or checked_at > prev:
-            _pending_verified[key] = float(checked_at)
+        _pending_verified[key] = _merge_proof(_pending_verified.get(key), proof)
     _stamp([key])
     _bump_gen()
     _ensure_meta_flusher()
@@ -1325,8 +1359,10 @@ def flush_meta() -> int:
             _stamp_txn_all(c)
         if batch:
             _stamp_txn(c, list(batch))
+            sf = max(float(pfloor or 0.0), float(_store_floors(c)[1] or 0.0))
             c.executemany(_VERIFIED_UPSERT_SQL,
-                          [(t, tf, vt) for (t, tf), vt in batch.items()])
+                          [{"t": t, "tf": tf, "vt": vt, "ck": ck, "sf": sf}
+                           for (t, tf), (vt, ck) in batch.items()])
         if seals:
             _persist_seals(c, seals)
 
@@ -1338,7 +1374,7 @@ def flush_meta() -> int:
                 _write(c)
             except sqlite3.OperationalError as e:
                 msg = str(e).lower()
-                if "no such table" not in msg and "no column" not in msg:
+                if "no such table" not in msg and "no column" not in msg and "no such column" not in msg:
                     raise
                 c.rollback()
                 _rolled_back(c)
@@ -1362,9 +1398,8 @@ def flush_meta() -> int:
         except Exception:                                # noqa: BLE001
             pass
         with _pending_lock:
-            for k, vt in batch.items():
-                if vt > _pending_verified.get(k, 0.0):
-                    _pending_verified[k] = vt
+            for k, proof in batch.items():
+                _pending_verified[k] = _merge_proof(_pending_verified.get(k), proof)
             for k, lst in seals.items():
                 _pending_seals[k] = lst + _pending_seals.get(k, [])
         with _floor_lock:
@@ -1491,6 +1526,7 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
     answers rev 0 / no proof."""
     key = (ticker.upper(), str(tf))
     rev, hrev, vt, pfloor = 0, 0, None, _mem_floors[PROOF_FLOOR_KEY]
+    vck = None
     hrow, floor_ms = 0, 0
     adj = None
     hcf = hcs = None
@@ -1506,7 +1542,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
             row = None
             # A store installed from a snapshot that predates a column (never ALTERed on a read path): every other
             # field still reads; the basis / the changed-from pair are unknown.
-            for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+            for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind, verified_checked_at",
+                          ", adj_basis, history_changed_from, history_changed_since, history_change_kind",
                           ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
                 try:
                     row = c.execute(_META_SELECT.format(extra), key).fetchone()
@@ -1520,6 +1557,8 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
                 hcf, hcs = row[9], row[10]
             if len(row) > 11:
                 kind_col = row[11]     # (review B1 of #3435) the kind from the SAME row as the pair: never a second read
+            if len(row) > 12 and row[12] is not None:
+                vck = float(row[12])   # when the stored proof was ASKED (NULL: an older proof, judged by its value)
             rev = int(row[0] or 0)
             hrev = int(row[1] or 0)
             vt = float(row[2]) if row[2] is not None else None
@@ -1541,10 +1580,11 @@ def series_meta(ticker: str, tf: str, _conn_override=None, _row=_NO_ROW) -> dict
     with _pending_lock:
         pend = _pending_verified.get(key)
         seals = list(_pending_seals.get(key, ()))
-    if pend is not None and (vt is None or pend > vt):
-        vt = pend
-    if vt is not None and vt <= pfloor:
-        vt = None
+    # ⛔ A proof is void when its ASK predates the floor, not its value (see `verified_checked_at`): the stored one
+    # and this process's queued one are each judged so, then the newer reach wins.
+    valid = [p for p, asked in ((vt, vck if vck is not None else vt), (pend or (None, None)))
+             if p is not None and asked > pfloor]
+    vt = max(valid) if valid else None
     sealed, sealed_ck, _uns, _cov = _seal_state(seal_row, seals, pfloor, glob)
     adj_events = adj_id = None
     if adj is not None:
@@ -1585,7 +1625,8 @@ def series_meta_many(keys=None) -> dict:
     c = _conn()
     cols = "rev, history_rev, verified_through, proof_floor, sealed_through, sealed_checked_at, unsealed_from, covered_at"
     rows = None
-    for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind",
+    for extra in (", adj_basis, history_changed_from, history_changed_since, history_change_kind, verified_checked_at",
+                  ", adj_basis, history_changed_from, history_changed_since, history_change_kind",
                   ", adj_basis, history_changed_from, history_changed_since", ", adj_basis", ""):
         try:                                             # the same column fallback as series_meta's own read
             rows = c.execute(f"SELECT ticker, tf, {cols}{extra} FROM series_meta").fetchall()
@@ -4055,6 +4096,20 @@ def _grid_rows(ticker: str, tf: str, bars: list[dict], date_tf: bool) -> tuple[l
         return bars, []
 
 
+def _one_writer_yield(c, tf: str, rows: list) -> list:
+    """⭐ THE ONE WRITER'S GATE (docs/charts/one-writer.md slice 3; ONE_WRITER_YIELD, default 0: one env read and
+    nothing else). On: `one_writer.gate` drops a replacing write of a CLOSED regular-session row that bars-api INSTALLED
+    from the worker (its `one_writer_authority` marker) and keeps it as a proposal for the worker. Never raises: a
+    failing gate lets the write through (fail open), as today."""
+    if not rows or os.environ.get("ONE_WRITER_YIELD", "0").strip() != "1":
+        return rows
+    try:
+        from api.services import one_writer
+        return one_writer.gate(c, tf, rows)
+    except Exception:  # noqa: BLE001 - never stop a write over the gate
+        return rows
+
+
 def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
     """Upsert many tickers' bars of ONE timeframe in a single transaction.
 
@@ -4089,6 +4144,13 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 c = _conn()
                 began = _begin_immediate(c)              # the judgement and the write: one transaction
                 _ph.mark("begin")
+                rows = _one_writer_yield(c, tf, rows)
+                if not rows and not snapped_rows:
+                    if began:
+                        c.rollback()                     # the one writer's rows stand: release the write lock
+                        _rolled_back(c)
+                    _ph.done()
+                    return 0
                 _kinds: dict = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4415,6 +4477,13 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     if not rows and not snapped_rows:
                         if began:
                             c.rollback()                 # nothing to write: release the write lock
+                            _rolled_back(c)
+                        return 0
+                if not date_tf and on_conflict != "ignore" and rows:
+                    rows = _one_writer_yield(c, tf, rows)
+                    if not rows and not snapped_rows:
+                        if began:
+                            c.rollback()                 # the one writer's row stands: release the write lock
                             _rolled_back(c)
                         return 0
                 _kept = len(rows)

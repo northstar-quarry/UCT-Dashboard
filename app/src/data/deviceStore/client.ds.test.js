@@ -74,6 +74,15 @@ describe('client.dsOf', () => {
     c.dispose?.()
   })
 
+  it('(P5) a HELD pack whose next build cannot land for want of room is held:no-room, before gap', async () => {
+    const w = answering(() => ({ supported: true, held: ['D', '5', '15'], noRoom: ['5', 'D'], gap: true }))
+    const c = createDeviceClient({ makeWorker: () => w, afterPaint: () => {} })
+    c.start()
+    await flush()
+    expect(['5', 'D', '15', '1'].map((tf) => c.dsOf(tf))).toEqual(['held:no-room', 'held:no-room', 'gap', 'seeding'])
+    c.dispose?.()
+  })
+
   it('a read costs no worker question: the facts are asked again only once they are DS_TTL_MS old, one ask at a time', async () => {
     let t = 1_000_000
     let facts = { supported: true, held: [], noRoom: [], gap: false }

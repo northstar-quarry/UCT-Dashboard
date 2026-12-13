@@ -114,6 +114,8 @@ RAW_REQUIRED = {
                                    "volume, read from the store (apply_day)",
     "api/services/settle_share.py": "the worker writes a settled bar back with its OWN high / low on a spike-repaired "
                                     "bar, read from the store (apply_day)",
+    "api/services/ffseed_preopen.py": "the pre-open re-read compares the rows AS STORED with the vendor's answer and "
+                                      "writes the vendor's where they differ (a corrected daily would read as changed)",
 }
 #: Modules that call the door AND write the store, whose door reads are NOT written back (read for serving).
 READ_ONLY_OK = {

@@ -54,6 +54,8 @@
 //       partial generation at once (never resumed), and either refusal records "no room" for NO_ROOM_RETRY_MS: until
 //       then this browser is asked nothing (the leader does not even fetch the manifest, workerCore). One attempt per
 //       period, never a loop on a browser that cannot hold the seed (a private window, a tiny quota, a full disk).
+//       ⭐ (2026-12-12, P5) the room measured back ends a record early (_roomBack), and a DISK refusal in a browser waits
+//       6 h, 12 h, 24 h, 48 h, then NO_ROOM_RETRY_MS (DISK_REFUSAL_FIRST_RETRY_MS, per pack, reset by its next write).
 //       Any other write failure removes the partial too, without the marker.
 //       ⭐ MAIN WINS ON A REFUSED WRITE TOO (2026-12-08): a main pack (or its delta) whose write the disk refuses first
 //       removes the ext packs (_evictSide) and tries once more; only a second refusal records "no room". In a browser
@@ -98,6 +100,7 @@ import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/char
 import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
   ETH_TFS, ALL_SLOTS, ethSlot, isEthSlot, isSideSlot, packTfOf } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
+import { pieceFileOf, PIECE_TFS, PIECES_MAX, PIECES_MAX_BYTES, PIECE_TTL_MS, PIECE_WANTED } from './piece'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
@@ -131,6 +134,18 @@ export const HEADROOM_MARGIN_BYTES = 256 * 1024 * 1024
 /** M5: how long a "no room" stands before this browser tries once more. A wrong "no room" costs a member the speed
  *  feature for a few days; a wrong retry costs up to a whole pack of download and disk churn: at most ~10 a month. */
 export const NO_ROOM_RETRY_MS = 3 * 24 * 3_600_000
+/** ⭐ (2026-12-12, P5 follow-up of #5113) A DISK REFUSAL IN A BROWSER BACKS OFF BY DOUBLING, not a flat NO_ROOM_RETRY_MS:
+ *  the 1st refusal of a pack (why 'write', or 'main': an ext pack evicted for main) waits this long, each next
+ *  consecutive one twice the last (6 h, 12 h, 24 h, 48 h), capped at NO_ROOM_RETRY_MS. Counted per pack (`strikes`,
+ *  INGEST_STATE_FILE), reset by that pack's next successful write. At most one wasted download per step, and a member
+ *  whose disk was briefly full is back within hours. Only where the PC's free disk is unknown (every browser): the
+ *  desktop app's measure ends such a record (_roomBack) and it keeps the flat NO_ROOM_RETRY_MS. */
+export const DISK_REFUSAL_FIRST_RETRY_MS = 6 * 3_600_000
+/** The wait after the `strikes`-th consecutive disk refusal of a pack in a browser (DISK_REFUSAL_FIRST_RETRY_MS). */
+export function diskRefusalRetryMs(strikes) {
+  const n = Math.max(1, Math.floor(Number(strikes)) || 1)
+  return Math.min(NO_ROOM_RETRY_MS, DISK_REFUSAL_FIRST_RETRY_MS * 2 ** Math.min(n - 1, 16))
+}
 /** M5b: the free disk a download must leave, where it is known: Chrome's own `should_remain_available` (2 GiB, or 10%
  *  of a disk smaller than 20 GiB). EXT_FLOOR_EXTRA_BYTES more for an ext pack: main matters most. */
 export const DISK_FLOOR_BYTES = 2 * 1024 ** 3
@@ -187,7 +202,7 @@ function _asofMaxOf(index) {
 }
 /** Slots whose "no room" is their own record and blocks nothing else: the W / M packs, the ext and extended-hours packs. */
 const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isSideSlot(slot)
-const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
+const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {}, strikes: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
  *  out past its schedule counted from `nowMs` (this load): "no room" at most NO_ROOM_RETRY_MS, a bad pack at most its
@@ -198,6 +213,9 @@ function _stateOf(j, nowMs) {
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
   for (const [tf, p] of Object.entries(j?.packNoRoom || {})) {
     if (_ownRoom(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
+  }
+  for (const [slot, n] of Object.entries(j?.strikes || {})) {
+    if (ALL_SLOTS.includes(slot) && Number.isSafeInteger(n) && n > 0) out.strikes[slot] = n
   }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
     if (ALL_SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
@@ -307,6 +325,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   let spent = 0
   /** Diagnostics: the last room verdict ({at, slot, verdict: 'ok' | 'headroom' | 'disk-floor', ...}). */
   let lastRoom = null
+  /** Diagnostics (P5): how many times a re-check found the room back and ended a "no room" record. */
+  let roomBacks = 0
   /** ⭐ THE SPLIT GUARD (review of #2189). The seed is split-adjusted AS OF its session (`asof`); a split
    *  executing on a LATER session puts the server (and today's raw minutes) on another basis than the
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
@@ -321,6 +341,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   let wmNamed = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
+  /** (2026-12-12, piece.js) ONE symbol's window from the edge, held like a one-row pack: `${tf}|${SYM}` → the held piece
+   *  ({index, handle, ..., build, proven, splits, at}), insertion order, at most PIECES_MAX / PIECES_MAX_BYTES. Read ONLY
+   *  where no held file can answer (_lookup → _orPiece); memory only, never written to disk. */
+  const pieces = new Map()
+  let pieceBytes = 0
   /** live.js overlay of today's bars (attachLive), or null */
   let overlay = null
   /** every symbol any held timeframe file names (the overlay keeps only these), rebuilt lazily */
@@ -419,12 +444,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return !!splits && splits.session === next && today <= next
   }
   /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
-  function _basisHolds(sym, asof) {
+  function _basisHolds(sym, asof, sp = splits) {
     const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true                       // still the as-of day: the seed's own basis
     const next = nextSessionISO(asof)
-    if (!splits || splits.session !== next || today > next) return false
-    return !splits.symbols.has(sym.replace(/\./g, '-'))
+    if (!sp || sp.session !== next || today > next) return false
+    return !sp.symbols.has(sym.replace(/\./g, '-'))
   }
   /**
    * ⛔ A SEED COPY THAT STOPS BEFORE ITS AS-OF SESSION'S LAST BUCKET IS NOT COMPLETE THROUGH THAT SESSION
@@ -510,20 +535,44 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     const M = live.get(String(tf))
     const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
-    if ((!M && !X) || typeof sym !== 'string') return { out: null, why: 'no-file' }
+    if ((!M && !X) || typeof sym !== 'string') return _orPiece(sym, tf, 'no-file')
     const inMain = M ? _rowName(M, sym) : null
     if (inMain != null) return _serve(M, inMain, tf)
     const inExt = X ? _rowName(X, sym) : null
-    if (inExt == null) return { out: null, why: X || !ext || !EXT_TFS.includes(String(tf)) ? 'missing' : 'no-ext-file' }
+    if (inExt == null) return _orPiece(sym, tf, X ? 'missing' : !ext || !EXT_TFS.includes(String(tf)) ? 'missing-ext-off' : 'no-ext-file')
     const r = _serve(X, inExt, tf)
     if (r.out) r.out.ext = true
     return { out: r.out, why: `ext:${r.why}` }
   }
-  /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`), and the rule that decided it. */
+  /** The held piece of `sym` at `tf` (piece.js), while it is younger than PIECE_TTL_MS; else null. */
+  function _pieceOf(sym, tf) {
+    if (!pieces.size || typeof sym !== 'string') return null
+    const P = pieces.get(`${tf}|${sym.toUpperCase()}`)
+    return P && now() - P.at < PIECE_TTL_MS ? P : null
+  }
+  /**
+   * ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE, WHEN ONE IS HELD (2026-12-12, piece.js). `why` is the held files' answer:
+   * 'no-file' (no file of `tf` held), 'no-ext-file' (the main pack lacks the symbol and no ext pack of `tf` is held) or
+   * 'missing-ext-off' (the same, the page's ext packs switched off: it reads 'missing', as before). A HELD ext pack that
+   * lacks the symbol ('missing') is the build's own word that it is not published: never a piece. The piece is served by
+   * `_serve`, every rule of a held pack's row included; the answer is marked `piece` (and `ext` when it came from the ext
+   * pack), carries the piece's build, and its rule reads 'piece:<rule>'.
+   */
+  function _orPiece(sym, tf, why) {
+    const held = why === 'missing-ext-off' ? 'missing' : why
+    if (why === 'missing' || !PIECE_TFS.includes(String(tf))) return { out: null, why: held }
+    const P = _pieceOf(sym, String(tf))
+    if (!P) return { out: null, why: held }
+    const r = _serve(P, P.sym, String(tf))
+    if (r.out) { r.out.piece = true; r.out.build = P.build; if (P.pack === 'ext') r.out.ext = true }
+    return { out: r.out, why: `piece:${r.why}` }
+  }
+  /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`, or a held piece), and the rule that decided
+   *  it. A piece carries its own manifest's next-session split list (`L.splits`); a pack reads the engine's. */
   function _serve(L, S, tf) {
     const i = L.index.row.get(S)
     const asof = isoOfYmd(L.index.asof[i])
-    if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
+    if (!_basisHolds(S, asof, L.splits === undefined ? splits : L.splits)) return { out: null, why: 'split' }
     let seed
     try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
     if (!seed) return { out: null, why: 'bad' }
@@ -838,6 +887,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { status: 'no-room', ...n }
     },
 
+    /** P5 (_roomBack): the "no room" records whose room is back go, measured now (no network). True when one went.
+     *  workerCore asks it before a manifest (re-)check the marker would stop. */
+    recheckRoom() { return _recheckRoom() },
+
     /** Diagnostics: the M5 / M7 records (a copy). */
     ingestState() { return JSON.parse(JSON.stringify(state)) },
 
@@ -869,6 +922,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // ⛔ a browser never tells a page the disk's free space (M5b): `disk` null says exactly that
         diskKnown: !!d,
         lastRoom: lastRoom ? { ...lastRoom } : null,
+        roomBacks,
         noRoom: state.noRoom ? { ...state.noRoom } : null,
         packNoRoom: JSON.parse(JSON.stringify(state.packNoRoom || {})),
       }
@@ -912,6 +966,39 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const L = live.get(String(tf)) || live.get(DERIVED_TFS[tf])
       return !!L && typeof sym === 'string' && L.index.row.has(sym.toUpperCase())
     },
+    /**
+     * (2026-12-12, piece.js) Hold ONE symbol's window from the edge: `entry` the piece's X-Ffseed-Entry header, `body` its
+     * bytes, `proven` the manifest's `complete.proven` for the pack it came from, `splits` that manifest's next-session list
+     * (none: no copy past the piece's as-of day, the split guard's fail-closed rule). True when held. A read consults it
+     * only where no held file can answer (_orPiece), so it never stands over a pack's row.
+     */
+    holdPiece(tf, sym, { entry, body, proven = false, splits: sp = null } = {}) {
+      const P = pieceFileOf(tf, sym, { entry, body, proven })
+      if (!P) return false
+      P.splits = _splitsOf({ splits: sp })
+      P.at = now()
+      const k = `${P.tf}|${P.sym}`
+      const old = pieces.get(k)
+      if (old) { pieces.delete(k); pieceBytes -= old.bytes }
+      pieces.set(k, P)
+      pieceBytes += P.bytes
+      while (pieces.size > PIECES_MAX || (pieceBytes > PIECES_MAX_BYTES && pieces.size > 1)) {
+        const [k0, P0] = pieces.entries().next().value
+        pieces.delete(k0)
+        pieceBytes -= P0.bytes
+      }
+      return true
+    },
+    /** Would a read of `sym` at `tf` take a piece: no held file can answer it ('no-file', 'no-ext-file', or the page's ext
+     *  packs off) and no fresh piece of it is held? A held ext pack that lacks it: no. */
+    pieceWanted(sym, tf, { ext = true } = {}) {
+      if (typeof sym !== 'string' || !PIECE_TFS.includes(String(tf)) || _pieceOf(sym, String(tf))) return false
+      const r = _lookup(sym, String(tf), { ext })
+      if (r.out) return false
+      return PIECE_WANTED.includes(r.why) || (r.why === 'missing' && !(ext && live.get(extSlot(tf))) && !live.get(String(tf))?.index.row.has(sym.toUpperCase()))
+    },
+    /** Diagnostics: the pieces held now. */
+    piecesHeld() { return pieces.size },
     buildOf(tf, ext = false) { return (ext ? live.get(extSlot(tf)) : (live.get(String(tf)) || live.get(DERIVED_TFS[tf])))?.build ?? null },
     info() {
       // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)
@@ -949,8 +1036,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  rule. `ext` false: no ext pack is asked for or removed (a page's measurement switch). */
     async ingestAll(manifest, { signal = null, base = null, only = null, ext = true } = {}) {
       await api.open()
+      if (api.ingestBlocked()) await _recheckRoom()      // P5: unless the room is back
       const blocked = api.ingestBlocked()
-      if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
+      if (blocked) return [blocked]                       // M5: nothing at all until the marker expires (or the room is back)
       // M5b: the PC's free disk is already under the main floor: the ext packs go first, main stays
       const d = _diskNow()
       if (d && d.free < diskFloorOf(d.total)) {
@@ -1057,9 +1145,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     for (const slot of ALL_SLOTS) {
       if (!which(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
-      spent -= Number(live.get(slot)?.bytes) || 0   // M5b: what a held pack gave back to the disk
+      const held = Number(live.get(slot)?.bytes) || 0
+      spent -= held   // M5b: what a held pack gave back to the disk
       await _dropSlot(slot)
-      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
+      const d = _diskNow()
+      const strikes = d ? 0 : _strike(slot)   // (a browser: the doubling backoff, DISK_REFUSAL_FIRST_RETRY_MS)
+      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + (strikes ? diskRefusalRetryMs(strikes) : NO_ROOM_RETRY_MS), tf: slot, why: 'main', for: forTf,
+        ...(held ? { bytes: held } : {}), ...(d ? { diskFree: d.free } : {}), ...(strikes ? { strikes } : {}) } }
       any = true
     }
     if (any) await _saveState()
@@ -1102,9 +1194,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const at = now()
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
     const own = _ownRoom(tf)
-    const until = at + NO_ROOM_RETRY_MS
-    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: { at, until, tf, why, ...extra } }
-    else state.noRoom = { at, until, tf, why, ...extra }
+    // (P5) the PC's free disk as known at the refusal, where it is (the desktop app): _roomBack asks it to have grown
+    const d = _diskNow()
+    // ...and where it is not, a DISK refusal backs off by doubling (DISK_REFUSAL_FIRST_RETRY_MS)
+    const strikes = why === 'write' && !d ? _strike(tf) : 0
+    const until = at + (strikes ? diskRefusalRetryMs(strikes) : NO_ROOM_RETRY_MS)
+    const rec = { at, until, tf, why, ...extra, ...(d ? { diskFree: d.free } : {}), ...(strikes ? { strikes } : {}) }
+    if (own) state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
+    else state.noRoom = rec
     await _saveState()
     const out = { tf, status: 'no-room', why, until, ...extra }
     _fresh.add(out)
@@ -1112,7 +1209,62 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** The no-room record `_noRoom` just wrote for `tf` goes (a main pack that found room after _evictSide). */
   function _clearNoRoom(tf) {
+    // (the refusal it undoes is not one more strike: the retry's own refusal counts instead)
+    const n = state.strikes?.[tf]
+    if (n) { const s = { ...state.strikes }; if (n > 1) s[tf] = n - 1; else delete s[tf]; state.strikes = s }
     if (_ownRoom(tf)) { if (state.packNoRoom?.[tf]) { const p = { ...state.packNoRoom }; delete p[tf]; state.packNoRoom = p } } else state.noRoom = null
+  }
+  /** ⭐ (2026-12-12, ROADMAP-100 section 4 P5) A "NO ROOM" ENDS WHEN THE ROOM IS BACK, NOT DAYS LATER. Is the room that
+   *  refused the record `rec` (of `slot`) there now? Asked by recheckRoom, at each manifest (re-)check that a record would
+   *  stop: the free-space measure only (no network, no write). The record names which measure can answer:
+   *    'headroom'       the estimate refused it: the estimate now holding what it asked (`need`: the pack plus
+   *                     HEADROOM_MARGIN_BYTES) ends it. Still short, or cannot tell: the record (the backoff) holds.
+   *    'write' | 'main' the DISK refused it while the estimate said yes (Chrome's quota is not the disk, M5b), so the
+   *                     estimate can never end it (it would loop: download, refused, record). Only the PC's own free
+   *                     disk can (`setDisk`, the desktop app), measured AFTER the record, holding the pack (`bytes`; a
+   *                     record without it: HEADROOM_MARGIN_BYTES) above its floor (diskFloorOf) AND grown by the pack
+   *                     since the refusal (`diskFree`, where it was known then): a measure that said "room" while the
+   *                     disk refused never ends it alone (it would loop). In a browser (disk unknown) these keep their schedule.
+   *  The download's own room check (_room) still runs after: this only lets it ask. */
+  async function _roomBack(rec, slot) {
+    if (!rec || !(now() < rec.until)) return false
+    if (rec.why === 'headroom') {
+      if (!Number.isFinite(rec.need)) return false
+      let est = null
+      try { est = await estimate() } catch { est = null }
+      const free = Number(est?.quota) - Number(est?.usage)
+      return Number.isFinite(free) && free >= rec.need
+    }
+    if (rec.why !== 'write' && rec.why !== 'main') return false
+    const d = _diskNow()
+    if (!d || !(d.at > rec.at)) return false
+    const bytes = Number.isFinite(rec.bytes) && rec.bytes > 0 ? rec.bytes : headroomBytes
+    if (d.free - bytes < diskFloorOf(d.total, isSideSlot(slot))) return false
+    return !Number.isFinite(rec.diskFree) || d.free > rec.diskFree + bytes
+  }
+  /** P5: every standing "no room" record whose room is back (_roomBack) goes; true when one went. */
+  async function _recheckRoom() {
+    let cleared = false
+    if (state.noRoom && await _roomBack(state.noRoom, state.noRoom.tf)) { state.noRoom = null; cleared = true }
+    for (const [slot, rec] of Object.entries(state.packNoRoom || {})) {
+      if (await _roomBack(rec, slot)) { const p = { ...state.packNoRoom }; delete p[slot]; state.packNoRoom = p; cleared = true }
+    }
+    if (cleared) { roomBacks++; await _saveState() }
+    return cleared
+  }
+  /** One more consecutive disk refusal of `slot` (DISK_REFUSAL_FIRST_RETRY_MS): the count now. */
+  function _strike(slot) {
+    const n = (state.strikes?.[slot] || 0) + 1
+    state.strikes = { ...(state.strikes || {}), [slot]: n }
+    return n
+  }
+  /** `slot` wrote a pack: its consecutive disk refusals are over. */
+  async function _clearStrikes(slot) {
+    if (!state.strikes?.[slot]) return
+    const s = { ...state.strikes }
+    delete s[slot]
+    state.strikes = s
+    await _saveState()
   }
   const _isBusy = () => { try { return busy() === true } catch { return false } }
   /** M5b: the PC's free disk now, as far as this engine knows it (the host's measure less what it let downloads write). */
@@ -1215,6 +1367,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
     // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
     if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
+    if (api.ingestBlocked(tf)) await _recheckRoom()    // P5: a record whose room is back goes
     const blocked = api.ingestBlocked(tf)
     if (blocked) return { ...blocked, tf }
     const backoff = await _backoffFor(tf, entry)
@@ -1237,7 +1390,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     spent += want
     let r
     try { r = await _writeAny(tf, entry, cur, opts) } catch (e) { spent -= want; throw e }
-    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0 } else spent -= want
+    if (r?.status === 'ingested') { if (cur) spent -= Number(cur.bytes) || 0; await _clearStrikes(tf) } else spent -= want
     return r
   }
 
@@ -1253,7 +1406,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
           return r
         } catch (e) {
           // the disk refused the delta's generation: the full pack would not fit either (no 80 MB fallback)
-          if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+          if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
           why = `failed: ${String(e?.message || e).slice(0, 200)}`
         }
       }
@@ -1261,7 +1414,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     let r
     try { r = await _ingest(entry, opts) } catch (e) {
       // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
-      if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+      if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
       throw e
     }
     return why && r.status === 'ingested' ? { ...r, delta: why } : r
@@ -1526,7 +1679,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (h) { try { h.close() } catch { /* gone */ } h = null }
         await _removeGen(tf, gen)
         if (e?.badPack === true) await _noteBad(tf, entry, e)
-        else if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200) })
+        else if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
       }
       throw e
     } finally {

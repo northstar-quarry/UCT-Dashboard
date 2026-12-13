@@ -108,8 +108,9 @@ def freshness(day: str) -> dict:
 
 
 def board(day: str) -> dict:
-    """The report-night board for one ET day: every company that reported, when the newswire had
-    its figures (earnings_flash, kept 36 hours), when the vendor did and when the table showed them,
+    """The report-night board for one ET day: every company that reported, when the SEC accepted its
+    earnings release (earnings_filed, kept 36 hours), when the newswire had its figures (earnings_flash,
+    kept 36 hours), when the vendor did and when the table showed them,
     latest first; and the ones that are late (over LATE_S, or not in the table yet)."""
     got = snap_store.get(_FRESH, day)
     fresh = (got[0] if got and isinstance(got[0], dict) else None) or {}
@@ -123,16 +124,24 @@ def board(day: str) -> dict:
                 wire[sym] = at
     except Exception as e:  # noqa: BLE001 -- the board stands without the newswire column
         _log.debug("board newswire: %s", e)
+    sec = {}
+    try:
+        from api.services import earnings_filed
+        for sym, e in earnings_filed.current().items():
+            if datetime.fromtimestamp(e["at"], _ET).date().isoformat() == day:
+                sec[sym] = e["at"]
+    except Exception as e:  # noqa: BLE001 -- the board stands without the SEC column
+        _log.debug("board sec: %s", e)
 
     def clock(t):
         return datetime.fromtimestamp(t, _ET).strftime("%H:%M:%S") if isinstance(t, (int, float)) else None
     rows = []
-    for sym in set(fresh) | set(wire):
+    for sym in set(fresh) | set(wire) | set(sec):
         vendor, table = (fresh.get(sym) or [None, None])[:2]
         lag = round(table - vendor) if vendor is not None and table is not None else None
-        rows.append({"symbol": sym, "newswire": clock(wire.get(sym)), "vendor": clock(vendor), "table": clock(table),
+        rows.append({"symbol": sym, "sec": clock(sec.get(sym)), "newswire": clock(wire.get(sym)), "vendor": clock(vendor), "table": clock(table),
                      "lag_s": lag, "late": vendor is not None and (table is None or lag > LATE_S)})
-    rows.sort(key=lambda r: (r["vendor"] or r["newswire"] or ""), reverse=True)
+    rows.sort(key=lambda r: (r["vendor"] or r["newswire"] or r["sec"] or ""), reverse=True)
     return {"day": day, "reports": len(rows), "late": [r["symbol"] for r in rows if r["late"]], "rows": rows}
 
 
@@ -283,5 +292,7 @@ def start_in_jobs() -> None:
     from api.services import earnings_flash
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="earnings-live").start()
     threading.Thread(target=_cpu_pin.bg(earnings_flash.loop), daemon=True, name="earnings-flash").start()
+    from api.services import earnings_filed
+    threading.Thread(target=_cpu_pin.bg(earnings_filed.loop), daemon=True, name="earnings-filed").start()
     from api.services import earnings_guidance
     threading.Thread(target=_cpu_pin.bg(earnings_guidance.loop), daemon=True, name="earnings-guidance").start()
