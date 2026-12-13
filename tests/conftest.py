@@ -169,6 +169,15 @@ def _workspace_prune_inline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _door_best_of_2_off(monkeypatch):
+    """Best of two builds (`DOOR_BEST_OF_2`) and the single writer framing (`DOOR_WRITER_FRAMING`) are opt-in switches; the
+    suite runs the default door whatever the shell sets, because door tests script their model answers call by call (a
+    second parallel build would take the next one). tests/test_door_best_of_2.py turns them on for itself."""
+    monkeypatch.delenv("DOOR_BEST_OF_2", raising=False)
+    monkeypatch.delenv("DOOR_WRITER_FRAMING", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_fmp_response_cache(tmp_path, monkeypatch):
     """The on-disk FMP response cache is OFF in the suite (a stored body would answer the next test's
     mocked GET) and, if a test turns it on, points at a per-test file, never /data."""
