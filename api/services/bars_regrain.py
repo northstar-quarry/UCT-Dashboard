@@ -403,8 +403,8 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
                                     changed.append(tf)
                         if changed:
                             ish._invalidate_served_caches(sym, changed)
-                except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its rows as they are
-                    got = {"tickers": 1, "failed": 1}
+                except Exception as e:  # noqa: BLE001 - one ticker's failure leaves its other rows as they are
+                    got["failed"] = 1                    # (what it wrote before stays counted: each part is logged)
                     _log.info("[regrain] %s: %s", sym, type(e).__name__)
                 for k, v in got.items():
                     tonight[k] += v

@@ -71,11 +71,18 @@ def run(night=NIGHT):
 
 # ── 1. the write door ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_every_write_door_stores_a_new_row_at_the_grain(store):
+def test_put_bars_stores_a_new_row_at_the_grain(store):
     bs.put_bars("AAA", "5", [{"t": T, "o": 0.270001, "h": 0.43615, "l": 0.2501, "c": 0.30995, "v": 925}])
     assert held("AAA", "5")[T] == (0.27, 0.4361, 0.2501, 0.31, 925)
+
+
+def test_put_bars_many_stores_a_new_row_at_the_grain(store):
+    """The live feed's door (the sweep of 2026-12-10: 28.836561 as received)."""
     bs.put_bars_many("5", {"BBB": [{"t": T, "o": 28.840049, "h": 28.870001, "l": 28.819999, "c": 28.836561, "v": 5.7}]})
     assert held("BBB", "5")[T] == (28.84, 28.87, 28.82, 28.8366, 5)
+
+
+def test_replace_ticker_tf_rows_stores_a_new_row_at_the_grain(store):
     bs.replace_ticker_tf_rows("CCC", "5", [{"t": T, "o": 1.234567, "h": 1.30001, "l": 1.2, "c": 1.25, "v": 3}])
     assert held("CCC", "5")[T] == (1.2346, 1.3, 1.2, 1.25, 3)
 
