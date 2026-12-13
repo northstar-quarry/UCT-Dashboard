@@ -461,13 +461,13 @@ def test_an_alert_with_no_usable_time_at_all_still_mints_a_link():
 
 # ── The lifetime a dead link was minted with ───────────────────────────────
 
-def _scope():
+def _lifetime_scope():
     return fal.scope_key("NVDA", "C", 950, "2027-06-18", "2026-12-02")
 
 
-def _dead_token(ttl, age=100):
+def _lifetime_dead_token(ttl, age=100):
     import time as _t
-    return fal.mint(_scope(), now=int(_t.time()) - ttl - age, ttl=ttl)
+    return fal.mint(_lifetime_scope(), now=int(_t.time()) - ttl - age, ttl=ttl)
 
 
 def test_the_expired_lifetime_is_the_TOKENS_OWN_arithmetic():
@@ -476,17 +476,17 @@ def test_the_expired_lifetime_is_the_TOKENS_OWN_arithmetic():
     SETTING describes only what we mint NEXT. Reading the setting is how the
     expired page came to tell a 2-day link it was good for 14."""
     for ttl in (2 * 86400, 14 * 86400, 900):
-        assert fal.expired_lifetime_seconds(_dead_token(ttl), _scope()) == ttl
+        assert fal.expired_lifetime_seconds(_lifetime_dead_token(ttl), _lifetime_scope()) == ttl
 
 
 def test_the_expired_lifetime_IGNORES_the_setting_even_when_it_changes(monkeypatch):
     """⭐ The rail that would have caught the bug: move the setting, the answer
     for an already-minted link must not move with it."""
-    token = _dead_token(2 * 86400)
+    token = _lifetime_dead_token(2 * 86400)
     seen = []
     for setting in ("172800", "1209600", ""):
         monkeypatch.setenv("FLOW_ALERT_LINK_TTL_SECONDS", setting)
-        seen.append(fal.expired_lifetime_seconds(token, _scope()))
+        seen.append(fal.expired_lifetime_seconds(token, _lifetime_scope()))
     assert seen == [2 * 86400] * 3, seen
 
 
@@ -495,16 +495,16 @@ def test_the_expired_lifetime_is_NONE_unless_OURS_IN_SCOPE_and_ALREADY_DEAD():
     contract, and a LIVE token all answer nothing -- a live link has no business
     rendering expired copy, and the other two have no business being read."""
     import time as _t
-    live = fal.mint(_scope(), ttl=14 * 86400)
-    assert fal.expired_lifetime_seconds(live, _scope()) is None
-    assert fal.expired_lifetime_seconds(_dead_token(86400), "ANOTHER-CONTRACT") is None
-    assert fal.expired_lifetime_seconds("v1.not.atoken", _scope()) is None
-    assert fal.expired_lifetime_seconds(None, _scope()) is None
-    assert fal.expired_lifetime_seconds(_dead_token(86400), "") is None
+    live = fal.mint(_lifetime_scope(), ttl=14 * 86400)
+    assert fal.expired_lifetime_seconds(live, _lifetime_scope()) is None
+    assert fal.expired_lifetime_seconds(_lifetime_dead_token(86400), "ANOTHER-CONTRACT") is None
+    assert fal.expired_lifetime_seconds("v1.not.atoken", _lifetime_scope()) is None
+    assert fal.expired_lifetime_seconds(None, _lifetime_scope()) is None
+    assert fal.expired_lifetime_seconds(_lifetime_dead_token(86400), "") is None
     # ⛔ A tampered body must not answer either: the signature covers the dates.
-    good = _dead_token(86400)
+    good = _lifetime_dead_token(86400)
     v, body, sig = good.split(".")
-    assert fal.expired_lifetime_seconds(f"{v}.{body}x.{sig}", _scope()) is None
+    assert fal.expired_lifetime_seconds(f"{v}.{body}x.{sig}", _lifetime_scope()) is None
 
 
 def test_verify_STILL_WITHHOLDS_the_body_on_every_refusal_after_the_split():
@@ -513,9 +513,9 @@ def test_verify_STILL_WITHHOLDS_the_body_on_every_refusal_after_the_split():
     accident. Splitting the signature check out into `_verified_payload` moved
     that code; this proves it did not move the guarantee."""
     import time as _t
-    assert fal.verify(_dead_token(86400), _scope()) == (fal.EXPIRED, None)
-    assert fal.verify(_dead_token(86400), "ANOTHER") == (fal.SCOPE_MISMATCH, None)
-    assert fal.verify("v1.not.atoken", _scope()) == (fal.INVALID, None)
-    assert fal.verify(None, _scope()) == (fal.MISSING, None)
-    kind, body = fal.verify(fal.mint(_scope(), ttl=900), _scope())
+    assert fal.verify(_lifetime_dead_token(86400), _lifetime_scope()) == (fal.EXPIRED, None)
+    assert fal.verify(_lifetime_dead_token(86400), "ANOTHER") == (fal.SCOPE_MISMATCH, None)
+    assert fal.verify("v1.not.atoken", _lifetime_scope()) == (fal.INVALID, None)
+    assert fal.verify(None, _lifetime_scope()) == (fal.MISSING, None)
+    kind, body = fal.verify(fal.mint(_lifetime_scope(), ttl=900), _lifetime_scope())
     assert kind == fal.VALID and isinstance(body, dict), (kind, body)
