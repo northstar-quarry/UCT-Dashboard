@@ -616,6 +616,290 @@ var __parts = (function () {
   }
   return { add: add, closeMinute: closeMinute, flush: flush, forget: forget };
 })();
+// ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
+// (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
+// totals and extremes since an event, the value when an event last fired, pivot-point levels, a zigzag, ...), each one
+// TradingView's own definition, checked bar for bar against UCT's engine in 'jsLaneLibrary.test.js'. Every one is listed
+// for the writer in ONE table generated from 'helperTable.json', which that test holds equal to what this file attaches.
+// ⛔ Like '__parts', each is a NEW name on 'bar.ta', left out of Object.keys(bar.ta); a script's own name of the same
+// spelling keeps its own. Each is pure in the series' history (one forward pass, kept per argument list), never in which
+// bars it was called on, and returns null where it has no value.
+var __lib = (function () {
+  var UNITS = ["D", "W", "M", "Q", "Y"];
+  function whole(n, who, min) {
+    if (typeof n !== "number" || !(n >= min) || Math.floor(n) !== n) throw new Error("bar.ta." + who + " needs a whole number of at least " + min + ", got " + JSON.stringify(n));
+    return n;
+  }
+  function fin(v) { return typeof v === "number" && isFinite(v); }
+  /** A per-argument state caught up, bar by bar, to bar j: 'step(state, t)' answers bar t, once. */
+  function walk(key, j, init, step) {
+    var m = __memo[key];
+    if (!m) m = __memo[key] = { i: -1, vals: [], s: init() };
+    while (m.i < j) { var t = m.i + 1; m.vals[t] = step(m.s, t); m.i = t; }
+    return j >= 0 ? m.vals[j] : null;
+  }
+  function copy(o) { if (!o || typeof o !== "object") return o; var c = {}; for (var k in o) c[k] = o[k]; return c; }
+  function wmaAt(src, len, j) {
+    if (j - len + 1 < 0) return null;
+    var s = 0, d = 0;
+    for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; s += v * (k + 1); d += k + 1; }
+    return s / d;
+  }
+  // ── does an anchor restart on bar t: a New York period ('D' a session day, 'W', 'M', 'Q', 'Y'; the chart's first bar
+  // starts one) or the name of a series set with bar.set that is non-zero on the bars it restarts
+  function anchorKey(anchor, who) {
+    if (typeof anchor !== "string" || !anchor) throw new Error("bar.ta." + who + ": the anchor is 'D', 'W', 'M', 'Q', 'Y' or the name of a series set with bar.set");
+    return anchor;
+  }
+  function periodOf(unit, t) {
+    var s = __sessionAt ? __sessionAt(t) : null;
+    if (!s) return null;
+    return unit === "D" ? s.day : __PERIOD_KEYS[unit](s.day);
+  }
+  function fires(anchor, t) {
+    if (UNITS.indexOf(anchor) >= 0) return t === 0 || periodOf(anchor, t) !== periodOf(anchor, t - 1);
+    var c = __at(anchor, t);
+    return c !== null && c !== 0;
+  }
+  // ── TradingView's anchored ta.vwap, summed from each restart: null before the first restart, and a bar with no price
+  // or volume leaves no value until the next restart (Pine's na + x). The deviation is the volume-weighted one its bands use
+  function vwapAt(src, anchor, j) {
+    return walk("__vwap|" + src + "|" + anchor, j, function () { return { pv: NaN, v: NaN, ppv: NaN }; }, function (s, t) {
+      var p = __at(src, t), vol = __at("volume", t);
+      var pv = p === null || vol === null ? NaN : p * vol, ppv = p === null || vol === null ? NaN : vol * (p * p), vv = vol === null ? NaN : vol;
+      if (fires(anchor, t)) { s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
+      if (!(s.v > 0) || !fin(s.pv)) return null;
+      var w = s.pv / s.v, varc = s.ppv / s.v - w * w;
+      return { vwap: w, dev: Math.sqrt(varc < 0 ? 0 : varc) };
+    });
+  }
+  function vwap(src, anchor) {
+    src = src === undefined ? "hlc3" : src; anchor = anchorKey(anchor === undefined ? "D" : anchor, "vwap");
+    var r = vwapAt(src, anchor, __i); return r ? r.vwap : null;
+  }
+  function vwapBands(src, anchor, mult) {
+    src = src === undefined ? "hlc3" : src; anchor = anchorKey(anchor === undefined ? "D" : anchor, "vwapBands");
+    mult = mult === undefined ? 1 : mult;
+    var r = vwapAt(src, anchor, __i);
+    return r ? { vwap: r.vwap, upper: r.vwap + mult * r.dev, lower: r.vwap - mult * r.dev } : { vwap: null, upper: null, lower: null };
+  }
+  // ── the VWAP from bar 'index' (this bar or an earlier one, a bar.index) to this bar: an anchor found later is still summed
+  // from its own bar
+  function avwap(index, src) {
+    src = src === undefined ? "hlc3" : src;
+    if (typeof index !== "number" || !isFinite(index) || Math.floor(index) !== index || index < 0) throw new Error("bar.ta.avwap(index): index is a bar index (bar.index of the anchor bar), got " + JSON.stringify(index));
+    if (index > __i) return null;
+    var key = "__avwap|" + src + "|" + index, m = __memo[key];
+    if (!m) m = __memo[key] = { i: index - 1, pv: 0, v: 0, ok: true, vals: [] };
+    while (m.i < __i) {
+      var t = m.i + 1, p = __at(src, t), vol = __at("volume", t);
+      if (p === null || vol === null) m.ok = false; else { m.pv += p * vol; m.v += vol; }
+      m.vals[t] = m.ok && m.v > 0 ? m.pv / m.v : null; m.i = t;
+    }
+    return m.vals[__i];
+  }
+  // ── running totals and extremes: from the chart's first bar ('cum') or from the last bar a series set with bar.set was
+  // non-zero, that bar included (null before it fires); a bar with no value of 'src' is null there and the total is held
+  function since(kind, cond, src, j) {
+    return walk("__since|" + kind + "|" + cond + "|" + src, j, function () { return { on: cond === null, v: kind === "sum" ? 0 : null }; }, function (s, t) {
+      if (cond !== null) { var c = __at(cond, t); if (c !== null && c !== 0) { s.on = true; s.v = kind === "sum" ? 0 : null; } }
+      if (!s.on) return null;
+      var x = __at(src, t);
+      if (x === null) return null;
+      if (kind === "sum") s.v += x; else if (s.v === null || (kind === "max" ? x > s.v : x < s.v)) s.v = x;
+      return s.v;
+    });
+  }
+  function needName(cond, who) { if (typeof cond !== "string" || !cond) throw new Error("bar.ta." + who + ": the event is the name of a series set with bar.set (non-zero on the bars it fires)"); return cond; }
+  // ── TradingView's ta.valuewhen: 'src' on the bar where the event fired 'occurrence' times back (0 the latest)
+  function valuewhen(cond, src, occurrence) {
+    needName(cond, "valuewhen"); occurrence = occurrence === undefined ? 0 : whole(occurrence, "valuewhen", 0);
+    var at = walk("__when|" + cond, __i, function () { return { idx: [] }; }, function (s, t) {
+      var c = __at(cond, t); if (c !== null && c !== 0) s.idx.push(t); return s.idx.length;
+    });
+    var list = __memo["__when|" + cond].s.idx, k = at - 1 - occurrence;
+    return k >= 0 ? __at(src, list[k]) : null;
+  }
+  // ── TradingView's ta.supertrend(factor, atrPeriod) on hl2 and ta.atr; 'dir' is 1 while price is above it (TradingView's -1)
+  function supertrend(factor, len) {
+    factor = factor === undefined ? 3 : factor; len = whole(len === undefined ? 10 : len, "supertrend", 1);
+    __ta.atr(len);
+    var r = walk("__st|" + factor + "|" + len, __i, function () { return { up: null, dn: null, st: null, dir: null }; }, function (s, t) {
+      var atr = __recursive("rma", "__tr", len, 1 / len, t), atr1 = t > 0 ? __recursive("rma", "__tr", len, 1 / len, t - 1) : null;
+      var h = __at("high", t), l = __at("low", t), c = __at("close", t), c1 = __at("close", t - 1);
+      if (atr === null || h === null || l === null || c === null) { s.up = null; s.dn = null; s.st = null; return null; }
+      var mid = (h + l) / 2, lo = mid - factor * atr, hi = mid + factor * atr;
+      var pLo = s.dn === null ? 0 : s.dn, pHi = s.up === null ? 0 : s.up, pSt = s.st;
+      lo = lo > pLo || (c1 !== null && c1 < pLo) ? lo : pLo;
+      hi = hi < pHi || (c1 !== null && c1 > pHi) ? hi : pHi;
+      var dir;
+      if (atr1 === null) dir = 1;
+      else if (pSt === pHi) dir = c > hi ? -1 : 1;
+      else dir = c < lo ? 1 : -1;
+      s.dn = lo; s.up = hi; s.st = dir === -1 ? lo : hi;
+      return { value: s.st, dir: -dir };
+    });
+    return r ? copy(r) : { value: null, dir: null };
+  }
+  // ── TradingView's ta.dmi(diLength, adxSmoothing): +DI, -DI and ADX (Wilder's averages; a DI with no value keeps its last)
+  function dmi(len, smooth) {
+    len = whole(len === undefined ? 14 : len, "dmi", 1); smooth = whole(smooth === undefined ? len : smooth, "dmi", 1);
+    __series("__trna", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); return h === null || l === null || pc === null ? null : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); });
+    function moves(j) {
+      var h = __at("high", j), h1 = __at("high", j - 1), l = __at("low", j), l1 = __at("low", j - 1);
+      return { up: h === null || h1 === null ? null : h - h1, down: l === null || l1 === null ? null : l1 - l };
+    }
+    __series("__pdm", function (j) { var m = moves(j); return m.up === null ? null : m.down !== null && m.up > m.down && m.up > 0 ? m.up : 0; });
+    __series("__mdm", function (j) { var m = moves(j); return m.down === null ? null : m.up !== null && m.down > m.up && m.down > 0 ? m.down : 0; });
+    function di(name, j) {
+      return walk("__di|" + name + "|" + len, j, function () { return { last: null }; }, function (s, t) {
+        var a = __recursive("rma", name, len, 1 / len, t), b = __recursive("rma", "__trna", len, 1 / len, t);
+        var v = a === null || b === null || b === 0 ? null : 100 * a / b;
+        if (v !== null) s.last = v;
+        return s.last;
+      });
+    }
+    var dx = "__dx|" + len;
+    __series(dx, function (j) { var p = di("__pdm", j), m = di("__mdm", j); if (p === null || m === null) return null; var sm = p + m; return Math.abs(p - m) / (sm === 0 ? 1 : sm); });
+    var a = __recursive("rma", dx, smooth, 1 / smooth, __i);
+    return { plus: di("__pdm", __i), minus: di("__mdm", __i), adx: a === null ? null : 100 * a };
+  }
+  // ── TradingView's ta.percentrank: the percent of the 'len' bars BEFORE this one at or below this bar's value
+  function percentrank(src, len) {
+    len = whole(len, "percentrank", 1);
+    var cur = __at(src, __i); if (cur === null || __i - len < 0) return null;
+    var n = 0; for (var k = 1; k <= len; k++) { var v = __at(src, __i - k); if (v !== null && v <= cur) n++; }
+    return 100 * n / len;
+  }
+  function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
+  // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
+  function percentile(src, len, p) {
+    len = whole(len, "percentile", 1);
+    if (typeof p !== "number" || !(p >= 0 && p <= 100)) throw new Error("bar.ta.percentile(src, len, p): p is a percent from 0 to 100");
+    var w = sorted(src, len); if (!w) return null;
+    var pos = (w.length - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return lo === hi ? w[lo] : w[lo] + (pos - lo) * (w[hi] - w[lo]);
+  }
+  function median(src, len) {
+    len = whole(len, "median", 1);
+    var w = sorted(src, len); if (!w) return null;
+    var m = Math.floor(w.length / 2);
+    return w.length % 2 ? w[m] : (w[m - 1] + w[m]) / 2;
+  }
+  // ── TradingView's ta.linreg(source, length, offset): the least-squares line through the window, read 'offset' bars back
+  function linreg(src, len, offset) {
+    len = whole(len, "linreg", 1); offset = offset === undefined ? 0 : offset;
+    var w = __window(src, len, __i); if (!w) return null;
+    var sx = 0, sy = 0, sxy = 0, sxx = 0;
+    for (var k = 0; k < len; k++) { sx += k; sy += w[k]; sxy += k * w[k]; sxx += k * k; }
+    var den = len * sxx - sx * sx, slope = den === 0 ? 0 : (len * sxy - sx * sy) / den, icpt = (sy - slope * sx) / len;
+    return icpt + slope * (len - 1 - offset);
+  }
+  function correlation(a, b, len) {
+    len = whole(len, "correlation", 1);
+    var x = __window(a, len, __i), y = __window(b, len, __i); if (!x || !y) return null;
+    var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { mx += x[k]; my += y[k]; mxy += x[k] * y[k]; }
+    mx /= len; my /= len; mxy /= len;
+    var vx = 0, vy = 0; for (var q = 0; q < len; q++) { vx += (x[q] - mx) * (x[q] - mx); vy += (y[q] - my) * (y[q] - my); }
+    var d = Math.sqrt(vx / len) * Math.sqrt(vy / len);
+    return d === 0 ? null : (mxy - mx * my) / d;
+  }
+  function roc(src, len) {
+    len = whole(len, "roc", 1);
+    var a = __at(src, __i), b = __at(src, __i - len);
+    return a === null || b === null || b === 0 ? null : 100 * (a - b) / b;
+  }
+  function vwma(src, len) {
+    len = whole(len, "vwma", 1);
+    var pv = 0, v = 0;
+    if (__i - len + 1 < 0) return null;
+    for (var k = __i - len + 1; k <= __i; k++) { var p = __at(src, k), q = __at("volume", k); if (p === null || q === null) return null; pv += p * q; v += q; }
+    return v === 0 ? null : pv / v;
+  }
+  function hma(src, len) {
+    len = whole(len, "hma", 2);
+    var half = Math.floor(len / 2), root = Math.max(1, Math.round(Math.sqrt(len))), name = "__hma|" + src + "|" + len;
+    __series(name, function (j) { var a = wmaAt(src, half, j), b = wmaAt(src, len, j); return a === null || b === null ? null : 2 * a - b; });
+    return wmaAt(name, root, __i);
+  }
+  // ── TradingView's ta.mfi(hlc3, length): a bar with no bar before it counts its flow on both sides, as TradingView's does
+  function mfi(len) {
+    len = whole(len === undefined ? 14 : len, "mfi", 1);
+    __series("__mfiU", function (j) { var p = __at("hlc3", j), q = __at("volume", j), p1 = __at("hlc3", j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 <= 0 ? 0 : q * p; });
+    __series("__mfiD", function (j) { var p = __at("hlc3", j), q = __at("volume", j), p1 = __at("hlc3", j - 1); if (p === null || q === null) return null; return p1 !== null && p - p1 >= 0 ? 0 : q * p; });
+    var u = __total("__mfiU", len, __i), d = __total("__mfiD", len, __i);
+    return u === null || d === null ? null : d === 0 ? 100 : 100 - 100 / (1 + u / d);
+  }
+  // ── pivot-point levels from the LAST FINISHED period's high, low and close (a New York day 'D', 'W', 'M', 'Q' or 'Y';
+  // below a day, its regular-session bars). Kinds: 'traditional', 'classic', 'fibonacci', 'camarilla'
+  var PIVOTS = {
+    traditional: function (h, l, c, p) { return { r1: 2 * p - l, s1: 2 * p - h, r2: p + (h - l), s2: p - (h - l), r3: h + 2 * (p - l), s3: l - 2 * (h - p) }; },
+    classic: function (h, l, c, p) { return { r1: 2 * p - l, s1: 2 * p - h, r2: p + (h - l), s2: p - (h - l), r3: p + 2 * (h - l), s3: p - 2 * (h - l) }; },
+    fibonacci: function (h, l, c, p) { var r = h - l; return { r1: p + 0.382 * r, s1: p - 0.382 * r, r2: p + 0.618 * r, s2: p - 0.618 * r, r3: p + r, s3: p - r }; },
+    camarilla: function (h, l, c, p) { var r = 1.1 * (h - l); return { r1: c + r / 12, s1: c - r / 12, r2: c + r / 6, s2: c - r / 6, r3: c + r / 4, s3: c - r / 4 }; }
+  };
+  function pivotPoints(kind, period) {
+    kind = kind === undefined ? "traditional" : kind; period = period === undefined ? "D" : period;
+    if (!PIVOTS[kind]) throw new Error("bar.ta.pivotPoints(kind, period): kind is one of " + Object.keys(PIVOTS).join(", ") + ", not " + JSON.stringify(kind));
+    if (UNITS.indexOf(period) < 0) throw new Error("bar.ta.pivotPoints(kind, period): period is 'D', 'W', 'M', 'Q' or 'Y', not " + JSON.stringify(period));
+    var r = walk("__pp|" + period, __i, function () { return { key: null, cur: null, prev: null }; }, function (s, t) {
+      var ses = __sessionAt ? __sessionAt(t) : null, k = periodOf(period, t);
+      var h = __at("high", t), l = __at("low", t), c = __at("close", t);
+      if (k !== null && k !== s.key) { if (s.cur) s.prev = s.cur; s.cur = null; s.key = k; }
+      if (ses && ses.regular && h !== null && l !== null && c !== null) {
+        if (!s.cur) s.cur = { h: h, l: l, c: c }; else { if (h > s.cur.h) s.cur.h = h; if (l < s.cur.l) s.cur.l = l; s.cur.c = c; }
+      }
+      return s.prev ? { h: s.prev.h, l: s.prev.l, c: s.prev.c } : null;
+    });
+    if (!r) return { p: null, r1: null, s1: null, r2: null, s2: null, r3: null, s3: null };
+    var p = (r.h + r.l + r.c) / 3, lv = PIVOTS[kind](r.h, r.l, r.c, p);
+    lv.p = p;
+    return lv;
+  }
+  // ── a percent zigzag on highs and lows: a swing is CONFIRMED on the bar price has come back 'pct' percent from it (never
+  // sooner, so nothing repaints); { index, price, isHigh } is the newest confirmed swing, prevIndex / prevPrice the one before
+  function zigzag(pct) {
+    pct = pct === undefined ? 5 : pct;
+    if (typeof pct !== "number" || !(pct > 0)) throw new Error("bar.ta.zigzag(pct): pct is a percent above 0");
+    var f = pct / 100;
+    var r = walk("__zz|" + pct, __i, function () { return { dir: 0, hi: null, hiI: -1, lo: null, loI: -1, last: null, prev: null }; }, function (s, t) {
+      var h = __at("high", t), l = __at("low", t);
+      if (h === null || l === null) return s.last;
+      function confirm(i, p, isHigh) { s.prev = s.last; s.last = { index: i, price: p, isHigh: isHigh }; }
+      if (s.dir === 0) {
+        if (s.hi === null || h > s.hi) { s.hi = h; s.hiI = t; }
+        if (s.lo === null || l < s.lo) { s.lo = l; s.loI = t; }
+        if (s.hiI > s.loI && s.hi >= s.lo * (1 + f)) { confirm(s.loI, s.lo, false); s.dir = 1; }
+        else if (s.loI > s.hiI && s.lo <= s.hi * (1 - f)) { confirm(s.hiI, s.hi, true); s.dir = -1; }
+      } else if (s.dir === 1) {
+        if (h > s.hi) { s.hi = h; s.hiI = t; }
+        else if (l <= s.hi * (1 - f)) { confirm(s.hiI, s.hi, true); s.dir = -1; s.lo = l; s.loI = t; }
+      } else {
+        if (l < s.lo) { s.lo = l; s.loI = t; }
+        else if (h >= s.lo * (1 + f)) { confirm(s.loI, s.lo, false); s.dir = 1; s.hi = h; s.hiI = t; }
+      }
+      return s.last ? { index: s.last.index, price: s.last.price, isHigh: s.last.isHigh,
+                        prevIndex: s.prev ? s.prev.index : null, prevPrice: s.prev ? s.prev.price : null } : null;
+    });
+    return r ? copy(r) : null;
+  }
+  var TA = {
+    vwap: vwap, vwapBands: vwapBands, avwap: avwap,
+    cum: function (src) { return since("sum", null, src, __i); },
+    sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
+    highestSince: function (cond, src) { return since("max", needName(cond, "highestSince"), src === undefined ? "high" : src, __i); },
+    lowestSince: function (cond, src) { return since("min", needName(cond, "lowestSince"), src === undefined ? "low" : src, __i); },
+    valuewhen: valuewhen,
+    cross: function (a, b) { return __ta.crossover(a, b) || __ta.crossunder(a, b); },
+    supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
+    correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag
+  };
+  /** The library's names on this run's 'bar.ta' (not enumerable; a name the script already gave 'bar.ta' is its own). */
+  function add(bar) {
+    for (var k in TA) if (!(k in bar.ta)) Object.defineProperty(bar.ta, k, { value: TA[k], writable: true, configurable: true, enumerable: false });
+  }
+  return { add: add, names: function () { return Object.keys(TA); } };
+})();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
@@ -722,6 +1006,7 @@ function __run(IN) {
     }
   };
   __parts.add(bar, __session, __daily, t);
+  __lib.add(bar);
   __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);

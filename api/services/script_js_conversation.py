@@ -23,6 +23,7 @@ from api.services import definition_conversation as dconv
 from api.services import data_catalogue
 from api.services import picture_parts
 from api.services import code_paste, cookbook
+from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import kept_build
 from api.services import output_budget
@@ -124,7 +125,20 @@ def _contract_values() -> Dict[str, str]:
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
-            "MAX_TEXT_CHARS": str(caps["maxTextChars"])}
+            "MAX_TEXT_CHARS": str(caps["maxTextChars"]),
+            "HELPER_TABLE": helper_table()}
+
+
+def helper_table() -> str:
+    """⭐⭐ (2026-12-12, change B) THE WRITER'S ONE TABLE OF HELPERS, rendered from the file the prelude's own test holds equal
+    to what the sandbox attaches (``jsLane/helperTable.json``, ``jsLaneLibrary.test.js``): a signature, what it returns, a
+    few words. Data, never prose: a helper the runtime gains is a row here, and nothing is listed that it does not have."""
+    from api.services import script_server_lane as ssl
+    doc = json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
+    rows = ["| helper | returns | |", "|---|---|---|"]
+    rows += [f"| `{sig}` | {ret} | {note} |" for sig, ret, note in doc["ta"]]
+    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]]
+    return "\n".join(rows)
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -1346,6 +1360,10 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
+    # program, and a pasted Pine script is converted, never matched
+    if not prior and code_paste.kind_of(message) != code_paste.PINE:
+        out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
