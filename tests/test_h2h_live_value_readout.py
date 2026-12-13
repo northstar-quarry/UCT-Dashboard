@@ -18,6 +18,14 @@ from tests.test_p2_truth_server import _B
 from tests.test_ai_edit_script_indicators import lane  # noqa: F401 -- fixture by name
 from api.services import script_js_conversation as sjs
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 H08 = "what's the RSI 14 right now and how far is price from the 200 day, in percent?"
 CHART = {"sym": "AAPL", "tf": "D"}
 

@@ -15,6 +15,14 @@ from tests.test_p2_truth_server import conv, emits, env, empty_view  # noqa: F40
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 ASK = "15 min opening range breakout, mark only the first break each day"
 #: phrasings with NO look-back / lookback / budget token: each must hand off all the same
 PHRASINGS = ["The opening range already reaches back a whole session, so nothing can be wrapped around it.",
