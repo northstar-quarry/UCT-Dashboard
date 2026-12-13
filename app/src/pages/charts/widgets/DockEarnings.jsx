@@ -37,7 +37,8 @@ import useSWR from 'swr'
 import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import {
   barsModel, buildRows, headline, hiddenCount, qualityFacts, expansionModel, shortLabel, tableExport, reportViewEnd,
-  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed, GOLD_THRESHOLD } from './earningsRows'
+  EXTRA_COLUMNS, chosenColumns, extraTracks, halfYearNote, periodWord, reactionNamed, GOLD_THRESHOLD,
+  fmtEps, fmtSales } from './earningsRows'
 import Spark from './Spark'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import EarningsReaction from './EarningsReaction'
@@ -320,6 +321,19 @@ function SectionHead({ row }) {
 
 /* Earnings Quality — a label/value list, not a card grid. Two columns where
    there is room, one where there is not; the container query does the switch. */
+/** What the release proves, in words: sales against the estimate, and GAAP EPS (the release's
+ *  income statement prints GAAP; the table's EPS column is the adjusted figure analysts forecast). */
+export function filedFigures(filed) {
+  const out = []
+  if (filed?.revenue_actual != null) {
+    const est = filed.revenue_estimate
+    out.push({ k: `${filed.quarter?.label ? filed.quarter.label + ' ' : ''}sales`, v: fmtSales(filed.revenue_actual),
+      after: est ? `vs ${fmtSales(est)} est.` : '' })
+  }
+  if (filed?.eps_gaap != null) out.push({ k: 'GAAP EPS', v: fmtEps(filed.eps_gaap) })
+  return out
+}
+
 /** "4:36 PM ET" for a filing's acceptance (epoch seconds), on that day if it was not today. */
 export function filedClock(at, now = Date.now()) {
   const opts = { timeZone: 'America/New_York' }
@@ -495,6 +509,9 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
         <p className={styles.etFiled} data-testid="earnings-filed">
           <span className={styles.etFiledDot} aria-hidden="true" />
           <span>Earnings release filed with the SEC at <b>{filedClock(intel.filed.at)}</b></span>
+          {filedFigures(intel.filed).map(f => (
+            <span key={f.k} className={styles.etFiledFig}>{f.k} <b>{f.v}</b>{f.after ? ` ${f.after}` : ''}</span>
+          ))}
           {intel.filed.url && (
             <a href={intel.filed.url} target="_blank" rel="noreferrer">Read the release</a>
           )}
