@@ -33,6 +33,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
+import { pressChartsFor, pressPreRenderFits } from '../components/chart/pressBoard'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -3562,7 +3563,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING
     // at the press: the click is the normal switch at once, never one that waits behind this draw (a resting mouse's
     // name, onRowHoverRest, still prepares the row before the press)
-    if (!pressPreRenderAllowed()) return
+    // ⛔ (2026-12-13, pressBoard PRESS_RENDER_MAX_CHARTS / PRESS_BUSY_WINDOW_MS) ...nor on a board where this press would
+    // draw more than a few charts' hidden layers in its one task (every chart linked to the list: 85-439 ms on 4-8 charts),
+    // nor on a page that just ran a long frame
+    if (!pressPreRenderFits({ charts: pressChartsFor(cur) }) || !pressPreRenderAllowed()) return
     pressNameRef.current = afterPaint(() => {
       pressNameRef.current = null
       // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
