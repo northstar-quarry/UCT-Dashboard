@@ -423,14 +423,17 @@ def budget_note(seconds: Optional[float] = None) -> str:
 
 
 def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
-                turns: Any = None, handoff: bool = False, core_only: bool = False) -> str:
+                turns: Any = None, handoff: bool = False, core_only: bool = False, picture: bool = False) -> str:
     """The note appended to a heavy ask's per-turn message ("" for any other ask). A core-only call after a heavy call
-    ran out its time is always budgeted, and told to build the first parts only (`CORE_ONLY_NOTE`)."""
+    ran out its time is always budgeted, and told to build the first parts only (`CORE_ONLY_NOTE`).
+    ⭐⭐ (2026-12-13, dev set A picture-008 / picture-019: "Recreate this indicator", 8,192 output tokens in 78 s, cut at the
+    cap, nothing built) A PICTURE IS A HEAVY ASK whatever its words: a whole indicator is read off it, and three words
+    asked for all of it."""
     if core_only:
         return "\n\n" + budget_note() + "\n\n" + CORE_ONLY_NOTE
     if big_ask(message):
         return "\n\n" + budget_note() + "\n\n" + BIG_ASK_NOTE.format(parts=parts_asked(message), now=BIG_ASK_BUILT_NOW)
-    return ("\n\n" + budget_note()) if is_heavy(message, prior, view_outputs, turns, handoff) else ""
+    return ("\n\n" + budget_note()) if (picture or is_heavy(message, prior, view_outputs, turns, handoff)) else ""
 
 
 def core_retry_fits() -> bool:

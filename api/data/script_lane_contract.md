@@ -74,7 +74,7 @@ More output types, each drawn by the chart:
   A level the member can set is an input, and the `hline` names it: `price: 'ob'` with `inputs: { ob: { type: 'float', default: 70 } }`
   draws the line at that setting and moves it when the setting changes.
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
-- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
+- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
@@ -120,7 +120,9 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.open`, `bar.high`, `bar.low`, `bar.close`, `bar.volume`, `bar.time` (ms since 1970, UTC), `bar.index` (0 is the
   oldest loaded bar), `bar.count`, `bar.isFirst`, `bar.isLast`.
 - `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (inside 09:30 to 16:00 on a weekday; always `true` on a daily chart) and `isNew` (the first bar of its day). Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
+- `bar.inSession(spec, tz)`: is this bar inside a session window, Pine's `time(timeframe.period, spec, tz)`: `'0930-1600'`, `'1800-0200'` (past midnight), `'0930-1600:23456'` (days, 1 is Sunday). `tz` is New York unless given as `'UTC'` or `'UTC+1'` / `'GMT-5'`.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
+- Setting types: `int`, `float` (with `min`/`max`), `bool`, `color` (`'#RRGGBB'`), `symbol` (a ticker, read with `bar.symbol`), `choice` (`{ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA', label: 'MA type' }`: the value is the option's text) and `source` (`{ type: 'source', default: 'close', label: 'Source' }`: one of open, high, low, close, hl2, hlc3, ohlc4, volume, read as `bar.ta.ema(bar.input.src, 20)`) and `session` (`{ type: 'session', default: '0930-1600', label: 'Session' }`, read with `bar.inSession(bar.input.sess)`). When the member names alternatives ("SMA or EMA", a mode, which price to use), declare a `choice` or `source` setting with their pick as the default, never one of them hard-coded.
 - `bar.alert(message)`: an alert event on THIS bar, with a message built from this bar's values
   (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's
   bar.alert() messages" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.
@@ -155,6 +157,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
   minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
+- `bar.tfTa(code, name, src, len)`: a helper computed ON a higher timeframe's closed periods, Pine's `request.security(syminfo.tickerid, code, ta.<name>(...))`, with the same last-closed rule as `bar.tf`: `bar.tfTa('D', 'atr', 14)` (the daily ATR on an intraday chart), `bar.tfTa('W', 'ema', 'close', 10)`, `bar.tfTa('D', 'rsi', 'close', 14)`. Names: sma, ema, rma, wma, hma, rsi, highest, lowest, stdev, percentrank (a source and a length); atr, adx, cci, mfi (a length). Use it for any average or oscillator of a higher timeframe, never a running sum of the chart's sessions.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 

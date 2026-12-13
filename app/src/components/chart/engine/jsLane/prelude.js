@@ -135,6 +135,39 @@ function __inputSymbols(decl, vals) {
   }
   return out;
 }
+// ⭐⭐ (2026-12-13) A CHOICE SETTING ({ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA' }) is a list the member
+// picks from (MA type, mode, style); its value is the option's text. A SOURCE SETTING ({ type: 'source', default: 'close' })
+// is the series the member picks (open, high, low, close, hl2, hlc3, ohlc4, volume): its value is that series' name, read
+// as bar.ta.ema(bar.input.src, 20) or bar.past(bar.input.src, 1). Checked once, by name.
+var __CHOICE_MAX = 30, __CHOICE_CHARS = 40;
+function __choiceOptions(d) {
+  return Array.isArray(d.options) ? d.options : null;
+}
+function __checkInputs(decl) {
+  for (var k in decl || {}) {
+    var d = decl[k], who = "inputs." + k;
+    if (!d || typeof d !== "object") continue;
+    if (d.type === "choice") {
+      var o = __choiceOptions(d);
+      if (!o || o.length < 2 || o.length > __CHOICE_MAX || !o.every(function (x) { return typeof x === "string" && x.trim() && x.length <= __CHOICE_CHARS; })) {
+        throw new Error(who + ": a choice setting needs options: a list of 2 to " + __CHOICE_MAX + " texts (each at most " + __CHOICE_CHARS + " characters)");
+      }
+      if (o.indexOf(d["default"]) < 0) throw new Error(who + ": its default must be one of its options (" + o.join(", ") + "), not " + JSON.stringify(d["default"]));
+    } else if (d.type === "session") {
+      __sessionSpec(d["default"], who + "'s default");
+    } else if (d.type === "source") {
+      if (__BUILTIN.indexOf(d["default"]) < 0) throw new Error(who + ": a source setting's default is one of " + __BUILTIN.join(", ") + ", not " + JSON.stringify(d["default"]));
+    }
+  }
+}
+// the member's value of a choice or source setting, held to the setting's own list (else its default)
+function __inputValue(d, has, v) {
+  if (!has) return d["default"];
+  if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];
+  if (d && d.type === "source") return __BUILTIN.indexOf(v) >= 0 ? v : d["default"];
+  if (d && d.type === "session") return typeof v === "string" && __SESSION_RX.test(v.trim()) ? v.trim() : d["default"];
+  return v;
+}
 var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
@@ -143,6 +176,7 @@ function indicator(def) {
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
   __checkOutputs(def.outputs, def.inputs, def.pane === "price" ? "price" : "own");
+  __checkInputs(def.inputs);
   __def = def;
   __syms = __declList(__syms.concat(__inputSymbols(def.inputs, null)), "symbols");
 }
@@ -331,6 +365,36 @@ function __sessionOf(ms, daily) {
   return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
            weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
 }
+// ⭐⭐ (2026-12-13) A SESSION WINDOW, Pine's time(timeframe.period, "0930-1600:23456", tz): "HHMM-HHMM" with optional days
+// (Pine's digits, 1 is Sunday ... 7 is Saturday). A window whose end is not after its start runs past midnight. The zone is
+// New York (the default), or UTC / GMT with an optional whole-hour offset ("UTC+1", "GMT-5"); any other zone is refused by
+// name, never guessed. On a daily or longer chart a bar is in the window when its weekday is one of the window's days.
+var __SESSION_RX = /^(\d{2})(\d{2})-(\d{2})(\d{2})(?::([1-7]{1,7}))?$/;
+function __sessionSpec(spec, who) {
+  var m = typeof spec === "string" ? __SESSION_RX.exec(spec.trim()) : null;
+  var a = m ? +m[1] * 60 + +m[2] : -1, b = m ? +m[3] * 60 + +m[4] : -1;
+  if (!m || +m[1] > 24 || +m[3] > 24 || +m[2] > 59 || +m[4] > 59 || a > 1440 || b > 1440) {
+    throw new Error(who + ": a session is \"HHMM-HHMM\" with optional days (\"0930-1600\", \"1800-0200:23456\"), not " + JSON.stringify(spec));
+  }
+  var days = null;
+  if (m[5]) { days = []; for (var q = 0; q < m[5].length; q++) days.push(+m[5].charAt(q) - 1); }
+  return { from: a, to: b, days: days };
+}
+function __zoneOffset(tz, who) {
+  if (tz === undefined || tz === null || tz === "" || tz === "America/New_York" || tz === "exchange") return null;
+  var z = /^(?:UTC|GMT|Etc\/UTC)(?:([+-])(\d{1,2}))?$/.exec(String(tz).trim());
+  if (!z || (z[2] && +z[2] > 14)) throw new Error(who + ": the zone is New York (the default) or UTC / GMT with a whole-hour offset (\"UTC+1\"), not " + JSON.stringify(tz));
+  return z[2] ? (z[1] === "-" ? -1 : 1) * +z[2] * 60 : 0;
+}
+function __inSession(ms, ny, daily, spec, tz) {
+  var who = "bar.inSession(" + JSON.stringify(spec) + (tz === undefined ? "" : ", " + JSON.stringify(tz)) + ")";
+  var w = __sessionSpec(spec, who), off = __zoneOffset(tz, who), minute, wd;
+  if (off === null) { if (!ny) return null; minute = ny.minute; wd = ny.weekday; }
+  else { var d = new Date(ms + off * 60000); minute = daily ? null : d.getUTCHours() * 60 + d.getUTCMinutes(); wd = d.getUTCDay(); }
+  if (w.days && w.days.indexOf(wd) < 0) return false;
+  if (minute === null || daily) return true;
+  return w.from < w.to ? minute >= w.from && minute < w.to : minute >= w.from || minute < w.to;
+}
 // ⭐⭐ (2026-11-30, gap #1) one read's column, asked of the host once and kept: "<SYMBOL>|<TF>|<field>"
 var __readCols = Object.create(null);
 var __readsPending = false;
@@ -348,6 +412,23 @@ function __readCol(sym, tf, field, back) {
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
 var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
+// (2026-12-13) the helpers bar.tfTa computes on a higher timeframe: crossContext.json::scriptReadHelpers, the same table
+// (held equal by jsLaneTfTa.test.js); "src" takes a source and a length, "len" a length
+var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
+  stdev: "src", percentrank: "src", atr: "len", adx: "len", cci: "len", mfi: "len" };
+var __READ_HELPER_LEN_MAX = 500;
+function __tfTa(code, name, a, b) {
+  var f = __tfOf(code, "bar.tfTa");
+  if (!f) throw new Error("bar.tfTa needs a timeframe from the indicator's timeframes list");
+  var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
+  if (!kind) throw new Error("bar.tfTa computes " + Object.keys(__READ_HELPERS).join(", ") + " on a higher timeframe, not " + JSON.stringify(name));
+  var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
+  var who = "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")";
+  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
+  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
+  if (__readsSupplied === null) return null;
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+}
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
@@ -703,6 +784,8 @@ var __parts = (function () {
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
+    // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
+    name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -1030,7 +1113,7 @@ function __run(IN) {
   }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
-  for (var name in decl) inputs[name] = Object.prototype.hasOwnProperty.call(IN.inputs || {}, name) ? IN.inputs[name] : decl[name].default;
+  for (var name in decl) inputs[name] = __inputValue(decl[name], Object.prototype.hasOwnProperty.call(IN.inputs || {}, name), (IN.inputs || {})[name]);
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
   var userSet = Object.create(null);
@@ -1099,6 +1182,9 @@ function __run(IN) {
     },
     // ⭐⭐ (2026-12-13, path 69-99 M3) bar.tf(code, src, k): k closed periods BEFORE the last one (the formula lane's
     // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars
+    // ⭐⭐ (2026-12-13) bar.tfTa(code, name, src, len): a helper computed ON the higher timeframe's closed periods, Pine's
+    // request.security(syminfo.tickerid, code, ta.atr(14)): bar.tfTa('D', 'atr', 14), bar.tfTa('W', 'ema', 'close', 10)
+    tfTa: function (code, name, a, b) { return __tfTa(code, name, a, b); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
@@ -1206,6 +1292,8 @@ function __run(IN) {
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
     if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "step" || t3 === "hline")) m3.lineStyle = String(ls3);
+    // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined
+    if (t3 === "line" && String(ls3) === "circles") m3.lineStyle = "circles";
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;

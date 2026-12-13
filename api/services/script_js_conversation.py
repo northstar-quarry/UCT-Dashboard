@@ -45,6 +45,10 @@ REPLY_MAX_CHARS = 1200
 NAME_MAX_CHARS = 60
 DECLINED_GATE = "unsupported:js-declined"
 SHAPE_GATE = "model:js-shape"
+#: (2026-12-13) what a member is told when every answer ran past the call's output cap: the build is too big for one answer
+#: (first person: the member's words `memberWords.memberRefusal` shows as they are on this gate)
+TOO_BIG_REPLY = ("I couldn't fit that indicator into one answer: it is too big to write at once. Ask for its main part "
+                 "first (its lines, or its main signal), then add the rest one piece at a time, each built on the one before.")
 ROUNDS_GATE = "converse:js-rounds"
 REFUSED_TOOL_USE_ID = "toolu_js_refused"
 
@@ -821,6 +825,56 @@ def declared_outputs(source: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def declared_inputs(source: Any) -> List[Dict[str, Any]]:
+    """The program's ``inputs: {...}`` as ``[{key, label}]``, in order, or [] (read off the text, as ``declared_outputs``)."""
+    if not isinstance(source, str):
+        return []
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return []
+    body = _block(source, m.end() - 1)
+    out: List[Dict[str, Any]] = []
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){0,200})\1", inner)
+        out.append({"key": e.group(1), "label": label.group(2) if label else ""})
+    return out
+
+
+def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
+    """⭐⭐ (2026-12-13, dev set A on master 57f1e3b0: 4 of 150 "follow-up edit broke something", drawing_set-006 "a follow-up
+    asking for labels also removed an existing setting") THE SETTINGS AND OUTPUTS AN EDIT TOOK AWAY THAT THE MEMBER'S WORDS
+    NEVER DID, by name ([] when the words take anything away, `edit_preserve.TAKES_AWAY`). A part kept under a new key
+    with its label is kept. The formula lane's rule (`edit_preserve.unasked_removals`), on a program. Never raises ([])."""
+    try:
+        from api.services import edit_preserve
+        if not isinstance(message, str) or edit_preserve.TAKES_AWAY.search(message):
+            return []
+        out: List[str] = []
+        for kind, parse in (("setting", declared_inputs), ("output", declared_outputs)):
+            now = parse(source)
+            keys = {p["key"] for p in now}
+            labels = {p["label"].strip().lower() for p in now if p.get("label")}
+            for p in parse(prior_source):
+                if p["key"] in keys or (p.get("label") and p["label"].strip().lower() in labels):
+                    continue
+                out.append(f"the {kind} `{p.get('label') or p['key']}`")
+        return out
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def lost_in_edit_note(lost: List[str]) -> str:
+    """The repair note for an edit that took away parts the member never asked to lose."""
+    return (f"[js:edit-kept] The member's words take nothing away, but this edit removed {', '.join(lost)}. Keep every "
+            "setting and output the member did not ask to remove, and make only the asked change. If one truly had to "
+            "go, return the program again and say why in `reply`.")
+
+
 def _program_name(source: str) -> str:
     m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,120})\1", source)
     return m.group(2).lower() if m else ""
@@ -1515,7 +1569,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # program, and a pasted Pine script is converted, never matched
     if not prior and code_paste.kind_of(message) != code_paste.PINE:
         out[0]["content"] += js_examples.facts(message)
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
+                                                   picture=bool(picture))   # (diag fc76b4b A, 262168a)
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
@@ -1883,6 +1938,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     from api.services import definition_conversation as _dcn
                     _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
+                if getattr(msg, "stop_reason", None) == "max_tokens":
+                    trace["js"]["cut_at_cap"] = True       # (2026-12-13) the answer ran past the call's output cap
                 dc.note_model_answered()
                 extra_state["last_call_s"] = last_call_s
             except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -2075,6 +2132,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
+                lost = [] if note else lost_in_edit(prior.get("source"), source, message)
+                if lost:
+                    note = lost_in_edit_note(lost)
+                    trace["js"]["edit_lost"] = lost
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
@@ -2162,6 +2223,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if fallback is not None:
             return ship(*fallback)
         door_repair_log.refused("js", SHAPE_GATE, trace["js"])
+        if trace["js"].get("cut_at_cap"):
+            # ⭐⭐ (2026-12-13, picture-008 / picture-019) an answer cut at the output cap is a build too big for one answer,
+            # said so with what to do next, never "try rephrasing"
+            return _refused(SHAPE_GATE, TOO_BIG_REPLY, **extra())
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed: %s", dc.crash_site())

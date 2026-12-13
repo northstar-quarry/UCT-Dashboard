@@ -149,6 +149,9 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) not in (3, 4):
         return None
     sym, tf, field = parts[0], parts[1], parts[2]
+    if len(parts) == 3 and tf and read_helper(field):
+        # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
+        return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
     back = 0
     if len(parts) == 4:
         if not re.fullmatch(r"[1-9][0-9]*", parts[3]):
@@ -157,6 +160,43 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         if back > read_back_max() or not tf:
             return None
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
+
+
+_SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}
+
+
+def _source_tree(name: str) -> Dict[str, Any]:
+    """A source as the formula lane's tree (``scriptReads.js::sourceTree``): a derived one is its own sum."""
+    parts = _SOURCE_PARTS.get(name)
+    if not parts:
+        return {"type": "series", "name": name}
+    node: Dict[str, Any] = {"type": "series", "name": parts[0]}
+    for p in parts[1:]:
+        node = {"type": "op", "name": "+", "args": [node, {"type": "series", "name": p}]}
+    return {"type": "op", "name": "/", "args": [node, {"type": "num", "value": len(parts)}]}
+
+
+_HELPER_FIELD = re.compile(r"([a-z]+)\((?:([a-z0-9]+),)?([1-9][0-9]{0,3})\)")
+
+
+def read_helper(field: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-13) ``{name, src, len}`` of a read that computes a helper ON a higher timeframe (``bar.tfTa``,
+    ``scriptReads.js::readHelperOf``, ``crossContext.json::scriptReadHelpers``), or None."""
+    m = _HELPER_FIELD.fullmatch(str(field))
+    cc = _cross_context()
+    helpers = cc.get("scriptReadHelpers") or {}
+    if not m or m.group(1) not in helpers:
+        return None
+    n = int(m.group(3))
+    if n > int(cc["scriptReadHelperLenMax"]):
+        return None
+    spec = helpers[m.group(1)]
+    if (spec["series"] == "src") != (m.group(2) is not None):
+        return None
+    if m.group(2) is not None and m.group(2) not in cc["scriptReadHelperSources"]:
+        return None
+    series = [m.group(2)] if spec["series"] == "src" else list(spec["series"])
+    return {"name": m.group(1), "fn": spec["fn"], "series": series, "src": m.group(2), "len": n}
 
 
 def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
@@ -180,8 +220,12 @@ def read_tree(sym: str, tf: str, field: str, back: int = 0) -> Dict[str, Any]:
     """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``, except a daily read
     (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement). ``back``
     (2026-12-13): ``tf(field[back], code)``, the offset on the period's own bars."""
+    helper = read_helper(field)
     node: Dict[str, Any] = {"type": "series", "name": field}
-    if back > 0:
+    if helper:
+        node = {"type": "call", "name": helper["fn"],
+                "args": [_source_tree(s) for s in helper["series"]] + [{"type": "num", "value": helper["len"]}]}
+    elif back > 0:
         node = {"type": "offset", "value": back, "args": [node]}
     if tf == "D":
         if sym:

@@ -20,6 +20,7 @@ from api.services import definition_conversation as dc
 from api.services import indicator_from_image as vision
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
+from api.services import output_budget as ob
 from tests.test_g1_picture_turn import PICTURE, PNG, vision_on  # noqa: F401 -- fixture by name
 from tests.test_p2_truth_server import FakeClient, _B, conv, emits, empty_view, env  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
@@ -156,7 +157,9 @@ def test_each_script_lane_puts_the_picture_first_and_the_words_after(lane_mod, b
     picture = {"media_type": "image/png", "data": PNG}
     with_it, without = build("draw this", picture), build("draw this", None)
     assert with_it[0]["content"][0]["source"]["data"] == PNG
-    assert with_it[0]["content"][1]["text"] == without[0]["content"] + sc.script_picture_note()
+    # (2026-12-13) the JavaScript lane also gives a picture the output budget of a heavy ask (`output_budget.budget_text`)
+    budget = ("\n\n" + ob.budget_note()) if lane_mod is sjs else ""
+    assert with_it[0]["content"][1]["text"] == without[0]["content"] + budget + sc.script_picture_note()
 
 
 def test_a_failed_script_call_is_charged_the_pictures_worst_case_never_its_bytes(conv, clean_env, model, vision_on,

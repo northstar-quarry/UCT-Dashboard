@@ -69,13 +69,28 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     }
   }
   return { plots, paints }
+  // ⭐ (2026-12-13, dev set A: 3 of 150 "guide lines appear in settings under raw ids 'obLine' / 'lvl'") an output the
+  // script did not name is named for a member: a level at a setting takes that setting's name, a fixed one its price,
+  // anything else its key in words ('obLine' is "Ob line")
+  function unnamed(key, o) {
+    if (o.type === 'hline') {
+      const inp = typeof o.price === 'string' && meta.inputs && meta.inputs[o.price]
+      if (inp && typeof inp.label === 'string' && inp.label.trim()) return inp.label.trim()
+      if (typeof o.price === 'number') return `Level ${o.price}`
+    }
+    const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').trim().toLowerCase()
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
+  }
   function addOutput(key, o) {
-    const label = o.label || key
+    const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
     const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
+      // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
+      const circles = o.type !== 'histogram' && o.lineStyle === 'circles' && o.barColor !== true
       const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}) }
-        : { style: 'line', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) }
+        : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
+          : { style: 'line', width: o.width || 2, ...(o.lineStyle && o.lineStyle !== 'circles' ? { lineStyle: o.lineStyle } : {}) }
       if (o.barColor === true) {
         plots.push({ ...base, ...style, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
       } else plots.push({ ...base, ...style })

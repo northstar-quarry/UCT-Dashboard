@@ -1807,6 +1807,33 @@ class Lookup:
         return box[0] if box else default
 
 
+#: (2026-12-13) a check whose lines first hold a value this far into its bars spent them warming up
+WARMUP_SHARE = 0.25
+
+
+def counted_short(facts: Mapping[str, Any], meta: Mapping[str, Any], columns: Mapping[str, Any]) -> bool:
+    """⭐⭐ (2026-12-13, dev set A: 4 of 150 replies, "has not fired" / "fired once" under a chart full of dots) WOULD THE REPLY
+    COUNT A SIGNAL ON A WINDOW THE BUILD SPENT WARMING UP? A 252-bar new high or percentile reads 8 warm bars of the check's
+    260, so its count there says nothing of the member's chart (about 1,500 bars). True when a signal will be counted
+    (any marker or background) or a line first holds a value past `WARMUP_SHARE` of the bars: the count is then taken on the
+    chart's longer history. Never raises."""
+    try:
+        if facts.get("events"):
+            return True
+        n = int(facts.get("bars") or 0)
+        for key, spec in _outputs(meta).items():
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+                continue
+            col = columns.get(key) or []
+            first = next((i for i, x in enumerate(col) if isinstance(x, (int, float)) and not isinstance(x, bool)
+                          and math.isfinite(x)), None)
+            if first is not None and n and first > WARMUP_SHARE * n:
+                return True
+        return False
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
 def confirm_cap(tf: str) -> int:
     return CONFIRM_CAP.get(tf, CONFIRM_INTRADAY_CAP)
 
@@ -2023,7 +2050,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
         v.record = run_record(meta, cols, full.get("drawings"))
-        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states):
+        if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
+                             or counted_short(v.facts, meta, cols)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None
@@ -2154,7 +2182,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         v.record = run_record(meta, cols, answer.get("drawings"))
         v.disclosures = _disclosures(answer.get("disclosures"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
-                             or v.facts.get("blank")):
+                             or v.facts.get("blank") or counted_short(v.facts, meta, cols)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = read_history(sym, tf, confirm_cap(tf))
             again = None

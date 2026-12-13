@@ -117,10 +117,35 @@ export const readKey = (sym, tf, field, back = 0) => `${sym || ''}|${tf || ''}|$
 
 /** `{base, sym, tf, field, back}` of a read key (`back` 0 for the last closed period), or null for one that is not a key.
  *  `base` is the key of the same read at back 0: what the declaration supplies. */
+/** ⭐⭐ (2026-12-13) A HELPER COMPUTED ON A HIGHER TIMEFRAME (`bar.tfTa`): a read whose field is `<name>(<src>,<len>)` or
+ *  `<name>(<len>)` (`crossContext.json::scriptReadHelpers`), the formula lane's `tf(<name>(src, len), code)`. Its value, or
+ *  null when the field is no such call. */
+export const SCRIPT_READ_HELPERS = Object.freeze({ ...CROSS.scriptReadHelpers })
+const HELPER_FIELD = /^([a-z]+)\((?:([a-z0-9]+),)?([1-9][0-9]{0,3})\)$/
+// a derived source as the formula lane's own sum (it has no hl2 series): hl2 = (high + low) / 2, and so on
+const SOURCE_PARTS = { hl2: ['high', 'low'], hlc3: ['high', 'low', 'close'], ohlc4: ['open', 'high', 'low', 'close'] }
+function sourceTree(name) {
+  const parts = SOURCE_PARTS[name]
+  if (!parts) return { type: 'series', name }
+  const sum = parts.map((p) => ({ type: 'series', name: p })).reduce((a, b) => ({ type: 'op', name: '+', args: [a, b] }))
+  return { type: 'op', name: '/', args: [sum, { type: 'num', value: parts.length }] }
+}
+export function readHelperOf(field) {
+  const m = HELPER_FIELD.exec(String(field))
+  if (!m || !Object.prototype.hasOwnProperty.call(SCRIPT_READ_HELPERS, m[1])) return null
+  const len = Number(m[3])
+  if (len > CROSS.scriptReadHelperLenMax) return null
+  const spec = SCRIPT_READ_HELPERS[m[1]]
+  if (spec.series === 'src' ? !(m[2] && CROSS.scriptReadHelperSources.includes(m[2])) : m[2] !== undefined) return null
+  return { name: m[1], fn: spec.fn, series: spec.series === 'src' ? [m[2]] : [...spec.series], src: m[2] || null, len }
+}
+
 export function parseReadKey(key) {
   const parts = String(key).split('|')
   if (parts.length !== 3 && parts.length !== 4) return null
   const [sym, tf, field] = parts
+  // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
+  if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }
   let back = 0
   if (parts.length === 4) {
     if (!/^[1-9][0-9]*$/.test(parts[3])) return null
@@ -150,7 +175,10 @@ export const SCRIPT_DAILY_READ = 'D'
  *  `interpret.js::assertSymPlacement`), so the daily-read supply hands it that symbol's daily bars. */
 export function readTree(sym, tf, field, back = 0) {
   // (2026-12-13) `back` closed periods before the last one: the formula lane's `tf(src[k], code)`, the offset on the period's own bars
-  let node = back > 0 ? { type: 'offset', value: back, args: [{ type: 'series', name: field }] } : { type: 'series', name: field }
+  const helper = readHelperOf(field)
+  let node = helper
+    ? { type: 'call', name: helper.fn, args: [...helper.series.map(sourceTree), { type: 'num', value: helper.len }] }
+    : back > 0 ? { type: 'offset', value: back, args: [{ type: 'series', name: field }] } : { type: 'series', name: field }
   if (tf === SCRIPT_DAILY_READ) {
     if (sym) node = { type: 'sym', value: sym, args: [node] }
     return { type: 'tf', value: tf, args: [node] }
