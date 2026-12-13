@@ -31,9 +31,15 @@ import time
 from typing import Any, Optional
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
-from api.services.scoreboard_schema import SCHEMA, Refused, sanitize  # noqa: E402,F401  (the one allowlist)
+
+# ⭐ THE ONE ALLOWLIST is `api/services/scoreboard_schema.py` (the route re-checks the file with it). It is loaded BY
+# PATH, not as `api.*`: it is pure (no store, no env, no data root), and an `api.*` import would make this tool one of
+# the importers `tests/test_tools_pin_the_root.py` must sandbox, for a tool that reads only the files it is handed.
+_spec = importlib.util.spec_from_file_location(
+    "scoreboard_schema", os.path.join(_ROOT, "api", "services", "scoreboard_schema.py"))
+_schema = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_schema)
+SCHEMA, Refused, sanitize = _schema.SCHEMA, _schema.Refused, _schema.sanitize
 
 DEFAULT_OUT = os.path.join(_ROOT, "api", "data", "scoreboard.json")
 
