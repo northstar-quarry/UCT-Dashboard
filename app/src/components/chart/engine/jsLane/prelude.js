@@ -567,6 +567,16 @@ var __parts = (function () {
     var o = opts === undefined || opts === null ? {} : __oopts(opts, who()), out = [];
     if (!Array.isArray(list) || !list.every(Array.isArray)) __refuse("script:object", who() + " takes rows of [label, value, format]");
     function pick(a, b) { return a === undefined || a === null ? b : a; }
+    // (2026-12-13, live check LC11) A TITLE ROW: 'header: [left, right]', and a 'label' / 'value' that is a word, not a
+    // colour ('{ label: "Metric", value: "Value" }', the two columns' titles), read as that title row. It was refused as
+    // "not a colour" and the whole build with it, twice in a row on the owner's ATR table.
+    var isInk = function (c) { return typeof c !== "string" || __HEX.test(c.trim()); };
+    var head = Array.isArray(o.header) ? o.header.slice(0, 2) : null;
+    if (!isInk(o.label) || !isInk(o.value)) {
+      head = head || [isInk(o.label) ? "" : o.label, isInk(o.value) ? "" : o.value];
+      o = Object.assign({}, o, { label: isInk(o.label) ? o.label : undefined, value: isInk(o.value) ? o.value : undefined });
+    }
+    if (head) out.push(head.length < 2 ? [{ text: String(head[0]) }] : [{ text: String(head[0]) }, { text: String(head[1]) }]);
     for (var r = 0; r < list.length; r++) {
       var row = list[r], v = row[1], f = row[2], own = row[3] === undefined || row[3] === null ? {} : __oopts(row[3], who(r)), blank = v === null || v === undefined || (typeof v === "number" && !isFinite(v));
       if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
