@@ -78,7 +78,7 @@
    "id": "JR9",
    "mutant": "the host answers a read the script did not declare",
    "file": "app/src/components/chart/engine/jsLane/jsRun.js",
-   "from": "          if (!allowed.has(key) || calls > allowed.size) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
+   "from": "          if (!parsed || !allowed.has(parsed.base) || calls > allowed.size * (SCRIPT_READ_BACK_MAX + 1)) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "to": "          if (false) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "cannot ask the host"
@@ -114,8 +114,8 @@
    "id": "JR13",
    "mutant": "the read key is split in the wrong order (the symbol read as the timeframe)",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "    const [sym, tf, field] = String(key).split('|')",
-   "to": "    const [tf, sym, field] = String(key).split('|')",
+   "from": "    const { sym, tf, field, back } = k\n",
+   "to": "    const { tf: sym, sym: tf, field, back } = k\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "the ratio"
   },
@@ -168,7 +168,7 @@
    "id": "PR3",
    "mutant": "the server hands the script a read it did not declare",
    "file": "api/services/script_server_lane.py",
-   "from": "        if key not in allowed:",
+   "from": "        if parsed is None or parsed[\"base\"] not in allowed:",
    "to": "        if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "undeclared_read"

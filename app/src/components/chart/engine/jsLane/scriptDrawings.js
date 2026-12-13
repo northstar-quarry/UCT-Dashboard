@@ -52,6 +52,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   const paints = []
   const hidden = (key, label) => ({ key, label, style: 'line', hidden: true })
   const packed = (colourKey) => ({ colorMode: `column:${colourKey}`, colorPacked: {} })
+  // ⭐⭐ (2026-12-13, path 69-99 M3) an output drawn shifted (`prelude.js` meta `offset`): a negative number is the plot's
+  // `displace`, a declared int setting its `displaceInput` (`binder.drawShiftOf`, the one reader). The column never moves.
+  const shiftOf = (o) => (typeof o.offset === 'number' && Number.isInteger(o.offset) && o.offset < 0 ? { displace: o.offset }
+    : typeof o.offset === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.offset)
+      ? { displaceInput: { key: o.offset, scale: 1, add: 0 } } : {})
   for (const [key, o] of outputs) {
     const from = [plots.length, paints.length]
     addOutput(key, o)
@@ -66,7 +71,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   return { plots, paints }
   function addOutput(key, o) {
     const label = o.label || key
-    const base = { key, label, ...(o.color ? { color: o.color } : {}) }
+    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}) }
@@ -88,7 +93,12 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
       // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
       const char = typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from } })
+      // (2026-12-13, M3) a marker AT A VALUE (`position: 'value'`): it rides the bar as an event (the column is 1 where it
+      // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
+      const at = o.position === 'value' ? { at: `${key}__at` } : {}
+      const size = Number.isFinite(o.size) ? { size: o.size } : {}
+      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })
+      if (at.at) plots.push(hidden(at.at, `${label} price`))
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })

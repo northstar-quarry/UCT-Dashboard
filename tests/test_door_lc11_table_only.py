@@ -32,3 +32,19 @@ def test_the_mended_program_runs_clean_and_the_original_is_the_no_output_problem
     problem, _ = sjs.program_check(TABLE_ONLY)
     assert problem and problem.startswith(sjs.NO_OUTPUT_PROBLEM)   # (its title row no longer breaks it)
     assert sjs.program_check(sjs.mend_no_output(TABLE_ONLY))[0] is None
+
+
+LINE_TF_ONLY = ("indicator({ name: 'Prior day high', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['D'], "
+                "outputs: {}, compute(bar) { const h = bar.tf('D', 'high'); "
+                "if (h !== null) bar.line('pdh', bar.index, h, bar.index, h, { color: '#26a69a', extend: 'right' }); return {} } })")
+
+
+def test_a_drawing_only_program_reading_a_timeframe_is_said_and_mended_too():
+    """(2026-12-13, eval multi_timeframe-D004) a ``bar.tf`` program is only compiled by the check, so ``outputs: {}`` went
+    unsaid and the chart refused the build; now it is the no-output problem, and the mend clears it."""
+    pytest.importorskip("quickjs")
+    problem, _ = sjs.program_check(LINE_TF_ONLY)
+    assert problem == sjs.NO_OUTPUT_PROBLEM
+    mended = sjs.mend_no_output(LINE_TF_ONLY)
+    assert "outputs: { v: { type: 'value', label: 'Close' } }" in mended
+    assert sjs.program_check(mended)[0] is None

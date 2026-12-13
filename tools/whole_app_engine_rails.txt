@@ -69,6 +69,8 @@
 # its alert-cycle parity runs over).
 # 2026-12-13 (D1, the data registry): + dataRegistry.test.js, which reads tests/fixtures/data_registry_cases.json (the
 # cases the server's data_registry answers too).
+# 2026-12-13 (path 69-99 M3): + jsLaneOffsetMarkerAt.test.js, which reads api/data/script_lane_contract.md and
+# tests/fixtures/js_drawings_parity.json (a shifted output and a marker at a value, run in the sandbox).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -142,6 +144,7 @@ src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneLevelSetting.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
+src/components/chart/engine/jsLaneOffsetMarkerAt.test.js
 src/components/chart/engine/jsLaneParts.test.js
 src/components/chart/engine/jsLanePlotarrow.test.js
 src/components/chart/engine/jsLaneStepColour.test.js
