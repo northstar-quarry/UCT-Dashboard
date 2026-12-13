@@ -45,6 +45,10 @@ REPLY_MAX_CHARS = 1200
 NAME_MAX_CHARS = 60
 DECLINED_GATE = "unsupported:js-declined"
 SHAPE_GATE = "model:js-shape"
+#: (2026-12-13) what a member is told when every answer ran past the call's output cap: the build is too big for one answer
+#: (first person: the member's words `memberWords.memberRefusal` shows as they are on this gate)
+TOO_BIG_REPLY = ("I couldn't fit that indicator into one answer: it is too big to write at once. Ask for its main part "
+                 "first (its lines, or its main signal), then add the rest one piece at a time, each built on the one before.")
 ROUNDS_GATE = "converse:js-rounds"
 REFUSED_TOOL_USE_ID = "toolu_js_refused"
 
@@ -1565,7 +1569,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # program, and a pasted Pine script is converted, never matched
     if not prior and code_paste.kind_of(message) != code_paste.PINE:
         out[0]["content"] += js_examples.facts(message)
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
+                                                   picture=bool(picture))   # (diag fc76b4b A, 262168a)
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
@@ -1933,6 +1938,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     from api.services import definition_conversation as _dcn
                     _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
+                if getattr(msg, "stop_reason", None) == "max_tokens":
+                    trace["js"]["cut_at_cap"] = True       # (2026-12-13) the answer ran past the call's output cap
                 dc.note_model_answered()
                 extra_state["last_call_s"] = last_call_s
             except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -2216,6 +2223,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if fallback is not None:
             return ship(*fallback)
         door_repair_log.refused("js", SHAPE_GATE, trace["js"])
+        if trace["js"].get("cut_at_cap"):
+            # ⭐⭐ (2026-12-13, picture-008 / picture-019) an answer cut at the output cap is a build too big for one answer,
+            # said so with what to do next, never "try rephrasing"
+            return _refused(SHAPE_GATE, TOO_BIG_REPLY, **extra())
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed: %s", dc.crash_site())
