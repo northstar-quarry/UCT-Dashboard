@@ -90,6 +90,10 @@ MEMBER_TABLES = (
     # (`definition_find_more.py`). Keyed by their user_id, so they leave with them.
     "definition_find_more_marks",
     "definition_find_more_lists",
+    # ⭐ (2026-12-12, plan item 4) the member's saved indicator scans and each one's newest nightly list
+    # (`indicator_scan_store.py`, self-ensured there). Keyed by their user_id, so they leave with them.
+    "indicator_scan_saved",
+    "indicator_scan_lists",
     # ⭐ H13 -- the member's comments on bars of indicators (`definition_bar_comments.py`). Their own comments go
     # by their user_id; every comment on a thread THEY authored goes too (`THREAD_TABLES`, below).
     "definition_bar_comments",

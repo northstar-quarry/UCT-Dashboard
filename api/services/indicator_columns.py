@@ -245,13 +245,15 @@ def bars_wanted(row: Mapping[str, Any], output: str, sym: str) -> int:
 
 def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, now: float,
                  reader: BarsReader, want: Optional[int] = None,
-                 keep: Optional[dict] = None) -> Dict[str, dict]:
+                 keep: Optional[dict] = None, params: Optional[Mapping[str, Any]] = None) -> Dict[str, dict]:
     """Every asked output of one member definition on ``sym``: ONE server-lane computation for all of them.
 
     ``want`` (G15): the bars to read, when the caller derived it once for a whole universe (``bars_wanted``).
     ``keep`` (G15): handed a dict, it receives the closed bars (``closed``) and the computed columns (``columns``),
     so a caller that needs the whole column (the nightly "find more like this") reads THIS computation, never a
-    second one."""
+    second one.
+    ``params`` (2026-12-12, plan item 4): the member's settings for this indicator, as the chart holds them; the
+    columns are computed at THOSE settings (``definition_recheck.compute_columns``), never the author's defaults."""
     from api.services import definition_recheck as dr
     definition = row.get("definition") or {}
     if want is None:
@@ -265,7 +267,16 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
     if late:
         return {o: refused(R_DATA_LATE, late) for o in outputs}
     try:
-        cols, skipped = dr.compute_columns(row, closed, sym, TF)
+        # ⭐ (2026-12-12, plan item 4) through the scan lane's per-(version, settings, symbol, bar) cache: a column, a
+        # condition column, an on-demand scan and the nightly lists share one computation of the same bars
+        from api.services import alert_user_series as aus
+        from api.services import indicator_scan
+        known = {str(p.get("key")) for p in definition.get("plots") or []
+                 if isinstance(p, Mapping) and p.get("key") and p.get("style") != "hlines"}
+        if aus.is_runtime_document(definition):
+            known |= set(aus.runtime_output_keys(definition))
+        ask = [o for o in outputs if o in known]
+        cols, skipped = indicator_scan.columns_on(row, ask, sym, closed, params=params or None) if ask else ({}, {})
     except dr.NotComputable as exc:
         cols, skipped = {}, {}
         for part in exc.sentence.split("; "):
@@ -415,12 +426,20 @@ def _label_of(row: Mapping[str, Any], output: str, name: Optional[str] = None) -
 
 def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: Optional[float] = None,
                 reader: Optional[BarsReader] = None,
-                load: Optional[Callable[[Any, str], Optional[dict]]] = None) -> dict:
+                load: Optional[Callable[[Any, str], Optional[dict]]] = None,
+                settings: Optional[Mapping[str, Any]] = None,
+                conditions: Optional[Sequence[Mapping[str, Any]]] = None) -> dict:
     """``{key: {label, short, cells: {SYM: cell}}}`` for a table's indicator columns.
 
     ``load`` (tests): one definition by id. By default the member's live indicators are read ONCE
     (``user_definitions.list_for_user``), so a column's label is told apart from another indicator of the same name
-    exactly as the catalog tells it (`display_names`)."""
+    exactly as the catalog tells it (`display_names`).
+
+    ``settings`` (2026-12-12, plan item 4): ``{column key: the member's settings}``; a member's column is computed at
+    them (two columns of one indicator at two settings are two computations). ``conditions``: condition columns,
+    ``[{key, def_id, output, test, params}]`` (``indicator_scan``'s rule), each cell yes/no on the newest closed bar
+    (``indicator_scan.judge_symbol``: the scan's own answer, so a column and a scan never disagree), or refused by
+    name."""
     now = time.time() if now is None else now
     reader = reader or _read_bars
     want_syms = [str(s).upper() for s in syms if str(s).strip()]
@@ -447,7 +466,8 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
     elif load is None:
         from api.services import user_definitions
         load = user_definitions.get
-    by_def: Dict[str, List[str]] = {}
+    settings = dict(settings or {})
+    by_def: Dict[tuple, List[str]] = {}
     for i, (key, spec) in enumerate(parsed):
         if i >= MAX_COLUMNS:
             out[key] = {"label": key, "refused": refused(R_TOO_MANY, f"at most {MAX_COLUMNS} indicator columns "
@@ -458,21 +478,25 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
                                                                      "server"), "cells": {}}
             continue
         if spec["kind"] == "user":
-            by_def.setdefault(spec["def_id"], []).append(key)
+            from api.services import indicator_scan as _isc
+            sig = _isc.settings_signature(settings.get(key)) if settings.get(key) else ""
+            by_def.setdefault((spec["def_id"], sig), []).append(key)
         else:
             plot = _house_plots().get(spec["address"])
             out[key] = {"label": (plot or {}).get("label") or spec["address"], "cells": {}}
     syms_now, syms_over = want_syms[:MAX_SYMBOLS], want_syms[MAX_SYMBOLS:]
     rows: Dict[str, Optional[dict]] = {}
-    for def_id, ks in by_def.items():
+    cond_defs = [str(c.get("def_id")) for c in (conditions or []) if isinstance(c, Mapping)]
+    for def_id in [d for d, _s in by_def] + cond_defs:
+        if def_id in rows:
+            continue
         try:
             rows[def_id] = load(user_id, def_id)
         except ValueError:
             rows[def_id] = None
-        row = rows[def_id]
     if not names:
         names = display_names([r for r in rows.values() if r is not None])
-    for def_id, ks in by_def.items():
+    for (def_id, _sig), ks in by_def.items():
         row = rows[def_id]
         for k in ks:
             if row:
@@ -483,24 +507,79 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
             if row is None:
                 out[k]["refused"] = refused(R_NOT_FOUND, "this indicator is not one of your saved indicators "
                                                          "(it may have been deleted)")
+    conds = _condition_columns(conditions, rows, names, out, len(parsed))
     for sym in syms_now:
-        for def_id, ks in by_def.items():
+        for (def_id, _sig), ks in by_def.items():
             row = rows.get(def_id)
             if row is None:
                 continue
             outputs = [parse_key(k)["output"] for k in ks]
-            cells = user_columns(row, outputs, sym, now=now, reader=reader)
+            cells = user_columns(row, outputs, sym, now=now, reader=reader, params=settings.get(ks[0]) or None)
             for k, o in zip(ks, outputs):
                 out[k]["cells"][sym] = cells[o]
         for key, spec in parsed[:MAX_COLUMNS]:
             if spec["kind"] == "house" and "refused" not in out.get(key, {}):
                 out[key]["cells"][sym] = house_column(spec["address"], sym, now=now, reader=reader)
+        for key, (row, c) in conds.items():
+            out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader)
     for sym in syms_over:
         for key in out:
             if "refused" not in out[key]:
                 out[key]["cells"][sym] = refused(R_TOO_MANY, f"only the first {MAX_SYMBOLS} symbols of a table are "
                                                              "computed")
     return out
+
+
+#: a condition column's key: ``cond:`` and the caller's own name for it
+COND_PREFIX = "cond:"
+
+
+def _condition_columns(conditions: Optional[Sequence[Mapping[str, Any]]], rows: Mapping[str, Optional[dict]],
+                       names: Mapping[str, str], out: dict, used: int) -> Dict[str, tuple]:
+    """Each asked condition column: its label and its whole-column refusal by name, or ``(row, rule)`` to compute."""
+    from api.services import indicator_scan as isc
+    ready: Dict[str, tuple] = {}
+    for n, c in enumerate(conditions or []):
+        if not isinstance(c, Mapping):
+            continue
+        key = str(c.get("key") or "")
+        if not key.startswith(COND_PREFIX):
+            key = f"{COND_PREFIX}{n}"
+        row = rows.get(str(c.get("def_id")))
+        output = str(c.get("output") or "")
+        label = key
+        if row is not None:
+            lab = _label_of(row, output, names.get(str(c.get("def_id"))))
+            try:
+                label = isc.describe(lab["indicator"], lab.get("output") or output,
+                                     isc.parse_test(row.get("definition") or {}, output, c.get("test")))
+            except isc.ScanConditionRefused:
+                label = lab["label"]
+        out[key] = {"label": label, "short": shorten(label, SHORT_MAX), "cells": {}}
+        if used + n >= MAX_COLUMNS:
+            out[key]["refused"] = refused(R_TOO_MANY, f"at most {MAX_COLUMNS} indicator columns are computed per table")
+            continue
+        try:
+            rule = isc.admit(row, output, c.get("test"))
+        except isc.ScanConditionRefused as exc:
+            reason = R_NOT_FOUND if exc.gate == isc.G_NOT_FOUND else (
+                R_GATE_OFF if exc.gate == isc.G_OFF else R_NOT_COMPUTABLE)
+            out[key]["refused"] = refused(reason, exc.sentence)
+            continue
+        ready[key] = (row, {"output": output, "test": rule, "params": c.get("params") or None})
+    return ready
+
+
+def condition_cell(row: Mapping[str, Any], c: Mapping[str, Any], sym: str, *, now: float,
+                   reader: BarsReader) -> dict:
+    """One condition column's cell: the scan's own answer on ``sym`` (``indicator_scan.judge_symbol``)."""
+    from api.services import indicator_scan as isc
+    got = isc.judge_symbol(row, c["output"], c["test"], sym, now=now, reader=reader, params=c.get("params"))
+    if got["state"] in (isc.HIT, isc.MISS):
+        return {"state": STATE_SIGNAL, "fired": got["state"] == isc.HIT, "t": got.get("t"),
+                **({"value": got["value"]} if _finite(got.get("value")) else {})}
+    reason = got["reason"] if got["reason"] in REASONS else R_NOT_COMPUTABLE
+    return refused(reason, got.get("why") or got["reason"])
 
 
 def catalog_for(user_id: Any) -> list:

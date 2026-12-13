@@ -314,6 +314,7 @@ from api.routers import admin_api_health as admin_api_health_router
 from api.routers import admin_stream_health as admin_stream_health_router
 from api.routers import admin_chart_daily as admin_chart_daily_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
+from api.routers import admin_scoreboard as admin_scoreboard_router  # /admin/scoreboard: eval, live check, census, alert parity
 from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
 _llm_usage.install()  # hook the Anthropic SDK once: every model call lands in the AI-spend ledger
@@ -4277,6 +4278,20 @@ def register_indicator_find_more_job(scheduler):
 
     scheduler.add_job(definition_find_more.run_scheduled, trigger=CronTrigger(hour=2, minute=15, timezone=_ET),
                       id="indicator_find_more", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    return True
+
+
+def register_indicator_scans_job(scheduler):
+    """⭐⭐ (2026-12-12, plan item 4) a member's SAVED indicator scans (`indicator_scan_store.run_scheduled`), 03:10 ET
+    daily: each rule over the scan universe at the member's settings, for the last closed session, on this pod's
+    scheduler beside G15 (02:15) and H8 (02:40), where member scans run today, inside its own 900 s budget with a pause
+    every batch. Registered unconditionally; `INDICATOR_SCANS_ENABLED` (default ON) is read per run. Returns True."""
+    from apscheduler.triggers.cron import CronTrigger
+    from api.services import indicator_scan_store
+
+    scheduler.add_job(indicator_scan_store.run_scheduled, trigger=CronTrigger(hour=3, minute=10, timezone=_ET),
+                      id="indicator_scans", max_instances=1, replace_existing=True, coalesce=True,
                       misfire_grace_time=3600)
     return True
 
@@ -9243,6 +9258,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[scheduler] indicator find-more registration error: {e}")
 
+        # -- plan item 4: a member's saved indicator scans over the scan universe (03:10 ET) --
+        try:
+            register_indicator_scans_job(_scheduler)
+        except Exception as e:
+            print(f"[scheduler] indicator scans registration error: {e}")
+
         # -- Ticker logo miss-retry (2026-08-05 cache-poison sweep) ----------
         try:
             register_logo_miss_retry_job(_scheduler)
@@ -13240,6 +13261,7 @@ app.include_router(admin_stream_health_router.router)   # GET /api/admin/stream-
 app.include_router(admin_chart_daily_router.router)     # GET /api/admin/charts/daily (require_admin): ROADMAP-100 P1 + P2
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
+app.include_router(admin_scoreboard_router.router)  # admin only: the published scoreboard JSON
 app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger
 app.include_router(provider_coverage_router.router, dependencies=_OPEN_READS)  # /api/admin/provider-coverage — Task 22/23
 app.include_router(fmp_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/fmp-adapter-status — D1 §7.3
