@@ -1067,7 +1067,7 @@ def test_RECHECK3_REVIEW_CONTROL_a_let_flag_set_by_destructuring_gets_no_hint():
 
 def test_RECHECK3_REVIEW_the_hint_waits_for_room_in_the_turn(js_model, monkeypatch):
     """(review of #3838, 3) never past the turn's ceiling where the program would have shipped as it stands."""
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     js_model["answers"] += [{"disposition": "script", "source": FLAG_BAD, "reply": "Anchored lines."}]
     r = _js("anchored lines every 25 bars")
     assert r["ok"] and r["script"]["source"] == FLAG_BAD and len(js_model["messages"]) == 1

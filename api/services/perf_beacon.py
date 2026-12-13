@@ -1202,7 +1202,7 @@ def _housekeeping(every_s: float, stop: threading.Event) -> None:
             housekeep()
         except Exception as e:
             print(f"[perf-beacon] housekeeping failed (non-fatal): {type(e).__name__}")
-        # (2026-12-12) the daily field digest of the days that are over (CHART_FIELD_DIGEST: off; reads this store)
+        # (2026-12-12) the daily field digest of the days that are over (CHART_FIELD_DIGEST_ENABLED: off; reads this store)
         try:
             from api.services import chart_field_digest
             chart_field_digest.step()

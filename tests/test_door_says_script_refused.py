@@ -22,7 +22,7 @@ def refuse(monkeypatch, js=sjs.SHAPE_GATE, pine=sc.SHAPE_GATE, why="the checker'
 def test_a_refused_script_is_said_under_its_own_gate(monkeypatch, lanes, room):  # noqa: F811
     refuse(monkeypatch)
     calls = iter([True, room] + [room] * 9)
-    monkeypatch.setattr(dc, "another_call_fits", lambda: next(calls))
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: next(calls))
     r = route(lambda: dict(DECLINED))
     assert r["ok"] is False and r["reason"] == dc.SCRIPT_REFUSED_REPLY
     assert r["gate"] == (sc.SHAPE_GATE if room else sjs.SHAPE_GATE)

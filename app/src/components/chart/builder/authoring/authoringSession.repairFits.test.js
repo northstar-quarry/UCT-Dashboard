@@ -3,7 +3,7 @@
 // tests/test_diag_262168a_stack.py). Otherwise this engine's own refusal is the answer, said now.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newAuthoringState } from './index'
-import { modelTurn, NOTHING_CHANGED, repairFitsTurn, TURN_CEILING_MS, TURN_MARGIN_MS } from './authoringSession'
+import { modelTurn, NOTHING_CHANGED, repairFitsTurn, REPAIR_MS, TURN_CEILING_MS, TURN_MARGIN_MS } from './authoringSession'
 
 const num = (value) => ({ type: 'num', value })
 const EMA = { type: 'call', name: 'ema', args: [{ type: 'series', name: 'close' }, num(10)] }
@@ -29,9 +29,9 @@ function slowDoor(firstMs) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('diag 262168a: the browser-refusal repair fits the turn or is not asked', () => {
-  it('a first call past half the ceiling is not followed by a repair: the refusal is said', async () => {
+  it('a first call that leaves no room for a repair is not followed by a repair: the refusal is said', async () => {
     const st = newAuthoringState()
-    const d = slowDoor(55_000)
+    const d = slowDoor(65_000)
     const out = await modelTurn(st, () => st, 'A 10 EMA, candles green', { gateCtx: CTX, converse: d.converse })
     expect(d.asked).toHaveLength(1)
     expect(out.entries[0].kind).toBe('refusal')
@@ -43,8 +43,9 @@ describe('diag 262168a: the browser-refusal repair fits the turn or is not asked
     await modelTurn(st, () => st, 'A 10 EMA, candles green', { gateCtx: CTX, converse: d.converse })
     expect(d.asked).toHaveLength(2)
   })
-  it('the rule: elapsed plus a call as long, inside the ceiling less the margin', () => {
-    const edge = (TURN_CEILING_MS - TURN_MARGIN_MS) / 2
+  it('the rule: elapsed plus a repair of its measured length, inside the ceiling less the margin', () => {
+    const edge = TURN_CEILING_MS - TURN_MARGIN_MS - REPAIR_MS
+    expect(edge).toBeGreaterThan(43_000)                    // refused unrepaired under the old rule (2x the first call)
     expect(repairFitsTurn(edge)).toBe(true)
     expect(repairFitsTurn(edge + 1)).toBe(false)
     expect(repairFitsTurn(0)).toBe(true)

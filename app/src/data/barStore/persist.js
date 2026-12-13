@@ -406,8 +406,37 @@ export function createPersist({
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
   // the device client then never answers it from its recently-read cache with a copy no newer than that one.
   const _devRead = (p, tf, urgent, newerThan = null) => {
-    if (!Number.isFinite(newerThan)) return urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf)
-    return DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    const r = !Number.isFinite(newerThan) ? (urgent === true ? DEV.read(p.sym, tf, { urgent: true }) : DEV.read(p.sym, tf))
+      : DEV.read(p.sym, tf, urgent === true ? { urgent: true, newerThan } : { newerThan })
+    // (2026-12-12, `dWaits`) the device has answered for this daily key, a copy or none
+    if (String(tf) === 'D') { const done = () => _dAnswer(p.sym); try { r?.then?.(done, done) } catch { done() } }
+    return r
+  }
+  /**
+   * ⭐ (2026-12-12, the extended-hours sweep: SF's daily chart drew a copy saved in this browser, then the device's copy joined
+   * and changed 77 candles by half-cents: the saved copy predated the server's 4-decimal history) A SAVED DAILY COPY WAITS
+   * FOR THE DEVICE'S ANSWER, the D twin of `_savedWm`. Where the device serves D and will be asked beside the saved copy
+   * (`_deviceMay`), the chart (useBarSnapshotBars) and the switch (prefetch.dailyCopyRefused) do not paint the saved copy
+   * until the device has answered for the symbol (a copy, which joins or replaces it by the rules below, or none): the
+   * device's copy is the server's own rows, proven that night, and a read is a few ms. ⛔ Never for a symbol the device names
+   * absent, a copy a chart already shows (the chart's rule), or a key released (`releaseWm`: NO ANSWER NEVER MEANS NO CHART).
+   */
+  const _dAnswered = new Set()
+  const _dAnswer = (sym) => {
+    const S = String(sym || '').toUpperCase()
+    if (!S || _dAnswered.has(S)) return
+    _dAnswered.add(S)
+    if (_dAnswered.size > 5000) _dAnswered.delete(_dAnswered.values().next().value)
+  }
+  const _dWaits = (key) => {
+    const p = parseKey(key)
+    if (!DEV || !p || p.window || p.tf !== 'D' || !_devKey(p) || deviceStoreKillSeen()) return false
+    if (_dAnswered.has(String(p.sym).toUpperCase())) return false
+    const s = registry.peek(key)
+    if (!s || s.restSeen || s.source === 'device' || s.deviceRows === true || _empty(s) || !_deviceMay(s)) return false
+    try { if (DEV.isAbsent?.(p.sym, 'D') === true) return false } catch { /* asked as any other */ }
+    const at = _wmReleased.get(key)
+    return !(at != null && now() - at < WM_RELEASE_MS)
   }
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
@@ -729,6 +758,7 @@ export function createPersist({
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
+    if (p.tf === 'D') _dAnswer(p.sym)   // (`dWaits`: a copy in hand, peeked or read, is the device's answer)
     // ⛔ A DEVICE W / M COPY IS ONLY EVER A WHOLE ONE (zero-network PR 3.3; the source derives them only from a whole D
     // copy whose period in progress is known, deviceStore/resample.deriveServed). Held here too, by the copy's own
     // `wholeFrom`: a W / M copy that does not say it is whole is never applied (the H1 behaviour of #2537).
@@ -1327,11 +1357,13 @@ export function createPersist({
     },
     /** Does this browser's device serve the W / M `key`? */
     wmHere(key) { return _wmHere(parseKey(key)) },
+    /** (2026-12-12) Must a saved daily copy of `key` wait for the device's answer before it is painted (`_dWaits`)? */
+    dWaits(key) { try { return _dWaits(key) } catch { return false } },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {
       const p = parseKey(key)
-      if (!p || !(p.tf === 'W' || p.tf === 'M')) return
+      if (!p || !(p.tf === 'W' || p.tf === 'M' || p.tf === 'D')) return   // (D: `dWaits`)
       _wmReleased.delete(key)
       _wmReleased.set(key, now())
       if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)

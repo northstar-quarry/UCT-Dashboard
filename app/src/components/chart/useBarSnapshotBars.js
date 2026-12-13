@@ -457,6 +457,14 @@ export function useBarSnapshotBars({
   const _wmShownRef = useRef({ key: null, agg: false })   // what this chart has painted of the key (written after the commit)
   const _wmShown = _wmBehind && _wmShownRef.current.key === key ? (_wmShownRef.current.agg ? 'agg' : 'key') : null
   const _wmRefused = _wmBehind && !_wmShown && (!_isCustomTf || _fromOtherTf)
+  // ── ...and a LOCAL daily copy the device has not answered for yet (2026-12-12) ──────────────
+  // ⛔ (the extended-hours sweep: SF's daily chart drew a copy saved in this browser, then the device's copy joined and
+  // changed 77 candles by half-cents) where the device serves D and is asked beside the saved copy, the saved copy waits for
+  // its answer (persist.dWaits: a few ms; the device's copy joins or replaces it, or there is none). The same guards as
+  // W / M: never a blank (a chart already showing this key keeps it), and the wait is bounded (the effect below).
+  const _dWaits = resolvedTf === 'D' && !_isCustomTf && _localOnly && !!all?.length && !breadthSeries && !_replayCovered
+    && snap.error == null && snap.deviceRows !== true && store.persist?.dWaits?.(key) === true
+  const _dRefused = _dWaits && _wmShownRef.current.key !== key
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
   const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null
@@ -526,7 +534,7 @@ export function useBarSnapshotBars({
   else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
   else if (_isCustomTf) chosen = _wmRefused ? null : _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _dRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
     // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
     else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
@@ -886,6 +894,16 @@ export function useBarSnapshotBars({
     return () => clearTimeout(id)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
   }, [_wmRefused, key, store])
+  // (2026-12-12) ...and a saved daily copy waiting for the device's answer: asked now (one read per key in flight), the chart
+  // decides again when it lands whatever it was, and the saved copy is shown once the press's bound runs out.
+  useEffect(() => {
+    if (!_dRefused || !key) return undefined
+    let live = true
+    try { store.persist?.refreshDevice?.(key, { urgent: true })?.then?.(() => { if (live) _setLakeTick((n) => n + 1) }, () => { if (live) _setLakeTick((n) => n + 1) }) } catch { /* the answer is out too */ }
+    const id = setTimeout(() => { store.persist?.releaseWm?.(key); _setLakeTick((n) => n + 1) }, TF_SWITCH_EMPTY_HOLD_MS)
+    return () => { live = false; clearTimeout(id) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [_dRefused, key, store])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
   // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
@@ -941,7 +959,7 @@ export function useBarSnapshotBars({
   // (what held the press in THIS render, every rule that did, space-separated; null: it painted. First, when the store's rows
   // were not chosen at all, why: 'device-refused' | 'daily-refused' | 'nothing' (nothing held that paints))
   const _pressHoldNow = !_pressing || bars ? null : [
-    chosen == null ? (_deviceRefused ? 'device-refused' : (_dailyLocalRefused || _cutShort) ? 'daily-refused' : 'nothing') : null,
+    chosen == null ? (_deviceRefused ? 'device-refused' : (_dailyLocalRefused || _dRefused || _cutShort) ? 'daily-refused' : 'nothing') : null,
     _isTfSwitch && !!snap && _edgeWait && !_edgeProof ? 'edge' : null,
     _isTfSwitch && !!snap && _lakeHold ? 'lake' : null,
     _emptyHold ? `empty:${_holdWhyRef.current}` : null,

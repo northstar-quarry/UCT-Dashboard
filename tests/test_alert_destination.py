@@ -105,6 +105,10 @@ CONVERTED = {
     # 2026-11-03 — the Chart IQ pack-behind page (api/services/chart_iq/pack.py::alert_if_behind): born on the
     # OPS resolver, never a literal read. Fires after the lab PC's build window when members read an older session.
     "api/services/chart_iq/pack.py",
+    # 2026-12-08 -- the Chart IQ v6 pack-behind page (api/services/chart_iq/pack_v6.py::alert_if_behind, 8586d46fea),
+    # the same shape as pack.py's: born on the OPS resolver (`ops_webhook(producer="chart_iq_pack")`, imported lazily
+    # inside the function), never a literal read. Added 2026-12-13: the census was red on master from the day it landed.
+    "api/services/chart_iq/pack_v6.py",
     # 2026-11-11 — the chart-data synthetic monitor (P0a) and its web-pod dead-man: born on the
     # OPS resolver (one poster, api/services/chart_monitor/alerting.py), never a literal read.
     "api/services/chart_monitor/alerting.py",
