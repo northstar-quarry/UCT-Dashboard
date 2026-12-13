@@ -4118,6 +4118,48 @@ function settleOnMetaLanded(s, inp) {
 }
 
 /**
+ * The time scale's view `lr` (LOGICAL indexes) in CANDLE-index space, for a chart whose candle series holds `n` rows of the
+ * filtered bars: the inverse of `setCandleFrame` below. The library numbers its logical indexes over every series' points,
+ * so while the axis holds points the candles do not (the previous symbol's or timeframe's series a split hidden pass has
+ * not replaced yet, a compare series' interior times) candle `n - 1` sits k slots right of its candle index, and a view
+ * read as it is was reported k bars off (getDateMeta's frame: the double buffer's parity and mirror, UCT Agent's
+ * read-backs). k is read from that candle's own row (by index, never a copy of the rows); unknown, or not a shift right,
+ * the view is returned as it is (as before).
+ */
+function candleFrameOf(ts, lr, candleSeries, n) {
+  if (!lr || !(n > 0)) return lr
+  try {
+    const row = candleSeries?.dataByIndex?.(n - 1)
+    if (!row || isWhitespacePoint(row)) return lr
+    const li = ts?.timeToIndex?.(row.time, false)
+    const k = typeof li === 'number' && Number.isFinite(li) ? li - (n - 1) : 0
+    return k > 0 ? { from: lr.from - k, to: lr.to - k } : lr
+  } catch { return lr }
+}
+
+/**
+ * Set `r`, a range in CANDLE-index space (the candle series' rows), on the time scale, stated as a distance from the
+ * newest real candle: the double buffer's `restoreView` (`settleOnMetaLanded` above restates the same way inline, and
+ * updateChart's pass with `_logicalOffsetOf`). The axis is LOGICAL: while it holds points the candles do not (a compare
+ * / overlay series, or the previous timeframe's or symbol's series a split hidden pass has not replaced yet) the newest
+ * candle `a` sits at
+ * timeToIndex(its time), not at `a`, and the library keeps its right offset when those points go: a range set as it
+ * is would slide by their count (the 12-12 sweep: five weekly views flipped in 8 bars left of their pin).
+ * `d`: the candle series' rows, when the caller already read them.
+ */
+function setCandleFrame(ts, r, d) {
+  ts.setVisibleLogicalRange(r)
+  let a = d.length - 1
+  while (a >= 0 && isWhitespacePoint(d[a])) a--
+  const la = a >= 0 ? ts.timeToIndex?.(d[a].time, false) : null
+  const now = ts.getVisibleLogicalRange()
+  const rightOffset = ts.scrollPosition?.()
+  if (a >= 0 && typeof la === 'number' && Number.isFinite(la) && now && typeof rightOffset === 'number' && Number.isFinite(rightOffset)) {
+    ts.scrollToPosition((r.to - a + la) - (now.to - rightOffset), false)
+  }
+}
+
+/**
  * The chart body's metadata listener (`_onMetaLanded`): an answer landed between renders. Built HERE, out of the
  * render, on purpose: the store keeps it for the chart's whole life, and a closure written inside a render would pin
  * that render's whole scope (its bars) for as long. It holds the refs it reads, nothing else.
@@ -21702,7 +21744,9 @@ function StockChartBody({
     let atDefaultView = false
     let frame = null
     try {
-      const cur = _viewNow(chartRef.current?.timeScale())
+      // (2026-12-12 sweep, group B) the view in CANDLE indexes: read off a logical axis that holds points the candles do
+      // not, it reported a pinned chart hundreds of bars off its pin (candleFrameOf)
+      const cur = candleFrameOf(chartRef.current?.timeScale(), _viewNow(chartRef.current?.timeScale()), candleSeriesRef.current, bars.length)
       if (cur && Number.isFinite(cur.to)) {
         // floor, not round: the right-edge date is the LAST bar actually on screen
         // (round could pick the just-off-screen next bar — e.g. Jan-next after a
@@ -21806,7 +21850,10 @@ function StockChartBody({
       if (!ts || !bars?.length || !f) return
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
-      ts.setVisibleLogicalRange({ from, to })
+      // ⛔ (2026-12-12 sweep, ESI / EGP / LKQ / VOD / WTFC W) stated from the newest candle on the axis as it is: set as a
+      // plain logical range it was 8 bars short of the pin while the hidden chart's axis held 8 points its candles did
+      // not, and slid there when they went (setCandleFrame). Rail: StockChart.restoreViewNewest.test.jsx.
+      setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
       splitStatedRef.current = null   // (this frame is the view now; a finished split's is not)
       // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
       // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane

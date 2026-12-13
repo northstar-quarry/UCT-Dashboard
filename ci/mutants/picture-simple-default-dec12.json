@@ -1,0 +1,46 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The simple picture path is the default and DOOR_PICTURE_SIMPLE=0 brings the older steps back (2026-12-12). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SP1",
+   "mutant": "the older picture steps are the default again",
+   "file": "api/services/picture_parts.py",
+   "from": "\"\").strip() != \"0\"",
+   "to": "\"\").strip() == \"1\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_simple_path_is_the_default"
+  },
+  {
+   "id": "SP2",
+   "mutant": "the switch no longer brings the older steps back",
+   "file": "api/services/picture_parts.py",
+   "from": "SIMPLE = os.environ.get(\"DOOR_PICTURE_SIMPLE\", \"\").strip() != \"0\"",
+   "to": "SIMPLE = True",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_simple_path_is_the_default"
+  },
+  {
+   "id": "SP3",
+   "mutant": "the simple path reads the parts first",
+   "file": "api/services/definition_conversation.py",
+   "from": "plan = (None if _pp.SIMPLE",
+   "to": "plan = (None if False",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_simple_path_makes"
+  },
+  {
+   "id": "SP4",
+   "mutant": "the simple path reviews and repairs the build",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if pp.SIMPLE or not isinstance(script, Mapping):",
+   "to": "        if not isinstance(script, Mapping):",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_simple_path_makes"
+  },
+  {
+   "id": "SP5",
+   "mutant": "the simple path is told to build the core first",
+   "file": "api/services/script_conversation.py",
+   "from": "\"\" if picture_parts.SIMPLE else picture_parts.PICTURE_CORE_RULE",
+   "to": "picture_parts.PICTURE_CORE_RULE if True else \"\"",
+   "rail": "python -m pytest tests/test_picture_parts.py -q -p no:cacheprovider -W ignore -k test_the_simple_path_makes"
+  }
+ ]
+}

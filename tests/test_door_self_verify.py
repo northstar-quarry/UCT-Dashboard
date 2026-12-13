@@ -6,6 +6,8 @@ from __future__ import annotations
 import math
 from types import SimpleNamespace
 
+import re
+
 import pytest
 
 from api.services import door_self_verify as dsv
@@ -311,7 +313,7 @@ def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(
 @quickjs
 def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch):
     from api.services import definition_conversation as dconv
-    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1
@@ -392,3 +394,30 @@ def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
              dsv.verified_line({**facts, "events": [], "blank": ["Longest recovery"]}), dsv.verified_line({**facts, "quiet": "`A` did not fire"}),
              dsv.data_start_line(NH_NL), pine_authoring.UNCHECKED_LINE, dsv.SELF_CHECK_UNFINISHED_LINE]
     assert [x for x in lines if not (x and reply_claims.DOOR_LINE.search(x))] == []
+
+
+# ── (2026-12-12, set A ambiguous_clarify-003: the only signal was a year back, and the chart looked empty) ────────────────
+@pytest.mark.parametrize("tf, backs, says", [
+    ("D", [(1, 243)], "; scroll back on the chart to see it."), ("D", [(3, 126)], "; scroll back on the chart to see them."),
+    ("D", [(3, 125)], None), ("60", [(4, 65)], "; scroll back on the chart to see them."), ("60", [(4, 64)], None),
+    ("D", [(2, 200), (5, 3)], None),                                             # one of them is in view
+    ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them."), ("240", [(1, 999)], None)])
+def test_a_signal_further_back_than_the_chart_first_shows_says_so(tf, backs, says):
+    events = [{"label": f"S{i}", "count": n, "last": "1 Dec" if n else None, **({"back": b} if n else {})} for i, (n, b) in enumerate(backs)]
+    line = dsv.verified_line({"sym": "AAPL", "tf": tf, "bars": 1499, "events": events})
+    assert (says in line) if says else ("croll back" not in line), line
+
+
+def test_the_first_view_is_the_charts_own():
+    """The table is the chart's (`DEFAULT_VISIBLE_BARS`), so a change there is a red test here, not a wrong sentence."""
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "components" / "StockChart.jsx").read_text(encoding="utf-8")
+    table = src[src.index("const DEFAULT_VISIBLE_BARS = {"):]
+    chart = {k: int(v) for k, v in re.findall(r"'(\w+)':\s*(\d+)", table[:table.index("}")])}
+    assert {k: v for k, v in dsv.FIRST_VIEW_BARS.items() if k != "D"} == {k: v for k, v in chart.items() if k != "D"}
+
+
+def test_the_run_says_how_far_back_the_last_one_is():
+    bars = [{"t": 20260105 + i, "c": 1.0} for i in range(5)]
+    event = dsv._facts("AAPL", "D", bars, {"outputs": {"hit": {"type": "marker", "label": "Hit"}}}, {"hit": [0, 1, 0, 0, 0]}, False)["events"][0]
+    assert event["back"] == 3

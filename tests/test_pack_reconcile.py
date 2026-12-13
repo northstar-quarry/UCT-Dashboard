@@ -936,3 +936,200 @@ def test_a_failed_run_is_tried_again_at_most_retries_times(sq, r2, monkeypatch):
     assert pr.step(sat, **go) == "1|B1|E1", "the failed run is tried again"
     assert pr.step(sat, **go) is None, "it finished: once"
     assert len(ran) == 2 and pr._read_json(pr._DONE_FILE)["ok"]
+
+
+# ── 2026-12-13: high and low (PACK_RECONCILE_HL), and bars the pack lacks (PACK_RECONCILE_MISSING) ────────────────────
+
+def _packs_of(series, r2, build="B9", eth_build="E9"):
+    """The packs devices hold, built from `series` ({sym: {tf: rows}}, the worker's copy) as `_publish_packs` does."""
+    main = {"build": build, "asof": "2026-12-08", "tfs": {}, "ext": {}}
+    eth = {"build": eth_build, "asof": "2026-12-08", "tfs": {}}
+    for tf in ("5", "15", "30", "60"):
+        pb = fmt.PackBuilder(tf, asof="2026-12-08", build=build, depth=10_000)
+        for s in sorted(series):
+            pb.add_served(s, _rth(series[s][tf]))
+        _blob(r2, main["tfs"], tf, f"ffseed/{build}/{tf}.ffs", pb.finish())
+    pb = fmt.PackBuilder("60", asof="2026-12-08", build=eth_build, depth=10_000)
+    for s in sorted(series):
+        pb.add_served(s, bars_fetch._session_resample_hourly([dict(b) for b in series[s]["15"]], grid="eth"))
+    _blob(r2, eth["tfs"], "60", f"ffseed/eth/{eth_build}/60.ffs", pb.finish())
+    r2[pr.MAIN_MANIFEST] = json.dumps(main).encode()
+    r2[pr.ETH_MANIFEST] = json.dumps(eth).encode()
+
+
+def _run_on(sq, r2, monkeypatch, store, packs, day, mode="dry"):
+    """bars-api holds `store`, the packs are built from `packs`, the vendor answers `day`: one run, (stats, object)."""
+    monkeypatch.setenv("PACK_RECONCILE", mode)
+    monkeypatch.setattr(pr, "_vendor_day", day)
+    for sym, series in store.items():
+        _put(sq, sym, series)
+    _packs_of(packs, r2)
+    get, put = _io(r2)
+    st = pr.run(get=get, put=put, now=float(PUBLISH))
+    idx = json.loads(r2[pr.INDEX_KEY])
+    return st, json.loads(gzip.decompress(r2[idx["key"]]))
+
+
+#: AZO 2026-12-10 19:00 ET, in the tiny world: the 15m at 19:00 holds a high its own 5m never had (the 16:00 close,
+#: 3162.05, over 5m highs of 3154.99), in the worker's copy (the packs) and in the vendor's NATIVE 15m. bars-api's 15m
+#: is made of its 5m.
+AZO_T = _ts(MON, 19, 0)
+
+
+def _azo():
+    fives = _fives(MON, 23, base=5_000)
+    clean = _series(fives)
+    f15 = [dict(b, h=round(b["h"] + 7.06, 2)) if b["t"] == AZO_T else dict(b) for b in clean["15"]]
+    wick = {"5": fives, "15": f15, "30": bars_fetch._resample_derived("30", f15),
+            "60": bars_fetch._resample_derived("60", f15)}
+    return fives, clean, wick
+
+
+def test_hl_a_wick_the_pack_holds_over_its_own_5m_is_flagged_only_with_the_switch(sq, r2, monkeypatch):
+    """Volume and close equal everywhere: before 2026-12-13 nothing compared a high, so the AZO bar was never flagged."""
+    fives, clean, wick = _azo()
+    day = _vendor({"AZO": {MON: fives}}, native={("AZO", 20261207): wick["15"]})
+    monkeypatch.delenv("PACK_RECONCILE_HL", raising=False)
+    st, _obj = _run_on(sq, r2, monkeypatch, {"AZO": clean}, {"AZO": wick}, day)
+    assert st["flagged"] == 0 and st["flagged_hl"] == 0, "off (the default): high and low are not compared"
+    monkeypatch.setenv("PACK_RECONCILE_HL", "1")
+    st, _obj = _run_on(sq, r2, monkeypatch, {"AZO": clean}, {"AZO": wick}, day)
+    flags = _file()["flags"]
+    hour = bars_fetch.bucket_60_et_unix_seconds(AZO_T, grid="eth")
+    assert [(f["pack"], f["tf"], f["t"], f.get("hl")) for f in flags] == [("eth", "60", hour, True)]
+    assert flags[0]["dv"] == 0 and flags[0]["packed"][1] > flags[0]["stored"][1]
+
+
+def test_hl_the_vendor_s_15m_made_of_its_5m_decides_never_its_native_15m(sq, r2, monkeypatch, tmp_path):
+    """The vendor's NATIVE 15m carries the same wick as the worker: judged by it, the worker would be 'right' and nothing
+    would go. Judged by the vendor's own 5m, bars-api's clean bar goes and the worker's 15m / 30m / 60m lose the wick."""
+    monkeypatch.setenv("PACK_RECONCILE_HL", "1")
+    fives, clean, wick = _azo()
+    day = _vendor({"AZO": {MON: fives}}, native={("AZO", 20261207): wick["15"]})
+    st, obj = _run_on(sq, r2, monkeypatch, {"AZO": clean}, {"AZO": wick}, day)
+    a = st["arbitration"]
+    assert a["vendor_worker"] == 0 and a["vendor_published"] == 1 and a["vendor_bars_api"] == 1
+    sent = {r[0]: r for r in obj["tickers"]["AZO"]["rows"]["15"]}
+    assert round(sent[AZO_T][2], 4) == round(next(b["h"] for b in clean["15"] if b["t"] == AZO_T), 4)
+    _worker_db(sq, tmp_path, monkeypatch)
+    _put(sq, "AZO", wick)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "AZO", tf, WORKER_SEAL)
+    got = settle_share.apply_day(obj, write=True)
+    assert {c["tf"] for c in got["changes"]} >= {"15", "30", "60"} and got["sealed"] == 0
+    for tf in ("15", "30", "60"):
+        k = _key(tf, AZO_T)
+        assert round(_row(sq, "AZO", tf, k)[2], 4) == round(next(b["h"] for b in clean[tf] if b["t"] == k), 4), tf
+
+
+def test_hl_a_bars_api_wick_is_corrected_in_bars_api_s_own_store_on_1(sq, r2, monkeypatch):
+    """AZO as found: bars-api's own 15m holds the wick (/api/bars served it), the worker's copy is clean."""
+    monkeypatch.setenv("PACK_RECONCILE_HL", "1")
+    fives, clean, wick = _azo()
+    day = _vendor({"AZO": {MON: fives}}, native={("AZO", 20261207): wick["15"]})
+    st, _obj = _run_on(sq, r2, monkeypatch, {"AZO": wick}, {"AZO": clean}, day, mode="1")
+    assert st["arbitration"]["vendor_worker"] == 1 and st["arbitration"]["bars_api_wrong"] == 1
+    assert round(_row(sq, "AZO", "15", AZO_T)[2], 4) == round(next(b["h"] for b in clean["15"] if b["t"] == AZO_T), 4)
+
+
+#: GAP: the worker's copy lacks the 12-07 11:00 5m bar; bars-api and the vendor hold it.
+GAP_T = _ts(MON, 11, 0)
+
+
+def _gap():
+    fives = _fives(MON, 29, base=8_000)
+    short = [b for b in fives if b["t"] != GAP_T]
+    return fives, _series(fives), _series(short)
+
+
+def test_missing_a_bar_the_pack_lacks_is_flagged_only_with_the_switch(sq, r2, monkeypatch):
+    fives, full, short = _gap()
+    day = _vendor({"GAP": {MON: fives}})
+    monkeypatch.delenv("PACK_RECONCILE_MISSING", raising=False)
+    st, _obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": short}, day)
+    assert not any(f.get("kind") == "missing" for f in _file()["flags"]) and st["flagged_missing"] == 0
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    st, _obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": short}, day)
+    miss = [(f["pack"], f["tf"], f["t"]) for f in _file()["flags"] if f.get("kind") == "missing"]
+    assert miss == [("main", "5", GAP_T)] and st["flagged_missing"] == 1 and st["missing_breakers"] == []
+    p5 = next(p for p in st["packs"] if p["pack"] == "main" and p["tf"] == "5")
+    assert p5["missing"] == 1, "only the lacking key: the pre- / post-market rows are no main pack's"
+
+
+def test_missing_the_worker_takes_an_arbitrated_missing_bar(sq, r2, monkeypatch, tmp_path):
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    fives, full, short = _gap()
+    st, obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": short}, _vendor({"GAP": {MON: fives}}))
+    assert st["arbitration"]["vendor_missing"] == 1
+    r5 = {r[0]: r for r in obj["tickers"]["GAP"]["rows"]["5"]}
+    assert len(r5[GAP_T]) == 8 and r5[GAP_T][7] == pr.MISSING_MARK, "the row the pack lacked is marked"
+    _worker_db(sq, tmp_path, monkeypatch)
+    _put(sq, "GAP", short)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "GAP", tf, WORKER_SEAL)
+    assert _row(sq, "GAP", "5", GAP_T) is None
+    got = settle_share.apply_day(obj, write=True)
+    assert got["inserted"] == 1 and got["skipped"] == 0
+    want = next(b for b in fives if b["t"] == GAP_T)
+    assert [round(x, 4) for x in _row(sq, "GAP", "5", GAP_T)[1:5]] == [round(want[k], 4) for k in "ohlc"]
+    assert _row(sq, "GAP", "5", GAP_T)[5] == want["v"]
+    assert _row(sq, "GAP", "15", GAP_T)[5] == next(b["v"] for b in full["15"] if b["t"] == GAP_T)
+
+
+def test_missing_an_unmarked_row_is_still_never_a_bar_the_worker_does_not_hold(sq, r2, monkeypatch, tmp_path):
+    """The same object with the mark taken off: as before, `not_held`."""
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    fives, full, short = _gap()
+    _st, obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": short}, _vendor({"GAP": {MON: fives}}))
+    for rs in obj["tickers"]["GAP"]["rows"].values():
+        for r in rs:
+            del r[7:]
+    _worker_db(sq, tmp_path, monkeypatch)
+    _put(sq, "GAP", short)
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "GAP", tf, WORKER_SEAL)
+    got = settle_share.apply_day(obj, write=True)
+    assert got["inserted"] == 0 and got["skipped"] == 1 and _row(sq, "GAP", "5", GAP_T) is None
+
+
+def test_missing_the_insert_keeps_its_guards(sq, monkeypatch, tmp_path):
+    """Another basis than its neighbour: refused (`basis`). A seal of ours covering it, newer than the vendor's read:
+    `newer_read`. The vendor's read the newer: inserted."""
+    fives, _full, _short = _gap()
+    short = [b for b in fives if b["t"] != GAP_T]
+    _put(sq, "GAP", {"5": short})
+    b = next(x for x in fives if x["t"] == GAP_T)
+
+    def obj(o, at):
+        return {"v": 1, "kind": pr.KIND, "mode": "1", "write_at": float(PUBLISH), "tickers": {"GAP": {"rows": {
+            "5": [[GAP_T, o, max(o, b["h"]), min(o, b["l"]), b["c"] if o == b["o"] else o, b["v"], at, pr.MISSING_MARK]]}}}}
+    assert settle_share.apply_day(obj(b["o"] * 2, VENDOR_AT), write=True)["basis"] == 1
+    _seal(sq, "GAP", "5", VENDOR_AT + 60)
+    got = settle_share.apply_day(obj(b["o"], VENDOR_AT), write=True)
+    assert got["newer_read"] == 1 and got["inserted"] == 0 and _row(sq, "GAP", "5", GAP_T) is None
+    got = settle_share.apply_day(obj(b["o"], VENDOR_AT + 3600), write=True)
+    assert got["inserted"] == 1 and _row(sq, "GAP", "5", GAP_T) is not None
+
+
+def test_missing_never_goes_on_bars_api_s_own_record(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "0")
+    fives, full, short = _gap()
+
+    def recorded(sq):
+        _record(WORKER_SEAL + 3600, ("GAP", GAP_T))(sq)
+    recorded(sq)
+    st, obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": short}, _vendor({"GAP": {MON: fives}}))
+    assert st["missing_unarbitrated"] == 1
+    assert all(len(r) == 7 for e in obj["tickers"].values() for rs in e["rows"].values() for r in rs)
+
+
+def test_missing_a_pack_lacking_too_many_bars_flags_none_of_them(sq, r2, monkeypatch, caplog):
+    """The worker's copy holds every other 5m bar: a pack lacking that many is another grid, not a lost bar."""
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    fives, full, _short = _gap()
+    half = _series([b for i, b in enumerate(fives) if i % 2 == 0])
+    with caplog.at_level(logging.ERROR, logger="api.services.pack_reconcile"):
+        st, _obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": half}, _vendor({"GAP": {MON: fives}}))
+    assert st["flagged_missing"] == 0 and "main:5" in st["missing_breakers"]
+    assert any("MISSING BREAKER main 5m" in r.getMessage() for r in caplog.records)

@@ -215,6 +215,67 @@ def mint(scope: str, now: Optional[int] = None, ttl: Optional[int] = None) -> Op
     return f"v{TOKEN_VERSION}.{payload_b64}.{_sign(payload_b64, secret)}"
 
 
+def _verified_payload(token: Optional[str],
+                      expect_scope: str) -> Tuple[Optional[dict], Optional[str]]:
+    """`(payload, None)` once a token is proven OURS and proven IN SCOPE, else
+    `(None, classification)` naming the refusal that stopped it.
+
+    ⭐ EVERYTHING `verify` DOES EXCEPT THE CLOCK, split out so the expired page
+    can ask what lifetime a dead link carried WITHOUT a second, drifting copy of
+    the signature check. One place decides a token is ours; both callers use it.
+
+    ⛔ PRIVATE, AND ITS PAYLOAD STAYS PRIVATE. `verify` still hands a body back
+    only for VALID, and the one other caller takes an integer out of this and
+    never the dict itself.
+    """
+    if not token:
+        return None, MISSING
+    secret = _secret()
+    if not secret:
+        # No key: nothing can be trusted. Not MISSING, the token was present.
+        return None, INVALID
+    if not expect_scope:
+        # The caller could not canonicalise what it is serving, so there is
+        # nothing to compare against and no safe way to say yes.
+        return None, SCOPE_MISMATCH
+
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None, INVALID
+    version_tag, payload_b64, sig = parts
+    if version_tag != f"v{TOKEN_VERSION}":
+        return None, INVALID
+
+    # ⛔ SIGNATURE FIRST, ALWAYS. Parsing attacker-controlled JSON before proving
+    # it is ours would let an unsigned payload steer the code that runs next.
+    if not hmac.compare_digest(sig, _sign(payload_b64, secret)):
+        return None, INVALID
+
+    try:
+        payload = json.loads(_b64u_decode(payload_b64).decode("utf-8"))
+    except Exception:  # noqa: BLE001 - any malformed body is simply not a token
+        return None, INVALID
+    if not isinstance(payload, dict) or payload.get("v") != TOKEN_VERSION:
+        return None, INVALID
+
+    exp = payload.get("exp")
+    iat = payload.get("iat")
+    if not isinstance(exp, int) or not isinstance(iat, int):
+        return None, INVALID
+
+    scope = payload.get("scp")
+    if not isinstance(scope, str) or not scope:
+        return None, INVALID
+
+    # ⭐ SCOPE BEFORE EXPIRY. A token for the wrong contract is the interesting
+    # event whether or not it has also expired, and reporting EXPIRED for it
+    # would hide an attempt to widen a link behind a routine-looking word.
+    if not hmac.compare_digest(scope, expect_scope):
+        return None, SCOPE_MISMATCH
+
+    return payload, None
+
+
 def verify(token: Optional[str], expect_scope: str,
            now: Optional[int] = None) -> Tuple[str, Optional[dict]]:
     """Classify a token against the scope the caller is about to serve.
@@ -222,56 +283,43 @@ def verify(token: Optional[str], expect_scope: str,
     Returns (classification, payload). The payload is returned only for VALID,
     so no caller can read a field off an unverified body by accident.
     """
-    if not token:
-        return MISSING, None
-    secret = _secret()
-    if not secret:
-        # No key: nothing can be trusted. Not MISSING, the token was present.
-        return INVALID, None
-    if not expect_scope:
-        # The caller could not canonicalise what it is serving, so there is
-        # nothing to compare against and no safe way to say yes.
-        return SCOPE_MISMATCH, None
-
-    parts = token.split(".")
-    if len(parts) != 3:
-        return INVALID, None
-    version_tag, payload_b64, sig = parts
-    if version_tag != f"v{TOKEN_VERSION}":
-        return INVALID, None
-
-    # ⛔ SIGNATURE FIRST, ALWAYS. Parsing attacker-controlled JSON before proving
-    # it is ours would let an unsigned payload steer the code that runs next.
-    if not hmac.compare_digest(sig, _sign(payload_b64, secret)):
-        return INVALID, None
-
-    try:
-        payload = json.loads(_b64u_decode(payload_b64).decode("utf-8"))
-    except Exception:  # noqa: BLE001 - any malformed body is simply not a token
-        return INVALID, None
-    if not isinstance(payload, dict) or payload.get("v") != TOKEN_VERSION:
-        return INVALID, None
-
-    exp = payload.get("exp")
-    iat = payload.get("iat")
-    if not isinstance(exp, int) or not isinstance(iat, int):
-        return INVALID, None
-
-    scope = payload.get("scp")
-    if not isinstance(scope, str) or not scope:
-        return INVALID, None
-
-    # ⭐ SCOPE BEFORE EXPIRY. A token for the wrong contract is the interesting
-    # event whether or not it has also expired, and reporting EXPIRED for it
-    # would hide an attempt to widen a link behind a routine-looking word.
-    if not hmac.compare_digest(scope, expect_scope):
-        return SCOPE_MISMATCH, None
+    payload, refusal = _verified_payload(token, expect_scope)
+    if refusal is not None:
+        return refusal, None
 
     moment = int(now if now is not None else time.time())
-    if moment >= exp:
+    if moment >= payload["exp"]:
         return EXPIRED, None
 
     return VALID, payload
+
+
+def expired_lifetime_seconds(token: Optional[str], expect_scope: str,
+                             now: Optional[int] = None) -> Optional[int]:
+    """How long a DEAD link was minted to live: its own `exp - iat`.
+
+    ⛔⛔ THE LIFETIME IS THE TOKEN'S OWN, NEVER `ttl_seconds()`. The expired
+    page used to tell every holder "good for 14 days" because it read today's
+    SETTING, so a link minted under a 2-day TTL was told, in confident type, a
+    number that had never applied to it -- the owner hit exactly this on
+    2026-12-12 holding a 12/09 link, and reasonably read it as a failed deploy.
+    The setting describes what we mint NEXT. Only `exp - iat` describes the link
+    that is actually in somebody's hand.
+
+    ⚠️ NOTHING UNLESS IT IS OURS, IN SCOPE, AND ALREADY EXPIRED. This must not
+    become a way to learn anything about a token that failed for some other
+    reason, and a live link has no business rendering expired copy.
+    """
+    payload, refusal = _verified_payload(token, expect_scope)
+    if refusal is not None:
+        return None
+
+    moment = int(now if now is not None else time.time())
+    if moment < payload["exp"]:
+        return None
+
+    span = payload["exp"] - payload["iat"]
+    return span if span > 0 else None
 
 
 # ── The link ───────────────────────────────────────────────────────────────

@@ -410,6 +410,12 @@
         ]
       },
       "title": "Your entry price",
+      "standard": "Make it a setting I type in",
+      "standard_said": "UCT doesn't know your entry price, so it is {choice}. Type yours in the settings.",
+      "said": {
+        "Make it a setting I type in": "a setting",
+        "Start it at the last close": "a setting that starts at the last close"
+      },
       "remember": "offer",
       "values": {
         "Make it a setting I type in": "setting",

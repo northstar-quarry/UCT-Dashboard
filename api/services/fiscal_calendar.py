@@ -57,6 +57,10 @@ _log = logging.getLogger(__name__)
 # cannot be confidently attributed to a period, so we decline rather than guess.
 _REPORT_LAG_MIN_DAYS = 5
 _REPORT_LAG_MAX_DAYS = 135
+# A quarter's results come out within this many days of its close. A filed period further back
+# than this is the half year's end before it, when the company files halves and reports quarters.
+_QUARTER_REPORT_MAX_DAYS = 100
+_QUARTER_REPORT_MIN_DAYS = 20
 
 # How far past a fiscal year end another source may date that same year end.
 _YEAR_END_SLOP_DAYS = 10
@@ -385,6 +389,16 @@ class FiscalCalendar:
 
         # The most recent qualifying period end is the one being reported.
         period_end, kind = max(candidates, key=lambda c: c[0])
+        # A company that files halves and reports every quarter (ARGX: statements at June and December,
+        # results in May, July, October and February): its May report is the March quarter's, not the
+        # December half's 127 days before. Only then, and only for a quarter end at a quarter's lag.
+        if kind == "observed" and (r - period_end).days > _QUARTER_REPORT_MAX_DAYS and self._files_halves():
+            guess = fiscal_year_label(r)
+            newer = [p for fy in (guess - 1, guess, guess + 1) for q in (1, 2, 3, 4)
+                     for p in [self.expected_end(fy, q)]
+                     if p and p > period_end and _QUARTER_REPORT_MIN_DAYS <= (r - p).days <= _QUARTER_REPORT_MAX_DAYS]
+            if newer:
+                period_end, kind = max(newer), "derived"
         info = self.resolve(period_end)
         if info["fiscal_year"] is None:
             return blank
@@ -395,6 +409,11 @@ class FiscalCalendar:
             "confidence": kind if self.source != "year_end_month" else "approximate",
             "lag_days": (r - period_end).days,
         }
+
+    def _files_halves(self) -> bool:
+        """Do the filed period ends come six months apart (a half-year filer), at least twice?"""
+        ends = self._period_ends
+        return sum(1 for a, b in zip(ends, ends[1:]) if 150 <= (b - a).days <= 210) >= 2
 
     # ── introspection (surfaced in the panel's methodology disclosure) ─────
     def describe(self) -> dict:

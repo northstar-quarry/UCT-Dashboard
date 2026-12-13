@@ -175,7 +175,9 @@ describe('M5 storage headroom', () => {
       expect(await eng.ingest(entryOf('D', 'u1', one))).toMatchObject({ status: 'ingested' })
       const held = Array.from(eng.read('AAPL', 'D').c)
       const r = await eng.ingest(entryOf('D', 'u2', two, 'b2'))
-      expect(r).toMatchObject({ tf: 'D', status: 'no-room', why: 'write', until: T0 + NO_ROOM_RETRY })
+      // (P5 follow-up, 2026-12-12) a browser's 1st disk refusal of a pack waits 6 h (the doubling backoff), not 3 days
+      expect(r).toMatchObject({ tf: 'D', status: 'no-room', why: 'write', until: T0 + 6 * HOUR })
+      expect(eng.ingestState().noRoom).toMatchObject({ why: 'write', strikes: 1 })
       expect(packFiles(disk)).toEqual(['D.1.ok', 'D.1.pack'])            // the partial and its .prog are gone
       expect(Array.from(eng.read('AAPL', 'D').c)).toEqual(held)
       expect(eng.info().tfs.D.build).toBe('b1')

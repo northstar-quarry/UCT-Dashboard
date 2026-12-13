@@ -360,6 +360,9 @@ ROUTES = {
     ("GET", "/api/user-definitions/{def_id}/history"): "own",
     # 2026-12-09 (E4, named versions): the CALLER's own version label; another member's id is a 404, nothing written
     ("PUT", "/api/user-definitions/{def_id}/versions/{version}/label"): "own",
+    # 2026-12-12 (version history and undo): the CALLER's own older version saved again as a new one; another
+    # member's id is a 404, nothing written
+    ("POST", "/api/user-definitions/{def_id}/versions/{version}/restore"): "own",
     ("POST", "/api/user-definitions/{def_id}/list"): "own",
     ("DELETE", "/api/user-definitions/{def_id}/list"): "own",
     ("GET", "/api/user-definitions/{def_id}/list"): "own",
