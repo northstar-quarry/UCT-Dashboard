@@ -274,6 +274,10 @@ def test_the_guard_can_say_no():
     """CONTROL, on real history: the pinned commit changed the Screener, so the same diff across it must name a file."""
     if _diff_base() is None:
         pytest.skip("the pinned commit %s is not in this checkout" % SCREENER_PIN)
+    # (2026-12-13) a shallow checkout can hold the pin as its boundary commit WITHOUT its parent (the master deploy gate,
+    # since master moved past the fetch depth): the diff across it is then unreadable, so the control skips the same way
+    if _diff_base(SCREENER_PIN + "~1") is None:
+        pytest.skip("the pinned commit's parent %s~1 is not in this checkout (shallow)" % SCREENER_PIN)
     r = _screener_diff(SCREENER_PIN + "~1", SCREENER_PIN)
     assert r.returncode == 0, r.stderr
     assert "api/services/screener/side_pulls.py" in r.stdout.split()  # a file the pinned commit changed (#2688)
