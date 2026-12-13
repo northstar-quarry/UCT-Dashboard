@@ -150,13 +150,21 @@ def test_the_js_contract_says_a_period_return_starts_at_the_prior_periods_last_c
 
 
 def test_every_helper_the_contract_names_is_the_preludes_and_no_other():
+    """⭐⭐ (2026-12-12, change B) the contract's ONE table (``helper_table``, from ``jsLane/helperTable.json``) names
+    exactly the functions the server's QuickJS run of the chart's own prelude puts on ``bar.ta``, and every one of them."""
     c = sjs.contract()
     block = c[c.index("## Helpers"):c.index("Each returns `null` until")]
-    named = set(re.findall(r"`(\w+)\(", block))
-    pre = ssl.prelude()
-    body = pre[pre.index("var __ta = {"):pre.index("\n};", pre.index("var __ta = {"))]
-    defined = set(re.findall(r"(?m)^  (\w+): function", body))
-    assert "periodReturn" in named and named == defined
+    named = set(re.findall(r"\| `(\w+)\(", block))
+    src = ("indicator({ outputs: { x: { type: 'value' } }, compute(bar) { if (bar.isLast) bar.table('n', 'top_right', "
+           "Object.getOwnPropertyNames(bar.ta).filter((k) => typeof bar.ta[k] === 'function').map((k) => [k])); "
+           "return { x: 1 } } })")
+    bars = [{"t": f"2026-03-0{i + 2}", "o": 10, "h": 11, "l": 9, "c": 10, "v": 100} for i in range(3)]
+    out = ssl.run(src, bars, raw_drawings=True)
+    defined = {cell["props"]["text"] for cell in out["drawings_raw"][0]["cells"]}
+    assert {"periodReturn", "vwap", "avwap", "supertrend", "dmi", "pivotPoints", "zigzag", "support"} <= named
+    assert named == defined
+    assert "you write\nyourself" not in c and "VWAP, bands, pivots" not in c   # the old "write it yourself" line is gone
+    assert "{{" not in c
 
 
 _NODE_RUN = r"""
