@@ -141,8 +141,12 @@ SINK_FUNCTION = "emit"
 #: `api/main.py::_check_rs_history_current`, a literal "warning" under the key
 #: `rs_history_stale:{target}`, and did not move these (red in master's full suite from the run on
 #: 3d6045258e; absent from the failures of the run before it, on 150283034b, which predates the commit).
-EXPECTED_EMIT_SITES = 30
-EXPECTED_LITERAL_SEVERITY_SITES = 28
+#: 2026-12-12: 30/28 -> 33/30. Two sites master already held unpinned: 0a9bb602ae (2026-11-29, scanner history)
+#: `screener_history_{kind}:<day>`, a literal "warning"; 2a23bb3b70 (2026-12-09, the split check) `split_auto:<day>`, a
+#: COMPUTED severity (critical when on, else warning). And this commit's: `api/services/chart_field_digest.py::_send`,
+#: a literal "warning" under `chart_field_digest_under_target:<day>` (ROADMAP-100 P1; a warning never pages).
+EXPECTED_EMIT_SITES = 33
+EXPECTED_LITERAL_SEVERITY_SITES = 30
 
 #: The sites the OLD name-literal matcher could not see, `(relpath, key,
 #: severity)`, WITHOUT line numbers — a pinned line number is the drift this

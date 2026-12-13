@@ -972,7 +972,9 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         signs = {s: sum(1 for f in acc["flags"] if f["sign"] == s) for s in ("up", "down", "price")}
         stopped = cs["cut"] or (arb["cut"] if arb["cut"] != "calls" else None) or next(
             (p["cut"] for p in packs if p.get("cut")), None)
-        st = {"mode": m, "build": obj["build"], "eth_build": obj["eth_build"], "flagged": len(acc["flags"]),
+        # `asof`: the main manifest's session, for the daily data invariant's row (chart_data_invariant)
+        st = {"mode": m, "build": obj["build"], "eth_build": obj["eth_build"], "asof": main.get("asof"),
+              "flagged": len(acc["flags"]),
               "flagged_up": signs["up"], "flagged_down": signs["down"], "flagged_price": signs["price"],
               "tickers": len(obj["tickers"]), "rows": rows, "keys": cs["keys"], "capped": cs["capped"] + arb["capped"],
               "refused_last": cs["refused_last"], "refused_known": len(refused), "counted": acc["counted"],

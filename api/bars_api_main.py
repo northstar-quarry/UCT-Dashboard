@@ -689,6 +689,14 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
 
+    # (2026-12-12) The daily data invariant (api/services/chart_data_invariant.py): one row per as-of session of pack
+    # reconcile's flags after arbitration, the one-writer measurement and the settle / spike shares. READ ONLY, any
+    # process (the rows are files on the shared volume); web's admin `GET /api/admin/charts/daily` asks it.
+    @app.get("/internal/data-invariant")
+    def data_invariant(sessions: int = Query(default=14, ge=1, le=90), _svc: dict = Depends(require_bars_service)):
+        from api.services import chart_data_invariant
+        return chart_data_invariant.read(sessions)
+
     # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
     # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
     def _reseal(request: Request, method: str, path: str):
