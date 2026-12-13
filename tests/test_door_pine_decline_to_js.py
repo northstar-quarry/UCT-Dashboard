@@ -93,7 +93,7 @@ def test_CONTROL_both_script_lanes_decline_the_pine_decline_stands(conv, clean_e
 
 
 def test_CONTROL_no_room_in_the_turn_the_pine_decline_stands(conv, clean_env, model, lane, monkeypatch):
-    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    monkeypatch.setattr(dc, "another_call_fits", lambda *_, **__: False)
     client = model([pine_declines()])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert sjs.TOOL_NAME not in tools_called(client)

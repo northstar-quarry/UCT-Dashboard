@@ -101,7 +101,7 @@ Traced 12-13 (three server-side data defects; each behind its own switch, defaul
 - Scheduled sweeps on this PC under the heavy lock: closed market nightly and once in market hours daily, both
   sessions, popular and wide lists. Each run writes its ledger; `sumsweep.py` compares it with the last run.
 - A daily field digest from real members; any day under target raises an alert with its slowest switches.
-  Built 12-12 (flag `CHART_FIELD_DIGEST`, off): `api/services/chart_field_digest.py`, read at admin
+  Built 12-12 (flag `CHART_FIELD_DIGEST_ENABLED`, off): `api/services/chart_field_digest.py`, read at admin
   `GET /api/admin/charts/daily` (`field_digest`); a day under target is one WARNING in the ops alert feed
   (`GET /api/admin/bars/alerts`, never paged) and is kept in the stored digest.
 - Every rig proves it can fail (`--inject staged|candle|blank`) before its numbers count.
@@ -110,7 +110,7 @@ Traced 12-13 (three server-side data defects; each behind its own switch, defaul
 - Every night: pack reconcile compares every packed key with bars-api, the vendor arbitrates the largest
   differences, and both stores take the vendor's bar (undo-logged). The daily flag count is published, and the
   target is 0 after arbitration.
-  Built 12-12 (flag `CHART_DATA_INVARIANT`, off; bars-api): one row per as-of session in
+  Built 12-12 (flag `CHART_DATA_INVARIANT_ENABLED`, off; bars-api): one row per as-of session in
   `chart_data_invariant.json` (unexplained after arbitration, one-writer totals, settle / spike counts), read at
   `GET /api/admin/charts/daily` (`data_invariant`).
 - Breakers stay: a pack with too many flags publishes nothing rather than a wrong repair.

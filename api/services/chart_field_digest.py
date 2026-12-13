@@ -1,5 +1,5 @@
 """THE DAILY FIELD DIGEST OF REAL MEMBERS' CHART SWITCHES (2026-12-12; docs/charts/ROADMAP-100.md section 4, P1).
-FLAG: CHART_FIELD_DIGEST = 0 (the default: nothing is written, no alert) | 1.
+FLAG: CHART_FIELD_DIGEST_ENABLED = 0 (the default: nothing is written, no alert) | 1.
 
 WHY. The field-switches read (`GET /api/admin/perf/field-switches`) answers "how fast were members' switches" only when
 someone opens it. P1 asks for the answer every trading day without anyone running anything, and for a day under target
@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Optional
 
 from api.services import perf_beacon as pb
 
-FLAG = "CHART_FIELD_DIGEST"
+FLAG = "CHART_FIELD_DIGEST_ENABLED"
 TARGET_FLAG = "CHART_FIELD_DIGEST_TARGET_PCT"
 MIN_FLAG = "CHART_FIELD_DIGEST_MIN_SWITCHES"
 TARGET_PCT_DEFAULT = 100.0

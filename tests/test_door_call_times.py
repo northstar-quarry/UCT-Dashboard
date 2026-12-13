@@ -12,7 +12,7 @@ from api.services import door_call_times as times
 from api.services import definition_conversation as dc
 
 TOOL = {"name": "emit_x", "description": "d", "input_schema": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}
-KEYS = {"tool", "s", "first_s", "out", "cache_read", "cache_new", "cut", "end"}
+KEYS = {"tool", "s", "first_s", "out", "cache_read", "cache_new", "cut", "end", "speed"}   # speed: 2026-12-12, door_speed
 
 
 def request():
