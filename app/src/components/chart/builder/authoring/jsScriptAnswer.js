@@ -78,7 +78,10 @@ export async function settleJs(res, resend, { chart, cancelled = () => false, wo
   let answer = res
   let rounds = 0
   let check = await checkJs(answer.script.source, chart)
-  while (!check.ok && rounds < MAX_JS_ROUNDS && !cancelled()) {
+  // ⛔ (2026-12-12) A PROVEN TRANSLATION IS NEVER REPAIRED: its program was held to the Pine engine and TradingView output
+  // by output (`api/services/pine_translate.py`), and a rewrite would be a program nobody proved. It runs, or it says why.
+  const proven = !!(answer.script && answer.script.proven)
+  while (!check.ok && !proven && rounds < MAX_JS_ROUNDS && !cancelled()) {
     rounds += 1
     const again = await resend({ lane: 'js', round: rounds, source: answer.script.source, errors: [check.error] })
     if (!again || !again.ok || again.turn !== 'js' || !again.script) break

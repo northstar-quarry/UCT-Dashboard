@@ -41,6 +41,15 @@ describe('the JavaScript answer in the builder', () => {
     expect(r.definition).toBe(null)
     expect(r.entry.lines[0]).toContain('could not run')
   })
+  it('⛔ a proven Pine translation is never sent back for a repair: it runs or says why', async () => {
+    let n = 0
+    const bad = answer('indicator({ outputs: { a: {} }, compute(bar) { return { a: nope } } })')
+    bad.script.proven = { outputs: {}, refused: [] }
+    const r = await settleJs(bad, async () => { n += 1; return answer(GOOD) }, { chart: CHART })
+    expect(n).toBe(0)
+    expect(r.definition).toBe(null)
+    expect(r.entry.lines[0]).toContain('could not run')
+  })
   it('a program declaring no outputs does not run', async () => {
     expect((await checkJs('indicator({ outputs: {}, compute() { return {} } })', CHART)).ok).toBe(false)
   })
