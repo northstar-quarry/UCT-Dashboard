@@ -72,6 +72,7 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "ONE_WRITER_PUBLISH": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "Worker-only (api/services/one_writer.py, docs/charts/one-writer.md). 1 = after each device-pack build, publish the worker's raw stored rows the published 5m/15m/30m/60m packs were built from (one-writer/<build>/<tf>.ndjson.gz, then one-writer/index.json) to the data_sync bucket, for bars-api's ONE_WRITER_INSTALL to measure (dry) or install (1). INTERNAL exposure: only bars-api reads the objects; nothing serves them to members and no edge route keys them. Never set yet (2026-12-12). Rollback = unset; published objects are left in place."},
     "UCT_AGENT_TARGET_ROLES_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",
@@ -757,6 +758,13 @@
         "web"
       ],
       "note": "Report night's first minutes (api/services/earnings_flash.py): a preliminary quarter read from the Trade Exchange newswire until the vendor's lands. Never enters the record. On unless set to 0."
+    },
+    "EARNINGS_FILED_ENABLED": {
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "note": "Report night's first word (api/services/earnings_filed.py): reads the SEC's live 8-K feed every 15 seconds in the report windows and marks each company whose earnings release (Item 2.02) the SEC accepted, with the time and the release link, until its record has the quarter. Carries no figures. On unless set to 0."
     },
     "EARNINGS_LIVE_ENABLED": {
       "status": "armed",

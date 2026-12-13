@@ -985,6 +985,21 @@
 .etFlag { margin-left: 2px; color: var(--text-muted, #cfcac0); font-size: 9px; vertical-align: super; }
 
 /* A twice-a-year reporter's latest half, from its own release: a line under the rows, not a row. */
+/* The SEC has the company's earnings release; the table will have the figures in minutes. */
+.etFiled {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  margin: 8px var(--et-pad) 2px; padding: 0;
+  color: var(--text-primary, #ededed); font-size: 11.5px; line-height: 1.45;
+}
+.etFiled a { color: var(--accent, #c9a84c); font-weight: 600; text-decoration: none; }
+.etFiled a:hover { text-decoration: underline; }
+.etFiledFig { color: var(--text-muted, #cfcac0); }
+.etFiledFig b { color: var(--text-primary, #ededed); font-weight: 600; }
+.etFiledDot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ut-gold, #c9a84c); margin-right: 2px;
+}
+
 .etHalfNote {
   margin: 8px var(--et-pad) 10px; padding: 0;
   color: var(--text-muted, #cfcac0); font-size: 11px; line-height: 1.45;

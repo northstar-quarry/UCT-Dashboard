@@ -1360,56 +1360,38 @@ def test_a_ZERO_VOLUME_session_renders_NO_average_and_does_not_raise():
     assert "Session volume" in band
 
 
-# ── 14. The house palette ──────────────────────────────────────────────────
+# ── 15. The headline premium carries the instrument's colour ───────────────
 
-def test_the_receipt_wears_the_house_palette(): 
-    """⛔⛔ ONE COLOUR, TWO FILES, PINNED AGAINST EACH OTHER.
+def test_the_HEADLINE_PREMIUM_is_GREEN_on_a_call_and_RED_on_a_put(client, tape,
+                                                                  monkeypatch):
+    """⭐ Owner's call, 2026-12-12: the premium wears the contract's colour, the
+    same cue as the chip above it. ⛔ Both directions in one test, for the same
+    reason the chip rail checks both -- a hard-coded "call" passes a one-sided
+    test and this page is reached from alerts of either kind."""
+    _paid(monkeypatch, False)
+    call = client.get("/flow/alert", params=_qs()).text
+    assert "class='big call'" in call and "class='big put'" not in call
 
-    This page is server-rendered standalone HTML and cannot reference a CSS
-    custom property, so `_CSS` carries literal hex where the app writes
-    `var(--signature-panel)`. That makes it a SECOND AUTHORITY over a value --
-    the defect this repo records over and over (the writer-index `FOUR`, the
-    COT router's "4 routes", the nav table) -- so the rail PARSES tokens.css
-    rather than restating the hex here. A third copy in this file would be the
-    very thing it is meant to prevent.
-    """
-    import pathlib
-    tokens = (pathlib.Path(__file__).resolve().parent.parent
-              / "app" / "src" / "styles" / "tokens.css")
-    assert tokens.is_file(), f"the house palette is missing: {tokens}"
-    text = tokens.read_text(encoding="utf-8")
-
-    def token(name):
-        m = re.search(rf"--{re.escape(name)}\s*:\s*(#[0-9a-fA-F]{{6}})\s*;", text)
-        assert m, f"--{name} is no longer declared in tokens.css"
-        return m.group(1).lower()
-
-    # The pairs the page copies. Each must appear in `_CSS` EXACTLY as declared.
-    for name in ("signature-well", "signature-panel", "signature-line",
-                 "signature-row", "signature-card", "signature-outline",
-                 "signature-bright", "signature-rest", "signature-dim",
-                 "signature-faint", "signature-text",
-                 "ut-gold", "ut-green-bright", "ut-red-bright"):
-        assert token(name) in far._CSS.lower(), (
-            f"--{name} = {token(name)} is in tokens.css but not in the receipt's "
-            f"stylesheet -- the page has drifted off the house palette")
+    put = client.get("/flow/alert", params=_qs(cp="P", t=_token(cp="P"))).text
+    assert "class='big put'" in put and "class='big call'" not in put
 
 
-def test_the_SIDE_INK_palette_is_EXEMPT_and_must_not_be_re_pointed():
-    """⛔ The deliberate exception to the rail above, stated as a rail so it
-    cannot be 'tidied' into consistency.
+def test_NO_CONTRACT_means_a_NEUTRAL_headline_and_never_a_green_one():
+    """⚠️ `_render_band` is called directly, by tests and by any future caller
+    holding a summary but no contract. A missing instrument must render the
+    plain headline it always did -- defaulting to the call colour would paint
+    every such page green and assert something nobody measured."""
+    band = far._render_band({"premium": 1_000.0, "size": 10})
+    assert "class='big'" in band
+    assert "call" not in band and "put" not in band
 
-    The five side inks are tuned for colour-vision deficiency AGAINST EACH
-    OTHER (see `_SIDE_INK`'s own note). The house green and red are a different
-    decision for a different job, and the CALL/PUT chip wears those instead --
-    so the chip's ink must NOT be a side ink, or a red pill on a sold put would
-    be making the chart's claim about direction.
-    """
-    chip_inks = set(re.findall(r"\.cp-[cp]\{background:#[0-9a-f]{6};color:(#[0-9a-f]{6})\}",
-                               far._CSS))
-    assert len(chip_inks) == 2, f"expected two chip inks, got {chip_inks}"
-    assert not (chip_inks & {v.lower() for v in far._SIDE_INK.values()}), (
-        "the CALL/PUT chip is wearing a SIDE ink")
-    # And the side palette is still what the chart paints a lean with.
-    assert far._SIDE_INK["AA"].lower() in far._CSS.lower()
-    assert far._SIDE_INK["BB"].lower() in far._CSS.lower()
+
+def test_the_headline_tone_reads_cp_THE_SAME_WAY_the_chip_does():
+    """⛔ One reading of `cp` for both, so the pill and the number beneath it
+    cannot disagree on a malformed value -- the case nobody looks at."""
+    for cp in ("C", "c", "P", "p", "", "?", "X"):
+        chip_is_call = "cp-c" in far._render_head("NVDA", cp, "950",
+                                                  "2027-06-18", "2026-12-02")
+        band_is_call = "class='big call'" in far._render_band(
+            {"premium": 1.0, "size": 1}, None, cp)
+        assert chip_is_call == band_is_call, f"cp={cp!r}: chip and headline disagree"

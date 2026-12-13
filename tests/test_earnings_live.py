@@ -309,8 +309,8 @@ def test_the_route_answers_only_what_is_newer():
     at = time.time()
     el._mark("AAA", at)
     c = TestClient(app)
-    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}}
-    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}}
+    assert c.get("/api/earningspack/changed").json() == {"changed": {"AAA": at}, "flash": {}, "filed": {}}
+    assert c.get(f"/api/earningspack/changed?since={at!r}").json() == {"changed": {}, "flash": {}, "filed": {}}
 
 
 # ── how fresh ───────────────────────────────────────────────────────────────
@@ -372,10 +372,10 @@ def test_the_board_joins_the_newswire_the_vendor_and_the_table():
     b = el.board(day)
     assert b["reports"] == 4 and set(b["late"]) == {"BBB", "CCC"}
     rows = {r["symbol"]: r for r in b["rows"]}
-    assert rows["AAA"] == {"symbol": "AAA", "newswire": "15:55:00", "vendor": "16:05:00", "table": "16:06:00",
+    assert rows["AAA"] == {"symbol": "AAA", "sec": None, "newswire": "15:55:00", "vendor": "16:05:00", "table": "16:06:00",
                            "lag_s": 60, "late": False}
     assert rows["BBB"]["lag_s"] == 400 and rows["CCC"]["table"] is None
-    assert rows["DDD"] == {"symbol": "DDD", "newswire": "16:04:00", "vendor": None, "table": None, "lag_s": None, "late": False}
+    assert rows["DDD"] == {"symbol": "DDD", "sec": None, "newswire": "16:04:00", "vendor": None, "table": None, "lag_s": None, "late": False}
     assert [r["symbol"] for r in b["rows"]][:2] == ["BBB", "CCC"]          # latest vendor time first
 
 

@@ -3591,6 +3591,9 @@ def _settle_loop() -> None:
             # (2026-12-11) the published device packs against this store, once per pair of builds (PACK_RECONCILE)
             from api.services import pack_reconcile as _reconcile
             _reconcile.step()
+            # (2026-12-12) this store against the rows the packs were built from (ONE_WRITER_INSTALL: off; dry measures)
+            from api.services import one_writer as _one_writer
+            _one_writer.install_step()
             # then the stored bars that are not the vendor's (BARS_VENDOR_CHECK: dry, the default; 1; or 0)
             from api.services import bars_vendor_check as _vcheck
             _ymd_due = _vcheck.due(datetime.now(_ET))
