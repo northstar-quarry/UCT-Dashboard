@@ -614,9 +614,14 @@ def test_print_the_parity_report(bars_by_tf, defs_db, capsys):
     summary = {}
     for rep in reports.values():
         summary.update(rep.summary())
+    report = {"summary": summary, "markers_not_offered_as_signals": un_f + un_s}
+    # ⭐ the admin scoreboard (`tools/scoreboard_publish.py --alerts`) reads this same report from a file
+    if os.environ.get("ALERT_PARITY_OUT"):
+        with open(os.environ["ALERT_PARITY_OUT"], "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=1)
     with capsys.disabled():
         print("\nALERT CHART PARITY")
-        print(json.dumps({"summary": summary, "markers_not_offered_as_signals": un_f + un_s}, indent=1))
+        print(json.dumps(report, indent=1))
 
 
 # ─── 4. a pasted Pine script run bar by bar (a runtime document) ─────────────────────────────────────────────────

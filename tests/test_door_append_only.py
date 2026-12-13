@@ -18,6 +18,14 @@ from tests.test_picture_script_lanes import ACCEPTS, CHART, DECLINE, LINE_ONLY, 
 from tests.test_p2_truth_server import empty_view
 from tests.test_script_conversation import A_PATCH, TABLE_REQUEST, WRONG_VERSION, lane, writes  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 BAD_PATCH = env(7, A_PATCH["ops"])                         # written on a revision the view is not at: sent back
 
 

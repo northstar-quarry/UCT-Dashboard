@@ -159,6 +159,30 @@ describe('the switch records whether the device painted it', () => {
     expect(why).toHaveBeenCalledWith('B', '60')
   })
 
+  // (2026-12-13, the extended-hours night sweep: 1,381 extended charts no extended-hours pack held were recorded with the
+  // regular-hours x pack's rule, 'ext:seed-only:no-day') the worker's rule is asked of the slot the read used
+  it('an extended chart\'s rule is asked of the extended-hours slot its read used; a regular one\'s as before', async () => {
+    st.verdict = { paints: false, reason: 'held:rest', held: 'rest' }
+    st.device = false
+    localStorage.setItem('uct.deviceStore.eth', '1')
+    const asked = async (tf, showExtended, account) => {
+      await load()
+      if (account) (await import('../data/deviceStore/extHours')).setAccountHours(true)
+      why.mockClear()
+      const h = renderHook(({ s }) => useSymbolHandoff(s, tf, { showExtended }), { initialProps: { s: 'A' } })
+      act(() => { h.rerender({ s: 'B' }) })
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      return why.mock.calls.at(-1)
+    }
+    try {
+      for (const [tf, showExtended, slot] of [['60', true, 'e60'], ['5', true, 'e5'], ['5', false, '5'], ['60', false, '60']]) {
+        expect([tf, showExtended, await asked(tf, showExtended, true)]).toEqual([tf, showExtended, ['B', slot]])
+      }
+      // the packs not wanted on this device (the account's hours off): the regular-hours slot, as before
+      expect(await asked('60', true, false)).toEqual(['B', '60'])
+    } finally { localStorage.removeItem('uct.deviceStore.eth') }
+  })
+
   // (2026-12-08, production A/B B2/A3: 22 records said only `outcome=error` while every bars read answered 200) an 'error'
   // the prepare reported names its reason (prefetch.prepareErrorWhy): `error:<reason>`; any other outcome is recorded as is
   it('a prepare that reported error: the record names its reason (error:<reason>)', async () => {

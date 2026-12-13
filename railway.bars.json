@@ -158,6 +158,8 @@
       "api/services/crypto_fmp_live.py",
       "api/services/crypto_live.py",
       "api/services/crypto_markets.py",
+      "api/services/daily_basis_rewrite.py",
+      "api/services/daily_precision_heal.py",
       "api/services/data_freshness.py",
       "api/services/data_sync.py",
       "api/services/date_bar_keys.py",
