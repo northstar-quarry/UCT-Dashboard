@@ -1878,7 +1878,7 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
         if f is None:
             # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
             k = ssl.parse_read_key(key)
-            if not k or k["back"] <= 0 or k["base"] not in read_fns:
+            if not k or (k["back"] <= 0 and not k.get("helper")) or k["base"] not in read_fns:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             try:
                 f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"])

@@ -412,6 +412,23 @@ function __readCol(sym, tf, field, back) {
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
 var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
+// (2026-12-13) the helpers bar.tfTa computes on a higher timeframe: crossContext.json::scriptReadHelpers, the same table
+// (held equal by jsLaneTfTa.test.js); "src" takes a source and a length, "len" a length
+var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
+  stdev: "src", percentrank: "src", atr: "len", adx: "len", cci: "len", mfi: "len" };
+var __READ_HELPER_LEN_MAX = 500;
+function __tfTa(code, name, a, b) {
+  var f = __tfOf(code, "bar.tfTa");
+  if (!f) throw new Error("bar.tfTa needs a timeframe from the indicator's timeframes list");
+  var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
+  if (!kind) throw new Error("bar.tfTa computes " + Object.keys(__READ_HELPERS).join(", ") + " on a higher timeframe, not " + JSON.stringify(name));
+  var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
+  var who = "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")";
+  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
+  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
+  if (__readsSupplied === null) return null;
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+}
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
@@ -1165,6 +1182,9 @@ function __run(IN) {
     },
     // ⭐⭐ (2026-12-13, path 69-99 M3) bar.tf(code, src, k): k closed periods BEFORE the last one (the formula lane's
     // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars
+    // ⭐⭐ (2026-12-13) bar.tfTa(code, name, src, len): a helper computed ON the higher timeframe's closed periods, Pine's
+    // request.security(syminfo.tickerid, code, ta.atr(14)): bar.tfTa('D', 'atr', 14), bar.tfTa('W', 'ema', 'close', 10)
+    tfTa: function (code, name, a, b) { return __tfTa(code, name, a, b); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");

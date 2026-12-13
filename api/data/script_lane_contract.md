@@ -157,6 +157,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
   minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
+- `bar.tfTa(code, name, src, len)`: a helper computed ON a higher timeframe's closed periods, Pine's `request.security(syminfo.tickerid, code, ta.<name>(...))`, with the same last-closed rule as `bar.tf`: `bar.tfTa('D', 'atr', 14)` (the daily ATR on an intraday chart), `bar.tfTa('W', 'ema', 'close', 10)`, `bar.tfTa('D', 'rsi', 'close', 14)`. Names: sma, ema, rma, wma, hma, rsi, highest, lowest, stdev, percentrank (a source and a length); atr, adx, cci, mfi (a length). Use it for any average or oscillator of a higher timeframe, never a running sum of the chart's sessions.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 
