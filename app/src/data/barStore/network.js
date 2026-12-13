@@ -59,6 +59,8 @@ import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { windowEndOf } from './historyFeed'
 import { _closeMismatch } from '../../utils/barsMerge'
+// (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
+import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
  *  at most WINDOW_FILL_ROUNDS times (~30 s), then left to the next chart or warm of the key. */
@@ -70,6 +72,8 @@ export const WINDOW_FILL_ROUNDS = 10
 export const WINDOW_LAKE_HEAD_START_MS = 80
 /** (2026-12-10) How old the present key's newest answer may be for a window to be read from its rows (`_windowFromHeld`). */
 export const HELD_WINDOW_MAX_AGE_MS = 3 * 60_000
+/** (2026-12-13, FIX F) the date-window diagnostics records kept (`window.__uctDateWindow.log`, `_dateWindowDiag`). */
+export const DATE_WINDOW_LOG_MAX = 200
 /** (review of #2986, F-A) Once the origin has answered a window short (or failed), how much longer the lake is waited for. */
 export const WINDOW_LAKE_MAX_WAIT_MS = 800
 /** (2026-12-10) A window read past this many rows does not race: the origin is asked only where the lake refuses, fails,
@@ -610,6 +614,16 @@ export function createNetwork({
   }
   const lineGuard = lineGuardOn()   // (STALE_ASK_MS, above)
   const _session = (r) => ([...r.sessions.keys()].includes('eth') ? 'eth' : 'rth')
+  /**
+   * ⛔⛔ (2026-12-13, FIX E: PSQH 1m extended, a 12-13 sweep) THE OLDER WINDOW IS ASKED IN THE SESSION THE CHART SHOWS. The key's
+   * scroll-back window (`_serverScrollJob`, a `to=` page) asked `_session(r)`, which says 'eth' only once an extended
+   * subscriber has registered (`start`) or when the record's FIRST one-shot ask named it (`fetchOnce` sets its session only on
+   * an empty record): an extended chart whose key a regular-hours warm had opened, or whose older window was asked before its
+   * chart subscribed, got a regular-hours page under extended rows. Now 'eth' when any of: an extended subscriber; a one-shot
+   * ask in 'eth' still waiting on the key (`ethOnce`, whatever was asked first); the caller's own session (`scrollBack`'s
+   * `session`: the chart's, the list's row). The tail's session is unchanged (`_session`: what `answeredIn` proves).
+   */
+  const _pageSession = (r, asked = null) => (asked === 'eth' || (r.ethOnce || 0) > 0 || _session(r) === 'eth' ? 'eth' : 'rth')
   // ⭐ (review of #2935, E1) an entry the registry drops takes its request in flight with it (aborted: its answer is
   // that life's). Its queued jobs stay: one that runs later reads the key's NEW life (no `since=` on an empty entry).
   const offEvict = registry.onEvict?.((key) => {
@@ -631,6 +645,37 @@ export function createNetwork({
   // or disagrees at the join turns the split off for the key and the full depth is asked from
   // /api/bars, as before the split.
   const _splitFor = (r, p) => !!p && isDateTf(p.tf) && !p.window && !r.splitOff && barsHistorySplitEnabled()
+
+  /**
+   * ⛔⛔ (2026-12-13, FIX E: a 12-13 sweep, CGCFW 5m extended) A SHORT COPY IS NEVER TOPPED UP BY A TAIL. The key's held copy
+   * (a saved / device copy with its seal, or an earlier answer) held ONE row; its first request was a `since=` delta, which
+   * answered one row: the chart painted 2 bars, and the 76 the server held came after, a staged redraw. A copy holding fewer
+   * rows than half the view's first-paint window (prefetch `_shortWant`'s measure, #1314) asks the FULL window on its
+   * record's first request instead, so its first answer is the whole view. Not short (a delta, as before):
+   *   - the server said where the series starts and the copy reaches it (`wholeFrom`: the full answer's `series_from`, or
+   *     `held_from`, the first row it holds): a young listing IS its few rows;
+   *   - a full answer of this page already left it that short and it holds at least as many rows now (`shortAnswered`):
+   *     all the server holds (a `filling` answer proves nothing and is not noted).
+   * A copy at or past half the window is never touched by this rule: it paints and asks exactly as before.
+   */
+  const shortAnswered = new Map()   // intraday key -> the rows a FULL answer of this page left it with, still short (bounded)
+  function _copyShort(r, s, p, session) {
+    if (!p || !isIntradayTf(p.tf) || p.window) return false
+    const n = s.bars.length
+    if (n >= Math.ceil(barsCountFor(r.key, { session }) / 2)) return false
+    const first = n ? s.bars[0].t : null
+    if (finite(first) && ((finite(s.wholeFrom) && first <= s.wholeFrom) || (finite(heldFrom.get(r.key)) && first <= heldFrom.get(r.key)))) return false
+    const was = shortAnswered.get(r.key)
+    return !(was != null && n >= was)
+  }
+  function _noteShortAnswer(r, p, after, json, session) {
+    if (!p || !isIntradayTf(p.tf) || p.window) return
+    shortAnswered.delete(r.key)
+    if (json?.filling === true || !after) return
+    if ((after.bars?.length ?? 0) >= Math.ceil(barsCountFor(r.key, { session }) / 2)) return
+    shortAnswered.set(r.key, after.bars.length)
+    if (shortAnswered.size > 2000) shortAnswered.delete(shortAnswered.keys().next().value)
+  }
 
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
   // `fullRead`: the full read a failed edge history queued (F1: its settle, and no other tail's, ends `fullDue`)
@@ -688,7 +733,9 @@ export function createNetwork({
     // was: no budget to check. The rows before it are re-read by the key's ordinary polls.)
     const newestT = newest && isIntradayTf(p.tf) && !p.window && s.restSeen && !s.needsFull ? serverTailOf(s) : null
     const from = newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
-    const delta = !full && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
+    // (FIX E, above) a short copy's first request of this record asks the whole window
+    const shortFirst = !side && !r.answered && from != null && _copyShort(r, s, p, session)
+    const delta = !full && !shortFirst && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
@@ -696,7 +743,13 @@ export function createNetwork({
     // legacy warmers send it; never on a subscriber's own poll.
     const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm ? '&warm=1' : '')
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
+    // (FIX F diagnostics) a date window read with no lake path (no lake, or this record's lake read fell back): the origin
+    // answers, and the held rows are not looked at either
+    const plainDg = !viaLake && p?.window && isIntradayTf(p.tf)
+      ? _dateWindowDiag(r.key, bars, warm, { source: 'origin', lake: r.windowLakeOff ? 'lake-off' : 'no-lake-path', gate: 'not-tried' }) : null
+    const plainDgAt = steady()
     return _send(r, 'tail', url, priority, async (json) => {
+      if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
       if (json?.no_data) {
         _noteEnd(r.key, 'no-data')
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
@@ -743,6 +796,8 @@ export function createNetwork({
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
+      // (FIX E) a full answer that leaves the copy short is all the server holds now: the key's next record asks a delta
+      if (!delta && !refused && !after?.needsFull) _noteShortAnswer(r, p, after, json, session)
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
       // ⭐ (2026-12-10) THE SERVER SAID WHERE THIS D/W/M SERIES STARTS (`history_from`, api/routers/bars `_stamp_history_from`: its
       // own sealed-history rule proved nothing older exists) and the rows held reach back to it: the deep history has
@@ -841,7 +896,7 @@ export function createNetwork({
   /**
    * ⚡ (2026-12-10, GO TO A DATE: 71-343 ms on the network) ROWS THE PAGE ALREADY HOLDS ARE NOT ASKED FOR. The present key's
    * rows (the lake's depth joined under the server's answer) often reach far past the date: a 60m chart holds decades. Where
-   * they hold every row a window read of `bars` would answer, they ARE that answer, or null:
+   * they hold every row a window read of `bars` would answer, they ARE that answer, else the rule that refused:
    *   - the regular session's view only, and only the rows it draws (a shared key's newest rows hold extended hours too, its
    *     deep ones none: historyFeed lakeSeriesOfKey);
    *   - a server answer is held, no re-read of it is due, and no gap in it is known;
@@ -850,38 +905,102 @@ export function createNetwork({
    *     read's own split check, `_windowSeamOk` / `_dailyAgrees`);
    *   - the rows run on past the window's end (so its last day is whole), and the share of `bars` a view draws is at or before it.
    */
+  // ...answered as `{ rows }` (the window's answer), or `{ gate }`: which rule refused (2026-12-13, the date-window
+  // diagnostics `_dateWindowDiag`; nothing decides on the gate's name)
   function _windowFromHeld(r, p, bars) {
     const at = r.key.indexOf('@to=')
-    if (at <= 0 || _session(r) !== 'rth' || !(bars > 0)) return null
+    if (at <= 0) return { gate: 'not-window' }
+    // ⭐ (2026-12-13, FIX F step 2) THE READ'S OWN SESSION. A key that carries its session (60m: `BIIB_60` is the regular
+    // session's grid, `_60e` the extended one) is read in it whatever its askers named (barsUrl: `p.session` wins); the record's
+    // `_session(r)` is only the askers', and a warm naming 'eth' for a regular-hours 60m key refused rows the read would have
+    // answered exactly. A key without one (1-30m: one key for both sessions) reads the askers' session, as before.
+    if ((p?.session ?? _session(r)) !== 'rth') return { gate: 'session' }
+    if (!(bars > 0)) return { gate: 'no-bars' }
     // (2026-12-10) `bars` counts rows of the whole day, as the read does; these are the rows drawn, the share of them a busy
     // name's answer would draw
     const need = Math.ceil(bars * RTH_VISIBLE_FRACTION)
     const plain = r.key.slice(0, at)
     const s = registry.peek(plain)
-    if (!s?.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error || s.localHoleFrom != null || s.liveGapFrom != null || s.bars.length < need) return null
+    if (!s) return { gate: 'plain-not-held' }
+    if (!s.restSeen) return { gate: 'plain-not-answered' }
+    if (s.needsFull) return { gate: 'needs-full' }
+    if (s.pendingHistoryRev != null) return { gate: 'history-rev-pending' }
+    if (s.error) return { gate: 'plain-error' }
+    if (s.localHoleFrom != null) return { gate: 'local-hole' }
+    if (s.liveGapFrom != null) return { gate: 'live-gap' }
+    if (s.bars.length < need) return { gate: 'plain-short' }
     const t1 = now()
-    const t0 = t1 - (steady() - plainAnsweredAt.get(plain))
-    if (!(t1 - t0 <= HELD_WINDOW_MAX_AGE_MS) || etDateOf(t0 / 1000) !== etDateOf(t1 / 1000)) return null
+    const answeredAt = plainAnsweredAt.get(plain)
+    if (!finite(answeredAt)) return { gate: 'answer-time-unknown' }
+    const t0 = t1 - (steady() - answeredAt)
+    if (!(t1 - t0 <= HELD_WINDOW_MAX_AGE_MS)) return { gate: 'answer-age' }
+    if (etDateOf(t0 / 1000) !== etDateOf(t1 / 1000)) return { gate: 'answer-not-today' }
     const end = windowEndOf(p.window.to)
-    if (end == null || !(s.bars[s.bars.length - 1].t > end)) return null
+    if (end == null || !(s.bars[s.bars.length - 1].t > end)) return { gate: 'rows-not-past-date' }
     // back from the date, and no further than the rows asked (a 1h chart holds 50,000)
     const rows = []
     for (let i = _lowerBound(s.bars, end + 1) - 1; i >= 0 && rows.length < bars; i--) {
       const b = s.bars[i]
       if (drawnInRth(b)) rows.push({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
     }
-    if (rows.length < need) return null
+    if (rows.length < need) return { gate: 'rows-back-short' }
     rows.reverse()
     // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
     const daily = registry.peek(`${p.sym}_D`)?.bars
-    if (daily?.length && !_dailyAgrees(daily, rows.filter((b) => b.t < from || b.t > to))) return null
-    return { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake' }
+    if (daily?.length && !_dailyAgrees(daily, rows.filter((b) => b.t < from || b.t > to))) return { gate: 'daily-disagrees' }
+    return { rows: { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake' } }
   }
-  async function _windowRead(r, url, bars, priority, signal, { warm, front, rec = null }) {
+  /**
+   * ⭐ (2026-12-13, FIX F step 1) THE DATE-WINDOW DIAGNOSTICS: a jump to a date waited on the origin (171-1239 ms; BIIB 60m at
+   * 2018-01-22: the date-draft warm's read answered from the origin at 1192 ms) although `_windowFromHeld` exists to answer
+   * it from the rows the page holds. Where the rig asks for them (localStorage `uct.deviceStore.diag` = '1', the device
+   * diagnostics' key), every date-window read leaves one record in `window.__uctDateWindow.log` (the newest
+   * DATE_WINDOW_LOG_MAX, oldest first): `{ at, key, warm, bars, gate, lake, source, ms, rows }` — `gate`: which rule of
+   * `_windowFromHeld` refused (null: it answered), `lake`: why the lake did not ('refused' | 'newest-unknown' | 'lost-race' |
+   * 'no-lake-path' | 'lake-off'), `source`: who answered ('held' | 'lake' | 'origin'), `ms`: the read's wait. Off: nothing is
+   * kept. Nothing reads it to decide anything.
+   */
+  function _dateWindowDiag(key, bars, warm, extra = null) {
+    let on = false
+    try { on = localStorage.getItem(DEVICE_DIAG_KEY) === '1' } catch { on = false }
+    if (!on || typeof window === 'undefined') return null
+    let box = null
+    try {
+      box = window.__uctDateWindow
+      if (!box || !Array.isArray(box.log)) {
+        const log = []
+        box = { log, clear: () => { log.length = 0 } }
+        window.__uctDateWindow = box
+      }
+    } catch { return null }
+    const rec = { at: Date.now(), key, warm: !!warm, bars, gate: null, lake: null, source: null, ms: null, rows: null, ...(extra || {}) }
+    box.log.push(rec)
+    if (box.log.length > DATE_WINDOW_LOG_MAX) box.log.splice(0, box.log.length - DATE_WINDOW_LOG_MAX)
+    return rec
+  }
+  async function _windowRead(r, url, bars, priority, signal, opts) {
+    const dg = _dateWindowDiag(r.key, bars, opts?.warm)
+    if (!dg) return _windowReadOne(r, url, bars, priority, signal, opts, null)
+    const t0 = steady()
+    try {
+      const out = await _windowReadOne(r, url, bars, priority, signal, opts, dg)
+      dg.rows = Array.isArray(out?.bars) ? out.bars.length : null
+      if (out?.filling === true) dg.filling = true
+      return out
+    } catch (e) {
+      dg.error = _isAbort(e) ? 'aborted' : 'error'
+      throw e
+    } finally {
+      dg.ms = Math.round(steady() - t0)
+      dg.source = windowSources.get(r.key) ?? dg.source
+    }
+  }
+  async function _windowReadOne(r, url, bars, priority, signal, { warm, front, rec = null }, dg) {
     const p = parseKey(r.key)
-    const heldRows = _windowFromHeld(r, p, bars)
-    if (heldRows) { _noteWindowSource(r.key, 'held'); return heldRows }
+    const held = _windowFromHeld(r, p, bars)
+    if (held.rows) { _noteWindowSource(r.key, 'held'); return held.rows }
+    if (dg) dg.gate = held.gate
     const abortErr = () => new DOMException('The load was aborted', 'AbortError')
     // (review of #2986, F3) the caller's abort settles every wait below at once: the lake's index read is shared and never
     // takes the signal, so waiting for it after an abort could outlast the abort by a cold index read
@@ -921,8 +1040,15 @@ export function createNetwork({
     // AT THE RANK OF WHOEVER WAITS BY THEN. A chart joins a warm's read while the lake is still read, when no request is in
     // the lane to promote; the origin was then asked at the WARM's rank, `background`, behind every hold of that lane.
     const rank = () => (rec ? _best(rec.priority, priority) : priority)
-    const refused = () => { if (!transient) r.windowLakeOff = true; _noteWindowSource(r.key, 'origin') }
-    const won = (src) => { _noteWindowSource(r.key, src) }
+    const refused = () => {
+      if (!transient) r.windowLakeOff = true
+      if (dg && !dg.lake) dg.lake = transient ? 'newest-unknown' : 'refused'
+      _noteWindowSource(r.key, 'origin')
+    }
+    const won = (src) => {
+      if (dg && src === 'origin' && !dg.lake) dg.lake = 'lost-race'
+      _noteWindowSource(r.key, src)
+    }
     // ⛔ (review of #2986, F1 blocker) A WINDOW IS WHOLE ONLY WHEN IT HOLDS THE BARS ASKED. The origin serves short windows
     // UNFLAGGED (a read >= 0.9 x asked counts as covered and is cached an hour; a cold fetch with no slot, or a failed
     // fetch thread, re-reads what is stored; nothing stored serves recent bars, an EMPTY window after the cutoff), and the
@@ -1776,7 +1902,7 @@ export function createNetwork({
     const oldest = s.bars.length ? s.bars[0].t : s.developing?.t
     if (!finite(oldest)) return Promise.resolve({ empty: true })
     const gen = s.gen
-    const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _session(r) })
+    const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _pageSession(r, opts.session) })
     if (!url) return Promise.resolve({ empty: true })
     // (noted per oldest bar, a few per key, and not per life: a crypto key's answers replaced its history on every
     // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
@@ -2989,13 +3115,16 @@ export function createNetwork({
       const _c = Number.isFinite(cover) ? cover : 0
       r.cover = Math.max(r.cover || 0, isDateTf(parseKey(key)?.tf) ? Math.min(_c, dateCoverMaxFor(parseKey(key).tf)) : _c)
       if (!r.sessions.size) r.sessions.set(session, 0)
+      // (FIX E, `_pageSession`) an extended one-shot ask counts while it waits, whatever session was asked first
+      const eth = session === 'eth'
+      if (eth) r.ethOnce = (r.ethOnce || 0) + 1
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.
       const live = r.refs > 0
       const out = _tail(r, live ? _best(r.priority, priority) : priority, live ? { front, full, newest } : { warm, front, full, newest })
       r.once = (r.once || 0) + 1
       let left = false
-      const leave = () => { if (!left) { left = true; r.once-- } }
+      const leave = () => { if (!left) { left = true; r.once--; if (eth) r.ethOnce = Math.max(0, (r.ethOnce || 0) - 1) } }
       const onAbort = () => {
         leave()
         // Still QUEUED (behind a scroll-back): the job is this caller's alone — drop it, so it
@@ -3014,9 +3143,10 @@ export function createNetwork({
       return out
     },
     /** Prepend one older window. Serialized behind the key's tail request. */
-    scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent' } = {}) {
+    // `session` ('rth' | 'eth'): the session the asking chart shows (`_pageSession`: 'eth' asks the extended window)
+    scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent', session = null } = {}) {
       const r = _rec(key)
-      const run = () => _scrollJob(r, { bars, priority })
+      const run = () => _scrollJob(r, { bars, priority, session })
       _flushIdle(r)   // a window waiting for idle lands first (its rows are what this scroll reads its oldest bar from)
       // (2026-12-10) a member scrolling waits on it, and on the window before it in the queue (`scrollers`, `_lakeScrollJob`);
       // nobody does on one asked ahead (a list's row, or a chart's own older bars while the member rests)

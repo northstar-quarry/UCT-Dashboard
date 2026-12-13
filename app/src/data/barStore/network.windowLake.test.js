@@ -280,6 +280,65 @@ describe('W7 — a window the page already holds asks nobody', () => {
     expect((await goTo({ daily: dailyAt(1) })).from, 'CONTROL the same prices').toBe('held')
     expect((await goTo({ daily: dailyAt(0.5) })).from, 'a 2-for-1 split').not.toBe('held')
   })
+
+  // ⭐ (2026-12-13, FIX F step 2) BIIB 60m at a date: the read of a key that carries its session is in THAT session
+  // (barsUrl: `p.session` wins), so the askers' session no longer refuses a regular-hours 60m key's own rows
+  it('a regular-hours 60m key is answered from its held rows when its asker names the extended hours', async () => {
+    // the regular session's 60m grid (09:30, 10:30, ... 15:30 ET), deep enough for a first page before the date
+    const rth60 = []
+    const r = rng(11)
+    let px = 40
+    for (let d = '2005-01-03'; d <= '2006-03-31'; d = isoAdd(d, 1)) {
+      if (weekday(d) === 0 || weekday(d) === 6) continue
+      for (let h = 0; h < 7; h++) {
+        const o = px
+        px = Math.max(1, Math.round((px + r.float(-0.3, 0.3)) * 100) / 100)
+        rth60.push({ t: etMidnightEpoch(d) + 9.5 * 3600 + h * 3600, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: r.int(1, 5000) })
+      }
+    }
+    expect(keepRthBars(rth60).length).toBe(rth60.length)
+    const H = { ABC: { 60: rth60 } }
+    const go = async (warmSession, key = winKey('ABC', '60', '2006-03-10', 'rth')) => {
+      const origin = originOf(H)
+      const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '60', bars: rth60 }))
+      const n = net({ request, history: createHistoryFeed({ source: fakeSource(H, { through: LAKE_THROUGH }) }), now: () => NOON })
+      await n.network.fetchOnce(keyOf({ sym: 'ABC', tf: '60', session: 'rth' }), { priority: 'visible', depth: 12000 })
+      const asked = request.mock.calls.length
+      await n.network.fetchOnce(key, { priority: 'visible', session: warmSession })
+      return { from: n.network.windowSource(key), asks: request.mock.calls.length - asked }
+    }
+    expect(await go('rth'), 'CONTROL the regular hours named').toEqual({ from: 'held', asks: 0 })
+    expect(await go('eth'), 'a warm naming the extended hours (the read is the 60m key's own: regular hours)').toEqual({ from: 'held', asks: 0 })
+  })
+
+  // ⭐ (2026-12-13, FIX F step 1) where each date-window read was answered from, and which rule refused the held rows
+  describe('the date-window diagnostics (`uct.deviceStore.diag` = 1)', () => {
+    const last = () => window.__uctDateWindow?.log?.at(-1) ?? null
+    const on = () => { localStorage.setItem('uct.deviceStore.diag', '1'); window.__uctDateWindow?.clear?.() }
+    const off = () => { localStorage.removeItem('uct.deviceStore.diag'); delete window.__uctDateWindow }
+    it('records the source, and the rule that refused the held rows', async () => {
+      on()
+      try {
+        const held = await goTo()
+        expect(last()).toMatchObject({ source: 'held', gate: null, rows: held.bars.length })
+        expect(last().key).toMatch(/^ABC_5@to=/)
+        const aged = await goTo({ later: HELD_WINDOW_MAX_AGE_MS + 1 })
+        expect(last()).toMatchObject({ source: aged.from, gate: 'answer-age' })
+        expect(last().ms).toEqual(expect.any(Number))
+        await goTo({ daily: dailyAt(0.5) })
+        expect(last().gate).toBe('daily-disagrees')
+        await goTo({ session: 'eth' })
+        expect(last().gate).toBe('session')
+        await goTo({ held: M.ABC[5].slice(-4000) })
+        expect(last().gate).toBe('rows-back-short')
+      } finally { off() }
+    })
+    it('CONTROL off: nothing is kept', async () => {
+      off()
+      await goTo()
+      expect(window.__uctDateWindow).toBeUndefined()
+    })
+  })
 })
 
 describe('W3 — the lake\'s window equals the origin\'s `to=` answer, on 20 fixture symbols', () => {
