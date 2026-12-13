@@ -91,6 +91,28 @@ def _column(compute_name: str, index: Optional[int] = None,
         return list(out if index is None else out[index])
     fn.__name__ = f"_series_{compute_name}_{index}"
     fn.inputs = dict(defaults)
+
+    # ⭐⭐ (2026-12-12, alerts that fire when the chart says) THE CHART'S OWN NUMBER, UNROUNDED: `fn.chart`.
+    # The chart draws `indicators.js`, which rounds nothing, so a member watching RSI cross 70.00 on the chart
+    # sees 69.996 -> 70.004 cross it; the delivery wrapper reads 70.00 -> 70.00 and `cross_above 70` never
+    # fires there (measured by `tests/test_alert_chart_parity.py`: 62 fire bars of 41,326 on the 5-minute
+    # fixture, 27 of 28,778 on the daily, missed or moved a bar late). The CLOSED lane judges this column
+    # (`indicator_alert_evaluator._evaluate_one_closed`); the forming lane (rollback only) and every display
+    # keep the delivery wrapper, so the frozen forming fire log and the 5,040-row baseline do not move.
+    raw_name = f"{compute_name}_raw"
+
+    def chart(bars: list[dict], params: dict) -> Series:
+        from api.services import indicator_compute
+        kwargs = {k: type(v)(params.get(k, v)) for k, v in defaults.items()}
+        series = [b["c"] for b in bars] if on_closes else bars
+        out = getattr(indicator_compute, raw_name)(series, **kwargs)
+        return list(out if index is None else out[index])
+
+    from api.services import indicator_compute as _ic
+    if hasattr(_ic, raw_name):
+        chart.__name__ = f"_chart_series_{compute_name}_{index}"
+        chart.inputs = fn.inputs
+        fn.chart = chart
     return fn
 
 
@@ -429,6 +451,12 @@ def address_lookback(address: str, params: Optional[dict]) -> Optional[int]:
     return int(own(params or {})) if callable(own) else None
 
 
+def closed_column(fn):
+    """The column the CLOSED alert lane judges for a builtin series function: the chart's own unrounded number
+    (``fn.chart``) where the address has one, else the function itself (a close, an event column, a spread)."""
+    return getattr(fn, "chart", None) or fn
+
+
 def series_function(address: str) -> Optional[Callable[[list[dict], dict], Series]]:
     """The series function for a canonical address, or ``None``.
 
@@ -440,7 +468,7 @@ def series_function(address: str) -> Optional[Callable[[list[dict], dict], Serie
     return SERIES_FUNCS.get(address)
 
 
-def series_for(address: str, bars: list[dict], params: dict) -> Series:
+def series_for(address: str, bars: list[dict], params: dict, *, chart: bool = False) -> Series:
     """One canonical plot address → its FULL column, aligned to ``len(bars)``.
 
     ⛔ THE LENGTH IS ASSERTED, NOT TRUSTED, AND THAT IS THE WHOLE SAFETY
@@ -464,7 +492,8 @@ def series_for(address: str, bars: list[dict], params: dict) -> Series:
             f"no series function for address {address!r}. "
             f"Known addresses: {sorted(SERIES_FUNCS)}"
         )
-    out = fn(bars, params)
+    # ``chart=True``: the column the chart draws (`fn.chart`, unrounded), where the address has one
+    out = closed_column(fn)(bars, params) if chart else fn(bars, params)
     if len(out) != len(bars):
         raise AssertionError(
             f"{address}: series is {len(out)} long for {len(bars)} bars. "

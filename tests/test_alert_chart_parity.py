@@ -116,7 +116,8 @@ for (const c of P.cases) {
       jsDef = await import(pathToFileURL(P.paths.jsDef).href)
       Q = await js.loadSandbox()
     }
-    const r = js.runScript(Q, c.source, { bars })
+    // the member's settings, every type, exactly as the chart hands its own run (`scriptColumns.js`)
+    const r = js.runScript(Q, c.source, { bars, inputs: c.inputs || {} })
     for (const [k, v] of Object.entries(r.columns || {})) columns[k] = plain(v)
     definition = jsDef.definitionFromScript({ source: c.source }, r.meta, { id: c.defId })
     alerts = Object.keys(r.alerts || {}).map(Number).sort((a, b) => a - b)
@@ -201,6 +202,40 @@ SCRIPT_SOURCE = (
 )
 
 
+#: ⭐⭐ (2026-12-12) EVERY SETTING TYPE REACHES THE ALERT: a program whose numbers move with a bool, an option, a source,
+#: a number and a session setting, run on the chart and armed on the server with the member's NON-default values
+SETTINGS_DEF = "u_00000000f003"
+SETTINGS_SOURCE = (
+    "indicator({ name: 'Settings', pane: 'own', inputs: {\n"
+    "  len: { type: 'int', default: 14 }, fast: { type: 'bool', default: false },\n"
+    "  avg: { type: 'select', default: 'SMA', options: ['SMA', 'EMA'] },\n"
+    "  src: { type: 'source', default: 'close' }, hue: { type: 'color', default: '#26a69a' },\n"
+    "  note: { type: 'text', default: 'x' }, rth: { type: 'session', default: '0930-1600' },\n"
+    "}, outputs: { line: { type: 'line' }, hit: { type: 'marker', position: 'above' } }, compute(bar) {\n"
+    "  const n = bar.input.fast ? Math.max(2, Math.round(bar.input.len / 2)) : bar.input.len\n"
+    "  const m = bar.input.avg === 'EMA' ? bar.ta.ema(bar.input.src, n) : bar.ta.sma(bar.input.src, n)\n"
+    "  const shift = bar.input.hue === '#26a69a' ? 0 : 1\n"
+    "  const tag = bar.input.note === 'x' ? 0 : 0.5\n"
+    "  const v = m === null ? null : m + shift + tag + (bar.input.rth === '0930-1600' ? 0 : 0.25)\n"
+    "  return { line: v, hit: v !== null && bar.close > v }\n"
+    "} })\n"
+)
+#: the settings as the panel stores them (`jsLane/inputSchema.js::storedInputOf`'s vocabulary)
+SETTINGS_INPUTS = [
+    {"key": "len", "label": "len", "type": "int", "default": 14, "min": 1, "max": 500},
+    {"key": "fast", "label": "fast", "type": "bool", "default": False},
+    {"key": "avg", "label": "avg", "type": "enum", "default": "SMA", "options": [["SMA", "SMA"], ["EMA", "EMA"]]},
+    {"key": "src", "label": "src", "type": "enum", "default": "close",
+     "options": [[s, s] for s in ("open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "volume")]},
+    {"key": "hue", "label": "hue", "type": "color", "default": "#26a69a"},
+    {"key": "note", "label": "note", "type": "string", "default": "x", "maxLength": 64},
+]
+# (a `session` setting on a JavaScript document is refused by master's save door until the typed-settings build lands; its
+# value path is railed in `tests/test_alert_drawn_signals.py::test_every_setting_type_reaches_the_script_run`)
+#: every one moved off its default
+SETTINGS_PARAMS = {"len": 30, "fast": True, "avg": "EMA", "src": "hl2", "hue": "#ff0000", "note": "y"}
+
+
 def formula_definition() -> dict:
     trees = {"rsi": RSI, "above": ABOVE}
     return {
@@ -260,6 +295,12 @@ def _levels(column: list, extra=()) -> list:
         if r not in out:
             out.append(r)
     return out
+
+
+def closed_series(address: str, bars: list) -> list:
+    """The column the closed lane judges for a built-in (`_evaluate_one_closed`: `alert_series.closed_column`).
+    `replay` proves the real evaluator agrees with it on the newest bars."""
+    return list(alert_series.closed_column(alert_series.series_function(address))(bars, {}))
 
 
 def server_fires(series: list, condition: str, threshold, operand=None) -> list:
@@ -337,7 +378,7 @@ def builtin_report(bars_by_tf) -> Report:
         for address, chart in BUILTIN_CHART.items():
             if address not in catalog:
                 continue
-            series = alert_series.series_for(address, bars, {})
+            series = closed_series(address, bars)
             rules = []
             for condition in catalog[address]:
                 operand_spec = (chart.get("operands") or {}).get(condition)
@@ -371,19 +412,26 @@ def builtin_report(bars_by_tf) -> Report:
             got = chart_out[case["id"]]
             for r in case["rules"]:
                 address, condition, thr = plan[r["id"]]
-                series = alert_series.series_for(address, bars, {})
+                series = closed_series(address, bars)
                 operand = None
                 if thr is None and condition in ("touch_upper", "touch_lower"):
                     spec = ev.THRESHOLD_OPERAND[(address, condition)]
-                    operand = alert_series.series_for(spec["address"], bars, {})
+                    operand = closed_series(spec["address"], bars)
                 server = server_fires(series, condition, thr, operand)
                 alert = {"id": 1, "indicator": address, "sym": SYM, "tf": tf, "condition": condition,
-                         "threshold": thr, "params": "{}"}
+                         "threshold": thr, "params_json": "{}"}
                 rep.add("builtin", tf, r["id"], got["fires"][r["id"]], server, replay(alert, bars, tf, server))
     return rep
 
 
 # ─── 2/3. a member's formula and a member's JavaScript indicator ───────────────────────────────────────────────
+
+def seam(address: str, tf: str, bars: list, params: dict | None = None):
+    """The value function the EVALUATOR gets for a member's plot (`_user_value_function`: a registry miss re-arms
+    through `arm_for_alert`, the 1e-9 cross-lane proof included), never a shortcut."""
+    return ev._user_value_function({"id": 1, "indicator": address, "sym": SYM, "tf": tf, "user_id": USER,
+                                    "params_json": json.dumps(params or {})}, bars)
+
 
 def _chart_rule_for(plot: dict, output_type, condition_or_policy, threshold=None) -> dict:
     """The chart's rule for an option on ``plot``: a marker plot is read as the marks it draws, a formula yes/no as
@@ -394,15 +442,21 @@ def _chart_rule_for(plot: dict, output_type, condition_or_policy, threshold=None
     return {"kind": "level", "condition": condition_or_policy, "threshold": threshold}
 
 
-def user_report(bars_by_tf, definition_of, kind: str) -> tuple:
-    """``(Report, unoffered)``: ``unoffered`` lists every marker plot the catalogue does not offer as a signal."""
+def user_report(bars_by_tf, definition_of, kind: str, script: dict | None = None) -> tuple:
+    """``(Report, unoffered)``: ``unoffered`` lists every marker plot the catalogue does not offer as a signal.
+    ``script``: ``{source, defId, params, inputs}`` -- the program, the member's settings on the alert AND the chart
+    (``params``), and the stored settings the panel holds (``inputs``, replacing what the chart derived)."""
     rep = Report()
     unoffered = []
+    script = script or {"source": SCRIPT_SOURCE, "defId": SCRIPT_DEF, "params": {}, "inputs": None}
+    params = script.get("params") or {}
     for tf, bars in bars_by_tf.items():
         if kind == "script":
-            first = run_chart([{"id": "def", "kind": "script", "tf": tf, "source": SCRIPT_SOURCE,
-                                "defId": SCRIPT_DEF, "rules": []}], {tf: bars})["def"]
+            first = run_chart([{"id": "def", "kind": "script", "tf": tf, "source": script["source"],
+                                "defId": script["defId"], "rules": []}], {tf: bars})["def"]
             definition = first["definition"]
+            if script.get("inputs") is not None:
+                definition["inputs"] = script["inputs"]
         else:
             definition = definition_of()
         aus.forget()
@@ -422,16 +476,20 @@ def user_report(bars_by_tf, definition_of, kind: str) -> tuple:
                 plan[address] = [("is_true", None)]
                 continue
             try:
-                fn = aus.user_value_function(USER, address)
+                fn = seam(address, tf, bars, params)
             except aus.AdmissionRefused as exc:
                 unoffered.append(f"{kind}/{tf}: {key} is OFFERED and refused when armed ({exc.gate})")
                 continue
             if otype in ("events", "condition"):
                 options = [(p, None) for p in policy.POLICIES]
             else:
-                col = aus.call_series(fn.column, bars, {}, tf=tf, sym=SYM)
-                levels = [lv for p in definition["plots"] if isinstance(p, dict)
-                          for lv in (p.get("levels") or [])]
+                col = aus.call_series(fn.column, bars, params, tf=tf, sym=SYM)
+                # the levels the panel offers beside this line (the indicator's own guides), plus three from the data
+                levels = offered.get("levels") or []
+                drawn_guides = [lv for p in definition["plots"] if isinstance(p, dict)
+                                for lv in (p.get("levels") or [])]
+                if drawn_guides and not levels:
+                    unoffered.append(f"{kind}/{tf}: {key} is not offered the guide levels {drawn_guides} it is drawn with")
                 options = [(c["value"], thr) for c in offered["conditions"]
                            for thr in _levels(list(col), levels)]
             plan[address] = options
@@ -440,30 +498,34 @@ def user_report(bars_by_tf, definition_of, kind: str) -> tuple:
                               "rule": _chart_rule_for(plot, otype, opt, thr)})
         case = {"id": "c", "kind": kind, "tf": tf, "rules": rules}
         if kind == "script":
-            case.update(source=SCRIPT_SOURCE, defId=SCRIPT_DEF)
+            case.update(source=script["source"], defId=script["defId"], inputs=params)
         else:
             # the document AS STORED (the save door stamps its semantics), which is what the chart draws
             case.update(definition=ud.get(USER, definition["id"], None)["definition"])
         chart = run_chart([case], {tf: bars})["c"]
         for address, options in plan.items():
-            fn = aus.user_value_function(USER, address)
+            fn = seam(address, tf, bars, params)
             assert fn is not None, f"{address} is offered and has no value function"
-            series = list(aus.call_series(fn.column, bars, {}, tf=tf, sym=SYM))
+            series = list(aus.call_series(fn.column, bars, params, tf=tf, sym=SYM))
             for opt, thr in options:
                 if opt in policy.POLICIES:
                     condition, threshold = policy.compile_policy(opt)
                 else:
                     condition, threshold = opt, thr
-                server = server_fires(series, condition, threshold)
+                judged = series
+                if getattr(fn, "drawn_signal", None) and opt in policy.POLICIES:
+                    judged = aus.signal_column(fn.drawn_signal, series)       # as `_evaluate_one_closed` reads it
+                server = server_fires(judged, condition, threshold)
                 if aus.is_alert_calls_address(address):
-                    want = chart["alerts"]
+                    want = sorted(int(b) for b in (chart["alerts"] or []))
                     rid = f"{address}|is_true|None"
                 else:
                     rid = f"{address}|{opt}|{thr}"
                     want = chart["fires"][rid]
                 alert = {"id": 1, "indicator": address, "sym": SYM, "tf": tf, "condition": condition,
-                         "threshold": threshold, "params": "{}", "user_id": USER}
-                rep.add(kind, tf, rid, want, server, replay(alert, bars, tf, server))
+                         "threshold": threshold, "params_json": json.dumps(params), "user_id": USER}
+                rep.add(kind if not params else f"{kind}+settings", tf, rid, want, server,
+                        replay(alert, bars, tf, server))
     return rep, unoffered
 
 
@@ -499,6 +561,23 @@ def test_every_script_option_fires_where_the_chart_shows_it(bars_by_tf, defs_db)
     assert not rep.bad(), "server alert fires differ from the chart:\n" + _explain(rep)
 
 
+def test_every_setting_the_member_moved_reaches_the_alert(bars_by_tf, defs_db):
+    """Colour, option, source, bool, number and text settings, all moved off their defaults: the alert computes
+    what the chart draws at THOSE settings. CONTROL: the chart at the defaults draws something else, so a lane that
+    dropped the settings could not pass."""
+    _script_lane_or_skip()
+    spec = {"source": SETTINGS_SOURCE, "defId": SETTINGS_DEF, "params": SETTINGS_PARAMS, "inputs": SETTINGS_INPUTS}
+    rep, unoffered = user_report(bars_by_tf, None, "script", spec)
+    assert len(rep.rows) >= 10 and not unoffered, "\n".join(unoffered)
+    assert not rep.bad(), "server alert fires differ from the chart:\n" + _explain(rep)
+    bars = bars_by_tf["D"]
+    at = run_chart([{"id": "a", "kind": "script", "tf": "D", "source": SETTINGS_SOURCE, "defId": SETTINGS_DEF,
+                     "inputs": SETTINGS_PARAMS, "rules": []},
+                    {"id": "d", "kind": "script", "tf": "D", "source": SETTINGS_SOURCE, "defId": SETTINGS_DEF,
+                     "rules": []}], {"D": bars})
+    assert at["a"]["columns"]["line"] != at["d"]["columns"]["line"]
+
+
 def test_the_harness_can_fail(bars_by_tf):
     """CONTROL: a server that rounds its column one more place than it does, or reads the bar before, is caught."""
     bars = bars_by_tf["5"]
@@ -507,9 +586,9 @@ def test_the_harness_can_fail(bars_by_tf):
                                                                 "threshold": 50.0}}]}
     chart = run_chart([case], {"5": bars})["rsi"]["fires"]["x"]
     assert chart, "the control needs crossings"
-    shifted = [None] + list(chart and alert_series.series_for("rsi", bars, {}))[:-1]
+    shifted = [None] + closed_series("rsi", bars)[:-1]
     assert server_fires(shifted, "cross_above", 50.0) != chart
-    coarse = [None if v is None else round(v) for v in alert_series.series_for("rsi", bars, {})]
+    coarse = [None if v is None else round(v) for v in closed_series("rsi", bars)]
     assert server_fires(coarse, "cross_above", 50.0) != chart
 
 
@@ -521,6 +600,10 @@ def test_print_the_parity_report(bars_by_tf, defs_db, capsys):
     if ssl.available():
         aus.forget()
         reports["script"], un_s = user_report(bars_by_tf, None, "script")
+        aus.forget()
+        reports["settings"], un_t = user_report(bars_by_tf, None, "script", {
+            "source": SETTINGS_SOURCE, "defId": SETTINGS_DEF, "params": SETTINGS_PARAMS, "inputs": SETTINGS_INPUTS})
+        un_s = un_s + un_t
     summary = {}
     for rep in reports.values():
         summary.update(rep.summary())

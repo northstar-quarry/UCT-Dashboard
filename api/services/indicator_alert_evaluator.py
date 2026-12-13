@@ -1960,7 +1960,7 @@ def _closed_address_value(address: str, bars: list[dict],
     fn = alert_series.series_function(resolve_address(address))
     if fn is None or not bars:
         return None
-    series = alert_series.series_for(resolve_address(address), bars, params)
+    series = alert_series.series_for(resolve_address(address), bars, params, chart=True)
     return series[-1] if series else None
 
 
@@ -2010,6 +2010,10 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
 
     address = resolve_address(alert.get("indicator"))
     series_fn = alert_series.series_function(address)
+    if series_fn is not None:
+        # ⭐⭐ (2026-12-12) THE CHART'S NUMBER, UNROUNDED (`alert_series.closed_column`): a crossing is judged on the
+        # line the member watches, never on its 2-decimal delivery form (`tests/test_alert_chart_parity.py`)
+        series_fn = alert_series.closed_column(series_fn)
     if series_fn is None:
         # PHASE D TASK 12 — the user lane's COLUMN. Same seam, same reason it sits
         # outside the try/except below: an `AdmissionRefused` here is attributable
@@ -2018,6 +2022,9 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
         # twice and disagree about which tree was admitted.
         user_fn = _user_value_function(alert, bars)
         series_fn = getattr(user_fn, "column", None) if user_fn is not None else None
+        drawn = getattr(user_fn, "drawn_signal", None) if user_fn is not None else None
+    else:
+        drawn = None
     if series_fn is None:
         return None, False, None
 
@@ -2083,12 +2090,19 @@ def _evaluate_one_closed(alert: dict, bars: Optional[list[dict]] = None, *,
         )
         return None, False, i
 
+    condition = alert.get("condition") or ""
+    threshold = alert.get("threshold")
+    if drawn:
+        # ⭐⭐ (2026-12-12) A SCRIPT'S MARKER / SHADED BAR UNDER A TRIGGER POLICY: the yes/no the chart DRAWS on each bar
+        # (`alert_user_series.signal_column`, the marker painter's predicate), so "becomes true" fires on the bar the
+        # first mark appears and "is true" on every marked bar. A level typed on the same plot reads the number.
+        from api.services import alert_trigger_policy as _policy
+        if _policy.policy_of(condition, threshold) is not None:
+            series = _aus.signal_column(drawn, series)
     current, prev = series[i], series[i - 1]
     if current is None:
         return None, False, i
 
-    condition = alert.get("condition") or ""
-    threshold = alert.get("threshold")
     # ⛔ OUTSIDE THE try/except ABOVE, for the reason `_evaluate_one` states:
     # `resolve_operand` RAISES on an operand kind nobody implements, and
     # swallowing that would turn a bug in a declaration into an alert that is
