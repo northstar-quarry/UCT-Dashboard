@@ -22,7 +22,7 @@
       "id": "JH-3",
       "mutant": "a background fires on every bar",
       "file": "api/services/door_self_verify.py",
-      "from": "spec.get(\"type\") != \"background\" and defined >= EVERY_BAR_MIN",
+      "from": "spec.get(\"type\") not in (\"background\", \"arrow\") and defined >= EVERY_BAR_MIN",
       "to": "defined >= EVERY_BAR_MIN",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
     },

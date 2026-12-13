@@ -588,7 +588,7 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             # step under an ask for states or signals that holds ONE value on every bar of a long history never changed
             # state. (A held price level is excused below: `a_held_level`.)
             if ((intent.states or intent.events) and not intent.constant_ok and len(vals) >= MIN_RANGE_VALUES
-                    and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
+                    and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and _GUIDE_NAME.match(name) is None):
                 out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))
             continue
         if not vals:

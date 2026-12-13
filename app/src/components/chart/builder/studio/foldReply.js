@@ -40,7 +40,7 @@ export function partsOf(whole) {
   const out = []
   let text = ''
   let list = ''
-  for (const line of whole.split(/(?<=\n)/)) {
+  for (const line of whole.match(/[^\n]*\n|[^\n]+$/g) || []) {
     if (BULLET.test(line)) {
       if (!list) {
         const before = sentencesOf(text)
