@@ -100,3 +100,19 @@ def test_A_JAVASCRIPT_DAILY_READ_is_run_and_shows_the_last_finished_day(monkeypa
 def test_CONTROL_with_no_daily_bars_a_javascript_daily_read_stays_a_named_skip(monkeypatch):
     supply, v = _js(monkeypatch, [])
     assert supply is None and not v.ran and v.skipped == "declares-reads"
+
+
+JS_BACK = ("indicator({ name: 'x', pane: 'own', timeframes: ['D'], inputs: {}, outputs: { y: { type: 'line', label: 'Two days back' } }, "
+           "compute: function(bar) { return { y: bar.tf('D', 'close', 2) } } })")
+
+
+def test_A_JAVASCRIPT_DAILY_READ_k_DAYS_BACK_is_run_and_shows_that_day(monkeypatch):
+    """(2026-12-13, path 69-99 M3) ``bar.tf('D', src, k)``: the check runs it on the daily bars, k finished days back."""
+    from api.services import script_server_lane as ssl
+    days = [dict(d, c=float(d["t"] % 10000)) for d in _days(dt.date(2026, 11, 30))]
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: days[-cap:] if tf == "D" else BARS[-cap:])
+    v = dsv.verify_js(JS_BACK, "plot it", CHART)
+    assert v.ran and not v.skipped, (v.skipped, v.findings)
+    rows = BARS[-400:]
+    col = ssl.run(JS_BACK, rows, **dsv.js_supply(JS_BACK, "SPY", "5")(rows))["columns"]["y"]
+    assert col[-1] == 1125.0                             # 30 November's bars: Friday the 27th is k = 0, the 25th is k = 2

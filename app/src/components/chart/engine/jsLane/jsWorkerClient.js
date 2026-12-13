@@ -48,10 +48,16 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
     if (!job || !m || m.id !== job.id) return undefined
     if (m.crashed) return crashed(m.crashed)
     if (m.need) {
-      // a declared read, computed on the page by the formula lane, then the same run again (its clock starts over)
-      let ans
-      try { ans = job.read(m.need) } catch (e) { ans = { guard: (e && e.guard) || 'script:runtime', message: String((e && e.message) || e) } }
-      job.have[m.need] = ans || { guard: 'script:runtime', message: `the read ${m.need} could not be computed` }
+      // the declared reads the run asked for, computed on the page by the formula lane, then the same run again (its clock
+      // starts over). A read asked again after it was sent (a host that answered nothing) settles the run, never a loop.
+      const keys = Array.isArray(m.need) ? m.need : [m.need]
+      if (keys.every((key) => job.have[key])) return settle(job, { error: { code: 'script:runtime', message: `the read ${keys[0]} could not be computed` } })
+      for (const key of keys) {
+        if (job.have[key]) continue
+        let ans
+        try { ans = job.read(key) } catch (e) { ans = { guard: (e && e.guard) || 'script:runtime', message: String((e && e.message) || e) } }
+        job.have[key] = ans || { guard: 'script:runtime', message: `the read ${key} could not be computed` }
+      }
       return post(job)
     }
     if (m.error && m.error.code === 'script:deadline') return clockStopped(job)

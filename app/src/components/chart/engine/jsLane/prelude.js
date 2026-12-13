@@ -58,6 +58,23 @@ function __levelInput(price, inputs) {
   return typeof price === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, price)
     && !!inputs[price] && __NUM_INPUTS.indexOf(String(inputs[price].type)) >= 0;
 }
+// ⭐⭐ (2026-12-13, path 69-99 M3) AN OUTPUT DRAWN SHIFTED (Pine's 'plot(x, offset = -26)', Ichimoku's lagging span):
+// 'offset: -26' draws each bar's value 26 bars back, 'offset: 'shift'' at a declared int setting's value. Where it is DRAWN,
+// never what it is: the column keeps each value on the bar that computed it ('plots[].displace' / 'displaceInput'). A
+// positive literal is the tree's 'x[N]': the column itself moves N bars later (nothing past the newest bar is drawn).
+var __OFFSET_MAX = 500;
+var __OFFSET_TYPES = ["line", "step", "area", "histogram", "marker"];
+function __offsetOf(v, inputs) {
+  if (typeof v === "number") return isFinite(v) && Math.floor(v) === v && Math.abs(v) <= __OFFSET_MAX ? v : null;
+  return typeof v === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, v) && !!inputs[v]
+    && String(inputs[v].type) === "int" ? v : null;
+}
+// a marker's size as the chart's multiplier (Pine's five named sizes, 'pine.js' PINE_MARKER_SIZES), or a number 0.25..4
+var __MARKER_SIZES = { tiny: 0.5, small: 0.8, normal: 1, large: 1.5, huge: 2 };
+function __markerSize(v) {
+  if (typeof v === "string") return Object.prototype.hasOwnProperty.call(__MARKER_SIZES, v) ? __MARKER_SIZES[v] : null;
+  return typeof v === "number" && isFinite(v) && v >= 0.25 && v <= 4 ? v : null;
+}
 // (2026-12-12, plan V1) the pane an output or a drawing may name: the price chart, the indicator's own pane, or a further own pane
 var __PANES = ["price", "own", "own2", "own3", "own4"];
 function __paneOf(od, home) { return od && od.pane !== undefined ? od.pane : home; }
@@ -75,6 +92,16 @@ function __checkOutputs(outs, inputs, home) {
     }
     if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
       __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
+    }
+    // (2026-12-13, path 69-99 M3) Pine's plot offset and a plotshape at a price with a size: checked once, by name
+    if (od.offset !== undefined && od.offset !== 0 && __offsetOf(od.offset, inputs) === null) {
+      __refuse("script:output", who + ": offset is a whole number of bars from -" + __OFFSET_MAX + " to " + __OFFSET_MAX + " (negative draws it that many bars back), or the name of a declared int input");
+    }
+    if (od.offset !== undefined && od.offset !== 0 && __OFFSET_TYPES.indexOf(t) < 0) {
+      __refuse("script:output", who + ": offset shifts a line, step, area, histogram or marker; this output is a " + t);
+    }
+    if (t === "marker" && od.size !== undefined && __markerSize(od.size) === null) {
+      __refuse("script:output", who + ": a marker's size is 'tiny', 'small', 'normal', 'large', 'huge' or a number from 0.25 to 4");
     }
     if (t === "fill") {
       var bt = od.between;
@@ -292,26 +319,32 @@ function __sessionOf(ms, daily) {
 }
 // ⭐⭐ (2026-11-30, gap #1) one read's column, asked of the host once and kept: "<SYMBOL>|<TF>|<field>"
 var __readCols = Object.create(null);
+var __readsPending = false;
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
-function __readCol(sym, tf, field) {
-  var key = sym + "|" + tf + "|" + field;
+function __readCol(sym, tf, field, back) {
+  var key = sym + "|" + tf + "|" + field + (back > 0 ? "|" + back : "");
   if (key in __readCols) return __readCols[key];
   var r = JSON.parse(__hostRead(key));
+  // (2026-12-13) a read the host has not computed yet: this bar asks for every read it needs, then the run stops
+  // (__run, at the bar's end) and is run again with them, so one round gathers a bar's reads (never one read a round)
+  if (r && r.pending) __readsPending = true;
   if (!r || !Array.isArray(r.v)) throw new Error("UCT-READ-REFUSED: " + (sym || "the chart") + (tf ? " at " + tf : "") + " was not computed");
   __readCols[key] = r.v;
   return r.v;
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
-function __readAt(sym, tf, src) {
+var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
+function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
-  if (__READ_FIELDS.indexOf(src) >= 0) return __num(__readCol(sym, tf, src)[__i]);
+  back = back || 0;
+  if (__READ_FIELDS.indexOf(src) >= 0) return __num(__readCol(sym, tf, src, back)[__i]);
   if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error("bar.symbol / bar.tf read open, high, low, close, volume, hl2, hlc3 or ohlc4, not '" + src + "'");
-  var hi = __num(__readCol(sym, tf, "high")[__i]), lo = __num(__readCol(sym, tf, "low")[__i]), cl = __num(__readCol(sym, tf, "close")[__i]);
+  var hi = __num(__readCol(sym, tf, "high", back)[__i]), lo = __num(__readCol(sym, tf, "low", back)[__i]), cl = __num(__readCol(sym, tf, "close", back)[__i]);
   if (hi === null || lo === null || cl === null) return null;
   if (src === "hl2") return (hi + lo) / 2;
   if (src === "hlc3") return (hi + lo + cl) / 3;
-  var op = __num(__readCol(sym, tf, "open")[__i]);
+  var op = __num(__readCol(sym, tf, "open", back)[__i]);
   return op === null ? null : (op + hi + lo + cl) / 4;
 }
 function __tfOf(tf, who) {
@@ -939,6 +972,7 @@ function __run(IN) {
   // ⭐⭐ (gap #2) the columns each output fills: its own (none for an hline), and the colour / edge / OHLC columns beside it
   var out = {};
   var typeOf = {};
+  var atOf = {};                 // (M3) the value markers, decided once
   for (var k = 0; k < keys.length; k++) {
     var kk = keys[k], odk = __def.outputs[kk] || {}, tk = String(odk.type || "line");
     typeOf[kk] = tk;
@@ -949,6 +983,8 @@ function __run(IN) {
     if (tk === "fill" && __BUILTIN.indexOf(odk.between[1]) >= 0) out[kk + "__with"] = new Array(n);
     // (2026-12-09, visual step 14) Pine's plotarrow: the up and the down arrows' magnitudes, derived from the one value
     if (tk === "arrow") { out[kk + "__up"] = new Array(n); out[kk + "__down"] = new Array(n); }
+    // (2026-12-13, M3) a marker AT A VALUE (Pine's plotshape at location.absolute): where it is drawn (1) and the price (__at)
+    if (tk === "marker" && odk.position === "value") { out[kk + "__at"] = new Array(n); atOf[kk] = true; }
   }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
@@ -1019,10 +1055,16 @@ function __run(IN) {
       if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
       return __readAt(k, __tfOf(tf, "bar.symbol('" + k + "')"), src);
     },
-    tf: function (code, src) {
+    // ⭐⭐ (2026-12-13, path 69-99 M3) bar.tf(code, src, k): k closed periods BEFORE the last one (the formula lane's
+    // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars
+    tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
-      return __readAt("", f, src);
+      var back = k === undefined || k === null ? 0 : k;
+      if (typeof back !== "number" || Math.floor(back) !== back || back < 0 || back > __READ_BACK_MAX) {
+        __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
+      }
+      return __readAt("", f, src, back);
     }
   };
   __parts.add(bar, __session, __daily, t);
@@ -1030,12 +1072,24 @@ function __run(IN) {
   __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
+    if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
     for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
     for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
+  // (2026-12-13, M3) a POSITIVE literal offset is the tree's x[N]: each of the output's columns moves N bars later
+  for (var ko = 0; ko < keys.length; ko++) {
+    var off = (__def.outputs[keys[ko]] || {}).offset;
+    if (typeof off !== "number" || off <= 0 || typeOf[keys[ko]] === "hline") continue;
+    for (var cname in out) {
+      if (cname !== keys[ko] && cname.indexOf(keys[ko] + "__") !== 0) continue;
+      var src0 = out[cname], moved = new Array(n);
+      for (var q0 = 0; q0 < n; q0++) moved[q0] = q0 - off >= 0 ? src0[q0 - off] : null;
+      out[cname] = moved;
+    }
+  }
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
@@ -1063,6 +1117,14 @@ function __run(IN) {
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
       if (out[key + "__with"]) out[key + "__with"][__i] = __num(__S[b][__i]);
       out[key + "__color"][__i] = __pack(paint);
+      return;
+    }
+    if (atOf[key] === true) {
+      // a marker at a value: the price it sits at on the bars it marks (a number), else no marker on this bar
+      if (val === true) __refuse("script:output", who + " is a marker at a value (position: 'value'): return the price it sits at (a number) on the bars it marks, null elsewhere");
+      var at = typeof val === "boolean" ? null : __num(val);
+      out[key][__i] = at === null ? null : 1;
+      out[key + "__at"][__i] = at;
       return;
     }
     if (val !== null && typeof val === "object") {
@@ -1094,6 +1156,10 @@ function __run(IN) {
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
     // (2026-12-09, visual step 13) Pine's plotchar: a marker that draws a character (24 at most)
     if (t3 === "marker" && typeof od.char === "string" && od.char) m3.char = od.char.slice(0, 24);
+    // (2026-12-13, M3) a marker's size, and an output drawn shifted (a negative or setting offset; a positive one moved the column)
+    if (t3 === "marker" && od.size !== undefined) m3.size = __markerSize(od.size);
+    var off3 = od.offset === undefined || od.offset === 0 ? null : __offsetOf(od.offset, decl);
+    if (off3 !== null && (typeof off3 === "string" || off3 < 0)) m3.offset = off3;
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)

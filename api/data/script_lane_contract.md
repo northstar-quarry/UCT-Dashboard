@@ -66,6 +66,7 @@ More output types, each drawn by the chart:
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
 - A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
+- A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
 - `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
   each long in proportion to its size against the largest, between `minHeight` and `maxHeight` px.
@@ -75,6 +76,7 @@ More output types, each drawn by the chart:
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
+- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
@@ -147,12 +149,12 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
   timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
   {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
-- `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
+- `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
-  minutes divide the code: the last CLOSED bucket of the session grid.
+  minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 

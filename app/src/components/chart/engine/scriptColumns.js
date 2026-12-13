@@ -21,7 +21,7 @@
 //     ...), with the sandbox's own message; nothing is drawn from it.
 import { withColumnErrors, columnErrors, otherSymbolReport } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
-import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
+import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf } from './otherSymbols.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
@@ -122,6 +122,8 @@ function dataColumns(def, bars, ctx, computeFor) {
 
 let _frameSerial = 1
 const _frameSerials = new WeakMap()
+const DAY_FIELD = Object.freeze({ open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' })
+
 /** One number per daily frame handed (its bars array and whether its newest day is final): a frame that lands or moves
  *  is a new run key. */
 function frameSerial(frame) {
@@ -167,9 +169,31 @@ export function readSupply(def, bars, ctx, computeFor) {
   }
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (daily ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
+  // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
+  // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
+  // placed ONCE a run and every k of every field is read off it (a 14-day ATR reads 42 values: one placement, not 42
+  // computes). Held equal to the formula lane bar for bar by jsLaneTfBack.test.js.
+  const frame = daily ? ctx.dailyFrame : null
+  let dayIndex = null
+  const dailyBack = (field, back) => {
+    const rows = frame.bars
+    if (!dayIndex) dayIndex = frame.place(Float64Array.from(rows, (_, j) => j), bars, String(ctx.tf))
+    const f = DAY_FIELD[field]
+    return Array.from(dayIndex, (j) => {
+      const row = Number.isInteger(j) && j - back >= 0 ? rows[j - back] : null
+      return row && Number.isFinite(row[f]) ? row[f] : null
+    })
+  }
   const read = (key) => {
-    const [sym, tf, field] = String(key).split('|')
-    const cols = computeFor(readDefinition(def, sym, tf, field), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
+    const k = parseReadKey(key)
+    if (!k) return { guard: 'script:runtime', message: `the read ${key} is not a read` }
+    const { sym, tf, field, back } = k
+    if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
+      const v = dailyBack(field, back)
+      if (v.length === bars.length) return { v }
+    }
+    const cols = computeFor(readDefinition(def, sym, tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
     const c = cols.v

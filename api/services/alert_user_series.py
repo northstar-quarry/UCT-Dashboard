@@ -1817,14 +1817,21 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             except _lane.TableRefusal as exc:
                 raise AdmissionRefused("withheld", f"{def_id!r} reads {key} ({exc.guard}): {exc}. An alert on it would "
                                        "arm and never fire. It still draws on a chart that can supply it.") from exc
-        synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
-                 "plots": [{"key": "v", "style": "line"}],
-                 "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field)}}
-        try:
-            out[key] = _make_value_fn(f"{def_id}[{key}]", "v", synth)
-        except AdmissionRefused as exc:
-            raise AdmissionRefused(exc.gate, f"{def_id!r} reads {key}: {exc}") from exc
+        out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
+
+
+def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0) -> Any:
+    """One declared read's value function (``_script_read_fns``); ``back`` (2026-12-13) closed periods before the last one,
+    the formula lane's ``tf(field[back], code)``."""
+    from api.services import script_server_lane as ssl
+    synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
+             "plots": [{"key": "v", "style": "line"}],
+             "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field, back)}}
+    try:
+        return _make_value_fn(f"{def_id}[{key}]", "v", synth)
+    except AdmissionRefused as exc:
+        raise AdmissionRefused(exc.gate, f"{def_id!r} reads {key}: {exc}") from exc
 
 
 def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
@@ -1864,10 +1871,19 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
     from api.services import script_server_lane as ssl
     symbols, timeframes = ssl.script_reads(definition)
 
+    later: dict = {}
+
     def read(key: str) -> dict:
-        f = read_fns.get(key)
+        f = read_fns.get(key) or later.get(key)
         if f is None:
-            return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+            # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
+            k = ssl.parse_read_key(key)
+            if not k or k["back"] <= 0 or k["base"] not in read_fns:
+                return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+            try:
+                f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"])
+            except AdmissionRefused as exc:
+                return {"guard": exc.gate, "message": str(exc)[:300]}
         if f.reads_daily is not None:
             # a daily read with nothing to compute it on stops the run by name: the script would read the hole as a number
             why = f.daily_why(bars, {}, tf, sym)

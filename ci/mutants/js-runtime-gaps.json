@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Path 69-99 M3 (2026-12-13): a JavaScript output drawn shifted, a marker at a value with a size, and a higher-timeframe read k periods back. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RG-1",
+   "mutant": "a negative offset is not carried to the stored plot (the lagging span drawn on its own bar)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (off3 !== null && (typeof off3 === \"string\" || off3 < 0)) m3.offset = off3;",
+   "to": "    if (false) m3.offset = off3;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js",
+   "expectRed": "lagging span"
+  },
+  {
+   "id": "RG-2",
+   "mutant": "a positive offset does not move the column",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      for (var q0 = 0; q0 < n; q0++) moved[q0] = q0 - off >= 0 ? src0[q0 - off] : null;",
+   "to": "      for (var q0 = 0; q0 < n; q0++) moved[q0] = src0[q0];",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js",
+   "expectRed": "x[N]"
+  },
+  {
+   "id": "RG-3",
+   "mutant": "a value marker's mark is 0 on a zero price (the zero line never marked)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      out[key][__i] = at === null ? null : 1;",
+   "to": "      out[key][__i] = at;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js",
+   "expectRed": "zero line"
+  },
+  {
+   "id": "RG-4",
+   "mutant": "a mark at a value stands on its bar, not its price",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] }",
+   "to": "    if (false) { m.position = 'atPriceMiddle'; m.price = atPrice[i] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js",
+   "expectRed": "zero line"
+  },
+  {
+   "id": "RG-5",
+   "mutant": "bar.tf ignores k (every k reads the last closed period)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      return __readAt(\"\", f, src, back);",
+   "to": "      return __readAt(\"\", f, src, 0);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTfBack.test.js",
+   "expectRed": "bar for bar"
+  },
+  {
+   "id": "RG-6",
+   "mutant": "the daily read k back is one day off on the fast path",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "      const row = Number.isInteger(j) && j - back >= 0 ? rows[j - back] : null",
+   "to": "      const row = Number.isInteger(j) && j - back + 1 >= 0 ? rows[j - back + 1] : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTfBack.test.js",
+   "expectRed": "bar for bar"
+  },
+  {
+   "id": "RG-7",
+   "mutant": "the worker asks for one read a round again",
+   "file": "app/src/components/chart/engine/jsLane/jsWorkerCore.js",
+   "from": "    return { v: [], pending: true }\n",
+   "to": "    return { guard: 'script:read-needed', message: key }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTfBack.test.js",
+   "expectRed": "two posts"
+  }
+ ]
+}

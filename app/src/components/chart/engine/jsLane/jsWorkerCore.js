@@ -2,12 +2,14 @@
 //
 // ⭐⭐ (2026-12-12, lane V) ONE RUN IN THE BACKGROUND WORKER, as a message: the page's request in, the answer out.
 //
-// `{id, source, bars, inputs, data, reads, have, forming}` -> `{id, meta, columns, drawings}`, `{id, need: key}` (a declared
-// read the page has not sent: computed there by the formula lane, then the run is asked again) or `{id, error}`.
+// `{id, source, bars, inputs, data, reads, have, forming}` -> `{id, meta, columns, drawings}`, `{id, need: [keys]}` (the declared
+// reads the page has not sent: computed there by the formula lane, then the run is asked again) or `{id, error}`.
+// ⭐ (2026-12-13) EVERY READ A RUN ASKS FOR, IN ONE ROUND (the server lane's rounds, `script_server_lane.run`): a read not
+// sent yet reads as no value and the run stops at the end of that bar (`prelude.js`, `__readsPending`), so a script reading
+// 45 daily values on one bar asks once, not 45 times, and a round costs one bar, never a whole run.
 import { runScript, ScriptLaneError } from './jsRun.js'
 import { limitsFor } from './scriptLimits.js'
 
-const NEED = 'script:read-needed'
 const orNull = (v) => (Number.isNaN(v) ? null : v)
 function unpack(p) {
   const out = new Array(p.length / 6)
@@ -20,17 +22,18 @@ function unpack(p) {
 
 export function answerJob(Q, job) {
   const bars = unpack(job.bars)
-  let need = null
+  const need = []
   const reads = job.reads ? { ...job.reads, read: (key) => {
     if (job.have[key]) return job.have[key]
-    need = need || key
-    return { guard: NEED, message: key }
+    if (!need.includes(key)) need.push(key)
+    return { v: [], pending: true }
   } } : null
   try {
     const r = runScript(Q, job.source, { bars, inputs: job.inputs, data: job.data, ...(reads ? { reads } : {}) }, limitsFor(bars.length))
+    if (need.length) return { id: job.id, need }
     return { id: job.id, meta: r.meta, columns: r.columns, drawings: r.drawings }
   } catch (e) {
-    if (need !== null) return { id: job.id, need }
+    if (need.length) return { id: job.id, need }
     return { id: job.id, error: e instanceof ScriptLaneError ? { code: e.code, message: e.message }
       : { code: 'script:runtime', message: String((e && e.message) || e) } }
   }
