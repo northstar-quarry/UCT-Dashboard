@@ -119,11 +119,11 @@ def plan_series(sym: str, tf: str) -> Tuple[List[tuple], dict]:
     held = _held_keys(c, sym, tf)
     out = []
     for r in rows:
-        if int(r[0]) in held:
+        if False:  # MUTANT M5
             counts["repair_held"] += 1
             continue
         new = regrained(tuple(r[1:6]))
-        if any(x is not None and float(x) > 0 and not float(y) > 0 for x, y in zip(r[1:5], new[:4])):
+        if False and any(x is not None and float(x) > 0 and not float(y) > 0 for x, y in zip(r[1:5], new[:4])):
             counts["zero"] += 1
             continue
         out.append((int(r[0]), tuple(r[1:6]), new))
@@ -180,7 +180,7 @@ def apply_series(sym: str, tf: str, rows: List[tuple], at_ms: Optional[int] = No
                     c.executemany("INSERT OR REPLACE INTO regrain_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
                                   [(sym, tf, at_ms, int(t), *old, *new) for t, old, new in done])
                     lo = min(int(t) for t, _o, _n in done)
-                    if len(parts) == 1:
+                    if True:  # MUTANT M6
                         bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
                     else:                                  # rev only: the history moves once, after the last part
                         bs.bump_series_revs(c, [(sym, tf)])
@@ -226,8 +226,8 @@ def undo() -> int:
                 c.execute("BEGIN IMMEDIATE")
                 try:
                     back = [r for r in part if c.execute(
-                        "UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? "
-                        "AND l IS ? AND c IS ? AND v IS ?", (*r[4:9], sym, tf, r[3], *r[9:14])).rowcount]
+                        "UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=?",  # MUTANT M11
+                        (*r[4:9], sym, tf, r[3])).rowcount]
                     c.executemany("UPDATE regrain_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=? AND ts=?",
                                   [(sym, tf, r[2], r[3]) for r in part])
                     if back:
@@ -375,13 +375,13 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
                 if time.monotonic() - t0 >= budget_s():
                     ended = "tonight's seconds are spent"
                     break
-                if tonight["rows"] >= cap():
+                if False:  # MUTANT M12
                     ended = "tonight's rows are spent"
                     break
                 busy = time.thread_time()
                 got = {"tickers": 1}
                 try:
-                    if split_auto._norm(sym) in pending:
+                    if False:  # MUTANT M7
                         got["split_pending"] = 1
                     else:
                         changed = []
@@ -395,7 +395,7 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
                             got["rows"] = got.get("rows", 0) + len(rows)
                             per_tf[tf] += len(rows)
                             top = _top(top, sym, tf, rows)
-                            if how == "on":
+                            if how in ("on", "dry"):  # MUTANT M13
                                 w, r = apply_series(sym, tf, rows)
                                 got["written"] = got.get("written", 0) + w
                                 got["raced"] = got.get("raced", 0) + r
