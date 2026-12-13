@@ -1,4 +1,4 @@
-"""THE DAILY DATA INVARIANT (2026-12-12; docs/charts/ROADMAP-100.md section 4, P2). FLAG: CHART_DATA_INVARIANT = 0
+"""THE DAILY DATA INVARIANT (2026-12-12; docs/charts/ROADMAP-100.md section 4, P2). FLAG: CHART_DATA_INVARIANT_ENABLED = 0
 (the default: nothing is written) | 1.
 
 WHY. Pack reconcile, the one-writer measurement and the settle / spike shares each leave their numbers in a JSON file in
@@ -41,7 +41,7 @@ from typing import Any, Dict, Optional
 
 log = logging.getLogger(__name__)
 
-FLAG = "CHART_DATA_INVARIANT"
+FLAG = "CHART_DATA_INVARIANT_ENABLED"
 STORE_FILE = "chart_data_invariant.json"
 VERSION = 1
 KEEP_SESSIONS = 90
@@ -238,7 +238,7 @@ LEGEND: Dict[str, str] = {
                   "(0 = one writer)",
     "settle_share": "bars-api's settle-share publish of the session (bars = changed bars)",
     "spike_share": "the spike repair's keys of the session as last published",
-    "sessions": "the stored rows (CHART_DATA_INVARIANT=1 writes them); current: the same rows from the files now, "
+    "sessions": "the stored rows (CHART_DATA_INVARIANT_ENABLED=1 writes them); current: the same rows from the files now, "
                 "nothing written",
     "not_here": "the worker's applies are on the worker's volume and are not in the row",
 }
