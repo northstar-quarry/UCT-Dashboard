@@ -155,3 +155,18 @@ describe('a session window', () => {
     expect(String(bad.error)).toMatch(/the zone is New York \(the default\) or UTC/)
   })
 })
+
+// (2026-12-13, dev set A: 3 of 150) an output the script did not name is listed in settings under words, never its raw id
+const GUIDES = `indicator({ name: 'Guides', pane: 'own',
+  inputs: { th: { type: 'float', default: 95, label: 'Highlight above' } },
+  outputs: { pr: { type: 'line' }, lvl: { type: 'hline', price: 'th' }, obLine: { type: 'hline', price: 70 },
+    rsiAvg_line: { type: 'line', label: 'RSI average' } },
+  compute(bar) { return { pr: bar.close, rsiAvg_line: bar.close } } })`
+
+describe('an output with no name', () => {
+  it("⭐ is named for a member: a setting's level by the setting, a fixed level by its price, else its key in words", async () => {
+    const d = await stored(GUIDES, 'u_guides')
+    const by = Object.fromEntries(d.plots.map((p) => [p.key, p.label]))
+    expect(by).toMatchObject({ lvl: 'Highlight above', obLine: 'Level 70', pr: 'Pr', rsiAvg_line: 'RSI average' })
+  })
+})
