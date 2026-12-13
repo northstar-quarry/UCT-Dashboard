@@ -2,6 +2,7 @@
 
 The door hands a Pine draft the chart can't draw to the JavaScript lane; "write it in Pine" on that indicator was then answered by
 the JavaScript lane, which writes no Pine. Stubs only, no paid calls."""
+import pytest
 from api.services import definition_conversation as dc
 from api.services import door_self_verify as dsv
 from api.services import script_conversation as sc
@@ -11,6 +12,14 @@ from tests.test_door_named_pine_lane import pine_writes
 from tests.test_door_pine_decline_to_js import ACCEPTS_JS, js_writes, tools_called
 from tests.test_p2_truth_server import conv, empty_view, model  # noqa: F401
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
 
 FIVE = {"sym": "SPY", "tf": "5"}
 

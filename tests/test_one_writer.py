@@ -77,7 +77,8 @@ def sq(tmp_path, monkeypatch):
     monkeypatch.setattr(sq, "_DB_PATH", str(tmp_path / "worker.db"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for k in ("ONE_WRITER_PUBLISH", "ONE_WRITER_INSTALL", "ONE_WRITER_TFS", "ONE_WRITER_SESSIONS", "ONE_WRITER_YIELD",
-              "ONE_WRITER_INSTALL_MAX_PCT"):
+              "ONE_WRITER_INSTALL_MAX_PCT", "ONE_WRITER_REREAD", "ONE_WRITER_REREAD_DAYS", "ONE_WRITER_CARRY_DAYS",
+              "ONE_WRITER_REREAD_RATE", "ONE_WRITER_REREAD_MAX_S"):
         monkeypatch.delenv(k, raising=False)
     ow._yielded_buf.clear()
     monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
@@ -113,8 +114,9 @@ def _load_daily(sq, daily=None):
         sq.put_bars(sym, "D", rows, date_tf=True)
 
 
-def _packs(r2, build="B1", daily=False):
-    """The packs devices hold (regular hours), and `ffseed/latest.json` naming them."""
+def _packs(r2, build="B1", daily=False, world=None):
+    """The packs devices hold (regular hours, built from `world`, default WORLD), and `ffseed/latest.json` naming them."""
+    world = world or WORLD
     m = {"kind": fmt.KIND, "build": build, "asof": ASOF, "tfs": {}, "ext": {}}
     if daily:
         pb = fmt.PackBuilder("D", asof=ASOF, build=build, depth=10_000)
@@ -129,7 +131,7 @@ def _packs(r2, build="B1", daily=False):
                 continue
             pb = fmt.PackBuilder(tf, asof=ASOF, build=build, depth=10_000)
             for s in syms:
-                pb.add_served(s, _rth(WORLD[s][tf]))
+                pb.add_served(s, _rth(world[s][tf]))
             data = pb.finish()
             key = f"ffseed/{build}/{'ext-' if where == 'ext' else ''}{tf}.ffs"
             r2[key] = data
@@ -554,3 +556,143 @@ def test_a_store_without_markers_gates_nothing(sq, r2, tmp_path, monkeypatch):
     c.execute("DROP TABLE one_writer_authority")
     c.commit()
     assert _rewrite(sq, "AAA", "5", BIG, dv=5) == 1
+
+
+# ── slice 4: older days carried, the proposals re-read ─────────────────────────────────────────────────────────────
+
+MON_T = _ts(MON, 10, 30)
+
+
+def _bumped(world, sym, tf, t, dv):
+    w = {s: {k: [dict(b) for b in rows] for k, rows in ser.items()} for s, ser in world.items()}
+    w[sym][tf] = [dict(b, v=b["v"] + dv) if b["t"] == t else b for b in w[sym][tf]]
+    return w
+
+
+def _lines_of(r2, idx, tf):
+    blob = r2[idx["tfs"][tf]["key"]]
+    return {x[0]: x for x in (json.loads(l) for l in gzip.decompress(blob).splitlines() if l.strip())}
+
+
+def test_the_next_object_carries_an_older_bar_the_build_changed(sq, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _packs(r2, build="B1")
+    assert _publish(sq, r2)["build"] == "B1"
+    # the worker rewrote Monday's AAA 5m 10:30 after B1 (a re-read, a share); B2's packs hold it
+    w2 = _bumped(WORLD, "AAA", "5", MON_T, 777)
+    sq.put_bars("AAA", "5", [b for b in w2["AAA"]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B2", world=w2)
+    idx = _publish(sq, r2)
+    assert idx["build"] == "B2" and idx["version"] == 2
+    lines = _lines_of(r2, idx, "5")
+    mon = [_ts(MON, 9, 30), _ts(MON, 16, 0)]
+    assert lines["AAA"][2] == [mon, idx["windows"][0]], "Monday's window beside the as-of session's"
+    assert any(r[0] == MON_T and r[5] == w2["AAA"]["5"][[b["t"] for b in w2["AAA"]["5"]].index(MON_T)]["v"]
+               for r in lines["AAA"][1])
+    assert len(lines["BBB"]) == 2 and len(lines["EXT"]) == 2, "nothing changed for them: the index's windows"
+    assert idx["tfs"]["5"]["carried"] == 1 and idx["tfs"]["15"]["carried"] == 0
+    # bars-api (as before the rewrite) measures that Monday bar, and an install marks Monday for AAA 5m
+    _use(sq, tmp_path / "bars-api.db")
+    _load(sq, WORLD)
+    got = _install(sq, r2, monkeypatch, expect="B2")["stats"]
+    assert got["tfs"]["5"]["differs"] == 1 and got["after"]["differs"] == 0
+    assert _row(sq, "AAA", "5", MON_T)[5] == WORLD["AAA"]["5"][[b["t"] for b in WORLD["AAA"]["5"]].index(MON_T)]["v"] + 777
+    assert ("AAA", "5", 20261207, "B2") in _markers(sq) and ("BBB", "5", 20261207, "B2") not in _markers(sq)
+
+
+def _proposals(r2, build, extra=(), yielded=()):
+    r2[ow.INDEX_KEY] = json.dumps({"kind": ow.KIND, "version": 2, "build": build, "tfs": {}, "windows": []}).encode()
+    r2[ow.PROPOSALS_KEY.format(build=build)] = gzip.compress(json.dumps(
+        {"build": build, "at": 1.0, "extra": list(extra), "yielded": list(yielded)}).encode())
+
+
+def _vendor(world, scale=None):
+    """A vendor answering from `world`: (5m, NATIVE 15m) of the ET day; `scale` {sym: k}: on another basis."""
+    calls = []
+
+    def read(sym, ymd):
+        calls.append((sym, ymd))
+        lo, hi = _ts((ymd // 10000, ymd // 100 % 100, ymd % 100), 4, 0), _ts((ymd // 10000, ymd // 100 % 100, ymd % 100), 20, 0)
+        k = (scale or {}).get(sym, 1.0)
+        f = lambda rows: [dict(b, o=b["o"] * k, h=b["h"] * k, l=b["l"] * k, c=b["c"] * k)
+                          for b in rows if lo <= b["t"] < hi]
+        return f(world[sym]["5"]), f(world[sym]["15"]), 1_900_000_000.0
+    read.calls = calls
+    return read
+
+
+SAT = datetime(2026, 12, 12, 22, 0, tzinfo=ET)
+
+
+def _due(monkeypatch):
+    from api.services import spike_share
+    monkeypatch.setattr(spike_share, "due", lambda now=None: SAT.date())
+
+
+def test_reread_is_off_by_default_and_reads_nothing(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [MON_T, 1, 1, 1, 1, 1], 1.0, "x"]])
+    read = _vendor(WORLD)
+    assert ow.reread_mode() == "0" and ow.reread_due(SAT, get=r2.get, read=read, sleep=lambda s: None) is None
+    assert read.calls == []
+
+
+def test_reread_writes_the_vendors_day_on_the_same_basis_and_carries_it(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "1")
+    _load(sq, WORLD)                                     # the worker's store
+    vendor_world = _bumped(WORLD, "AAA", "5", MON_T, 500)
+    vendor_world["AAA"] = _series(vendor_world["AAA"]["5"])              # its native 15m agrees with its 5m
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [MON_T, 1, 1, 1, 1, 1], 1.0, "settle"]],
+               extra=[["BBB", "15", _ts(TUE, 12, 0), [0, 1, 1, 1, 1, 1]]])
+    read = _vendor(vendor_world, scale={"BBB": 2.0})                     # BBB's answer: another basis
+    naps = []
+    st = ow.reread_due(SAT, get=r2.get, read=read, sleep=naps.append)
+    assert sorted(read.calls) == [("AAA", 20261207), ("BBB", 20261208)] and st["calls"] == 4 and len(naps) == 2
+    assert _row(sq, "AAA", "5", MON_T)[5] == _worker_row("AAA", "5", MON_T)[5] + 500, "the vendor's bar"
+    q = next(b for b in vendor_world["AAA"]["15"] if b["t"] == MON_T)
+    assert _row(sq, "AAA", "15", MON_T)[5] == q["v"]
+    h = next(b for b in vendor_world["AAA"]["60"] if b["t"] == MON_T)
+    assert _row(sq, "AAA", "60", MON_T)[5] == h["v"], "30m / 60m re-derived from the stored 15m"
+    assert st["wrote_days"] == 1 and st["basis_days"] == 1
+    assert _row(sq, "BBB", "5", ONE) == _worker_row("BBB", "5", ONE), "another basis: never written"
+    carry = json.loads((Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE).read_text())
+    assert carry == {"AAA": {"15": [20261207], "30": [20261207], "5": [20261207], "60": [20261207]}}
+    assert ow.reread_due(SAT, get=r2.get, read=read, sleep=naps.append) is None and len(read.calls) == 2, "once a build"
+    # the next object carries Monday for AAA (5m), and the carry file is spent
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _packs(r2, build="B2")
+    idx = _publish(sq, r2)
+    assert _lines_of(r2, idx, "5")["AAA"][2][0] == [_ts(MON, 9, 30), _ts(MON, 16, 0)]
+    assert json.loads((Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE).read_text()) == {}
+
+
+def test_reread_budget_trading_days_and_the_memorial_day_rule(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "1")
+    monkeypatch.setenv("ONE_WRITER_REREAD_DAYS", "1")
+    _load(sq, WORLD)
+    memorial = _ts((2026, 5, 25), 10, 0)                 # Memorial Day: no session, never read
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"], ["AAA", "5", MON_T + 300, [0] * 6, 1.0, "s"],
+                                  ["BBB", "5", ONE, [0] * 6, 1.0, "s"], ["CCC", "5", memorial, [0] * 6, 1.0, "s"]])
+    empty = lambda sym, ymd: ([], [], 1.0)
+    calls = []
+    st = ow.reread_due(SAT, get=r2.get, read=lambda s, y: calls.append((s, y)) or empty(s, y), sleep=lambda s: None)
+    assert calls == [("AAA", 20261207)], "the largest group first, the budget of 1 day"
+    assert st["over_budget"] == 1 and st["empty"] == 1 and st["days"] == 2
+    _proposals(r2, "B2", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"]])
+    calls.clear()
+    st = ow.reread_due(SAT, get=r2.get, read=lambda s, y: calls.append((s, y)) or empty(s, y), sleep=lambda s: None)
+    assert calls == [] and st["cooldown"] == 1, "an empty answer is not asked again within the cooldown"
+
+
+def test_reread_dry_lists_and_reads_nothing(sq, r2, monkeypatch):
+    _due(monkeypatch)
+    monkeypatch.setenv("ONE_WRITER_REREAD", "dry")
+    _proposals(r2, "B1", yielded=[["AAA", "5", MON_T, [0] * 6, 1.0, "s"]])
+    read = _vendor(WORLD)
+    st = ow.reread_due(SAT, get=r2.get, read=read, sleep=lambda s: None)
+    assert read.calls == [] and st["days"] == 1
+    got = json.loads((Path(os.environ["DATA_DIR"]) / "one_writer_reread_dry.json").read_text())
+    assert got["listed"] == [["AAA", 20261207, 1]]

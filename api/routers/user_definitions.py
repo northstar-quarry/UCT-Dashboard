@@ -727,6 +727,9 @@ class ConverseIn(BaseModel):
     #: Untrusted and optional: `house_gallery_builds.answer` serves that entry's verified build only for an APPROVED
     #: entry whose prompt is sent unedited on a fresh conversation, and only while it passes self-verify; else ignored.
     gallery_id: Optional[Any] = None
+    #: (2026-12-12) every turn runs in the API's fast mode by default (`door_speed`, off switch `DOOR_FAST=off`);
+    #: "normal" asks for normal speed for this turn. Anything else is ignored, never an error.
+    speed: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -770,6 +773,17 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
+    from api.services import definition_conversation, door_speed
+    # ⭐ (2026-12-12) fast mode for every member's turn, held to the member's own allowance (`door_speed.fits`)
+    room = door_speed.member(user.get("id"), definition_conversation.conversation_cap_usd(admin=(user.get("role") == "admin")))
+    fast = door_speed.begin(door_speed.wanted(body.speed), room)
+    try:
+        return _converse_turn(body, user)
+    finally:
+        door_speed.end(fast)
+
+
+def _converse_turn(body: ConverseIn, user: dict) -> dict:
     from api.services import definition_conversation, indicator_memory
     # ⭐ P2X owner decision 1: an ADMIN (the `require_admin` rule, role ==
     # 'admin') gets the conversation's admin allowance
@@ -1297,6 +1311,9 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not rows:
         raise HTTPException(status_code=404, detail="Not found")
+    # ⭐ VERSION HISTORY AND UNDO (2026-12-12): the newest `svc.MAX_HISTORY_VERSIONS` are listed; older ones stay
+    # stored (append-only) and are counted, never dropped from the store.
+    rows, older = svc.history_window(rows)
     # ⭐ C2D.8 — history is the surface where compaction pays most: EVERY
     # version of a document that stores as a graph would otherwise arrive as a
     # separate expanded forest, so a ten-version history of the corpus'
@@ -1315,7 +1332,8 @@ def definition_history(def_id: str, user: dict = Depends(require_paid),
                 svc.served_row(r), budget=budget,
                 capability=isinstance(r, dict) and r.get("version") == latest)
                 for r in rows)]
-    return {"def_id": def_id, "versions": _maybe_compact(rows, graph)}
+    return {"def_id": def_id, "versions": _maybe_compact(rows, graph),
+            "older_versions": older, "max_versions": svc.MAX_HISTORY_VERSIONS}
 
 
 class _VersionLabelBody(BaseModel):
@@ -1340,6 +1358,46 @@ def label_definition_version(def_id: str, version: int, body: _VersionLabelBody,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if out is None:
         raise HTTPException(status_code=404, detail="Not found")
+    return out
+
+
+class _RestoreBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    #: The version the member's history was showing as current: the same compare-and-set an edit sends, so a restore
+    #: made from a stale list is a 409 and writes nothing.
+    base_version: Optional[int] = None
+    #: The save-time acknowledgement of a repainting line, as on `PUT /{def_id}` (never persisted).
+    repaint_acknowledged: Optional[bool] = None
+
+
+@router.post("/{def_id}/versions/{version}/restore")
+def restore_definition_version(def_id: str, version: int, body: _RestoreBody = Body(default_factory=_RestoreBody),
+                               user: dict = Depends(require_paid),
+                               limits: Limits = Depends(limits_dependency)):
+    """⭐ VERSION HISTORY AND UNDO (2026-12-12) — restore one saved version in one click.
+
+    The older version's document (and its script, when one was stored beside it) is saved again as a NEW version on
+    top of the current one, through the same store door as an edit (`svc.restore_version` → `svc.save`): today's
+    gates run, nothing is deleted or rewritten, and the restore is itself undoable. Owner only: the store reads the
+    caller's OWN rows, so another member's definition is a 404 like one that does not exist. It appends a version, so
+    it carries the toolkit like `PUT /{def_id}`."""
+    repaint_ack = True if body.repaint_acknowledged else None
+    try:
+        out = svc.restore_version(user["id"], def_id, version, limits=limits, role=user.get("role"),
+                                  expected_version=body.base_version, repaint_acknowledged=repaint_ack)
+    except svc.SaveConflict as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc), "conflict": exc.as_dict()})
+    except runtime_definitions.CapabilityCheckBusy as exc:
+        return JSONResponse(status_code=503, content={"detail": str(exc), "retryable": True},
+                            headers={"Retry-After": str(getattr(exc, "retry_after", 2))})
+    except svc.SaveRefused as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "refusal": exc.as_dict()})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if out is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if out.get("version") is not None:
+        out = dict(out, plot_identities=svc.line_identities(user["id"], def_id, out["version"]))
     return out
 
 

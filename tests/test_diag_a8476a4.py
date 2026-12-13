@@ -10,6 +10,8 @@ Mutants: `ci/mutants/door-diag-a8476a4.json`.
 """
 from __future__ import annotations
 
+import pytest
+
 import logging
 import time
 
@@ -22,6 +24,13 @@ from tests.test_door_sweep_final2_classes_dec3 import provider, timed_out  # noq
 from tests.test_p2_truth_server import conv, emits, env, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
 
 
 def _in_turn(left_s: float, longest_call_s: float):
@@ -40,14 +49,13 @@ def _out(tokens):
 def test_R_a_schema_repair_after_a_36_s_call_starts_with_54_s_left():
     tokens = _in_turn(left_s=54.0, longest_call_s=36.0)
     try:
-        assert not dc.another_call_fits()              # the general rule still holds for other calls
         assert dc.schema_repair_fits()
     finally:
         _out(tokens)
 
 
 def test_R_CONTROL_no_stacked_schema_repair_past_the_ceiling():
-    tokens = _in_turn(left_s=40.0, longest_call_s=36.0)  # 36 s more would end 1 s inside 90: short of the 5 s margin
+    tokens = _in_turn(left_s=17.0, longest_call_s=3.0)   # a formula repair's median is 10 s and the last 8 s are kept
     try:
         assert not dc.schema_repair_fits()
     finally:
@@ -60,7 +68,7 @@ GOOD = env(0, [], disposition="answer", reply="An answer; nothing changes.")
 
 def test_R_an_unfit_turn_still_repairs_a_schema_refusal(conv, clean_env, provider, monkeypatch, caplog):
     client = provider([emits(SCHEMA_BAD), emits(GOOD)])
-    monkeypatch.setattr(conv, "another_call_fits", lambda: False)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)
     with caplog.at_level(logging.INFO, logger="api.services.definition_conversation"):
         conv.converse("what does the 20 ema show", user_id="u1", view=empty_view(0),
                       chart={"sym": "MSFT", "tf": "D"}, admin=True)

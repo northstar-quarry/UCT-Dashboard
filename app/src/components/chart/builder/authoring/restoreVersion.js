@@ -141,6 +141,8 @@ export function savedVersionRows(versions, { currentDef = null, currentVersion =
       // Compare reads (`versionDiff.js`). Neither decides whether the version can come back.
       label: typeof v.label === 'string' && v.label.trim() ? v.label.trim() : null,
       def,
+      // ⭐ VERSION HISTORY AND UNDO (2026-12-12): the version a server-side restore brought back, for the row's line
+      restoredFrom: Number.isInteger(v.restored_from) ? v.restored_from : null,
       usable: false, why: null, text: '', doc: null, lines: null,
     }
     rows.push(row)

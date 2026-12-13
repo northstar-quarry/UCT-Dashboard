@@ -24,6 +24,15 @@ describe('a value is shown only where it means something', () => {
     for (const color of ['#ABCDEF', '#ABCDEF01', 'rgba(1,2,3,0.5)', '$color', undefined]) expect(speaks({ key: 'a', style: 'line', legend: L, color }), String(color)).toBe(true)
     expect(speaks({ key: 'a', style: 'line', legend: L, color: '#00000000', colorMode: 'column:c' })).toBe(true)
   })
+  it('a colour the member picks reads, even when its default is no colour (the install resolves `$color` into `$refs`)', () => {
+    expect(speaks({ key: 'a', style: 'line', legend: L, color: '#FFFFFF00', $refs: { color: 'color' } })).toBe(true)
+    expect(speaks({ key: 'a', style: 'line', legend: L, color: '#FFFFFF00', $refs: { width: 'lineWidth' } })).toBe(false)
+    const src = ['//@version=5', 'indicator("t", overlay=true)', 'c = input.color(color.new(color.white, 100), "")', 'plot(close, "Fast", color=c)'].join('\n')
+    const r = memberPaneDefinition({ source: src, id: 'u_0123456789ac', name: 't' })
+    expect(r.ok, r.guard).toBe(true)
+    const { installed } = registry.installUserDefinitions([r.definition])
+    try { expect(installed[0].plots.find((x) => x.label === 'Fast').legend).toBeTruthy() } finally { registry.clearUserDefinitions() }
+  })
   it('UCT\'s own are untouched; nothing to change is the same object, and a change is one object', () => {
     const own = def([mark('aboveBar')], { id: 'vwap' }); expect(withMeaningfulReadings(own)).toBe(own)
     const plain = def([{ key: 'a', style: 'line', legend: L }]); expect(withMeaningfulReadings(plain)).toBe(plain)

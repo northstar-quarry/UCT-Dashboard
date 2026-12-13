@@ -18,8 +18,12 @@ const isEvent = (def, p) => {
   try { return isTruthType(outputTypeOf(def, p.key).type) } catch { return false }
 }
 const CLEAR = /^(transparent|#[0-9a-f]{6}00|#[0-9a-f]{3}0|rgba\([^)]*,\s*0(\.0+)?\s*\))$/i
-/** One colour for every bar, and it is no colour. (A colour by bar may show on the next one.) */
-const isUnseen = (p) => p.colorMode === undefined && typeof p.color === 'string' && CLEAR.test(p.color.trim())
+/** One colour for every bar, and it is no colour. (A colour by bar may show on the next one.)
+ *  ⛔ (2026-12-13) AND NOT A COLOUR THE MEMBER PICKS. An input's colour (`$color`) reads a value (the rail says so), and the install
+ *  resolves `$color` to the input's DEFAULT and keeps the binding in `$refs.color`: Uncharted Clouds' Fast MA defaults to white at
+ *  100% transparency, so it lost its value for every member, also one who had coloured it in, and the owner's one-row rail went red. */
+const isUnseen = (p) => p.colorMode === undefined && !(p.$refs && p.$refs.color) && typeof p.color === 'string'
+  && CLEAR.test(p.color.trim())
 
 const says = (def, p) => !!p && !!p.legend && p.hidden !== true && !isEvent(def, p) && !isUnseen(p)
 const silent = (def, p) => !!p && !!p.legend && p.hidden !== true && !says(def, p)

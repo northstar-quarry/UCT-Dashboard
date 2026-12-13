@@ -417,6 +417,87 @@ def _inputs_for(definition: Mapping[str, Any], params: Optional[Mapping]) -> dic
     return out
 
 
+#: ⭐⭐ (2026-12-12) a JavaScript setting's value, by the type its stored input declares (`jsLane/inputSchema.json`'s
+#: ``stored`` vocabulary, the settings panel's): what the chart hands the run (`scriptColumns.js`: the instance's own
+#: values, every type) and so what the alert hands it too
+_HEX_COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_SESSION = re.compile(r"^\d{4}-\d{4}(?::[1-7]+)?$")
+_SCRIPT_TEXT_MAX = 64
+
+
+def _script_value_ok(spec: Mapping[str, Any], value: Any) -> bool:
+    kind = spec.get("type")
+    if kind in ("int", "float"):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)) \
+            and (kind != "int" or float(value).is_integer())
+    if kind == "bool":
+        return isinstance(value, bool)
+    if kind == "enum":
+        opts = [o[0] if isinstance(o, (list, tuple)) and o else o for o in (spec.get("options") or [])]
+        return value in opts
+    if kind == "color":
+        return isinstance(value, str) and bool(_HEX_COLOUR.match(value.strip()))
+    if kind == "session":
+        return isinstance(value, str) and bool(_SESSION.match(value.strip()))
+    if kind == "string":
+        if not isinstance(value, str) or len(value) > _SCRIPT_TEXT_MAX:
+            return False
+        pattern = spec.get("pattern")
+        return not pattern or bool(re.match(str(pattern), value.strip().upper()))
+    return False
+
+
+def script_inputs_for(definition: Mapping[str, Any], params: Optional[Mapping]) -> dict:
+    """⭐⭐ (2026-12-12) A JAVASCRIPT INDICATOR'S SETTINGS FOR ONE ALERT: every declared setting, the alert row's value
+    where it holds one of the setting's own type, else the declared default, AS ITS OWN TYPE (a bool, an option's text,
+    a colour, a source name, a ticker, a timeframe, a session, a text). `_inputs_for` keeps only numbers (a formula
+    tree reads nothing else), and handed to a script it dropped every other setting the member had moved: the run fell
+    back to the author's default and the alert computed a different indicator from the chart's. The run itself
+    (`jsLane/prelude.js`) takes the same values the chart's run is handed (`scriptColumns.js`)."""
+    out: dict = {}
+    given = dict(params or {})
+    for spec in definition.get("inputs") or []:
+        if not isinstance(spec, Mapping) or not isinstance(spec.get("key"), str):
+            continue
+        key = spec["key"]
+        value = given.get(key, spec.get("default"))
+        if key in given and not _script_value_ok(spec, value):
+            value = spec.get("default")
+        if value is None:
+            continue
+        if spec.get("type") == "string" and spec.get("case") == "upper" and isinstance(value, str):
+            value = value.strip().upper()
+        out[key] = value
+    return out
+
+
+def script_document_at(definition: Mapping[str, Any], params: Optional[Mapping]) -> Mapping[str, Any]:
+    """The script document as the chart runs it at these settings (`jsLane/scriptReads.js::scriptDocumentAt`): a
+    symbol or timeframe SETTING (`inputs[].scriptRead`) is a read, so its chosen value joins the declared
+    `compute.symbols` / `compute.timeframes`. The document itself when nothing is added."""
+    from api.services import script_server_lane as ssl
+    specs = [s for s in (definition.get("inputs") or [])
+             if isinstance(s, Mapping) and s.get("scriptRead") in ("symbol", "timeframe")]
+    if not specs:
+        return definition
+    symbols, timeframes = (list(x) for x in ssl.script_reads(definition))
+    values = script_inputs_for(definition, params)
+    added = False
+    for spec in specs:
+        v = values.get(spec.get("key"))
+        if not isinstance(v, str) or not v.strip():
+            continue
+        v = v.strip().upper()
+        target = symbols if spec["scriptRead"] == "symbol" else timeframes
+        if v not in target:
+            target.append(v)
+            added = True
+    if not added:
+        return definition
+    compute = dict(definition.get("compute") or {}, symbols=symbols, timeframes=timeframes)
+    return dict(definition, compute=compute)
+
+
 def _trees_summary(trees: Any) -> str:
     """What `compute.trees` actually holds, for the refusal to say out loud.
 
@@ -759,7 +840,7 @@ def _make_value_fn(def_id: str, plot_key: str,
     # The same test `user_definitions` uses for "not data-bearing": the plot's declared style.
     declared = next((p for p in (definition.get("plots") or [])
                      if isinstance(p, Mapping) and str(p.get("key")) == str(plot_key)), None)
-    if declared is not None and declared.get("style") == "hlines":
+    if declared is not None and is_guide_plot(declared):
         raise AdmissionRefused(
             "presentation",
             f"{def_id}.{plot_key}: {def_id!r}'s plot {plot_key!r} {REFUSAL_FRAGMENTS['presentation']} — "
@@ -1251,6 +1332,128 @@ def _with_line(fn: Any, user_id: Any, def_id: str, plot_key: str,
     return fn
 
 
+# ─── (2026-12-12) WHAT A SCRIPT DRAWS IS A SIGNAL: markers, arrows and shaded bars ─────────────────────────────
+#
+# ⭐⭐ ALERTS THAT FIRE WHEN THE CHART SAYS. A JavaScript or Pine document's marker (`plotshape`, `plotchar`, a
+# `marker` output, each half of `plotarrow`) and its shaded background / bar colour are what a member SEES as the
+# indicator's signal, and until now the panel offered each one only as a NUMBER to type a level for: a marker that
+# returns the bar's low read "crosses above <price>", a background read "is above <a packed colour word>". The chart
+# draws a mark where the column is a finite number above 0 (`engine/alertMarks.js::marks`, the marker painter's own
+# predicate) and shades where the colour word is a finite one that is not fully transparent; the alert now reads the
+# SAME yes/no (`signal_column`), offered as a signal (`output_type: "events"`, the trigger policies), and each marked
+# bar is its own fire (`alert_fired_log.fire_key(per_bar=True)`), as the chart draws one mark per bar.
+# A formula's plot keeps its own typing (`alert_trigger_policy.output_type_of`: a {0, 1, unknown} condition).
+# Held equal to the chart by `tests/test_alert_chart_parity.py`.
+DRAWN_MARKS = "marks"
+DRAWN_PAINT = "paint"
+#: the engine's packed colour word (`jsLane/prelude.js::__pack`, `runtime/colours.js`): 0xTTBBGGRR, TT = transparency
+_PACKED_ALPHA = 16777216
+_FULLY_TRANSPARENT = 255
+
+
+def _paint_columns(definition: Mapping[str, Any]) -> set:
+    """The plot keys a definition's background / bar-colour paints read their colour from."""
+    out = set()
+    for paint in definition.get("paints") or []:
+        if isinstance(paint, Mapping) and isinstance(paint.get("colorMode"), str) \
+                and paint["colorMode"].startswith("column:") and "colorPacked" in paint:
+            out.add(paint["colorMode"][len("column:"):])
+    return out
+
+
+def colour_columns(definition: Mapping[str, Any]) -> set:
+    """Hidden plot keys that hold only a packed COLOUR word for another plot (a line's colour by bar, a fill's colour):
+    a colour is not a value, and they are offered no alert (a paint's own column is a drawn signal instead)."""
+    out = set()
+    for p in definition.get("plots") or []:
+        if not isinstance(p, Mapping):
+            continue
+        for holder in (p, p.get("fill") if isinstance(p.get("fill"), Mapping) else None):
+            mode = holder.get("colorMode") if holder else None
+            if isinstance(mode, str) and mode.startswith("column:") and "colorPacked" in holder:
+                out.add(mode[len("column:"):])
+    return out - _paint_columns(definition)
+
+
+def drawn_signal(definition: Mapping[str, Any], plot_key: str) -> Optional[str]:
+    """``DRAWN_MARKS`` for a script / runtime plot the chart draws as marks, ``DRAWN_PAINT`` for one it shades bars
+    with, else ``None`` (a line, a formula plot)."""
+    from api.services import script_definitions as _sd
+    if not (_sd.is_script(definition) or is_runtime_document(definition)):
+        return None
+    if plot_key in _paint_columns(definition):
+        return DRAWN_PAINT
+    for p in definition.get("plots") or []:
+        if isinstance(p, Mapping) and str(p.get("key")) == plot_key and isinstance(p.get("marker"), Mapping):
+            return DRAWN_MARKS
+    if is_runtime_document(definition) and _runtime_call_of(definition, plot_key) in _RUNTIME_EVENT_CALLS:
+        return DRAWN_MARKS
+    return None
+
+
+#: the Pine calls whose output is an event on each bar it is true: a mark (`plotshape`, `plotchar`) or a declared
+#: alert condition (`alertcondition`, which TradingView alerts on at every bar close it is true)
+_RUNTIME_EVENT_CALLS = ("alertcondition", "plotshape", "plotchar")
+
+
+def _runtime_call_of(definition: Mapping[str, Any], plot_key: str) -> Optional[str]:
+    """The Pine call a runtime document's plot comes from, read off the stamp its member door writes
+    (`meta.runtimeOutputSignature[compute.outputs[key]]`, ``"<call>:<id>"``), or ``None`` (an unstamped document)."""
+    index = ((definition.get("compute") or {}).get("outputs") or {}).get(plot_key)
+    sig = (definition.get("meta") or {}).get("runtimeOutputSignature")
+    if isinstance(index, bool) or not isinstance(index, int) or not isinstance(sig, list) or not 0 <= index < len(sig):
+        return None
+    entry = sig[index]
+    return entry.split(":", 1)[0] if isinstance(entry, str) else None
+
+
+def _shown(kind: str, v: Any) -> bool:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return False
+    if kind == DRAWN_PAINT:
+        return int(v) // _PACKED_ALPHA < _FULLY_TRANSPARENT
+    return v > 0
+
+
+def signal_column(kind: str, column: Sequence[Any]) -> list:
+    """A drawn signal's column as the yes/no the chart shows: 1.0 where it draws, 0.0 where it does not. A bar with no
+    mark is "not marked", never unknown: the chart draws nothing there, and that is the answer."""
+    return [1.0 if _shown(kind, v) else 0.0 for v in column]
+
+
+def drawn_signal_of_alert(alert: Mapping[str, Any]) -> Optional[str]:
+    """The drawn-signal kind of an alert row's plot (`drawn_signal`), or ``None``: a built-in, a formula plot, a line,
+    or a definition that can no longer be read (its admission names that, never this)."""
+    address = alert.get("indicator")
+    if not is_user_address(address) or is_alert_calls_address(address):
+        return None
+    from api.services import user_definitions
+    def_id, plot_key = split_user_address(address)
+    try:
+        row = user_definitions.get(alert.get("user_id"), def_id, None)
+    except Exception:  # noqa: BLE001
+        return None
+    definition = (row or {}).get("definition") if row else None
+    return drawn_signal(definition, plot_key) if isinstance(definition, Mapping) else None
+
+
+def guide_levels(definition: Mapping[str, Any]) -> list:
+    """The levels a definition draws as guides (`hlines` plots: Pine's `hline`, a JavaScript `hline` output, a
+    formula's 70/30), in order, once each: offered beside each of its lines as the levels to alert at."""
+    out: list = []
+    for p in definition.get("plots") or []:
+        if isinstance(p, Mapping) and p.get("style") == "hlines":
+            for v in p.get("levels") or []:
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v not in out:
+                    out.append(v)
+    return out
+
+
+def is_guide_plot(plot: Any) -> bool:
+    """A level-line guide (`hlines`): drawn at fixed values, never a value an alert can watch."""
+    return isinstance(plot, Mapping) and plot.get("style") == "hlines"
+
+
 # ─── W5-T13: A RUNTIME DOCUMENT ON THE ALERT LANE ────────────────────────────
 #
 # ⭐ `docs/pine/SERVER-RUNTIME-DESIGN.md` 5.1 / 5.2 / 3.7. A stored `compute.kind ==
@@ -1687,6 +1890,9 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     (``script_server_lane.DRAWINGS_NOTE``), else None."""
     from api.services import script_server_lane as ssl
     source = str((definition.get("compute") or {}).get("source") or "")
+    stored = definition
+    # ⭐⭐ (2026-12-12) proven at the ALERT'S settings: a symbol / timeframe setting is a read (`script_document_at`)
+    definition = script_document_at(stored, params)
     why = ssl.read_refusal(definition)
     if why is not None:
         raise AdmissionRefused("withheld", f"{def_id!r} ({why.guard}): {why.sentence}")
@@ -1694,7 +1900,8 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     data_fns = _script_data_fns(def_id, definition)                  # ⭐⭐ (2026-12-01) its UCT data reads
     rows = list(bars or [])
     try:
-        probe = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf, sym),
+        probe = ssl.run(source, rows, script_inputs_for(definition, params),
+                        _script_reads_supply(definition, read_fns, rows, tf, sym),
                         _script_data_supply(data_fns, rows, tf, None))
     except ssl.ScriptRefused as exc:
         raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
@@ -1703,7 +1910,7 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
         key = str((plot or {}).get("key") or "")
         if not key or key not in probe["columns"]:
             continue
-        out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, definition)))
+        out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, stored)))
     if runtime_offers_alert_calls(definition):
         # (coverage item 2) the script's bar.alert() calls: an event per closed bar, with its message
         out.append((f"{def_id}.{ALERT_CALLS_KEY}", _make_script_value_fn(def_id, ALERT_CALLS_KEY, definition)))
@@ -1724,7 +1931,8 @@ def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], defini
         return None                              # (too short to tell a long average's warm-up from a running total)
     half = rows[len(rows) // 2:]
     try:
-        later = ssl.run(source, half, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, half, tf, sym),
+        later = ssl.run(source, half, script_inputs_for(definition, params),
+                        _script_reads_supply(definition, read_fns, half, tf, sym),
                         _script_data_supply(data_fns, half, tf, None))
     except ssl.ScriptRefused:
         return None
@@ -1741,17 +1949,32 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     # (`call_series`, `reads_symbols`), and each read is the formula lane's on the store's bars at that timeframe
     read_fns = _script_read_fns(def_id, definition) if ssl.read_refusal(definition) is None else {}
     declared_syms = tuple(ssl.script_reads(definition)[0])
+    # (2026-12-12) a symbol / timeframe SETTING is a read the member may point anywhere: the run needs the timeframe
+    if not declared_syms and any(isinstance(x, Mapping) and x.get("scriptRead") in ("symbol", "timeframe")
+                                 for x in (definition.get("inputs") or [])):
+        declared_syms = tuple(ssl.script_reads(script_document_at(definition, None))[0]) or ("",)
     # ⭐⭐ (2026-12-01) its UCT data reads: the evaluator passes the timeframe AND the symbol (`call_series`, `reads_data`)
     data_fns = _script_data_fns(def_id, definition)
+    _at_reads: dict = {}
+
+    def _reads_at(at: Mapping[str, Any]) -> dict:
+        """The reads of the document at a setting's symbol / timeframe, built once per distinct choice."""
+        key = tuple(ssl.script_reads(at)[0]), tuple(ssl.script_reads(at)[1])
+        if key not in _at_reads:
+            _at_reads[key] = _script_read_fns(def_id, at)
+        return _at_reads[key]
 
     def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None,
                data: Optional[Mapping[str, list]] = None) -> list:
         # ``data``: the UCT data columns a scan already placed (`scan_script.ScanData`); an alert's are placed here
         rows = list(bars or [])
-        why = ssl.read_refusal(definition)
+        # ⭐⭐ (2026-12-12) the member's settings, every type, and the reads its symbol / timeframe settings name
+        at = script_document_at(definition, params)
+        why = ssl.read_refusal(at)
         if why is not None:
             return [None] * len(rows)
-        r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf, sym),
+        reads = read_fns if at is definition else _reads_at(at)
+        r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
                     _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
@@ -1801,6 +2024,7 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     fn.reads_data = tuple(data_fns)                     # type: ignore[attr-defined]
     column.reads_data = tuple(data_fns)                 # type: ignore[attr-defined]
     fn.lookback = None                                  # type: ignore[attr-defined]
+    fn.drawn_signal = drawn_signal(definition, plot_key)  # type: ignore[attr-defined]
     return fn
 
 
@@ -1870,6 +2094,7 @@ def _make_runtime_value_fn(row: Mapping[str, Any], def_id: str, plot_key: str,
     fn.withheld = withheld                              # type: ignore[attr-defined]
     fn.block_runs_refusal = lambda *a, **k: None        # type: ignore[attr-defined]
     fn.lookback = None                                  # type: ignore[attr-defined]
+    fn.drawn_signal = drawn_signal(definition, plot_key)  # type: ignore[attr-defined]
     return fn
 
 
@@ -2757,7 +2982,12 @@ def user_value_function(user_id: Any, address: str
             "definition",
             f"{address!r} {REFUSAL_FRAGMENTS['definition']} — "
             f"{def_id} declares plots {sorted(keys)}")
-    return _with_line(_make_value_fn(def_id, plot_key, definition), user_id, def_id,
+    # (2026-12-12) a JavaScript document's plot is its script's column (`_make_script_value_fn`, the one the alert lane
+    # admits); `_make_value_fn` reads a formula tree, and a script has none, so the threshold box's prefill for every
+    # JavaScript plot answered an error (`tests/test_alert_chart_parity.py`)
+    made = (_make_script_value_fn(def_id, plot_key, definition) if _sd.is_script(definition)
+            else _make_value_fn(def_id, plot_key, definition))
+    return _with_line(made, user_id, def_id,
                       plot_key, row.get("version") if isinstance(row, Mapping) else None)
 
 
@@ -3051,6 +3281,11 @@ def user_catalog(user_id: Any) -> list[dict]:
             continue
         # (2026-12-12) a column UCT made only to colour a line is offered no alert; one already armed on it still runs
         pairs = [(p, k) for p, k in _plots_of(definition) if not is_internal_column(definition, p)]
+        # (2026-12-12) a level-line guide is never a value (refused at arm by `presentation`): its levels are offered
+        # beside each line instead (`levels`). A hidden column holding a colour word for another plot is no value.
+        colours = colour_columns(definition)
+        pairs = [(p, k) for p, k in pairs if not is_guide_plot(p) and k not in colours]
+        levels = guide_levels(definition)
         if is_runtime_document(definition):
             # ⭐ W5-T13 -- a runtime document lists the plots its run computes.
             outputs = set(runtime_output_keys(definition))
@@ -3078,10 +3313,17 @@ def user_catalog(user_id: Any) -> list[dict]:
                 # trigger policy (is true / becomes true / becomes false) instead
                 # of a numeric threshold, which on a 0/1 column could be set to a
                 # level that never fires. Additive: the GLOBAL catalog is untouched.
-                "output_type": _trigger.output_type_of(definition, plot_key),
+                # ⭐ (2026-12-12) a script's marker, arrow or shaded bar is a SIGNAL (`drawn_signal`), as the chart shows it
+                "output_type": _trigger.output_type_of(definition, plot_key)
+                or ("events" if drawn_signal(definition, plot_key) else None),
+                # ⭐ (2026-12-12) the levels the indicator draws (its guides), offered as the levels to alert at
+                **({"levels": list(levels)} if levels else {}),
             }
             for plot, plot_key in pairs
         ]
+        for entry in plots:
+            if entry["output_type"] in ("condition", "events", "scalar"):
+                entry.pop("levels", None)          # a yes/no is alerted by when it turns, never at a level
         if alert_calls:
             plots.append({
                 "value": f"{def_id}.{ALERT_CALLS_KEY}",

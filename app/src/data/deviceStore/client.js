@@ -92,8 +92,12 @@
 // ask in the usual case (the chart read before it painted). One that turns up later (the member switched timeframe; a D
 // chart was the only one) is told to the leader once per timeframe and page load, as a re-check that names it: an ingest
 // waiting out its jitter takes it, anything else answers 'running' or 'fresh' and nothing is fetched. At most
-// tfs.FIRST_SEED_TFS asks, no timer. `localStorage['uct.deviceStore.firstSeedNow'] = '0'` turns all of it off in this
+// tfs.IN_VIEW_TFS asks, no timer. `localStorage['uct.deviceStore.firstSeedNow'] = '0'` turns all of it off in this
 // browser (no `inView` is sent: the leader then waits as before); the page reads it, a worker has no localStorage.
+// ⭐ D TOO, AND D FOR A W / M CHART (2026-12-13, tfs.FIRST_SEED_D): a D chart's urgent read names D, and a W or M chart's
+// names D before its own timeframe (their packs answer only beside the D copy of their build: tfs.FIRST_SEED_NEEDS_D). The
+// leader first-seeds D only on a device holding no generation of it (workerCore). `localStorage['uct.deviceStore.firstSeedD']
+// = '0'` names D for nothing in this browser (FIRST_SEED_D_KEY), read once per page load.
 //
 // ⭐ THE EXT PACKS' OFF SWITCH, FOR A MEASUREMENT (2026-12-04, tfs.EXT_TFS). The leader also downloads each stored
 // timeframe's EXT pack (the build's symbols the main pack does not hold) and answers such a symbol from it.
@@ -126,7 +130,7 @@ import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
-import { WORKER_SERVED_TFS, FIRST_SEED_TFS, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
+import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
 import { ethPacksWanted, onEthPacksWanted } from './extHours'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
 import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
@@ -140,6 +144,9 @@ export const DEVICE_SEED_MANIFEST = '/api/seed/v1/latest.json'
 export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
 /** '0' here: this browser's page names no timeframe on screen, so no first seed skips the jitter (see the header). */
 export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
+/** '0' here: this browser's pages never name D on screen, for a D chart or a W / M one (see the header): D then waits its
+ *  jitter, as before 2026-12-13. Anything else, or no key: named. */
+export const FIRST_SEED_D_KEY = 'uct.deviceStore.firstSeedD'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
@@ -211,6 +218,7 @@ function _onVisibilityChange(cb) {
 }
 
 const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_KEY) !== '0' } catch { return true } }
+const _firstSeedD = () => { try { return localStorage.getItem(FIRST_SEED_D_KEY) !== '0' } catch { return true } }
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
@@ -260,6 +268,7 @@ export function createDeviceClient({
   keyNow = deviceStoreKeyNow,
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
+  firstSeedD = _firstSeedD,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -283,6 +292,8 @@ export function createDeviceClient({
   let beat = null                // the visible beat's interval
   let visibleQueued = false      // a visible report waits for idle (back from hidden)
   const inView = new Set()       // the timeframes of this page's urgent reads: its charts on screen (the first seed)
+  let dNamed = null              // ...D among them (FIRST_SEED_D_KEY), read once
+  const _dNamed = () => { if (dNamed == null) { try { dNamed = firstSeedD() !== false } catch { dNamed = true } } return dNamed }
   let extOff = false
   try { extOff = extPacks() === false } catch { extOff = false }
   /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
@@ -662,7 +673,9 @@ export function createDeviceClient({
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
    *  (see the header): a re-check, so with no ingest waiting it costs no manifest. */
   function _noteInView(tf) {
-    if (inView.has(tf) || !FIRST_SEED_TFS.includes(tf)) return
+    // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
+    if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
+    if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
     if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk() })
   }

@@ -2,6 +2,11 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-12 (the dark-pool sector rotation card): darkpool_db changes a module this worker reaches
+but does not watch. The change is ADDITIVE ONLY -- two new read helpers (get_sector_flows, get_sector_rotation) that
+this worker never calls; the card, its scheduler and both routes run on web. `tests/test_flow_worker_watch_coverage.py`
+named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-12-01 (the web jobs move-out, stage 3): jobs_split (two new MOVABLE entries) changes a module this
 worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PROCESS / WEB_JOBS_MOVED are web's and unset on
 this service. `tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it prescribes. Deploy

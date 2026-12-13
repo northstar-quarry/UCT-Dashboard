@@ -1,0 +1,52 @@
+// app/src/components/chart/builder/studio/foldReply.js
+//
+// ⭐⭐ (2026-12-12) A LONG REPLY SAYS ONE THING FIRST. Round 300, set A: 16 of the 18 first replies marked "long and dense" run past 700
+// characters, and not one of the 20 marked well worded does. So a reply of up to `WHOLE` characters is shown as it came, and a longer
+// one shows what was drawn and what the member must know (what was assumed, what it cannot do, what UCT's check found, the question);
+// the rest stands under "More about this". ⛔ Nothing is cut: shown and folded together are the whole reply, in its own order.
+
+/** A reply of up to this many characters is shown whole. */
+export const WHOLE = 600
+/** What stays in view of a longer one. */
+const SHOWN = 520
+/** A limit, and what a mark means, may take it this far: past 700 characters a reply was marked dense. */
+const WITH_MEANING = 700
+/** Folding away less than this is not worth a press. */
+const WORTH = 120
+
+/** UCT's own lines, and the question: always in view. */
+const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on)/
+/** What the member must know: what was chosen for them, what stands in for what, and where it does not work. */
+const MUST_KNOW = /\bI (?:read|used|assumed|chose|took|set|counted|kept|left|can['’]t|could)\b|\byou (?:didn['’]t|did not|gave)\b|\b(?:does not|doesn['’]t) (?:show|hold|include|work)\b|\bmay (?:not match|differ)\b|\bstands? in for\b|\bestimated?\b|\bworks? (?:only )?on\b|\bonly (?:on|the newest|works|while|when)\b|\bnot (?:a live|drawn|available|the)\b|\bin the settings\b|\bcan change until\b/i
+
+/** Where the drawing stops, is late, is blank or stands on something else: the limits whose absence cost round 300 its points. ⛔ "The
+ *  newest bar can change until it closes" is true of every indicator and is no such limit. */
+const LIMIT = /\b(?:(?:the|its|only the) (?:newest|last|latest) \d+ (?!(?:\w+ )?(?:bars?|sessions?|days?)\b)|(?:works?|runs|meant|draws?) (?:only )?(?:on|for) [^.]{0,30}charts?\b|(?:stays?|is|are|shows?) (?:blank|empty|nothing)|no (?:earnings|windows|history|data)\b|(?:confirmed|labelled|drawn|marked)[^.]{0,30} \d+ bars (?:late|later|after)|only \d+ bars after|not a live signal|starts? (?:only )?(?:in|once)\b|only [^.]{0,20}loaded|can change after|stands? in for|(?:an?|is) (?:estimate|approximation)|estimated|doesn['’]t count|not counted)/i
+
+/** A list of chosen numbers: it names "the newest 50 kept" among them, and is no limit. */
+const SETTINGS = /\bI (?:also )?(?:assumed|chose|used)\b|\bin the settings\b|\bmy assumptions?\b/i
+
+/** A mark, line or colour, and what it stands for. */
+const DRAWN = /^(?:An?|The|Each|Every|Green|Red|Blue|Orange|Grey|Gray|Yellow|Purple|White|It|Above|Below)\b[^.]*\b(?:marks?|means?|shows?|shows that|is the|are the|tells?|turns?|colou?red|shaded|shades?|fires?)\b/i
+
+/** @param {string} reply
+ *  @param {number} [above]  characters of the same reply already shown above it (the card's one-line meaning)
+ *  @returns {{text: string, more: string}} the reply as it stands open, and what is folded ("" when nothing is) */
+export function foldReply(reply, above = 0) {
+  const whole = String(reply || '').trim()
+  if (whole.length + above <= WHOLE) return { text: whole, more: '' }
+  // (a full stop inside a number is followed by no space, so "0.3" never ends a sentence)
+  const parts = (whole.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [whole]).filter((s) => s.trim())
+  if (parts.length < 4) return { text: whole, more: '' }
+  const keep = new Set([0])
+  let size = parts[0].length + above
+  const take = (i) => { if (!keep.has(i)) { keep.add(i); size += parts[i].length } }
+  parts.forEach((s, i) => { if (ALWAYS.test(s.trim())) take(i) })
+  // what is drawn comes before what was assumed: a mark nobody explains is worse than a setting named one press later
+  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
+    parts.forEach((s, i) => { if (!keep.has(i) && fits(s) && size + s.length <= room) take(i) })
+  }
+  const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')
+  const more = side(false)
+  return more.length < WORTH ? { text: whole, more: '' } : { text: side(true), more }
+}

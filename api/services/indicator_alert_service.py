@@ -206,6 +206,11 @@ _MIGRATIONS: tuple[tuple[str, str], ...] = (
     # NULL for every builtin row and for every user row stored before this column;
     # the latter is bound once, on first evaluation, by `alert_user_series._check_line`.
     ("plot_uid", "ALTER TABLE indicator_alerts ADD COLUMN plot_uid TEXT"),
+    # ⭐ 2026-12-12 -- THE NEWEST BAR THE CLOSED LANE HAS JUDGED, as that bar's CLOSE (epoch seconds), so a cycle that
+    # was missed or ran long catches up on every bar that closed in between, once each and in order
+    # (`indicator_alert_evaluator.catch_up_indices`). NULL: nothing judged yet (a new or re-activated alert), and no
+    # catch-up, so an alert never fires for a bar from before it was armed.
+    ("judged_through", "ALTER TABLE indicator_alerts ADD COLUMN judged_through REAL"),
 )
 
 #: The two provenances. `NULL` in the column reads as `DEF_SOURCE_BUILTIN`
@@ -288,6 +293,8 @@ def _row_to_dict(row: tuple) -> dict:
         # ⭐ 2026-11-02 -- the line a USER alert is bound to (None: builtin, or not
         # yet bound). Read by `alert_user_series._check_line`.
         "plot_uid": row[24],
+        # ⭐ 2026-12-12 -- the close of the newest bar the closed lane judged (None: none yet). The catch-up reads it.
+        "judged_through": row[25] if len(row) > 25 else None,
     }
 
 
@@ -306,7 +313,7 @@ _COLS = (
     "id, user_id, sym, indicator, condition, threshold, tf, params_json, "
     "active, last_value, last_evaluated_at, triggered_at, trigger_count, created_at, "
     "state, state_detail, state_at, arm_epoch, snooze_until, last_fire_key, "
-    "instance_id, instance_missing_at, scope, def_source, plot_uid"
+    "instance_id, instance_missing_at, scope, def_source, plot_uid, judged_through"
 )
 
 
@@ -562,10 +569,26 @@ def list_active() -> list[dict]:
 
 
 def set_active(alert_id: int, active: bool) -> None:
+    # ⭐ (2026-12-12) switching an alert on starts its judged-through cursor afresh: the bars that closed while it was
+    # off were never missed by a cycle, so the catch-up must not deliver them as if they had been
     with _conn() as db:
         db.execute(
-            "UPDATE indicator_alerts SET active=? WHERE id=?",
-            (1 if active else 0, int(alert_id)),
+            "UPDATE indicator_alerts SET active=?, judged_through=CASE WHEN ? THEN NULL ELSE judged_through END "
+            "WHERE id=?",
+            (1 if active else 0, 1 if active else 0, int(alert_id)),
+        )
+
+
+def set_judged_through(alert_id: int, close_epoch: Optional[float]) -> None:
+    """Record the close of the newest bar the closed lane judged for this alert. Only ever moves FORWARD, so a cycle
+    that read an older window (a stale fetch) cannot make the next one re-judge bars already judged."""
+    if close_epoch is None:
+        return
+    with _conn() as db:
+        db.execute(
+            "UPDATE indicator_alerts SET judged_through=? WHERE id=? "
+            "AND (judged_through IS NULL OR judged_through < ?)",
+            (float(close_epoch), int(alert_id), float(close_epoch)),
         )
 
 
@@ -784,8 +807,11 @@ def record_trigger(alert_id: int, last_value: float, *,
 
     # ⭐ AL3: a runtime document's alert() target fires once per closed bar with an event
     from api.services import alert_user_series as _aus
-    key = alert_fired_log.fire_key(row["condition"], bar_time, row["arm_epoch"],
-                                   per_bar=_aus.is_alert_calls_address(row["indicator"]))
+    # ⭐ (2026-12-12) and a script's MARKER is an event per bar too: the chart draws one mark on each marked bar, so
+    # "is true" on a marker tells the member once per mark (`alert_user_series.drawn_signal`), never once per run of them
+    per_bar = (_aus.is_alert_calls_address(row["indicator"])
+               or _aus.drawn_signal_of_alert(row) == _aus.DRAWN_MARKS)
+    key = alert_fired_log.fire_key(row["condition"], bar_time, row["arm_epoch"], per_bar=per_bar)
     landed = alert_fired_log.record_fire(
         alert_id=int(alert_id),
         user_id=str(row["user_id"]),

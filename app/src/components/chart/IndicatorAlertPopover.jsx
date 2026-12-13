@@ -309,13 +309,20 @@ export default function IndicatorAlertPopover({
   // the current value (1) into the box, and `cross_above 1` on a 0/1 column can
   // never fire. A numeric SERIES keeps the numeric conditions, untouched.
   const installedOutput = useMemo(() => outputTypeForAddress(getDefinition, plot), [plot])
-  const signalType = installedOutput ? installedOutput.type : (plotEntry?.output_type ?? null)
+  // ⭐ (2026-12-12) the browser types a FORMULA's outputs from their trees; a JavaScript or Pine script's marker, arrow
+  // or shaded bar is typed by the server from what the chart draws (`alert_user_series.drawn_signal`, served as
+  // `output_type: 'events'`), which the browser's `outputTypeOf` cannot see (it reads every script plot as a number)
+  const typedFromTree = !!installedOutput && installedOutput.def?.compute?.kind === 'ast'
+  const servedType = plotEntry?.output_type ?? null
+  const signalType = typedFromTree || (installedOutput && !servedType) ? installedOutput.type : servedType
   const isSignal = takesTriggerPolicy(signalType)
+  // ⭐ (2026-12-12) the levels the indicator draws as guides (70 / 30), offered beside the box as one-tap levels
+  const guideLevels = Array.isArray(plotEntry?.levels) ? plotEntry.levels : []
   // The shared gate's browser preflight (lanes `alert`, then `signal`) before
   // arming. A refusal is shown with the gate's own sentence and blocks submit;
   // `supported` is never final — the server decides at arm.
   const preflight = useMemo(
-    () => (isSignal && installedOutput
+    () => (isSignal && typedFromTree
       ? signalAlertGate(installedOutput.def, installedOutput.key, { tf })
       : null),
     [isSignal, installedOutput, tf],
@@ -651,6 +658,19 @@ export default function IndicatorAlertPopover({
               onChange={(e) => setThreshold(e.target.value)}
               placeholder="e.g. 70"
             />
+          </div>
+        )}
+        {needsThreshold && guideLevels.length > 0 && (
+          <div className={styles.row} data-testid="alert-guide-levels">
+            <span className={styles.label}>Its levels</span>
+            <span className={styles.levelChips}>
+              {guideLevels.map((lv) => (
+                <button key={lv} type="button" className={styles.levelChip}
+                  aria-pressed={String(lv) === threshold} onClick={() => setThreshold(String(lv))}>
+                  {lv}
+                </button>
+              ))}
+            </span>
           </div>
         )}
 

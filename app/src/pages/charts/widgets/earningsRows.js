@@ -447,12 +447,14 @@ export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
   const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
   const head = annual
     ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
-    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`, 'EPS surprise', 'Sales surprise', 'Reaction']
+    : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`,
+       'EPS estimate', 'EPS surprise', 'Sales estimate', 'Sales surprise', 'Reaction']
   const type = r => (r.estimate ? 'Estimate' : r.preliminary ? 'Preliminary' : 'Reported')
   const shown = rows.map(r => annual
     ? [r.label, type(r), r.eps, cellText(r.epsGrowth), r.sales, cellText(r.salesGrowth)]
     : [r.label, type(r), r.source?.report_date || '', r.eps, cellText(r.epsGrowth), r.sales,
-       cellText(r.salesGrowth), cellText(r.epsSurprise), cellText(r.salesSurprise), cellText(r.reaction)])
+       cellText(r.salesGrowth), r.epsEst || '', cellText(r.epsSurprise), r.salesEst || '', cellText(r.salesSurprise),
+       cellText(r.reaction)])
   const growthNum = c => (c && c.semantic ? c.text : asNumber(cellText(c)))
   const raw = rows.map(r => {
     const q = r.source || {}
@@ -465,7 +467,8 @@ export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
     return annual
       ? [r.label, type(r), eps ?? '', eg, sales ?? '', sg]
       : [r.label, type(r), q.report_date || '', eps ?? '', eg, sales ?? '', sg,
-         r.estimate ? '' : round(q.eps_surprise_pct, 2), r.estimate ? '' : round(q.rev_surprise_pct, 2),
+         r.estimate ? '' : q.eps_estimate ?? '', r.estimate ? '' : round(q.eps_surprise_pct, 2),
+         r.estimate ? '' : q.revenue_estimate ?? '', r.estimate ? '' : round(q.rev_surprise_pct, 2),
          asNumber(cellText(r.reaction))]
   })
   const csvCell = v => {
@@ -687,6 +690,12 @@ export function expansionModel(q, ccy = null) {
   }
   if (q.eps_surprise_note === 'near_zero_estimate') {
     notes.push('The EPS consensus was close to zero, so the surprise is shown as an absolute amount — a percentage would overstate a few cents.')
+  }
+  if (q.rev_surprise_note === 'definition_differs') {
+    notes.push('Sales and the sales estimate are too far apart to measure the same thing (fee revenue against total revenue, or a half year against a quarter), so no sales surprise is shown or counted.')
+  }
+  if (q.revenue_note === 'half_year_figure' || q.eps_note === 'half_year_figure') {
+    notes.push('The data feed gave this quarter the figure for the whole half year it closes (the company files its statements every six months), so it is not shown as the quarter\'s.')
   }
   if (q.revenue_note === 'feed_repeat') {
     notes.push('The data feed gave this quarter the same sales, to the dollar, as the quarter beside it, a copy rather than a result, so no sales figure is shown.')

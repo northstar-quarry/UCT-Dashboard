@@ -1439,6 +1439,40 @@
         ],
         "note": "web, the 03:10 ET sweep; the 03:25 ET job `notebook_tweet_capture_confirm` reaches the same guard through run_confirm. Both functions return before any work unless the import flag is on (per run). No flag state is asserted here."
       }
+    },
+    {
+      "guard": "api/services/chart_field_digest.py::_send::<computed>::warning",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether a trading day of members' chart switches that came in under CHART_FIELD_DIGEST_TARGET_PCT (with at least CHART_FIELD_DIGEST_MIN_SWITCHES switches) raises its ONE operator alert, when the day is first digested (ROADMAP-100 P1, #5136). Always `warning`: the admin alert feed only, never a page or an email.",
+      "predicate": {
+        "file": "api/services/chart_field_digest.py",
+        "scope": "step",
+        "pinned": "if dg[\"alert\"] is not None:",
+        "mutation": "if dg[\"alert\"] is None:"
+      },
+      "observed_by": [
+        "tests/test_chart_field_digest.py::test_D2_off_by_default_then_one_warning_per_day_under_target_never_a_page",
+        "tests/test_chart_field_digest.py::test_D3_at_target_or_too_few_switches_raises_nothing"
+      ],
+      "proof": {
+        "commit": "d7e06e5b20",
+        "quote": "the field digest's alert condition inverted in step (2 red: test_D2_off_by_default_then_one_warning_per_day_under_target_never_a_page, test_D3_at_target_or_too_few_switches_raises_nothing)"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/services/perf_beacon.py",
+            "call": "chart_field_digest.step"
+          },
+          {
+            "file": "api/main.py",
+            "call": "_perf_beacon.startup"
+          }
+        ],
+        "note": "web: perf_beacon's housekeeping thread (startup -> _housekeeping) calls step every HOUSEKEEP_EVERY_S; step does nothing unless CHART_FIELD_DIGEST_ENABLED=1. No flag state is asserted here."
+      }
     }
   ],
   "declared_unobserved": []

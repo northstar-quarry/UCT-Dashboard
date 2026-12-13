@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 
 import httpx
+import pytest
 
 from api.services import definition_conversation as dc
 from api.services import script_conversation as sc
@@ -19,6 +20,13 @@ from tests.test_door_sweep_final2_classes_dec3 import provider, timed_out  # noq
 from tests.test_p2_truth_server import _B, conv, emits, env, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
 
 
 def _in_turn(left_s: float, longest_call_s: float):
@@ -33,8 +41,8 @@ def _out(tokens):
     dc._TURN_LAST_CALL_S.reset(tokens[1])
 
 
-def test_S_a_second_call_as_long_as_the_first_does_not_start_past_the_ceiling():
-    tokens = _in_turn(left_s=45.0, longest_call_s=55.0)     # 45 s left after a 55 s call: a second would pass 90
+def test_S_a_script_call_that_cannot_end_in_the_turn_does_not_start_past_the_ceiling():
+    tokens = _in_turn(left_s=22.0, longest_call_s=5.0)      # a script's median is 17 s and the last 8 s are kept
     try:
         assert not dc.another_call_fits()
     finally:
@@ -49,10 +57,13 @@ def test_S_CONTROL_a_quick_first_call_leaves_room():
         _out(tokens)
 
 
-def test_S_a_repair_after_a_36_s_call_is_not_started_with_53_s_left():
-    tokens = _in_turn(left_s=53.5, longest_call_s=36.5)     # (local rig) the repair ran past its share: 91 s turn
+@pytest.mark.parametrize("longest", [3.0, 36.5, 70.0])
+def test_S_the_call_before_it_never_decides(longest):
+    """(2026-12-12) 53 s were left after a 36.5 s formula call and the script, 17 s at the median, was refused: the rule took
+    the next call for 1.5 x the last one."""
+    tokens = _in_turn(left_s=53.5, longest_call_s=longest)
     try:
-        assert not dc.another_call_fits()
+        assert dc.another_call_fits() and dc.another_call_fits("formula_repair")
     finally:
         _out(tokens)
 
@@ -64,7 +75,7 @@ def test_S_outside_a_bounded_turn_every_call_fits():
 def test_S_no_room_the_formula_answer_is_said_with_no_script_call(conv, clean_env, provider, lane, monkeypatch):
     client = provider([emits(env(0, [], disposition="unsupported", reply="A formula cannot hold that running state.")),
                        timed_out(httpx.ReadTimeout("read"))])
-    monkeypatch.setattr(conv, "another_call_fits", lambda: False)
+    monkeypatch.setattr(conv, "another_call_fits", lambda *_, **__: False)
     r = conv.converse("plot a line at the close when it is above its 20 average", user_id="u1", view=empty_view(0),
                       chart={"sym": "MSFT", "tf": "D"}, admin=True, accepts=["note.by", "offer", "script", "js"])
     assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME]

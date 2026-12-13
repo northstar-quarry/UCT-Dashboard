@@ -36,6 +36,13 @@ from api.services import script_js_conversation as sjs
 from tests.test_p2_truth_server import conv, emits, empty_view, env, model, out, view  # noqa: F401 -- fixtures
 
 
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 def num(v):
     return {"type": "num", "value": v}
 
@@ -126,7 +133,7 @@ def test_A_CONTROL_a_length_refusal_still_gets_its_repair(conv, model):
 def _route(monkeypatch, order, formula_result, js_result, room=True):
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: True)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
-    monkeypatch.setattr(dconv, "another_call_fits", lambda: room)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda *_, **__: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0] if a else None))
                         or {"ok": False, "gate": "script:x"})
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0] if a else None)) or dict(js_result))
@@ -507,7 +514,7 @@ def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=No
     order = []
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: lane)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
-    monkeypatch.setattr(dconv, "another_call_fits", lambda: room)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda *_, **__: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0], k.get("refused")))
                         or copy.deepcopy(pine(a[0], k.get("refused"))))
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0], None)) or {"ok": False})

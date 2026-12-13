@@ -364,7 +364,7 @@ def make_closed_evaluate() -> Callable[[dict, list[dict]], tuple]:
             series = state["series"][skey]
         else:
             try:
-                series = alert_series.series_for(address, seen, params)
+                series = alert_series.series_for(address, seen, params, chart=True)  # the closed lane's column (`closed_column`)
             except AssertionError:
                 raise
             except Exception:

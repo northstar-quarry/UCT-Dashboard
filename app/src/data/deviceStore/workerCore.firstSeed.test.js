@@ -1,8 +1,8 @@
 // @vitest-environment node
 // THE FIRST SEED OF A TIMEFRAME ON SCREEN SKIPS THE DOWNLOAD JITTER (2026-12-04; workerCore DOWNLOAD_JITTER_MS). A new
 // browser held no device copy for up to ten minutes. A timeframe the page names as on screen (the ask's `inView`), of
-// which the engine holds NO generation, downloads at once and first; never D; everything else waits the jitter as
-// ruled 2026-11-28: the other timeframes, a newer build of a held one, an ask that names nothing. One ingest at a time,
+// which the engine holds NO generation, downloads at once and first (D by its own, narrower rule: workerCore.firstSeedD
+// .test.js); everything else waits the jitter as ruled 2026-11-28: the other timeframes, a newer build of a held one, an ask that names nothing. One ingest at a time,
 // whichever tab asks; "no room" still blocks.
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
@@ -99,12 +99,13 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     expect(edge.packs()).toEqual(['5', '15', 'D'])
   })
 
-  it('D on screen and not held still waits the jitter (the ~138 MB pack the ruling was made for)', async () => {
+  // (2026-12-13, tfs.FIRST_SEED_D) it waited the jitter until a fresh-profile run showed D / W / M on the network for 9 min
+  it('D on screen and held by none: first-seeded at once by its own rule (workerCore.firstSeedD.test.js), the rest waits', async () => {
     const edge = edgeOf(siteOf(B1, '2026-11-27'))
     const A = tab(new Map(), edge, { clock: CLOCK() })
     await A.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D'] })
     await settle()
-    expect(edge.packs()).toEqual([])
+    expect(edge.packs()).toEqual(['D'])
     expect(A.waits).toHaveLength(1)
     A.waits[0].resolve()
     await A.core.ingesting()
@@ -249,7 +250,7 @@ describe('one ingest at a time, whoever names a timeframe', () => {
   it('a second ask while one waits its jitter starts NO second ingest; the timeframe it names is first-seeded by the one in flight', async () => {
     const edge = edgeOf(siteOf(B1, '2026-11-27'))
     const A = tab(new Map(), edge, { clock: CLOCK() })
-    await A.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [] })   // nothing on screen it may seed (a D chart)
+    await A.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [] })   // nothing on screen it may seed
     await settle()
     expect(edge.packs()).toEqual([])
     const run = A.core.ingesting()
@@ -265,7 +266,7 @@ describe('one ingest at a time, whoever names a timeframe', () => {
     expect((await A.ask({ op: 'info' })).jitter.waiting).toBe(true)    // ...which goes on
     expect(await A.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: ['5', 'D'] })).toEqual({ status: 'running' })
     await settle()
-    expect(edge.packs()).toEqual(['5'])                                // once per ingest; D never
+    expect(edge.packs()).toEqual(['5', 'D'])                           // 5 once per ingest; D, held by none, after it
     A.waits[0].resolve()
     await run
     expect(edge.packs()).toEqual(['5', 'D', '15'])
