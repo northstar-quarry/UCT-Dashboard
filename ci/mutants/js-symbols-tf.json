@@ -5,9 +5,9 @@
   {
    "id": "JR1",
    "mutant": "the fetch budget never refuses (13 symbols read)",
-   "file": "app/src/components/chart/engine/crossSymbolCode.js",
-   "from": "  if (distinctStoreTickers(tickers) > OTHER_SYMBOL_BUDGET) return OTHER_SYMBOL_FAN_OUT",
-   "to": "  if (false) return OTHER_SYMBOL_FAN_OUT",
+   "file": "app/src/components/chart/engine/dataRegistry.js",
+   "from": "  if (new Set(tickers.map((t) => storeKey(String(t).trim()))).size > CROSS.maxOtherSymbols) return C.FAN_OUT",
+   "to": "  if (false) return C.FAN_OUT",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "more than twelve symbols"
   },
@@ -41,18 +41,18 @@
   {
    "id": "JR5",
    "mutant": "a spelling the store cannot hold is not refused",
-   "file": "app/src/components/chart/engine/crossSymbolCode.js",
-   "from": "  if (tickers.some((t) => !TICKER_RE.test(t))) return OTHER_SYMBOL_UNSERVABLE",
-   "to": "  if (false) return OTHER_SYMBOL_UNSERVABLE",
+   "file": "app/src/components/chart/engine/dataRegistry.js",
+   "from": "  if (!TICKER_RE.test(t)) {",
+   "to": "  if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "a spelling the store cannot hold"
   },
   {
    "id": "JR6",
    "mutant": "an index's letters are not refused as ambiguous",
-   "file": "app/src/components/chart/engine/crossSymbolCode.js",
-   "from": "  if (tickers.some((t) => AMBIGUOUS.has(t))) return OTHER_SYMBOL_AMBIGUOUS",
-   "to": "  if (false) return OTHER_SYMBOL_AMBIGUOUS",
+   "file": "app/src/components/chart/engine/dataRegistry.js",
+   "from": "  if (AMBIGUOUS.has(t)) {",
+   "to": "  if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "a spelling the store cannot hold"
   },
@@ -149,17 +149,17 @@
   {
    "id": "PR1",
    "mutant": "the server lane admits a timeframe outside W / M",
-   "file": "api/services/script_server_lane.py",
-   "from": "    bad = [t for t in timeframes if t not in allowed]",
-   "to": "    bad = []",
+   "file": "api/services/data_registry.py",
+   "from": "    if c not in allowed:",
+   "to": "    if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "timeframe"
   },
   {
    "id": "PR2",
    "mutant": "the server's fan-out bound never refuses",
-   "file": "api/services/alert_user_series.py",
-   "from": "    if len({store_ticker(t) for t in tickers}) > int(cc[\"maxOtherSymbols\"]):",
+   "file": "api/services/data_registry.py",
+   "from": "    if len({store_key(t) for t in tickers}) > int(cross_context()[\"maxOtherSymbols\"]):",
    "to": "    if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "fan-out"

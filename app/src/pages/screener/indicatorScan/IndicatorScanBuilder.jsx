@@ -19,6 +19,9 @@ import {
 import { runConditions, saveScan } from './indicatorScanApi'
 import { parseSymbols } from './builderModel'
 import styles from './IndicatorScan.module.css'
+import Input from '../../../components/ui/Input'
+import Radio from '../../../components/ui/Radio'
+import Select from '../../../components/ui/Select'
 
 function defaultUniverseKind(resultSymbols, lists) {
   if (resultSymbols && resultSymbols.length) return 'results'
@@ -182,11 +185,11 @@ export default function IndicatorScanBuilder({
         <h3 id="isb-indicator-h" className={styles.h3}>1. Indicator</h3>
         <label className={styles.field}>
           <span className={styles.fieldLabel}>My indicator</span>
-          <select className={styles.select} value={defId} onChange={(e) => pick(e.target.value)}
+          <Select className={styles.select} value={defId} onChange={(e) => pick(e.target.value)}
             data-testid="scan-indicator-select">
             <option value="">Choose an indicator…</option>
             {indicators.map((i) => <option key={i.defId} value={i.defId}>{i.name}</option>)}
-          </select>
+          </Select>
         </label>
         {initial && !indicator && <p className={styles.problem} role="alert">The indicator of this saved scan is not one of your indicators any more.</p>}
       </section>
@@ -210,7 +213,7 @@ export default function IndicatorScanBuilder({
               <div role="radiogroup" aria-label="Combine the conditions" className={styles.segment}>
                 {[[OP_AND, 'All conditions (AND)'], [OP_OR, 'Any condition (OR)']].map(([v, l]) => (
                   <label key={v} className={`${styles.segBtn} ${op === v ? styles.segOn : ''}`}>
-                    <input type="radio" name="isb-op" value={v} checked={op === v} onChange={() => setOp(v)} className={styles.srOnly} />
+                    <Radio name="isb-op" value={v} checked={op === v} onChange={() => setOp(v)} className={styles.srOnly} />
                     {l}
                   </label>
                 ))}
@@ -235,7 +238,7 @@ export default function IndicatorScanBuilder({
               {[['results', `Screener results${resultSymbols.length ? ` (${Math.min(resultSymbols.length, MAX_RUN_SYMBOLS)})` : ''}`],
                 ['list', 'One of my lists'], ['symbols', 'Symbols I type']].map(([v, l]) => (
                 <label key={v} className={`${styles.segBtn} ${uKind === v ? styles.segOn : ''}`}>
-                  <input type="radio" name="isb-universe" value={v} checked={uKind === v} onChange={() => setUKind(v)} className={styles.srOnly} />
+                  <Radio name="isb-universe" value={v} checked={uKind === v} onChange={() => setUKind(v)} className={styles.srOnly} />
                   {l}
                 </label>
               ))}
@@ -246,9 +249,9 @@ export default function IndicatorScanBuilder({
             {uKind === 'list' && (lists.length ? (
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>List</span>
-                <select className={styles.select} value={listId} onChange={(e) => setListId(e.target.value)}>
+                <Select className={styles.select} value={listId} onChange={(e) => setListId(e.target.value)}>
                   {lists.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                </select>
+                </Select>
               </label>
             ) : <p className={styles.muted}>You have no lists yet. Make a watchlist on Charts, or type symbols.</p>)}
             {uKind === 'symbols' && (
@@ -295,7 +298,7 @@ export default function IndicatorScanBuilder({
             <div className={styles.saveRow}>
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Name (optional)</span>
-                <input type="text" className={styles.input} maxLength={80} value={saveName}
+                <Input type="text" className={styles.input} maxLength={80} value={saveName}
                   onChange={(e) => setSaveName(e.target.value)}
                   placeholder={conds.map((c) => describeCondition(c, labelOf)).join(op === OP_OR ? ' OR ' : ' AND ')} />
               </label>
@@ -324,9 +327,9 @@ export default function IndicatorScanBuilder({
               <div className={styles.saveRow}>
                 <label className={styles.field}>
                   <span className={styles.fieldLabel}>Output</span>
-                  <select className={styles.select} value={valueColKey} onChange={(e) => setValueCol(e.target.value)}>
+                  <Select className={styles.select} value={valueColKey} onChange={(e) => setValueCol(e.target.value)}>
                     {outputs.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-                  </select>
+                  </Select>
                 </label>
                 <button type="button" className={styles.btn} data-testid="scan-add-value-column" disabled={!valueColKey}
                   onClick={() => addColumn({ kind: 'value', defId, output: valueColKey, params, label: labelOf(valueColKey) })}>

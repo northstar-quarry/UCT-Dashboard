@@ -1,0 +1,688 @@
+{
+ "_": "D1 data registry parity cases: api/services/data_registry.py (tests/test_data_registry.py) and app/src/components/chart/engine/dataRegistry.js (dataRegistry.test.js) must both answer each case exactly as `expect`. Regenerate only after reading every changed expectation: python -m tests.test_data_registry --write.",
+ "cases": [
+  {
+   "kind": "symbol",
+   "read": "SPY",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "SPY",
+    "source": "bars.other_symbol",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "SPY",
+   "chartTf": "15",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "SPY",
+    "source": "bars.other_symbol",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Intraday bars are approximate against TradingView's: on the last check (15-minute RDDT, 2026-12-11) 88.5% of bars matched exactly and the last close matched 97.0% of sessions, and intraday volume includes odd lots (about 1.38x TradingView's)."
+    ]
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "BRK.B",
+   "chartTf": "1D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "BRK.B",
+    "source": "bars.other_symbol",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "BRK/B",
+   "chartTf": null,
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "BRK/B",
+    "source": "bars.other_symbol",
+    "served": false,
+    "code": "other-symbol:unservable",
+    "sentence": "BRK/B is a spelling the bar store cannot hold (a US ticker of 1 to 5 letters, or a class share such as BRK.B), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "spy",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "spy",
+    "source": "bars.other_symbol",
+    "served": false,
+    "code": "other-symbol:unservable",
+    "sentence": "spy is a spelling the bar store cannot hold (a US ticker of 1 to 5 letters, or a class share such as BRK.B), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "SPX",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "SPX",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "SPX is the S&P 500 index, which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('INDEX:SPX') (daily and monthly charts) (on any timeframe, SPY stands in as the tradable ETF); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "NDX",
+   "chartTf": "5",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "NDX",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "NDX is the Nasdaq-100 index, which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('INDEX:NDX') (daily and monthly charts) (on any timeframe, QQQ stands in as the tradable ETF); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "DJI",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "DJI",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "DJI is the Dow Jones Industrial Average, which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('INDEX:DJX') (daily and monthly charts) (on any timeframe, DIA stands in as the tradable ETF); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "DJX",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "DJX",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "DJX is Cboe's Dow index (the Dow divided by 100), which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('INDEX:DJX') (daily and monthly charts) (on any timeframe, DIA stands in as the tradable ETF); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "VIX",
+   "chartTf": "60",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "VIX",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "VIX is the Cboe Volatility Index, which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('CBOE:VIX') (daily and monthly charts); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "RUT",
+   "chartTf": null,
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "RUT",
+    "source": "index",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "RUT is the Russell 2000 index, which an indicator does not read as another symbol's bars, but UCT serves it as daily data with bar.data('INDEX:RUT') (daily and monthly charts) (on any timeframe, IWM stands in as the tradable ETF); it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "GOLD",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "GOLD",
+    "source": "bars.other_symbol",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "GOLD also names a market index, commodity or breadth series outside the bar store, so which instrument it means cannot be settled; it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "ADVN",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "ADVN",
+    "source": "bars.other_symbol",
+    "served": false,
+    "code": "other-symbol:ambiguous",
+    "sentence": "ADVN also names a market index, commodity or breadth series outside the bar store, so which instrument it means cannot be settled; it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "ZZZQ",
+   "chartTf": "15",
+   "noIntraday": [
+    "ZZZQ"
+   ],
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "ZZZQ",
+    "source": "bars.intraday",
+    "served": false,
+    "code": "script:no-intraday",
+    "sentence": "ZZZQ has no intraday bars in UCT's store (the provider holds none for it), so a read of it on a 15-minute chart is not computed rather than drawn from nothing.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "ZZZQ",
+   "chartTf": "D",
+   "noIntraday": [
+    "ZZZQ"
+   ],
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "ZZZQ",
+    "source": "bars.other_symbol",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "symbol",
+   "read": "ZZZQ",
+   "chartTf": "15",
+   "noIntraday": null,
+   "expect": {
+    "kind": "bar.symbol",
+    "read": "ZZZQ",
+    "source": "bars.other_symbol",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Intraday bars are approximate against TradingView's: on the last check (15-minute RDDT, 2026-12-11) 88.5% of bars matched exactly and the last close matched 97.0% of sessions, and intraday volume includes odd lots (about 1.38x TradingView's)."
+    ]
+   }
+  },
+  {
+   "kind": "timeframe",
+   "read": "W",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.tf",
+    "read": "W",
+    "source": "bars.higher_timeframe",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "timeframe",
+   "read": "D",
+   "chartTf": "5",
+   "expect": {
+    "kind": "bar.tf",
+    "read": "D",
+    "source": "bars.daily_on_intraday",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "timeframe",
+   "read": "240",
+   "chartTf": "60",
+   "expect": {
+    "kind": "bar.tf",
+    "read": "240",
+    "source": "bars.higher_timeframe",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Intraday bars are approximate against TradingView's: on the last check (15-minute RDDT, 2026-12-11) 88.5% of bars matched exactly and the last close matched 97.0% of sessions, and intraday volume includes odd lots (about 1.38x TradingView's)."
+    ]
+   }
+  },
+  {
+   "kind": "timeframe",
+   "read": "3",
+   "chartTf": "1",
+   "expect": {
+    "kind": "bar.tf",
+    "read": "3",
+    "source": "bars.higher_timeframe",
+    "served": false,
+    "code": "script:timeframe",
+    "sentence": "3 is not a timeframe a JavaScript indicator reads (W or M or D or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "timeframe",
+   "read": "Q",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.tf",
+    "read": "Q",
+    "source": "bars.higher_timeframe",
+    "served": false,
+    "code": "script:timeframe",
+    "sentence": "Q is not a timeframe a JavaScript indicator reads (W or M or D or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "EV-FEN-D0",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "EV-FEN-D0",
+    "source": "earnings_financials",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Analysts' estimates and price targets are forecasts, not reported figures."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "EV-FPT-D0",
+   "chartTf": "W",
+   "expect": {
+    "kind": "bar.data",
+    "read": "EV-FPT-D0",
+    "source": "earnings_financials",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Analysts' estimates and price targets are forecasts, not reported figures."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "EV-FRV-Q0",
+   "chartTf": "60",
+   "expect": {
+    "kind": "bar.data",
+    "read": "EV-FRV-Q0",
+    "source": "earnings_financials",
+    "served": false,
+    "code": "script:data-timeframe",
+    "sentence": "EV-FRV-Q0 is served on daily, weekly and monthly charts only (a figure is dated by the session it became public), so on a 60-minute chart it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "EV-FRA-D0@NVDA",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "EV-FRA-D0",
+    "source": "earnings_financials",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "EV-FOC-D0",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "EV-FOC-D0",
+    "source": "options",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Options figures (open interest, put/call, implied volatility) are UCT's recorded values and have not been checked against a source read by read."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "UCTPC",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "UCTPC",
+    "source": "options",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Options figures (open interest, put/call, implied volatility) are UCT's recorded values and have not been checked against a source read by read."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "UCTA50",
+   "chartTf": "15",
+   "expect": {
+    "kind": "bar.data",
+    "read": "UCTA50",
+    "source": "breadth",
+    "served": false,
+    "code": "script:data-timeframe",
+    "sentence": "UCTA50 is a breadth series UCT holds one value per session for, so on a 15-minute chart it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "NYSE:A50",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "NYSE:A50",
+    "source": "breadth",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "Breadth series are UCT's own counts, which differ from the exchanges' official figures."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "INDEX:SPX",
+   "chartTf": "W",
+   "expect": {
+    "kind": "bar.data",
+    "read": "INDEX:SPX",
+    "source": "index",
+    "served": false,
+    "code": "script:data-timeframe",
+    "sentence": "INDEX:SPX is served on daily, monthly charts only, so on a weekly chart it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "INDEX:DJX",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "INDEX:DJX",
+    "source": "index",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": [
+     "INDEX:DJX is Cboe's DJX, the Dow Jones Industrial Average divided by 100, not the Dow's own level."
+    ]
+   }
+  },
+  {
+   "kind": "data",
+   "read": "CBOE:VIX",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "CBOE:VIX",
+    "source": "market_indicators",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "FRED:GDP",
+   "chartTf": "M",
+   "expect": {
+    "kind": "bar.data",
+    "read": "FRED:GDP",
+    "source": "economic",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "COT:A6:COMM",
+   "chartTf": "W",
+   "expect": {
+    "kind": "bar.data",
+    "read": "COT:A6:COMM",
+    "source": "market_indicators",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "CRYPTO:BTCUSD",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "CRYPTO:BTCUSD",
+    "source": "crypto",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "MY:OWN_ENTRIES",
+   "chartTf": "15",
+   "expect": {
+    "kind": "bar.data",
+    "read": "MY:OWN_ENTRIES",
+    "source": "member_own",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "FOO:BAR",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "FOO:BAR",
+    "source": null,
+    "served": false,
+    "code": "script:data-unknown",
+    "sentence": "FOO:BAR is not a data source UCT serves to indicators (it is in no source of the data registry), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "USI:TICK",
+   "chartTf": "D",
+   "expect": {
+    "kind": "bar.data",
+    "read": "USI:TICK",
+    "source": null,
+    "served": false,
+    "code": "script:data-unknown",
+    "sentence": "USI:TICK is not a data source UCT serves to indicators (it is in no source of the data registry), so it is not computed.",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "data",
+   "read": "SCR:BETA",
+   "chartTf": null,
+   "expect": {
+    "kind": "bar.data",
+    "read": "SCR:BETA",
+    "source": "screener",
+    "served": true,
+    "code": null,
+    "sentence": "",
+    "caveats": []
+   }
+  },
+  {
+   "kind": "declaration",
+   "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA",
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "XLY",
+    "XLP",
+    "XLU",
+    "XLB",
+    "XLRE"
+   ],
+   "timeframes": [],
+   "data": [],
+   "chartTf": "D",
+   "expect": {
+    "refusal": {
+     "kind": "bar.symbol",
+     "read": "DIA,IWM,QQQ,SPY,XLB,XLE,XLF,XLK,XLP,XLRE,XLU,XLV,XLY",
+     "source": "bars.other_symbol",
+     "served": false,
+     "code": "other-symbol:fan-out",
+     "sentence": "This indicator reads 13 other symbols (DIA, IWM, QQQ, SPY, XLB, XLE, XLF, XLK, XLP, XLRE, XLU, XLV, XLY), and one indicator may read at most 12, so none of them is fetched and nothing that reads them is computed.",
+     "caveats": []
+    },
+    "caveats": [],
+    "sources": [
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol",
+     "bars.other_symbol"
+    ]
+   }
+  },
+  {
+   "kind": "declaration",
+   "symbols": [
+    "SPY"
+   ],
+   "timeframes": [
+    "60",
+    "D"
+   ],
+   "data": [
+    "UCTA50",
+    "EV-FEN-D0"
+   ],
+   "chartTf": "15",
+   "expect": {
+    "refusal": {
+     "kind": "bar.data",
+     "read": "UCTA50",
+     "source": "breadth",
+     "served": false,
+     "code": "script:data-timeframe",
+     "sentence": "UCTA50 is a breadth series UCT holds one value per session for, so on a 15-minute chart it is not computed.",
+     "caveats": []
+    },
+    "caveats": [
+     "Intraday bars are approximate against TradingView's: on the last check (15-minute RDDT, 2026-12-11) 88.5% of bars matched exactly and the last close matched 97.0% of sessions, and intraday volume includes odd lots (about 1.38x TradingView's)."
+    ],
+    "sources": [
+     "bars.other_symbol",
+     "bars.higher_timeframe",
+     "bars.daily_on_intraday",
+     "breadth",
+     "earnings_financials"
+    ]
+   }
+  },
+  {
+   "kind": "declaration",
+   "symbols": [
+    "SPY"
+   ],
+   "timeframes": [
+    "W"
+   ],
+   "data": [
+    "EV-FEN-D0",
+    "UCTA50"
+   ],
+   "chartTf": "D",
+   "expect": {
+    "refusal": null,
+    "caveats": [
+     "Analysts' estimates and price targets are forecasts, not reported figures.",
+     "Breadth series are UCT's own counts, which differ from the exchanges' official figures."
+    ],
+    "sources": [
+     "bars.other_symbol",
+     "bars.higher_timeframe",
+     "earnings_financials",
+     "breadth"
+    ]
+   }
+  }
+ ]
+}

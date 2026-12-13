@@ -86,6 +86,14 @@ export function parseSeedPath(pathname) {
     if (!ETH_TFS.has(tf)) return null;
     return { kind: "pack", key: `eth/${parts[2]}/${parts[3]}`, build: parts[2], tf, eth: true, ...(delta ? { delta: true } : {}) };
   }
+  // (2026-12-13) ...and their EXT packs (every ticker of the ext universe, `ffseed_eth` THE EXT PACKS), with their deltas:
+  // /api/seed/v1/eth/<build>/ext/<tf>.ffs and <tf>.delta.ffs
+  if (parts.length === 5 && parts[1] === "eth" && BUILD_RE.test(parts[2]) && parts[3] === "ext" && parts[4].endsWith(".ffs")) {
+    const delta = parts[4].endsWith(".delta.ffs");
+    const tf = parts[4].slice(0, delta ? -10 : -4);
+    if (!ETH_TFS.has(tf)) return null;
+    return { kind: "pack", key: `eth/${parts[2]}/ext/${parts[4]}`, build: parts[2], tf, eth: true, ext: true, ...(delta ? { delta: true } : {}) };
+  }
   return null;
 }
 

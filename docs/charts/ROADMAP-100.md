@@ -101,6 +101,17 @@ above. The other 12 fall into four groups:
   AZO's high; open, flags off: #5146 (AZO's 15m rebuilt from its 5m), #5147 (re-read 2-decimal daily rows).
 - 1 5m candle added inside the view (BEKE). Open.
 
+Traced 12-13 (three server-side data defects; each behind its own switch, default off, dry first):
+- **2-decimal daily rows.** Stored D rows written before the store went 4-decimal (~2026-08-07/12) are 2-decimal, so a
+  device's W / M resample differs from the server's 4-decimal W / M by a half-cent (CVX W 143.04 vs 143.045, DHR M
+  232.34 vs 232.345). `BARS_D_PRECISION_HEAL` re-reads each ticker's dailies from the vendor (one call a ticker, the
+  backfill share of the budget) into corrections-ledger SET rows; the ledger's one publisher publishes them.
+  ⛔ `BARS_WM_FROM_D` stays off until that version is published: its 5% gate lets a half-cent through.
+- **A 15m that is not its own 5m** (AZO 12-10 19:00 ET, the extended 60m's high 3162.05 over 5m highs of 3154.99):
+  `BARS_15M_FROM_5M` rebuilds a settled 15m from its complete 5m and re-derives the 30m / 60m; `PACK_RECONCILE_HL`
+  makes the pack reconcile compare high and low.
+- **Bars the pack lacks**: `PACK_RECONCILE_MISSING` flags them; the vendor arbitrates; the worker inserts them.
+
 **Hang/blank/page errors** fell from 10 to 3 (3 again at 22:03Z). These are traced in Phase 1.
 
 ## 4. The infrastructure that keeps it at 100% (pillars)

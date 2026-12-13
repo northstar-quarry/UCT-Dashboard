@@ -32,7 +32,14 @@ PATTERNS = ("tests/test_bars_*.py", "tests/test_bar_*.py")
 NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py",
          # 2026-11-20 (#2261): the D2 address book re-derives `bars_sqlite.py`'s own DDL and delta queries, and three
          # bar-store changes (05ff3d9bd9, #1102, #1098) left it red for 11 days with no lane running it
-         "tests/test_canonical_address_book.py")
+         "tests/test_canonical_address_book.py",
+         # 2026-12-13: the other whole-api derivation rails (.github/workflows/derived-inventories.yml). That workflow is
+         # PR-only and advisory, so the merge queue never ran them: #5160 merged with
+         # test_alert_taxonomy_indicator_condition_schema.py red (a new indicator_alerts column) and every later api/ PR
+         # carried the red. Here they gate the merge group and the master deploy gate, like the address book above.
+         "tests/test_alert_taxonomy_indicator_condition_schema.py",
+         "tests/test_entitlements_manifest.py",
+         "tests/test_capability_registry.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so

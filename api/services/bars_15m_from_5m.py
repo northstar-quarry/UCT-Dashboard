@@ -15,8 +15,8 @@ WHY: SPY / META / CRWD 2026-12-07), and on the same ET day the late-wick guard l
 
 WHAT. For each of the last SESSIONS settled sessions (the extended window), every ticker with 5m rows there: a stored
 15m bucket whose three 5m rows are ALL stored, whose open and close are within BASIS_TOL of theirs (another basis is
-never rebuilt: `basis`), and that differs from their resample (`bars_live_store._material`: o / h / l / c at 4 dp, or
-the volume past the settle's own floor), becomes that resample. Then every 30m / 60m bucket holding a rebuilt 15m that
+never rebuilt: `basis`), and that differs from their resample (`_differs`: a price past half a PRICE_DP tick, or
+the volume past the settle's own floor; a stored price inside the tick is KEPT, `_keep_precise`), becomes that resample. Then every 30m / 60m bucket holding a rebuilt 15m that
 bars-api holds a row for, is re-derived from the 15m it holds as they will stand (the settle's own derivation,
 `_resample_derived`, over the stored 15m: an extended hour often holds fewer than four).
 A bucket the spike repair changed (it, or a shorter bar inside it) is left as it is (`spike_repaired`); a bucket with a
@@ -86,6 +86,40 @@ def _valid(r) -> bool:
     return r is not None and None not in r[1:6]
 
 
+_PX = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
+
+
+def _half_tick() -> float:
+    from api.services.bars_fetch import PRICE_DP
+    return 0.5 * 10 ** -PRICE_DP + 1e-9
+
+
+def _same_px(a, b) -> bool:
+    """One price, inside the 5m's own rounding: the 5m are stored at PRICE_DP, a native 15m may carry a 5th decimal
+    (ABAT 15m 2026-12-09 12:00 ET: o 0.82675 over its 5m's 0.8268). Rounded apart, they are still the same price."""
+    return abs(float(a) - float(b)) <= _half_tick()
+
+
+def _differs(b: dict, r) -> bool:
+    """The resample `b` differs from the stored row `r` past rounding: a price outside half a PRICE_DP tick, or the
+    volume past the settle's own floor (`bars_live_store._material`'s volume rule). The first dry night (2026-12-13)
+    planned 903 15m rewrites with `_material`'s 4-dp compare, most of them a 5th decimal LOST, never a defect."""
+    from api.services import bars_live_store as bls
+    if any(not _same_px(b[k], r[i]) for k, i in _PX):
+        return True
+    bv, sv = int(b.get("v") or 0), int(r[5] or 0)
+    return abs(bv - sv) > max(bls.SETTLE_VOL_REL * bv, bls.SETTLE_VOL_ABS)
+
+
+def _keep_precise(b: dict, r) -> dict:
+    """The rewrite keeps every stored price that is the same price (`_same_px`): only the defect moves."""
+    out = dict(b)
+    for k, i in _PX:
+        if _same_px(b[k], r[i]):
+            out[k] = r[i]
+    return out
+
+
 def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
     """({tf: [(start, the stored (o, h, l, c, v), the rebuilt (o, h, l, c, v))]}, counts) of one session [lo, hi).
     READ ONLY (SQL of its own, never the store's read door: what it writes is what it compared)."""
@@ -105,9 +139,9 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
             counts["incomplete"] += 1 if any(_valid(p) for p in parts) else 0
             continue
         made = bars_fetch._resample_derived("15", [_bar(p) for p in parts])
-        if len(made) != 1 or int(made[0]["t"]) != t or not bls._material(made[0], r):
+        if len(made) != 1 or int(made[0]["t"]) != t or not _differs(made[0], r):
             continue
-        b = made[0]
+        b = _keep_precise(made[0], r)
         if not (spike_share._near(b["o"], r[1]) and spike_share._near(b["c"], r[4])):
             counts["basis"] += 1                 # another basis than its own 5m: never rebuilt from them
             continue
@@ -128,12 +162,12 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
             if not _valid(r) or not parts:
                 continue
             made = [b for b in bars_fetch._resample_derived(tf, parts) if int(b["t"]) == b0]
-            if len(made) != 1 or not bls._material(made[0], r):
+            if len(made) != 1 or not _differs(made[0], r):
                 continue
             if settle_share._spike_repaired(sym, tf, b0):
                 counts["spike_repaired"] += 1
                 continue
-            out.setdefault(tf, []).append((b0, tuple(r[1:6]), _five(made[0])))
+            out.setdefault(tf, []).append((b0, tuple(r[1:6]), _five(_keep_precise(made[0], r))))
     return out, counts
 
 

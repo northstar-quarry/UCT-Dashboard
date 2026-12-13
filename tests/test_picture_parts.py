@@ -31,6 +31,13 @@ from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 
 @pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
+@pytest.fixture(autouse=True)
 def the_older_picture_steps(monkeypatch):
     """This file holds the older picture steps, kept behind `DOOR_PICTURE_SIMPLE=0`."""
     from api.services import picture_parts

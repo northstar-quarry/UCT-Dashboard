@@ -269,8 +269,9 @@ def compare(picture: Mapping[str, str], result: Any, chart: Any, *, user_id: Any
                                                        "data": base64.b64encode(png).decode("ascii")}})
         call_started = time.monotonic()
         try:
-            from api.services import door_call_shape
-            msg = door_call_shape.create(send, dict(
+            from api.services import door_call_shape, door_speed
+            # (2026-12-12) fast mode like every door call (`door_speed`), held to the member's allowance
+            msg = door_call_shape.create(lambda **r: door_speed.send(send, r), dict(
                 model=dc.MODEL, max_tokens=COMPARE_MAX_TOKENS, system=SYSTEM, tools=[tool()],
                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=[{"role": "user", "content": content}], **effort),
                 dconv.turn_seconds_left)

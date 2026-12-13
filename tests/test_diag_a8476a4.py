@@ -10,6 +10,8 @@ Mutants: `ci/mutants/door-diag-a8476a4.json`.
 """
 from __future__ import annotations
 
+import pytest
+
 import logging
 import time
 
@@ -22,6 +24,13 @@ from tests.test_door_sweep_final2_classes_dec3 import provider, timed_out  # noq
 from tests.test_p2_truth_server import conv, emits, env, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
+
+
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
 
 
 def _in_turn(left_s: float, longest_call_s: float):

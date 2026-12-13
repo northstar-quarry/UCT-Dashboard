@@ -22,6 +22,13 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 
+@pytest.fixture(autouse=True)
+def _formula_first_routing(monkeypatch):
+    """(2026-12-12) these pin the formula-first routing, kept as the rollback (`DOOR_ONE_LANE=off`); the default one
+    JavaScript lane is pinned in `tests/test_door_one_js_lane.py`."""
+    monkeypatch.setenv("DOOR_ONE_LANE", "off")
+
+
 def _in_turn(left_s: float, longest_call_s: float):
     t1 = dc._TURN_DEADLINE.set(time.monotonic() + left_s)
     t2 = dc._TURN_LAST_CALL_S.set(0.0)

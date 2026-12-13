@@ -851,3 +851,11 @@ describe('sales that measure something else', () => {
     expect(expansionModel(quarter(2026, 2)).notes.join(' ')).not.toMatch(/too far apart/)
   })
 })
+
+
+describe('a half year given as a quarter', () => {
+  it('says why the figure is not shown', () => {
+    const n = expansionModel(quarter(2026, 2, { revenue_actual: null, revenue_note: 'half_year_figure' })).notes.join(' ')
+    expect(n).toMatch(/whole half year it closes/)
+  })
+})

@@ -167,24 +167,22 @@ def read_tree(sym: str, tf: str, field: str) -> Dict[str, Any]:
 
 
 def read_refusal(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
-    """Why the declared reads cannot be supplied at all, by the shared guard's name, or None."""
+    """Why the declared reads cannot be supplied at all, by the shared guard's name, or None.
+    ⭐⭐ D1 (2026-12-12) every declared read is asked of THE DATA REGISTRY (``data_registry.check_declaration``), the
+    same answer the chart gives (``engine/dataRegistry.js``): an index's letters name the UCT data read and the ETF that
+    stands in, a ``bar.data`` id no registry source owns is refused by name (``script:data-unknown``)."""
+    from api.services import data_registry
     symbols, timeframes = script_reads(definition)
-    if symbols:
+    data = _names((definition.get("compute") or {}).get("data"))
+    why = data_registry.refusal(data_registry.check_declaration(symbols, timeframes, data))
+    if why is None:
+        return None
+    if why.code == data_registry.FAN_OUT:
         from api.services import alert_user_series as aus
-        code = aus.cross_symbol_refusal(symbols)
-        if code == aus.OTHER_SYMBOL_FAN_OUT:
-            return ScriptRefused(code, "it reads %d other symbols (%s); one indicator may read at most %d"
-                                 % (len({aus.store_ticker(t) for t in symbols}), ", ".join(sorted(symbols)),
-                                    int(_cross_context()["maxOtherSymbols"])))
-        if code is not None:
-            return ScriptRefused(code, "it declares %s, a spelling the bar store cannot hold or that also names a "
-                                 "market index" % ", ".join(symbols))
-    allowed = list(_cross_context()["scriptTimeframes"])
-    bad = [t for t in timeframes if t not in allowed]
-    if bad:
-        return ScriptRefused(GUARD_TIMEFRAME, "it declares the timeframe %s; a JavaScript indicator reads %s"
-                             % (", ".join(bad), " or ".join(allowed)))
-    return None
+        return ScriptRefused(why.code, "it reads %d other symbols (%s); one indicator may read at most %d"
+                             % (len({aus.store_ticker(t) for t in symbols}), ", ".join(sorted(symbols)),
+                                int(_cross_context()["maxOtherSymbols"])))
+    return ScriptRefused(why.code, why.sentence)
 
 
 def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:

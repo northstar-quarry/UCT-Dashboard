@@ -13,6 +13,8 @@ import { settingsModel } from './builderModel'
 import Switch from '../../../components/ui/Switch'
 import dialog from '../../../components/chart/IndicatorSettingsDialog.module.css'
 import styles from './IndicatorScan.module.css'
+import Input from '../../../components/ui/Input'
+import Select from '../../../components/ui/Select'
 
 const SUPPORTED = new Set(['number', 'select', 'toggle', 'text', 'session', 'datetime', 'pick'])
 
@@ -59,14 +61,14 @@ export default function ScanSettingsForm({ def, values, onChange }) {
             <label className={`${dialog.label} ${active ? '' : dialog.labelOff}`} htmlFor={id}>{f.label}</label>
             <span className={dialog.control}>
               {f.type === 'number' && (
-                <input type="number" className={dialog.num} {...aria} min={f.min} max={f.max} step={f.step}
+                <Input type="number" className={dialog.num} {...aria} min={f.min} max={f.max} step={f.step}
                   value={drafts[f.key] !== undefined ? drafts[f.key] : (value ?? '')}
                   onChange={(e) => setDrafts((d) => ({ ...d, [f.key]: e.target.value }))}
                   onBlur={() => commitNumber(f)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitNumber(f) } }} />
               )}
               {f.type === 'select' && (
-                <select className={dialog.sel} {...aria} value={value ?? ''}
+                <Select className={dialog.sel} {...aria} value={value ?? ''}
                   onChange={(e) => {
                     const opt = (f.options || []).find(([v]) => String(v) === e.target.value)
                     set(f.key, opt ? opt[0] : e.target.value)
@@ -74,7 +76,7 @@ export default function ScanSettingsForm({ def, values, onChange }) {
                   {(f.options || []).map(([v, l, extra]) => (
                     <option key={String(v)} value={v} disabled={!!(extra && extra.disabled)}>{l}</option>
                   ))}
-                </select>
+                </Select>
               )}
               {f.type === 'toggle' && (
                 <Switch {...aria} checked={f.numeric ? Number(value) === 1 : value !== false}
@@ -82,7 +84,7 @@ export default function ScanSettingsForm({ def, values, onChange }) {
                   onClick={() => set(f.key, f.numeric ? (Number(value) === 1 ? 0 : 1) : value === false)} />
               )}
               {(f.type === 'text' || f.type === 'session' || f.type === 'pick') && (
-                <input type="text" className={f.type === 'session' ? dialog.when : dialog.text} {...aria}
+                <Input type="text" className={f.type === 'session' ? dialog.when : dialog.text} {...aria}
                   autoComplete="off" spellCheck={false}
                   placeholder={f.type === 'session' ? '0930-1600' : f.placeholder}
                   value={drafts[f.key] !== undefined ? drafts[f.key] : (value ?? '')}
@@ -96,7 +98,7 @@ export default function ScanSettingsForm({ def, values, onChange }) {
               )}
               {f.type === 'datetime' && (
                 <>
-                  <input type="datetime-local" step="60" className={dialog.when} {...aria} value={timeInputText(value)}
+                  <Input type="datetime-local" step="60" className={dialog.when} {...aria} value={timeInputText(value)}
                     onChange={(e) => { const ms = timeInputMs(e.target.value); if (ms !== null) set(f.key, ms) }} />
                   <span className={dialog.unit} aria-hidden="true">UTC</span>
                 </>
