@@ -35,9 +35,9 @@ run. A top-level function of a module in the closure CAN RUN when any of these h
      `locals()` in the module itself. Then every function of that module counts as able to run. A
      function that only RETURNS the module (`def _uct(): from x import m; return m`) lets it escape only
      when code in another file can call that function; otherwise rule 3 in its own file covers its uses.
-  5. a program bars-api can START: in a file holding a live "-m" string, a string naming a repo module
-     (`[sys.executable, "-m", "api.services.ffseed_eth_child"]`) or an f-string `f"api.pkg.{x}"` makes
-     that module (or every module of that package) run, as `__main__`.
+  5. a program bars-api can START: `[sys.executable, "-m", <program>]` in code that can run, where
+     <program> is a literal (`"api.services.ffseed_eth_child"`), a top-level name bound to one, or an
+     f-string `f"api.pkg.{x}"` (every module of that package), makes that module run, as `__main__`.
   6. a call that names its target at run time (`getattr(obj, name)`, `import_module(name)`) is the one
      thing no static walk can follow. Every live one must be listed in `DYNAMIC` with why it is safe and
      the modules it can load; an unlisted one is reported (`Reach.unreviewed`) and fails the rail.
@@ -269,7 +269,7 @@ class Facts:
     stars: dict[str, set] = field(default_factory=dict)            # module -> scopes of `from module import *`
     escapes: dict[str, set] = field(default_factory=dict)          # module -> scopes its alias is a plain value in
     returns: dict[str, set] = field(default_factory=dict)          # module -> top-level functions that return it
-    fstring_prefixes: dict[str, set] = field(default_factory=dict) # "api.pkg" for every f"api.pkg.{x}..."
+    starts: dict[str, set] = field(default_factory=dict)           # module -> scopes that start it with -m
     dynamic: list = field(default_factory=list)                    # (call text, line, scope): see DYNAMIC
     imported: set = field(default_factory=set)                     # every repo module named by an import here
     dynamic_self: set = field(default_factory=set)                 # scopes calling globals()/vars()/locals()
@@ -337,9 +337,14 @@ def facts(root: str, module: str, as_main: bool = False) -> Facts:
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             _add(f.strings, node.value, scope)
             _add(f.uses, node.value, scope)
-        elif isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[0], ast.Constant) \
-                and isinstance(node.values[0].value, str) and re.fullmatch(r"[A-Za-z_][\w.]*\.", node.values[0].value):
-            _add(f.fstring_prefixes, node.values[0].value[:-1], scope)
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            # `[sys.executable, "-m", <program>, ...]`: <program> is a literal, an f-string `f"api.pkg.{x}"`,
+            # or a name bound at module level to a literal (`MODULE = "api..."`).
+            elts = node.elts
+            for i, e in enumerate(elts[:-1]):
+                if isinstance(e, ast.Constant) and e.value == "-m":
+                    for program in _programs(root, tree, elts[i + 1]):
+                        _add(f.starts, program, scope)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _DYNAMIC_SELF \
                 and not node.args:
             f.dynamic_self.add(scope)
@@ -371,6 +376,21 @@ def facts(root: str, module: str, as_main: bool = False) -> Facts:
             else:
                 _add(f.escapes, module_of(node), scope)
     return f
+
+
+def _programs(root: str, tree: ast.Module, node: ast.expr) -> list[str]:
+    """The repo modules the argument after "-m" can name: a literal; an f-string `f"api.pkg.{x}"` (every
+    module of that package); or a name the module binds, at its top level, to a literal."""
+    if isinstance(node, ast.Name):
+        for n in tree.body:
+            if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == node.id for t in n.targets):
+                node = n.value
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value] if module_file(root, node.value) else []
+    head = node.values[0] if isinstance(node, ast.JoinedStr) and node.values else None
+    if isinstance(head, ast.Constant) and isinstance(head.value, str) and head.value.endswith("."):
+        return list(_package_modules(root, node.values[0].value[:-1]))
+    return []
 
 
 @functools.lru_cache(maxsize=None)
@@ -471,21 +491,14 @@ def reach(root: str = ROOT, entry: str = ENTRY) -> Reach:
         for m in list(mods):
             fm = facts(root, m, m in mains)
             rel = module_file(root, m)
-            # Rule 5: in a file that can start `python -m <module>` (a live "-m" string), a string naming a repo
-            # module, or an f-string `f"api.pkg.{x}"` naming a package's modules, is a program bars-api can
-            # start: that module runs, as `__main__`.
-            if scope_key(m, fm.strings.get("-m", ())):
-                started = [(t, sc) for t, sc in fm.strings.items() if "." in t and " " not in t]
-                started += [(t, sc) for prefix, sc in fm.fstring_prefixes.items()
-                            for t in _package_modules(root, prefix)]
-                for text, scopes in started:
-                    if text not in mains and module_file(root, text):
-                        k = scope_key(m, scopes)
-                        if k:
-                            mains.add(text)
-                            mods.add(text)
-                            why.setdefault(text, (f"{rel} can start it with python -m", k))
-                            changed = True
+            # Rule 5: `[sys.executable, "-m", <module>]` in code that can run starts <module> as a program.
+            for program, scopes in fm.starts.items():
+                k = scope_key(m, scopes)
+                if k and program not in mains:
+                    mains.add(program)
+                    mods.add(program)
+                    why.setdefault(program, (f"{rel} starts it with python -m", k))
+                    changed = True
             for text, line, scope in fm.dynamic:
                 k = scope_key(m, (scope,))
                 if not k:
@@ -632,8 +645,16 @@ def main():
     import pkg.lazy_live
     from pkg import acc
     acc.use()
+    from pkg import starter
+    starter.go()
+    getattr(acc, NAME)()             # rule 6: a computed name, not in DYNAMIC -> reported
+    from pkg import acc2
+    holder = [acc2]                  # rule 4: acc2 escapes, so its _get() can run ...
+    holder[0]._get().far()           # ... and returns acc2_t to this file: acc2_t escapes too
 def never():                         # nothing uses it: its import is not followed
     import pkg.leaf_never
+if TYPE_CHECKING:                    # never runs
+    import pkg.leaf_typing
 main()
 if __name__ == "__main__":           # the entry is run as the program: this runs
     import pkg.leaf_entry_main
@@ -694,8 +715,32 @@ def wanted():
 def unwanted():
     import pkg.leaf_unwanted
 """,
+    "pkg/acc2.py": """
+def _get():                          # returns a module to whoever calls it
+    from pkg import acc2_t
+    return acc2_t
+""",
+    "pkg/acc2_t.py": """
+def other_fn():
+    import pkg.leaf_far
+""",
+    "pkg/starter.py": """
+import subprocess, sys
+import pkg.child                     # imported too: being imported must not hide that it is also started
+LOGGER = "pkg.not_started"           # names a module, but this is no program start
+def go():
+    subprocess.run([sys.executable, "-m", "pkg.child"])   # rule 5: started as a program
+""",
+    "pkg/child.py": """
+if __name__ == "__main__":
+    import pkg.leaf_child_main
+""",
+    "pkg/not_started.py": """
+import pkg.leaf_not_started
+""",
     **{f"pkg/leaf_{n}.py": "" for n in ("never", "entry_main", "go", "idle", "other", "routed", "shown", "hidden",
-                                         "escaped", "escaped2", "wanted", "unwanted")},
+                                         "escaped", "escaped2", "wanted", "unwanted", "child_main", "not_started",
+                                         "far", "typing")},
 }
 
 
@@ -707,10 +752,15 @@ def self_check(out=print) -> int:
             os.makedirs(os.path.join(tmp, os.path.dirname(rel)), exist_ok=True)
             with open(os.path.join(tmp, rel), "w", encoding="utf-8") as f:
                 f.write(src)
-        got = reach(tmp, "pkg.entry").modules
-    want_in = [f"pkg.leaf_{n}" for n in ("entry_main", "go", "routed", "shown", "escaped", "escaped2", "wanted")]
-    want_out = [f"pkg.leaf_{n}" for n in ("never", "idle", "other", "hidden", "unwanted")]
+        r = reach(tmp, "pkg.entry")
+    got = r.modules
+    want_in = [f"pkg.leaf_{n}" for n in ("entry_main", "go", "routed", "shown", "escaped", "escaped2", "wanted",
+                                          "child_main", "far")]
+    want_out = [f"pkg.leaf_{n}" for n in ("never", "idle", "other", "hidden", "unwanted", "not_started",
+                                           "typing")]
     cases = [(f"{m} is reached", m in got) for m in want_in] + [(f"{m} is not reached", m not in got) for m in want_out]
+    cases.append(("the computed-name call is reported",
+                  [u.split(" ", 1)[1] for u in r.unreviewed] == ["getattr(acc, NAME)"]))
     for label, ok in cases:
         out(f"  {'ok  ' if ok else 'FAIL'} {label}")
     ok = all(c for _, c in cases)

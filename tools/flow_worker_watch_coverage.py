@@ -39,6 +39,11 @@ is worse than none. ⚠️ Revisit only if either list is ever narrowed to speci
 modules; then they inherit flow-worker's trap and this tool generalises by
 parameterising ENTRY and the watch source.
 
+⭐ 2026-12-12: bars-api's list IS being narrowed, and it does not come here: its
+exact list lives in `railway.bars.json`, COMPUTED by `tools/bars_api_closure.py`
+from what bars-api can run, and `tests/test_bars_api_closure.py` fails whenever
+the two disagree, so it has no reachable-but-unwatched set to report.
+
 ⚠️ `worker` anchors with a leading slash and `bars-api` does not. Under gitignore
 semantics `/api/**` is root-anchored while `api/**` can match at any depth. No
 difference today — there is one `api/` — but do not assume the two lists are

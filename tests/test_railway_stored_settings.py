@@ -150,17 +150,23 @@ def test_the_three_services_built_from_a_file_are_listed():
 
 def test_the_bars_api_file_is_the_shared_file_with_a_pip_only_build():
     """bars-api runs `python -m api.bars_api_main` through the shared start-command selector and never serves
-    the frontend. Its file may differ from `railway.json` in ONE place, the build command, which installs
-    the Python requirements and builds nothing else. Any other drift (a start command, a health check, a
-    restart policy changed in one file only) would make bars-api start or be checked unlike its file's twin."""
+    the frontend. Its file may differ from `railway.json` in TWO places, both in its build: the build command,
+    which installs the Python requirements and builds nothing else, and its watch paths (2026-12-12), which
+    `tests/test_bars_api_closure.py` pins to the files bars-api can run. Any other drift (a start command, a
+    health check, a restart policy changed in one file only) would make bars-api start or be checked unlike
+    its file's twin."""
     shared = rss.load_config("railway.json", ROOT)
     bars = rss.load_config(rss.SERVICES["bars-api"], ROOT)
     assert bars["build"]["buildCommand"] == "pip install -r requirements.txt"
     assert "npm" not in bars["build"]["buildCommand"]
+    assert "watchPatterns" not in shared["build"], "railway.json is shared: it must never carry watch paths"
     twin = copy.deepcopy(bars)
     twin["build"]["buildCommand"] = shared["build"]["buildCommand"]
-    assert twin == shared, "railway.bars.json drifted from railway.json beyond its build command"
-    assert "exec python -m api.bars_api_main" in rss.to_update(bars)["startCommand"]
+    twin["build"].pop("watchPatterns")
+    assert twin == shared, "railway.bars.json drifted from railway.json beyond its build command and watch paths"
+    update = rss.to_update(bars)
+    assert "exec python -m api.bars_api_main" in update["startCommand"]
+    assert update["watchPatterns"] == bars["build"]["watchPatterns"], "--apply must store the computed list"
 
 
 def test_the_econ_ingest_file_stores_its_start_command_restart_health_and_draining():
