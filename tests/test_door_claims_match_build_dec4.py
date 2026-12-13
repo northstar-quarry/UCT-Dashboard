@@ -365,7 +365,9 @@ def test_AT_THE_SCRIPT_LANE_T164_the_shipped_reply_carries_the_read_back(js_mode
 def test_THE_CONTRACT_T042_an_anchor_confirmed_later_is_rebuilt_from_its_history():
     text = sjs.system_blocks()[0]["text"]
     assert "15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR" in text
-    assert "`bar.past('volume', k)` for k = `right` down to 1" in text
+    # (2026-12-12, change B) the VWAP is the library's own, summed from the pivot bar's index
+    assert "`bar.ta.avwap(pivotIndex)`, `pivotIndex = bar.index - right`" in text
+    assert "`bar.past(src, k)` for k = `right` down to 1" in text
 
 
 def test_THE_CONTRACT_an_event_known_after_is_placed_back_on_its_own_bar():
