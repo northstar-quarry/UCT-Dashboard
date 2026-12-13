@@ -12,7 +12,7 @@
 // answers (`scriptColumns.js`'s memo is keyed on the bars' content).
 // ⛔ NEVER SILENT: every answer that left bars out carries its note (`scriptWindowNoteOf`).
 // (This module imports no sandbox: it is in the registry's graph, which a worker built as one file also imports.)
-import { columnErrors, withColumnErrors } from '../astColumns.js'
+import { columnErrors, withColumnErrors, otherSymbolReport, withOtherSymbolReport } from '../astColumns.js'
 import { runtimeObjectsOf, withRuntimeObjects } from '../runtime/runtimeObjects.js'
 import { SCRIPT_PAGE_BARS } from './scriptLimits.js'
 
@@ -69,6 +69,7 @@ export function onChartBars(cols, win, bars) {
   const errs = columnErrors(cols)
   if (Object.keys(errs).length) out = withColumnErrors(out, { ...errs })
   if (drawn) withRuntimeObjects(out, shifted(drawn, by))
+  withOtherSymbolReport(out, otherSymbolReport(cols))     // (2026-12-13) a read that had no data is still said
   Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t, win.length) }, enumerable: false })
   _widened.set(cols, { by, first: win[0], out })
   return out

@@ -47,6 +47,15 @@ SHAPE_GATE = "model:js-shape"
 ROUNDS_GATE = "converse:js-rounds"
 REFUSED_TOOL_USE_ID = "toolu_js_refused"
 
+#: ⭐⭐ (2026-12-13, path-69-to-99 rank 1) THE QUESTION A VAGUE NEW ASK GETS, as the formula lane asks it: one question,
+#: in the formula lane's own shape (read from its contract, never restated), under its own rule
+#: (`definition_conversation.unsettled_kind_rule`). One-lane sent every new build here, where neither existed, and five
+#: vague asks that had been asked a good question got a guessed build.
+CLARIFY_QUESTIONS = {"type": "array", "maxItems": 1, "items": dconv.patch_schema()["$defs"]["question"]}
+CLARIFY_RULE = "ASKING\n" + dconv.unsettled_kind_rule(
+    "set disposition clarify, send no source, and ask in `questions`", "`reply`")
+CLARIFY_GATE = "model:js-clarify"
+
 TOOL = {
     "name": TOOL_NAME,
     "description": "Return the member's indicator as one UCT JavaScript program, or say it cannot be built.",
@@ -54,8 +63,10 @@ TOOL = {
         "type": "object",
         "properties": {
             # ⭐⭐ (2026-12-04, frontier F077) `answer`: a question about the program changes nothing
-            "disposition": {"type": "string", "enum": ["script", "answer", "unsupported"],
-                            "description": ("script: the whole program that does what was asked. answer: the member "
+            "disposition": {"type": "string", "enum": ["script", "answer", "clarify", "unsupported"],
+                            "description": ("script: the whole program that does what was asked. clarify: a NEW "
+                                            "build the words do not settle (the rule A KIND OR A QUALITY IS NOT AN "
+                                            "INDICATOR): one question in `questions`, no source. answer: the member "
                                             "asked ABOUT the program (what a line does, whether it repaints, whether a "
                                             "setting can be changed later) and asked for NO change: answer in `reply` "
                                             "and send no source; the program stays exactly as it is, and a change the "
@@ -71,6 +82,8 @@ TOOL = {
                                       "another timeframe with look-ahead, and any ambiguity resolved. "
                                       + reply_voice.SCRIPT_REPLY_RULES + " " + reply_voice.EDIT_SHORT_RULE)},
             "name": {"type": "string", "description": "a short indicator name"},
+            # ⭐⭐ (2026-12-13) the formula lane's own question shape (`patchSchema.json` $defs.question), one at most
+            "questions": CLARIFY_QUESTIONS,
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
             # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
             "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
@@ -149,7 +162,8 @@ def system_blocks() -> List[Dict[str, Any]]:
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
             + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
-            + "\n\n" + capability_registry.prompt_text("js"))     # ⭐⭐ (2026-12-10) what each lane draws, generated
+            + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
+            + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -547,8 +561,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
         except quickjs.JSException as exc:
             return f"the program does not compile: {str(exc).splitlines()[0][:200]}", None
         # (2026-12-13, eval multi_timeframe-D004) a program that reads another symbol or timeframe is only compiled here,
-        # so its empty ``outputs`` reached the chart, which refused it: said here too, where ``mend_no_output`` can mend it
-        if _EMPTY_OUTPUTS.search(source):
+        # so a declared-empty ``outputs`` (read off its text, comments aside) is said here, where ``mend_no_output`` mends it
+        if _EMPTY_OUTPUTS.search(re.sub(r"//[^\n]*", "", source)):
             return NO_OUTPUT_PROBLEM, None
         return None, None
     bars = _probe_bars()
@@ -1561,6 +1575,52 @@ def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: s
     return messages + [{"role": "user", "content": f"{problem} Use the {TOOL_NAME} tool."}]
 
 
+#: a question where none may be asked (an edit, a picture turn) or with no question in it: build the first reading
+CLARIFY_REPAIR = ("[js:clarify] This turn is answered with a build, not a question: an edit, a picture, or no question "
+                  "with 2-4 concrete `choices` was given. Build the first reading and say in `reply` which one you built.")
+#: ⭐⭐ (2026-12-13, ambiguous_clarify-D006) a yes/no offer to build ("Want me to build ...?") where one question with concrete
+#: choices belongs: an explanation that ends in it answers no vague NEW ask
+YES_NO_OFFER = re.compile(r"\b(?:want\s+me\s+to|shall\s+I|should\s+I|would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to)\s+"
+                          r"(?:build|make|create|write|draw|add|go\s+ahead)\b[^?]*\?", re.I)
+YES_NO_REPAIR = ("[js:clarify] The member asked for an indicator, and the reply explains and asks a yes/no question instead of "
+                 "building or asking ONE question. If the words settle the build, build it. If they do not (the rule A KIND OR A "
+                 "QUALITY IS NOT AN INDICATOR), set disposition clarify and ask ONE question in `questions` with 2-4 `choices`, "
+                 "each a concrete build with its numbers, the FIRST the default you will build if they just say go.")
+
+
+def yes_no_offer(answer: Any, reply: str, message: Any, prior: Any = None, picture: Any = None) -> bool:
+    """A NEW ask (no program yet, no picture, not itself a question) answered with words and a yes/no offer to build."""
+    return (isinstance(answer, Mapping) and answer.get("disposition") == "answer" and not prior and not picture
+            and isinstance(message, str) and not message.strip().endswith("?") and bool(YES_NO_OFFER.search(reply or "")))
+
+
+def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revision: int,
+                   prior: Any = None, picture: Any = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-13) The JavaScript lane's QUESTION, in the formula lane's result shape (``turn: question``, an envelope
+    with ``disposition: clarify`` and its ``questions``, checked by that lane's own `_check_disposition`), or None when
+    none may be asked here: an edit of a program already built, a picture turn, or an answer with no valid question."""
+    if prior or picture:
+        return None
+    qs = answer.get("questions")
+    q = qs[0] if isinstance(qs, list) and len(qs) == 1 and isinstance(qs[0], Mapping) else None
+    text = q.get("text") if q else None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    choices = [c.strip()[:80] for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
+    if len(choices) < 2 or YES_NO_OFFER.search(text):
+        return None             # (2026-12-13, ambiguous_clarify-D006) the formula lane's shape: concrete choices, never yes/no
+    qid = q.get("id") if isinstance(q.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", q.get("id")) else "kind"
+    question = {"id": qid, "text": text.strip()[:300], **({"choices": choices} if choices else {})}
+    envelope = {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "clarify",
+                "questions": [question], "reply": reply}
+    try:
+        dconv._check_disposition(envelope, [])
+    except dconv._Refused:
+        return None
+    return {"ok": True, "disposition": "clarify", "reply": reply, "turn": "question", "envelope": envelope,
+            "answered_by": "assistant", "not_understood": [], "unavailable": [], "model": dc.MODEL}
+
+
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": reason or dc.REFUSALS.get(gate) or gate, **extra}
 
@@ -1755,6 +1815,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
+            if isinstance(answer, dict) and answer.get("disposition") == "clarify":
+                # ⭐⭐ (2026-12-13) a vague NEW ask: the one question, answered as the formula lane answers its own
+                asked = clarify_answer(answer, reply, contract_id, revision, prior=prior, picture=picture)
+                if asked is not None:
+                    trace["js"]["asked"] = True
+                    return {**asked, **extra()}
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer, CLARIFY_REPAIR)
+                    continue
+                return ship(*fallback) if fallback is not None else _refused(CLARIFY_GATE, None, **extra())
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
             # gets its repair while a call is left: the series, by id, and the order to build with it
             claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
@@ -1815,6 +1885,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             # ⭐⭐ (frontier F077) a question about the program changes nothing: whatever source an `answer` holds is dropped
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
+            if yes_no_offer(answer, reply, message, prior, picture) and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["yes_no_offer"] = True
+                messages = _with_repair(messages, tool_use_id, answer, YES_NO_REPAIR)
+                continue
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             listed = with_listed_reads(source)
             if listed != source:
