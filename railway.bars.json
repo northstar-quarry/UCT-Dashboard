@@ -79,6 +79,7 @@
       "api/services/bar_quarantine_cache.py",
       "api/services/bar_rollup.py",
       "api/services/bar_validation.py",
+      "api/services/bars_15m_from_5m.py",
       "api/services/bars_api_roles.py",
       "api/services/bars_boot_warm.py",
       "api/services/bars_bydate_index.py",
