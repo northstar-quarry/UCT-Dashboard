@@ -1416,7 +1416,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
-    out[0]["content"] += variant          # ⭐⭐ (2026-12-13, `door_best_of_2`) the second build's checklist framing
+    out[0]["content"] += variant          # ⭐⭐ (2026-12-13, `door_best_of_2`) an alternative framing (checklist / plan)
     out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
@@ -1567,11 +1567,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
+        # ⭐⭐ (2026-12-13, `door_best_of_2.framing`) DOOR_WRITER_FRAMING=plan|checklist: ONE framing for every new build
+        framed = door_best_of_2.framing() if not prior and not refused else None
+        if framed:
+            trace["js"]["framing"] = framed
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                             picture=picture)
+                             picture=picture,
+                             variant=door_best_of_2.variant_note(message, picture, framed) if framed else "")
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1684,14 +1689,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                             verified(source))
 
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
-        # ⭐⭐ (2026-12-13, `door_best_of_2`) A HARD NEW ASK IS BUILT TWICE AT ONCE, the second from a checklist framing, and the
-        # better build goes on through this loop as if it were the only one. ``pair_next``: the second build's label for
+        # ⭐⭐ (2026-12-13, `door_best_of_2`, OFF unless DOOR_BEST_OF_2=on) A HARD NEW ASK IS BUILT TWICE AT ONCE, the second
+        # in another framing (`second_framing`), and the better build goes on through this loop as if it were the only one. ``pair_next``: the second build's label for
         # the next call (None: one build). A build that fails its self-check gets the second reading beside its repair.
         best: Dict[str, Any] = {}
         pair_next: Optional[str] = None
         if door_best_of_2.enabled() and not prior and not refused:
             best["reasons"] = door_best_of_2.hard_reasons(message, picture=picture)
-            pair_next = door_best_of_2.CHECKLIST if best["reasons"] else None
+            pair_next = door_best_of_2.second_framing(framed) if best["reasons"] else None
         items = door_best_of_2.checklist(message) if best.get("reasons") is not None else []
         probe_lock = threading.Lock()
 
@@ -1747,18 +1752,20 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             calls.append({"input_tokens": i_, "output_tokens": o_, "cache_read_tokens": cr_, "cache_creation_tokens": cw_,
                           "usd": round(spent, 6), "js": True, "best_of_2": side.label})
 
-        def paired_call(first_messages: List[dict], first_label: str, request: Dict[str, Any]) -> Tuple[Any, ...]:
-            """Two builds at once: ``first_messages`` and a fresh checklist build. -> (msg, in, out, the winner's messages).
+        def paired_call(first_messages: List[dict], first_label: str, request: Dict[str, Any],
+                        second: str) -> Tuple[Any, ...]:
+            """Two builds at once: ``first_messages`` and a fresh build in the ``second`` framing.
+            -> (msg, in, out, the winner's messages).
             One build (``first_messages``) when both do not fit the member's allowance. Raises the first's error when both
             calls fail."""
             alt = _messages(message, chart, None, turns, prior, kept,
                             handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                             after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                            picture=picture, variant=door_best_of_2.variant_note(message, picture))
+                            picture=picture, variant=door_best_of_2.variant_note(message, picture, second))
             from api.services import definition_conversation as _dcp
             alt_request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcp.priced_messages(alt)}
-            record: Dict[str, Any] = {"reasons": best.get("reasons") or [], "pair": [first_label, door_best_of_2.CHECKLIST],
+            record: Dict[str, Any] = {"reasons": best.get("reasons") or [], "pair": [first_label, second],
                                       "at_attempt": extra_state["attempts"]}
             if not door_best_of_2.admits(user_id, cap_usd,
                                          [dict(request, model=dc.MODEL, max_tokens=dc.MAX_TOKENS),
@@ -1781,7 +1788,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     return got, score, src
                 return go
 
-            a, b, wall = door_best_of_2.run_pair(build(first_messages), build(alt), (first_label, door_best_of_2.CHECKLIST))
+            a, b, wall = door_best_of_2.run_pair(build(first_messages), build(alt), (first_label, second))
             sides = {a.label: a, b.label: b}
             scores = {s.label: (s.value[1] if s.value is not None else (-1, 0, 0.0)) for s in (a, b)}
             winner, why = door_best_of_2.choose(scores, [a.label, b.label])
@@ -1826,9 +1833,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 call_started = time.monotonic()
                 try:
                     if pair_next is not None:
-                        first_label = door_best_of_2.PLAIN if extra_state["attempts"] == 1 else door_best_of_2.REPAIR
-                        pair_next = None
-                        msg, in_tokens, out_tokens, messages = paired_call(messages, first_label, request)
+                        first_label = ((framed or door_best_of_2.PLAIN) if extra_state["attempts"] == 1
+                                       else door_best_of_2.REPAIR)
+                        second, pair_next = pair_next, None
+                        msg, in_tokens, out_tokens, messages = paired_call(messages, first_label, request, second)
                     else:
                         msg, in_tokens, out_tokens = _call_model(messages)
                 finally:
@@ -2049,7 +2057,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     # ⭐⭐ (2026-12-13, `door_best_of_2`) a NEW build that fails its self-check: its repair and a fresh
                     # checklist build run side by side, once a turn (not after a first call that was already a pair)
                     if best and "rounds" not in best and not prior:
-                        pair_next = door_best_of_2.CHECKLIST
+                        pair_next = door_best_of_2.second_framing(framed)
                         best["reasons"] = list(best.get("reasons") or []) + ["self_check_failed"]
                     verify_repaired = True
                     fallback = (answer, reply, source)

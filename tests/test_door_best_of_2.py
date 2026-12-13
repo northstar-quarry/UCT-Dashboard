@@ -24,7 +24,8 @@ EASY = "plot the 50 day moving average"
 
 @pytest.fixture(autouse=True)
 def _on(monkeypatch):
-    monkeypatch.setenv(b2.ENV, "")
+    monkeypatch.setenv(b2.ENV, "on")
+    monkeypatch.delenv(b2.FRAMING_ENV, raising=False)
 
 
 def _msg(answer):
@@ -46,7 +47,7 @@ def model(monkeypatch):
 
     def fake(messages):
         seen["messages"].append(messages)
-        alt = "[second reading]" in _text(messages)
+        alt = "[checklist]" in _text(messages)            # a plan-framed build answers from "plain"
         if seen["barrier"] is not None:
             seen["barrier"].wait()
         answer = seen["checklist" if alt else "plain"].pop(0)
@@ -118,11 +119,23 @@ def test_coverage_needs_the_asks_numbers_and_most_of_its_words():
     assert b2.coverage(items, "const length = 50; // iftrsi smoothing") == 0.0
 
 
-def test_the_kill_switch(monkeypatch):
-    assert b2.enabled()
-    for off in ("off", "0", "false", "No"):
+def test_off_by_default_and_on_only_by_opt_in(monkeypatch):
+    monkeypatch.delenv(b2.ENV, raising=False)
+    assert not b2.enabled()
+    for off in ("off", "0", "", "maybe"):
         monkeypatch.setenv(b2.ENV, off)
         assert not b2.enabled()
+    for on in ("on", "1", "TRUE", "yes"):
+        monkeypatch.setenv(b2.ENV, on)
+        assert b2.enabled()
+
+
+def test_the_single_framing_switch(monkeypatch):
+    for raw, want in (("", None), ("default", None), ("plan", b2.PLAN), ("Checklist", b2.CHECKLIST), ("x", None)):
+        monkeypatch.setenv(b2.FRAMING_ENV, raw)
+        assert b2.framing() == want
+    assert b2.second_framing(None) == b2.CHECKLIST and b2.second_framing(b2.CHECKLIST) == b2.PLAN
+    assert "[plan first]" in b2.variant_note("x y z", kind=b2.PLAN)
 
 
 # --- the turn ---------------------------------------------------------------------------------------------------
@@ -134,8 +147,8 @@ def test_an_easy_ask_is_one_build(model):
     assert r["ok"] and len(model["messages"]) == 1 and "best_of_2" not in trace["js"]
 
 
-def test_off_switch_makes_a_hard_ask_one_build(model, monkeypatch):
-    monkeypatch.setenv(b2.ENV, "off")
+def test_off_makes_a_hard_ask_one_build(model, monkeypatch):
+    monkeypatch.delenv(b2.ENV, raising=False)
     model["plain"].append(_script(GOOD))
     assert _turn(HARD)["ok"] and len(model["messages"]) == 1
 
@@ -256,3 +269,32 @@ def test_the_judge_reads_its_pick(monkeypatch):
     got = b2.judge("ask", None, GOOD, GOOD_B, user_id="u1", cap_usd=3.0)
     assert got["winner"] == "B" and got["usd"] == 0.003
     assert "Program A" in sent["messages"][0]["content"] and sent["max_tokens"] == b2.JUDGE_MAX_TOKENS
+
+
+@pytest.mark.parametrize("kind, marker", [(b2.CHECKLIST, "[checklist]"), (b2.PLAN, "[plan first]")])
+def test_one_framing_alone_is_one_build_with_that_framing(model, monkeypatch, kind, marker):
+    monkeypatch.delenv(b2.ENV, raising=False)
+    monkeypatch.setenv(b2.FRAMING_ENV, kind)
+    model["plain" if kind == b2.PLAN else "checklist"].append(_script(GOOD))
+    trace = {}
+    r = _turn(HARD, trace=trace)
+    assert r["ok"] and len(model["messages"]) == 1 and marker in _text(model["messages"][0])
+    assert trace["js"]["framing"] == kind and "best_of_2" not in trace["js"]
+
+
+def test_a_framing_never_touches_an_edit(model, monkeypatch):
+    monkeypatch.delenv(b2.ENV, raising=False)
+    monkeypatch.setenv(b2.FRAMING_ENV, b2.PLAN)
+    model["plain"].append(_script(GOOD_B))
+    _turn("make it 20", prior={"source": GOOD, "name": "x"})
+    assert "[plan first]" not in _text(model["messages"][0])
+
+
+def test_with_a_framing_on_the_pair_tries_the_other_framing(model, monkeypatch):
+    monkeypatch.setenv(b2.FRAMING_ENV, b2.CHECKLIST)       # the first build is the checklist, the second the plan
+    model["checklist"].append(_script(BROKEN))
+    model["plain"].append(_script(GOOD))                   # the plan build (no [checklist] marker) answers from "plain"
+    trace = {}
+    assert _turn(HARD, trace=trace)["script"]["source"] == GOOD
+    rec = trace["js"]["best_of_2"]["rounds"][0]
+    assert rec["pair"] == [b2.CHECKLIST, b2.PLAN] and rec["winner"] == b2.PLAN

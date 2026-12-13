@@ -3,8 +3,14 @@ one" at about double cost for those requests). Failure study: deepvue-indicator-
 logic in a known construction) and M8 (a member's picture read wrongly): the writer's FIRST reading of a hard ask is the
 one that ships, and a second, differently framed reading is often right where the first is not.
 
-⭐ ON BY DEFAULT (owner, 2026-12-13: everything ships live pre-launch). ⛔ THE KILL SWITCH: ``DOOR_BEST_OF_2=off`` (also
-``0`` / ``false`` / ``no``), read on EVERY turn, so it needs no deploy; the eval rig compares on and off on one commit.
+⛔ OFF BY DEFAULT (owner ruling 2026-12-12 rejected build-twice-keep-best; nothing doubles a build in production until
+the owner rules again). ``DOOR_BEST_OF_2=on`` (also ``1`` / ``true`` / ``yes``) opts in, read on EVERY turn, so the eval
+rig compares on and off on one commit with no code change.
+
+ONE FRAMING ALONE (`framing`): ``DOOR_WRITER_FRAMING=plan|checklist|default`` gives EVERY new build ONE alternative framing,
+single build, same cost: ``checklist`` (the ask as its parts, `variant_note`) or ``plan`` (the program opens with a plan of
+its parts, `PLAN_NOTE`). Unset / ``default``: the writer's prompt as before. So the eval can test whether one framing alone
+beats default without doubling cost.
 
 WHAT IS HARD (`hard_reasons`, no model call): a NEW build (never an edit, never a repair round) whose ask carries a
 member picture, is long (`LONG_WORDS`), has several parts (`PARTS_MIN` checklist items), or names a state machine, a
@@ -41,7 +47,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 logger = logging.getLogger(__name__)
 
 ENV = "DOOR_BEST_OF_2"
-OFF_VALUES = frozenset({"off", "0", "false", "no"})
+ON_VALUES = frozenset({"on", "1", "true", "yes"})
+FRAMING_ENV = "DOOR_WRITER_FRAMING"
 #: an ask at least this long (words) is hard
 LONG_WORDS = 60
 #: an ask of at least this many checklist parts is hard
@@ -54,16 +61,31 @@ JUDGE_MAX_TOKENS = 400
 JUDGE_SOURCE_CHARS = 12000
 #: two passing programs this similar (character ratio) are the same build: the first wins with no judge
 SAME_RATIO = 0.9
-PLAIN, CHECKLIST, REPAIR = "plain", "checklist", "repair"
+PLAIN, CHECKLIST, PLAN, REPAIR = "plain", "checklist", "plan", "repair"
+FRAMINGS = (CHECKLIST, PLAN)
 STATS: Dict[str, int] = {"pairs": 0, "no_room": 0, "judged": 0, "judge_fallback": 0}
 
 
 def enabled() -> bool:
-    """On unless ``DOOR_BEST_OF_2`` is an off value. Read per turn. Never raises (off on an error)."""
+    """Off unless ``DOOR_BEST_OF_2`` is an on value. Read per turn. Never raises (off on an error)."""
     try:
-        return (os.environ.get(ENV) or "").strip().lower() not in OFF_VALUES
+        return (os.environ.get(ENV) or "").strip().lower() in ON_VALUES
     except Exception:                                   # noqa: BLE001
         return False
+
+
+def framing() -> Optional[str]:
+    """The ONE framing every new build gets (``DOOR_WRITER_FRAMING``): "checklist", "plan", or None (default). Never raises."""
+    try:
+        raw = (os.environ.get(FRAMING_ENV) or "").strip().lower()
+        return raw if raw in FRAMINGS else None
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def second_framing(first: Optional[str]) -> str:
+    """The best-of-two second build's framing: the checklist, or the plan when the first build already has the checklist."""
+    return PLAN if first == CHECKLIST else CHECKLIST
 
 
 _HARD_RX: Sequence[Tuple[str, "re.Pattern[str]"]] = (
@@ -118,22 +140,34 @@ def checklist(message: Any) -> List[str]:
 
 
 CHECKLIST_NOTE = (
-    "\n\n[second reading] Build THIS ask to a checklist. The member's ask, part by part:\n{items}\n"
+    "\n\n[checklist] Build THIS ask to a checklist. The member's ask, part by part:\n{items}\n"
     "Every part is built in the program, never offered for later. Compute exactly what each part asks: never a "
     "precomputed series or a simpler stand-in in its place; a rule's anchor, start and reset exactly as stated; a "
     "divergence from pivots found on BOTH series; every condition the part names (a volume test included); a number the "
     "member gives is the default, never a house default.")
 PICTURE_NOTE = (
-    "\n[second reading, picture] Read the member's picture before writing: every visible part (each line, band, fill, "
+    "\n[picture, part by part] Read the member's picture before writing: every visible part (each line, band, fill, "
     "marker, label, box, table and pane), every number in its legend or settings, and the rule each part follows (when "
     "a marker appears, where a line starts and ends, what a colour means). The picture's legend numbers and visible "
     "parts beat house defaults; build each of them.")
 
 
-def variant_note(message: Any, picture: Any = None) -> str:
-    """The second build's framing: the ask as a checklist (and, with a picture, the picture read part by part)."""
-    items = checklist(message) or [re.sub(r"\s+", " ", str(message or "")).strip()[:ITEM_CHARS]]
-    note = CHECKLIST_NOTE.format(items="\n".join(f"{i + 1}. {x}" for i, x in enumerate(items)))
+PLAN_NOTE = (
+    "\n\n[plan first] Before any code, open the program's source with a short comment block that PLANS it: one line per "
+    "part of the member's ask (or of the picture), saying what that part computes, from which series, with which "
+    "numbers, and when it starts, resets or ends. Then write the code to that plan, every planned part built. Compute "
+    "exactly what was asked, never a precomputed series or a simpler stand-in; a divergence from pivots found on BOTH "
+    "series; a number the member gives is the default, never a house default.")
+
+
+def variant_note(message: Any, picture: Any = None, kind: str = CHECKLIST) -> str:
+    """A build's alternative framing: ``checklist`` (the ask as its parts) or ``plan`` (the program opens with its plan);
+    with a picture, the picture read part by part."""
+    if kind == PLAN:
+        note = PLAN_NOTE
+    else:
+        items = checklist(message) or [re.sub(r"\s+", " ", str(message or "")).strip()[:ITEM_CHARS]]
+        note = CHECKLIST_NOTE.format(items="\n".join(f"{i + 1}. {x}" for i, x in enumerate(items)))
     return note + (PICTURE_NOTE if picture else "")
 
 
@@ -354,9 +388,11 @@ def judge(message: str, picture: Any, a: str, b: str, *, user_id: Any, cap_usd: 
         if not worker.is_alive():
             out["usd"] = side.ctx.run(dc.charge_unreported, side.error, user_id, market_date, dc.MODEL,
                                       JUDGE_MAX_TOKENS, request)
-        else:   # still running: charged its worst case now, as a call that reported nothing
-            out["usd"] = side.ctx.run(dc.charge_unreported, None, user_id, market_date, dc.MODEL,
-                                      JUDGE_MAX_TOKENS, request)
+        else:   # still running (its context is still entered): its worst case now, at the fast price when fast mode
+            from api.services import door_speed     # may have sent it fast (a cap is never under-counted)
+            model = (door_speed.fast_name(dc.MODEL) if door_speed.active() and door_speed.runs_fast(dc.MODEL)
+                     else dc.MODEL)
+            out["usd"] = dc.charge_unreported(None, user_id, market_date, model, JUDGE_MAX_TOKENS, request)
         return out
     msg = side.value
     try:

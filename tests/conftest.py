@@ -170,10 +170,11 @@ def _workspace_prune_inline(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _door_best_of_2_off(monkeypatch):
-    """Best of two builds for a hard ask (`door_best_of_2`) is ON in production; the suite runs one build, exactly as
-    before, because door tests script their model answers call by call (a second parallel build would take the next
-    one). tests/test_door_best_of_2.py turns it on for itself."""
-    monkeypatch.setenv("DOOR_BEST_OF_2", "off")
+    """Best of two builds (`DOOR_BEST_OF_2`) and the single writer framing (`DOOR_WRITER_FRAMING`) are opt-in switches; the
+    suite runs the default door whatever the shell sets, because door tests script their model answers call by call (a
+    second parallel build would take the next one). tests/test_door_best_of_2.py turns them on for itself."""
+    monkeypatch.delenv("DOOR_BEST_OF_2", raising=False)
+    monkeypatch.delenv("DOOR_WRITER_FRAMING", raising=False)
 
 
 @pytest.fixture(autouse=True)
