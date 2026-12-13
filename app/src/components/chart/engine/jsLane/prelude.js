@@ -92,7 +92,7 @@ function __declList(v, what) {
 }
 // ⭐⭐ (2026-12-13, rank 4) A SYMBOL SETTING ({ type: 'symbol', default: 'QQQ', label: 'Benchmark' }) IS A READ: its value
 // (the member's choice, else its default) joins the declared symbols, so bar.symbol(bar.input.<key>) reads it. The host
-// fetched it too (`scriptReads.js::scriptDocumentAt`, `alert_user_series.script_document_at`).
+// fetched it too (scriptReads.js::scriptDocumentAt, alert_user_series.script_document_at).
 function __inputSymbols(decl, vals) {
   var out = [];
   for (var k in decl || {}) {

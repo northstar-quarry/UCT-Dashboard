@@ -222,7 +222,7 @@ def with_benchmark_setting(source: Any) -> Any:
         return source
     bench = ticker in relative_symbols(source)
     key = next((k for k in (("benchmark", "vsSymbol") if bench else ("symbol", "otherSymbol"))
-                if not re.search(r"\b" + k + r"\b", source)), None)
+                if not re.search(r"\binput\s*\.\s*" + k + r"\b|\b" + k + r"\s*:", source)), None)
     if key is None:
         return source
     spec = f"{key}: {{ type: 'symbol', default: '{ticker}', label: '{'Benchmark' if bench else 'Symbol'}' }}, "

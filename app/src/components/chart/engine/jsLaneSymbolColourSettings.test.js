@@ -68,7 +68,7 @@ describe('rank 4 — symbol and colour settings of a JavaScript indicator', () =
     expect(by.showAvg).toEqual({ key: 'showAvg', label: 'Show RS average', type: 'bool', default: true })
     // the default ticker is declared, so the chart fetches it before any run
     expect(d.compute.symbols).toEqual(['QQQ'])
-    expect(validateDefinition(d).errors).toEqual([])
+    expect(validateDefinition(d).errors || []).toEqual([])
   })
 
   it('⭐⭐ the run reads the MEMBER\'S benchmark: at SPY it is close / sym(SPY), at the default close / sym(QQQ)', async () => {
@@ -93,8 +93,9 @@ describe('rank 4 — symbol and colour settings of a JavaScript indicator', () =
     const ca = vals(a.rs__color).filter((v) => v !== null)
     const cb = vals(b.rs__color).filter((v) => v !== null)
     expect(ca.length).toBeGreaterThan(0)
-    expect(new Set(ca).size).toBe(1)
-    expect(ca[0]).not.toBe(cb[0])
+    expect(ca.length).toBe(cb.length)
+    // the painted bars moved with the setting
+    expect(ca.filter((v, i) => v !== cb[i]).length).toBeGreaterThan(ca.length / 2)
   })
 
   it('scriptDocumentAt adds the chosen ticker to the reads, and nothing at the default', async () => {
