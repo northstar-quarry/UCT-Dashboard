@@ -37,6 +37,11 @@ export const CHEAPEST_MEASURED_STEP_NS = 18.5
  *  `hostLaneCost.test.js` holds it to the two numbers it comes from. */
 export const HOST_RECURRENCE_STEP_BUDGET = Math.floor((LONG_TASK_MS * 1e6) / CHEAPEST_MEASURED_STEP_NS)
 
+/** ⭐ (2026-12-12) The most recurrence steps ONE request may ask of the page's own thread, whatever this tab has measured: the
+ *  engine's ceiling until that day (`interpret.js::MAX_RECURRENCE_STEPS`, re-derived then to the deepest chart at the
+ *  longest warm-up). What lies between the two is the worker's: the page takes on nothing it did not before. */
+export const MAIN_THREAD_RECURRENCE_STEPS = 12000000
+
 /** The trees a host document computes, as one value: a recurrence two plots share is computed once
  *  (the document's trees share one pass memo, `astColumns.js::crossMemo`), so it is counted once. */
 function computedTrees(def) {

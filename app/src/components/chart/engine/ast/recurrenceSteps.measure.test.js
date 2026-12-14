@@ -159,8 +159,11 @@ describe('⭐⭐ the deepest recurrence any real script declares', () => {
     // have landed at 8,000,000 with nothing left bounded above it.
     const grammarMax = Math.max(...Object.values(DEPTH)) * DEFAULT_BUDGET.maxLookback
     expect(grammarMax).toBe(30_720_000)
-    expect(grammarMax).toBeGreaterThan(MAX_RECURRENCE_STEPS)
-    expect(grammarMax / MAX_RECURRENCE_STEPS).toBeGreaterThanOrEqual(2)
+    // ⭐⭐ (2026-12-12) R-Q's "the grammar's own maximum must refuse" would be superseded: OWNER APPROVAL PENDING (canary
+    // session_seasonal-006: an indicator drawn on the first bars was refused when the older ones loaded). It was a time
+    // bound; a step costs at least 3.5 times less now, so that maximum on the deepest chart is computed, off the page's
+    // thread. The guard is one bar past it.
+    expect(MAX_RECURRENCE_STEPS).toBe(grammarMax)
     // ⚠️ AND THE SWEEP LANE IS BOUNDED BY ITS OWN BAR COUNT, NOT BY THIS. It
     // fetches `min(5000, max(400, lookback + 400))`, so at the same 960 warm-up
     // it reads 1,360 bars — 1,305,600 steps, measured at 416 ms in Python and
@@ -196,7 +199,8 @@ describe('⭐⭐ the deepest recurrence any real script declares', () => {
     // ⭐ The shape at the grammar's own maximum, driven directly so the
     // arithmetic is what is under test. 13,000 bars is just past the daily
     // backfill target, so this is reachable rather than hypothetical.
-    const deep = Array.from({ length: 13000 }, (_, i) => bars[i % SHORT_BARS])
+    // (2026-12-12) one bar past the deepest chart: see the derivation above
+    const deep = Array.from({ length: 32001 }, (_, i) => bars[i % SHORT_BARS])
     let msg = ''
     try {
       interpret({
