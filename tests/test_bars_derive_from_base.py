@@ -563,8 +563,7 @@ def test_the_hook_reads_one_row_and_only_indexed_ranges(sq):
 def _plans(keysets, spans):
     out = []
     for ks in keysets:
-        revs: dict = {}
-        out.append((bars_fetch.plan_rederive("AZO", fifteen=ks, now=ts(15, 50)), revs))
+        out.append((bars_fetch.plan_rederive("AZO", fifteen=ks, now=ts(15, 50)), None))
     for lo, hi, ins in spans:
         out.append((bars_fetch.plan_rederive("AZO", lo=lo, hi=hi, insert=ins, now=ts(15, 50)), None))
     return out
@@ -599,12 +598,19 @@ def test_the_one_row_read_plans_what_the_row_by_row_read_plans(sq, monkeypatch):
     together, _c = bars_fetch.plan_rederive("AZO", fifteen=far)
     alone = [bars_fetch.plan_rederive("AZO", fifteen=[k])[0] for k in far]
     assert {tf: sorted(together[tf]) for tf in TFS} == {tf: sorted(alone[0][tf] + alone[1][tf]) for tf in TFS}
-    # a price stored as TEXT cannot travel in the one row: that plan is read row by row, and plans the same
-    bs._conn().execute("UPDATE ohlcv SET l='77.5' WHERE ticker='AZO' AND tf='5' AND ts=?", (X + 300,))
-    bs._conn().commit()
-    got = bars_fetch.plan_rederive("AZO", fifteen=[X])
-    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")
-    assert got == bars_fetch.plan_rederive("AZO", fifteen=[X])
+    # a value the one row cannot carry exactly (a TEXT or BLOB: a quote in the block) is read row by row
+    with pytest.raises(bars_fetch._NotPlain):
+        bars_fetch._sql_rows("1,'7',1.0,1.0,1.0,5")
+    assert bars_fetch._sql_rows("2,1.5,NULL,1.0e+16,7,5;1,0.1,2.0,1.0,1.0,-3") == {
+        1: (1, 0.1, 2.0, 1.0, 1.0, -3), 2: (2, 1.5, None, 1e16, 7, 5)}
+    rows_read = []
+    real_rows = bars_fetch._derive_read_rows
+
+    def not_plain(*a):
+        raise bars_fetch._NotPlain
+    monkeypatch.setattr(bars_fetch, "_derive_read_one", not_plain)
+    monkeypatch.setattr(bars_fetch, "_derive_read_rows", lambda *a: rows_read.append(1) or real_rows(*a))
+    assert bars_fetch.plan_rederive("AZO", fifteen=[X], now=ts(15, 50)) == rows[0][0] and rows_read == [1]
 
 
 def test_a_base_written_between_the_plan_and_its_write_is_planned_again(sq, monkeypatch):
