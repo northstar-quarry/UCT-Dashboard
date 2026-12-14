@@ -86,6 +86,7 @@ More output types, each drawn by the chart:
 `pane` is where the indicator draws by default: its outputs AND its drawings (labels, boxes, lines, tables), on that
 pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the candles
 belong on `'price'`; an oscillator (RSI, a 0 to 100 reading) belongs in `'own'`, a pane below, on its own scale.
+ANOTHER SYMBOL ON THE CANDLES is on another price scale (an ETF at 70 beside a stock at 400), so rebase it to meet the chart's close at an anchor NEAR THE END: the bar `bar.index === bar.count - 252` (about a year; a `date` setting when the member names a start), factor = `bar.close` / its close on that bar, and nothing drawn before the anchor. A factor fixed on the first loaded bar (years back) drifts far from today's price, so the line sits off the visible scale and the member sees nothing. For the whole history, draw the ratio or the percent change in its own pane instead.
 
 ONE OUTPUT CAN NAME ITS OWN PANE, so ONE indicator builds a request that needs both (TradingView's `force_overlay`):
 `pane: 'price'` on an output draws it on the candles, `pane: 'own'` in the indicator's pane below, and `'own2'`,
