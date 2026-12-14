@@ -22,7 +22,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   prepareErrorWhy: () => st.errWhy,
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
-  newestBarWhy: () => st.newestWhy ?? 'no-proof',
+  newestBarWhy: () => (st.newestWhy === 'none' ? null : st.newestWhy ?? 'no-proof'),   // ('none': no refusal, null)
   heldRows: () => st.rows ?? 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
@@ -114,7 +114,7 @@ describe('the switch records whether the device painted it', () => {
     expect(await hung({})).toEqual([['hang', 'behind:no-proof']])
     expect(await hung({ rows: 468 })).toEqual([['hang', 'short:468/600']])
     // (2026-12-14) a reported short copy of this page's answer is shown at REPORTED_HOLD_MAX_MS, and the record says so
-    expect(await hung({ rows: 468, newestWhy: null })).toEqual([['authoritative', 'released:short:468/600']])
+    expect(await hung({ rows: 468, newestWhy: 'none' })).toEqual([['authoritative', 'released:short:468/600']])
     expect(await hung({ prepared: null })).toEqual([['hang', 'unreported']])
     expect(await hung({ displayable: true, verdict: { paints: true, reason: 'paints', held: 'device' } }), 'CONTROL: a switch that was not forced').toEqual([[null, null]])
   })

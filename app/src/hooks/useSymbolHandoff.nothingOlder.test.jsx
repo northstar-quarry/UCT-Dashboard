@@ -241,7 +241,7 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
 describe('(2026-12-14) a reported prepare holds a short or opening copy at most REPORTED_HOLD_MAX_MS', () => {
   const rep = (over = {}) => Object.assign(st, { prepared: 'current', shows: true, rows: 5, why: null, ...over })
   const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
-  it('R1 short of the view, this page's answer (DIRT 60m extended: 5 rows): shown at the bound', async () => {
+  it("R1 short of the view, this page's answer (DIRT 60m extended: 5 rows): shown at the bound", async () => {
     rep()
     const { result } = switchTo('DIRT')
     await wait(REPORTED_HOLD_MAX_MS - 60)
@@ -249,7 +249,7 @@ describe('(2026-12-14) a reported prepare holds a short or opening copy at most 
     await wait(120)
     expect(result.current, 'held to the 4 s hang guard').toBe('DIRT')
   })
-  it('R2 covering the view, only the session's opening bar missing (behind:open, 04:00:29 ET): shown at the bound', async () => {
+  it("R2 covering the view, only the session's opening bar missing (behind:open, 04:00:29 ET): shown at the bound", async () => {
     rep({ prepared: 'updating', shows: false, rows: 1005, why: 'open' })
     const { result } = switchTo('MOG-B')
     await wait(REPORTED_HOLD_MAX_MS - 60)
@@ -270,7 +270,7 @@ describe('(2026-12-14) a reported prepare holds a short or opening copy at most 
       h.unmount()
     }
   })
-  it('R4 CONTROL not this page's answer (a saved, lake or device copy): held', async () => {
+  it("R4 CONTROL not this page's answer (a saved, lake or device copy): held", async () => {
     rep({ answered: false })
     const { result } = switchTo('DIRT')
     await wait(HANDOFF_HANG_MS - 200)
