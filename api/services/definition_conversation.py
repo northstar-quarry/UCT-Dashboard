@@ -1823,7 +1823,10 @@ def unsettled_kind_rule(ask: str = "set disposition clarify, `ops: []`, and ask"
     "tight\", \"the good breakouts\", \"strong stocks\", \"the Webby thing\"), and no indicator, rule or number that picks "
     "one, is REQUIRED information when the builds traders mean by those words DRAW DIFFERENT THINGS (ROC, RSI, MACD or "
     "relative momentum; tight closes, a narrow range or a low ATR%; a breakout on volume, from a long base or with RS "
-    "at a high). Do not pick one and build it: " + ask + " ONE short question with 2-4 "
+    "at a high). So is a VAGUE THING TO DRAW: \"key levels\", \"draw the base\", \"support and resistance\" with no rule "
+    "that picks them (key levels may be the prior day's high and low, round numbers or the volume point of control; a "
+    "base may be a flat base, a cup or a range of N weeks), and the choices are the readings traders mean most often, "
+    "the plainest first. Do not pick one and build it: " + ask + " ONE short question with 2-4 "
     "`choices`, each a concrete build with its numbers (\"ROC over 63 bars\", \"RSI 14\"), the FIRST being the one you "
     "would build by default, and say in `reply` that you will build that one if they just say go. This is NOT for a "
     "named indicator or setup that has a standard definition (MFI, a TTM squeeze, a pocket pivot, a stalling day: build "
@@ -17952,6 +17955,50 @@ def _whole_request(words: str, said: set, its_names: set) -> bool:
     return shared < 2 or 2 * shared < len(its_names)
 
 
+#: ⭐⭐ (2026-12-13, set d long_conversation-D001 "mark on the price chart when it crosses up through 20", after a Williams %R)
+#: "it" as the subject of a condition on a series: "when it crosses", "if it goes above", "once it's below"
+_IT_DOES = re.compile(r"\b(?:when|whenever|if|once|where|while|each\s+time|every\s+time|as\s+soon\s+as)\s+it(?:'s|\s+is|\s+was)?\s+"
+                      r"(?:cross|go|rise|fall|drop|turn|hit|reach|break|move|flip|tick|get|stay|leave|enter|bounce|dip|climb|"
+                      r"close|above|below|over|under|back|out|in|at|exceed|top|bottom|peak|trough|make|print|tag|touch)", re.I)
+
+
+_INTRODUCES = re.compile(r"\b(?:add|build|create|make|show|plot|draw|overlay|calculate|compute|give|get|chart|use)\s+(?:me\s+)?"
+                         r"(?:an?|the|some|my)\s+((?:[\w%/.'-]+\s*){1,5})", re.I)
+_PART_ONLY = frozenset("""dot dots marker markers arrow arrows label labels triangle triangles shape shapes circle circles star stars flag
+    flags box boxes line lines colour color colours colors background highlight mark marks sign signs signal signals cross crosses
+    tick ticks letter text note alert alerts symbol symbols diamond diamonds square squares green red blue yellow orange purple white
+    black grey gray teal small big large tiny little thin thick dashed dotted solid bright faint up down bullish bearish buy sell""".split())
+_STOPS_PHRASE = frozenset("on at under above below to in for when whenever if and with near over beside of".split())
+
+
+def _introduces_a_thing(before: str) -> bool:
+    """Do these words bring in something new for a later "it" to stand for ("add an RSI", "show me a 50 day average of
+    volume")? A mark of the script's own ("put a green dot", "add a line") brings in nothing."""
+    for m in _INTRODUCES.finditer(before):
+        head = []
+        for w in m.group(1).split():
+            if w.lower() in _STOPS_PHRASE:
+                break
+            head.append(w.lower().strip(".,"))
+        if head and any(w not in _PART_ONLY for w in head):
+            return True
+    return False
+
+
+def _it_is_the_script(words: str, chart: Any = None, can_add: Any = frozenset()) -> bool:
+    """Does a condition's "it" stand for the script on screen? Its subject pronoun has nothing before it in the sentence
+    to stand for: no indicator named there ("add an RSI and mark when it crosses 30" means the RSI, a new one). Then the
+    words ask to change the script that the member is looking at. Never raises (False)."""
+    try:
+        m = _IT_DOES.search(words)
+        if not m:
+            return False
+        before = words[:m.start()]
+        return not (_AN_INDICATOR.search(before) or _names_another_indicator(before, chart, can_add) or _introduces_a_thing(before))
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -17976,7 +18023,11 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
                   or bool(_ALERT_OPEN.match(words)))
         if _BARE_SETTING.match(words) or undo_ask(words) or (_CORRECTS.search(words) and len(words.split()) <= 5):
             return CARRIED_EDIT
-        if _RECREATES.match(words) or _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
+        if _RECREATES.match(words):
+            return CARRIED_NEW
+        if _it_is_the_script(words, chart, can_add):
+            return CARRIED_EDIT
+        if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
             return CARRIED_NEW

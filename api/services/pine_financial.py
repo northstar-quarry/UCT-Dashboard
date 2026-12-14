@@ -297,9 +297,20 @@ def options_points_of(iv_doc: Optional[dict]) -> list[dict]:
 _IV_STALE_DAYS = 5
 
 
-def options_field(block: dict, iv_doc: Optional[dict]) -> dict:
-    """One options field's block (``build_fields``): ``ok`` from its first value, ``none`` when the log holds nothing."""
+#: ⭐ (2026-12-13, set d volatility_regime-D006) THE ATM IV IS SERVED IN PERCENT (24 means 24%), as its catalog unit
+#: (`pineDataCatalog.json` UCT_ATM_IV ``unit: percent``) and every percent field of this door is served
+#: (`fundamentals_pit.catalog.PERCENT_SERIES`). The options log keeps the vendor's fraction (``research.iv_history``:
+#: 0.01 is 1%), and it was served as that fraction, so "implied minus realised volatility" read 0.24 - 24 and was never
+#: positive. The straddle (``straddle_field``) is already a percent of the price and is not scaled.
+ATM_IV_SERVED_SCALE = 100.0
+
+
+def options_field(block: dict, iv_doc: Optional[dict], scale: float = 1.0) -> dict:
+    """One options field's block (``build_fields``): ``ok`` from its first value, ``none`` when the log holds nothing.
+    ``scale`` multiplies each reading (the ATM IV's fraction -> percent, ``ATM_IV_SERVED_SCALE``)."""
     pts = options_points_of(iv_doc)
+    if scale != 1.0:
+        pts = [{**p, "v": p["v"] * scale} if p["v"] is not None else p for p in pts]
     first = next((p for p in pts if p["v"] is not None), None)
     if first is None:
         return {**block, "state": "none", "points": [], "knownFrom": None,
@@ -468,7 +479,7 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
         block = {"id": spec["id"], "period": spec["period"], "series": spec["series"], "unit": spec["unit"]}
         if spec.get("store") == "iv_history":
             # ⭐⭐ E106 Unit 3 -- the options log, not the filings store (``options_points_of``)
-            out[key] = options_field(block, store.get("iv"))
+            out[key] = options_field(block, store.get("iv"), scale=ATM_IV_SERVED_SCALE)
             continue
         if spec.get("store") == "options_straddle":
             # ⭐⭐ E106 Unit 3c -- the options log's front ATM straddle, as a percent of the price (``straddle_field``)

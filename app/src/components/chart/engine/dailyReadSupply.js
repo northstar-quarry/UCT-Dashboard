@@ -125,6 +125,28 @@ const serialOf = (bars) => {
 const usableEntry = (entry) => !!entry && entry.status === SOURCE_STATUS.AVAILABLE && Array.isArray(entry.bars)
   && entry.bars.length > 0 && frameBarsUsable(entry.bars, 'D')
 
+/** ⭐⭐ (2026-12-13, set d multi_timeframe-D007) `bar.intrabars('D')` ON A WEEKLY OR MONTHLY CHART: a JavaScript indicator
+ *  declaring the timeframe 'D' there reads the days INSIDE each bar, so it needs the chart symbol's daily bars (fetched
+ *  by `useCalcFrames` on the same window ladder, `frameKey('D', sym)`). `[]` for any other document or chart. */
+export function scriptIntrabarNeeds(def, sym, chartTf) {
+  if (!sym || (chartTf !== 'W' && chartTf !== 'M')) return []
+  const c = def && def.compute
+  if (!c || c.kind !== 'script' || !Array.isArray(c.timeframes)) return []
+  return c.timeframes.some((t) => String(t).trim().toUpperCase() === 'D') ? [String(sym).toUpperCase()] : []
+}
+
+/** The daily bars `bar.intrabars('D')` reads on this chart: `{bars, sig}`, `{pending: true}` while they load, or null when
+ *  the document reads none here. Bars the store does not hold (no data, an error, denied) are handed as none: each bar
+ *  then reads an empty list, never a wait that does not end. */
+export function scriptIntrabarSupplyFor(def, frames, sym, chartTf) {
+  const needs = scriptIntrabarNeeds(def, sym, chartTf)
+  if (!needs.length) return null
+  const own = frames && typeof frames.get === 'function' ? frames.get(frameKey('D', needs[0])) : null
+  if (usableEntry(own)) return { bars: own.bars, sig: `${needs[0]}#${serialOf(own.bars)}` }
+  if (!own || own.status === SOURCE_STATUS.LOADING || own.status === SOURCE_STATUS.AVAILABLE) return { pending: true }
+  return { bars: [], sig: `${needs[0]}#none:${own.status}` }
+}
+
 /**
  * The supply a daily read is computed with on this chart, or null when the document, as the binding at `inputs` draws
  * it, reads none (or the chart is not below a day, where the interpreter refuses the read by name).

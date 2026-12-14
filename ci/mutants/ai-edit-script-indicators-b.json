@@ -277,8 +277,8 @@
    "id": "AE-FU1",
    "mutant": "a whole request typed after a script rewrites that script",
    "file": "api/services/definition_conversation.py",
-   "from": "        if _RECREATES.match(words) or _whole_request(words, said, its_names) or ",
-   "to": "        if _RECREATES.match(words) or ",
+   "from": "        if _whole_request(words, said, its_names) or ",
+   "to": "        if ",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "whole_request_after_a_script"
   },
@@ -313,8 +313,8 @@
    "id": "AE-FU5",
    "mutant": "a picture to recreate rewrites the script on screen",
    "file": "api/services/definition_conversation.py",
-   "from": "        if _RECREATES.match(words) or ",
-   "to": "        if ",
+   "from": "        if _RECREATES.match(words):\n",
+   "to": "        if False:\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "another_indicator_shown"
   },

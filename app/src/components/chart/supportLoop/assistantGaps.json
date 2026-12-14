@@ -265,13 +265,10 @@
    "kind": "language",
    "cannot": "A user-defined method",
    "source": "//@version=5\nindicator(\"probe\")\nmethod double(float x) => x * 2\nplot(close.double(), \"double\")\n",
-   "runs": false,
-   "lane": "host",
-   "state": "not-yet",
-   "headline": "Not yet: A TradingView built-in we do not compute yet",
-   "guard": "pine:builtin",
-   "family": "builtin",
-   "why": "this Pine built-in names something the engine grammar does not hold — `close.double`"
+   "runs": true,
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 1 note"
   },
   {
    "id": "input-text-area",

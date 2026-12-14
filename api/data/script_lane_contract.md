@@ -18,7 +18,7 @@ indicator({
   },
   data: [],                           // UCT data reads this script uses (ids from the list in the request), or []
   symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
-  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), or []
+  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), 'D' for bar.intrabars, or []
   outputs: {                          // every key compute() returns, declared here
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     sig:  { type: 'line', label: 'Signal', color: '#ff9800' },
@@ -39,7 +39,8 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
 arrow pointing at the bar);
 `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
-`value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
+`value` (a number per bar that is NOT drawn: the source of a marker's text; it is NOT in the legend either, so a
+number the member should read is a line, a label or a table cell, and the reply never says a `value` shows in the legend). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
 finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.
@@ -145,10 +146,10 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 
 - `bar.open`, `bar.high`, `bar.low`, `bar.close`, `bar.volume`, `bar.time` (ms since 1970, UTC), `bar.index` (0 is the
   oldest loaded bar), `bar.count`, `bar.isFirst`, `bar.isLast`.
-- `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (inside 09:30 to 16:00 on a weekday; always `true` on a daily chart) and `isNew` (the first bar of its day). Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
+- `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (its stamp is inside 09:30 to 16:00 on a weekday; always `true` on a daily chart), `opens` (this bar HOLDS the 09:30 open; always `true` on a daily chart) and `isNew` (the first bar of its day). Find the session's opening bar with `opens`, never with `minute === 570`: an extended-hours hourly chart is stamped on the clock hour, so its opening bar is stamped 09:00 (it holds 09:00 to 10:00, and its stamp is not `regular`) and no bar starts at 09:30; a regular-hours chart stamps it 09:30. "The first N minutes" are the `opens` bar and the bars after it that END by 09:30 + N (stamp plus the chart's minutes per bar, the difference of two `minute`s in one session); when that is not exactly N minutes (an hourly bar that straddles the open on an extended-hours chart holds 09:00 to 10:00), say the span it covers in `reply`. Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
 - `bar.inSession(spec, tz)`: is this bar inside a session window, Pine's `time(timeframe.period, spec, tz)`: `'0930-1600'`, `'1800-0200'` (past midnight), `'0930-1600:23456'` (days, 1 is Sunday). `tz` is New York unless given as `'UTC'` or `'UTC+1'` / `'GMT-5'`.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
-- Setting types: `int`, `float` (with `min`/`max`), `bool`, `color` (`'#RRGGBB'`), `symbol` (a ticker, read with `bar.symbol`), `choice` (`{ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA', label: 'MA type' }`: the value is the option's text) and `source` (`{ type: 'source', default: 'close', label: 'Source' }`: one of open, high, low, close, hl2, hlc3, ohlc4, volume, read as `bar.ta.ema(bar.input.src, 20)`) and `session` (`{ type: 'session', default: '0930-1600', label: 'Session' }`, read with `bar.inSession(bar.input.sess)`). When the member names alternatives ("SMA or EMA", a mode, which price to use), declare a `choice` or `source` setting with their pick as the default, never one of them hard-coded.
+- Setting types: `int`, `float` (with `min`/`max`), `bool`, `color` (`'#RRGGBB'`), `symbol` (a ticker, read with `bar.symbol`), `choice` (`{ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA', label: 'MA type' }`: the value is the option's text) and `source` (`{ type: 'source', default: 'close', label: 'Source' }`: one of open, high, low, close, hl2, hlc3, ohlc4, volume, read as `bar.ta.ema(bar.input.src, 20)`) and `session` (`{ type: 'session', default: '0930-1600', label: 'Session' }`, read with `bar.inSession(bar.input.sess)`). A DAY the member picks (a start date, an anchor, "since the March low", "from the IPO") is a `date` setting (`{ type: 'date', default: '2026-01-02', label: 'Start date' }`: a date picker; its value is the day spelled as `bar.session.day` spells it, so compare the two as text: `bar.session.day >= bar.input.start`), never a typed number such as 20260102. When the member names alternatives ("SMA or EMA", a mode, which price to use), declare a `choice` or `source` setting with their pick as the default, never one of them hard-coded.
 - `bar.alert(message)`: an alert event on THIS bar, with a message built from this bar's values
   (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's
   bar.alert() messages" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.
@@ -184,6 +185,19 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
   minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
 - `bar.tfTa(code, name, src, len)`: a helper computed ON a higher timeframe's closed periods, Pine's `request.security(syminfo.tickerid, code, ta.<name>(...))`, with the same last-closed rule as `bar.tf`: `bar.tfTa('D', 'atr', 14)` (the daily ATR on an intraday chart), `bar.tfTa('W', 'ema', 'close', 10)`, `bar.tfTa('D', 'rsi', 'close', 14)`. Names: sma, ema, rma, wma, hma, rsi, highest, lowest, stdev, percentrank (a source and a length); atr, adx, cci, mfi (a length). Use it for any average or oscillator of a higher timeframe, never a running sum of the chart's sessions.
+- `bar.intrabars('D', src = 'close')`: the DAYS INSIDE this bar, oldest first, as a list of numbers, Pine's
+  `request.security_lower_tf`: on a weekly chart the days of this bar's week (fewer than 5 in a holiday week), on a
+  monthly chart the days of its month, on a daily chart `[the day itself]`. `src` is a source above or `'time'` (each
+  day's time in ms, for its weekday: `new Date(t).getUTCDay()`). The bar still forming holds the days so far. `[]` where
+  the days are not held. Declare `timeframes: ['D']`. Use it for anything counted or measured over the days of a week or
+  month ("how many up days this week", "the week's biggest daily range", "did any day close below the 50-day line"),
+  never a weekly bar's own open/close standing in for its days. A chart below a day reads no days this way (it is
+  refused by name): there a daily value is `bar.tf('D')`.
+  ```js
+  const closes = bar.intrabars('D', 'close')            // this week's daily closes
+  let up = 0, before = bar.past('close', 1)             // last week's close is the first day's previous close
+  for (const c of closes) { if (before !== null && c !== null && c > before) up++; before = c }
+  ```
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 

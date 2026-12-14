@@ -96,7 +96,7 @@
    "id": "PD4",
    "mutant": "the script timeframes are back to W and M",
    "file": "app/src/components/chart/builder/authoring/crossContext.json",
-   "from": "  \"scriptTimeframes\": [\"W\", \"M\", \"D\", \"30\", \"60\", \"120\", \"240\"],",
+   "from": "  \"scriptTimeframes\": [\"W\", \"M\", \"D\", \"5\", \"10\", \"15\", \"30\", \"60\", \"120\", \"240\"],",
    "to": "  \"scriptTimeframes\": [\"W\", \"M\"],",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "equals tf(close, 60) bar by bar"

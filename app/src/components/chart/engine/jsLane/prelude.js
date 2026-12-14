@@ -155,10 +155,20 @@ function __checkInputs(decl) {
       if (o.indexOf(d["default"]) < 0) throw new Error(who + ": its default must be one of its options (" + o.join(", ") + "), not " + JSON.stringify(d["default"]));
     } else if (d.type === "session") {
       __sessionSpec(d["default"], who + "'s default");
+    } else if (d.type === "date") {
+      if (!__isDay(d["default"])) throw new Error(who + ": a date setting's default is a calendar day spelled YYYY-MM-DD (as bar.session.day spells it), not " + JSON.stringify(d["default"]));
     } else if (d.type === "source") {
       if (__BUILTIN.indexOf(d["default"]) < 0) throw new Error(who + ": a source setting's default is one of " + __BUILTIN.join(", ") + ", not " + JSON.stringify(d["default"]));
     }
   }
+}
+// (2026-12-13) a DATE SETTING ({ type: 'date', default: '2026-01-02', label: 'Start date' }) is a calendar day, spelled as
+// bar.session.day spells it, so a script compares the two as text: bar.session.day >= bar.input.start
+function __isDay(v) {
+  var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  if (!m) return false;
+  var t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return t.getUTCFullYear() === +m[1] && t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3];
 }
 // the member's value of a choice or source setting, held to the setting's own list (else its default)
 function __inputValue(d, has, v) {
@@ -166,6 +176,7 @@ function __inputValue(d, has, v) {
   if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "source") return __BUILTIN.indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "session") return typeof v === "string" && __SESSION_RX.test(v.trim()) ? v.trim() : d["default"];
+  if (d && d.type === "date") return __isDay(typeof v === "string" ? v.trim() : v) ? v.trim() : d["default"];
   return v;
 }
 var __syms = [], __tfs = [];
@@ -358,12 +369,18 @@ function __usDst(ms) {
   return ms >= start && ms < end;
 }
 function __pad2(x) { return x < 10 ? "0" + x : "" + x; }
-function __sessionOf(ms, daily) {
+// ⭐ (2026-12-13, set d stats_table-D007) opens: THIS BAR HOLDS THE 09:30 OPEN, read off its span [minute, minute +
+// barMin), never off its stamp. An extended-hours hourly chart is stamped on the clock hour, so its opening bar is the
+// 09:00 bar (09:00 to 10:00) and no bar starts at 09:30; a regular-hours one stamps it 09:30. A script that found the
+// open by minute === 570 counted no session on the first. (regular stays the stamp's: the 09:00 bar is not regular.)
+function __sessionOf(ms, daily, barMin) {
   if (typeof ms !== "number" || !isFinite(ms)) return null;
   var d = new Date(daily ? ms : ms + (__usDst(ms) ? -4 : -5) * 3600000);
   var minute = daily ? null : d.getUTCHours() * 60 + d.getUTCMinutes(), wd = d.getUTCDay();
+  var weekday = wd >= 1 && wd <= 5, span = barMin > 0 && isFinite(barMin) ? barMin : 1;
   return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
-           weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
+           weekday: wd, regular: daily ? true : (weekday && minute >= 570 && minute < 960),
+           opens: daily ? true : (weekday && minute <= 570 && 570 < minute + span) };
 }
 // ⭐⭐ (2026-12-13) A SESSION WINDOW, Pine's time(timeframe.period, "0930-1600:23456", tz): "HHMM-HHMM" with optional days
 // (Pine's digits, 1 is Sunday ... 7 is Saturday). A window whose end is not after its start runs past midnight. The zone is
@@ -441,6 +458,26 @@ function __readAt(sym, tf, src, back) {
   if (src === "hlc3") return (hi + lo + cl) / 3;
   var op = __num(__readCol(sym, tf, "open", back)[__i]);
   return op === null ? null : (op + hi + lo + cl) / 4;
+}
+var __INTRABAR_FIELDS = ["open", "high", "low", "close", "volume", "time"];
+var __INTRABAR_CODES = ["D"];
+function __intrabars(code, src) {
+  var f = __tfOf(code, "bar.intrabars");
+  src = src === undefined ? "close" : src;
+  var who = "bar.intrabars(" + JSON.stringify(code) + ", " + JSON.stringify(src) + ")";
+  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month)");
+  if (__INTRABAR_FIELDS.indexOf(src) < 0 && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + ", hl2, hlc3 or ohlc4");
+  if (__readsSupplied === null) return [];
+  var one = function (name) { var a = __readCol("", f, name + "[]", 0)[__i]; return Array.isArray(a) ? a : []; };
+  var pick = function (name) { return one(name).map(function (x) { return __num(x); }); };
+  if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") return pick(src);
+  var hi = pick("high"), lo = pick("low"), cl = pick("close"), op = src === "ohlc4" ? pick("open") : null;
+  return hi.map(function (x, j) {
+    if (x === null || lo[j] === null || cl[j] === null) return null;
+    if (src === "hl2") return (x + lo[j]) / 2;
+    if (src === "hlc3") return (x + lo[j] + cl[j]) / 3;
+    return op[j] === null ? null : (op[j] + x + lo[j] + cl[j]) / 4;
+  });
 }
 function __tfOf(tf, who) {
   if (tf === undefined || tf === null || tf === "") return "";
@@ -1134,7 +1171,7 @@ function __run(IN) {
   function __session(i) {   // filled oldest to newest, never by recursion (a script may first ask on the last bar)
     if (i < 0) return null;
     for (var q = __sess.length; q <= i; q++) {
-      var s0 = __sessionOf(t[q], __daily), prev = q > 0 ? __sess[q - 1] : null;
+      var s0 = __sessionOf(t[q], __daily, __gap / 60000), prev = q > 0 ? __sess[q - 1] : null;
       if (s0) s0.isNew = !prev || prev.day !== s0.day;
       __sess[q] = s0;
     }
@@ -1185,6 +1222,11 @@ function __run(IN) {
     // ⭐⭐ (2026-12-13) bar.tfTa(code, name, src, len): a helper computed ON the higher timeframe's closed periods, Pine's
     // request.security(syminfo.tickerid, code, ta.atr(14)): bar.tfTa('D', 'atr', 14), bar.tfTa('W', 'ema', 'close', 10)
     tfTa: function (code, name, a, b) { return __tfTa(code, name, a, b); },
+    // ⭐⭐ (2026-12-13, set d multi_timeframe-D007 "count each week's up days") bar.intrabars(code, src): the values of the
+    // LOWER timeframe's bars INSIDE this bar, oldest first: the days of this week on a weekly chart (of this month on a
+    // monthly one), the day itself on a daily chart. Pine's request.security_lower_tf. The bar still forming holds the days
+    // so far. [] where they are not held (and on a check run, which reads nothing).
+    intrabars: function (code, src) { return __intrabars(code, src); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
@@ -1240,6 +1282,9 @@ function __run(IN) {
       // every other bar with its colour too. 'true' or a colour still shades
       var unset = val === undefined && t === "background";
       var paint = unset ? null : val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
+      // ⭐ (2026-12-13, set d style_heavy-D006 "hide the chart's candles") a CLEAR bar colour ('#RRGGBB00') hides the candle: here
+      // null is "no colour", so a clear one is never the chart's 'na' (transparent black, which keeps the candle's own)
+      if (t === "barcolor" && paint !== null && paint.length === 9 && paint.slice(7) === "00") paint = "#FFFFFF00";
       if (t === "background" || t === "barcolor") { out[key][__i] = __pack(paint); return; }
       var a = od.between[0], b = od.between[1];
       out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];

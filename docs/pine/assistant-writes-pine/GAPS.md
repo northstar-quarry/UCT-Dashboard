@@ -46,7 +46,7 @@ This file holds capabilities only: no member's request, no answer and no count f
 | A calculation that needs a matrix | the engine runs it bar by bar, and that lane does not admit this for members yet: collections:matrix | `runtime:not-yet-graded` | `matrix` |
 | A calculation that needs a key-value map | the engine runs it bar by bar, and that lane does not admit this for members yet: collections:map | `runtime:not-yet-graded` | `map` |
 | A value that updates inside the forming bar (varip) | the engine runs it bar by bar, and that lane does not admit this for members yet: varip | `runtime:not-yet-graded` | `varip` |
-| A user-defined method | this Pine built-in names something the engine grammar does not hold — `close.double` | `pine:builtin` | `method-definition` |
+| A user-defined method | the engine runs it bar by bar, and that lane does not admit this for members yet: method-def | `runtime:not-yet-graded` | `method-definition` |
 
 ## Probes the engine serves today
 

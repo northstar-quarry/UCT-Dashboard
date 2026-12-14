@@ -16,7 +16,7 @@ import styles from './IndicatorScan.module.css'
 import Input from '../../../components/ui/Input'
 import Select from '../../../components/ui/Select'
 
-const SUPPORTED = new Set(['number', 'select', 'toggle', 'text', 'session', 'datetime', 'pick'])
+const SUPPORTED = new Set(['number', 'select', 'toggle', 'text', 'session', 'datetime', 'pick', 'date'])
 
 const clamp = (f, n) => {
   let v = f.isInt ? Math.round(n) : n
@@ -95,6 +95,11 @@ export default function ScanSettingsForm({ def, values, onChange }) {
                     setDrafts((d) => { const x = { ...d }; delete x[f.key]; return x })
                     set(f.key, raw)
                   }} />
+              )}
+              {f.type === 'date' && (
+                // ⭐⭐ (2026-12-13) a script's date setting: a calendar day stored as "YYYY-MM-DD"
+                <Input type="date" className={dialog.when} {...aria} value={typeof value === 'string' ? value : ''}
+                  onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) set(f.key, e.target.value) }} />
               )}
               {f.type === 'datetime' && (
                 <>

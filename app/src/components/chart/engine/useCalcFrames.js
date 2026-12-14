@@ -24,7 +24,7 @@ import { ensureSecondaryBars, refreshSecondaryBars, subscribe } from './secondar
 import { orderByDependency, sourceInputsOf, parseSource } from './sourceRef'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { etDateOf, frameKey } from './mtfProjection'
-import { dailyReadNeeds } from './dailyReadSupply'
+import { dailyReadNeeds, scriptIntrabarNeeds } from './dailyReadSupply'
 import { isBelowADay } from './ast/interpret'
 
 export { frameKey }
@@ -109,6 +109,10 @@ export function framesNeeded(instances, defOf, sym, chartTf) {
     if ((!f || !f.frame) && isBelowADay(chartTf)) {
       // (train e96 x e95 2b) the document this instance's inputs bind: an unpicked knob arm's daily read fetches nothing
       for (const s of dailyReadNeeds(defOf(inst.defId), sym, inst.inputs || {})) out.set(frameKey('D', s), { frame: 'D', symbol: s })
+    }
+    // ⭐⭐ (2026-12-13) a JavaScript indicator reading the days inside a weekly or monthly bar (`bar.intrabars('D')`)
+    if (!f || !f.frame) {
+      for (const s of scriptIntrabarNeeds(defOf(inst.defId), sym, String(chartTf))) out.set(frameKey('D', s), { frame: 'D', symbol: s })
     }
     if (!f || !f.frame) continue
     out.set(frameKey(f.frame, sym), { frame: f.frame, symbol: String(sym).toUpperCase() })

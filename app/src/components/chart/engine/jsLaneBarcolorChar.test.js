@@ -52,3 +52,21 @@ describe('JS barcolor and plotchar', () => {
     expect(TABLE.rows.find((r) => r.id === 'paint.barcolor').js).toBe('Y')
   })
 })
+
+describe('a clear bar colour hides the candle (2026-12-13, set d style_heavy-D006)', () => {
+  it("'#RRGGBB00' (any colour, black included) is a clear candle, never the chart's 'na' that keeps the candle's own", async () => {
+    const { paintColoursFor } = await import('./binder.js')
+    const { isNaColour, isClearColour } = await import('./paintPrimitive.js')
+    const { r, def } = run(`indicator({ pane: 'price', outputs: { hide: { type: 'barcolor', color: '#00000000' } },
+      compute(bar) { return { hide: bar.close > bar.open ? true : bar.close < bar.open ? '#ff000000' : null } } })`)
+    const paint = (def.paints || []).find((p) => p.kind === 'barcolor')
+    const cols = new Map(Object.entries(r.columns).map(([k, v]) => [`i1::${k}`, v]))
+    const css = paintColoursFor(paint, 'i1', cols, BARS.length)
+    const up = BARS.findIndex((b) => b.c > b.o); const down = BARS.findIndex((b) => b.c < b.o); const flat = BARS.findIndex((b) => b.c === b.o)
+    for (const j of [up, down]) {
+      expect(isNaColour(css[j]), `bar ${j}: ${css[j]}`).toBe(false)
+      expect(isClearColour(css[j]), `bar ${j}: ${css[j]}`).toBe(true)
+    }
+    if (flat >= 0) expect(css[flat] == null || isNaColour(css[flat]), 'CONTROL: null keeps the candle').toBe(true)
+  })
+})

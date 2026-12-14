@@ -480,11 +480,13 @@ describe('F6 — what is not drawn on the SPY captures, why, and whose it is', (
     expect(family(v, 'tableCells')).toMatchObject({ vendor: 10, ours: 9 })
   }, T)
 
-  it('trend-lines-supports-and-resistances: the door withholds the whole drawing by name (its loops carried none of 6 steps); the runtime lane stops at `alert.freq_once_per_bar`', () => {
+  it('trend-lines-supports-and-resistances: the door withholds the whole drawing by name (its loops carried none of 6 steps); the runtime lane runs past `alert.freq_once_per_bar` and stops at its for-in loop', () => {
     const c = cap('trend-lines-supports-and-resistances-spy-1d-2026-10-03')
     expect(graded('trend-lines-supports-and-resistances-spy-1d-2026-10-03').objects.withheld).toBe('pine:object-ops-refused')
     const p = probeRuntimeProgram(c.source.text, { objectsInRun: true })
-    expect(p.refusal).toMatchObject({ guard: 'pine:builtin', token: 'alert.freq_once_per_bar' })
+    // (2026-12-13) `alert.freq_*` is served (`pineRuntimeFrontend.runtimeEnumValue`); the next wall is the loop
+    expect(p.refusal).toMatchObject({ guard: 'runtime:loop' })
+    expect(JSON.stringify(p.refusal)).not.toMatch(/alert\.freq/)
   }, T)
 })
 

@@ -301,7 +301,7 @@ TF_LIVE_RESAMPLABLE = TF_RESAMPLABLE + ("3M",)
 #: ⛔ THIS LANE DOES NOT RESAMPLE THEM (``tests/test_ast_intraday_htf_fail_closed.py``): with a stated chart such a read is
 #: refused by name; with none (a door's chart-free check, which asks only whether a tree runs) nothing is computed for it
 #: and its column is empty, as the JS lane withholds it.
-INTRADAY_HTF_CODES = ("30", "60", "120", "240")
+INTRADAY_HTF_CODES = ("5", "10", "15", "30", "60", "120", "240")
 INTRADAY_HTF_MIN_SPAN = 2
 
 #: Base bars per forming period, for the lookback sum — `TF_BASE_BARS` plus the
@@ -9248,6 +9248,12 @@ def _interpret_column(ast: Any, bars: List[dict],
             if code in INTRADAY_HTF_CODES:
                 if (opts or {}).get("tf") is None:
                     return _nan_col(length)
+                base0 = str((opts or {}).get("tf"))
+                if not base0.isdigit():
+                    # a daily or longer chart: minutes are BELOW it, and the member is told both timeframes
+                    _refuse("interpret:timeframe",
+                            "%r is not above %r \u2014 a higher-timeframe read can only look UP from the bars it was "
+                            "handed, and %r cannot be resampled out of %r." % (code, base0, code, base0))
                 _refuse("interpret:timeframe",
                         "%r minutes is a read of a higher intraday timeframe, which the chart's own engine draws; this "
                         "lane (alerts, scans, the server's runs) does not resample intraday bars, so it answers nothing "

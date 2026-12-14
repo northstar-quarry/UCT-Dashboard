@@ -434,6 +434,7 @@
   "script:data-unknown",
   "script:deadline",
   "script:forming-drawings",
+  "script:intrabars-chart",
   "script:memory",
   "script:newest-bars",
   "script:no-intraday",

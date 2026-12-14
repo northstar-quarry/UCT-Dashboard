@@ -2605,6 +2605,10 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
 // ⛔ Only a `string` input takes them: on a number or an enum they would be read
 // by nothing, which is a typo, so they are refused by name.
 export const TEXT_INPUT_MAX_LENGTH = 64
+// ⭐⭐ (2026-12-13, set d relative_strength-D003) A DATE SETTING is a `string` input held to this exact pattern: a calendar day
+// spelled as `bar.session.day` spells it ("2026-01-02"), so a script compares the two as text, with no time zone in between.
+// The settings dialog shows it as a date picker (`indicatorRegistry.js` maps this pattern to the `date` field).
+export const DATE_INPUT_PATTERN = '^\\d{4}-\\d{2}-\\d{2}$'
 const TEXT_MODIFIERS = ['pattern', 'maxLength', 'case', 'placeholder', 'hint', 'optionsSource']
 const _patternCache = new Map()
 

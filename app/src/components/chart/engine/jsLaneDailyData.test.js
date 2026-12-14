@@ -146,6 +146,22 @@ describe('bar.tf(60): the last CLOSED bucket, the formula lane\'s intraday read'
   })
 })
 
+describe("bar.tf('15') on a 5 minute chart (2026-12-13, set d multi_timeframe-D005: \"the 15-minute EMA\")", () => {
+  // one regular session of 5 minute bars, 09:30 to 16:00 New York (14:30Z in December)
+  const t0 = Date.parse('2025-12-02T14:30:00Z') / 1000
+  const FIVE = Array.from({ length: 78 }, (_, i) => ({ t: t0 + i * 300, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i + 0.5, v: 1000 }))
+  const c5 = { tf: '5', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null }
+  const src15 = "indicator({ timeframes: ['15'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('15', 'close') } } })"
+  it('⭐ is the last CLOSED 15 minute bucket, the formula lane\'s tf(close, 15), bar by bar', () => {
+    const cols = computeFor(script(src15, { timeframes: ['15'] }), FIVE, {}, c5)
+    expect(columnErrors(cols)).toEqual({})
+    const ref = computeFor(formula({ type: 'tf', value: '15', args: [close] }), FIVE, {}, c5)
+    expect(vals(cols.r)).toEqual(vals(ref.v))
+    // 09:45 reads the 09:30 bucket's close (its last bar, 09:40); 09:30 to 09:40 read none (no bucket has closed)
+    expect(vals(cols.r).slice(0, 4)).toEqual([null, null, null, FIVE[2].c])
+  })
+})
+
 const ctxD = (c) => {
   const secondary = new Map()
   for (const [t, p] of Object.entries(c.bars || {})) secondary.set(storeTickerOf(t), { status: 'available', ...p })

@@ -34,4 +34,21 @@ describe('bar.session', () => {
     expect(c('m')).toEqual([null, null, null])
     expect(c('n')).toEqual([1, 1, 1])
   })
+  // ⭐ (2026-12-13, set d stats_table-D007) `opens`: the bar that HOLDS the 09:30 open, read off its span
+  const OPENS = `indicator({ outputs: { o: {}, r: {} }, compute(bar) { return { o: bar.session.opens, r: bar.session.regular } } })`
+  const opens = (bars) => { const r = runScript(Q, OPENS, { bars }); return k => Array.from(r.columns[k], (v) => (Number.isFinite(v) ? v : null)) }
+  const hours = (hh) => hh.map(([h, m]) => bar(Date.UTC(2026, 11, 10, h + 5, m)))   // Thu 10 Dec 2026, EST
+  it('⭐ an extended-hours hourly chart (clock hours): the 09:00 bar holds the open, and is not regular by its stamp', () => {
+    const c = opens(hours([[8, 0], [9, 0], [10, 0], [11, 0]]))
+    expect(c('o')).toEqual([0, 1, 0, 0])
+    expect(c('r')).toEqual([0, 0, 1, 1])
+  })
+  it('a regular-hours hourly chart (09:30, 10:30, ...) and a 5-minute chart open on the 09:30 bar', () => {
+    expect(opens(hours([[9, 30], [10, 30], [11, 30]]))('o')).toEqual([1, 0, 0])
+    expect(opens(hours([[9, 25], [9, 30], [9, 35]]))('o')).toEqual([0, 1, 0])
+  })
+  it('a weekend bar never opens a session; a daily bar always does', () => {
+    expect(opens([bar(Date.UTC(2026, 11, 12, 14, 0)), bar(Date.UTC(2026, 11, 12, 15, 0))])('o')).toEqual([0, 0])
+    expect(opens([bar(Date.UTC(2026, 11, 10)), bar(Date.UTC(2026, 11, 11))])('o')).toEqual([1, 1])
+  })
 })

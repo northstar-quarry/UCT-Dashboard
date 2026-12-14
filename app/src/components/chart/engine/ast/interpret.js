@@ -825,6 +825,11 @@ const EARLY_CLOSE_MINUTE = new Map(EARLY_CLOSE_ROWS.map((e) => {
 
 /** Is `code` an intraday higher-timeframe code? */
 export function isIntradayHtfCode(code) { return INTRADAY_HTF_SET.has(String(code)) }
+/** ⛔ (2026-12-13) THE CODES A PINE `request.security` MAY BE TRANSLATED TO: the four the E101 grid was built and measured
+ *  for. 5 / 10 / 15 (`INTRADAY_HTF_CODES`) are computed here for a formula or a JavaScript read (`bar.tf('15')`), and a Pine
+ *  script reading them keeps its answer from before until a TradingView capture shows them (engine 113's record). */
+export const PINE_INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
+export function isPineIntradayHtfCode(code) { return PINE_INTRADAY_HTF_CODES.includes(String(code)) }
 
 /** ⭐ THE ONE DECISION: may a higher-timeframe read of `code` sit above a chart of `base` minutes? `null` when it may,
  *  else the clause that says why not: a whole multiple above the chart's own minutes, both intraday. The evaluator, the

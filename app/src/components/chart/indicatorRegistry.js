@@ -104,7 +104,7 @@ import {
 // the twin this phase retires, in the file whose header is about retiring them.
 import { legacyInstanceId } from './engine/instances'
 // ⭐ UCT RS PHASE 3 (unit 3-01) — the ONE reader of an enum option's gate marker.
-import { enumOptionRequiresServer, validateInputValue, activeWhenShape } from './engine/defSchema'
+import { enumOptionRequiresServer, validateInputValue, activeWhenShape, DATE_INPUT_PATTERN } from './engine/defSchema'
 // ⭐ e98 E2 — a Pine input's `active =` greys by the ONE knob evaluator `hiddenWhen` and `lineStyleWhen` use
 import { knobTestAt } from './engine/knobBind.js'
 // ⭐ RS split U1 — the definition-level gate (`meta.requiresServer`).
@@ -293,6 +293,8 @@ function fieldOfInput(input) {
       // (`optionsSource`, e.g. the RS "Pick a theme" benchmark) is a searchable
       // chooser on every surface (`OptionsSourcePicker`), never a free text box:
       // what it stores is the chosen entry's ID.
+      // ⭐⭐ (2026-12-13) a date setting (`defSchema.DATE_INPUT_PATTERN`) is a date picker that stores the day's text
+      if (!input.optionsSource && input.pattern === DATE_INPUT_PATTERN) return { ...base, type: 'date' }
       const out = { ...base, type: input.optionsSource ? 'pick' : 'text' }
       if (input.optionsSource) out.optionsSource = input.optionsSource
       for (const k of TEXT_FIELD_KEYS) if (input[k] !== undefined) out[k] = input[k]

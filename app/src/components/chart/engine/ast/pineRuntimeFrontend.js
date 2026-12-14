@@ -66,7 +66,7 @@ import NAMED_CONSTANT_TYPES from './namedConstantTypes.json'
 import { splitCommaStatements } from './objectFnInline.js'
 import { literalTostringText, LITERAL_TOSTRING_SENTENCE, LITERAL_TOSTRING_UNCAPTURED, tostringPatternOf } from '../pineTextFormat.js'
 import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
-  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isIntradayHtfCode,
+  STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable } from './bind.js'
 import { LOWER_TF_REFUSAL } from '../lowerTf.js'
@@ -123,6 +123,26 @@ import { readFunctionDefs } from './objectFnInline.js'
 // ⭐⭐ RT5 — the run's own drawings: the store's op table is the one authority
 // over which drawing calls exist, what they take and what they return.
 import { OBJECT_OPS, ANY_METHODS, paramsOfAny, declaredCapsOf, isArmSafeObjectOp } from '../runtime/objectStore.js'
+// ⭐ (2026-12-13) THE MEMBER NAMES A PINE BUILT-IN TYPE CAN BE CALLED WITH (`x.name(…)`), off the closed reference inventory
+// (`supportLoop/pineBuiltins.json`): every `array` / `matrix` / `map` / drawing / `chart.point` member, plus `str` (refusing
+// more is the safe side). A receiver whose type this lane cannot read could only be running a BUILT-IN of a name in here.
+import PINE_BUILTIN_INVENTORY from '../../supportLoop/pineBuiltins.json'
+const MEMBER_NAMESPACES = ['array', 'matrix', 'map', 'line', 'box', 'label', 'linefill', 'polyline', 'table', 'chart.point', 'str']
+/** Pine's three `alert()` frequencies (the reference's `alert.freq_*` constants). */
+export const ALERT_FREQ_NAMES = Object.freeze(new Set(['alert.freq_all', 'alert.freq_once_per_bar', 'alert.freq_once_per_bar_close']))
+/** ⭐ (2026-12-13) THE TEXT CONSTANTS THIS LANE SERVES BY NAME: the drawing enums (`objectEnumValue`, `pine.js`'s table, the
+ *  one authority) and Pine's alert frequencies, served under their own names (the spelling the run's alert log records,
+ *  `ALERT_EMIT`'s freq). TradingView's alert template maps a settings choice to one (`switch freqInput  "All" =>
+ *  alert.freq_all …`) and hands the result to `alert()`; each arm took the columnar route and refused `pine:builtin`
+ *  (trend-lines-supports-and-resistances). Every site that asks "is this name a constant, not a column" asks this. */
+export function runtimeEnumValue(name) {
+  const v = objectEnumValue(name)
+  if (v !== undefined) return v
+  return ALERT_FREQ_NAMES.has(name) ? name : undefined
+}
+export const ANY_BUILTIN_MEMBER_NAMES = Object.freeze(new Set(PINE_BUILTIN_INVENTORY.names
+  .filter((n) => MEMBER_NAMESPACES.some((ns) => n.startsWith(`${ns}.`)))
+  .map((n) => n.slice(n.lastIndexOf('.') + 1))))
 import { historyHeldOf } from '../objectPool.js'
 import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
 import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
@@ -2521,7 +2541,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Could `recv.name(…)` on this type be a BUILT-IN member? (`copy` on a record; any
    *  member a collection family or a drawing holds.) */
   const mayBeBuiltinMember = (t, name) => {
-    if (!t) return true
+    // ⭐ (2026-12-13) a receiver of unknown type can only be running a built-in that EXISTS under this name: a script's
+    // `draw_box` (zero-lag-ma-trend-levels) is no member of any Pine type, so the script's method is what runs
+    if (!t) return ANY_BUILTIN_MEMBER_NAMES.has(name)
     if (t.kind === 'udt') return name === 'copy'
     if (t.kind === 'drawing') return Object.hasOwn(ANY_METHODS, name)
     if (t.kind === 'array') return Object.hasOwn(ARRAY_FNS, `array.${name}`)
@@ -4046,7 +4068,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const containsObjectEnum = (n) => {
     if (!n || typeof n !== 'object') return false
     if (n.type === 'name') {
-      if (objectEnumValue(n.name) !== undefined && !env.has(n.name)) return true
+      if (runtimeEnumValue(n.name) !== undefined && !env.has(n.name)) return true
       const bound = env.get(n.name)
       if (!bound || bound.kind !== 'expr' || enumNamesInFlight.has(n.name)) return false
       enumNamesInFlight.add(n.name)
@@ -10547,7 +10569,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         && !holdsDrawingCast(node, scope)
         // ⭐ U-BUILTIN B4 — nor a colour cast (`color(na)`), read the same way
         && !holdsColourNaCast(node, scope)
-        && !(node.type === 'name' && objectEnumValue(node.name) !== undefined)
+        && !(node.type === 'name' && runtimeEnumValue(node.name) !== undefined)
         // ⭐ RT5 — nor is a drawing family's live list (`label.all`), nor text
         // this run prints (`str.tostring`), which the columnar lane refuses.
         && !objectAllName(node)
@@ -10916,7 +10938,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // A second list here would drift from the one the object pass uses to
           // decide what a cell's `text_size` means.
           {
-            const enumValue = objectEnumValue(node.name)
+            const enumValue = runtimeEnumValue(node.name)
             if (enumValue !== undefined && scope.lookup(node.name) === null
                 && !env.has(node.name)) {
               return str(enumValue)

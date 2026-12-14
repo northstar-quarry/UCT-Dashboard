@@ -10,6 +10,7 @@
 // bars returned every declared output; anything else names the sandbox's error.
 import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
 import CROSS from './crossContext.json'
+import { DATE_INPUT_PATTERN } from '../../engine/defSchema.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
@@ -18,12 +19,19 @@ import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
 const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
-  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string' })
+  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string' })
 const SESSION = /^\d{4}-\d{4}(?::[1-7]{1,7})?$/
 //: (2026-12-13) a source setting's list: the series a JavaScript run reads by name (`prelude.js::__BUILTIN`)
 export const SOURCE_OPTIONS = Object.freeze([['close', 'Close'], ['open', 'Open'], ['high', 'High'], ['low', 'Low'],
   ['hl2', 'HL2'], ['hlc3', 'HLC3'], ['ohlc4', 'OHLC4'], ['volume', 'Volume']])
 const HEX_COLOUR = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+/** "YYYY-MM-DD" that names a real calendar day (never "2026-02-30") */
+export function isCalendarDay(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof v === 'string' ? v : '')
+  if (!m) return false
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]
+}
 
 /**
  * One setting a program declares (`inputs: { key: spec }`) as the stored definition's input, or null for one the panel
@@ -53,6 +61,11 @@ export function storedInputOf(key, s) {
     return typeof s.default === 'string' && SESSION.test(s.default.trim())
       ? { ...base, default: s.default.trim(), pattern: SESSION.source, maxLength: 18, placeholder: '0930-1600',
         hint: 'HHMM-HHMM, days optional: 0930-1600:23456 (1 is Sunday)' } : null
+  }
+  if (s.type === 'date') {
+    // ⭐⭐ (2026-12-13) a calendar day the member picks (a start date, an anchor): stored as its text, shown as a date picker
+    const v = typeof s.default === 'string' ? s.default.trim() : ''
+    return isCalendarDay(v) ? { ...base, default: v, pattern: DATE_INPUT_PATTERN, maxLength: 10, placeholder: 'YYYY-MM-DD' } : null
   }
   if (s.type === 'source') {
     return SOURCE_OPTIONS.some(([v]) => v === s.default) ? { ...base, options: SOURCE_OPTIONS.map((o) => [...o]) } : null

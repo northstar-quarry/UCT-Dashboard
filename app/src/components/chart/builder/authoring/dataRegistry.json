@@ -2,7 +2,7 @@
   "description": "D1 (plan-beat-deepvue 2026-12-12) - THE ONE DATA REGISTRY. Every source an indicator can read, declared once and read by BOTH languages: api/services/data_registry.py (the door's self-check, alerts, scans, backtests) and app/src/components/chart/engine/dataRegistry.js (the chart and the browser door). Each source names the reads it answers (`reads`: bar = the chart's own bars, bar.symbol, bar.tf, bar.data), the vocabulary families it owns (`families`, every family of engine/ast/formulaDataReads*.json is owned by exactly one source, railed), its chart timeframes, its history, whether it carries extended hours, its known gaps, its last verification (date, against what, agreement percent, the bar it must meet) and the sentences a reply carries (`caveat`) or a refusal says (`refusal`). A read that maps to no source, or that a source's coverage does not reach, is REFUSED BY NAME before the program runs; a read inside it carries the source's caveat. Per-read timeframes of a bar.data id stay the vocabulary's own `charts` (never restated here). The other-symbol bounds stay crossContext.json's (tickerPattern, ambiguousBare, maxOtherSymbols, scriptTimeframes); the index rows here must be a subset of ambiguousBare (railed). `verification` is updated only by tools/data_agreement_nightly.py --update-registry (D3) or a hand edit citing its evidence; a source whose last agreement is below its `bar` is APPROXIMATE (its caveat says so) and never silently exact.",
   "version": 1,
   "timeframes": {
-    "intraday": ["1", "5", "15", "30", "60", "120", "240"],
+    "intraday": ["1", "5", "10", "15", "30", "60", "120", "240"],
     "daily": ["D", "W", "M"],
     "aliases": {"1D": "D", "1W": "W", "1M": "M", "D1": "D", "W1": "W", "M1": "M"}
   },

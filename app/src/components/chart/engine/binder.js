@@ -127,7 +127,7 @@ import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gap
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
-import { dailyReadSupplyFor } from './dailyReadSupply'
+import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply'
 import { otherSymbolsSignature } from './otherSymbols'
 import { lowerTfSignature } from './lowerTf'
 import { setChartClockNotes } from './chartClockNotice'
@@ -2758,7 +2758,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const daily = frame ? null : dailyReadSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {},
         { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
-      const dailySig = daily && daily.frame ? `|day:${daily.sig}` : ''
+      // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
+      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf)
+      if (intra && intra.pending) continue
+      const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
       // an unchanged key (a server definition's live benchmark tail, `plots[].
       // liveTail`): the registry says so through one optional hook
@@ -2883,6 +2886,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             lowerTf,
             // ⭐⭐ U-DAILY (e96) — the daily bars its daily reads are computed on (absent for every other document)
             ...(daily && daily.frame ? { dailyFrame: daily.frame } : {}),
+            ...(intra ? { intrabarDays: intra.bars } : {}),
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).

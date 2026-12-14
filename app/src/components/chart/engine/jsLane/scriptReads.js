@@ -140,10 +140,26 @@ export function readHelperOf(field) {
   return { name: m[1], fn: spec.fn, series: spec.series === 'src' ? [m[2]] : [...spec.series], src: m[2] || null, len }
 }
 
+/** ⭐⭐ (2026-12-13) THE LOWER TIMEFRAME'S BARS INSIDE EACH CHART BAR (`bar.intrabars(code, src)`): a read whose field is
+ *  `<field>[]` (`time` included), the chart symbol's own, at a code of `SCRIPT_INTRABAR_CODES`. Its value per chart bar is
+ *  the list of that field over the days inside the bar (`scriptColumns.js::intrabarColumn`). Allowed wherever the code's
+ *  own read is declared. */
+export const SCRIPT_INTRABAR_CODES = Object.freeze(['D'])
+export const SCRIPT_INTRABAR_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume', 'time'])
+export function intrabarFieldOf(field) {
+  const m = /^([a-z]+)\[\]$/.exec(String(field))
+  return m && SCRIPT_INTRABAR_FIELDS.includes(m[1]) ? m[1] : null
+}
+
 export function parseReadKey(key) {
   const parts = String(key).split('|')
   if (parts.length !== 3 && parts.length !== 4) return null
   const [sym, tf, field] = parts
+  if (String(field).endsWith('[]')) {
+    if (parts.length !== 3 || !intrabarFieldOf(field)) return null
+    return !sym && SCRIPT_INTRABAR_CODES.includes(tf)
+      ? { base: `|${tf}|close`, sym, tf, field: intrabarFieldOf(field), back: 0, intrabars: true } : null
+  }
   // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
   if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }
   let back = 0

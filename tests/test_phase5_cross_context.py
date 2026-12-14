@@ -200,7 +200,7 @@ def test_P5_the_models_schema_offers_the_scope_wrappers_with_their_bounds(conv):
     assert sym_value[1]["enum"] == sorted(conv.formula_data_reads()) and "EV-FED-T0" in sym_value[1]["enum"]
     # ⭐⭐ U-DAILY (e96): and D, the last finished day, whose chart (below a day) the door checks by name
     # ⭐⭐ E101 (2026-11-28): and the minute codes, on a chart below a day whose minutes divide them (`check_intraday_reads`)
-    assert s["$defs"]["tf"]["properties"]["value"]["enum"] == ["W", "M", "D", "30", "60", "120", "240"] \
+    assert s["$defs"]["tf"]["properties"]["value"]["enum"] == ["W", "M", "D", "5", "10", "15", "30", "60", "120", "240"] \
         == CROSS["tfCodes"] + CROSS["tfBelowADayCodes"] + CROSS["tfIntradayCodes"]
     assert s["$defs"]["tf_live"]["properties"]["value"]["enum"] == ["W", "M"]
     tool = conv.anthropic_tool()["input_schema"]
