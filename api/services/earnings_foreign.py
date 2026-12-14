@@ -49,6 +49,7 @@ REV_AGREE, EPS_AGREE = 0.005, 0.011
 _NEAR_DAYS = 12                       # two dates for one quarter's end
 _CENT = 0.005                         # two EPS figures that round to one cent agree
 _MOVE_DAYS = 3                        # a report date this far from the release's filing is corrected
+_YEAR_DAYS = 400                      # the quarters a release's sales are sized against
 
 _MONTHS = ("january february march april may june july august september october november "
            "december").split()
@@ -206,8 +207,6 @@ def correct(sym: str, quarters: list) -> None:
     if not rels:
         return
     good = proven(rels)
-    shown = sorted(q["revenue_actual"] for q in quarters if q.get("reported") and q.get("revenue_actual"))
-    median = shown[len(shown) // 2] if shown else None
     places = {id(q): next((e for e in good if abs(_days(e, str(q.get("period_end") or "")[:10])) <= _NEAR_DAYS), None)
               for q in quarters if q.get("reported") and len(str(q.get("period_end") or "")) >= 10}
     # Read before any is corrected: a figure that is another quarter's is a copy (ARGX's slid rows).
@@ -223,7 +222,7 @@ def correct(sym: str, quarters: list) -> None:
         g = good[key]
         if g["rev"] is None and g["eps"] is None:
             continue                         # a release nothing confirms: not its date, not its address
-        rev = _sized(g["rev"], median)
+        rev = _sized(g["rev"], _near_median(quarters, q))
         if rev is not None:
             if q.get("revenue_actual") is None or abs(q["revenue_actual"] / rev - 1) > REV_AGREE:
                 q["revenue_actual"], q["revenue_source"] = rev, "release"
@@ -288,6 +287,21 @@ def _same_share(quarters: list, good: dict, places: dict, copies: dict) -> bool:
         else:
             far += 1
     return near >= far
+
+
+def _near_median(quarters: list, q: dict) -> float | None:
+    """The middle of the sales shown for the quarters within a year of this one (not this one), or
+    of every quarter shown (this one too) where fewer than two others are that near. The yardstick a
+    release's figure is sized against: a company that grew fivefold (ARGX, 2020 to 2026) has its new
+    quarters five times its six-year median, and the 5x guard refused its proven $1,721M (2026-12-13)."""
+    end = str(q.get("period_end") or "")[:10]
+    rows = [(str(r.get("period_end") or "")[:10], r["revenue_actual"]) for r in quarters
+            if r is not q and r.get("reported") and r.get("revenue_actual")]
+    near = sorted(v for e, v in rows
+                  if len(e) == 10 and len(end) == 10 and abs(_days(e, end)) <= _YEAR_DAYS)
+    every = [r["revenue_actual"] for r in quarters if r.get("reported") and r.get("revenue_actual")]
+    vals = near if len(near) >= 2 else sorted(every)
+    return vals[len(vals) // 2] if vals else None
 
 
 def _sized(rev, median) -> float | None:
