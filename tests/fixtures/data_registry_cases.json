@@ -290,7 +290,7 @@
     "source": "bars.higher_timeframe",
     "served": false,
     "code": "script:timeframe",
-    "sentence": "3 is not a timeframe a JavaScript indicator reads (W or M or D or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
+    "sentence": "3 is not a timeframe a JavaScript indicator reads (W or M or D or 5 or 10 or 15 or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
     "caveats": []
    }
   },
@@ -304,7 +304,7 @@
     "source": "bars.higher_timeframe",
     "served": false,
     "code": "script:timeframe",
-    "sentence": "Q is not a timeframe a JavaScript indicator reads (W or M or D or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
+    "sentence": "Q is not a timeframe a JavaScript indicator reads (W or M or D or 5 or 10 or 15 or 30 or 60 or 120 or 240, the last closed period), so it is not computed.",
     "caveats": []
    }
   },

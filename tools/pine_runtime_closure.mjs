@@ -90,6 +90,8 @@ export const WATCH_PATTERNS = Object.freeze([
   'app/src/components/chart/builder/authoring/crossContext.json',
   // D1 (2026-12-12): crossSymbolCode.js asks the data registry (engine/dataRegistry.js), which reads this table
   'app/src/components/chart/builder/authoring/dataRegistry.json',
+  // (2026-12-13) the runtime frontend tells a script's own method from a builtin member by this inventory
+  'app/src/components/chart/supportLoop/pineBuiltins.json',
   'app/package.json',
   'app/package-lock.json',
   'app/vite.config.js',

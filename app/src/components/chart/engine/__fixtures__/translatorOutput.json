@@ -7,7 +7,8 @@
   "110": "87b66c9a1e02aa68",
   "111": "87b66c9a1e02aa68",
   "112": "179ef70a586e4765",
-  "113": "2f71324cb6060e4f"
+  "113": "2f71324cb6060e4f",
+  "114": "d7f3d917ef4d0623"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -948,7 +949,7 @@
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
-   "refused:pine:builtin"
+   "refused:runtime:loop"
   ],
   "committed/trend-targets-algoalpha__92ff5628d7.pine": [
    "refused:pine:state",
@@ -992,7 +993,7 @@
   ],
   "committed/volatility-trend-score-backquant__0794882a37.pine": [
    "refused:pine:type",
-   "refused:runtime:udt-method"
+   "refused:runtime:presentation"
   ],
   "committed/vold-market-breadth__9c5cde9557.pine": [
    "refused:pine:objects-only",
@@ -1064,7 +1065,7 @@
   ],
   "committed/zero-lag-ma-trend-levels-chartprime__0ded7d1e36.pine": [
    "3d48e4ad69547b26",
-   "refused:runtime:udt-method"
+   "refused:runtime:function"
   ],
   "committed/zigzag-ma-pattern-recognition__1302.pine": [
    "refused:pine:function",
