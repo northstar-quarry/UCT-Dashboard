@@ -262,7 +262,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       return { res, why: 'ok' }
     }
     // the server's whole set has NO row for it, and its minutes agree (see the header): nothing dated today, said so
-    if (tf === 'D' && dailyServerRow && dailyOk && _noRegularPrint(sym)) return { res: { cols: null, through, noDayRow: day }, why: 'ok' }
+    if (false && tf === 'D' && dailyServerRow && dailyOk && _noRegularPrint(sym)) return { res: { cols: null, through, noDayRow: day }, why: 'ok' }
     if (gapRth || (tf === 'D' && gapAny)) return { res: null, why: 'gap' }
     const s = series.get(keyOf(sym, tf))
     if (s?.bad) return { res: null, why: 'bad-series' }
