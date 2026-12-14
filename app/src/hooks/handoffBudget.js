@@ -12,6 +12,13 @@ export const HANG_COVER_GRACE_MS = 1500
  *  W/M arrow freeze of 11-28), but a switch younger than this is never forced by it: a forced commit skips the cover check,
  *  and a member clicking rows 120-320 ms apart had every new row forced at 0 ms. Its own guard is HANDOFF_HANG_MS. */
 export const CHAIN_MIN_OWN_MS = 1000
+/** ⭐⭐ (2026-12-14, the extended-hours sweep of 12-14: 13 of its 16 hangs) THE LONGEST AN INTRADAY SWITCH HOLDS AFTER ITS PREPARE
+ *  REPORTED, on rows this page's answer holds that are short of the view or lack only the session's opening bar
+ *  (useSymbolHandoff `reportedShows`). The prepare reports once its own reads are in (the answer, the roll hold, the lake's
+ *  join, its older windows): what is held then is what there is for now, and the 4 s hang guard painted the same rows
+ *  3.6 s later. A row landing inside this bound is still one paint; one landing after it is a second (the trade-off,
+ *  useSymbolHandoff `reportedShows`). */
+export const REPORTED_HOLD_MAX_MS = 400
 /** (2026-12-10) how many times one switch held on its newest closed bar may ask for it again (prefetch recheckBehind). */
 export const RECHECK_MAX = 4
 /** The longest a switch waits for its panes' server columns before it commits anyway. */

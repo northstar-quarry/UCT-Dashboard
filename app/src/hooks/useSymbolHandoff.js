@@ -50,7 +50,7 @@ import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
 import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
-import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX } from './handoffBudget'
+import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
@@ -273,6 +273,35 @@ function coversButNewest(sym, tf, sess, need) {
   try {
     return storePrefetch.onlyNewestUnproven?.(sym, fetchTf(tf), sess) === true
       && (storePrefetch.heldRows?.(sym, fetchTf(tf), { ...sess, upTo: need, answered: true }) ?? 0) >= need
+  } catch { return false }
+}
+/**
+ * ⭐⭐ (2026-12-14, the extended-hours sweep of 12-14 03:30-04:05 ET: 16 switches held to the 4 s hang guard, 2 the day before)
+ * (the intraday prepare, once it has REPORTED) MAY THE ROWS HELD BE SHOWN THOUGH THEY DO NOT SETTLE THE SWITCH? Read only
+ * REPORTED_HOLD_MAX_MS after the report (handoffBudget). Two kinds were held to the guard for nothing:
+ *   - SHORT OF THE VIEW (`hold=short:<rows>/600`, 9 switches: DIRT 5 rows, JHMC 2, NYV 4, PQXX 187...): a thin or young name's
+ *     answer IS its rows, and only the two proofs (`series_from`, nothingOlder: the server's `held_from` AND the lake's
+ *     settle, which an extended key the lake brings nothing for never has) could show it before the guard. The prepare
+ *     reports once its own older windows came back empty, so nothing more was on its way: the guard painted the same rows.
+ *   - THE SESSION'S OPENING BAR (`hold=behind:open`, 4 switches, 04:00:29-04:01:15 ET): every copy of a name not yet open
+ *     lacks it, the store lands it 7-42 s late at the open and a thin name prints none: the guard could never be beaten.
+ * True only on THIS PAGE's answer (heldRows `answered`: never a saved, lake or device copy, never a `filling` one), and never
+ * on a copy whose rows may be wrong: a full re-read due, a history rev pending or an error ('reread'), a hole before the
+ * forming bar ('gap'), a proof that stops short of a running session ('no-proof', 'proof-short') or a name printing now
+ * ('active', 'printing'): those keep the hang guard, as before. A copy the store reads current (peekDisplayable) is short of
+ * the view only, and is refused for 'reread' alone (newestBarWhy's later rules judge a copy BEHIND the clock).
+ * ⛔ THE TRADE-OFF: a row that lands after this is a second paint (older bars in on the left, the opening bar on the right),
+ * where the 4 s guard painted it once, 3.6 s later; the bars shown are this page's answer either way.
+ */
+const REPORTED_SHOWS_WHY = new Set([null, 'open'])
+function reportedShows(sym, tf, sess) {
+  try {
+    const ftf = fetchTf(tf)
+    if (!((storePrefetch.heldRows?.(sym, ftf, { ...sess, answered: true, upTo: 1 }) ?? 0) > 0)) return false
+    const why = storePrefetch.newestBarWhy?.(sym, ftf, sess)
+    if (why === undefined) return false   // (a source without the read)
+    if (peekDisplayable(sym, tf, sess)) return why !== 'reread' && why !== 'unanswered' && why !== 'unserved'
+    return REPORTED_SHOWS_WHY.has(why)
   } catch { return false }
 }
 /** (paintsWholeNow) the store's proof that it holds the name's whole series for the key; false for a source without it */
@@ -722,6 +751,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       let rec = null        // (this switch's diagnostics record, once noted: its `shown` is stamped at show())
       let routeNow = null   // (the record's `route`, once decided below)
       let holdNow = null    // (the record's `hold`, of a commit the clock forced: the intraday prepare's, below)
+      let released = false  // (2026-12-14) committed by the reported hold's bound (REPORTED_HOLD_MAX_MS): the record's `hold` says so
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
       let pre = null
@@ -732,6 +762,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const g = gateRef.current
         rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
+        else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
       }
       const commit = () => {
         if (genRef.current !== gen) return
@@ -923,7 +954,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           const look = () => {
             recheckT = null
             if (!alive || genRef.current !== gen || committed) return
-            if (settled()) { stopWatchI(); commitHere() } else recheckSoon()
+            if (settled()) { stopWatchI(); commitHere() } else if (releasable()) release(); else recheckSoon()
           }
           if (asked) asked.then(look); else look()
         }, next.inMs)
@@ -934,6 +965,23 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // prepare has spent its own ask and its roll hold on that bar, and nothing else was due before the hang guard.
       const settled = () => paintsWholeNow(requestedSym, rv.tf, sess, rv.need) || (reported
         && (nothingOlder(requestedSym, rv.tf, sess) || coversButNewest(requestedSym, rv.tf, sess, rv.need)))
+      // ⭐⭐ (2026-12-14, the extended-hours sweep: 13 of 16 hangs, `hold=short:<rows>/600` and `behind:open`) ...AND ONCE THE PREPARE
+      // HAS REPORTED, ITS ROWS ARE HELD AT MOST REPORTED_HOLD_MAX_MS MORE when they are this page's answer, short of the view or
+      // lacking only the session's opening bar (reportedShows, its trade-off). Every wake inside the bound still shows on
+      // `settled` alone; past it, `released` is the only addition, and the hang guard stays for every other refusal.
+      let releaseDue = false
+      let releaseT = null
+      const releasable = () => releaseDue && reportedShows(requestedSym, rv.tf, sess)
+      const release = () => { released = true; stopWatchI(); commitHere() }
+      const armRelease = () => {
+        if (releaseT != null || releaseDue) return
+        releaseT = setTimeout(() => {
+          releaseT = null
+          releaseDue = true
+          if (!alive || genRef.current !== gen || committed || forced) return
+          if (settled()) { stopWatchI(); commitHere() } else if (releasable()) release()
+        }, Math.min(REPORTED_HOLD_MAX_MS, hangIn()))
+      }
       P.prefetchBarsToIDB([requestedSym], fetchTf(tf), { priority: true, immediate: true, ...sess })
       // (B9) `need`: the rows this view draws, in the prepared key's rows (routeView): a local copy short of it is asked for
       P.prepareForDisplay(requestedSym, fetchTf(tf), { signal: prepCtl?.signal ?? null, ...sess, need: rv.need }).then((outcome) => {
@@ -948,7 +996,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
         if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || settled()) commitHere()
-        else recheckSoon()
+        else { recheckSoon(); armRelease() }
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
       // A poll alongside it, because the ±6 neighbour warmer may repair this
@@ -967,13 +1015,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (!alive || genRef.current !== gen) return
         seePre()
         if (noData() || settled()) { commitHere(); return }
+        if (releasable()) { released = true; commitHere(); return }
         timer = setTimeout(tick, POLL_MS)
       }
       seePre()   // (the route was just decided on this entry: what the device rule said of it then)
       unwatchI = watchEntry(requestedSym, fetchTf(tf), sess, () => {
         if (!unwatchI || !alive || genRef.current !== gen || committed) return
         seePre()
-        if (noData() || settled()) { stopWatchI(); commitHere() } else recheckSoon()
+        if (noData() || settled()) { stopWatchI(); commitHere() } else if (releasable()) release(); else recheckSoon()
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
       // ⭐ (2026-12-11, the market-hours sweep's "roll hold": 15 typed 60m presses held 75-209 ms on the switch's own request)
@@ -997,7 +1046,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         commitHere()
       }, hangIn())
 
-      return () => { alive = false; if (timer) clearTimeout(timer); clearTimeout(recheckT); stopWatchI(); clearTimeout(deadline); if (!committed) { try { prepCtl?.abort() } catch { /* ignore */ } } leaveHold() }
+      return () => { alive = false; if (timer) clearTimeout(timer); clearTimeout(recheckT); clearTimeout(releaseT); stopWatchI(); clearTimeout(deadline); if (!committed) { try { prepCtl?.abort() } catch { /* ignore */ } } leaveHold() }
       // ⚠️ `displayedSym` IS A DEPENDENCY, NOT A REF READ DURING RENDER. Reading a
       // ref while rendering is unsafe under concurrent rendering (and the lint rule
       // says so). Depending on it re-runs this effect exactly once after a commit,
