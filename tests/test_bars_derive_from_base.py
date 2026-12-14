@@ -534,14 +534,54 @@ def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
         stop.set()
         th.join()
         sys.setswitchinterval(was)
+    # THE WORKER'S INGEST (production, worker dry 2026-12-14 21:37-21:42Z: 2,194 calls, 72 ms on average, up to 2.9 s,
+    # 53% of the window): ticker after ticker, a whole extended session of 5m in ONE put_bars, over buckets whose
+    # 15m / 30m / 60m the store never had (planned as inserts, old None, inside the series' span)
+    c = bs._conn()
+
+    def ingest(sym, d, busy_thread=False):
+        rows = _extended(d, days.index(d) + int(sym[1:]))
+        lo, hi = rows[0]["t"], rows[-1]["t"] + 300
+        c.execute("DELETE FROM ohlcv WHERE ticker=? AND ts>=? AND ts<?", (sym, lo - 1800, hi + 1800))
+        c.commit()                                             # the day the worker never had, at every timeframe
+        box["steps"] = 0
+        bars_fetch._derive_tally.clear()
+        sq.put_bars(sym, "5", rows)
+        t = bars_fetch.derive_tally()
+        assert t["calls"] == 1 and t["planned"]["15"] >= 64, t
+        assert {x["old"] is None for x in t["top"]} == {True}, "new buckets, never held"
+        return t["ms"], box["steps"]
+
+    def busy_run(fn, n):
+        stop.clear()
+        th = threading.Thread(target=busy, daemon=True)
+        sys.setswitchinterval(0.005)
+        th.start()
+        try:
+            return [fn(i) for i in range(n)]
+        finally:
+            stop.set()
+            th.join()
+            sys.setswitchinterval(was)
+    syms = [f"T{i:02d}" for i in range(40)]
+    ing = [ingest(sym, days[15]) for sym in syms]
+    ing_busy = busy_run(lambda i: ingest(syms[i], days[20]), 10)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")          # the row-by-row read, beside it
+    ing_rows = [ingest(sym, days[10]) for sym in syms[:10]]
+    ing_rows_busy = busy_run(lambda i: ingest(syms[i], days[5]), 2)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "auto")
     med = lambda xs: statistics.median(m for m, _s in xs)    # noqa: E731
     msg = (f"[derive-cost] store {n_store + 4 * len(big):,} rows, 41 tickers. 1-row write: {alone_1[0][1]} GIL "
            f"hand-offs, {med(alone_1):.2f} ms alone, {med(busy_1):.1f} ms beside a busy thread; 500-row write: "
-           f"{alone_500[0][1]} hand-offs, {med(alone_500):.1f} ms alone, {med(busy_500):.1f} ms beside a busy thread")
+           f"{alone_500[0][1]} hand-offs, {med(alone_500):.1f} ms alone, {med(busy_500):.1f} ms beside a busy thread; "
+           f"worker ingest (a 192-row session a ticker, new 15m / 30m / 60m): {ing[0][1]} hand-offs, "
+           f"{med(ing):.1f} ms alone (max {max(m for m, _s in ing):.1f}), {med(ing_busy):.1f} ms beside a busy thread "
+           f"(row by row: {ing_rows[0][1]} hand-offs, {med(ing_rows):.1f} ms alone, {med(ing_rows_busy):.1f} ms busy)")
     warnings.warn(msg)
     assert alone_1[0][1] <= 4 and alone_500[0][1] <= 4, "a constant number of steps whatever the write: " + msg
-    assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0, msg
-    assert med(busy_1) <= 40.0 and med(busy_500) <= 150.0, msg
+    assert max(s for _m, s in ing + ing_busy) <= 4, msg
+    assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0 and med(ing) <= 20.0, msg
+    assert med(busy_1) <= 40.0 and med(busy_500) <= 150.0 and med(ing_busy) <= 80.0, msg
 
 
 def test_the_hook_reads_one_row_and_only_indexed_ranges(sq):
