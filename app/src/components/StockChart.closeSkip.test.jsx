@@ -84,7 +84,6 @@ const rowsFor = (k) => {
 }
 const BARS = { AAA: rowsFor(1), BBB: rowsFor(2) }
 
-const BARS = { AAA: rowsFor(1), BBB: rowsFor(2) }
 const noop = () => {}
 const CANDLES = { chartType: 'candles', indicatorInstances: [] }
 const LINE = { chartType: 'line', indicatorInstances: [] }
