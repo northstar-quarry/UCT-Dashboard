@@ -32,6 +32,7 @@ import orjson
 import pytest
 
 from api.services import bars_fetch, bars_sqlite
+from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse (2026-12-14)
 from api.services.cache import cache
 
 ET = ZoneInfo("America/New_York")

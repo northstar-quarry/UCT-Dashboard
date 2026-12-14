@@ -17,6 +17,7 @@ the merge resolved to it (one mechanism, one owner). THE MECHANISM'S rail is
 from __future__ import annotations
 
 from api.services import bars_fetch
+from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse (2026-12-14)
 
 
 def _row_tuples(to_key: int) -> list[tuple]:
