@@ -9,7 +9,8 @@
 //   KT3 released (the chart left the symbol or timeframe): the next roll asks nothing
 //   KT4 only for TAIL_ACTIVE_MS after the chart last named it
 //   KT5 CONTROLS: nothing off hours; nothing on a hidden page
-//   KT6 the TAIL_AHEAD_MAX slots are shared: a full pass asks the rest KEEP_TAIL_RETRY_MS later
+//   KT6 at most KEEP_TAILS_INFLIGHT of its own at once (the rest KEEP_TAIL_RETRY_MS later), so a typed ticker's tail ahead
+//       still finds a TAIL_AHEAD_MAX slot
 //   KT7 a key asked right after its bucket rolled waits for the server's write lag (KEEP_TAIL_LAG_MIN_MS)
 //   TW1 tailWarmed: the tail asked ahead proves the copy current (the press paints it): true once answered in this bucket,
 //       false before, false once its forming row is older than DEV_STALE_MS
@@ -128,21 +129,24 @@ describe('the shown symbol\'s other timeframes: their tails kept current (keepTa
     expect(all(hidden.server.calls)).toEqual([])
   })
 
-  it('KT6 the TAIL_AHEAD_MAX slots are shared: a full pass asks the rest KEEP_TAIL_RETRY_MS later', async () => {
+  it('KT6 at most KEEP_TAILS_INFLIGHT of its own at once; a typed ticker's tail ahead still finds a slot', async () => {
     const w = await boot()
-    const { TAIL_AHEAD_MAX, KEEP_TAIL_RETRY_MS } = w.P
-    expect(TAIL_AHEAD_MAX).toBe(4)
+    const { TAIL_AHEAD_MAX, KEEP_TAILS_INFLIGHT, KEEP_TAIL_RETRY_MS } = w.P
+    expect([TAIL_AHEAD_MAX, KEEP_TAILS_INFLIGHT]).toEqual([4, 2])
     for (const tf of ['1', '5', '15']) await w.save('KEPG', tf)
     for (const tf of ['1', '5']) await w.save('KEPH', tf)
+    await w.save('TYPD', '1')
     w.pf.keepTails('KEPG', ['1', '5', '15'])
     w.pf.keepTails('KEPH', ['1', '5'])
     await vi.advanceTimersByTimeAsync(50)
-    expect(w.server.open().length, 'at most TAIL_AHEAD_MAX at once').toBe(4)
+    expect(w.server.open().length, 'at most KEEP_TAILS_INFLIGHT of its own').toBe(2)
+    const typed = w.pf.tailAhead('TYPD', '1', { lane: 'typed' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(syms(w.server.open(), '1'), 'the typed ticker's tail leaves beside them').toContain('TYPD')
     await w.server.drain()
-    expect(all(w.server.calls).length).toBe(4)
-    await vi.advanceTimersByTimeAsync(KEEP_TAIL_RETRY_MS + 50)
-    await w.server.drain()
-    expect(all(w.server.calls).sort(), 'the fifth once a slot is free').toEqual(['KEPG_1', 'KEPG_15', 'KEPG_5', 'KEPH_1', 'KEPH_5'])
+    await expect(typed).resolves.toBe(true)
+    for (let i = 0; i < 4; i++) { await vi.advanceTimersByTimeAsync(KEEP_TAIL_RETRY_MS + 50); await w.server.drain() }
+    expect(all(w.server.calls).filter((k) => !k.startsWith('TYPD')).sort(), 'the rest, paced').toEqual(['KEPG_1', 'KEPG_15', 'KEPG_5', 'KEPH_1', 'KEPH_5'])
   })
 
   it('KT7 right after its bucket rolled a key waits for the server\'s write lag', async () => {

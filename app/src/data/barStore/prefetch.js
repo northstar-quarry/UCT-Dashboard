@@ -131,7 +131,10 @@ export const KEEP_TAILS_MAX = 5
  *  TAIL_LAG_MAX_MS): the server serves the closed minute 1.4-4.2 s after the close (RECHECK_UNTIL_MS), so an earlier ask
  *  comes back a bucket short and spends the key's one ask of the bucket. */
 export const KEEP_TAIL_LAG_MIN_MS = 4500
-/** (2026-12-14) A `keepTails` pass that found the TAIL_AHEAD_MAX slots full looks again this long after. */
+/** (2026-12-14) Of the TAIL_AHEAD_MAX slots, at most this many are `keepTails`' own at once: the rest stay free for the
+ *  lanes a switch is about to read (a typed exact ticker's charts, a rested row, the next rows). */
+export const KEEP_TAILS_INFLIGHT = 2
+/** (2026-12-14) A `keepTails` pass that found its slots full looks again this long after. */
 export const KEEP_TAIL_RETRY_MS = 1000
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
@@ -2437,15 +2440,18 @@ export function createPrefetch(o = {}) {
    * ⛔ BOUNDED: at most ONE ask per key per bucket (`_claimBucket` on its own record, a failed ask included); only while the
    *    key's view has a session running and the page is visible; only for TAIL_ACTIVE_MS after the chart last named it (a
    *    symbol shown, a timeframe pressed); at most KEEP_TAILS_MAX keys a call; nothing for a copy that is current (fed by
-   *    the push stream, answered this bucket), a cold key, a window at a date; the TAIL_AHEAD_MAX slots shared with every
-   *    other tail asked ahead (a full pass looks again KEEP_TAIL_RETRY_MS later, inside the bucket). Charts naming one key
-   *    share it (refs). Expected: one shown symbol off 1m costs 0.32 asks a minute (5m 0.2 + 15m 0.067 + 30m 0.033 + 60m
-   *    0.017), 1.32 with 1m among the others, plus at most one per key when it is first named; a key the board already
-   *    shows costs nothing (its stream keeps it current).
+   *    the push stream, answered this bucket), a cold key, a window at a date; at most KEEP_TAILS_INFLIGHT of its own in
+   *    flight, inside the TAIL_AHEAD_MAX slots every tail asked ahead shares (a full pass looks again KEEP_TAIL_RETRY_MS
+   *    later, inside the bucket). Charts naming one key share it (refs). Expected: per symbol a member stays on (the
+   *    board's TF_DEPTH_DWELL_MS, the grid's worked cell), one ask per other intraday timeframe whose copy the press would
+   *    hold (at most 4), then per bucket roll for TAIL_ACTIVE_MS: 1m 1/min, 5m 0.2, 15m 0.067, 30m 0.033, 60m 0.017 (at
+   *    most 1.32 a minute with every other timeframe off the board); a key the board already shows costs nothing (its
+   *    stream keeps it current).
    * ⛔ IT PAINTS NOTHING: the press's own rule decides (`tailWarmed` is its proof). Returns the release (also on `signal`).
    */
   const keptTails = new Map()     // key -> { sym, tf, ext, refs, until, mark, due }
   const keptClaims = new Map()    // key -> the bucket its one ask was made in (`_claimBucket`)
+  let keptOut = 0                 // its asks in flight (KEEP_TAILS_INFLIGHT)
   let keepTimer = null
   const _stopKeep = () => { if (keepTimer != null) { clearTimer(keepTimer); keepTimer = null } }
   function keepTails(sym, tfs, { showExtended, signal = null } = {}) {
@@ -2487,8 +2493,10 @@ export function createPrefetch(o = {}) {
       if (keptClaims.get(key) === mark) { next = Math.min(next, rollAfter); continue }   // asked in this bucket
       if (now() < e.due) { next = Math.min(next, e.due); continue }
       if (!visible() || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, e.ext))) { next = Math.min(next, rollAfter); continue }
-      if (aheadTails.size >= TAIL_AHEAD_MAX) { next = Math.min(next, now() + KEEP_TAIL_RETRY_MS); continue }
-      tailAhead(e.sym, e.tf, { showExtended: e.ext }, keptClaims, true).catch(() => {})
+      if (keptOut >= KEEP_TAILS_INFLIGHT || aheadTails.size >= TAIL_AHEAD_MAX) { next = Math.min(next, now() + KEEP_TAIL_RETRY_MS); continue }
+      if (aheadTails.has(key)) { next = Math.min(next, rollAfter); continue }   // another lane's ask of it is out
+      keptOut++
+      tailAhead(e.sym, e.tf, { showExtended: e.ext }, keptClaims, true).catch(() => {}).finally(() => { keptOut-- })
       next = Math.min(next, rollAfter)
     }
     if (next !== Infinity) keepTimer = setTimer(() => { keepTimer = null; _keepPass() }, Math.max(0, next - now()))

@@ -4,8 +4,8 @@
 // bar records the habit. On the REAL ChartWidget + ChartPane; StockChart is a stub.
 // (P2) after the dwell the two habitual timeframes' INTRADAY keys are KEPT (store.keepKey: pinned, no stream) and
 // lake-seeded (not awaited); released on the next press and when the page hides; never at a date or in replay.
-// (2026-12-14) at the dwell the intraday timeframes' TAILS are kept current (prefetch keepTails), released when the
-// timeframe changes.
+// (2026-12-14) at the stay (TF_DEPTH_DWELL_MS) the intraday timeframes' TAILS are kept current too (prefetch keepTails),
+// released when the timeframe changes.
 import { render, cleanup, act } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -104,10 +104,10 @@ test('after the dwell: every other timeframe on the bar, as native bases, the ha
   expect([...deep()[1].tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
 })
 
-test('(2026-12-14, red first) at the dwell the intraday timeframes' tails are kept current; a timeframe press releases them', () => {
+test('(2026-12-14, red first) at the stay the intraday timeframes' tails are kept current; a timeframe press releases them', () => {
   render(<Wrap initialOpts={optsFor('D')} />)
-  act(() => { vi.advanceTimersByTime(TF_DWELL_MS - 5) })
-  expect(captured.tails, 'not before the dwell').toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS - 5) })
+  expect(captured.tails, 'not before the member stays').toHaveLength(0)
   act(() => { vi.advanceTimersByTime(10) })
   expect(captured.tails.map((t) => [t.sym, [...t.tfs].sort()])).toEqual([['NVDA', ['1', '15', '5', '60']]])
   const first = captured.tails[0].signal
@@ -115,7 +115,7 @@ test('(2026-12-14, red first) at the dwell the intraday timeframes' tails are ke
   act(() => { ctl.setOpts(optsFor('5')) })
   act(() => { vi.advanceTimersByTime(MAX_WAIT_MS + 5) })
   expect(first.aborted, 'the press released them').toBe(true)
-  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS + 5) })
   expect(captured.tails.at(-1).tfs, 'the timeframe now on screen is not kept').not.toContain('5')
 })
 
