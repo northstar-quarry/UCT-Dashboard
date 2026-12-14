@@ -37,6 +37,18 @@ def test_build_fields_reads_the_options_log_beside_the_filings_and_a_missing_log
     assert pf.build_fields({**store, "iv": None})["UCT_ATM_IV:D"]["state"] == "none"
 
 
+def test_the_atm_iv_is_served_in_percent_as_its_unit_says_and_the_straddle_is_not_scaled():
+    """⭐ (2026-12-13, set d volatility_regime-D006) the log keeps the vendor's fraction (0.31 is 31%); the field's unit is
+    percent, so a formula comparing it with a realised volatility in percent reads 31, never 0.31."""
+    store = {"company": None, "metrics": {}, "iv": {"points": [{"date": "2026-01-05", "atm_iv": 0.31}]},
+             "straddle": {"points": [{"date": "2026-01-05", "straddle_pct": 4.2}]}}
+    f = pf.build_fields(store)
+    assert f["UCT_ATM_IV:D"]["unit"] == "percent"
+    assert [p["v"] for p in f["UCT_ATM_IV:D"]["points"]] == [31.0]
+    straddle = [v for k, v in f.items() if v.get("points") and k != "UCT_ATM_IV:D"]
+    assert all(p["v"] == 4.2 for b in straddle for p in b["points"] if p["v"] is not None)
+
+
 # ── ⭐⭐ E106 Unit 4: FINRA short interest, days to cover, short volume ratio ──────────────────────────────────────
 
 SHORT = {"interest": {"state": "ok", "reports": [
