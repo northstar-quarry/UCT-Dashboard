@@ -889,35 +889,99 @@ def _sided_spread(aa_at=(11, 22), bb_at=(14, 45)):
     return rows
 
 
-def test_a_bucket_LEANS_by_its_own_AA_versus_BB_premium():
-    """⛔ THE SAME PAIR THE LADDER WILL CALL A DIRECTION, AND NO OTHER.
+def test_a_bucket_LEANS_by_its_own_ASK_versus_BID_premium():
+    """⛔ THE WHOLE ASK SIDE AGAINST THE WHOLE BID SIDE.
 
     The fixture's two buckets lean opposite ways, so one rail catches both a
     missing colour and a colour applied to every bar regardless of side.
     """
     out = far._render_session_chart(fpc.bucket_premium(_sided_spread()))
     assert sorted(_bar_leans(out)) == ["down", "up"]
-    assert far._SIDE_INK["AA"] in far._CSS and far._SIDE_INK["BB"] in far._CSS
-    # the hover text names the direction in words, never colour alone
-    assert "above the ask" in out and "below the bid" in out
+    assert far._DIR_INK["up"] in far._CSS and far._DIR_INK["down"] in far._CSS
+    # the hover text names the direction in words, never colour alone, AND says
+    # which side of the quote produced it so the inversion stays legible
+    assert "ask side, bullish" in out and "bid side, bearish" in out
 
 
-def test_A_and_B_and_MID_premium_LEAN_NOTHING():
-    """⛔⛔ THE INFERENCE THIS CHART IS NOT ALLOWED TO MAKE.
+def test_AT_the_ask_LEANS_TOO_and_the_CRM_bar_is_not_grey():
+    """⛔⛔ THE DEFECT THIS RULE WAS CHANGED FOR, 2026-12-14.
 
-    A print at the ask is not a buy and one at the bid is not a sell -- the
-    ladder's own footnote refuses to count them, and folding them in here would
-    paint nearly every bar green while the page below says it cannot say that.
-    A session that is ENTIRELY at the ask must still draw grey.
+    ⚰️ The old rule counted AA and BB alone, and the measured CRM $165 PUT
+    session is what killed it: the day's one real order -- 61 fills, 3,669 lots,
+    $2.73M, 96% of the session's premium -- printed AT the ask, scored `A`, and
+    drew GREY on a page whose whole subject was that order. Lifting the offer
+    prints AT the ask; `AA` needs a stale or crossed quote. So a bucket that is
+    entirely at the ask MUST lean, and on a PUT it must lean BEARISH.
+
+    ⛔ Both halves are asserted, because either alone passes a broken rule: the
+    lean alone passes an implementation that ignores call/put, and the inversion
+    alone passes one that still refuses to count `A`.
     """
-    for a, b in (("A", "B"), ("A", "MID"), ("MID", "B")):
+    rows = _spread()
+    rows[0]["side"] = "A"          # at the ask, the CRM case exactly
+    rows[1]["side"] = "A"
+    buckets = fpc.bucket_premium(rows)
+
+    puts = _bar_leans(far._render_session_chart(buckets, "P"))
+    assert puts == ["down", "down"], f"at-the-ask premium on a PUT drew {puts}"
+
+    # ...and the CONTROL that makes it an inversion rather than a constant: the
+    # same tape on a CALL is bullish.
+    calls = _bar_leans(far._render_session_chart(buckets, "C"))
+    assert calls == ["up", "up"], f"at-the-ask premium on a CALL drew {calls}"
+
+
+def test_the_BID_side_inverts_on_a_put_as_well():
+    """⛔ THE OTHER HALF, or the rule is "puts are red" rather than an inversion.
+
+    A put sold into the bid is bullish, and a rail that only ever checks the ask
+    side cannot tell a real inversion from a hard-coded hue per contract type.
+    """
+    rows = _spread()
+    rows[0]["side"] = "B"
+    rows[1]["side"] = "BB"
+    buckets = fpc.bucket_premium(rows)
+    assert _bar_leans(far._render_session_chart(buckets, "P")) == ["up", "up"]
+    assert _bar_leans(far._render_session_chart(buckets, "C")) == ["down", "down"]
+
+
+def test_MID_and_UNPRICED_premium_LEAN_NOTHING():
+    """⛔⛔ THE INFERENCE THIS CHART IS STILL NOT ALLOWED TO MAKE.
+
+    ⚰️ `A` and `B` were on this list until 2026-12-14 and are not any more --
+    see the CRM rail above. What survives is the half that was never about
+    caution: a print that struck BETWEEN the quotes picked no side, and one that
+    was never priced has no side to read. Neither may be rounded to the nearer
+    rung, and a tie between the two halves is two-sided trade, not a coin flip.
+    """
+    for a, b in (("MID", "MID"), (None, "MID"), (None, None)):
         rows = _spread()
         rows[0]["side"] = a
         rows[1]["side"] = b
         leans = _bar_leans(far._render_session_chart(fpc.bucket_premium(rows)))
         assert leans == [], f"{a}/{b} premium leaned {leans}"
-    # ...and a TIE between the two directional rungs is grey too, not a coin flip
-    assert far._bucket_lean({"by_side": {"AA": 5.0, "BB": 5.0}}) == ""
+    # ...and a TIE between the two halves is grey too
+    assert far._bucket_lean({"by_side": {"AA": 3.0, "A": 2.0, "B": 5.0}}) == ""
+    assert far._bucket_lean({"by_side": {"MID": 9_999.0}}) == ""
+
+
+def test_the_GREY_SENTENCE_counts_what_the_CHART_actually_paints_grey():
+    """⛔⛔ THE PARAGRAPH AND THE PICTURE MUST SHARE ONE DEFINITION OF GREY.
+
+    ⚰️ Measured on the live CRM receipt, 2026-12-14: the footnote read "Grey is
+    premium with no side: 0% of this session" directly beneath a chart whose
+    biggest bar was grey. It summed all five rungs while `_bucket_lean` counted
+    two, so each was telling the truth about a different colour on one page.
+    """
+    rows = _spread()
+    rows[0]["side"] = "MID"        # half the premium leans nothing...
+    rows[1]["side"] = "A"          # ...and half of it leans
+    out = far._render_session_chart(fpc.bucket_premium(rows), "P")
+    mid_share = rows[0]["premium"] / (rows[0]["premium"] + rows[1]["premium"])
+    assert f"{mid_share * 100:.0f}% of this session" in out
+    # the control: the leaning half really did paint, so the number above is a
+    # measurement of grey and not a page that simply drew nothing
+    assert "down" in _bar_leans(out)
 
 
 def test_the_LEAN_RULES_OUTRANK_the_peak_ink_in_the_stylesheet():
@@ -1050,7 +1114,14 @@ def test_what_the_LADDER_CARRIED_still_reaches_the_page(client, tape, monkeypatc
         is what keeps colour from being the only cue anywhere on the page;
       * how much of the tape carries a side at all -- the coverage sentence in
         `_render_order_note`, so dashes never read as missing data;
-      * "only AA and BB mean a direction" -- the session chart's own footnote.
+      * and the ambiguity caveat -- the session chart's own footnote, which
+        names how much of the session's premium leans NEITHER way.
+        ⚰ This read "only AA and BB mean a direction" and checked for the
+        string "no side" until 2026-12-14. The caveat did not leave the page;
+        the RULE changed under it (at-the-ask now leans, MID and unpriced do
+        not), so the rail was re-pointed at the sentence that carries it today
+        rather than deleted -- what it guards is "the page still admits what it
+        cannot colour", never one particular wording.
     """
     rows = _spread()
     tape["prints"] = rows
@@ -1062,7 +1133,8 @@ def test_what_the_LADDER_CARRIED_still_reaches_the_page(client, tape, monkeypatc
     body = client.get("/flow/alert", params=_qs()).text
     assert "above the ask" in body and "below the bid" in body
     assert "Side is filled for the" in body
-    assert "no side" in body, "the ambiguity caveat left the page with the ladder"
+    assert "leans neither way" in body, \
+        "the ambiguity caveat left the page with the ladder"
 
 
 def test_NO_OI_SNAPSHOT_drops_the_cells_instead_of_printing_a_zero(

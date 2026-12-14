@@ -1,109 +1,182 @@
 {
-  "schema": "uct.ci-mutants/v1",
-  "mutants": [
-    {
-      "id": "M1",
-      "mutant": "emit only the buckets that have prints, so a lone spike stops looking isolated",
-      "file": "api/flow_print_conditions.py",
-      "from": "        if start not in placed:",
-      "to": "        if b[\"prints\"] and start not in placed:",
-      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k QUIET_buckets"
-    },
-    {
-      "id": "M2",
-      "mutant": "anchor the bucket grid on the first print instead of the wall clock",
-      "file": "api/flow_print_conditions.py",
-      "from": "        dt = dt.replace(minute=(dt.minute // minutes) * minutes,",
-      "to": "        dt = dt.replace(minute=dt.minute,",
-      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k WALL_CLOCK"
-    },
-    {
-      "id": "M3",
-      "mutant": "floor the raw epoch instead of the ET wall clock",
-      "file": "api/flow_print_conditions.py",
-      "from": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=_ET)",
-      "to": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=timezone.utc)",
-      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k ODD_bucket_size"
-    },
-    {
-      "id": "M4",
-      "mutant": "drop a bucket the capped walk never reached, losing its premium",
-      "file": "api/flow_print_conditions.py",
-      "from": "    if missed:",
-      "to": "    if False:",
-      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k \"WALK_CAP or every_dollar\""
-    },
-    {
-      "id": "M5",
-      "mutant": "fold at-the-ask premium into the bullish lean, painting nearly every bar green",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "        up = float(by.get(\"AA\") or 0.0)",
-      "to": "        up = float(by.get(\"AA\") or 0.0) + float(by.get(\"A\") or 0.0)",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k LEAN_NOTHING"
-    },
-    {
-      "id": "M6",
-      "mutant": "label every bar instead of only the peak",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "            f\"<em>{money if hit else ''}</em>\"",
-      "to": "            f\"<em>{money}</em>\"",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k PEAK_bar_is_labelled"
-    },
-    {
-      "id": "M8",
-      "mutant": "quote a stale OI capture as though it were this session's open",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "        if oi.get(\"stale\"):",
-      "to": "        if False:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k STALE_OI_SNAPSHOT"
-    },
-    {
-      "id": "M9",
-      "mutant": "hide the aggregate chart behind the paywall",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
-      "to": "    out[\"buckets\"] = _cond.bucket_premium(rows) if paid else []",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ABOVE_the_paywall"
-    },
-    {
-      "id": "M10",
-      "mutant": "drop the sentence saying what share the busiest quarter hour carries",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "    if total > 0:",
-      "to": "    if False:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SAYS_what_share"
-    },
-    {
-      "id": "M11",
-      "mutant": "let a zero-premium session through to the divide",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "    if peak <= 0:",
-      "to": "    if peak < 0:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ZERO_premium"
-    },
-    {
-      "id": "M12",
-      "mutant": "let a single bucket draw a chart of one bar",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "    if len(rows) < 2:",
-      "to": "    if len(rows) < 1:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k single_bucket"
-    },
-    {
-      "id": "M14",
-      "mutant": "drop the existence check, so an OI read AUTHORS an empty database and then trusts it",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "        if not os.path.exists(_oi.DB_PATH):",
-      "to": "        if False:",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NEVER_RAISES"
-    },
-    {
-      "id": "M15",
-      "mutant": "bucket the pre-annotation prints, so the paid chart can never show a lean",
-      "file": "api/routers/flow_alert_receipt.py",
-      "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
-      "to": "    out[\"buckets\"] = _cond.bucket_premium(prints)",
-      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ANNOTATED_copy"
-    }
-  ]
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "M1",
+   "mutant": "emit only the buckets that have prints, so a lone spike stops looking isolated",
+   "file": "api/flow_print_conditions.py",
+   "from": "        if start not in placed:",
+   "to": "        if b[\"prints\"] and start not in placed:",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k QUIET_buckets"
+  },
+  {
+   "id": "M2",
+   "mutant": "anchor the bucket grid on the first print instead of the wall clock",
+   "file": "api/flow_print_conditions.py",
+   "from": "        dt = dt.replace(minute=(dt.minute // minutes) * minutes,",
+   "to": "        dt = dt.replace(minute=dt.minute,",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k WALL_CLOCK"
+  },
+  {
+   "id": "M3",
+   "mutant": "floor the raw epoch instead of the ET wall clock",
+   "file": "api/flow_print_conditions.py",
+   "from": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=_ET)",
+   "to": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=timezone.utc)",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k ODD_bucket_size"
+  },
+  {
+   "id": "M4",
+   "mutant": "drop a bucket the capped walk never reached, losing its premium",
+   "file": "api/flow_print_conditions.py",
+   "from": "    if missed:",
+   "to": "    if False:",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k \"WALK_CAP or every_dollar\""
+  },
+  {
+   "id": "M5",
+   "mutant": "refuse at-the-ask premium a lean again, so the CRM session's one real order draws grey",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "        return _lean_of(\"ask\", call)",
+   "to": "        return _lean_of(\"ask\", call) if (by.get(\"AA\") or 0.0) > 0 else \"\"",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k CRM_bar_is_not_grey"
+  },
+  {
+   "id": "M6",
+   "mutant": "label every bar instead of only the peak",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "            f\"<em>{money if hit else ''}</em>\"",
+   "to": "            f\"<em>{money}</em>\"",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k PEAK_bar_is_labelled"
+  },
+  {
+   "id": "M8",
+   "mutant": "quote a stale OI capture as though it were this session's open",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "        if oi.get(\"stale\"):",
+   "to": "        if False:",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k STALE_OI_SNAPSHOT"
+  },
+  {
+   "id": "M9",
+   "mutant": "hide the aggregate chart behind the paywall",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
+   "to": "    out[\"buckets\"] = _cond.bucket_premium(rows) if paid else []",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ABOVE_the_paywall"
+  },
+  {
+   "id": "M10",
+   "mutant": "drop the sentence saying what share the busiest quarter hour carries",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "    if total > 0:",
+   "to": "    if False:",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SAYS_what_share"
+  },
+  {
+   "id": "M11",
+   "mutant": "let a zero-premium session through to the divide",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "    if peak <= 0:",
+   "to": "    if peak < 0:",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ZERO_premium"
+  },
+  {
+   "id": "M12",
+   "mutant": "let a single bucket draw a chart of one bar",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "    if len(rows) < 2:",
+   "to": "    if len(rows) < 1:",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k single_bucket"
+  },
+  {
+   "id": "M14",
+   "mutant": "drop the existence check, so an OI read AUTHORS an empty database and then trusts it",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "        if not os.path.exists(_oi.DB_PATH):",
+   "to": "        if False:",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NEVER_RAISES"
+  },
+  {
+   "id": "M15",
+   "mutant": "bucket the pre-annotation prints, so the paid chart can never show a lean",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "    out[\"buckets\"] = _cond.bucket_premium(rows)",
+   "to": "    out[\"buckets\"] = _cond.bucket_premium(prints)",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ANNOTATED_copy"
+  },
+  {
+   "id": "M16",
+   "mutant": "drop the put inversion, so ask-side money on a PUT paints bullish green",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "        return \"up\" if call else \"down\"",
+   "to": "        return \"up\"",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k CRM_bar_is_not_grey"
+  },
+  {
+   "id": "M17",
+   "mutant": "invert only the ask side, so a put sold into the bid still reads bearish",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "        return \"down\" if call else \"up\"",
+   "to": "        return \"down\"",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k BID_side_inverts"
+  },
+  {
+   "id": "M18",
+   "mutant": "fold MID premium into the ask side, so a between-the-quotes session invents a direction",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "_SIDE_HALF = {\"AA\": \"ask\", \"A\": \"ask\", \"MID\": None, \"B\": \"bid\", \"BB\": \"bid\"}",
+   "to": "_SIDE_HALF = {\"AA\": \"ask\", \"A\": \"ask\", \"MID\": \"ask\", \"B\": \"bid\", \"BB\": \"bid\"}",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k LEAN_NOTHING"
+  },
+  {
+   "id": "M19",
+   "mutant": "count every rung as leaning, so the grey sentence under-reports what the chart paints grey",
+   "file": "api/routers/flow_alert_receipt.py",
+   "from": "                  if _SIDE_HALF.get(code) is not None)",
+   "to": "                  if code in _cond.SIDE_CODES)",
+   "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k GREY_SENTENCE"
+  },
+  {
+   "id": "M20",
+   "mutant": "type a cluster from its first print again, so a cross-venue sweep reports as a Block",
+   "file": "api/flow_print_conditions.py",
+   "from": "            \"type\": cluster_type(home),",
+   "to": "            \"type\": print_type(g[0]),",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k typed_by_the_GROUP",
+   "note": "re-anchored 2026-12-14: the walked-sweep fix moved the row's type from the price rung `g` to its order `home`. Same mutant, same intent, same rail: a cluster must never be typed by one print."
+  },
+  {
+   "id": "M21",
+   "mutant": "drop the exchange-breadth override, so a four-venue sweep carrying a stray single-leg code reads BLOCK",
+   "file": "api/flow_print_conditions.py",
+   "from": "    if len(venues) >= SWEEP_BREADTH_OVERRIDE:",
+   "to": "    if len(venues) >= 99:",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k BREADTH_BEATS"
+  },
+  {
+   "id": "M22",
+   "mutant": "count unattributed prints as venues, so two exchange-less fills fake a sweep",
+   "file": "api/flow_print_conditions.py",
+   "from": "    venues = {p.get(\"exchange\") for p in rows if p.get(\"exchange\") is not None}",
+   "to": "    venues = {p.get(\"exchange\") for p in rows}",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k UNATTRIBUTED"
+  },
+  {
+   "id": "M23",
+   "mutant": "put the type word back in the cluster key, shattering one routed order on its ISO fill",
+   "file": "api/flow_print_conditions.py",
+   "from": "        key = (bool(p.get(\"is_multi_leg\")), round(float(p.get(\"price\") or 0.0), 4))",
+   "to": "        key = (print_type(p), round(float(p.get(\"price\") or 0.0), 4))",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k does_not_SHATTER"
+  },
+  {
+   "id": "M24",
+   "mutant": "let a multi-leg sliver hijack a sweep's type, hiding a 1,891-lot order in Spread",
+   "file": "api/flow_print_conditions.py",
+   "from": "    if ml > 0 and (total <= 0 or ml >= total * ML_MIN_SIZE_FRAC):",
+   "to": "    if ml > 0:",
+   "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k MATCHES_the_alert"
+  }
+ ]
 }

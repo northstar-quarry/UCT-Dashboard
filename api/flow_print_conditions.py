@@ -360,6 +360,69 @@ def print_type(p: dict) -> str:
     return "BLOCK"
 
 
+#: ⛔⛔ KEEP IN SYNC WITH `massive_processor.py`. These two numbers and the
+#: five-step ladder in `cluster_type` are the ALERT's own classifier; the whole
+#: point of porting them here is that the receipt and the card say the same word
+#: about the same order. Change one copy and the receipt starts arbitrating the
+#: card on a difference that is an accident rather than a finding.
+SWEEP_BREADTH_OVERRIDE = 4
+ML_MIN_SIZE_FRAC = 0.20
+
+
+def cluster_type(group: Optional[list[dict]]) -> str:
+    """SWEEP, BLOCK or SPREAD for a GROUP of fills -- the alert's own ladder.
+
+    ⛔⛔ THE DEFECT THIS EXISTS FOR, measured on the CRM $165 PUT 1/15/27 alert
+    of 2026-12-14. The card said SWEEP; the receipt said Block on the very row
+    the card was about -- 61 fills, 3,669 lots, one price, $2.73M. Both were
+    reading the same tape. The receipt was using `print_type`, which is a
+    PER-PRINT reading and knows only two of the five steps below, so every
+    cross-venue sweep that does not happen to carry condition 219 fell through
+    to BLOCK. Handing a reader the word "Block" for the sweep they tapped
+    through to see is the exact misread this page exists to prevent.
+
+    ⭐ EXCHANGE BREADTH IS THE WHOLE MISSING HALF, and it was never missing from
+    the DATA -- `contract_prints` has put `exchange` on every print since it was
+    written. Steps 3 and 5 are the ones that catch a real sweep, because an
+    intermarket sweep is defined by spanning venues and most of them never carry
+    219. One order cannot trade on four exchanges at one instant.
+
+    ⛔ SPREAD STILL WINS, and by SIZE, not by presence. A 16-lot multi-leg
+    sliver must not void a 1,891-lot sweep's type (the 10/2 AVGO 355C case that
+    put `ML_MIN_SIZE_FRAC` in the processor), and a multi-leg print that also
+    carries the ISO marker is a leg of a spread that swept, never a directional
+    SWEEP.
+
+    ⚰️⚰️ THIS DOCSTRING CALLED THE WALKED-BOOK DISAGREEMENT "a reporting
+    difference, by design" UNTIL 2026-12-14, AND THAT WAS WRONG. It is a defect,
+    and the owner found it the same day on RBLX $77.5 CALL 1/15/27. The caller
+    is what fixed it: `cluster_prints` now hands this function THE WHOLE ORDER
+    (see `_order_bursts`), so a sweep that walked six price levels is six rows
+    with ONE word between them. Pass this function a single price rung of a
+    walked order and it will still answer BLOCK, correctly -- a rung is not an
+    order, and the fix was never to teach the ladder to guess at one.
+    """
+    rows = [p for p in (group or []) if p is not None]
+    if not rows:
+        return "BLOCK"
+
+    total = sum(int(p.get("size") or 0) for p in rows)
+    ml = sum(int(p.get("size") or 0) for p in rows if p.get("is_multi_leg"))
+    if ml > 0 and (total <= 0 or ml >= total * ML_MIN_SIZE_FRAC):
+        return "SPREAD"
+    if any(p.get("is_iso") for p in rows):
+        return "SWEEP"
+    # ⚠️ None is a real exchange id to `set` but not to the tape, so it is
+    # dropped: counting it would let two unattributed prints fake a breadth of
+    # one venue plus "unknown" and climb a step of the ladder on nothing.
+    venues = {p.get("exchange") for p in rows if p.get("exchange") is not None}
+    if len(venues) >= SWEEP_BREADTH_OVERRIDE:
+        return "SWEEP"
+    if any(p.get("is_single_leg") for p in rows):
+        return "BLOCK"
+    return "SWEEP" if len(venues) >= 2 else "BLOCK"
+
+
 def _fetch_quote_at(occ: str, ns: int) -> Optional[tuple]:
     """The CONSOLIDATED NBBO at or just before `ns`, as (bid, ask), or None.
 
@@ -497,6 +560,50 @@ def side_summary(prints: Optional[list[dict]]) -> dict:
 CLUSTER_WINDOW_NS = 2_000_000_000   # 2s; an order's shards land together
 
 
+def _order_bursts(rows: list[dict], window_ns: int) -> list[list[dict]]:
+    """Partition time-sorted prints into ORDERS. PRICE IS NOT IN THE KEY.
+
+    ⛔⛔ THAT OMISSION IS THE WHOLE FUNCTION, and it is not a new idea here: it
+    is `massive_processor`'s Fix 3 of 2026-07-03, whose own comment reads "bucket
+    key changed from (ticker, price) to just ticker ... a sweep that walked
+    prices got split into 3 sub-$1M events by price bucket. BBS and Bullflow
+    both aggregate the whole walk as one event with weighted-average price."
+    The receipt re-introduced that exact split on 2026-12-06 by keying
+    `cluster_prints` on price, and inherited the exact same failure with it.
+
+    ⚰️⚰️ WHAT IT COST, measured on the owner's RBLX $77.5 CALL 1/15/27 receipt
+    of 2026-12-14. One smart-routed order walked the book from 2.75 to 2.85 in
+    about one second and landed as SIX of the page's TEN "biggest orders":
+    3,435@2.85, 245@2.78, 214@2.75, 78@2.81, 14@2.73, 14@2.74. That is 3,972
+    lots at a size-weighted 2.8395, and the external tape printed it as one line,
+    `4015@2.839_AA` -- the same order, the same average, to the third decimal.
+    Every one of the six rows said BLOCK, because breadth is a property of the
+    ORDER and no single price rung of it can carry four venues.
+
+    ⛔ SPREAD-OR-NOT STILL SPLITS, for the reason it always did: a spread leg
+    and an outright at one instant are two orders, not one that walked.
+
+    ⚠️ The window is ANCHORED on the burst's first print, like `cluster_prints`
+    and unlike the processor's 500ms SLIDING gap. Anchoring is what stops a
+    steady drizzle from chaining into one burst that spans the session; the cost
+    is that the two files can cut a very long walk at different places. The WORD
+    is what has to agree with the card, and the word survives that cut.
+    """
+    bursts: list[list[dict]] = []
+    open_by_kind: dict[bool, tuple[int, list[dict]]] = {}
+    for p in rows:
+        at = int(p.get("ts_ns") or 0)
+        kind = bool(p.get("is_multi_leg"))
+        opened = open_by_kind.get(kind)
+        if opened is not None and at - opened[0] <= window_ns:
+            opened[1].append(p)
+            continue
+        burst = [p]
+        bursts.append(burst)
+        open_by_kind[kind] = (at, burst)
+    return bursts
+
+
 def cluster_prints(prints: Optional[list[dict]],
                    window_ns: int = CLUSTER_WINDOW_NS) -> Optional[list[dict]]:
     """Group prints that landed together, as one row each.
@@ -511,8 +618,8 @@ def cluster_prints(prints: Optional[list[dict]],
     bounds every cluster to `window_ns` of real time, which is the only version
     of "came in together" that stays true on a busy contract.
 
-    ⛔ TYPE AND PRICE SPLIT A CLUSTER, SIDE DOES NOT. A spread leg and an
-    outright block at one instant are two different orders and must not be
+    ⛔ SPREAD-OR-NOT AND PRICE SPLIT A CLUSTER, SIDE DOES NOT. A spread leg and
+    an outright block at one instant are two different orders and must not be
     summed. Price is what keeps `price` an honest number: merging fills at 9.56
     and 9.65 reports an average nobody traded at. Side is the opposite case:
     one sweep crosses several venues whose quotes differ, so its shards
@@ -526,27 +633,51 @@ def cluster_prints(prints: Optional[list[dict]],
     2s window joins them. Price in the key is what then keeps the 1-lot that
     printed at a different price in the same breath out of the row.
 
-    ⚠️ A sweep that walks the book across three price levels is three rows, by
-    design. That is the cost of an honest `price`, and the count badge plus the
-    adjacent timestamps make the pattern legible anyway.
+    ⚠️ A sweep that walks the book across three price levels is still three
+    rows -- that is the cost of an honest `price` -- but since 2026-12-14 they
+    carry ONE WORD between them, because `type` is read off the ORDER
+    (`_order_bursts`) and not off the rung. ⚰️ This paragraph used to end "the
+    count badge plus the adjacent timestamps make the pattern legible anyway",
+    and on the RBLX receipt that produced ten rows reading BLOCK of which six
+    were one sweep. A reader is not required to reassemble an order by eye from
+    six adjacent timestamps; that is this module's job.
 
     ⚠️ `price` is derived from the summed premium rather than copied off the
     first print, so it stays consistent with `premium` by construction. Because
     price is in the key the cluster is single-priced anyway, which is what
     makes the column safe to label Price rather than an average.
+
+    ⛔⛔ THE KEY SPLITS ON SPREAD-OR-NOT, NOT ON THE FULL TYPE WORD, AND THAT
+    DISTINCTION IS THE FIX OF 2026-12-14. SWEEP and BLOCK are what `cluster_type`
+    DECIDES ABOUT A GROUP, so keying on them decides the answer before the group
+    exists: one ISO-marked fill among sixty unmarked ones at the same price in
+    the same breath used to open a second cluster, leaving a SWEEP of 1 beside a
+    BLOCK of 60 where the tape holds one routed order. The alert's own aggregator
+    does not split them either. Multi-leg is different in kind and still splits,
+    because a spread leg and an outright at one instant really are two orders --
+    which is the whole content of the rule this replaces.
     """
     if prints is None:
         return None
     rows = sorted((p for p in prints if p is not None),
                   key=lambda p: int(p.get("ts_ns") or 0))
 
+    # ⛔ THE ORDER FIRST, ITS PRICE RUNGS SECOND. Row boundaries are unchanged
+    # -- deliberately, because the Side column is read per fill and the owner
+    # confirmed on 2026-12-14 that it reads correctly. Only the TYPE moves up a
+    # level, to the burst these rungs belong to.
+    bursts = _order_bursts(rows, window_ns)
+    burst_of: dict[int, int] = {}
+    for _bi, _b in enumerate(bursts):
+        for _p in _b:
+            burst_of[id(_p)] = _bi
+
     groups: list[list[dict]] = []
     open_by_type: dict[tuple, tuple[int, list[dict]]] = {}
     for p in rows:
         ts = int(p.get("ts_ns") or 0)
-        ty = p.get("type") or print_type(p)
         # round: the vendor's float price is not safe as a raw dict key
-        key = (ty, round(float(p.get("price") or 0.0), 4))
+        key = (bool(p.get("is_multi_leg")), round(float(p.get("price") or 0.0), 4))
         start_and_group = open_by_type.get(key)
         if start_and_group is not None and ts - start_and_group[0] <= window_ns:
             start_and_group[1].append(p)
@@ -569,10 +700,26 @@ def cluster_prints(prints: Optional[list[dict]],
         dominant = None
         if by_side:
             dominant = max(by_side, key=lambda s: (by_side[s], -SIDE_CODES.index(s)))
+        # ⛔⛔ THE ORDER'S LADDER, NEVER THE RUNG'S AND NEVER THE FIRST PRINT'S
+        # WORD. Exchange breadth is a property of the ORDER: no single fill can
+        # carry it, and neither can one price level of a walked sweep. A rung
+        # can straddle a burst boundary when its first fill lands late in one,
+        # so the row is typed by the burst holding most of its SIZE, ties to the
+        # earlier burst -- never by dict order.
+        tally: dict[int, int] = {}
+        for p in g:
+            bi = burst_of.get(id(p))
+            if bi is not None:
+                tally[bi] = tally.get(bi, 0) + int(p.get("size") or 0)
+        home = bursts[min(tally, key=lambda b: (-tally[b], b))] if tally else g
         out.append({
             "ts_ns": int(g[0].get("ts_ns") or 0),
             "end_ns": int(g[-1].get("ts_ns") or 0),
-            "type": g[0].get("type") or print_type(g[0]),
+            "type": cluster_type(home),
+            # ⚠️ The ORDER's venue count, which is the evidence for the word
+            # above it, not a count of where this one price rung printed.
+            "venues": len({p.get("exchange") for p in home
+                           if p.get("exchange") is not None}),
             "size": size,
             "premium": premium,
             # size*100 is the contract multiplier the premium was built with

@@ -336,6 +336,274 @@ def test_a_spread_leg_that_swept_is_a_SPREAD_not_a_SWEEP():
     assert fpc.print_type({"is_multi_leg": False, "is_iso": False}) == "BLOCK"
 
 
+def _mp(ns, price, size, exchange, **tags):
+    """A print with an EXCHANGE on it, for the breadth ladder."""
+    return _p(ns, price, size, exchange=exchange, **tags)
+
+
+def test_a_CROSS_VENUE_burst_is_a_SWEEP_even_with_no_ISO_MARKER():
+    """⛔⛔ THE CRM DEFECT, 2026-12-14, pinned.
+
+    The card said SWEEP and the receipt said Block about the SAME order -- 61
+    fills, one price, one burst -- because `print_type` is a per-print reading
+    that knows only the ISO marker, and most real sweeps never carry 219. The
+    venue count is what says "this is one order crossing the market", and no
+    single fill can carry it.
+    """
+    g = [_mp(_ns(10.0 + i * 0.01), 7.45, 60, exchange=venue)
+         for i, venue in enumerate((301, 302, 303, 304, 305))]
+    assert fpc.cluster_type(g) == "SWEEP"
+    # ...and the CONTROL: the very same prints on ONE venue are a block, so the
+    # rail cannot pass by calling everything a sweep.
+    one = [_mp(_ns(10.0 + i * 0.01), 7.45, 60, exchange=301) for i in range(5)]
+    assert fpc.cluster_type(one) == "BLOCK"
+
+
+def test_BREADTH_BEATS_a_stray_SINGLE_LEG_print_at_four_venues():
+    """⛔ STEP 3 OF THE LADDER, and the HUBS 7/8 case it was written for.
+
+    A 227-231 print bucketed into a wide sweep used to short-circuit the whole
+    event to BLOCK before breadth was ever tested. Four venues wins; three does
+    not, because a genuine 1-2 venue block marked single-leg must stay a block.
+    """
+    wide = [_mp(_ns(10.0), 7.45, 100, exchange=v) for v in (1, 2, 3, 4)]
+    wide[0]["is_single_leg"] = True
+    assert fpc.cluster_type(wide) == "SWEEP"
+
+    narrow = [_mp(_ns(10.0), 7.45, 100, exchange=v) for v in (1, 2, 3)]
+    narrow[0]["is_single_leg"] = True
+    assert fpc.cluster_type(narrow) == "BLOCK", \
+        "a single-leg code must still win under the breadth override"
+
+
+def test_the_cluster_ladder_MATCHES_the_alert_step_for_step():
+    """⛔⛔ THE WHOLE POINT IS AGREEMENT WITH THE CARD, so the order is pinned.
+
+    `massive_processor._aggregate` is the classifier that produced the word on
+    the Discord card. Its five steps, in its order, with the two constants that
+    tune them -- drift here and the receipt starts arbitrating the card on an
+    accident rather than a finding.
+    """
+    assert fpc.SWEEP_BREADTH_OVERRIDE == 4
+    assert fpc.ML_MIN_SIZE_FRAC == 0.20
+
+    # 1. multi-leg by SIZE wins over everything, including an ISO marker...
+    ml = [_mp(_ns(10.0), 7.45, 900, exchange=1, is_multi_leg=True, is_iso=True),
+          _mp(_ns(10.1), 7.45, 100, exchange=2)]
+    assert fpc.cluster_type(ml) == "SPREAD"
+    # ...but a SLIVER of multi-leg does NOT hijack a sweep (the AVGO 10/2 case)
+    sliver = [_mp(_ns(10.0), 7.45, 16, exchange=1, is_multi_leg=True),
+              _mp(_ns(10.1), 7.45, 1891, exchange=2, is_iso=True)]
+    assert fpc.cluster_type(sliver) == "SWEEP"
+    # 2. the ISO marker, on one venue, with no breadth to help it
+    assert fpc.cluster_type([_mp(_ns(10.0), 7.45, 10, exchange=1,
+                                 is_iso=True)]) == "SWEEP"
+    # 4. a single-leg code, under four venues, is a BLOCK...
+    marked = [_mp(_ns(10.0), 7.45, 10, exchange=v) for v in (1, 2)]
+    assert all(p["is_single_leg"] for p in marked), "control: the code is on them"
+    assert fpc.cluster_type(marked) == "BLOCK"
+    # 5. ...and ONLY with no such code does breadth alone decide. ⚠ `_p` puts
+    # `is_single_leg` on every print, so step 4 would answer first and this step
+    # would never run -- the fallback has to be reached deliberately to be tested.
+    two = [_mp(_ns(10.0), 7.45, 10, exchange=v, is_single_leg=False)
+           for v in (1, 2)]
+    assert fpc.cluster_type(two) == "SWEEP"
+    assert fpc.cluster_type([_mp(_ns(10.0), 7.45, 10, exchange=1,
+                                 is_single_leg=False)]) == "BLOCK"
+
+
+def test_an_UNATTRIBUTED_print_cannot_fake_exchange_BREADTH():
+    """⚠ `None` is a perfectly good member of a `set` and a terrible venue.
+
+    Two prints with no exchange on them would otherwise count as a breadth of
+    one, and one real venue plus one unattributed print as a breadth of two --
+    which is the fallback step's whole threshold, reached on nothing.
+    """
+    # ⚠ `is_single_leg=False` throughout, or step 4 answers BLOCK first and the
+    # rail passes without ever reaching the breadth count it exists to check.
+    blind = [_mp(_ns(10.0), 7.45, 10, exchange=None, is_single_leg=False),
+             _mp(_ns(10.1), 7.45, 10, exchange=None, is_single_leg=False)]
+    assert fpc.cluster_type(blind) == "BLOCK"
+    mixed = [_mp(_ns(10.0), 7.45, 10, exchange=1, is_single_leg=False),
+             _mp(_ns(10.1), 7.45, 10, exchange=None, is_single_leg=False)]
+    assert fpc.cluster_type(mixed) == "BLOCK"
+    # the control: swap the unattributed print for a REAL second venue and the
+    # same shape sweeps, so the rail cannot pass by answering BLOCK to anything.
+    real = [_mp(_ns(10.0), 7.45, 10, exchange=1, is_single_leg=False),
+            _mp(_ns(10.1), 7.45, 10, exchange=2, is_single_leg=False)]
+    assert fpc.cluster_type(real) == "SWEEP"
+
+
+def test_an_ISO_fill_does_not_SHATTER_the_order_it_belongs_to():
+    """⛔⛔ WHY THE CLUSTER KEY STOPPED CARRYING THE TYPE WORD.
+
+    Keying the grouping on SWEEP-or-BLOCK decided the answer before the group
+    existed: one ISO-marked fill among its unmarked siblings opened a second
+    cluster, reporting a SWEEP of 1 beside a BLOCK of 60 where the tape holds
+    one routed order. A SPREAD leg still splits, because that really is a
+    different order.
+    """
+    g = [_mp(_ns(10.0), 7.45, 100, exchange=1),
+         _mp(_ns(10.001), 7.45, 100, exchange=2, is_iso=True),
+         _mp(_ns(10.002), 7.45, 100, exchange=3)]
+    cl = fpc.cluster_prints(g)
+    assert len(cl) == 1, "the ISO fill opened a second row"
+    assert cl[0]["count"] == 3 and cl[0]["size"] == 300
+    assert cl[0]["type"] == "SWEEP", "the group's own ladder never ran"
+    assert cl[0]["venues"] == 3
+
+
+def test_a_cluster_is_typed_by_the_GROUP_not_by_its_first_print():
+    """⛔ The row shows one word for the whole order, so it is the ORDER's."""
+    g = [_mp(_ns(10.0), 7.45, 100, exchange=v) for v in (1, 2, 3, 4, 5)]
+    assert fpc.print_type(g[0]) == "BLOCK", "control: each fill reads BLOCK alone"
+    assert fpc.cluster_prints(g)[0]["type"] == "SWEEP"
+
+
+def _rblx_walk():
+    """The owner's RBLX $77.5 CALL 1/15/27 order of 2026-12-14, 14:43:21-22.
+
+    One smart-routed order walking 2.75 -> 2.85 in about a second. Sizes and
+    prices are the ones the receipt printed; the venue spread is what a walk of
+    that shape has to be, since no one exchange shows six price levels at once.
+    ⭐ NOT ONE of these fills carries the ISO marker, which is the normal case:
+    219 is rare and breadth is what actually identifies a sweep.
+    """
+    return [
+        _mp(_ns(21.0), 2.73, 14, exchange=1),
+        _mp(_ns(21.1), 2.74, 14, exchange=2),
+        _mp(_ns(21.2), 2.75, 214, exchange=3),
+        _mp(_ns(21.6), 2.78, 245, exchange=4),
+        _mp(_ns(21.8), 2.81, 78, exchange=2),
+        _mp(_ns(22.0), 2.85, 3435, exchange=5),
+    ]
+
+
+def test_a_WALKED_SWEEP_carries_ONE_WORD_across_its_price_rungs():
+    """⛔⛔ THE RBLX DEFECT, 2026-12-14, pinned.
+
+    Ten rows on the page, ten reading "Block", and SIX of the ten were this one
+    order shown six times. Each rung alone is one or two venues, so the breadth
+    ladder -- which fixed CRM the same morning -- cannot save it: a rung is not
+    an order. The type has to be read off the burst.
+    """
+    out = fpc.cluster_prints(_rblx_walk())
+    assert [r["type"] for r in out] == ["SWEEP"] * 6
+    assert all(not r["type"] == "BLOCK" for r in out)
+
+
+def test_the_PRICE_COLUMN_still_splits_so_no_row_INVENTS_a_price():
+    """⛔ The fix moves the WORD up a level, never the price.
+
+    Reporting the walk as one row at its weighted average 2.8395 would put a
+    number on the page that nobody traded at. Six rungs, six real prices.
+    """
+    out = fpc.cluster_prints(_rblx_walk())
+    assert len(out) == 6, "the price split is deliberate and survives"
+    assert sorted(round(r["price"], 4) for r in out) == [
+        2.73, 2.74, 2.75, 2.78, 2.81, 2.85]
+    assert all(abs(r["price"] - 2.8395) > 1e-3 for r in out if r["size"] != 3435)
+
+
+def test_the_SIDE_breakdown_is_UNTOUCHED_by_the_type_fix():
+    """⛔ Owner's ruling, 2026-12-14: "the details is showing the side".
+
+    Side is read per FILL against the quote at that fill's own instant, and it
+    reads correctly today. The burst fix deliberately leaves row boundaries --
+    and therefore every side number on the page -- exactly where they were.
+    """
+    tape = [_mp(_ns(21.2), 2.75, 100, exchange=3, side="AA"),
+            _mp(_ns(21.3), 2.75, 25, exchange=4, side="A"),
+            _mp(_ns(22.0), 2.85, 3435, exchange=5, side="MID")]
+    out = fpc.cluster_prints(tape)
+    rung = next(r for r in out if round(r["price"], 2) == 2.75)
+    assert rung["sides"] == {"AA": 100, "A": 25}
+    assert rung["side"] == "AA"
+    assert next(r for r in out if r["size"] == 3435)["side"] == "MID"
+
+
+def test_a_LONE_BLOCK_is_STILL_a_BLOCK_when_nothing_swept_beside_it():
+    """⛔ The control that stops this becoming "everything is a sweep now".
+
+    A big print alone on one venue is the thing the word BLOCK is FOR.
+    """
+    assert fpc.cluster_prints([_mp(_ns(5.0), 2.85, 3435, exchange=5)])[0]["type"] \
+        == "BLOCK"
+    two_prices_one_venue = [_mp(_ns(5.0), 2.80, 100, exchange=5),
+                            _mp(_ns(5.2), 2.85, 100, exchange=5)]
+    assert [r["type"] for r in fpc.cluster_prints(two_prices_one_venue)] \
+        == ["BLOCK", "BLOCK"]
+
+
+def test_a_LATER_UNRELATED_order_cannot_LEND_its_breadth():
+    """⛔⛔ The burst window is what keeps the word honest.
+
+    RBLX's own receipt holds a 46-lot order at 14:07:06 and an 89-lot at
+    14:07:37 -- thirty seconds apart, two different orders. If the burst ran on
+    without closing, a quiet block would inherit a sweep's venue count from
+    across the session and the fix would be worse than the defect.
+    """
+    tape = _rblx_walk() + [_mp(_ns(90.0), 2.48, 89, exchange=1)]
+    out = fpc.cluster_prints(tape)
+    lone = next(r for r in out if r["size"] == 89)
+    assert lone["type"] == "BLOCK"
+    assert lone["venues"] == 1
+    assert all(r["type"] == "SWEEP" for r in out if r is not lone)
+
+
+def test_an_ORDER_BURST_ignores_price_but_still_splits_SPREAD_from_OUTRIGHT():
+    """⛔ Price out of the key, spread-or-not still in it.
+
+    `massive_processor` Fix 3 (2026-07-03) took price out and kept the window;
+    a spread leg and an outright at one instant are still two orders.
+    """
+    tape = [_mp(_ns(1.0), 2.75, 10, exchange=1),
+            _mp(_ns(1.1), 2.85, 10, exchange=2),
+            _mp(_ns(1.2), 2.90, 10, exchange=3, is_multi_leg=True,
+                is_single_leg=False)]
+    bursts = fpc._order_bursts(tape, fpc.CLUSTER_WINDOW_NS)
+    assert len(bursts) == 2
+    assert [len(b) for b in bursts] == [2, 1]
+    assert sorted(p["price"] for p in bursts[0]) == [2.75, 2.85]
+
+
+def test_a_RUNG_is_typed_by_the_burst_holding_MOST_of_its_size():
+    """⚠️ A rung can straddle a burst boundary, so the tie-break is pinned.
+
+    Both windows are anchored on their own first print, so a rung that opens
+    late in one burst can run into the next. The row is typed by the burst
+    carrying most of its SIZE -- never by dict order, which would make the word
+    depend on the order the tape happened to arrive in.
+    """
+    w = fpc.CLUSTER_WINDOW_NS
+    # burst A opens at t=0 and closes at t=w; the 9.00 rung opens inside it
+    # with 1 lot and carries 500 more lots into burst B.
+    tape = [_mp(0, 8.00, 50, exchange=1),
+            _mp(int(w * 0.9), 9.00, 1, exchange=1),
+            _mp(int(w * 1.5), 9.00, 500, exchange=2),
+            _mp(int(w * 1.6), 9.50, 10, exchange=3),
+            _mp(int(w * 1.7), 9.60, 10, exchange=4),
+            _mp(int(w * 1.8), 9.70, 10, exchange=5)]
+    out = fpc.cluster_prints(tape)
+    rung = next(r for r in out if r["size"] == 501)
+    assert rung["type"] == "SWEEP", "501 lots of it sat in the four-venue burst"
+    assert next(r for r in out if r["size"] == 50)["type"] == "BLOCK"
+
+
+def test_the_RECEIPT_and_the_ALERT_now_agree_about_a_walked_order():
+    """⛔⛔ The whole point: one order, one word, on both surfaces.
+
+    `massive_processor._aggregate` types the RBLX burst SWEEP on breadth alone
+    (5 venues, no ISO). This pins that the receipt reaches the same verdict from
+    the same tape, which is the only thing that makes the drill-down credible.
+    """
+    burst = _rblx_walk()
+    assert fpc.cluster_type(burst) == "SWEEP"
+    assert len({p["exchange"] for p in burst}) >= fpc.SWEEP_BREADTH_OVERRIDE
+    assert not any(p.get("is_iso") for p in burst), "no 219 anywhere, as on the tape"
+    assert {r["type"] for r in fpc.cluster_prints(burst)} == {"SWEEP"}
+
+
 def test_type_needs_no_vendor_call_at_all(monkeypatch):
     """⭐ The fact that made the deferral wrong: type is already on the print."""
     def explode(*a, **k):  # pragma: no cover - the point is it is never hit
