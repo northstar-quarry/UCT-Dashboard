@@ -133,8 +133,9 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     // ⭐⭐ (2026-12-14, boardVisibility HIDDEN_CATCHUP_STARVE_MS: the low-end rig's arrow presses refused 'stale' 38 of 67) THE
     // CATCH-UP'S TRANSITION, WATCHED: still uncommitted (its report not told: `idleDoneRef`) HIDDEN_CATCHUP_STARVE_MS after it
     // was scheduled, the same bump is made again OUTSIDE the transition once input is quiet (a render React does not yield
-    // in, so the next urgent update cannot restart it), and the page is marked (`noteTransitionStarved`); on a marked page
-    // every catch-up is that plain bump from the start. Either commit shows a tick >= the transition's: its report is told
+    // in, so the next urgent update cannot restart it), and the starve is counted (`noteTransitionStarved`); while the page
+    // starves repeatedly (`transitionsStarve`: a rolling-window rate, never one starve) every catch-up is that plain bump
+    // from the start. Either commit shows a tick >= the transition's: its report is told
     // by the layout effect below, as ever. Not watched where a commit is not expected (a hidden document, a board away or
     // kept: their catch-ups take other paths).
     let watch = null

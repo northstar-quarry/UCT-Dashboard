@@ -661,21 +661,21 @@ export function noteRetargetIssued({ sym = null, tf = null, mode = 'transition',
   if (_stats.retargetLog.length > 64) _stats.retargetLog.splice(0, _stats.retargetLog.length - 64)
   return rec
 }
-let _plainRetarget = false
-/** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted, and every later re-target on this page
- *  commits as a plain update (the CPU that starved one starves the next); (2026-12-14) and so does every hidden catch-up
- *  (boardVisibility `transitionsStarve`, the page's one signal). */
-export function noteRetargetStarved() { _stats.starvedRetargets += 1; _plainRetarget = true; noteTransitionStarved('retarget') }
-/** Has a re-target transition starved on this page, or (2026-12-14) a hidden catch-up's (boardVisibility
- *  HIDDEN_CATCHUP_STARVE_MS)? (useDoubleBuffer: its re-targets then commit plainly) */
-export function retargetCommitsPlain() { return _plainRetarget || transitionsStarve() }
+/** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted here, and counted in the page's ONE
+ *  signal (boardVisibility `noteTransitionStarved`: a rolling-window rate shared with the hidden catch-ups). That starved
+ *  re-target is rescued by its own plain commit (useDoubleBuffer); the later ones commit plainly only while the page
+ *  starves REPEATEDLY (`transitionsStarve`). ⛔ (2026-12-14) no sticky flag of its own: one starve on a fast PC made every
+ *  later re-target of the session plain (normal-PC sweep: charts|click within 60 ms 95.8% -> 88.6%). */
+export function noteRetargetStarved() { _stats.starvedRetargets += 1; noteTransitionStarved('retarget') }
+/** Do this page's re-targets commit plainly now? Derived from the page's one signal, never restated. */
+export function retargetCommitsPlain() { return transitionsStarve() }
 try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
 /** (2026-12-06) a press applied the rest of a hidden pass's split in its own task (StockChart finishSplit). */
 export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
 export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
-  _stats.retargetLog.length = 0; _stats.starvedRetargets = 0; _plainRetarget = false
+  _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
   __resetTransitionStarveForTests()
 }
 
