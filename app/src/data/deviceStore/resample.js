@@ -140,12 +140,24 @@ export function deriveFromDaily(cols, tf, { through = null, forming = false, who
  *  device held, bar for bar. From the open the copy must hold today's row (the server's own, live.js), as before. */
 export const SESSION_BEGUN_MIN = 570
 
+/** How old (s, against the page's server clock) the D copy's `through` may be when its `noDayRow` is what makes the period
+ *  known: a minute's frame lands ~7-10 s after the minute, the snapshot poll runs every 30 s. Older, the word may be stale
+ *  (the symbol may have printed since): refused, the server answers. */
+export const NO_DAY_ROW_FRESH_S = 180
+
 /**
  * Is the period in progress KNOWN from D columns `cols` at `nowMs`? Their last row is today's (forming, or the server's
  * own row after the close: live.js), or no session has begun since their last row: before the 09:30 ET open of a session
  * day (SESSION_BEGUN_MIN: pre-market included) the last row must be the previous session; on a day that is not a session,
  * the last session before it. Otherwise some
  * session's bar is missing from the copy and a W / M built from it would lack days the server's has.
+ * ⭐ (2026-12-14) FROM THE OPEN, A COPY THE SERVER'S OWN DAILY SET SAYS HAS NO ROW TODAY (`noDayRow` === today, live.js):
+ * the server's daily for the symbol then ends at the previous session too (bars_live_store.daily_rows_from_snapshot writes
+ * no row for a snapshot `day` still zero; massive.todays_daily_bar appends none), and its W / M are that daily resampled
+ * (bars_fetch._wm_overlay, `covered(t, "D")`: seen and CONTIGUOUS, its newest bar before today the previous session). So
+ * the copy's last row must be the previous session, and the word recent (NO_DAY_ROW_FRESH_S). Before the open this is
+ * the rule above. A copy with no such word (a symbol that printed, untrusted rows, a gap in the minutes) is refused, as
+ * before: the server's row for today is not built here (live.js header).
  */
 export function periodKnown(cols, nowMs) {
   const n = cols?.t?.length || 0
@@ -155,7 +167,8 @@ export function periodKnown(cols, nowMs) {
   const last = dayLabelOf(cols.t[n - 1])
   if (last === today) return true
   const begun = sessionISO(today) && etMinuteOfDay(nowSec) >= SESSION_BEGUN_MIN
-  return !begun && last === prevSessionISO(today)
+  if (last !== prevSessionISO(today)) return false
+  return !begun || (cols.noDayRow === today && Number.isFinite(cols.through) && nowSec - cols.through <= NO_DAY_ROW_FRESH_S)
 }
 
 /** The label time (unix s, 00:00 UTC) of the W / M period holding the day `iso` ('YYYY-MM-DD'): its ISO week's Friday,
@@ -170,7 +183,8 @@ export function periodKeyOf(iso, tf) {
 export const periodStartOf = (key, tf) => (tf === 'W' ? key - 4 * 86400 : key)
 
 /** Has a session begun since the session `asof` ('YYYY-MM-DD'), at `nowMs`? (periodKnown's own rule, read for a copy
- *  whose last day is `asof`: false exactly when such a copy would know the period in progress.) */
+ *  whose last day is `asof` and that carries no `noDayRow` word: false exactly when such a copy would know the period in
+ *  progress. True: the D copy decides, periodKnown with its word included.) */
 export function sessionBegunSince(asof, nowMs) {
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
