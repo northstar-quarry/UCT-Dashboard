@@ -104,7 +104,7 @@ test('after the dwell: every other timeframe on the bar, as native bases, the ha
   expect([...deep()[1].tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
 })
 
-test('(2026-12-14, red first) at the stay the intraday timeframes' tails are kept current; a timeframe press releases them', () => {
+test("(2026-12-14, red first) at the stay the intraday timeframes' tails are kept current; a timeframe press releases them", () => {
   render(<Wrap initialOpts={optsFor('D')} />)
   act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS - 5) })
   expect(captured.tails, 'not before the member stays').toHaveLength(0)

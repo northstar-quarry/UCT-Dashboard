@@ -148,7 +148,7 @@ describe('the grid cell being worked in', () => {
     expect(first.aborted, 'the ticker left').toBe(true)
   })
 
-  it('W8 its intraday timeframes' tails are kept current, released when the timeframe or the ticker changes', async () => {
+  it("W8 its intraday timeframes' tails are kept current, released when the timeframe or the ticker changes", async () => {
     expect(H.kept.map((k) => [k.sym, [...k.tfs].sort()]), 'the cell on D: its five intraday timeframes').toEqual([['A0', ['1', '15', '30', '5', '60']]])
     expect(H.kept[0].showExtended, 'at the hours the cells draw').toBe(true)
     const first = H.kept[0].signal

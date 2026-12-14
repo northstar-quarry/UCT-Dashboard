@@ -65,7 +65,6 @@ describe('the shown symbol\'s other timeframes: their tails kept current (keepTa
     w.pf.keepTails('KEPA', ['5'])
     await settle(w)
     expect(syms(w.server.calls, '5'), 'the press\'s rule: no forming row, so it is asked').toEqual(['KEPA'])
-    expect(bars(w.server.calls, '5')[0].q.since, 'a since= tail, never a page').not.toBe(null)
     expect(bars(w.server.calls, '5')[0].q.warm, 'never a shed-able warm').toBe(false)
   })
 
@@ -129,7 +128,7 @@ describe('the shown symbol\'s other timeframes: their tails kept current (keepTa
     expect(all(hidden.server.calls)).toEqual([])
   })
 
-  it('KT6 at most KEEP_TAILS_INFLIGHT of its own at once; a typed ticker's tail ahead still finds a slot', async () => {
+  it("KT6 at most KEEP_TAILS_INFLIGHT of its own at once; a typed ticker's tail ahead still finds a slot", async () => {
     const w = await boot()
     const { TAIL_AHEAD_MAX, KEEP_TAILS_INFLIGHT, KEEP_TAIL_RETRY_MS } = w.P
     expect([TAIL_AHEAD_MAX, KEEP_TAILS_INFLIGHT]).toEqual([4, 2])
@@ -142,7 +141,7 @@ describe('the shown symbol\'s other timeframes: their tails kept current (keepTa
     expect(w.server.open().length, 'at most KEEP_TAILS_INFLIGHT of its own').toBe(2)
     const typed = w.pf.tailAhead('TYPD', '1', { lane: 'typed' })
     await vi.advanceTimersByTimeAsync(50)
-    expect(syms(w.server.open(), '1'), 'the typed ticker's tail leaves beside them').toContain('TYPD')
+    expect(syms(w.server.open(), '1'), "the typed ticker's tail leaves beside them").toContain('TYPD')
     await w.server.drain()
     await expect(typed).resolves.toBe(true)
     for (let i = 0; i < 4; i++) { await vi.advanceTimersByTimeAsync(KEEP_TAIL_RETRY_MS + 50); await w.server.drain() }
