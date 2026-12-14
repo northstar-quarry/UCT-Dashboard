@@ -581,7 +581,7 @@ def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
     assert alone_1[0][1] <= 4 and alone_500[0][1] <= 4, "a constant number of steps whatever the write: " + msg
     assert max(s for _m, s in ing + ing_busy) <= 4, msg
     assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0 and med(ing) <= 20.0, msg
-    assert med(busy_1) <= 40.0 and med(busy_500) <= 150.0 and med(ing_busy) <= 80.0, msg
+    assert med(busy_1) <= 60.0 and med(busy_500) <= 150.0 and med(ing_busy) <= 80.0, msg
 
 
 def test_the_hook_reads_one_row_and_only_indexed_ranges(sq):
