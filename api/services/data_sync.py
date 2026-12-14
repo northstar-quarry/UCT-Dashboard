@@ -668,7 +668,7 @@ ADOPT_LOCKED_PAIRS_TARGET = int(os.environ.get("BARS_ADOPT_LOCKED_PAIRS_TARGET",
 #: open then took 2.6-5.5 s (`begin` waited up to 4.9 s for the merge's transaction). The pull's merge never starts in
 #: OPEN_HOLD_START-OPEN_HOLD_END ET on a trading day: it waits for the hold to end (`open_hold_s`). The merge only carries
 #: the worker's backfilled history (live bars come from the live store), so 35 minutes later costs nothing a member sees.
-OPEN_HOLD_START = _dt.time(9, 0)
+OPEN_HOLD_START = _dt.time(9, 30)   # MUTANT
 OPEN_HOLD_END = _dt.time(9, 35)
 
 
