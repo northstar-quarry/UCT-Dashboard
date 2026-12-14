@@ -178,8 +178,6 @@ function rgbOf(hex) { return triplet(hex).split(', ').map(Number) }
 function hexOf(rgb) { return '#' + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('') }
 // a → b by t (0..1), both #rrggbb
 function mixHex(a, b, t) { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)) }
-function luminance(hex) { const [r, g, b] = rgbOf(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
-const isHex6 = (c) => /^#[0-9a-f]{6}$/i.test(c || '')
 
 // WCAG relative luminance (0..1)
 function relLum(hex) {
@@ -199,49 +197,20 @@ const LIGHT_BG_MIN = 0.93
 // A compact copy of chart/chartThemes.js CHART_THEMES so the always-loaded app bundle does not
 // carry the whole chart catalog (bytes budget); appThemes.chartParity.test.js fails if the two
 // ever drift, and lists any chart theme that has no app theme yet.
-export const CHART_THEME_SWATCHES = [
-  ['midnight', 'Midnight', 'dark', '#0b1220', '#7f8bb0', '#5b8def'],
-  ['warm-charcoal', 'Warm Charcoal', 'dark', '#14110e', '#a1968a', '#e0a34c'],
-  ['warm-sand', 'Warm Sand', 'light', '#f7f1e7', '#7b6a55', '#c07a2f'],
-  ['mint-light', 'Mint Light', 'light', '#f2faf6', '#5a7a70', '#2f9fd0'],
-  ['ember', 'Ember', 'gradient', ['#3a0e13', '#0d0507'], '#c39090', '#f0b45a'],
-  ['emerald', 'Emerald', 'gradient', ['#0e3a24', '#05130c'], '#8bb59c', '#a3e635'],
-  ['teal-night', 'Teal Night', 'gradient', ['#0a3330', '#04110f'], '#7fb8b0', '#37c2ff'],
-  ['forest-fire', 'Forest Fire', 'gradient', ['#123a1e', '#320f10'], '#b0a888', '#ffd166'],
-  ['aurora', 'Aurora', 'gradient', ['#0c3a30', '#0a1838'], '#8fb5bc', '#818cf8'],
-  ['ocean', 'Ocean', 'gradient', ['#0c2340', '#06302a'], '#8098a0', '#5b8def'],
-  ['twilight', 'Twilight', 'gradient', ['#10224e', '#2a0f38'], '#a09ad0', '#818cf8'],
-  ['dawn', 'Dawn', 'gradient', ['#2e0f38', '#3a1e0a'], '#c0a0a0', '#37c2ff'],
-  ['neon', 'Neon', 'vibrant', '#0a0a12', '#9aa0b5', '#00c2ff'],
-  ['synthwave', 'Synthwave', 'vibrant', ['#241b3a', '#0e0a1a'], '#b59ad6', '#22d3ee'],
-  ['electric', 'Electric', 'vibrant', '#08111a', '#6fb0c8', '#00b4ff'],
-  ['citrus-pop', 'Citrus Pop', 'vibrant', '#12100a', '#a99e7a', '#ffd400'],
-  ['magenta-dusk', 'Magenta Dusk', 'vibrant', ['#2a1030', '#120814'], '#c58fb8', '#37c2ff'],
-  ['aqua-neon', 'Aqua Neon', 'vibrant', '#04121a', '#5fb8c0', '#00e0ff'],
-  ['dust', 'Dust', 'muted', '#16161a', '#8a8a92', '#93b7d6'],
-  ['sage', 'Sage', 'muted', '#131714', '#8b938a', '#a7c5b0'],
-  ['fog', 'Fog', 'muted', '#171a1f', '#8a929c', '#9db4cc'],
-  ['clay', 'Clay', 'muted', '#1a1613', '#9a8f80', '#c2a86f'],
-  ['heather', 'Heather', 'muted', '#17161c', '#918d9c', '#a6a3cf'],
-  ['stonewash', 'Stonewash', 'muted', '#15181a', '#879199', '#9bb6c4'],
-  ['grayscale', 'Grayscale', 'mono', '#121212', '#8a8a8a', '#bdbdbd'],
-  ['paper-mono', 'Paper Mono', 'mono', '#f7f7f5', '#6a6a6a', '#555555'],
-  ['blue-mono', 'Blue Mono', 'mono', '#0d1119', '#7f8bab', '#9db8ff'],
-  ['green-mono', 'Green Mono', 'mono', '#0b120d', '#7fa08c', '#9be0b8'],
-  ['amber-mono', 'Amber Mono', 'mono', '#14100a', '#a8947a', '#f0d2a3'],
-  ['slate-mono', 'Slate Mono', 'mono', '#101418', '#808a95', '#c4ccd6'],
-  ['bold', 'Bold', 'contrast', '#000000', '#cfcfcf', '#2196f3'],
-  ['ink-on-white', 'Ink on White', 'contrast', '#ffffff', '#1a1a1a', '#0645ad'],
-  ['blue-orange', 'Blue / Orange', 'contrast', '#0b0e13', '#c2c8d2', '#ffd23f'],
-  ['teal-magenta', 'Teal / Magenta', 'contrast', '#07100f', '#bfd0cc', '#ffd23f'],
-  ['hi-vis', 'Hi-Vis', 'contrast', '#101010', '#e0e0e0', '#00bfff'],
-  ['sunlight', 'Sunlight', 'contrast', '#fbfbf7', '#2a2a2a', '#1552d6'],
-]
+// Packed to keep bytes off the always-loaded bundle: rows ';', fields ','; name left empty when it is the id
+// title-cased; family one letter; colors hex without '#'; a gradient canvas is 'top>bottom'.
+const SWATCH_FAMILY = { d: 'dark', l: 'light', g: 'gradient', v: 'vibrant', m: 'muted', o: 'mono', c: 'contrast' }
+const titleOf = (id) => id.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
+export const CHART_THEME_SWATCHES = 'midnight,,d,0b1220,7f8bb0,5b8def;warm-charcoal,,d,14110e,a1968a,e0a34c;warm-sand,,l,f7f1e7,7b6a55,c07a2f;mint-light,,l,f2faf6,5a7a70,2f9fd0;ember,,g,3a0e13>0d0507,c39090,f0b45a;emerald,,g,0e3a24>05130c,8bb59c,a3e635;teal-night,,g,0a3330>04110f,7fb8b0,37c2ff;forest-fire,,g,123a1e>320f10,b0a888,ffd166;aurora,,g,0c3a30>0a1838,8fb5bc,818cf8;ocean,,g,0c2340>06302a,8098a0,5b8def;twilight,,g,10224e>2a0f38,a09ad0,818cf8;dawn,,g,2e0f38>3a1e0a,c0a0a0,37c2ff;neon,,v,0a0a12,9aa0b5,00c2ff;synthwave,,v,241b3a>0e0a1a,b59ad6,22d3ee;electric,,v,08111a,6fb0c8,00b4ff;citrus-pop,,v,12100a,a99e7a,ffd400;magenta-dusk,,v,2a1030>120814,c58fb8,37c2ff;aqua-neon,,v,04121a,5fb8c0,00e0ff;dust,,m,16161a,8a8a92,93b7d6;sage,,m,131714,8b938a,a7c5b0;fog,,m,171a1f,8a929c,9db4cc;clay,,m,1a1613,9a8f80,c2a86f;heather,,m,17161c,918d9c,a6a3cf;stonewash,,m,15181a,879199,9bb6c4;grayscale,,o,121212,8a8a8a,bdbdbd;paper-mono,,o,f7f7f5,6a6a6a,555555;blue-mono,,o,0d1119,7f8bab,9db8ff;green-mono,,o,0b120d,7fa08c,9be0b8;amber-mono,,o,14100a,a8947a,f0d2a3;slate-mono,,o,101418,808a95,c4ccd6;bold,,c,000000,cfcfcf,2196f3;ink-on-white,Ink on White,c,ffffff,1a1a1a,0645ad;blue-orange,Blue / Orange,c,0b0e13,c2c8d2,ffd23f;teal-magenta,Teal / Magenta,c,07100f,bfd0cc,ffd23f;hi-vis,Hi-Vis,c,101010,e0e0e0,00bfff;sunlight,,c,fbfbf7,2a2a2a,1552d6'.split(';').map(row => {
+  const [id, name, fam, canvas, text, accent] = row.split(',')
+  const bg = canvas.split('>').map(c => '#' + c)
+  return [id, name || titleOf(id), SWATCH_FAMILY[fam], bg.length > 1 ? bg : bg[0], '#' + text, '#' + accent]
+})
 
 export function appThemeFromChartTheme([id, name, group, canvas, text, accent]) {
   let bg = Array.isArray(canvas) ? mixHex(canvas[0], canvas[1], 0.5) : canvas
-  const lightFam = luminance(bg) > 0.5
-  const ink = isHex6(text) ? text : (lightFam ? '#000000' : '#ffffff')
+  const lightFam = relLum(bg) > 0.25          // a light canvas sits far above 0.25, a dark one far below
+  const ink = text
   const base = bg
   for (let k = 1; k <= 20; k++) {
     if (lightFam ? relLum(bg) >= LIGHT_BG_MIN : relLum(mixHex(bg, ink, 0.15)) <= DARK_HOVER_MAX) break
