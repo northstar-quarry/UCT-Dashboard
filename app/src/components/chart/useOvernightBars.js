@@ -116,6 +116,36 @@ function _read(sym, src, since) {
   return p
 }
 
+const WARM_SYM = /^[A-Z][A-Z0-9.-]{0,11}$/
+
+/**
+ * ⭐ (2026-12-13, live Sunday night) THE 24-HOUR VIEW'S OVERNIGHT ROWS, READ BEFORE ENTER. A typed ticker's day candles
+ * are warmed while the member types (ChartPane's typed warm), but its overnight rows were asked only when the chart
+ * mounted on the new symbol: 2 of 12 live switches drew the day candles and then the night candles 200-300 ms later
+ * (INTC: no read before Enter; NVDA: a read begun 190 ms before Enter, answered 510 ms later). This starts the SAME
+ * shared read the chart's own first read makes (`_read`, same key), and keeps its answer as the symbol's held rows, so
+ * the chart's first render on that symbol draws them (`_peek`) and its first read joins this one if it is still in flight.
+ * Only an EMPTY slot is filled: a symbol already held (a chart showing it, a recent visit) keeps its own reads, which
+ * alone know whether the stream owns the forming candle. Intraday codes only; never throws.
+ * @param {string} sym
+ * @param {string|number} tf  the chart's timeframe code ('1', '5', '65', ...); D/W/M and the rest: nothing is read
+ */
+export function warmOvernight(sym, tf) {
+  try {
+    const s = String(sym || '').trim().toUpperCase()
+    const m = Number(tf)
+    if (!WARM_SYM.test(s) || !/^\d+$/.test(String(tf)) || !(m >= 1)) return   // an intraday code, as parseTf reads it
+    const src = m % 5 !== 0 ? 1 : 5
+    if (_peek(s, src).length) return
+    _read(s, src, 0).then((body) => {
+      const bars = body && Array.isArray(body.bars) ? body.bars : NONE
+      if (!bars.length) return
+      const slot = _slot(s, src)
+      if (!slot.rows.length) slot.rows = bars
+    }, () => { /* a warm never breaks the chart; its own read asks again */ })
+  } catch { /* a warm never breaks search */ }
+}
+
 /**
  * @param {{sym: string, minutes: number|null, on: boolean, paused?: () => boolean}} p
  *   minutes: the chart's intraday bucket in minutes (null on D/W/M: nothing is read)

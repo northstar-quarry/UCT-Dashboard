@@ -71,6 +71,7 @@ import { chordById, matchesChord } from '../../../pages/command/chords.js'
 import { isEconomicId } from '../engine/econMark'
 import useEconomicCatalog from '../engine/useEconomicCatalog'
 import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetchBars'
+import { warmOvernight } from '../useOvernightBars'
 import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
@@ -553,6 +554,9 @@ function ChartPane({
   // The toggle's third state, 24H: extended hours plus the overnight session (a US stock only; the chart decides
   // whether it can draw it). RTH and EXT both clear it (`sessionToggleWrite`).
   const overnightOn = resolveShowOvernight(canvasCs)
+  // (2026-12-13) the typed warm also reads a 24-hour chart's overnight rows before Enter (useOvernightBars warmOvernight)
+  const overnightOnRef = useRef(false)
+  overnightOnRef.current = !!overnightOn
   const setOvernight = useCallback(() => {
     writeActiveSettings(sessionToggleWrite(canvasCs, true, true))
   }, [canvasCs, writeActiveSettings])
@@ -1385,6 +1389,7 @@ function ChartPane({
     const warm = BARSTORE
       ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current, originGate })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
+    if (BARSTORE && overnightOnRef.current) warmOvernight(s, effectiveTf)
     tellHost(s)
     if (!BARSTORE) return
     // ⭐ (2026-12-09, members' field data: `daily-hold` 2 of 24 within 60 ms) A D/W/M CHART RUNS ENTER'S OWN PREPARE NOW, for
@@ -1490,6 +1495,7 @@ function ChartPane({
     let viewWindow = null
     try { viewWindow = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { viewWindow = null }
     try { storeWarmTypedCandidates(syms, effectiveTf, { viewWindow, showExtended: extOnRef.current }) } catch { /* a warm never breaks search */ }
+    if (BARSTORE && overnightOnRef.current) for (const c of syms) warmOvernight(c, effectiveTf)
     const top = syms[0] ? String(syms[0]).toUpperCase() : null
     // (2026-12-11) the top one's origin asks wait for the text to hold (`opts.originGate`, SymbolSearch)
     const gate = opts && opts.originGate ? opts.originGate : null
