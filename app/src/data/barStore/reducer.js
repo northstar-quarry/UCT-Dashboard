@@ -1433,8 +1433,15 @@ function applyRest(state, action, ctx, kind) {
     // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
     // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
     // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
+    // ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, held for the lake's join)
+    // ...EXCEPT THE STATEMENT ALREADY HELD (a device copy's pack `series_from`, a saved copy's, an earlier answer's): a full
+    // answer that states NOTHING is no claim (bars `_stamp_series_from`: stamped only where a deep fetch is recorded, which a
+    // cold name's first page never runs), not a claim against it, and where the series starts does not move. So it stays,
+    // and the proof is read as always against the rows held (prefetch holdsWholeSeries: they still reach it). A `filling`
+    // answer (the server is still fetching) clears it; a full answer stating another oldest row replaces it.
     wholeFrom: kind === 'full'
-      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
+      ? (!isIntradayTf(state.tf) || p.filling === true ? null
+        : finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : state.wholeFrom)
       : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent

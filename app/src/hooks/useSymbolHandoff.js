@@ -244,7 +244,11 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   // shown at once only on proof that nothing more is coming (the chart then says it has no bars yet), else prepared.
   if (!rows && !viewDrawsNone(sym, ftf, sess)) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
   if (rows >= need) return true
-  return !lakeDue(sym, ftf, sess) && holdsWholeSeries(sym, ftf, sess)
+  // ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, p50 268 ms, all of them held
+  // for the lake's load to settle) ...AND THE PROOF NEEDS NO LAKE: the rows held reach the oldest row the series has, so a
+  // load still due can bring nothing older (prefetch _joined, the prepare's side of the same rule). Without the proof,
+  // nothing here changed: a short copy still waits for the rows, or the proof.
+  return holdsWholeSeries(sym, ftf, sess)
 }
 /** (paintsWholeNow) the store counted the rows the view draws and it is none (prefetch.viewDrawsNone); false for a source
  *  without the read */
@@ -255,6 +259,11 @@ function viewDrawsNone(sym, tf, sess) {
  *  without it, or a failure */
 function nothingOlder(sym, tf, sess) {
   try { return storePrefetch.nothingOlder?.(sym, fetchTf(tf), sess) === true } catch { return false }
+}
+/** (the intraday prepare, reported) its older window came back empty, the rows held still starting where they did
+ *  (prefetch.olderWindowEmpty); false for a source without the read, or a failure */
+function olderWindowEmpty(sym, tf, sess) {
+  try { return storePrefetch.olderWindowEmpty?.(sym, fetchTf(tf), sess) === true } catch { return false }
 }
 /** (diagnostics, the switch record's `hold`) why the intraday prepare's rows were not shown: 'unreported' (the prepare had not
  *  reported: the record's `wait` names its await), 'short:<rows>/<need>', 'behind:<rule>' (a bar behind the clock, and the
@@ -986,9 +995,12 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // HAS REPORTED, ITS ROWS ARE HELD AT MOST REPORTED_HOLD_MAX_MS MORE when they are this page's answer, short of the view or
       // lacking only the session's opening bar (reportedShows, its trade-off). Every wake inside the bound still shows on
       // `settled` alone; past it, `released` is the only addition, and the hang guard stays for every other refusal.
+      // ⭐ (2026-12-14, the live-market sweep of 12-14: 6 `released:short` switches, p50 1,114 ms) ...AND NOT EVEN THE BOUND once the
+      // prepare's older window came back EMPTY (prefetch.olderWindowEmpty): nothing older is on its way, and the bound could only
+      // end on the same rows. The same rule shows them (reportedShows); only the wait goes.
       let releaseDue = false
       let releaseT = null
-      const releasable = () => releaseDue && reportedShows(requestedSym, rv.tf, sess)
+      const releasable = () => (releaseDue || (reported && olderWindowEmpty(requestedSym, tf, sess))) && reportedShows(requestedSym, rv.tf, sess)
       const release = () => { released = true; stopWatchI(); commitHere() }
       const armRelease = () => {
         if (releaseT != null || releaseDue) return
@@ -1013,6 +1025,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // draws none of its rows, prefetch.viewDrawsNone: the server's report is in, and the chart shows that it has none)
         const uncounted = !(storePrefetch.heldRows?.(requestedSym, fetchTf(tf), sess) ?? 0)
         if (failed || uncounted || !BARSTORE || !INTRADAY.has(String(rv.tf)) || settled()) commitHere()
+        else if (releasable()) release()
         else { recheckSoon(); armRelease() }
       }).catch(() => { if (alive && genRef.current === gen) commitHere() })
 
