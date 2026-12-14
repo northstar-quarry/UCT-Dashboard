@@ -23,6 +23,7 @@
 import { setPressBusyProbe, whenInputQuiet, pressRenderMedian } from './boardVisibility'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
+import { setTypedPaceBusyProbe } from './typedPace'
 
 /** The most shown double-buffered charts one press may pre-render (a board of more draws nothing at the press). */
 export const PRESS_RENDER_MAX_CHARTS = 3
@@ -91,6 +92,18 @@ export function pageBusyNow(now = _now()) {
   return Number.isFinite(_stats.longEnd) && now - _stats.longEnd < PRESS_BUSY_WINDOW_MS
 }
 setPressBusyProbe(() => pageBusyNow())
+/** Did a long frame end within `ms` before `now` (performance.now)? (pageBusyNow with the window named) */
+export function longFrameWithin(ms, now = _now()) {
+  ensureLongFrameClock()
+  try { if (_obs && typeof _obs.takeRecords === 'function') _take(_obs.takeRecords()) } catch { /* a clock only */ }
+  return Number.isFinite(_stats.longEnd) && Number.isFinite(ms) && now - _stats.longEnd < ms
+}
+/** (typedPace) How far back a long frame makes the TYPING busy: this many of the typist's gaps (at least PRESS_BUSY_WINDOW_MS). */
+export const TYPED_BUSY_GAPS = 3
+// ⭐ (2026-12-14, the slow-PC typed sweep: typedPace.js) THE TYPED LANES' BUSY PROBE: a long frame during the typing (the last
+// TYPED_BUSY_GAPS of the typist's gaps), or a measured slow device (slowPressDevice). Installed here, where the long-frame clock
+// lives, so the search's own chunk imports nothing new.
+setTypedPaceBusyProbe((gap) => slowPressDevice() || longFrameWithin(Math.max(PRESS_BUSY_WINDOW_MS, (Number(gap) || 0) * TYPED_BUSY_GAPS)))
 
 // The charts a press can pre-render: `read()` gives the symbol a chart's front shows while it holds its shadow on a shown
 // board, else null.

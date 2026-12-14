@@ -79,6 +79,7 @@ import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
+import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
@@ -1421,6 +1422,18 @@ function ChartPane({
     // ⛔ (review of #4769) BOTH ONCE THE TEXT HELD (TYPED_LOCAL_SETTLE_MS, the device lane's own gate): a name is the hidden
     // layers' re-target (a chart draw each, eight on an eight-chart board), and a withdrawal sends them back to the list's
     // row; at a typist's pace every prefix's top would be named and taken back between the keys. The newest text only.
+    // ⭐ (2026-12-14, ../typedPace) ...AND ON A BUSY PAGE WITH A SLOW TYPIST, "HELD" IS THE TYPIST'S OWN GAP, counted from the
+    // TEXT's last change: this intent was itself told only once the text outlasted that gap (SymbolSearch), so the hold is
+    // what is left of it, not a second one. And the warm's own names below wait for it too: at ~4x a prefix's warm that
+    // landed between two keys named the prefix (a hidden draw per linked chart in front of the next key and of Enter).
+    // Not stretched (a fast typist, a quiet page): exactly as before, TYPED_LOCAL_SETTLE_MS from here and every name at once.
+    const paced = typedPaceStretched()
+    const heldIn = () => (paced ? Math.max(0, typedGateMs(TYPED_LOCAL_SETTLE_MS) - msSinceTypedText()) : 0)
+    const nameHeld = (fn) => {
+      const left = heldIn()
+      if (left <= 0) { fn(); return }
+      setTimeout(() => { if (live()) fn() }, left)
+    }
     clearTimeout(typedSettleRef.current)
     typedSettleRef.current = setTimeout(() => {
       typedSettleRef.current = 0
@@ -1433,13 +1446,13 @@ function ChartPane({
       try { was = typedNextFor(center) } catch { was = null }
       if (early) publishTypedNext(center, s)
       else if (was && was !== typedU) publishTypedNext(center, null)
-    }, TYPED_LOCAL_SETTLE_MS)
+    }, paced ? heldIn() : TYPED_LOCAL_SETTLE_MS)
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       // (2026-12-11) 'held': the text moved on before it held; the next text's own lanes name what stands
       if (r === 'held') return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r && covers()) { publishTypedNext(center, s); return }
+      if (r && covers()) { nameHeld(() => publishTypedNext(center, s)); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
       // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
       // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
@@ -1448,10 +1461,10 @@ function ChartPane({
           if (!live()) return
           let more = true
           try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
-          if (covers() || !more) publishTypedNext(center, s)
+          if (covers() || !more) nameHeld(() => publishTypedNext(center, s))
         })
       }
-      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
+      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) nameHeld(() => publishTypedNext(center, s)) })
     }).catch(() => {})
   }, [effectiveTf, tellHost])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a

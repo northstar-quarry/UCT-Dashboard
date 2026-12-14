@@ -35,6 +35,7 @@ import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
 import { isKnownTicker, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
+import { typedGateMs } from './typedPace'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -113,7 +114,7 @@ export function useTypedExactReport({ open, query, chip, sym, breadthAll, onType
       if (openRef && !openRef.current) return
       toldRef.current = s
       try { onTypedExact(s) } catch { /* a warm never breaks search */ }
-    }, TYPED_EXACT_HOLD_MS)
+    }, typedGateMs(TYPED_EXACT_HOLD_MS))   // (./typedPace: a slow typist's prefix on a busy page reads nothing)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedExact, breadthAll, sym, openRef])
 }
@@ -128,11 +129,16 @@ const _up = (s) => String(s || '').toUpperCase()
  * @param {(sym, tf, opts) => boolean} o.devicePaints            prefetch.devicePaints (the device rule's verdict)
  * @param {(sym, tf, opts) => boolean} [o.heldPaints]           prefetch.heldPaints (a saved copy or an answer the switch paints)
  * @param {(center, sym|null) => void} o.publish                 names (or, null, withdraws) the typed next symbol
- * @param {number} [o.settleMs]
+ * @param {number} [o.settleMs]   the hold before the name (default: TYPED_LOCAL_SETTLE_MS, or on a busy page with a slow
+ *                                 typist longer than the typist's gap, ./typedPace typedGateMs, read at each report)
  * @param {{set: Function, clear: Function}} [o.timers]
  */
 export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
-  settleMs = TYPED_LOCAL_SETTLE_MS, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) } } = {}) {
+  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) } } = {}) {
+  // ⭐ (2026-12-14, ./typedPace) THE HOLD IS THE TYPIST'S OWN ON A BUSY PAGE: at ~4x the keys came 97-105 ms apart, past the
+  // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
+  // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
+  const settle = () => (Number.isFinite(settleMs) ? settleMs : typedGateMs(TYPED_LOCAL_SETTLE_MS))
   let cur = null          // the newest report: { syms, timer }
   let named = null        // { center, sym }: what this lane published last and has not withdrawn
   const drop = () => { if (cur?.timer != null) { try { timers.clear(cur.timer) } catch { /* gone */ } } cur = null }
@@ -168,7 +174,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         if (named) {
           const gone = { syms: [], timer: null }
           cur = gone
-          gone.timer = timers.set(() => { gone.timer = null; if (cur === gone) withdrawOld(null) }, settleMs)
+          gone.timer = timers.set(() => { gone.timer = null; if (cur === gone) withdrawOld(null) }, settle())
         }
         return []
       }
@@ -203,7 +209,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         const bg = typeof deviceWarmBackground === 'function' ? deviceWarmBackground : null
         if (bg) for (const s of syms.slice(1)) { try { Promise.resolve(bg(s, tf, opts)).catch(() => {}) } catch { /* a warm only */ } }
         maybeName()
-      }, settleMs)
+      }, settle())
       return syms
     },
     /** The search closed (or the chart changed symbol / timeframe, or unmounted): nothing pending names anything, and
