@@ -6,9 +6,18 @@ deploy gate stayed green: no job ran the chart's own tests. pine heavy runs app/
 builder/ (its VITEST_ROOTS); nothing ran the rest.
 
 THE FAMILY IS DERIVED, never listed: every vitest file named app/src/components/StockChart*.test.*, every other vitest
-file directly in app/src/components/ that imports ./StockChart (the daily first-paint rails, TickerPopup's), and every
-vitest file under app/src/components/chart/, minus the two roots pine heavy owns. `family()` is the one definition; the
-workflow runs `--write-files`, and tests/test_ci_chart_rails.py holds the workflow to it.
+file directly in app/src/components/ that imports ./StockChart (the daily first-paint rails, TickerPopup's), every
+vitest file under app/src/components/chart/, minus the two roots pine heavy owns, and every vitest file under
+app/src/data/barStore/ and app/src/data/deviceStore/ (STORE_ROOTS). `family()` is the one definition; the workflow
+runs `--write-files`, and tests/test_ci_chart_rails.py holds the workflow to it.
+
+⚰️ WHY THE STORES JOINED (2026-12-14). The chart, the bar store and the device store import each other heavily, and no
+PR job ran a store's own tests: twice in one day a PR's checks were all green while it broke a store test that only
+the nightly suite and a later session found (#5249, chart/ + barStore/useBarSnapshot.js: R4 of
+barStore/prefetch.deviceRacesAnswer.test.js; #5256, chart/ + barStore/prefetch.js: B3b of
+barStore/prefetch.firstFrameClosedBar.test.js). So a change under any of the three folders now runs every test file
+of all three (the chart's own minus pine heavy's roots, which pine heavy runs on an engine change), in this lane's
+existing budget (MAX_SHARDS).
 
   python tools/ci_chart_rails.py --check          # 0 problems, or each one by name
   python tools/ci_chart_rails.py --plan           # count= n= shards= for $GITHUB_OUTPUT
@@ -31,6 +40,9 @@ CHART = "src/components/chart/"
 STOCKCHART_GLOB = "src/components/StockChart*"
 #: the chart folders pine heavy runs (its VITEST_ROOTS); `problems()` fails if pine heavy stops naming one
 PINE_HEAVY_ROOTS = ("src/components/chart/engine/", "src/components/chart/builder/")
+#: (2026-12-14) the stores the chart reads and that read the chart: every vitest file under them is in the family, and a
+#: change under them triggers the lane (chart-rails.yml `paths:`)
+STORE_ROOTS = ("src/data/barStore/", "src/data/deviceStore/")
 WORKFLOW = ".github/workflows/chart-rails.yml"
 PINE_HEAVY = ".github/workflows/pine-heavy.yml"
 TIMINGS = "tools/chart_rails_timings.json"
@@ -58,6 +70,11 @@ def family(root: pathlib.Path = ROOT) -> list[str]:
         rel = p.relative_to(app).as_posix()
         if p.is_file() and _is_test(p.name) and not rel.startswith(PINE_HEAVY_ROOTS) and "node_modules" not in rel:
             out.add(rel)
+    for root_dir in STORE_ROOTS:
+        for p in (app / root_dir).rglob("*"):
+            rel = p.relative_to(app).as_posix()
+            if p.is_file() and _is_test(p.name) and "node_modules" not in rel:
+                out.add(rel)
     return sorted(out)
 
 
@@ -105,6 +122,9 @@ def problems(root: pathlib.Path = ROOT) -> list[str]:
     fam = set(family(root))
     if len(fam) < 100:
         out.append(f"the family has {len(fam)} files: the derivation cannot be seeing app/src/components")
+    for r in STORE_ROOTS:
+        if len([f for f in fam if f.startswith(r)]) < 20:
+            out.append(f"the family holds under 20 files of {r}: the derivation cannot be seeing that store")
     owned = pine_heavy_roots(root)
     for r in PINE_HEAVY_ROOTS:
         if r not in owned:

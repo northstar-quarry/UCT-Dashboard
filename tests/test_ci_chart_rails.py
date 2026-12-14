@@ -73,6 +73,20 @@ def test_the_family_is_the_chart_and_not_pine_heavys():
     assert T.problems() == []
 
 
+def test_the_family_holds_every_store_test():
+    # (2026-12-14) #5249 broke R4 of prefetch.deviceRacesAnswer and #5256 broke B3b of prefetch.firstFrameClosedBar with
+    # every PR check green: no PR job ran a store test. Every vitest file under both stores is in the family now.
+    fam = set(T.family())
+    assert "src/data/barStore/prefetch.deviceRacesAnswer.test.js" in fam
+    assert "src/data/barStore/prefetch.firstFrameClosedBar.test.js" in fam
+    app = ROOT / "app"
+    for root_dir in T.STORE_ROOTS:
+        on_disk = {p.relative_to(app).as_posix() for p in (app / root_dir).rglob("*")
+                   if p.is_file() and T._is_test(p.name) and "node_modules" not in p.parts}
+        assert len(on_disk) >= 20, (root_dir, len(on_disk))          # non-vacuity: the store's tests are seen
+        assert on_disk <= fam, sorted(on_disk - fam)[:10]
+
+
 def test_every_stockchart_test_runs_in_a_lane():
     fam, owned = set(T.family()), tuple(T.pine_heavy_roots())
     homeless = [f for f in T.stockchart_tests() if f not in fam and not f.startswith(owned)]
@@ -87,6 +101,9 @@ def test_every_family_file_triggers_the_job():
     for own in ("tools/ci_chart_rails.py", "tools/chart_rails_timings.json", "tests/test_ci_chart_rails.py",
                 ".github/workflows/chart-rails.yml", "app/src/components/StockChart.jsx"):
         assert triggers(paths, own), own
+    # (2026-12-14) a SOURCE change under either store triggers the lane too (#5256 changed barStore/prefetch.js)
+    for src in ("app/src/data/barStore/prefetch.js", "app/src/data/deviceStore/client.js"):
+        assert triggers(paths, src), src
     # pine heavy's roots stay out (they are its legs), and an unrelated file does not trigger
     assert not triggers(paths, "app/src/components/chart/engine/binder.js")
     assert not triggers(paths, "app/src/components/chart/builder/BuilderSheet.jsx")
