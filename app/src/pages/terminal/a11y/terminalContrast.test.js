@@ -21,9 +21,9 @@ const THEMES = allThemes()
 const ROWS = auditTerminalContrast(terminalCss(), THEMES)
 
 describe('terminal text contrast — every theme, every surface', () => {
-  it('measures all 21 themes (3 base + every catalog theme)', () => {
+  it('measures all 57 themes (3 base + every catalog theme)', () => {
     expect(Object.keys(THEMES)).toHaveLength(3 + APP_THEMES.length)
-    expect(APP_THEMES.length).toBe(18)
+    expect(APP_THEMES.length).toBe(54)   // 18 hand-tuned + 36 built from the UCT Chart Themes (2026-12-14)
   })
 
   it('found the terminal stylesheets and real text pairs (non-vacuity)', () => {

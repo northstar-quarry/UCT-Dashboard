@@ -600,7 +600,9 @@ export function chartThemeToAppTheme(chartId) {
   if (chartId === 'obsidian') return 'oled'
   if (chartId === 'light') return 'light'
   const appId = _CHART_TO_APP_THEME[chartId] || chartId
-  return APP_THEME_BY_ID[appId] ? 'uct:' + appId : null
+  // An app theme BUILT from a chart theme (fromChart) is not a twin: the chart keeps its own canvas.
+  const app = APP_THEME_BY_ID[appId]
+  return app && !app.fromChart ? 'uct:' + appId : null
 }
 
 // Given a CHART theme object, if its id mirrors an app theme, return a clone whose

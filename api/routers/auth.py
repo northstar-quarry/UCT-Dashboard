@@ -3565,6 +3565,15 @@ _APP_THEME_BASE = ("dark", "oled", "light")
 _APP_THEME_CATALOG = ("slate", "graphite", "carbon", "navy", "forest", "espresso", "plum", "nord",
                       "gunmetal", "bordeaux", "storm", "umber", "paper", "cream", "coolgray",
                       "softblue", "sand", "mint")
+#: Every UCT Chart Theme the hand-tuned list lacks is an app theme too (owner 2026-12-14): appThemes.js
+#: builds them from app/src/components/chart/chartThemeCatalog.js (all ids but CHART_IDS_COVERED).
+_APP_THEME_FROM_CHARTS = ("midnight", "warm-charcoal", "warm-sand", "mint-light", "ember",
+                          "emerald", "teal-night", "forest-fire", "aurora", "ocean", "twilight",
+                          "dawn", "neon", "synthwave", "electric", "citrus-pop", "magenta-dusk",
+                          "aqua-neon", "dust", "sage", "fog", "clay", "heather", "stonewash",
+                          "grayscale", "paper-mono", "blue-mono", "green-mono", "amber-mono",
+                          "slate-mono", "bold", "ink-on-white", "blue-orange", "teal-magenta",
+                          "hi-vis", "sunlight")
 #: Settings' picker until 2026-08-23 (1a5cb38a02 removed them).
 _APP_THEME_LEGACY = ("midnight", "dim", "system")
 #: The chart's own timeframe codes (Settings offers 5 / 30 / 60 / D / W of them).
@@ -3573,7 +3582,7 @@ _CHART_TF_CODES = ("1", "5", "15", "30", "60", "D", "W", "M")
 _ALERT_SOUNDS = ("chime", "bell", "ding", "double_tap", "triple_pop", "radar", "urgent", "soft",
                  "pulse", "major")
 _CLOSED_VALUES = {
-    "theme": frozenset(_APP_THEME_BASE + tuple(f"uct:{t}" for t in _APP_THEME_CATALOG) + _APP_THEME_LEGACY),
+    "theme": frozenset(_APP_THEME_BASE + tuple(f"uct:{t}" for t in _APP_THEME_CATALOG + _APP_THEME_FROM_CHARTS) + _APP_THEME_LEGACY),
     "default_chart_tf": frozenset(_CHART_TF_CODES),
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
