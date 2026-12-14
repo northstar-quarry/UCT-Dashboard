@@ -30,7 +30,7 @@ import json
 import math
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
@@ -142,6 +142,41 @@ def read_back_max() -> int:
     return int(_cross_context()["scriptReadBackMax"])
 
 
+#: (2026-12-13) ``bar.intrabars``: the lower codes and fields (``scriptReads.js::SCRIPT_INTRABAR_CODES`` / ``_FIELDS``)
+INTRABAR_CODES = ("D",)
+INTRABAR_FIELDS = ("open", "high", "low", "close", "volume", "time")
+
+
+def intrabar_column(chart_rows: Sequence[Mapping[str, Any]], day_rows: Sequence[Mapping[str, Any]], chart_tf: str,
+                    field: str) -> Optional[List[Any]]:
+    """⭐⭐ (2026-12-13) per chart bar, ``field`` of every daily bar inside it, oldest first (``time`` in ms): on a weekly
+    chart the days of its week, on a monthly one of its month, on a daily chart the day itself (``day_rows`` unused). None
+    on a chart below a day (``scriptColumns.js::intrabarColumn``, the same rule)."""
+    from api.services import ast_interpret as _lane
+    key_of = {"W": lambda iso: _lane._tf_bucket(iso, "W"), "M": lambda iso: iso[:7], "D": lambda iso: iso}.get(str(chart_tf))
+    if key_of is None:
+        return None
+    pick = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
+
+    def val(b: Mapping[str, Any]) -> Any:
+        if field == "time":
+            return _ms(b.get("t"))
+        x = b.get(pick[field])
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+    if str(chart_tf) == "D":
+        return [[val(b)] for b in chart_rows]
+    groups: Dict[str, List[Any]] = {}
+    for b in day_rows or []:
+        iso = _lane._iso_day(b.get("t"))
+        if iso:
+            groups.setdefault(key_of(iso), []).append(val(b))
+    out: List[Any] = []
+    for b in chart_rows:
+        iso = _lane._iso_day(b.get("t"))
+        out.append(list(groups.get(key_of(iso), [])) if iso else [])
+    return out
+
+
 def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     """``{base, sym, tf, field, back}`` of a read key, or None (``scriptReads.js::parseReadKey``): ``base`` is the same read
     at back 0, the key a declaration supplies."""
@@ -149,6 +184,14 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) not in (3, 4):
         return None
     sym, tf, field = parts[0], parts[1], parts[2]
+    m = re.fullmatch(r"([a-z]+)\[\]", field)
+    if field.endswith("[]"):
+        if len(parts) != 3 or not m:
+            return None
+        # (2026-12-13) the lower timeframe's bars inside each chart bar (``bar.intrabars``, ``scriptReads.js::parseReadKey``)
+        if sym or tf not in INTRABAR_CODES or m.group(1) not in INTRABAR_FIELDS:
+            return None
+        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": m.group(1), "back": 0, "intrabars": True}
     if len(parts) == 3 and tf and read_helper(field):
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}

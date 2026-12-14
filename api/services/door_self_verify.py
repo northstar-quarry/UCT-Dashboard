@@ -1966,6 +1966,14 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
+    intrabar = "D" in tfs and tf in BAR_CAP
+    if intrabar:
+        tfs = [t for t in tfs if t != "D"]
+        upper = js_supply(_without_daily(source), sym, tf) if (tfs or syms or data_ids) else (lambda rows: {})
+        if upper is None:
+            return None
+        return _with_intrabars(upper, sym, tf, syms, [*tfs, "D"])
     from api.services import door_chart_reads as der
     # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
@@ -1993,9 +2001,41 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     return kwargs
 
 
+_DAYS_PER = {"W": 5, "M": 23, "D": 0}
+
+
+def _without_daily(source: str) -> str:
+    """The source with `'D'` taken out of its `timeframes` list (what the rest of its supply is decided on)."""
+    return re.sub(r"(\btimeframes\s*:\s*\[[^\]]*?)['\"]D['\"]\s*,?\s*", r"\1", source, count=1)
+
+
+def _with_intrabars(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[str]) -> Any:
+    """``upper``'s supply with the intrabar reads added (``script_server_lane.intrabar_column`` over the store's daily bars):
+    a `|D|<field>[]` read is the days inside each chart bar; any other `D` read on this chart is blank (never computed)."""
+    from api.services import script_server_lane as ssl
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = dict(upper(rows) or {})
+        inner = (out.get("reads") or {}).get("read")
+        days = read_history(sym, "D", len(rows) * _DAYS_PER[tf] + 40) if _DAYS_PER[tf] else []
+
+        def read(key: str) -> Dict[str, Any]:
+            k = ssl.parse_read_key(key)
+            if k and k.get("intrabars"):
+                col = ssl.intrabar_column(list(rows), days, tf, k["field"])
+                return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
+            if k and k["tf"] == "D":
+                return {"v": [None] * len(rows)}
+            return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
+        return out
+    return kwargs
+
+
 def _all_empty(col: Any) -> bool:
-    return isinstance(col, list) and not any(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-                                             for x in col)
+    # (2026-12-13) an intrabar read holds a list per bar: empty when no list holds a number
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
+    return isinstance(col, list) and not any(num(x) or (isinstance(x, list) and any(num(y) for y in x)) for x in col)
 
 
 def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:

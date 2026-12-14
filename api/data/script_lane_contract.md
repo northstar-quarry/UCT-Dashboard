@@ -18,7 +18,7 @@ indicator({
   },
   data: [],                           // UCT data reads this script uses (ids from the list in the request), or []
   symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
-  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), or []
+  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), 'D' for bar.intrabars, or []
   outputs: {                          // every key compute() returns, declared here
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     sig:  { type: 'line', label: 'Signal', color: '#ff9800' },
@@ -185,6 +185,19 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
   minutes divide the code: the last CLOSED bucket of the session grid. `k` reads k closed periods before that one (up to 200): a 14-day ATR on a 5 minute chart reads its days with `k`, never the chart's sessions.
 - `bar.tfTa(code, name, src, len)`: a helper computed ON a higher timeframe's closed periods, Pine's `request.security(syminfo.tickerid, code, ta.<name>(...))`, with the same last-closed rule as `bar.tf`: `bar.tfTa('D', 'atr', 14)` (the daily ATR on an intraday chart), `bar.tfTa('W', 'ema', 'close', 10)`, `bar.tfTa('D', 'rsi', 'close', 14)`. Names: sma, ema, rma, wma, hma, rsi, highest, lowest, stdev, percentrank (a source and a length); atr, adx, cci, mfi (a length). Use it for any average or oscillator of a higher timeframe, never a running sum of the chart's sessions.
+- `bar.intrabars('D', src = 'close')`: the DAYS INSIDE this bar, oldest first, as a list of numbers, Pine's
+  `request.security_lower_tf`: on a weekly chart the days of this bar's week (fewer than 5 in a holiday week), on a
+  monthly chart the days of its month, on a daily chart `[the day itself]`. `src` is a source above or `'time'` (each
+  day's time in ms, for its weekday: `new Date(t).getUTCDay()`). The bar still forming holds the days so far. `[]` where
+  the days are not held. Declare `timeframes: ['D']`. Use it for anything counted or measured over the days of a week or
+  month ("how many up days this week", "the week's biggest daily range", "did any day close below the 50-day line"),
+  never a weekly bar's own open/close standing in for its days. A chart below a day reads no days this way (it is
+  refused by name): there a daily value is `bar.tf('D')`.
+  ```js
+  const closes = bar.intrabars('D', 'close')            // this week's daily closes
+  let up = 0, before = bar.past('close', 1)             // last week's close is the first day's previous close
+  for (const c of closes) { if (before !== null && c !== null && c > before) up++; before = c }
+  ```
 - To use helpers on these values (an average of a ratio), name them with `bar.set` first:
   `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 

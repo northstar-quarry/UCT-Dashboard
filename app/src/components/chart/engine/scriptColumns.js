@@ -22,7 +22,8 @@
 import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolReport } from './astColumns.js'
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
-import { isBelowADay, DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
+import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
+import { barTimeMs } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
@@ -205,7 +206,9 @@ export function readSupply(def, bars, ctx, computeFor) {
       + "finished day on each bar of a chart below a day), and this view holds no daily bars beside the chart's, so it is "
       + 'not computed' } }
   }
+  const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
+    + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
     + (daily ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
   // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
@@ -226,6 +229,10 @@ export function readSupply(def, bars, ctx, computeFor) {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
     if (!k) return { guard: 'script:runtime', message: `the read ${key} is not a read` }
+    if (k.intrabars) {
+      const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
+      return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
+    }
     const { sym, tf, field, back } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
@@ -261,6 +268,41 @@ function pendingPicture(pane, bars) {
     p.heldFor = bars
   }
   return p.held
+}
+
+/** `bar.intrabars` on a chart below a day */
+export const SCRIPT_INTRABARS_CHART = 'script:intrabars-chart'
+const INTRABARS_CHART_SENTENCE = "bar.intrabars('D') reads the days inside a weekly or monthly bar (on a daily chart, the day "
+  + "itself); this chart's bars are shorter than a day, so it reads none: a daily value there is bar.tf('D')"
+const INTRABAR_PICK = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
+const PERIOD_KEY = { W: (iso) => tfBucket(iso, 'W'), M: (iso) => iso.slice(0, 7) }
+
+/** ⭐⭐ (2026-12-13) THE DAYS INSIDE EACH CHART BAR (`bar.intrabars('D', field)`): per chart bar, `field` of every daily bar
+ *  in its week (a weekly chart) or month (a monthly chart), oldest first, `time` in ms; on a daily chart the bar itself.
+ *  A bar whose days are not held reads []. null on a chart below a day. The server's twin is
+ *  `script_server_lane.intrabar_column`. */
+export function intrabarColumn(chartBars, days, chartTf, field) {
+  const list = Array.isArray(chartBars) ? chartBars : []
+  const val = (b) => {
+    if (field === 'time') return barTimeMs(b.t)
+    const x = b[INTRABAR_PICK[field]]
+    return typeof x === 'number' && Number.isFinite(x) ? x : null
+  }
+  if (chartTf === 'D') return list.map((b) => [val(b)])
+  const keyOf = PERIOD_KEY[chartTf]
+  if (!keyOf) return null
+  const groups = new Map()
+  for (const b of Array.isArray(days) ? days : []) {
+    const iso = b && isoDay(b.t)
+    if (!iso) continue
+    const key = keyOf(iso)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(val(b))
+  }
+  return list.map((b) => {
+    const iso = b && isoDay(b.t)
+    return iso && groups.has(keyOf(iso)) ? groups.get(keyOf(iso)).slice() : []
+  })
 }
 
 function errorColumns(def, code, message) {
