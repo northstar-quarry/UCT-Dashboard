@@ -105,6 +105,17 @@ def test_THE_LINT_a_setting_the_code_never_reads():
     assert door_lints.inert_settings("pine", pine) == ["lvl"]
 
 
+
+def test_THE_SENTENCE_names_a_setting_as_the_member_sees_it():
+    """(2026-12-14, set d picture-D003) the member was shown "its setting `h` changes nothing": a code key"""
+    said = [x.sentence for x in door_lints.lints("js", JS_INERT, "compare with the index") if x.code == "inert-setting"]
+    assert said == ['its setting "Index" changes nothing on the chart']
+    pine = "//@version=5\nindicator('p')\nlen = input.int(20, 'Length')\nlvl = input.float(5, title = 'Level')\nplot(ta.sma(close, len))\n"
+    assert door_lints.setting_name("pine", pine, "lvl") == '"Level"'
+    assert door_lints.setting_name("pine", pine, "len") == '"Length"'
+    assert door_lints.setting_name("js", JS_INERT.replace("label: 'Index'", "x: 1"), "idx") == "`idx`"  # CONTROL: no label
+
+
 JS_LEVEL = ("indicator({ name: 'Chop', pane: 'own', inputs: {\n    hi: { type: 'float', default: 61.8, label: 'Choppy level' },\n  },\n"
             "  outputs: { chop: { type: 'line' }, up: { type: 'hline', price: 61.8 } },\n"
             "  compute(bar) { return { chop: bar.close } } })")
