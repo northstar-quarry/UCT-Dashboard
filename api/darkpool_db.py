@@ -877,21 +877,89 @@ def get_ticker_zones(ticker: str, days: int = 180, zone_pct: float = 0.02,
 # A blank sector is NOT a fund tell: real equities (CCL, FER) ship blank. Those
 # land in `unclassified` so the parts still reconcile to the window total.
 
-# Mirrors FUND_SECURITY_TYPES in app/src/pages/DarkPool.jsx — the provider's
-# SecurityType is the only reliable ETF-vs-stock tell this feed carries.
+# Mirrors FUND_SECURITY_TYPES in app/src/pages/DarkPool.jsx. This was the only
+# ETF-vs-stock tell the feed carried while BBS owned the tape.
+#
+# ⚰ IT IS BLANK ON EVERY MASSIVE ROW (2026-12-13). `darkpool_massive_ingest`
+# builds each row with "SecurityType": "" (and "Sector": "", "Industry": ""),
+# so on everything since the 7/24 cutover this test matches nothing and every
+# fund reads as an equity. That is why `_FUND_INDUSTRIES` below exists: it is
+# not a second opinion, it is the ONLY fund tell on current data.
 FUND_SECURITY_TYPES = frozenset({
     "etf", "etf/fund", "fund", "open-end mutual fund",
     "closed-end fund", "structured products", "unit investment trust",
 })
 
+# ⭐ THE FUND TELL ON CURRENT DATA. `industry_map` (Finviz-seeded) classifies
+# the whole market, and it hands EVERY fund the industry "Exchange Traded Fund"
+# while handing it a bogus SECTOR — measured 2026-12-13 on production: SPY, QQQ,
+# IWM, VOO, XLK, SMH and IBIT all come back sector "Financial". So the resolved
+# sector alone would do exactly the damage this rollup was built to prevent
+# (credit SPY-scale notional to Financials); the industry is what saves it.
+# Checked BEFORE the sector is read, for that reason.
+_FUND_INDUSTRIES = frozenset({"exchange traded fund", "etf", "fund"})
+
 # Sector strings that carry no information. Matches the frontend's filter.
 _EMPTY_SECTORS = frozenset({"", "miscellaneous", "other", "none", "n/a", "-"})
 
 
-def _is_fund(security_type: str, ticker: str, extra: frozenset) -> bool:
+def _is_fund(security_type: str, ticker: str, extra: frozenset,
+             industry: str = "") -> bool:
     if (security_type or "").strip().lower() in FUND_SECURITY_TYPES:
         return True
+    if (industry or "").strip().lower() in _FUND_INDUSTRIES:
+        return True
     return (ticker or "").strip().upper() in extra
+
+
+# ⭐ Sector/industry resolution (2026-12-13). `darkpool_trades.sector` and
+# `.industry` are DEAD COLUMNS on anything ingested since the 7/24 Massive
+# cutover — the ingest writes "" into both (see darkpool_massive_ingest's row
+# builder), and the flat-file ingest's own header says enrichment is "left to
+# display-time". Only the retired BBS CSV upload path ever filled them.
+#
+# So the rollup resolves a blank sector at READ time, through the same
+# universe-wide `industry_map` the breadth drill-down uses (12,472 rows on
+# production, Finviz-seeded, persisted, prewarmed at startup). The row's OWN
+# value still wins when it has one, so pre-7/24 BBS rows are untouched.
+#
+# The resolver is INJECTED rather than imported so this module stays free of
+# network calls and `_build_sector_flows` / `_build_sector_rotation` stay pure
+# and testable. Callers pass `industry_map.get_groups`.
+def _resolved_rows(rows, groups: dict):
+    """Rows with a blank sector/industry filled from ``groups``
+    ({TICKER: {"sector","industry"}}). Returns plain dicts; the pure builders
+    read rows by key, so sqlite3.Row and dict are interchangeable to them."""
+    out = []
+    for row in rows:
+        sec = (row["sector"] or "").strip()
+        ind = (row["industry"] or "").strip()
+        if sec.lower() in _EMPTY_SECTORS:
+            g = groups.get((row["ticker"] or "").strip().upper()) or {}
+            sec = (g.get("sector") or "").strip() or sec
+            if ind.lower() in _EMPTY_SECTORS:
+                ind = (g.get("industry") or "").strip() or ind
+        out.append({"ticker": row["ticker"], "sector": sec, "industry": ind,
+                    "security_type": row["security_type"],
+                    "n": row["n"], "c": row["c"]})
+    return out
+
+
+def _group_map(resolve_groups, tickers) -> dict:
+    """Resolve tickers → {"sector","industry"} through the injected resolver.
+    Fail-soft: a resolver that is absent or throws leaves every row on its own
+    stored value, which is the pre-2026-12-13 behaviour (an empty card), never
+    a wrong sector."""
+    if not resolve_groups or not tickers:
+        return {}
+    try:
+        return resolve_groups(sorted(tickers)) or {}
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning(
+            "[darkpool] sector resolve failed; rows keep their stored sector",
+            exc_info=True)
+        return {}
 
 
 def _pct_change(cur: float, prior: float):
@@ -904,7 +972,7 @@ def _pct_change(cur: float, prior: float):
 
 def get_sector_flows(days: int = 21, *, extra_fund_tickers=frozenset(),
                      top_sectors: int = 12, top_subsectors: int = 6,
-                     top_tickers: int = 4) -> dict:
+                     top_tickers: int = 4, resolve_groups=None) -> dict:
     """Aggregate dark-pool notional by sector and subsector over the last
     ``days`` trading sessions present in the DB, against the preceding
     equal-length window.
@@ -952,6 +1020,14 @@ def get_sector_flows(days: int = 21, *, extra_fund_tickers=frozenset(),
     finally:
         conn.close()
 
+    # One resolver call for BOTH windows: the ticker sets overlap almost
+    # entirely, and the map read is batched 400 at a time inside industry_map.
+    groups = _group_map(resolve_groups,
+                        {(r["ticker"] or "").strip().upper()
+                         for r in list(cur_rows) + list(prior_rows)})
+    cur_rows = _resolved_rows(cur_rows, groups)
+    prior_rows = _resolved_rows(prior_rows, groups)
+
     return _build_sector_flows(cur_rows, prior_rows, cur_dates, prior_dates, days,
                                extra, top_sectors, top_subsectors, top_tickers)
 
@@ -985,7 +1061,11 @@ def _build_sector_flows(cur_rows, prior_rows, cur_dates, prior_dates, days,
     def bucket_of(row):
         """Which bucket a grouped row belongs to: ('fund'|'unclassified'|sector)."""
         tk = (row["ticker"] or "").strip().upper()
-        if _is_fund(row["security_type"], tk, extra):
+        ind_raw = (row["industry"] or "").strip()
+        # Industry first: on Massive rows it is the only fund tell, and a fund's
+        # RESOLVED sector is bogus ("Financial"), so reading the sector before
+        # this test would bank SPY-scale notional into a real sector.
+        if _is_fund(row["security_type"], tk, extra, ind_raw):
             return "fund", "", tk
         sec = (row["sector"] or "").strip()
         if sec.lower() in _EMPTY_SECTORS:
@@ -1136,8 +1216,27 @@ def _percentile_of(value: float, population: list):
     return below / len(population) * 100.0
 
 
+def _pace_multiple(value: float, population: list):
+    """This window's $/session over the MEDIAN of the sector's own trailing
+    windows. "2.3x usual".
+
+    ⭐ MEDIAN, never the mean: one enormous session in the baseline would drag
+    the mean up and make a genuinely busy window read as ordinary. Same
+    ROTATION_MIN_BASELINE bar as the percentile, because a multiple off four
+    samples is not a baseline either."""
+    if not population or len(population) < ROTATION_MIN_BASELINE:
+        return None
+    srt = sorted(population)
+    n = len(srt)
+    med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2.0
+    if med <= 0:
+        return None
+    return value / med
+
+
 def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
-                   prior_total: float, percentiles: dict, min_notional: float):
+                   prior_total: float, percentiles: dict, min_notional: float,
+                   multiples: dict = None):
     """Build a rotation row per key. Pure; ``cur_map``/``prior_map`` are
     ``key -> {notional, prints, tickers:{sym: notional}}``."""
     rows = []
@@ -1176,6 +1275,13 @@ def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
             if driver_d >= 0:
                 driver_t, driver_d = None, 0.0
 
+        # ⭐ Concentration by DOLLARS, not by count. "191 of 313 names" treats a
+        # $20M name and a $20B name alike, so it cannot tell a broad bid from
+        # five large tickets. The top five's share of the gross move can.
+        in_dir = sorted((d for d in deltas.values()
+                         if (d > 0 if rising else d < 0)), key=abs, reverse=True)
+        top5 = sum(abs(d) for d in in_dir[:5])
+
         rows.append({
             "key": key,
             "notional": round(cur["notional"], 2),
@@ -1190,6 +1296,8 @@ def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
             "driver": ({"t": driver_t, "delta": round(driver_d, 2),
                         "pctOfMove": (abs(driver_d) / base * 100.0) if base else None}
                        if driver_t else None),
+            "paceMultiple": (multiples or {}).get(key),
+            "topNPctOfMove": (top5 / base * 100.0) if base else None,
             "breadth": {"moved": moved, "total": len(names)},
         })
     return rows
@@ -1198,7 +1306,7 @@ def _rotation_rows(cur_map: dict, prior_map: dict, cur_total: float,
 def get_sector_rotation(days: int = 21, *, extra_fund_tickers=frozenset(),
                         lookback_days: int = 126, min_notional: float = 5e6,
                         top_n: int = 6, top_subsectors: int = 6,
-                        min_shift: float = 0.5) -> dict:
+                        min_shift: float = 0.5, resolve_groups=None) -> dict:
     """Sector + subsector ROTATION over the last ``days`` sessions against the
     preceding equal window, with a pace percentile drawn from ``lookback_days``.
 
@@ -1235,10 +1343,21 @@ def get_sector_rotation(days: int = 21, *, extra_fund_tickers=frozenset(),
                 """, tuple(dates)).fetchall()
 
         cur_rows, prior_rows = pull(cur_dates), pull(prior_dates)
+        window_tickers = {(r["ticker"] or "").strip().upper()
+                          for r in list(cur_rows) + list(prior_rows)}
+        groups: dict = {}
 
-        # Baseline: one row per (sector, session). Funds are excluded in SQL here
-        # so the daily series matches the window rollup's definition without
-        # dragging every ticker back out of the table.
+        # Baseline: one row per (sector, session).
+        #
+        # ⭐ This now groups by TICKER as well, because the sector it needs is no
+        # longer in the row — it is resolved per ticker (see _resolved_rows). The
+        # SQL fund filter is kept for the legacy BBS rows that still carry a
+        # security_type, but it catches nothing post-7/24, so funds are dropped
+        # in Python below by the industry tell. Rows are folded into
+        # (sector, industry, date) as they stream, so `daily` ends up the same
+        # shape and size _build_sector_rotation already consumes and the pure
+        # function is untouched; the cursor is iterated rather than fetchall()'d
+        # so a 126-session window never materialises every (ticker, date) pair.
         base_dates = _resolve_dates(conn, lookback_days)
         daily = []
         if base_dates:
@@ -1249,17 +1368,47 @@ def get_sector_rotation(days: int = 21, *, extra_fund_tickers=frozenset(),
             if extra:
                 extra_sql = f" AND upper(trim(ticker)) NOT IN ({','.join('?' for _ in extra)})"
                 params += sorted(extra)
-            daily = conn.execute(
+            base_tickers = {
+                (r[0] or "").strip().upper() for r in conn.execute(
+                    f"SELECT DISTINCT ticker FROM darkpool_trades WHERE date IN ({ph})",
+                    tuple(base_dates))
+            }
+            groups = _group_map(resolve_groups, base_tickers | window_tickers)
+            folded: dict = {}
+            cur = conn.execute(
                 f"""
-                SELECT sector, industry, date, SUM(notional) AS n
+                SELECT ticker, sector, industry, date, SUM(notional) AS n
                 FROM darkpool_trades
                 WHERE date IN ({ph}) AND notional IS NOT NULL AND notional > 0
                   AND lower(trim(coalesce(security_type,''))) NOT IN ({type_ph})
                   {extra_sql}
-                GROUP BY sector, industry, date
-                """, tuple(params)).fetchall()
+                GROUP BY ticker, sector, industry, date
+                """, tuple(params))
+            for r in cur:
+                n = float(r["n"] or 0.0)
+                if n <= 0:
+                    continue
+                tk = (r["ticker"] or "").strip().upper()
+                sec = (r["sector"] or "").strip()
+                ind = (r["industry"] or "").strip()
+                if sec.lower() in _EMPTY_SECTORS:
+                    g = groups.get(tk) or {}
+                    sec = (g.get("sector") or "").strip() or sec
+                    if ind.lower() in _EMPTY_SECTORS:
+                        ind = (g.get("industry") or "").strip() or ind
+                if _is_fund("", tk, extra, ind):
+                    continue
+                key = (sec, ind, r["date"])
+                folded[key] = folded.get(key, 0.0) + n
+            daily = [{"sector": s, "industry": i, "date": d, "n": v}
+                     for (s, i, d), v in folded.items()]
+        else:
+            groups = _group_map(resolve_groups, window_tickers)
     finally:
         conn.close()
+
+    cur_rows = _resolved_rows(cur_rows, groups)
+    prior_rows = _resolved_rows(prior_rows, groups)
 
     return _build_sector_rotation(cur_rows, prior_rows, daily, cur_dates, prior_dates,
                                   base_dates, days, extra, min_notional, top_n,
@@ -1287,7 +1436,9 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
                 continue
             c = int(row["c"] or 0)
             tk = (row["ticker"] or "").strip().upper()
-            if _is_fund(row["security_type"], tk, extra):
+            ind_raw = (row["industry"] or "").strip()
+            # Industry first — see the note in _build_sector_flows.bucket_of.
+            if _is_fund(row["security_type"], tk, extra, ind_raw):
                 funds["notional"] += n; funds["prints"] += c
                 funds["tickers"][tk] = funds["tickers"].get(tk, 0.0) + n
                 continue
@@ -1328,8 +1479,10 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
     n_base = 0
 
     def percentiles_for(series_map, cur_map):
+        """Percentile AND multiple off the same trailing population, so the two
+        can never disagree about what 'usual' means for a sector."""
         nonlocal n_base
-        out = {}
+        out, mult = {}, {}
         for key, by_date in series_map.items():
             series = [by_date.get(d, 0.0) for d in ordered]
             pop = _rolling_means(series, days)
@@ -1337,14 +1490,18 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
             cur = cur_map.get(key)
             if not cur:
                 continue
-            out[key] = _percentile_of(cur["notional"] / days, pop)
-        return out
+            cur_mean = cur["notional"] / days
+            out[key] = _percentile_of(cur_mean, pop)
+            mult[key] = _pace_multiple(cur_mean, pop)
+        return out, mult
 
-    sec_pct = percentiles_for(sec_series, cur_sec)
-    sub_pct = percentiles_for(sub_series, cur_sub)
+    sec_pct, sec_mult = percentiles_for(sec_series, cur_sec)
+    sub_pct, sub_mult = percentiles_for(sub_series, cur_sub)
 
-    sec_rows = _rotation_rows(cur_sec, pri_sec, cur_total, pri_total, sec_pct, min_notional)
-    sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct, min_notional)
+    sec_rows = _rotation_rows(cur_sec, pri_sec, cur_total, pri_total, sec_pct,
+                              min_notional, sec_mult)
+    sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct,
+                              min_notional, sub_mult)
 
     # Name the subsector and ticker driving each sector, so a row reads as a
     # chain: Technology <- Semiconductors <- NVDA.

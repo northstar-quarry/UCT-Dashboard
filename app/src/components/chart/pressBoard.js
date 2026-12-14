@@ -1,0 +1,254 @@
+// app/src/components/chart/pressBoard.js
+//
+// ⭐⭐ (2026-12-13, the normal-PC sweep at 21-53% load: a click waited 117-439 ms behind the press's pre-render on 2-, 4- and
+// 8-chart boards, while boardVisibility's median budget (PRESS_RENDER_BUDGET_MS, #5206) never tripped: the page's typical
+// draw is 20-35 ms) THE PRESS'S PRE-RENDER ALSO SCALES WITH THE BOARD AND THE PAGE'S LOAD. One press pre-renders the hidden
+// layer of EVERY chart linked to the pressed row, in ONE task (the typed door re-targets them all inside one flushSync):
+// 85-214 ms on a linked board of 4, 439 ms on 8, and the click (~100 ms after the press) waits for all of it. So a press
+// draws nothing at the press, and the click is the normal switch at once, when either
+//   - BIG BOARD: more than PRESS_RENDER_MAX_CHARTS shown double-buffered charts would draw it (`charts`: Watchlists asks
+//     `pressChartsFor(centre)`, the charts useDoubleBuffer registers, on that symbol), or
+//   - BUSY PAGE: a long animation frame (>= PRESS_BUSY_FRAME_MS, the browser's own long-frame line) ended within
+//     PRESS_BUSY_WINDOW_MS: the draw would run on a main thread already late, where a single one runs 2-4x its median (KO: a
+//     76 ms frame ended at the press, then 117 ms of pre-render). The aimed layer's store changes (boardVisibility
+//     forwardWhileCurrent `pressUntil`) take the input-quiet rules on a busy page too (the probe installed below).
+// Neither touches the median budget or its re-probe (boardVisibility.pressPreRenderAllowed, asked after this). A miss is the
+// normal switch, exactly as with no pre-render: never slower than that. What a resting mouse names is drawn before the press
+// as ever.
+// ⭐⭐ (2026-12-13, later) A BIG BOARD'S ROW IS NO LONGER LEFT UNPREPARED: it is STAGED (the queue at the end of this module),
+// its charts prepared one per task from the moment a mouse rests on the row; the press draws at most one of them. The busy
+// rule above holds for it too. (`pressPreRenderFits` still answers for a timeframe button and a small board.)
+// ⛔ A module of its own, imported by the chart and the list only: boardVisibility is in the app's entry chunk (the Notebook's
+// first-open bytes, tools/notebook_perf_budgets.py), and only the probe's slot lives there.
+import { setPressBusyProbe, whenInputQuiet } from './boardVisibility'
+import { typedNextFor } from './neighborFrames'
+import { afterPaint } from '../../utils/afterPaint'
+
+/** The most shown double-buffered charts one press may pre-render (a board of more draws nothing at the press). */
+export const PRESS_RENDER_MAX_CHARTS = 3
+/** A long animation frame that ended this recently makes the page busy: a press then draws nothing. */
+export const PRESS_BUSY_WINDOW_MS = 250
+/** The long frame's line (the Long Animation Frames / Long Tasks APIs report from here). */
+export const PRESS_BUSY_FRAME_MS = 50
+
+const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+const _stats = { big: 0, busy: 0, longEnd: -Infinity }
+// (the staged preparation) `stages` begun, `steps` run (`pressSteps` of them at a press), `busy` steps held for a long frame,
+// `dropped` queued charts dropped (their row's name gone), `ownLong` long frames that were a step's own, `stepMs` the newest
+// steps' cost (ms), `queued` charts waiting now
+const _prepStats = { stages: 0, steps: 0, pressSteps: 0, busy: 0, dropped: 0, ownLong: 0, stepMs: [], queued: 0 }
+_stats.prep = _prepStats
+try { if (typeof window !== 'undefined') window.__uctPressBoard = _stats } catch { /* no window */ }
+/** (rails, the rig) presses that drew nothing for the board's size (`big`) or a long frame just before (`busy`), and when
+ *  the newest long frame ended (`longEnd`, performance.now). */
+export function pressBoardStats() { return { ..._stats } }
+export function __resetPressBoardForTests() {
+  cancelRowPrep()
+  _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity
+  for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
+  _prepStats.stepMs.length = 0; _own.length = 0
+}
+
+/** Tests: long-frame entries as the observer delivers them ({ startTime, duration }). */
+export function __takeLongFramesForTests(entries) { _take(entries) }
+/** Note a long frame (or task) that ended at `end` (performance.now): the observer's, or a rail's. */
+export function noteLongFrame(end) {
+  if (Number.isFinite(end) && end > _stats.longEnd) _stats.longEnd = end
+}
+let _obs = null
+let _tried = false
+// (2026-12-13, the staged preparation below) the newest prep steps' own [start, end] (performance.now): a long frame that ran
+// one is the preparation's own work, not a page already late, and never holds the next step back
+const _own = []
+const OWN_KEEP = 16
+const _ownFrame = (s, e) => _own.some(([a, b]) => s < b && e > a)
+const _take = (entries) => {
+  for (const e of entries || []) {
+    if (!e || !(Number(e.duration) >= PRESS_BUSY_FRAME_MS)) continue
+    const s = Number(e.startTime), end = s + Number(e.duration)
+    if (_ownFrame(s, end)) { _prepStats.ownLong += 1; continue }
+    noteLongFrame(end)
+  }
+}
+function ensureLongFrameClock() {
+  if (_tried) return
+  _tried = true
+  try {
+    const PO = typeof PerformanceObserver === 'function' ? PerformanceObserver : null
+    const types = PO && Array.isArray(PO.supportedEntryTypes) ? PO.supportedEntryTypes : []
+    const type = types.includes('long-animation-frame') ? 'long-animation-frame' : types.includes('longtask') ? 'longtask' : null
+    if (!type) return
+    _obs = new PO((list) => { try { _take(list.getEntries()) } catch { /* a clock only */ } })
+    _obs.observe({ type, buffered: true })
+  } catch { _obs = null }
+}
+/** Did a long frame end within PRESS_BUSY_WINDOW_MS before `now` (performance.now)? Reads the entries not yet delivered. */
+export function pageBusyNow(now = _now()) {
+  ensureLongFrameClock()
+  try { if (_obs && typeof _obs.takeRecords === 'function') _take(_obs.takeRecords()) } catch { /* a clock only */ }
+  return Number.isFinite(_stats.longEnd) && now - _stats.longEnd < PRESS_BUSY_WINDOW_MS
+}
+setPressBusyProbe(() => pageBusyNow())
+
+// The charts a press can pre-render: `read()` gives the symbol a chart's front shows while it holds its shadow on a shown
+// board, else null.
+const _charts = new Set()
+const _marks = new Map()   // read -> `mark()`: its hidden layer is a press's target again (useDoubleBuffer markPressTarget)
+/** Register a chart a press can pre-render (useDoubleBuffer); `mark` (optional) aims its hidden layer for a press.
+ *  Returns the unregister. */
+export function registerPressChart(read, mark = null) {
+  if (typeof read !== 'function') return () => {}
+  ensureLongFrameClock()
+  _charts.add(read)
+  if (typeof mark === 'function') _marks.set(read, mark)
+  return () => { _charts.delete(read); _marks.delete(read) }
+}
+/** A press on the row `sym` a staged board prepares: every registered chart showing `center` aims its hidden layer again
+ *  when that layer holds `sym` (`mark(sym)`; the press republishes nothing, so nothing else renews it). */
+export function markPressTargets(center, sym) {
+  const c = String(center || '').toUpperCase()
+  const row = String(sym || '').toUpperCase()
+  for (const [read, mark] of _marks) {
+    let s = null
+    try { s = read() } catch { s = null }
+    if (s && String(s).toUpperCase() === c) { try { mark(row) } catch { /* a chart mid-unmount */ } }
+  }
+}
+/** How many registered charts show `center` now (null: every shown one): the hidden layers one press on that row's list
+ *  would draw. */
+export function pressChartsFor(center = null) {
+  const c = center == null ? null : String(center).toUpperCase()
+  let n = 0
+  for (const read of _charts) {
+    let s = null
+    try { s = read() } catch { s = null }
+    if (s && (c == null || String(s).toUpperCase() === c)) n += 1
+  }
+  return n
+}
+
+/** May a press pre-render `charts` charts now (the board and the page's load)? Ask it BEFORE
+ *  boardVisibility.pressPreRenderAllowed (the median budget), so a refusal here leaves that one's re-probe alone. */
+export function pressPreRenderFits({ charts = 1, now = _now() } = {}) {
+  if (Number.isFinite(charts) && charts > PRESS_RENDER_MAX_CHARTS) { _stats.big += 1; return false }
+  if (pageBusyNow(now)) { _stats.busy += 1; return false }
+  return true
+}
+
+// ─── ⭐⭐ (2026-12-13) THE BIG BOARD'S PREPARATION IS STAGED: ONE CHART PER TASK, EARLY ────────────────────────────────────────
+// A row named on a board of more than PRESS_RENDER_MAX_CHARTS shown double-buffered charts (a resting mouse, Watchlists
+// onRowHoverRest; a press, onRowPress) is STAGED: the row's name is published as before (neighborFrames.publishTypedNext,
+// the typed door), but each linked chart QUEUES its hidden layer's re-target here instead of drawing it in the publishing
+// task (useDoubleBuffer: `enqueueRowPrep`). The queue draws ONE chart per task, the best-ranked first (the chart holding the
+// focus, then the shown ones, the biggest first), each after a paint and once the page is input-quiet
+// (boardVisibility.whenInputQuiet), never while a long frame that was not a step's own just ended (PRESS_BUSY_WINDOW_MS):
+// by the click, the layers the time allowed hold the row and flip; any other chart takes the normal switch, alone. A press
+// draws at most ONE chart (`runRowPrepStep`, in the press's after-paint task, timed by the press budget): the rest wait for
+// input quiet, which the press and its click hold off. A queued chart whose row's name no longer stands (the charts moved,
+// another row was named, a typed search renamed it) is dropped. Nothing here makes a hidden layer: the layers are the ones
+// useDoubleBuffer holds (its shadow budget); a step is the chart's own urgent re-target (flipDecision decides as ever).
+const _prep = { center: null, sym: null, q: new Map(), arm: null }
+const _up = (v) => String(v || '').toUpperCase()
+/** The default step scheduler: after the next paint, once input is quiet. Returns the cancel. */
+const _afterPaintQuiet = (fn) => {
+  let quiet = null
+  const painted = afterPaint(() => { quiet = whenInputQuiet(fn, { sync: true }) })
+  return () => { painted(); if (quiet) quiet() }
+}
+let _schedule = _afterPaintQuiet
+/** Tests: the step scheduler (`fn -> cancel`); null restores the default. */
+export function __setRowPrepSchedulerForTests(fn) { _schedule = typeof fn === 'function' ? fn : _afterPaintQuiet }
+const _stands = () => _prep.center != null && typedNextFor(_prep.center) === _prep.sym
+/** Stage `sym` as the row being prepared for the charts on `center` (call BEFORE publishing its name). A new row drops the
+ *  queue of the last one; `sym` null ends the staging. */
+export function stageRowPrep(center, sym) {
+  const c = _up(center), s = _up(sym)
+  if (c && s && _prep.center === c && _prep.sym === s) return false
+  cancelRowPrep()
+  if (!c || !s || c === s) return false
+  _prep.center = c; _prep.sym = s
+  _prepStats.stages += 1
+  return true
+}
+/** The row staged for the charts on `center` while its name still stands, else null. */
+export function stagedRowFor(center) {
+  return _prep.center != null && _prep.center === _up(center) && _stands() ? _prep.sym : null
+}
+/** Drop the staging and every queued chart. */
+export function cancelRowPrep() {
+  if (_prep.arm) { _prep.arm(); _prep.arm = null }
+  _prepStats.dropped += _prep.q.size
+  _prep.q.clear(); _prep.center = null; _prep.sym = null
+  _prepStats.queued = 0
+}
+/** Queue chart `owner`'s preparation of the staged row: `step()` re-targets its hidden layer (in a task of its own), `rank()`
+ *  orders it (lower first). False when nothing is staged for `center` (the caller re-targets as before). */
+export function enqueueRowPrep(owner, center, step, rank = null) {
+  if (!owner || typeof step !== 'function' || stagedRowFor(center) == null) return false
+  _prep.q.set(owner, { step, rank: typeof rank === 'function' ? rank : null })
+  _prepStats.queued = _prep.q.size
+  _armPrep()
+  return true
+}
+/** A chart's queued preparation is withdrawn (it unmounts, or its front moved). */
+export function dropRowPrep(owner) {
+  if (_prep.q.delete(owner)) _prepStats.queued = _prep.q.size
+}
+function _armPrep() {
+  if (_prep.arm || !_prep.q.size) return
+  _prep.arm = _schedule(_tick)
+}
+function _tick() {
+  _prep.arm = null
+  if (!_stands()) { cancelRowPrep(); return }
+  const now = _now()
+  // #5217's busy rule: no new preparation right after a long frame (a step's own frames excepted: see `_take`)
+  if (pageBusyNow(now)) {
+    _prepStats.busy += 1
+    const wait = Math.max(1, Math.ceil(PRESS_BUSY_WINDOW_MS - (now - _stats.longEnd)))
+    let t = setTimeout(() => { t = 0; _prep.arm = null; _armPrep() }, wait)
+    _prep.arm = () => { if (t) clearTimeout(t) }
+    return
+  }
+  _runOne()
+  _armPrep()
+}
+function _runOne() {
+  let best = null, bestRank = Infinity
+  for (const [owner, e] of _prep.q) {
+    let r = 0
+    try { r = e.rank ? Number(e.rank()) : 0 } catch { r = 0 }
+    if (!Number.isFinite(r)) r = 0
+    if (best == null || r < bestRank) { best = owner; bestRank = r }
+  }
+  if (best == null) return false
+  const e = _prep.q.get(best)
+  _prep.q.delete(best)
+  _prepStats.queued = _prep.q.size
+  const t0 = _now()
+  try { e.step() } catch { /* a chart mid-unmount */ } finally {
+    const t1 = _now()
+    _own.push([t0, t1]); if (_own.length > OWN_KEEP) _own.shift()
+    _prepStats.steps += 1
+    _prepStats.stepMs.push(Math.round(t1 - t0)); if (_prepStats.stepMs.length > 32) _prepStats.stepMs.shift()
+  }
+  return true
+}
+/** (a press on the staged row) ONE chart's preparation now, in the caller's task: the best-ranked queued one. True when one
+ *  ran. The rest stay queued for input quiet. */
+export function runRowPrepStep() {
+  if (!_stands()) { cancelRowPrep(); return false }
+  if (_prep.arm) { _prep.arm(); _prep.arm = null }
+  const ran = _runOne()
+  if (ran) _prepStats.pressSteps += 1
+  _armPrep()
+  return ran
+}
+/** May a press on a staged board start preparation now? #5217's busy rule (counted as `busy`); the board's size is no
+ *  refusal here: the press draws at most one chart. */
+export function pressStepFits(now = _now()) {
+  if (pageBusyNow(now)) { _stats.busy += 1; return false }
+  return true
+}
+/** (rails, the rig) the staged preparation: { center, sym, queued } now. */
+export function rowPrepState() { return { center: _prep.center, sym: _prep.sym, queued: _prep.q.size } }

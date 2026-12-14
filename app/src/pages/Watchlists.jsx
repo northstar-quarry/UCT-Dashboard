@@ -33,6 +33,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
+import { pressChartsFor, pressPreRenderFits, PRESS_RENDER_MAX_CHARTS, pressStepFits, stageRowPrep, stagedRowFor, cancelRowPrep, runRowPrepStep, markPressTargets } from '../components/chart/pressBoard'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -3528,7 +3529,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // charts' symbol is no longer the centre a row named from, that name is withdrawn (only if it is still the one standing:
   // a typed search may have named another since).
   const rowNamedRef = useRef(null)   // { center, sym }: the last name a row published
-  const nameRowNext = useCallback((center, sym) => {
+  // ⭐⭐ (2026-12-13, pressBoard stageRowPrep) `staged`: a board of more than PRESS_RENDER_MAX_CHARTS linked charts prepares
+  // the row ONE CHART PER TASK (each chart queues its re-target), never all of them in the publishing task
+  const nameRowNext = useCallback((center, sym, { staged = false } = {}) => {
+    stageRowPrep(center, staged ? sym : null)
     publishTypedNext(center, sym)
     rowNamedRef.current = { center, sym }
   }, [])
@@ -3536,6 +3540,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const n = rowNamedRef.current
     if (!n) return   // (runs on a change of the charts' symbol: they have left the centre the name was published from)
     rowNamedRef.current = null
+    cancelRowPrep()   // (a staged preparation for that centre: moot from here)
     if (typedNextFor(n.center) === String(n.sym).toUpperCase()) publishTypedNext(n.center, null)
   }, [hubSym])
   // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
@@ -3562,7 +3567,28 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING
     // at the press: the click is the normal switch at once, never one that waits behind this draw (a resting mouse's
     // name, onRowHoverRest, still prepares the row before the press)
-    if (!pressPreRenderAllowed()) return
+    // ⛔ (2026-12-13, pressBoard PRESS_RENDER_MAX_CHARTS / PRESS_BUSY_WINDOW_MS) ...nor on a board where this press would
+    // draw more than a few charts' hidden layers in its one task (every chart linked to the list: 85-439 ms on 4-8 charts),
+    // nor on a page that just ran a long frame
+    const up = String(sym).toUpperCase()
+    // ⭐⭐ (2026-12-13, pressBoard stageRowPrep) ...a BIG board's press draws at most ONE chart: the row a resting mouse
+    // staged keeps its queue (the layers it drew already flip), any other row is staged here; after the press's paint the
+    // best-ranked chart still waiting is drawn (timed: the budget's sample), the rest wait for input quiet. #5217's busy
+    // rule and #5206's budget stand: on a busy or over-budget page the press draws nothing (what the rest drew still flips).
+    if (pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS) {
+      const staged = stagedRowFor(cur)
+      if (staged && staged !== up) cancelRowPrep()   // (the rest's row is not the one pressed: no more work for it)
+      if (staged === up) markPressTargets(cur, up)     // (its prepared layers stay the press's target through the click)
+      if (!pressStepFits() || !pressPreRenderAllowed()) return
+      pressNameRef.current = afterPaint(() => {
+        pressNameRef.current = null
+        if (rowStateRef.current.hubSym !== cur) return
+        if (stagedRowFor(cur) !== up) nameRowNext(cur, sym, { staged: true })
+        timePressRender(() => runRowPrepStep())
+      })
+      return
+    }
+    if (!pressPreRenderFits({ charts: pressChartsFor(cur) }) || !pressPreRenderAllowed()) return
     pressNameRef.current = afterPaint(() => {
       pressNameRef.current = null
       // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
@@ -3585,7 +3611,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       hoverRestRef.current = 0
       if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
       const cur = rowStateRef.current.hubSym
-      if (cur && sym !== cur) nameRowNext(cur, sym)
+      if (!cur || sym === cur) return
+      // (2026-12-13, pressBoard stageRowPrep) a big board's charts prepare the row one per task (a row staged already keeps
+      // its queue)
+      if (pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS) { if (stagedRowFor(cur) !== String(sym).toUpperCase()) nameRowNext(cur, sym, { staged: true }) }
+      else nameRowNext(cur, sym)
     }, ROW_HOVER_REST_MS)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {

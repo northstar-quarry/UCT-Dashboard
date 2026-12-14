@@ -325,11 +325,12 @@ async def darkpool_sector_flows(
     if hit and hit[0] > now:
         return JSONResponse(hit[1], headers=_DARKPOOL_NO_CACHE_HEADERS)
     try:
-        from api.darkpool_sectors import _extra_fund_tickers
+        from api.darkpool_sectors import _extra_fund_tickers, sector_resolver
         payload = await run_in_threadpool(
             get_sector_flows, _SECTOR_PERIODS[p],
             extra_fund_tickers=_extra_fund_tickers(),
-            top_sectors=top_sectors, top_subsectors=top_subsectors)
+            top_sectors=top_sectors, top_subsectors=top_subsectors,
+            resolve_groups=sector_resolver())
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"sector-flows failed: {e}")
     payload["period"] = p

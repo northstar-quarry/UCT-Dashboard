@@ -525,8 +525,8 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
-    with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`: it reads no ext
-    symbol again, so their rows have not moved)."""
+    with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
+    ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
     t0 = time.monotonic()
     base = _held()
     m, packs = build(asof)

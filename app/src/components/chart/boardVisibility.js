@@ -206,7 +206,7 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
@@ -243,6 +243,10 @@ export function __resetPressRenderForTests() {
   _pressRender.samples.length = 0; _pressRender.lastRun = -Infinity
   _pressRender.ran = 0; _pressRender.skipped = 0; _pressRender.dropped = 0; _pressRender.overBudget = false
 }
+// ⛔ (2026-12-13, pressBoard.js: the busy page) is the page busy now (a long frame just ended)? Installed by pressBoard.js, which
+// owns the long-frame clock (it is kept out of this entry-chunk module); none installed: never busy
+let _pressBusy = null
+export function setPressBusyProbe(fn) { _pressBusy = typeof fn === 'function' ? fn : null }
 /** Note one hidden pre-render's cost, ms (it ran now: the re-probe clock starts again). */
 export function notePressRenderCost(ms, now = _hiddenNow()) {
   if (!(Number.isFinite(ms) && ms >= PRESS_RENDER_NOOP_MS)) return
@@ -260,7 +264,8 @@ export function pressRenderOverBudget() {
   return sorted[Math.floor(sorted.length / 2)] > PRESS_RENDER_BUDGET_MS
 }
 /** May a press draw the hidden layer now? False on an over-budget page, except one press per PRESS_RENDER_REPROBE_MS
- *  (counted as run when true, skipped when false). */
+ *  (counted as run when true, skipped when false). (The board's size and the page's load: pressBoard.pressPreRenderFits,
+ *  asked first.) */
 export function pressPreRenderAllowed(now = _hiddenNow()) {
   if (pressRenderOverBudget() && now - _pressRender.lastRun < PRESS_RENDER_REPROBE_MS) { _pressRender.skipped += 1; return false }
   _pressRender.lastRun = now
@@ -328,7 +333,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     let pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
     // ⛔ (2026-12-13, PRESS_RENDER_BUDGET_MS) ...unless this page's press draws are over budget: the change takes the rules
     // below (input quiet), and the click is the normal switch, never one that waits for this draw first
-    if (pressNow && pressRenderOverBudget()) { pressNow = false; _pressRender.dropped += 1 }
+    // ...nor on a BUSY page (a long frame just ended: pressBoard.pageBusyNow): the draw would land on a late main thread, in
+    // front of the click
+    if (pressNow && (pressRenderOverBudget() || (_pressBusy !== null && _pressBusy() === true))) { pressNow = false; _pressRender.dropped += 1 }
     // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
     if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
@@ -464,6 +471,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.showsCurrent === 'tail') { deferCatchUp(); return }
     if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
     if (same) { deferCatchUp(); return }
+    // (2026-12-13, diagnostics: the rig reads it beside a slow flip's handler time) a show that catches up IN its own task
+    _hiddenFeed.showSync += 1
     catchUp()
   })
   const forward = cb

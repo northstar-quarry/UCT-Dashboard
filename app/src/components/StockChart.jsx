@@ -21299,7 +21299,7 @@ function StockChartBody({
         try { whole = storeHistoryComplete(sym, resolvedTf, { showExtended }) } catch { whole = false }
         if (whole || rowsOf().findIndex((b) => b.t >= nav.first) >= half + VIEW_LOOKBACK_ROWS) break
         let res = null
-        try { res = await getBarStore().scrollBack(key, { priority: 'urgent' }) } catch { res = null }
+        try { res = await getBarStore().scrollBack(key, { priority: 'urgent', session: showExtended ? 'eth' : 'rth' }) } catch { res = null }
         if (res?.filling) await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000))   // (the server still reads it: asked again)
         else if (!(res?.added > 0)) break
       }

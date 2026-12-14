@@ -38,11 +38,21 @@ def test_share_shift_is_reported_in_points_not_percent():
 
 
 @pytest.mark.parametrize("v,expect", [
-    (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (11, "11th"), (12, "12th"),
-    (13, "13th"), (21, "21st"), (95, "95th"), (100, "100th"),
+    (1.0, "1.0x"), (2.31, "2.3x"), (0.61, "0.6x"), (0.94, "0.9x"),
+    (4.12, "4.1x"), (9.94, "9.9x"), (10.0, "10x"), (23.7, "24x"),
 ])
-def test_pace_reads_as_an_ordinal(v, expect):
+def test_pace_reads_as_a_multiple_of_its_own_normal(v, expect):
     assert ds._fmt_pace(v) == expect
+
+
+def test_pace_never_reads_as_a_rank():
+    """⚰ The regression this replaced. As an ordinal ("100th") the column was
+    read as a league table of sectors, including by the card's own author.
+    Healthcare scored the 100th percentile on $109.4B while Technology sat at
+    the 71st on $445.2B. A multiple cannot be mistaken for a position."""
+    out = ds._fmt_pace(2.31)
+    assert "th" not in out and "st" not in out and "nd" not in out
+    assert out.endswith("x")
 
 
 def test_pace_is_blank_without_a_baseline():
@@ -83,10 +93,25 @@ def test_a_long_subsector_name_never_pushes_the_ticker_off_the_row():
     assert "…" in out
 
 
-def test_breadth_reads_with_the_direction_of_the_move():
-    assert ds._breadth_text({"rising": True, "breadth": {"moved": 3, "total": 6}}) == "3/6 up"
-    assert ds._breadth_text({"rising": False, "breadth": {"moved": 2, "total": 2}}) == "2/2 dn"
-    assert ds._breadth_text({"rising": True, "breadth": {"moved": 0, "total": 0}}) == "—"
+def test_breadth_reads_as_a_share_of_names():
+    """The direction word is gone: the block heading already says it."""
+    out = ds._breadth_text({"rising": True, "breadth": {"moved": 3, "total": 6}})
+    assert out == "50% of names"
+    assert ds._breadth_text({"rising": True, "breadth": {"moved": 0, "total": 0}}) == "\u2014"
+
+
+def test_breadth_carries_dollar_concentration_when_it_is_known():
+    """⭐ The half a COUNT cannot express. 191 of 313 names reads the same
+    whether the move was spread evenly or carried by five large tickets."""
+    out = ds._breadth_text({"rising": True, "breadth": {"moved": 191, "total": 313},
+                            "topNPctOfMove": 38.2})
+    assert out == "61% of names  \u00b7  top 5 = 38%"
+
+
+def test_breadth_omits_concentration_rather_than_inventing_it():
+    out = ds._breadth_text({"rising": False, "breadth": {"moved": 2, "total": 2},
+                            "topNPctOfMove": None})
+    assert out == "100% of names"
 
 
 # ── headline ───────────────────────────────────────────────────────────────
@@ -103,9 +128,21 @@ def test_headline_prefers_an_unusual_pace_over_a_big_shift():
     payload = {"baselineSessions": 126,
                "rotatingIn": [_row("Technology", 14.9, 60)],
                "subsectorsIn": [_row("Semiconductors", 2.1, 97, "Technology")]}
+    payload["subsectorsIn"][0]["paceMultiple"] = 3.4
     hl = ds._headline(payload)
-    assert "Semiconductors" in hl and "97th percentile" in hl
-    assert "126 sessions" in hl
+    assert "Semiconductors" in hl and "3.4x its usual pace" in hl
+    assert "+2.1pp" in hl
+
+
+def test_headline_still_reads_without_a_multiple():
+    """The percentile gate can pass while the multiple is None (a zero median).
+    The line must still say something true rather than print 'None'."""
+    payload = {"baselineSessions": 126,
+               "rotatingIn": [],
+               "subsectorsIn": [_row("Semiconductors", 2.1, 97, "Technology")]}
+    hl = ds._headline(payload)
+    assert "None" not in hl
+    assert "busiest in 126 sessions" in hl
 
 
 def test_headline_falls_back_to_the_largest_shift_without_percentiles():

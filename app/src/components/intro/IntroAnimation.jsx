@@ -3,15 +3,16 @@ import { useAuth } from '../../context/AuthContext'
 import { prefersReducedMotion, fullIntroDue, markFullIntroPlayed } from './introStorage'
 import { isCompactHeaderRoute } from '../../pages/journal-2-0/lib/compactHeaderRoute'
 import useFocusTrap from '../mobile/useFocusTrap'
-import markFace from '../brand/assets/mark3d-face.webp'
-import { MARK3D_CROP } from '../brand/mark3dCrop'
+import UTMark from '../brand/UTMark'
+import Mark3D from '../brand/Mark3D'
+import { MARK3D_FRAME } from '../brand/mark3dGeometry'
 import styles from './IntroAnimation.module.css'
 
 // THE WEEKLY INTRO IS G8 (owner's pick, 2026-12-05, from the localhost gallery's round 4): the course's 3D mark, huge
 // and dim behind "Welcome back, <name>", turning with the courses' sway. At FACE_AT it turns on to face you; at FLY_AT
-// it brightens and flies onto the sidebar's logo (the same mark, baked: NavBar + brand/MarkTurn) while the app shows
+// it brightens and flies onto the sidebar's logo (the same mark: brand/Mark3D, live in both places) while the app shows
 // through. The parchment film it replaces ran 9.3 s.
-//   0.0 s  the mark fades in to 35%, turning (the baked face shows at once; the live mark takes over when three.js lands)
+//   0.0 s  the mark fades in to 35%, turning (the flat vector face shows at once; the 3D mark takes over a frame later)
 //   0.5 s  the greeting fades in
 //   2.2 s  the mark turns to face you
 //   2.5 s  the greeting goes, the backdrop clears, the mark brightens and flies onto the sidebar logo (1.2 s)
@@ -33,8 +34,8 @@ const DATE_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York'
 /** Today as the member's market knows it: the Eastern date, e.g. "Saturday, December 5". */
 export function introDateLine(date = new Date()) { return DATE_FMT.format(date) }
 
-/** Where the mark's box must go so the sidebar logo's square of the camera frame (`crop`, fractions of the frame
- *  side; see brand/mark3dCrop.js) lands exactly on `nav`. With transform-origin 0 0: `translate(x, y) scale(scale)`.
+/** Where the mark's box must go so the sidebar logo's square of the mark's frame (`crop`, fractions of the frame
+ *  side; brand/Mark3D's MARK3D_FRAME, the whole box) lands exactly on `nav`. With transform-origin 0 0: `translate(x, y) scale(scale)`.
  *  null when there is no visible logo to land on (phones, where the sidebar is not shown). */
 export function flightTransform(box, nav, crop) {
   if (!nav || !(nav.width > 0) || !(box?.width > 0)) return null
@@ -122,17 +123,17 @@ export default function IntroAnimation() {
     const started = performance.now()
     import('./introMarkScene').then(({ mountIntroMark }) => {
       if (gone || !hostRef.current) return
-      // Arrived after the turn to face (a slow connection): the baked face, already facing you, plays the part, so the
+      // Arrived after the turn to face (a slow connection): the flat face, already facing you, plays the part, so the
       // mark never swaps to a live one mid-turn and lands edge-on.
       if (performance.now() - started >= FACE_AT_MS) return
       ctl = mountIntroMark(hostRef.current, () => { if (!gone) setLive(true) })
-    }).catch(() => {})   // no three.js, no WebGL: the baked face plays the part
+    }).catch(() => {})   // the module failed to load: the flat face plays the part
     const timers = [
       setTimeout(() => ctl?.face(FACE_MS), FACE_AT_MS),
       setTimeout(() => {
         const el = markRef.current
         if (!el || typeof el.animate !== 'function') return
-        const t = flightTransform(el.getBoundingClientRect(), visibleBrandLogo(), MARK3D_CROP)
+        const t = flightTransform(el.getBoundingClientRect(), visibleBrandLogo(), MARK3D_FRAME)
         if (t) {
           el.animate(
             [{ transform: 'none', opacity: 0.35 }, { transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})`, opacity: 1 }],
@@ -212,7 +213,7 @@ export default function IntroAnimation() {
     return (
       <div className={`${styles.overlay} ${styles.quickFade}`} aria-hidden="true" data-intro-fade="">
         <div className={styles.brandStack}>
-          <img className={styles.compassMark} src={markFace} alt="" />
+          <Mark3D className={styles.compassMark} size={180} />
         </div>
       </div>
     )
@@ -224,7 +225,7 @@ export default function IntroAnimation() {
     return (
       <div className={`${styles.overlay} ${styles.reducedMotion}`} onClick={finish} ref={stageRef} tabIndex={-1} role="dialog" aria-label="Welcome">
         <div className={styles.brandStack}>
-          <img className={styles.compassMark} src={markFace} alt="" aria-hidden="true" />
+          <Mark3D className={styles.compassMark} size={180} />
         </div>
         <div className={styles.welcomeReducedMotion}>
           <span className={styles.welcomeLineSmall}>{greeting}</span>
@@ -254,7 +255,9 @@ export default function IntroAnimation() {
 
       <div className={styles.mark} ref={markRef} aria-hidden="true">
         <div className={styles.markFade} ref={fadeRef}>
-          <img className={`${styles.markStill} ${live ? styles.markStillGone : ''}`} src={markFace} alt="" data-intro-mark-still="" />
+          <div className={`${styles.markStill} ${live ? styles.markStillGone : ''}`} data-intro-mark-still="">
+            <UTMark size="100%" />
+          </div>
           <div className={styles.markLive} ref={hostRef} />
         </div>
       </div>

@@ -2145,7 +2145,7 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
     ``put_bars``). One transaction under the write lock: a reader sees the old set
     or the new one, never a mix. Returns (rows deleted, rows written)."""
     tkr = ticker.upper()
-    keep, _rej = _writable_bars(tkr, tf, bars)
+    keep, _rej = _writable_bars(tkr, tf, _grained(bars))
     rows = [(tkr, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"), b.get("c"),
              int(b.get("v") or 0)) for b in keep]
     c = _conn()
@@ -4078,6 +4078,61 @@ def _writable_bars(ticker: str, tf: str, bars: list[dict]) -> tuple[list[dict], 
     return keep, rejected
 
 
+#: ⛔ THE STORE'S GRAIN, AT THE SAME DOOR (2026-12-13). Every price a writer hands `put_bars` / `put_bars_many` /
+#: `replace_ticker_tf_rows` is stored at `bars_fetch.PRICE_DP` (its `_px`: Python's round, the tape's own sub-dollar
+#: grain), every volume in whole shares (`int`, as these doors always kept it). The providers already rounded
+#: (`bars_fetch._px` at each boundary) and the live feed since 25a3d5530b; the doors did not, so one writer that
+#: forgot was enough: the 12-12/13 sweeps found 57 rows past 4 decimals (0.270001, FFR 0.43615 against the vendor's
+#: 0.4361, OTGAW 0.30995 against 0.31), some in the worker's store (the device packs carry them exactly:
+#: `ffseed_format.smallest_exact_scale`), some in bars-api's (/api/bars), every comparison rounding them away first,
+#: so nothing ever repaired them. A 4-decimal price is unchanged (a double already at the grain rounds to itself);
+#: the most a price moves is 0.00005. A re-read that only restates a stored row is still no change (`_restates`):
+#: a row stored past the grain before this door stays until `bars_regrain` (BARS_REGRAIN) re-grains it.
+_GRAIN_PRICES = ("o", "h", "l", "c")
+_GRAIN_PX: list = [None]
+
+
+def _grain_px(x):
+    """One price at the store's grain; what is not a finite number (None, junk, NaN) is returned as it is, for the
+    validity gate to judge."""
+    if x is None or isinstance(x, bool):
+        return x
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return x
+    if f != f or f in (float("inf"), float("-inf")):
+        return x
+    px = _GRAIN_PX[0]
+    if px is None:
+        from api.services.bars_fetch import _px as px           # (bars_fetch imports this module: bound on first use)
+        _GRAIN_PX[0] = px
+    return px(f)
+
+
+def off_grain(o, h, l, c, v) -> bool:
+    """A row past the store's grain: a price with more than PRICE_DP decimals, or a volume that is not whole shares.
+    A missing or non-finite value is not judged (the validity gate's)."""
+    for x in (o, h, l, c):
+        g = _grain_px(x)
+        if g is not x and g != x:
+            return True
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return False
+    return f == f and f not in (float("inf"), float("-inf")) and f != int(f)
+
+
+def _grained(bars: list[dict]) -> list[dict]:
+    """`bars` with every price at the store's grain (`_grain_px`). A bar already at it is passed on as it is."""
+    out = []
+    for b in bars:
+        g = {k: _grain_px(b[k]) for k in _GRAIN_PRICES if k in b}
+        out.append({**b, **g} if any(g[k] is not b[k] and g[k] != b[k] for k in g) else b)
+    return out
+
+
 #: 🔴 THE GRID INVARIANT, AT THE SAME DOOR (2026-11-10). An intraday row is keyed on
 #: its BUCKET START. Prod held post-market rows stamped at a trade time (SPY 5m
 #: 16:35:50 beside 16:35:00), each drawn as an extra candle — the yfinance fallback's
@@ -4122,7 +4177,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
-        keep, _rejected = _writable_bars(ticker.upper(), tf, bars)
+        keep, _rejected = _writable_bars(ticker.upper(), tf, _grained(bars))
         if _rejected and rejected_out is not None:
             rejected_out.add(ticker.upper())
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
@@ -4489,7 +4544,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
         _note_unjoined(ticker, tf, add, date_tf, held)
         return n
     ticker = ticker.upper()
-    bars, _rejected = _writable_bars(ticker, tf, bars)
+    bars, _rejected = _writable_bars(ticker, tf, _grained(bars))
     bars, snapped = _grid_rows(ticker, tf, bars, date_tf)
     if not bars and not snapped:
         return 0

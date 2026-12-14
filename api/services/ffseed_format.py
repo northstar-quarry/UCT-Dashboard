@@ -71,6 +71,21 @@ class InexactError(SeedError):
     prices in the trillions beside 4-decimal ones). Fewer of them may still fit (`newest_exact`)."""
 
 
+class OffGrainError(SeedError):
+    """(2026-12-13) A series holds a price past the store's grain (`bars_fetch.PRICE_DP`, 4 decimals): its smallest exact
+    scale is above 10 ** PRICE_DP (0.270001 needs 1e6, OTGAW's 0.30995 1e5). /api/bars serves the same row, but the
+    other store may hold it at the grain, and a device that paints 0.30995 from the pack and then 0.31 from the server
+    redraws the candle. The symbol is left out of that timeframe's pack (counted `off_grain`); the server answers it
+    until `bars_regrain` (BARS_REGRAIN) re-grains the store. Never shortened like an InexactError: newer rows would not
+    help."""
+
+
+def max_price_scale() -> int:
+    """The largest price scale a pack may carry: 10 ** the store's grain (derived from `bars_fetch.PRICE_DP`)."""
+    from api.services.bars_fetch import PRICE_DP
+    return 10 ** int(PRICE_DP)
+
+
 # --------------------------------------------------------------------------------------------
 # served bars <-> exact integers
 # --------------------------------------------------------------------------------------------
@@ -370,6 +385,8 @@ class PackBuilder:
             raise SeedError(f"bad symbol {symbol!r}")
         if symbol in self._items:
             raise SeedError(f"{symbol} twice in one pack")
+        if int(cols.get("pscale") or 1) > max_price_scale():
+            raise OffGrainError(f"{symbol}: a price past the store's grain (scale {int(cols['pscale'])})")
         body, facts = encode_body(cols, self.tf)
         self._items[symbol] = (compress(body, self.comp), facts)
         return facts

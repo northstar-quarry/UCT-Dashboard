@@ -764,9 +764,9 @@ def _packed(tf, series, partial=(), rth_whole=(), series_from=()):
 def test_a_splice_is_the_pack_one_builder_writes(tf, mark):
     from api.services import ffseed_format as fmt
     theirs = _packed(tf, {"A": 1.5, "B": 2.5, "C": 3.5, "E": 5.0}, **{mark: ["A", "B", "E"]})
-    mine = _packed(tf, {"B": 2.123456, "C": 3.25, "D": 9.0}, **{mark: ["C", "D"]})
+    mine = _packed(tf, {"B": 2.1234, "C": 3.25, "D": 9.0}, **{mark: ["C", "D"]})
     assert par.differing(theirs, mine, ["B", "C", "D", "E", "Z"]).keys() == {"B", "C", "D", "E"}
-    want = _packed(tf, {"A": 1.5, "B": 2.123456, "C": 3.25, "D": 9.0}, **{mark: ["A", "C", "D"]})
+    want = _packed(tf, {"A": 1.5, "B": 2.1234, "C": 3.25, "D": 9.0}, **{mark: ["A", "C", "D"]})
     assert fmt.splice(theirs, mine, ["B", "C", "D", "E"]) == want
     assert fmt.splice(theirs, mine, []) == theirs
     # nothing left to name: an intraday pack then carries no rth_whole key, a whole daily keeps its empty partial list

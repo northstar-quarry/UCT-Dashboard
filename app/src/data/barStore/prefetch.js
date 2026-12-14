@@ -3144,7 +3144,7 @@ export function createPrefetch(o = {}) {
             const joined = await Promise.resolve().then(() => S().lakeSeed?.(k, lakeOpts)).catch(() => false)
             if (joined || gen !== deepGen || !held.has(k)) break
           }
-          const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
+          const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid', session: session(tailExt) })).catch(deepWindowFailed)
           // Nothing older, refused at the seam, still filling or failed: this row is done for now
           // (the chart's own loader retries a filling window when the member lands on it).
           if (!res?.ok || !(res.added > 0) || res.filling) break

@@ -5,7 +5,7 @@
 //   V2 it fills exactly the rectangles the full walk would have filled on screen
 //   V3 no visible range (or non-numeric times) still draws every band, as before
 import { describe, it, expect } from 'vitest'
-import { createSessionShadingPrimitive, firstBandReaching } from './sessionShadingPrimitive'
+import { createSessionShadingPrimitive, firstBandReaching, bandEdgesPx } from './sessionShadingPrimitive'
 
 const DAY = 86400
 // 3,000 days of pre + post bands, 60 s per "slot" on a fake time scale
@@ -50,7 +50,8 @@ describe('the session shade draws only the bands on screen', () => {
       .filter((b) => b.to >= visible.from && b.from <= visible.to)
       .map((b) => {
         const x0 = (b.from - visible.from) / 60, x1 = (b.to - visible.from) / 60
-        return [Math.round(Math.min(x0, x1) - 1), Math.round(Math.max(1, Math.max(x0, x1) + 1 - (Math.min(x0, x1) - 1)))]
+        const [l, r] = bandEdgesPx(x0, x1, 0, 1)                   // no slot on this fake scale
+        return [l, r - l]
       })
     expect(h.calls.fills).toEqual(expected)
     expect(expected[0][0]).toBeLessThan(0)                           // the band cut by the left edge is drawn

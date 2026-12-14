@@ -84,6 +84,37 @@ export function firstBandReaching(bands, from) {
   return lo
 }
 
+/**
+ * Width of one bar slot in media pixels: the distance between two adjacent logical indexes
+ * (LWC places bar i at a fixed barSpacing step). Falls back to the time scale's configured
+ * barSpacing, then 0 (a 0 slot keeps the band to its bars' centers, never wider).
+ */
+export function barSlotWidth(ts) {
+  try {
+    const a = ts.logicalToCoordinate?.(0)
+    const b = ts.logicalToCoordinate?.(1)
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) return b - a
+  } catch { /* fall through */ }
+  try {
+    const s = ts.options?.()?.barSpacing
+    if (Number.isFinite(s) && s > 0) return s
+  } catch { /* fall through */ }
+  return 0
+}
+
+/**
+ * A band's [left, right) in device pixels: its first and last bar centers widened by half a
+ * slot each side, then rounded to whole pixels. Rounding the SHARED edge the same way on both
+ * sides is what makes neighbouring bands meet exactly (no gap, no double-painted column).
+ * Always at least one pixel wide.
+ */
+export function bandEdgesPx(x0, x1, slot, hpr = 1) {
+  const half = (Number.isFinite(slot) && slot > 0) ? slot / 2 : 0
+  const left = Math.round((Math.min(x0, x1) - half) * hpr)
+  const right = Math.round((Math.max(x0, x1) + half) * hpr)
+  return [left, Math.max(left + 1, right)]
+}
+
 // Factory → { primitive, setOptions }.
 // opts: { enabled, bands:[{from,to,type}], preColor, postColor, opacity }
 export function createSessionShadingPrimitive(initial) {
@@ -116,7 +147,14 @@ export function createSessionShadingPrimitive(initial) {
         const vTo = vr && typeof vr.to === 'number' ? vr.to : null
         const start = vr ? firstBandReaching(bands, vr.from) : 0
         if (!fills) fills = { pre: withAlpha(opts.preColor, opts.opacity), post: withAlpha(opts.postColor, opts.opacity), overnight: withAlpha(opts.overnightColor, opts.opacity) }
-        target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+        const slot = barSlotWidth(ts)
+        // ⭐ SEAMLESS BANDS (2026-12-13). A band used to span its first bar's CENTER to its last
+        // bar's CENTER (±1px), so every session boundary showed ~one bar slot of bare canvas
+        // between, e.g., post-market and the next pre-market. Each band now owns its bars' whole
+        // slots: half a slot either side of the end bars. Adjacent bands are one slot apart in
+        // logical index, so band A's right edge IS band B's left edge — and both are rounded to
+        // the same device pixel in bitmap space, so there is no overlap and no anti-aliased seam.
+        const paint = (ctx, hpr, height) => {
           ctx.save()
           for (let i = start; i < bands.length; i++) {
             const band = bands[i]
@@ -124,14 +162,17 @@ export function createSessionShadingPrimitive(initial) {
             let x0, x1
             try { x0 = ts.timeToCoordinate(band.from); x1 = ts.timeToCoordinate(band.to) } catch { continue }
             if (x0 == null || x1 == null) continue
-            // Pad half-ish a slot on each side so adjacent bars are fully covered.
-            const left = Math.min(x0, x1) - 1
-            const right = Math.max(x0, x1) + 1
+            const [left, right] = bandEdgesPx(x0, x1, slot, hpr)
             ctx.fillStyle = band.type === 'pre' ? fills.pre : band.type === 'overnight' ? fills.overnight : fills.post
-            ctx.fillRect(left, 0, Math.max(1, right - left), mediaSize.height)
+            ctx.fillRect(left, 0, right - left, height)
           }
           ctx.restore()
-        })
+        }
+        if (typeof target.useBitmapCoordinateSpace === 'function') {
+          target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio }) => paint(context, horizontalPixelRatio || 1, bitmapSize.height))
+        } else {
+          target.useMediaCoordinateSpace(({ context, mediaSize }) => paint(context, 1, mediaSize.height))
+        }
       },
     }),
   }
