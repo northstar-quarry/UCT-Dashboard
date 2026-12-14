@@ -27,7 +27,7 @@ import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
-import { whenInputQuiet } from './boardVisibility'
+import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
@@ -663,10 +663,12 @@ export function noteRetargetIssued({ sym = null, tf = null, mode = 'transition',
 }
 let _plainRetarget = false
 /** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted, and every later re-target on this page
- *  commits as a plain update (the CPU that starved one starves the next). */
-export function noteRetargetStarved() { _stats.starvedRetargets += 1; _plainRetarget = true }
-/** Has a re-target transition starved on this page? (useDoubleBuffer: its re-targets then commit plainly) */
-export function retargetCommitsPlain() { return _plainRetarget }
+ *  commits as a plain update (the CPU that starved one starves the next); (2026-12-14) and so does every hidden catch-up
+ *  (boardVisibility `transitionsStarve`, the page's one signal). */
+export function noteRetargetStarved() { _stats.starvedRetargets += 1; _plainRetarget = true; noteTransitionStarved('retarget') }
+/** Has a re-target transition starved on this page, or (2026-12-14) a hidden catch-up's (boardVisibility
+ *  HIDDEN_CATCHUP_STARVE_MS)? (useDoubleBuffer: its re-targets then commit plainly) */
+export function retargetCommitsPlain() { return _plainRetarget || transitionsStarve() }
 try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
 /** (2026-12-06) a press applied the rest of a hidden pass's split in its own task (StockChart finishSplit). */
 export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
@@ -674,6 +676,7 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0; _plainRetarget = false
+  __resetTransitionStarveForTests()
 }
 
 // ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────

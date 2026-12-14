@@ -206,12 +206,47 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0, starved: 0, plain: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
- *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
+ *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`;
+ *  (2026-12-14) catch-up transitions that `starved` (HIDDEN_CATCHUP_STARVE_MS) and catch-ups committed `plain`ly
+ *  (useBarSnapshot counts both through `noteHiddenCatchUp`). */
 export function hiddenFeedStats() { return { ..._hiddenFeed } }
+/** (useBarSnapshot) a hidden catch-up's transition starved ('starved') or a catch-up was committed plainly ('plain'). */
+export function noteHiddenCatchUp(kind) { if (kind === 'starved' || kind === 'plain') _hiddenFeed[kind] += 1 }
 export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hiddenFeed)) _hiddenFeed[k] = 0 }
+
+// ─── ⭐⭐ (2026-12-14, the low-end rig: CPU 4.2x, arrow presses refused 'stale' on 38 of 67, the normal PC on 1 of 83, the
+// same tickers, 1.1-2.5 s after the last paint) THIS PAGE'S MAIN THREAD STARVES TRANSITIONS ─────────────────────────────
+// A hidden current layer's catch-up (the store moved under the row it drew) is a TRANSITION (`idleNotify`, useBarSnapshot):
+// React renders it interruptibly and starts it again after every more urgent update of the root. On a slow CPU the hidden
+// pane's render (~100 ms and more) is restarted by the next live frame, lake join or shown chart's update before it gets to
+// its commit, and React expires it only after ~5 s: the layer keeps the bars it drew, and the press finds it 'stale' and
+// takes the normal switch. #5206 measured the same for the re-target (useDoubleBuffer RETARGET_STARVE_MS). So: a catch-up
+// still uncommitted HIDDEN_CATCHUP_STARVE_MS after it was scheduled is committed as a plain update (useBarSnapshot: the same
+// state bump again, outside the transition, a render React does not yield in) once input is quiet, and from then on every
+// hidden catch-up on this page commits that way, from the input-quiet task that runs it. ONE page-wide signal
+// (`transitionsStarve`): a starved re-target sets it too (doubleBuffer noteRetargetStarved), and either one makes both
+// commit plainly (the CPU that starved one starves the other).
+// ⛔ Nothing about WHAT is drawn changes: the same render of the same snapshot, committed without yielding; the flip's proof
+// (doubleBuffer.flipDecision) is untouched. The cost is that the catch-up holds the main thread for its render (in an
+// input-quiet task, never in front of a press made before it started).
+// (fast PC: the transition commits within a task or two, long before HIDDEN_CATCHUP_STARVE_MS: nothing changes)
+/** How long a hidden catch-up's transition may stay uncommitted before it is committed as a plain update. */
+export const HIDDEN_CATCHUP_STARVE_MS = 250
+const _starve = { on: false, by: {}, first: null }
+try { if (typeof window !== 'undefined') window.__uctTransitionStarve = _starve } catch { /* no window */ }
+/** A transition starved on this page (`by`: 'catch-up' | 'retarget'): from here hidden catch-ups and re-targets commit plainly. */
+export function noteTransitionStarved(by = 'other') {
+  _starve.by[by] = (_starve.by[by] || 0) + 1
+  if (!_starve.on) { _starve.on = true; _starve.first = by }
+}
+/** Has a transition starved on this page? */
+export function transitionsStarve() { return _starve.on }
+/** (rails, the rig) { on, by: { reason: count }, first } */
+export function transitionStarveStats() { return { ..._starve, by: { ..._starve.by } } }
+export function __resetTransitionStarveForTests() { _starve.on = false; _starve.by = {}; _starve.first = null }
 
 // ⭐⭐ (2026-12-13, the low-end rig: the pointerdown's hidden pre-render ran as ONE 127-269 ms task at ~6x CPU, and the click
 // that followed ~100 ms after the press waited behind it) THE PRESS'S HIDDEN PRE-RENDER HAS A BUDGET. A mouse press on a row
@@ -357,6 +392,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // stays pending (`cancel` set, `runNow` registered) until it reports its commit (`settle`). Until then a flush
     // (flushCurrentNow) and the show (catchUp) still run `notify` synchronously: a flip in that window renders the current
     // snapshot in its own task, never the hidden layer's last committed frame.
+    // (2026-12-14) `idleNotify`'s transition commits plainly on a page whose main thread starves transitions, and one that
+    // stays uncommitted HIDDEN_CATCHUP_STARVE_MS is committed plainly (useBarSnapshot, the transition's owner): either way
+    // it reports its commit through `settle` here, as ever
     const runIdle = () => {
       lastRun = _hiddenNow()
       _hiddenFeed.ran += 1
