@@ -66,8 +66,8 @@ describe('a starved hidden re-target commits as a plain update', () => {
     expect(why()['shadow-unreported'], JSON.stringify(why())).toBe(1)
     expect(db.doubleBufferStats().flips, 'no flip before the layer reported (the proof is unchanged)').toBe(0)
     expect(db.doubleBufferStats().starvedRetargets).toBe(1)
-    expect(transitionStarveStats().count, 'the starve is counted in the page's window').toBe(1)
-    expect(db.retargetCommitsPlain(), 'ONE starve made the page's later re-targets plain').toBe(false)
+    expect(transitionStarveStats().count, 'the starve is counted in the page window').toBe(1)
+    expect(db.retargetCommitsPlain(), 'ONE starve made the later re-targets of the page plain').toBe(false)
     const rec = db.doubleBufferStats().retargetLog[0]
     expect(rec.starved).toBe(true)
     expect(rec.toSet, 'the commit is stamped on the record').not.toBeNull()
@@ -128,7 +128,7 @@ describe('a starved hidden re-target commits as a plain update', () => {
       runFrames(); vi.advanceTimersByTime(1)
       vi.advanceTimersByTime(RETARGET_STARVE_MS + HIDDEN_QUIET_MS + 5)
     })
-    expect(db.doubleBufferStats().starvedRetargets, 'NON-VACUITY: the mount's re-target starved').toBe(1)
+    expect(db.doubleBufferStats().starvedRetargets, 'NON-VACUITY: the re-target of the mount starved').toBe(1)
     expect(h.result.current.syms, 'NON-VACUITY: its own plain commit rescued it').toEqual(['AAA', 'BBB'])
   }
   const nextRetargetMode = (h) => {

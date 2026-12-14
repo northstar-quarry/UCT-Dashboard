@@ -82,7 +82,7 @@ describe('a hidden catch-up that cannot commit as a transition commits plainly',
     expect(view.result.current).not.toBe(drawn)
     expect(hasPendingCurrent(vis), 'the plain commit did not report the catch-up').toBe(false)
     expect(transitionStarveStats().by['catch-up']).toBe(1)
-    expect(transitionStarveStats().count, 'the starve is counted in the page's window').toBe(1)
+    expect(transitionStarveStats().count, 'the starve is counted in the page window').toBe(1)
     expect(transitionsStarve(), 'ONE starve marked the page: every later catch-up would be plain').toBe(false)
     expect(hiddenFeedStats().starved).toBe(1)
     expect(hiddenFeedStats().plain).toBe(1)
