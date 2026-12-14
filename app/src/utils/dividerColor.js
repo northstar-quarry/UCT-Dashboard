@@ -122,6 +122,7 @@ export function toolbarFor(canvasColor) {
     bgHover: rgbStr(mix(rgb, toward, 0.13)),
     text: light ? '#5a5548' : '#a8a290',
     textHover: light ? '#14181e' : '#e2dfd6',
+    light,
   }
 }
 
