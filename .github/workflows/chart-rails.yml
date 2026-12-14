@@ -7,8 +7,10 @@
 # and builder/ (its VITEST_ROOTS); nothing ran the rest.
 #
 # THE FAMILY IS DERIVED (tools/ci_chart_rails.py, never a hand list): every app/src/components/StockChart*.test.*, the
-# other app/src/components/*.test.* files that import ./StockChart, and every vitest file under
-# app/src/components/chart/ minus pine heavy's two roots. tests/test_ci_chart_rails.py holds this file to the tool:
+# other app/src/components/*.test.* files that import ./StockChart, every vitest file under
+# app/src/components/chart/ minus pine heavy's two roots, and (2026-12-14) every vitest file under app/src/data/barStore/
+# and app/src/data/deviceStore/: the chart and the two stores import each other heavily, and #5249 / #5256 each broke a
+# store test while every check of theirs was green (no PR job ran the stores' tests). tests/test_ci_chart_rails.py holds this file to the tool:
 # every family file triggers this job, every StockChart test runs in a lane, and the shards partition the family.
 #
 # ⭐ MEASURED (2026-11-21, remote tests run 44935883412, master f61e5b31e8 with #2278 re-landed, 453 files on 4
@@ -30,6 +32,10 @@ on:
       - 'app/src/components/chart/**'
       - '!app/src/components/chart/engine/**'
       - '!app/src/components/chart/builder/**'
+      # (2026-12-14) the two stores the chart imports and that import it (tools/ci_chart_rails.py STORE_ROOTS): a change
+      # under either runs the whole family, theirs included (#5249 and #5256 broke a store test with every check green)
+      - 'app/src/data/barStore/**'
+      - 'app/src/data/deviceStore/**'
       # the other app/src/components/*.test.* files that import ./StockChart (derived: tests/test_ci_chart_rails.py
       # names any one missing here)
       - 'app/src/components/TickerPopup.chipsClearAxis.test.js'
