@@ -1574,7 +1574,8 @@ export function createPrefetch(o = {}) {
    *  series is not proved waits for the server's answer (`req`): the switch never commits a short copy. */
   async function _deviceWon(key, showExtended, join, stillShort, req, signal, need = 0) {
     _markShort(key, showExtended)
-    await _on(key, 'join', _joined(join()))
+    // ⭐ (2026-12-14) a device copy that reaches its pack's proven series start (`series_from`) waits on no lake (_joined)
+    await _on(key, 'join', _joined(join(), key))
     // ⛔ (review of #4402, F1) ...and that answer is judged EXACTLY as the answer path judges it (_wholeUntilClosed: one full
     // re-ask of an answer lacking a closed bar, the roll hold, UPDATING while it still lacks it): reported 'current' as it
     // came, a roll's closed bar would land as a second paint
@@ -1610,11 +1611,16 @@ export function createPrefetch(o = {}) {
    * nothing is subscribed to the entry itself (a subscription marks the key shown). `off()` ends the watch.
    */
   function _coverWatch(key, showExtended, need) {
+    return _watchFor(key, () => _viewReady(key, showExtended, need), HELD_COVERS)
+  }
+  /** Resolves `value` the moment `ready()` holds for the copy of `key`: now, and on every answer of the key, its depth
+   *  settling and `ensure`'s own wake (see _coverWatch). `off()` ends the watch. */
+  function _watchFor(key, ready, value) {
     const offs = []
     let done = false
     let fin = null
     const promise = new Promise((resolve) => { fin = resolve })
-    const look = () => { if (!done && _viewReady(key, showExtended, need)) { done = true; fin(HELD_COVERS) } }
+    const look = () => { if (!done && ready()) { done = true; fin(value) } }
     const st = S()
     try { const u = st.network?.subscribeAnswered?.(key, look); if (u) offs.push(u) } catch { /* no network: no wake */ }
     try { const u = st.network?.subscribeSettled?.(key, look); if (u) offs.push(u) } catch { /* no network: no wake */ }
@@ -1732,7 +1738,7 @@ export function createPrefetch(o = {}) {
 
   async function prepareForDisplay(sym, tf, opts = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
-    if (key) { errWhy.delete(key); settles.delete(key) }
+    if (key) { errWhy.delete(key); settles.delete(key); olderEmpty.delete(key) }
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
@@ -1772,8 +1778,39 @@ export function createPrefetch(o = {}) {
       // loop slept up to a second a round and asked again, up to OLDER_READS_MAX rounds: up to ~8 s, past the 4 s hang guard
       // (the 12-14 sweep's `wait=older` hangs, see OLDER_WAIT_MAX_MS). The shown chart's own scroll-back asks it again.
       if (res?.filling) return
-      if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
+      if (!res?.aborted && !(res?.added > 0)) {   // (aborted: the layer that had the key left it; asked again)
+        // (the SERVER's window answered: a lake window that only met rows held already says nothing of the server's)
+        if (res?.ok === true && res.source !== 'lake') _noteOlderEmpty(key)
+        return
+      }
     }
+  }
+  /**
+   * ⭐ (2026-12-14, the live-market sweep of 12-14: 6 switches `hold=released:short`, p50 1,114 ms) THE PREPARE'S OLDER WINDOW CAME
+   * BACK EMPTY: the scroll-back (the lake, then the server's window: network _scrollJob) answered and added no row older than
+   * the held ones, and nothing of it is still filling (a window refused on another price basis reads the same: the rows held
+   * are shown, as the bound would show them, and the new basis is the next answer's). Nothing older is on its way for the
+   * switch to wait for: it shows its reported rows at once on it (useSymbolHandoff `releasable`, under the same rule,
+   * reportedShows) instead of waiting out REPORTED_HOLD_MAX_MS for the same rows. key -> { oldest, gen } of the entry then; it holds only while the
+   * entry still starts there in that life (any row joined since, any new life: no). Cleared at the key's next prepare.
+   * Bounded, oldest out. Not the proof of a whole series (holdsWholeSeries), and never read by the 12-09 rule.
+   */
+  const olderEmpty = new Map()
+  function _noteOlderEmpty(key) {
+    const s = S().peek(key)
+    if (!s?.bars?.length) return
+    olderEmpty.delete(key)
+    olderEmpty.set(key, { oldest: s.bars[0].t, gen: s.gen })
+    if (olderEmpty.size > ERR_WHY_MAX) olderEmpty.delete(olderEmpty.keys().next().value)
+    _wakeWatchers(key)   // (a switch already holding its reported rows looks now)
+  }
+  /** (see olderEmpty) did the last prepare of (sym, tf)'s older window come back empty, the entry still starting where it did? */
+  function olderWindowEmpty(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const m = key ? olderEmpty.get(key) : null
+    if (!m) return false
+    const s = S().peek(key)
+    return !!s?.bars?.length && s.bars[0].t === m.oldest && s.gen === m.gen
   }
 
   async function _prepareForDisplay(sym, tf, { signal = null, showExtended, viewWindow = null, need = 0 } = {}) {
@@ -1824,7 +1861,8 @@ export function createPrefetch(o = {}) {
       due = !date && _depthOnly(key, showExtended, need) ? _lakeDue(key, hyd, signal, frame) : null
       const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, signal, frame)
       /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
-      const join = due ? () => (short() ? due.start() : null) : () => lake
+      // ⭐ (2026-12-14) ...and none for a copy proved the name's whole series (_joined): a depth-only view's load is not even begun
+      const join = due ? () => (short() && !_wholeSeries(key) ? due.start() : null) : () => lake
       // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW NOT PROVED THE WHOLE SERIES (_wholeSeries: a saved copy, a delta over one, a
       // full answer with no `series_from`) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and
       // never covers the view, and the switch commits a short copy only on that proof (useSymbolHandoff
@@ -1871,12 +1909,12 @@ export function createPrefetch(o = {}) {
             : _orCovered(key, Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]), showExtended, need))
         } finally { raced = true }
         _noteSettle(key, won, raceAt)
-        if (won === HELD_COVERS) return _on(key, 'join', _whole('current', join))
-        if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join())); return _paintedOutcome(key) }
+        if (won === HELD_COVERS) return _on(key, 'join', _whole('current', join, key))
+        if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join(), key)); return _paintedOutcome(key) }
         if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
         if (won === LAKE_PAINTS) return 'lake'
         if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended }))
-        return _on(key, 'join', _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join))
+        return _on(key, 'join', _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join, key))
       }
       // A SERVER answer is already held and the chart paints it (see HANDOFF_PAINTS): commit,
       // the chart's own request catches the tail up. A LOCAL-only copy is judged by the legacy
@@ -1889,13 +1927,13 @@ export function createPrefetch(o = {}) {
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
         await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended }))
         const ask = shortAsk(S().peek(key))
-        await _on(key, 'join', _joined(join()))
+        await _on(key, 'join', _joined(join(), key))
         if (ask && stillShort()) await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need))
         return _paintedOutcome(key)
       }
       if (heldPaints) {
         const ask = shortAsk(s0)
-        await _on(key, 'join', _joined(join()))
+        await _on(key, 'join', _joined(join(), key))
         if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'
       }
@@ -1908,7 +1946,7 @@ export function createPrefetch(o = {}) {
         // the rows that would. Short, the switch's own ask leaves beside the lake's join, and the report waits for its
         // answer when the join leaves the copy short. A copy that covers the view, or a caller naming no need: no request.
         const ask = shortAsk(s0)
-        await _on(key, 'join', _joined(join()))
+        await _on(key, 'join', _joined(join(), key))
         if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'   // legacy: no request
       }
@@ -1927,11 +1965,11 @@ export function createPrefetch(o = {}) {
       const contest = Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
       let s = await _on(key, 'race', date ? contest : _orCovered(key, contest, showExtended, need))
       _noteSettle(key, s, raceAt)
-      if (s === HELD_COVERS) return _on(key, 'join', _whole('current', join))
+      if (s === HELD_COVERS) return _on(key, 'join', _whole('current', join, key))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
-      return _on(key, 'join', _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join))
+      return _on(key, 'join', _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join, key))
     } catch (e) {
       _noteErrWhy(key, `threw:${e?.name || 'error'}`)
       return 'error'
@@ -2453,15 +2491,26 @@ export function createPrefetch(o = {}) {
       : never), () => never)
   }
 
-  /** The lake load, or LAKE_JOIN_WAIT_MS, whichever comes first. Never rejects. */
-  function _joined(lake) {
+  /**
+   * The lake load, or LAKE_JOIN_WAIT_MS, whichever comes first. Never rejects.
+   * ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, p50 268 ms, every one of them
+   * on this await, `wait=join`) ...OR AT ONCE WHEN THE HELD COPY OF `key` IS THE NAME'S WHOLE SERIES, PROVED (`_wholeSeries`:
+   * its rows reach the series' oldest row the server stated, `series_from`, on a full answer or in the device pack the copy
+   * came from), now or the moment an answer proves it while the load is out. Nothing older exists for the lake to bring:
+   * the wait could only end on the same rows. The rows a load still out brings land as they always did. A copy not proved
+   * waits exactly as before (the 12-09 rule: a copy short of the view commits only on that proof).
+   */
+  function _joined(lake, key = null) {
     if (!lake) return Promise.resolve()   // (2026-12-04) no load to wait for: a depth-only view whose rows cover it
-    return Promise.race([lake, new Promise((resolve) => setTimer(resolve, LAKE_JOIN_WAIT_MS))]).catch(() => {})
+    if (key && _wholeSeries(key)) return Promise.resolve()
+    const proved = key ? _watchFor(key, () => _wholeSeries(key), true) : null
+    const bound = [lake, new Promise((resolve) => setTimer(resolve, LAKE_JOIN_WAIT_MS))]
+    return Promise.race(proved ? [...bound, proved.promise] : bound).catch(() => {}).finally(() => proved?.off())
   }
 
-  /** A server outcome the chart paints waits for the lake's depth to join it (bounded). */
-  async function _whole(outcome, lake) {
-    if (outcome === 'current' || outcome === 'authoritative') await _joined(typeof lake === 'function' ? lake() : lake)
+  /** A server outcome the chart paints waits for the lake's depth to join it (bounded; none for a proved whole series). */
+  async function _whole(outcome, lake, key = null) {
+    if (outcome === 'current' || outcome === 'authoritative') await _joined(typeof lake === 'function' ? lake() : lake, key)
     return outcome
   }
 
@@ -4112,7 +4161,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4145,6 +4194,8 @@ export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opt
 export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDisplay(sym, tf, opts) }
 /** (diagnostics) why the last prepare of (sym, tf) reported 'error', or null (createPrefetch `prepareErrorWhy`). */
 export function prepareErrorWhy(sym, tf, opts = {}) { return _f().prepareErrorWhy(sym, tf, opts) }
+/** Did the last intraday prepare of (sym, tf)'s older window come back empty (createPrefetch `olderWindowEmpty`)? */
+export function olderWindowEmpty(sym, tf, opts = {}) { return _f().olderWindowEmpty(sym, tf, opts) }
 /** (diagnostics) which await the intraday prepare of (sym, tf) sits on now, or null (createPrefetch `prepareWaitOf`). */
 export function prepareWaitOf(sym, tf, opts = {}) { return _f().prepareWaitOf(sym, tf, opts) }
 /** (diagnostics) what settled the race of the last intraday prepare of (sym, tf): { by, ms, held } or null (createPrefetch `settles`). */

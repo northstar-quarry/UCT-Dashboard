@@ -13,7 +13,7 @@ import { Activity } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: true }
+const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: false }
 const prepareMock = vi.fn(() => new Promise(() => {}))
 const heldRows = vi.fn((sym, tf, opts = {}) => (opts.answered && !st.answered ? 0 : st.rows))
 vi.mock('../data/barStore/prefetch', () => ({
@@ -45,7 +45,7 @@ import { BoardVisibilityContext, createBoardVisibility } from '../components/cha
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: true })
+  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: false, whole: false })
   prepareMock.mockClear(); heldRows.mockClear()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -90,7 +90,7 @@ describe('(1) a custom intraday timeframe is decided on its native base, in base
   })
 
   it('control: a young listing (the lake settled, the server answered, short of the view) shows what there is', () => {
-    st.rows = 300; st.answered = true; st.lake = false
+    st.rows = 300; st.answered = true; st.lake = false; st.whole = true
     expect(flip('120', zoomedOut()).result.current).toBe('BBB')
   })
 })
