@@ -213,8 +213,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // chart opens the search with that letter already entered.
   const openRef = useRef(false)
   // ⭐ (2026-11-23, item 2, review of #2624 section 5) ENTER TAKES THE DIALOG OFF SCREEN IN ITS OWN TASK AND UNMOUNTS IT
-  // AFTER THE CHARTS' FRAME. `submit` hides the portal root (display:none: out of rendering and out of the
-  // accessibility tree) and takes the dialog's role and aria-modal off, so every reader of "a dialog is open"
+  // AFTER THE CHARTS' FRAME. `submit` hides the dialog (display:none: out of rendering and out of the accessibility
+  // tree; its backdrop stays as an empty transparent cover, aria-hidden, through the switch's frame: see submit) and takes the
+  // dialog's role and aria-modal off, so every reader of "a dialog is open"
   // (utils/modalOpen, the pane's type-to-search and the chart shortcuts; lib/topLayer) reads it closed from the Enter
   // task on; the React teardown (40 rows, the input, the blur layer's node) runs after the paint. `closingRef` holds
   // that pending teardown (a token; false when none, and on unmount). A reopen inside the gap (a letter typed on the
@@ -597,8 +598,20 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     abortRef.current?.abort()
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
+    // ⚡ (2026-12-12, 8 linked charts, typed Enter) THE DIALOG GOES NOW; ITS BACKDROP, EMPTY AND TRANSPARENT, STAYS OVER THE
+    // BOARD THROUGH THE SWITCH'S FRAME. With the portal root itself taken out of rendering here (display:none, as it was),
+    // the chart under the member's pointer was uncovered IN THAT FRAME: its hover update (at the frame's start) sent the
+    // chart a mouseenter, and its crosshair was drawn on every linked chart before the frame's paint (traced on the
+    // 8-linked board: a 2-3 ms mouseenter and 16-23 ms of frame callbacks in the frame after Enter, against 2 ms after an
+    // arrow press). The portal root goes out of rendering in that frame's callbacks (`uncover`), so the pointer reaches
+    // the board in the NEXT frame; never later, whenever the React teardown runs.
+    let uncover = () => {}
     if (d) {
-      d.parentElement.style.display = 'none'   // the portal root (the backdrop)
+      d.style.display = 'none'
+      const root = d.parentElement   // the portal root (the backdrop)
+      root.style.background = 'transparent'
+      root.setAttribute('aria-hidden', 'true')
+      uncover = () => { root.style.display = 'none' }
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
     }
@@ -615,8 +628,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (og) { if (chosen && (chosen === og.text || toldHere)) og.open(); else og.cancel() }
     if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
     const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
-    if (document.hidden) close()
-    else requestAnimationFrame(() => setTimeout(close, 0))
+    if (document.hidden) { uncover(); close() }
+    else requestAnimationFrame(() => { uncover(); setTimeout(close, 0) })
   }, [sym, onSymbolChange, breadthAll])
 
   const handleInputKey = useCallback((e) => {
