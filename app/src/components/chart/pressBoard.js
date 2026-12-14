@@ -20,7 +20,7 @@
 // rule above holds for it too. (`pressPreRenderFits` still answers for a timeframe button and a small board.)
 // ⛔ A module of its own, imported by the chart and the list only: boardVisibility is in the app's entry chunk (the Notebook's
 // first-open bytes, tools/notebook_perf_budgets.py), and only the probe's slot lives there.
-import { setPressBusyProbe, whenInputQuiet } from './boardVisibility'
+import { setPressBusyProbe, whenInputQuiet, pressRenderMedian } from './boardVisibility'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
 
@@ -32,7 +32,7 @@ export const PRESS_BUSY_WINDOW_MS = 250
 export const PRESS_BUSY_FRAME_MS = 50
 
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _stats = { big: 0, busy: 0, longEnd: -Infinity }
+const _stats = { big: 0, busy: 0, longEnd: -Infinity, restSlow: 0, restStill: 0, clickDrop: 0 }
 // (the staged preparation) `stages` begun, `steps` run (`pressSteps` of them at a press), `busy` steps held for a long frame,
 // `dropped` queued charts dropped (their row's name gone), `ownLong` long frames that were a step's own, `stepMs` the newest
 // steps' cost (ms), `queued` charts waiting now
@@ -40,11 +40,13 @@ const _prepStats = { stages: 0, steps: 0, pressSteps: 0, busy: 0, dropped: 0, ow
 _stats.prep = _prepStats
 try { if (typeof window !== 'undefined') window.__uctPressBoard = _stats } catch { /* no window */ }
 /** (rails, the rig) presses that drew nothing for the board's size (`big`) or a long frame just before (`busy`), and when
- *  the newest long frame ended (`longEnd`, performance.now). */
+ *  the newest long frame ended (`longEnd`, performance.now); (slowPressDevice) rests armed on a slow device's still rule
+ *  (`restSlow`), rows that rule named before the plain rest would have (`restStill`), and press pre-renders a click
+ *  dropped before they ran (`clickDrop`). */
 export function pressBoardStats() { return { ..._stats } }
 export function __resetPressBoardForTests() {
   cancelRowPrep()
-  _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity
+  _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity; _stats.restSlow = 0; _stats.restStill = 0; _stats.clickDrop = 0
   for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
   _prepStats.stepMs.length = 0; _own.length = 0
 }
@@ -125,6 +127,32 @@ export function pressChartsFor(center = null) {
     if (s && (c == null || String(s).toUpperCase() === c)) n += 1
   }
   return n
+}
+
+// ─── ⭐⭐ (2026-12-14) A SLOW DEVICE PREPARES THE ROW EARLIER, IT DOES NOT SKIP IT ─────────────────────────────────────────────
+// (the low-end rig at 4x CPU, CPU profiles of 20 row clicks: on 19 the hidden layer held ANOTHER row, 'shadow-other-row', so
+// the click was the full normal switch, p50 205 ms against a flip's ~75) #5206's budget (boardVisibility
+// PRESS_RENDER_BUDGET_MS) tripped after the first three clicks (draws of 80-172 ms), so the press drew nothing, and the rest
+// (Watchlists ROW_HOVER_REST_MS, 80 ms from entering the row) never came: the pointer pressed 60 ms after it arrived. On a
+// slow device the press is too late for any preparation (press -> release is 70-100 ms; the layer's draw and report take
+// longer), so the row is named BEFORE the press: once this page's hidden pre-renders run past PRESS_RENDER_SLOW_MS (their
+// median), a mouse STILL on a row for Watchlists' ROW_HOVER_STILL_MS names it (a pointer moving across rows names none: each
+// move re-arms), and the plain rest stands behind it. What the click finds is decided as ever (flipDecision; a layer still
+// drawing is held FLIP_WAIT_MS): a row not ready by the click is the normal switch, as before.
+// (fast PC: the draws are ~20-35 ms, under PRESS_RENDER_SLOW_MS: the rest is the plain one, nothing changes)
+/** A page whose hidden pre-renders take longer than this (ms, their median) is a slow device. */
+export const PRESS_RENDER_SLOW_MS = 50
+/** Is this a measured slow device (boardVisibility.pressRenderMedian over PRESS_RENDER_SLOW_MS)? False until measured. */
+export function slowPressDevice() {
+  const m = pressRenderMedian()
+  return m != null && m > PRESS_RENDER_SLOW_MS
+}
+/** (Watchlists, the rig's counts) a rest armed on the still rule ('slow'), a row it named first ('still'), a press
+ *  pre-render a click dropped ('clickDrop'). */
+export function noteRowRest(kind) {
+  if (kind === 'slow') _stats.restSlow += 1
+  else if (kind === 'still') _stats.restStill += 1
+  else if (kind === 'clickDrop') _stats.clickDrop += 1
 }
 
 /** May a press pre-render `charts` charts now (the board and the page's load)? Ask it BEFORE

@@ -258,7 +258,8 @@ export function __resetTransitionStarveForTests() { _starve.on = false; _starve.
 // changes take the input-quiet rules) and the click is the NORMAL switch at once, never one that first waits for a draw.
 // One press per PRESS_RENDER_REPROBE_MS still draws, to measure again (a page that was only busy comes back).
 // What a resting mouse names (Watchlists onRowHoverRest) is drawn before the press as ever: that is the pre-target a slow
-// PC keeps.
+// PC keeps. ⭐ (2026-12-14) ...and on a slow device it is named SOONER (pressBoard.slowPressDevice: Watchlists'
+// ROW_HOVER_STILL_MS), so the budget moves the preparation earlier instead of leaving the row unprepared.
 // (fast PC: the draw is ~20-35 ms, far under the budget: nothing changes)
 /** The longest a press's hidden pre-render may take (median) before the page stops drawing at the press. */
 export const PRESS_RENDER_BUDGET_MS = 100
@@ -291,12 +292,18 @@ export function notePressRenderCost(ms, now = _hiddenNow()) {
   if (s.length > PRESS_RENDER_SAMPLES) s.splice(0, s.length - PRESS_RENDER_SAMPLES)
   _pressRender.overBudget = pressRenderOverBudget()
 }
+/** The median of this page's recent hidden pre-render samples (ms); null before PRESS_RENDER_MIN_SAMPLES of them.
+ *  (pressBoard.slowPressDevice reads it too: on a slow device a resting mouse names its row earlier.) */
+export function pressRenderMedian() {
+  const s = _pressRender.samples
+  if (s.length < PRESS_RENDER_MIN_SAMPLES) return null
+  const sorted = s.slice().sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
 /** Is this page's press pre-render over its budget (the median of its recent samples)? */
 export function pressRenderOverBudget() {
-  const s = _pressRender.samples
-  if (s.length < PRESS_RENDER_MIN_SAMPLES) return false
-  const sorted = s.slice().sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)] > PRESS_RENDER_BUDGET_MS
+  const m = pressRenderMedian()
+  return m != null && m > PRESS_RENDER_BUDGET_MS
 }
 /** May a press draw the hidden layer now? False on an over-budget page, except one press per PRESS_RENDER_REPROBE_MS
  *  (counted as run when true, skipped when false). (The board's size and the page's load: pressBoard.pressPreRenderFits,
