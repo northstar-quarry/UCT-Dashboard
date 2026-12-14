@@ -1378,3 +1378,11 @@ against the 2,331,649 B line (+59 B), and the red lane refused every promotion. 
 of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,331,649 ->
 2,335,745 B (+4,096 B), listed in `owner_raises`. Loading the old market-pack client on demand should take about 3 KB
 out, after which this raise can come back down.
+
+## 2026-12-14: +8,192 B for the satin compass logo, owner standing approval
+
+The machined-satin 3D compass (#5224, `brand/Mark3D`) replaced a baked webp still with vector slices drawn in JS, and
+it sits in the main chunk with the nav rail and the intro film. CI read 2,339,904 B at 33383b98aa against the
+2,335,745 B line (+4,159 B), and production promotion was refused on it. Raised by the owner's standing approval of
+budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,335,745 ->
+2,343,937 B (+8,192 B as ONE raise, about 4 KB of headroom), listed in `owner_raises`.
