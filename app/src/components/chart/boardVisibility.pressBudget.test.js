@@ -19,6 +19,12 @@
 //   B11 (diagnostics) a show that catches a hidden layer up in its own task is counted (`showSync`); a deferred one is not
 // Mutation proof (remote runs): the `charts` check removed -> B6 red; the `pageBusyNow` check in pressPreRenderFits removed ->
 // B7 red; the busy probe dropped from forwardWhileCurrent's press check -> B8 red.
+// ⭐⭐ (2026-12-14, the low-end rig: the budget tripped and the row was never prepared) A MEASURED SLOW DEVICE (pressBoard
+// slowPressDevice, Watchlists' still rest):
+//   B12 slow once the median is over PRESS_RENDER_SLOW_MS, which is under the budget (a page can be slow and still draw at its
+//       presses); never before PRESS_RENDER_MIN_SAMPLES; CONTROL: a fast PC's draws (~20-35 ms) are not slow
+// Mutation proof (remote runs): slowPressDevice reading the budget (pressRenderOverBudget) -> B12 red; its sample count
+// check removed -> B12 red.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -26,11 +32,11 @@ import {
   createBoardVisibility, forwardWhileCurrent, noteBoardInput, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests,
   PRESS_RENDER_BUDGET_MS, PRESS_RENDER_SAMPLES, PRESS_RENDER_MIN_SAMPLES, PRESS_RENDER_REPROBE_MS, PRESS_RENDER_NOOP_MS,
   notePressRenderCost, pressRenderOverBudget, pressPreRenderAllowed, timePressRender, pressRenderStats, __resetPressRenderForTests,
-  hiddenFeedStats,
+  hiddenFeedStats, pressRenderMedian,
 } from './boardVisibility'
 import {
   PRESS_RENDER_MAX_CHARTS, PRESS_BUSY_WINDOW_MS, noteLongFrame, pageBusyNow, registerPressChart, pressChartsFor, pressPreRenderFits,
-  pressBoardStats, __resetPressBoardForTests,
+  pressBoardStats, __resetPressBoardForTests, PRESS_RENDER_SLOW_MS, slowPressDevice,
 } from './pressBoard'
 
 let hadRaf
@@ -212,5 +218,29 @@ describe('the press pre-render budget', () => {
     expect(hiddenFeedStats().showSync).toBe(at + 1)
     expect(await run(true), 'a proved show defers its catch-up').toBe(0)
     expect(hiddenFeedStats().showSync).toBe(at + 1)
+  })
+})
+
+describe('a measured slow device (pressBoard.slowPressDevice)', () => {
+  it('B12 slow over PRESS_RENDER_SLOW_MS (under the budget); never unmeasured; CONTROL: a fast PC is not', () => {
+    expect(PRESS_RENDER_SLOW_MS).toBeLessThan(PRESS_RENDER_BUDGET_MS)
+    expect(pressRenderMedian()).toBe(null)
+    samples(...Array.from({ length: PRESS_RENDER_MIN_SAMPLES - 1 }, () => 500))
+    expect(slowPressDevice(), 'decided on too few samples').toBe(false)
+    __resetPressRenderForTests()
+    samples(20, 35, 28, 31, 24)
+    expect(slowPressDevice(), 'CONTROL: a fast PC').toBe(false)
+    __resetPressRenderForTests()
+    samples(...Array.from({ length: PRESS_RENDER_SAMPLES }, () => PRESS_RENDER_SLOW_MS))
+    expect(slowPressDevice(), 'at the line is not over it').toBe(false)
+    __resetPressRenderForTests()
+    const mid = Math.round((PRESS_RENDER_SLOW_MS + PRESS_RENDER_BUDGET_MS) / 2)
+    samples(...Array.from({ length: PRESS_RENDER_SAMPLES }, () => mid))
+    expect(pressRenderMedian()).toBe(mid)
+    expect(slowPressDevice(), 'slow, under the budget').toBe(true)
+    expect(pressRenderOverBudget(), 'NON-VACUITY: the budget has not tripped').toBe(false)
+    slow()
+    expect(slowPressDevice()).toBe(true)
+    expect(pressRenderOverBudget()).toBe(true)
   })
 })

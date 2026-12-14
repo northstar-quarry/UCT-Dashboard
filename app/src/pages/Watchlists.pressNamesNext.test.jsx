@@ -19,6 +19,19 @@
  *   S3 #5217's busy rule: a press right after a long frame names nothing and draws nothing
  * Mutation proof (remote runs): the rest's big-board branch removed -> S1 red; the press's big-board branch removed -> S2 red
  * (#5217's refusal: nothing named); its busy check removed -> S3 red.
+ * ⭐⭐ (2026-12-14, the low-end rig at 4x: 19 of 20 clicks 'shadow-other-row', the pointer pressing 60 ms after it arrived, the
+ * press drawing nothing for #5206's budget) A MEASURED SLOW DEVICE NAMES THE RESTING ROW SOONER (pressBoard.slowPressDevice):
+ *   R1 on a slow device a mouse still on a row for ROW_HOVER_STILL_MS names it; CONTROL: a fast one waits ROW_HOVER_REST_MS
+ *      (and an unmeasured page is a fast one)
+ *   R2 ...a move of ROW_HOVER_STILL_PX or more starts the still rest again (a smaller one does not), and a pointer that keeps
+ *      moving is named by the plain rest, ROW_HOVER_REST_MS from entering
+ *   R3 ...its draw is rendered in its task and timed (the budget's sample); CONTROL: a fast page's rest is neither
+ *   C1 (the rig's profiles: the press's after-paint pre-render ran inside the click's window) a click that comes before the
+ *      press's pre-render ran drops it, while the switch is still held (the centre not yet moved); CONTROL: a press alone
+ *      names its row
+ * Mutation proof (remote runs): the still rule's `h.slow` arm forced false -> R1, R2 red; the move's re-arm removed -> R2 red;
+ * the move's still-px check removed -> R2 red; the slow rest's timePressRender/flushSync dropped -> R3 red; onRowSelect's
+ * cancel removed -> C1 red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -31,7 +44,7 @@ const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0, steps: 0 }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0, steps: 0, drawMs: 0 }))
 vi.mock('../components/chart/pressBoard', async (orig) => {
   const m = await orig()
   return { ...m, runRowPrepStep: () => { hoisted.steps += 1; return m.runRowPrepStep() } }
@@ -42,6 +55,7 @@ vi.mock('../components/chart/neighborFrames', async (orig) => ({
   ...(await orig()),
   publishTypedNext: (c, t) => {
     hoisted.named.push([c, t])
+    if (hoisted.drawMs > 0) { const t0 = performance.now(); while (performance.now() - t0 < hoisted.drawMs) { /* the draw */ } }
     const k = String(c || '').toUpperCase()
     if (t) hoisted.typed.set(k, String(t).toUpperCase()); else hoisted.typed.delete(k)
   },
@@ -82,6 +96,7 @@ vi.mock('../hooks/useBulkQuotes', () => ({ default: () => ({}) }))
 
 const { default: Watchlists } = await import('./Watchlists')
 const pb = await import('../components/chart/pressBoard')
+const bv = await import('../components/chart/boardVisibility')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const press = async () => {
@@ -127,6 +142,16 @@ function Host({ store }) {
   )
 }
 const row = (container, s) => container.querySelector(`[data-watch-sym="${s}"]`)
+// (C1) the charts' switch is held, as the handoff holds a row for its layer's report: the centre moves later
+function HeldHost({ store }) {
+  const sym = useSyncExternalStore(store.sub, store.get)
+  const ctx = React.useMemo(() => ({ sym, setSym: (s) => { setTimeout(() => store.set(s), 300) } }), [sym, store])
+  return (
+    <ChartsSymContext.Provider value={ctx}>
+      <Watchlists embedded pickList="community:small" pickName="small" />
+    </ChartsSymContext.Provider>
+  )
+}
 const pointer = (el, init) => fireEvent.pointerDown(el, { bubbles: true, ...init })
 
 describe('a press on a watchlist row', () => {
@@ -344,3 +369,144 @@ describe('a big linked board (pressBoard stageRowPrep)', () => {
     expect(pb.pressBoardStats().busy).toBe(1)
   })
 })
+
+describe('a click that comes before the press pre-render ran', () => {
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    hoisted.typed = new Map()
+    pb.__resetPressBoardForTests(); bv.__resetPressRenderForTests()
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  afterEach(() => { pb.__resetPressBoardForTests(); bv.__resetPressRenderForTests() })
+
+  it('C1 drops it while the switch is still held; CONTROL: a press alone names its row', async () => {
+    const store = makeStore('D0')
+    const view = render(<HeldHost store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(30) })
+    hoisted.named.length = 0
+    act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named, 'CONTROL: the press named its row after its paint').toEqual([['D0', 'D4']])
+    hoisted.named.length = 0
+    act(() => {
+      pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 })
+      fireEvent.click(row(view.container, 'D3'))
+    })
+    await act(async () => { await sleep(60) })
+    expect(store.get(), 'NON-VACUITY: the switch is still held (the centre has not moved)').toBe('D0')
+    expect(hoisted.named, 'the press drew its row after the click had come').toEqual([])
+    expect(pb.pressBoardStats().clickDrop).toBe(1)
+  })
+})
+
+describe('a slow device names a resting row sooner (pressBoard.slowPressDevice, ROW_HOVER_STILL_MS)', () => {
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    hoisted.typed = new Map()
+    hoisted.drawMs = 0
+    pb.__resetPressBoardForTests(); bv.__resetPressRenderForTests()
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  afterEach(() => { vi.useRealTimers(); hoisted.drawMs = 0; pb.__resetPressBoardForTests(); bv.__resetPressRenderForTests() })
+  // (real timers to mount; then the rest's clock is driven by hand: setTimeout and Date only, performance.now stays real)
+  const mount = async () => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(1100) })        // (past ROW_HOVER_KEY_QUIET_MS of any earlier key)
+    hoisted.named.length = 0
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    return view
+  }
+  const measured = (ms) => { bv.__resetPressRenderForTests(); for (let i = 0; i < bv.PRESS_RENDER_SAMPLES; i++) bv.notePressRenderCost(ms) }
+  const enter = (el, x = 10, y = 10) => fireEvent.pointerOver(el, { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y })
+  const move = (el, x, y = 10) => fireEvent.pointerMove(el, { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y })
+  const tick = (ms) => act(() => { vi.advanceTimersByTime(ms) })
+
+  it('R1 a mouse still on a row for ROW_HOVER_STILL_MS names it; CONTROL: a fast page (or an unmeasured one) waits the plain rest', async () => {
+    const { ROW_HOVER_REST_MS, ROW_HOVER_STILL_MS } = await import('./Watchlists')
+    expect(ROW_HOVER_STILL_MS).toBeLessThan(ROW_HOVER_REST_MS)
+    const view = await mount()
+    expect(pb.slowPressDevice(), 'an unmeasured page').toBe(false)
+    act(() => { enter(row(view.container, 'D2')) })
+    tick(ROW_HOVER_STILL_MS + 5)
+    expect(hoisted.named, 'CONTROL: an unmeasured page waits the plain rest').toEqual([])
+    tick(ROW_HOVER_REST_MS)
+    expect(hoisted.named).toEqual([['D0', 'D2']])
+    hoisted.named.length = 0
+    measured(30)
+    expect(pb.slowPressDevice()).toBe(false)
+    act(() => { enter(row(view.container, 'D3')) })
+    tick(ROW_HOVER_STILL_MS + 5)
+    expect(hoisted.named, 'CONTROL: a fast page waits the plain rest').toEqual([])
+    tick(ROW_HOVER_REST_MS)
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    hoisted.named.length = 0
+    measured(pb.PRESS_RENDER_SLOW_MS + 30)
+    expect(pb.slowPressDevice()).toBe(true)
+    act(() => { enter(row(view.container, 'D5')) })
+    tick(ROW_HOVER_STILL_MS - 5)
+    expect(hoisted.named, 'not before the still rest').toEqual([])
+    tick(10)
+    expect(hoisted.named, 'a slow device names the still row before the plain rest').toEqual([['D0', 'D5']])
+    expect(pb.pressBoardStats().restStill).toBe(1)
+    expect(pb.pressBoardStats().restSlow).toBe(1)
+  })
+
+  it('R2 a move starts the still rest again (a jitter does not); a pointer that keeps moving takes the plain rest', async () => {
+    const { ROW_HOVER_REST_MS, ROW_HOVER_STILL_MS, ROW_HOVER_STILL_PX } = await import('./Watchlists')
+    const view = await mount()
+    measured(pb.PRESS_RENDER_SLOW_MS + 30)
+    const a = row(view.container, 'D3')
+    act(() => { enter(a, 10) })
+    tick(15)
+    act(() => { move(a, 10 + ROW_HOVER_STILL_PX) })      // a real move: the still rest starts again
+    tick(ROW_HOVER_STILL_MS - 5)
+    expect(hoisted.named, 'the still rest counted from entering, not from the last move').toEqual([])
+    act(() => { move(a, 10 + ROW_HOVER_STILL_PX + ROW_HOVER_STILL_PX - 1) })   // a jitter: no new start
+    tick(10)
+    expect(hoisted.named, 'a jitter started the still rest again').toEqual([['D0', 'D3']])
+    hoisted.named.length = 0
+    const b = row(view.container, 'D6')
+    act(() => { enter(b, 10) })
+    let t = 0, x = 10
+    while (t + 10 < ROW_HOVER_REST_MS) { tick(10); t += 10; x += ROW_HOVER_STILL_PX * 2; act(() => { move(b, x) }) }
+    expect(hoisted.named, 'a pointer moving across the row is not still').toEqual([])
+    tick(ROW_HOVER_REST_MS - t + 1)
+    expect(hoisted.named, 'the plain rest stands behind the still one').toEqual([['D0', 'D6']])
+  })
+
+  it('R3 the slow rest is rendered in its task and timed; CONTROL: a fast page rest is neither', async () => {
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    const view = await mount()
+    hoisted.drawMs = 8   // (the mocked name "draws" for 8 ms: a sample over PRESS_RENDER_NOOP_MS)
+    measured(30)
+    const f0 = hoisted.flushed
+    act(() => { enter(row(view.container, 'D3')) })
+    tick(ROW_HOVER_REST_MS + 5)
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.flushed - f0, 'CONTROL: a fast page rest is left at the timer priority').toBe(0)
+    expect(bv.pressRenderStats().samples, 'CONTROL: and is no sample').toEqual(Array.from({ length: bv.PRESS_RENDER_SAMPLES }, () => 30))
+    hoisted.named.length = 0
+    measured(pb.PRESS_RENDER_SLOW_MS + 30)
+    act(() => { enter(row(view.container, 'D5')) })
+    tick(ROW_HOVER_REST_MS + 5)
+    expect(hoisted.named).toEqual([['D0', 'D5']])
+    expect(hoisted.flushed - f0, 'the slow rest rendered in its task (flushSync)').toBeGreaterThan(0)
+    const s = bv.pressRenderStats().samples
+    expect(s.length, 'the slow rest is a sample of the budget').toBe(bv.PRESS_RENDER_SAMPLES)
+    expect(s[s.length - 1]).toBeGreaterThanOrEqual(hoisted.drawMs)
+  })
+})
+

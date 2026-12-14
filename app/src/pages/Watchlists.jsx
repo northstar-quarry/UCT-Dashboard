@@ -33,7 +33,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
-import { pressChartsFor, pressPreRenderFits, PRESS_RENDER_MAX_CHARTS, pressStepFits, stageRowPrep, stagedRowFor, cancelRowPrep, runRowPrepStep, markPressTargets } from '../components/chart/pressBoard'
+import { pressChartsFor, pressPreRenderFits, PRESS_RENDER_MAX_CHARTS, pressStepFits, stageRowPrep, stagedRowFor, cancelRowPrep, runRowPrepStep, markPressTargets, slowPressDevice, noteRowRest } from '../components/chart/pressBoard'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -239,6 +239,10 @@ import { lastPress, ensurePressClock } from '../lib/pressClock'
  *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
 export const ROW_HOVER_REST_MS = 80
 export const ROW_HOVER_KEY_QUIET_MS = 1000
+/** (onRowHoverRest, a measured slow device: pressBoard.slowPressDevice) a mouse STILL on a row this long names it (each move of
+ *  ROW_HOVER_STILL_PX or more starts it again); the plain rest (ROW_HOVER_REST_MS from entering) stands behind it. */
+export const ROW_HOVER_STILL_MS = 25
+export const ROW_HOVER_STILL_PX = 4
 // the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
@@ -572,7 +576,7 @@ const WatchRow = React.memo(function WatchRow({
   thesisChip = null,  // wave 13 lane 13G-2 (ruling P2) -- null while the flag/mount is held
   notable = false, intelStatus = null, intelFacts = null,
   isOwner, wlId,
-  onSelect, onToggleFlag, onIntent, onPress = null, onHoverRest = null, onCtx, onAttention,
+  onSelect, onToggleFlag, onIntent, onPress = null, onHoverRest = null, onHoverMove = null, onCtx, onAttention,
   // Custom-Period Sort GROUP rows (theme/sector/industry): a group row has no logo/flag,
   // an expand caret + ellipsized name, a stock-count cell, and toggles instead of selecting.
   // Member rows (a group's stocks, shown when expanded) render as normal stock rows, indented.
@@ -802,8 +806,8 @@ const WatchRow = React.memo(function WatchRow({
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
       onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
-      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym) }}
-      onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY) }}
+      onPointerMove={(e) => { if (isGroup) return; onIntent(sym, e.clientX, e.clientY); if (e.pointerType === 'mouse') onHoverMove?.(sym, e.clientX, e.clientY) }}
       onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
@@ -3492,6 +3496,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
   rowStateRef.current = { hubSym, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  // (onRowPress) the cancel of a press's pre-render still waiting for the press's paint; (onRowHoverRest) the rest's timer and
+  // the row the mouse is on ({ sym, at, movedAt, slow, x, y })
+  const pressNameRef = useRef(null)
+  const hoverRestRef = useRef(0)
+  const hoverRef = useRef(null)
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3500,6 +3509,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
    * desktop would start disagreeing about what "next" means.
    * ⛔ Best-effort: a failure to open a review must never stop a chart opening. */
   const onRowSelect = useCallback((sym) => {
+    // ⭐ (2026-12-14, the low-end rig's CPU profiles: the press's after-paint pre-render ran INSIDE the click's window, 8.6-12.4
+    // ms of work after the click had arrived) THE CLICK HAS COME: a press pre-render still waiting for the press's paint is
+    // dropped here, whether or not the switch has committed yet (`hubSym` may still read the old centre). The click is the
+    // switch: flipped or normal, nothing drawn for the press can help it now.
+    if (pressNameRef.current?.() === true) noteRowRest('clickDrop')
+    pressNameRef.current = null
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
     setSelectedSym(sym)
@@ -3556,10 +3571,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // up to 34 ms, and the pointerdown's own interaction read 64 ms with a handler of 0 ms) AFTER THE PRESS'S PAINT
   // (utils/afterPaint: the frame, then a task of its own), as the timeframe buttons' preparation does (useDoubleBuffer
   // prepareTf). A click that arrives while the hidden layer's split is still running finishes it (finishSplit, #4059).
-  const pressNameRef = useRef(null)
   useEffect(() => () => { pressNameRef.current?.() }, [])
   const onRowPress = useCallback((sym) => {
-    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0; hoverRef.current = null
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
     pressNameRef.current?.()
@@ -3602,22 +3616,58 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // press does, so the layer is drawn before the click. Mouse only (the row arms it on pointerenter); gone on leave or a
   // press; ⛔ never within ROW_HOVER_KEY_QUIET_MS of a key (an arrow walk scrolls rows under a still pointer, and Chrome
   // then hovers them: the walk's own row ahead must stay the hidden layer's).
-  const hoverRestRef = useRef(0)
+  // ⭐⭐ (2026-12-14, pressBoard slowPressDevice: the low-end rig at 4x, 19 of 20 clicks 'shadow-other-row', the pointer pressing
+  // 60 ms after it arrived) ON A MEASURED SLOW DEVICE THE ROW IS NAMED SOONER: a mouse STILL on it for ROW_HOVER_STILL_MS (each
+  // move of ROW_HOVER_STILL_PX or more starts that again, so a pointer crossing rows names none), the plain rest behind it.
+  // There the press is too late to prepare anything (#5206's budget draws nothing at it): the rest is what prepares the row.
+  // Its draw is timed (the budget's sample: rendered in its task, flushSync), so the page's measure stays current (a page that
+  // was only busy comes back) while its presses draw nothing. (fast PC: not slow, the plain rest exactly as before: moves are
+  // ignored, the draw is left at the timer's priority, untimed)
   useEffect(() => () => clearTimeout(hoverRestRef.current), [])
-  const onRowHoverRest = useCallback((sym) => {
+  const restNames = useCallback((sym, slow, still) => {
+    if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
+    const cur = rowStateRef.current.hubSym
+    if (!cur || sym === cur) return
+    if (still) noteRowRest('still')
+    // (2026-12-13, pressBoard stageRowPrep) a big board's charts prepare the row one per task (a row staged already keeps
+    // its queue)
+    if (pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS) { if (stagedRowFor(cur) !== String(sym).toUpperCase()) nameRowNext(cur, sym, { staged: true }) }
+    else if (slow) timePressRender(() => flushSync(() => nameRowNext(cur, sym)))
+    else nameRowNext(cur, sym)
+  }, [nameRowNext])
+  const armRest = useCallback(() => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
-    if (!sym) return
+    const h = hoverRef.current
+    if (!h) return
+    const plainAt = h.at + ROW_HOVER_REST_MS
+    const due = h.slow ? Math.min(plainAt, h.movedAt + ROW_HOVER_STILL_MS) : plainAt
+    const still = h.slow && due < plainAt
     hoverRestRef.current = setTimeout(() => {
       hoverRestRef.current = 0
-      if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
-      const cur = rowStateRef.current.hubSym
-      if (!cur || sym === cur) return
-      // (2026-12-13, pressBoard stageRowPrep) a big board's charts prepare the row one per task (a row staged already keeps
-      // its queue)
-      if (pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS) { if (stagedRowFor(cur) !== String(sym).toUpperCase()) nameRowNext(cur, sym, { staged: true }) }
-      else nameRowNext(cur, sym)
-    }, ROW_HOVER_REST_MS)
-  }, [])
+      if (hoverRef.current !== h) return
+      hoverRef.current = null
+      restNames(h.sym, h.slow, still)
+    }, Math.max(0, due - Date.now()))
+  }, [restNames])
+  const onRowHoverRest = useCallback((sym, x, y) => {
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    hoverRef.current = null
+    if (!sym) return
+    const now = Date.now()
+    const slow = slowPressDevice()
+    if (slow) noteRowRest('slow')
+    hoverRef.current = { sym, at: now, movedAt: now, slow, x: Number(x), y: Number(y) }
+    armRest()
+  }, [armRest])
+  const onRowHoverMove = useCallback((sym, x, y) => {
+    const h = hoverRef.current
+    if (!h || !h.slow || h.sym !== sym || !hoverRestRef.current) return
+    const nx = Number(x), ny = Number(y)
+    if (Number.isFinite(h.x) && Number.isFinite(h.y) && Number.isFinite(nx) && Number.isFinite(ny)
+      && Math.abs(nx - h.x) < ROW_HOVER_STILL_PX && Math.abs(ny - h.y) < ROW_HOVER_STILL_PX) return
+    h.x = nx; h.y = ny; h.movedAt = Date.now()
+    armRest()
+  }, [armRest])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.
@@ -3658,7 +3708,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
         />
       )
     }
@@ -3743,6 +3793,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onIntent={onRowIntent}
         onPress={onRowPress}
         onHoverRest={onRowHoverRest}
+        onHoverMove={onRowHoverMove}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
       />
