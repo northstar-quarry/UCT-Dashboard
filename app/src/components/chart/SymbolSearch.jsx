@@ -466,7 +466,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       lastIntentRef.current = target
       const g = originGateRef.current
       if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
-      try { onTypedIntent(target, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
+      // ⭐ (2026-12-14) `exact`: the text IS this ticker (not its completion): the host asks the switch tails now (ChartPane)
+      try { onTypedIntent(target, { originGate: g ? g.promise : null, ...(exact && target === text ? { exact: true } : {}) }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
     return () => clearTimeout(t)

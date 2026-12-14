@@ -68,6 +68,19 @@ export function primeGroup(scope, group, sym) {
 }
 
 /**
+ * ⭐ (2026-12-14, the live pre-market sweep: the typed switch raced its own `since=` tail on every linked chart) ASK EVERY
+ * MEMBER'S SWITCH TAIL NOW, for a typed text that IS a ticker (`member.tailAhead(sym)`, optional; a throw is ignored):
+ * each chart on the key its own switch reads, a copy behind the clock only, in a running session (prefetch.tailAhead).
+ * It decides nothing and shows nothing; the switch's own prepare joins the request or finds its answer held.
+ */
+export function tailGroup(scope, group, sym) {
+  if (!scope || !group || !sym) return
+  const members = _groupsOf(scope).get(group)
+  if (!members) return
+  for (const m of members.values()) { try { m.tailAhead?.(sym) } catch { /* optional */ } }
+}
+
+/**
  * ⛔ A HELD ARROW IS ~25 ROWS A SECOND, PER LINKED CHART. `latestOnly(fn)` runs `fn(arg)` for the newest request
  * only: while one call is in flight a newer request WAITS (replacing any older waiting one, which is dropped,
  * never run), and starts the moment the call in flight settles. So a chart's device reads never queue up rows the

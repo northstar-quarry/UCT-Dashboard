@@ -62,7 +62,7 @@ import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import { SWRConfig } from 'swr'
-import { primeTypedIntent } from './typedIntentPrime'
+import { primeTypedIntent, tailTypedIntent } from './typedIntentPrime'
 import { memHas } from '../../../utils/barsMemCache'
 import {
   sanitizeChartTabs, chartTabList, addChartTab, closeChartTab,
@@ -836,6 +836,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)
   const handleTypedIntent = useCallback((s) => { primeTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
+  // ⭐ (2026-12-14) ...and a typed text that IS a ticker asks the linked group's switch tails now (typedIntentPrime.js
+  // tailTypedIntent: a copy behind the clock only, in a running session), so Enter does not race them
+  const handleTypedTail = useCallback((s) => { tailTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
 
   // ── Detail Dock (Profile / News / Fundamentals as inline chart panels) ──────
   // The three stock-specific widgets, docked into THIS chart instead of floating
@@ -1281,6 +1284,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           tf={layerIdx != null && layerIdx !== db.front && db.tfs?.[layerIdx] ? db.tfs[layerIdx] : tf}
           onSymbolChange={handleSymbolChange}
           onTypedIntent={handleTypedIntent}
+          onTypedTail={handleTypedTail}
           typedIntentTfs={groupTfSet}
           onTfChange={setTf}
           onTfIntent={db.on ? db.prepareTf : null}

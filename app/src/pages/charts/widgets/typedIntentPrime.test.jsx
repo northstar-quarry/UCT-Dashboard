@@ -29,6 +29,8 @@ const deviceWarm = vi.fn((sym) => {
   if (st.syncLand) { land(sym); return Promise.resolve(true) }
   return new Promise((resolve) => setTimeout(() => { land(sym); resolve(true) }, LAND_MS))
 })
+// (2026-12-14) the switch tail asked ahead (prefetch.tailAhead): what each member asks for a typed exact ticker
+const tailAhead = vi.fn(() => Promise.resolve(false))
 /** Every facade call, by name: what the store-off case reads (no read, no entry, no request). */
 const facadeCalls = []
 const rec = (name, fn) => (...a) => { facadeCalls.push(name); return fn(...a) }
@@ -41,6 +43,7 @@ vi.mock('../../../data/barStore/prefetch', () => ({
   devicePaints: rec('devicePaints', (sym) => of(sym).device),
   deviceVerdict: rec('deviceVerdict', (sym) => ({ paints: of(sym).device, reason: of(sym).device ? 'paints' : 'none', held: 'none' })),
   deviceWarm: rec('deviceWarm', (...a) => deviceWarm(...a)),
+  tailAhead: rec('tailAhead', (...a) => tailAhead(...a)),
   deviceHold: rec('deviceHold', () => null),
   watch: rec('watch', () => () => {}),
   prepareForDisplay: rec('prepareForDisplay', () => new Promise(() => {})),
@@ -56,12 +59,12 @@ vi.mock('../../../components/chart/engine/serverCompute', () => ({
 vi.mock('../../../data/deviceStore/switch', () => ({ deviceStoreEnabled: () => sw.on }))
 vi.mock('../../../data/deviceStore/source', () => ({ deviceSource: () => null }))
 
-let useSymbolHandoff, G, primeTypedIntent
+let useSymbolHandoff, G, primeTypedIntent, tailTypedIntent
 async function load() {
   vi.resetModules()
   useSymbolHandoff = (await import('../../../hooks/useSymbolHandoff')).default
   G = await import('../../../hooks/handoffGroups')
-  primeTypedIntent = (await import('./typedIntentPrime')).primeTypedIntent
+  ;({ primeTypedIntent, tailTypedIntent } = await import('./typedIntentPrime'))
 }
 const scope = { board: 1 }
 
@@ -72,6 +75,7 @@ beforeEach(async () => {
   sw.on = true
   facadeCalls.length = 0
   deviceWarm.mockClear()
+  tailAhead.mockClear()
   await load()
 })
 afterEach(() => { vi.useRealTimers() })
@@ -130,6 +134,29 @@ describe('with the device store OFF the prime does nothing at all', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(LAND_MS + 1) })
     expect(facadeCalls.slice(before)).toEqual([])
     expect(deviceWarm).not.toHaveBeenCalled()
+  })
+})
+
+// ⭐ (2026-12-14, the live pre-market sweep: every slow typed switch raced its own `since=` tail) A TYPED TEXT THAT IS A TICKER
+// ASKS EVERY LINKED CHART'S SWITCH TAIL (tailTypedIntent -> handoffGroups.tailGroup -> each member's prefetch.tailAhead): on
+// the intraday key its own switch reads (the fetch key, its session), the typed lane; nothing for a D/W/M chart (no tail
+// to race), and it decides and shows nothing.
+describe('the typed exact ticker asks the switch tails of the linked charts', () => {
+  it('each intraday chart of the group, on its own key and session; the daily chart asks none', () => {
+    const h = linkedPair()
+    tailTypedIntent(scope, 'A', 'BBB')
+    expect(tailAhead.mock.calls).toEqual([['BBB', '30', { showExtended: true, lane: 'typed' }]])
+    expect(G.decisionFor(scope, 'charts:A')).toBeNull()                 // it decides nothing
+    expect(h.result.current).toEqual(['AAA', 'AAA'])                   // and shows nothing
+    expect(deviceWarm, 'no device read of its own (the prime is the other call of the host)').not.toHaveBeenCalled()
+  })
+
+  it('no board, no symbol, or a colour with no charts: nothing', () => {
+    linkedPair()
+    tailTypedIntent(null, 'A', 'BBB')
+    tailTypedIntent(scope, 'A', '')
+    tailTypedIntent(scope, 'B', 'BBB')
+    expect(tailAhead).not.toHaveBeenCalled()
   })
 })
 
@@ -197,6 +224,28 @@ describe('ChartWidget wires it', () => {
     const names = []
     walk(scopeInit, (c) => { if (c.type === 'Identifier') names.push(c.name) })
     expect(names, 'groupScope is not read from the board store').toContain('groupSymsStore')
+  })
+
+  it('(2026-12-14) passes ChartPane an onTypedTail that asks tailTypedIntent with the board and the active colour', () => {
+    const imp = ast.body.find((n) => n.type === 'ImportDeclaration' && n.specifiers.some((s) => s.local.name === 'tailTypedIntent'))
+    expect(imp?.source.value).toBe('./typedIntentPrime')
+    let attr = null
+    walk(ast, (n) => {
+      if (n.type === 'JSXOpeningElement' && n.name?.name === 'ChartPane') {
+        const a = n.attributes.find((x) => x.type === 'JSXAttribute' && x.name?.name === 'onTypedTail')
+        if (a) attr = a
+      }
+    })
+    expect(attr?.value?.expression?.type).toBe('Identifier')
+    const handler = attr.value.expression.name
+    let calls = null
+    walk(ast, (n) => {
+      if (n.type === 'VariableDeclarator' && n.id?.name === handler) {
+        calls = []
+        walk(n.init, (c) => { if (c.type === 'CallExpression' && c.callee?.name === 'tailTypedIntent') calls.push(c.arguments.map((a) => a.name ?? a.type)) })
+      }
+    })
+    expect(calls).toEqual([['groupScope', 'activeColor', expect.any(String)]])
   })
 
   it('(review of #2624 2d) hands ChartPane the linked charts\' timeframes: typedIntentTfs from its own group\'s set', () => {

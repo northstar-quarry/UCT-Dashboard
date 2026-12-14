@@ -61,6 +61,9 @@ const TABLE = [
   // 'plain'. No urgency was lost: the key press still hydrates URGENT; the call is now two literal calls, one per lane.
   ['deviceWarm', 'plain'],                // background: the typed text's later completions (ChartPane deviceWarmBackground)
   ['deviceWarm', 'urgent'],               // the key press's own device read
+  // (2026-12-14) the switch's tail asked ahead: a copy not held yet is read to judge it behind the clock; nothing paints on
+  // this read (the switch's own prepare reads the key itself), and it is never held for input quiet
+  ['tailAhead', 'plain'],
   ['_prepareDailyForDisplay', 'urgent'],  // the switch's daily prepare (raced HYDRATE_WAIT_MS)
   ['_warmFromEdge', 'warm'],              // WARM unless `own` (L2, L4): the list's rows around the selection, never the shown symbol's own
   ['deepen', 'plain'],                    // (the neighbour hold's `set`, declared after `deepen`): the rows the flip shows next
