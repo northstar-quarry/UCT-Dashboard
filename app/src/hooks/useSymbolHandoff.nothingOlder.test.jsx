@@ -8,12 +8,18 @@
 //   Q2 CONTROL more than that bar unproved · Q3 CONTROL short of the view · Q4 CONTROL not reported · Q5 not the server's
 //      answer: each held
 //   Q6 the server's answer landing AFTER the report (a saved copy reported first): shown on it
+// (2026-12-14, the extended-hours sweep of 12-14: 13 of its 16 hangs) ...and a reported prepare's rows, short of the view or lacking
+// only the session's opening bar, are held at most REPORTED_HOLD_MAX_MS (useSymbolHandoff reportedShows)
+//   R1 (red first) short of the view, this page's answer: shown at the bound, not at once, not at the hang guard
+//   R2 (red first) covering the view, only the session's opening bar missing (`behind:open`): shown at the bound
+//   R3 CONTROL a refusal that may mean wrong or missing rows (a re-read due, a gap, a proof short, a name printing): held
+//   R4 CONTROL not this page's answer · R5 CONTROL not reported: held
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { HANDOFF_HANG_MS, RECHECK_MAX } from './handoffBudget'
+import { HANDOFF_HANG_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, wake: null, next: null, asks: [], ask: async () => {} }
+const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, wake: null, next: null, asks: [], ask: async () => {} }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.shows,
   lakePending: () => false,
@@ -29,6 +35,8 @@ vi.mock('../data/barStore/prefetch', () => ({
   prefetchBarsToIDB: () => {},
   heldRows: (s, t, o = {}) => (o.answered && !st.answered ? 0 : st.rows),
   onlyNewestUnproven: (s, tf) => (st.newest && typeof st.newest === 'object' ? st.newest[tf] === true : st.newest),
+  // (undefined: a store without the read, as before 12-14; useSymbolHandoff reportedShows then never shows a held copy)
+  newestBarWhy: () => st.why,
   recheckBehind: () => st.next,
   recheckTail: (...a) => { st.asks.push(a); return st.ask() },
 }))
@@ -38,7 +46,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 }))
 import useSymbolHandoff, { __resetGroupRoundsForTests } from './useSymbolHandoff'
 
-beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 const switchTo = (to) => {
   const h = renderHook(({ s }) => useSymbolHandoff(s, '1'), { initialProps: { s: 'A' } })
@@ -54,7 +62,7 @@ describe('a thin intraday name shows when nothing older is coming', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(20) })
     expect(result.current).toBe('THIN')
   })
-  it('T2 CONTROL: older rows may come: held to the hang guard', async () => {
+  it('T2 CONTROL: older rows may come, a store without the newest-bar read: held to the hang guard', async () => {
     st.prepared = 'current'
     const { result } = switchTo('THIN')
     await act(async () => { await vi.advanceTimersByTimeAsync(HANDOFF_HANG_MS - 100) })
@@ -227,5 +235,51 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
     st.newest = { 1: true, 5: true }
     await wait(50)
     expect(h.result.current).toEqual(['FTI', 'FTI'])
+  })
+})
+
+describe('(2026-12-14) a reported prepare holds a short or opening copy at most REPORTED_HOLD_MAX_MS', () => {
+  const rep = (over = {}) => Object.assign(st, { prepared: 'current', shows: true, rows: 5, why: null, ...over })
+  const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  it("R1 short of the view, this page's answer (DIRT 60m extended: 5 rows): shown at the bound", async () => {
+    rep()
+    const { result } = switchTo('DIRT')
+    await wait(REPORTED_HOLD_MAX_MS - 60)
+    expect(result.current, 'NON-VACUITY: a short copy is not shown at once').toBe('A')
+    await wait(120)
+    expect(result.current, 'held to the 4 s hang guard').toBe('DIRT')
+  })
+  it("R2 covering the view, only the session's opening bar missing (behind:open, 04:00:29 ET): shown at the bound", async () => {
+    rep({ prepared: 'updating', shows: false, rows: 1005, why: 'open' })
+    const { result } = switchTo('MOG-B')
+    await wait(REPORTED_HOLD_MAX_MS - 60)
+    expect(result.current).toBe('A')
+    await wait(120)
+    expect(result.current, 'held to the 4 s hang guard').toBe('MOG-B')
+  })
+  it('R3 CONTROL a refusal that may mean wrong or missing rows: held to the hang guard', async () => {
+    const cases = [
+      { shows: true, why: 'reread' }, { shows: false, why: 'reread' }, { shows: false, why: 'gap' }, { shows: false, why: 'no-proof' },
+      { shows: false, why: 'proof-short' }, { shows: false, why: 'active' }, { shows: false, why: 'printing' }, { shows: false, why: 'unanswered' },
+    ]
+    for (const over of cases) {
+      rep(over)
+      const h = switchTo('ZTEK')
+      await wait(HANDOFF_HANG_MS - 200)
+      expect(h.result.current, JSON.stringify(over)).toBe('A')
+      h.unmount()
+    }
+  })
+  it("R4 CONTROL not this page's answer (a saved, lake or device copy): held", async () => {
+    rep({ answered: false })
+    const { result } = switchTo('DIRT')
+    await wait(HANDOFF_HANG_MS - 200)
+    expect(result.current).toBe('A')
+  })
+  it('R5 CONTROL the prepare has not reported: held', async () => {
+    rep({ prepared: null })
+    const { result } = switchTo('DIRT')
+    await wait(HANDOFF_HANG_MS - 200)
+    expect(result.current).toBe('A')
   })
 })

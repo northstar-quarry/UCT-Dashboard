@@ -306,6 +306,12 @@ export const LAKE_JOIN_WAIT_MS = 550
 export const DEEP_JOIN_WAIT_MS = 380
 /** (2026-12-10) The most older windows a prepare asks for a view wider than its rows (`_olderForView`). */
 export const OLDER_READS_MAX = 8
+/** ⛔ (2026-12-14, the extended-hours sweep of 12-14: XLPM 5m, JHMC 15m, ZCBG 15m held to the 4 s hang guard with the prepare
+ *  still on its older windows, `wait=older:3578-3971`) THE LONGEST A PREPARE WAITS FOR ITS OLDER WINDOWS, counted from the
+ *  prepare's start (`_olderForView`): past it the prepare reports on the rows held, and the window still out lands behind the
+ *  view's left edge when it comes (the switch's own bound, useSymbolHandoff REPORTED_HOLD_MAX_MS, decides what is shown). A
+ *  wide view covered in a few windows reports inside it, as before (prefetch.olderForView O1). */
+export const OLDER_WAIT_MAX_MS = 1000
 /** The edge warm of a list (edgeWarmList): the chart timeframes that warm (the chart's own, then 60m,
  *  the deepest and slowest cold), the rows per list, the keys per page (each ~1 index GET + 2-23 HEADs),
  *  and how long after the latest list it starts. */
@@ -1625,9 +1631,14 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
     if (key) errWhy.delete(key)
     let out
+    const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
       out = await _prepareForDisplay(sym, tf, opts)
-      if (key && out !== 'error' && out !== 'nodata' && out !== 'hang') await _on(key, 'older', _olderForView(key, opts))
+      if (key && out !== 'error' && out !== 'nodata' && out !== 'hang') {
+        const left = until - Date.now()
+        const older = _olderForView(key, { ...opts, until }).catch(() => {})   // (one left running past the bound is nobody's wait)
+        if (left > 0) await _on(key, 'older', _raced(older, left))
+      }
     } finally { if (key) waits.delete(key) }   // (its report: no await left)
     if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
     return out
@@ -1642,18 +1653,23 @@ export function createPrefetch(o = {}) {
    * asked, the chart's own scroll-back (the lake, else the server's window, joined by its rules), until the view is
    * covered, there are none, or OLDER_READS_MAX. The switch's own watch commits the moment they cover it.
    */
-  async function _olderForView(key, { signal = null, showExtended, need = 0 } = {}) {
+  async function _olderForView(key, { signal = null, showExtended, need = 0, until = Infinity } = {}) {
     const p = parseKey(key)
     if (!(need > 0) || !p || p.window || !isIntradayTf(p.tf)) return
     const st = S()
-    for (let i = 0; i < OLDER_READS_MAX && !signal?.aborted; i++) {
+    // (`until`, OLDER_WAIT_MAX_MS: past it the prepare has reported, and no further window is asked for it; the chart's own
+    // scroll-back asks the rest once it is shown)
+    for (let i = 0; i < OLDER_READS_MAX && !signal?.aborted && Date.now() < until; i++) {
       if (_viewRows(st.peek(key), key, extOf(showExtended), need) >= need || _wholeSeries(key) || st.nothingOlder?.(key)) return
       // (a lake load still out, whoever began it: waited for, and no longer a quiet one's)
       if (st.lakeLoading?.(key)) { try { await st.lakeSeed?.(key, { awaited: true }) } catch { /* it failed: asked below */ } continue }
       let res = null
       try { res = await st.scrollBack?.(key, { priority: 'visible' }) } catch { res = null }
-      if (res?.filling) await new Promise((resolve) => setTimer(resolve, Math.min(res.retryAfterMs || 1000, 1000)))   // (the server still reads it)
-      else if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
+      // ⛔ (2026-12-14) A WINDOW THE SERVER IS STILL FETCHING (`filling`: its vendor fill, Retry-After 3 s) IS NOT WAITED FOR. The
+      // loop slept up to a second a round and asked again, up to OLDER_READS_MAX rounds: up to ~8 s, past the 4 s hang guard
+      // (the 12-14 sweep's `wait=older` hangs, see OLDER_WAIT_MAX_MS). The shown chart's own scroll-back asks it again.
+      if (res?.filling) return
+      if (!res?.aborted && !(res?.added > 0)) return   // (aborted: the layer that had the key left it; asked again)
     }
   }
 

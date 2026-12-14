@@ -6,9 +6,12 @@
 //   O3 the server has nothing older: one look, then the report; never a loop
 //   O4 left meanwhile: nothing more is asked
 //   O5 CONTROL a view the answer covers, a prepare naming no need, a date chart: not one window
+// (2026-12-14, the extended-hours sweep of 12-14: XLPM 5m, JHMC 15m, ZCBG 15m held to the 4 s hang guard, `wait=older:3578-3971`)
+//   O6 (red first) a window the server is still fetching (`filling`): reported on its answer, never slept on and asked again
+//   O7 (red first) a window that answers late: reported at OLDER_WAIT_MAX_MS from the prepare's start; nothing more is asked
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch, OLDER_READS_MAX } from './prefetch'
+import { createPrefetch, OLDER_READS_MAX, OLDER_WAIT_MAX_MS } from './prefetch'
 import { keyOf } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -37,7 +40,7 @@ beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystem
 afterEach(() => { vi.useRealTimers() })
 
 /** The server holds `held` rows; `tail`: how many its first answer carries. */
-function boot({ held = 12000, tail = 1152 } = {}) {
+function boot({ held = 12000, tail = 1152, windowMs = 40, filling = false } = {}) {
   const ALL = rowsOf(held)
   const windows = []
   const request = vi.fn((url) => new Promise((resolve) => {
@@ -47,10 +50,12 @@ function boot({ held = 12000, tail = 1152 } = {}) {
     if (to) windows.push(u)
     const end = to ? Date.parse(`${decodeURIComponent(to).slice(0, 10)}T00:00:00Z`) / 1000 + 86400 + 5 * 3600 : Infinity
     const src = ALL.filter((b) => b.t < end)
+    // (`filling`: the server's `to-filling` answer, bars_fetch _to_window_filling_response: the rows it holds, none older)
     setTimeout(() => resolve({
-      ticker: 'WIDE', tf: '15', bars: src.slice(-(to ? bars : Math.min(bars, tail))), contract: 1, grid: 'eth-clock', session: 'rth',
+      ticker: 'WIDE', tf: '15', bars: to && filling ? [] : src.slice(-(to ? bars : Math.min(bars, tail))), contract: 1, grid: 'eth-clock', session: 'rth',
       cache_key: 'b1:WIDE:15:eth-clock', series_rev: 9000, history_rev: 1, verified_through: CLOSE, complete_through: CLOSE, tail_status: 'verified', developing: null,
-    }), 40)
+      ...(to && filling ? { filling: true, short: true, window_complete: false } : {}),
+    }), to ? windowMs : 40)
   }))
   const store = createBarStore({
     request, device: null, history: { olderBars: vi.fn(async () => { throw new Error('the lake failed') }), prime: vi.fn(), hasSymbol: vi.fn(async () => true) },
@@ -111,5 +116,34 @@ describe('a prepare whose view is wider than its first page', () => {
       expect(older, JSON.stringify(opts)).toEqual([])
       w.store.dispose?.()
     }
+  })
+})
+
+describe('a prepare never waits seconds on its older windows (2026-12-14)', () => {
+  const reportAt = async (w, opts, maxMs = 6000) => {
+    const state = settled(w.pf.prepareForDisplay('WIDE', '15', opts))
+    let ms = 0
+    for (; ms < maxMs && state() === 'PENDING'; ms += 20) await vi.advanceTimersByTimeAsync(20)
+    return { state: state(), ms }
+  }
+  it('O6 a window still filling: reported on its answer, not slept on and asked again', async () => {
+    const w = boot({ filling: true })
+    const r = await reportAt(w, { need: 6851 })
+    expect(r.state).toBe('current')
+    expect(w.windows.length, 'NON-VACUITY: the window was asked').toBe(1)
+    expect(r.ms, 'slept on the vendor fill (up to OLDER_READS_MAX rounds)').toBeLessThan(400)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(w.windows.length, 'asked again by the prepare').toBe(1)
+  })
+  it('O7 a window that answers late: reported at OLDER_WAIT_MAX_MS, and no further window is asked', async () => {
+    const w = boot({ windowMs: 3000 })
+    const r = await reportAt(w, { need: 6851 })
+    expect(r.state).toBe('current')
+    expect(w.windows.length, 'NON-VACUITY: the window was asked').toBe(1)
+    expect(r.ms, 'waited for the late window').toBeLessThanOrEqual(OLDER_WAIT_MAX_MS + 40)
+    expect(r.ms, 'NON-VACUITY: it did wait for the window inside the bound').toBeGreaterThanOrEqual(OLDER_WAIT_MAX_MS - 100)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(w.windows.length, 'asked past the bound').toBe(1)
+    expect(w.rows(), 'the late window still lands').toBeGreaterThan(1152)
   })
 })
