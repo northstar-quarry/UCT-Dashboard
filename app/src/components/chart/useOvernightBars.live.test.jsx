@@ -8,7 +8,7 @@ const subs = []
 vi.mock('../../lib/barsStreamManager', () => ({
   subscribe: (sym, tf, cbs) => { const s = { sym, tf, cbs, off: false }; subs.push(s); return () => { s.off = true } },
 }))
-import { useOvernightBars, _resetReads } from './useOvernightBars'
+import { useOvernightBars, _resetReads, warmOvernight } from './useOvernightBars'
 
 const T0 = etUnix('2026-12-09', 22 * 60)            // 22:00 ET, a Wednesday night
 const row = (t, c, v = 100) => ({ t, o: c, h: c, l: c, c, v })
@@ -43,6 +43,44 @@ describe('useOvernightBars', () => {
     await settle(10)
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
     a.unmount(); b.unmount(); c.unmount()
+  })
+
+  // (2026-12-13, live Sunday night) 2 of 12 switches drew the day candles, then the night candles 200-300 ms later: the
+  // overnight read began only when the chart mounted on the new symbol. The typed warm now reads them before Enter.
+  it('a warm before Enter: the chart FIRST render on the symbol already holds the overnight rows, from one read', async () => {
+    answers.push({ bars: [row(T0, 10), row(T0 + 300, 11)], live: true, poll_s: 8 })
+    warmOvernight('warm1', '5')                         // the typed text, as the search tells it
+    await settle(0)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(String(globalThis.fetch.mock.calls[0][0])).toContain('/api/overnight-bars/WARM1?tf=5&sessions=20')
+    const h = renderHook(() => useOvernightBars({ sym: 'WARM1', minutes: 15, on: true }))
+    expect(h.result.current.rows.map((r) => r.t)).toEqual([T0])        // bucketed to 15m on the very first render
+    h.unmount()
+  })
+
+  it('a warm still in flight at Enter is joined, not asked again; a 1m chart warms the 1m series', async () => {
+    let release
+    globalThis.fetch = vi.fn(() => new Promise((r) => { release = r }))
+    warmOvernight('WARM2', '1')
+    expect(String(globalThis.fetch.mock.calls[0][0])).toContain('tf=1&sessions=3')
+    const h = renderHook(() => useOvernightBars({ sym: 'WARM2', minutes: 1, on: true }))
+    await settle(0)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    release({ ok: true, json: async () => ({ bars: [row(T0, 10)], live: true, poll_s: 8 }) })
+    await settle(10)
+    expect(h.result.current.rows.map((r) => r.t)).toEqual([T0])
+    h.unmount()
+  })
+
+  it('a warm reads nothing for D/W/M, a bad name, or a symbol already held', async () => {
+    answers.push({ bars: [row(T0, 10)], live: true, poll_s: 8 })
+    warmOvernight('WARM3', 'D'); warmOvernight('WARM3', 'W'); warmOvernight('', '5'); warmOvernight('$IDX:SPX', '5')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    warmOvernight('WARM3', '5'); await settle(0)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    await settle(9_000)                                 // past the shared read's age: a second warm still asks nothing
+    warmOvernight('WARM3', '5'); await settle(0)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
   it('a failed first read is asked again within seconds, not a minute', async () => {
