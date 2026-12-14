@@ -143,8 +143,9 @@ describe('the list lanes ask it too, while a session runs', () => {
   // bucket behind the clock once 10:05 has passed.
   async function heldThenRolled(w, sym) {
     const key = w.keyOf({ sym, tf: '5' })
-    await w.pf.prefetch([key], { priority: 'urgent' })
+    const first = w.pf.prefetch([key], { priority: 'urgent' })
     await w.server.drain()
+    await first
     expect(syms(w.server.calls, '5')).toEqual([sym])
     vi.setSystemTime(NOW + (4 * 60 + 10) * 1000)    // 10:06:30
   }
