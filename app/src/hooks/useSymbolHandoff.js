@@ -484,6 +484,17 @@ function primeDeviceFor(sym, tf, sess) {
   try { return storePrefetch.deviceWarm(sym, intraday ? fetchTf(tf) : tf, intraday ? sess : {}) } catch { return undefined }
 }
 
+/** ⭐ (2026-12-14) ASK THIS CHART'S SWITCH TAIL for `sym` now, ahead of its switch (handoffGroups tailGroup: a typed text
+ *  that IS a ticker), on the intraday key its prepare will read (a custom timeframe's base key; its session; never a
+ *  window at a date). prefetch.tailAhead decides: a copy behind the clock, in a running session. Store on only (the
+ *  legacy source has no store to ask into); with or without the device store. */
+function tailAheadFor(sym, tf, sess) {
+  if (!BARSTORE || !sym || !tf || /^ECON:/i.test(String(sym)) || sess?.viewWindow) return undefined
+  const base = String(fetchTf(String(tf)))
+  if (!INTRADAY.has(base)) return undefined
+  try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: 'typed' }) } catch { return undefined }
+}
+
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
  *  every POLL_MS; null under the legacy source (no store to watch: the caller polls). */
 // ⛔ DEVICE STORE ON ONLY (2026-11-21, to ship in the chart train): with the device store off, every waiter keeps
@@ -575,6 +586,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       key: member,
       tf: () => viewRef.current.tf,
       prime: (sym) => primeRef.current(sym),
+      tailAhead: (sym) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf)),
       canShowNow: (sym, settleNow) => {
         const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }

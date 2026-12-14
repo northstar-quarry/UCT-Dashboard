@@ -7,7 +7,8 @@ import { render, screen, fireEvent, within, cleanup } from '@testing-library/rea
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch, { EXACT_PREFIX_SETTLE_MS } from './SymbolSearch'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
-const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && Object.keys(c[1]).length === 1 && 'originGate' in c[1] ? [c[0]] : c))
+// (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && 'originGate' in c[1] && Object.keys(c[1]).every((k) => k === 'originGate' || k === 'exact') ? [c[0]] : c))
 
 
 // The open dialog fires a `/api/breadth-symbols` prefetch regardless of query;
@@ -271,6 +272,18 @@ test('universe: a ticker typed to its last key is told at once, a ticker prefix 
   expect(told(onTypedIntent)).toEqual([['GOOG']])
   fireEvent.change(input, { target: { value: 'GOOGL' } }); await wait(5)
   expect(told(onTypedIntent)).toEqual([['GOOG'], ['GOOGL']])   // nothing longer: at once
+})
+
+// ⭐ (2026-12-14) THE TEXT THAT IS THE TICKER TOLD IS MARKED `exact` (ChartPane asks the switch tails at once: prefetch
+// tailAhead); a completion of a half-typed text (NVD -> NVDA) never is.
+test('universe: an exact ticker is told `exact`, a unique completion of a half-typed text is not', async () => {
+  const onTypedIntent = vi.fn()
+  const input = await openWithUniverse(onTypedIntent)
+  fireEvent.change(input, { target: { value: 'nvd' } }); await wait(20)
+  expect(onTypedIntent.mock.calls.map((c) => [c[0], c[1]?.exact])).toEqual([['NVDA', undefined]])
+  fireEvent.change(input, { target: { value: 'GOOG' } }); await wait(5)
+  fireEvent.change(input, { target: { value: 'GOOGL' } }); await wait(5)
+  expect(onTypedIntent.mock.calls.map((c) => [c[0], c[1]?.exact])).toEqual([['NVDA', undefined], ['GOOG', true], ['GOOGL', true]])
 })
 
 // ⭐ (2026-11-28, cold-arch 3.3 item 2, supersedes review of #2938 T2) EVERY KEYSTROKE THAT SPELLS A KNOWN TICKER IS TOLD:

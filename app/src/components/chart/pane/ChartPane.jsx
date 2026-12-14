@@ -80,7 +80,7 @@ import { BARSTORE } from '../barStoreSwitch'
 import { publishTypedNext, typedNextFor } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -224,6 +224,8 @@ const SHIFT_F = chordById('SHIFT_F')
  *                          renders a static label (trade drawer, drill modal)
  *   onTypedIntent          (sym) => void, optional: told the settled typed text beside the
  *                          chart's own typed warm (ChartWidget: the linked group's device reads)
+ *   onTypedTail            (sym) => void, optional: told a typed text that IS a ticker, at once
+ *                          (ChartWidget: the linked group's switch tails, prefetch.tailAhead)
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
@@ -278,6 +280,7 @@ function ChartPane({
   tf,
   onSymbolChange = null,
   onTypedIntent = null,
+  onTypedTail = null,
   typedIntentTfs = null,
   onTfChange = null,
   onTfIntent = null,
@@ -1371,9 +1374,30 @@ function ChartPane({
     hostToldRef.current = { s: u, center: symRef.current, at: Date.now() }
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
   }, [])
+  // ⭐⭐ (2026-12-14, the live pre-market sweep 08:05-08:30 ET: 81 of 89 typed switches over 60 ms, each racing its own
+  // `since=` tail) THE SWITCH TAILS LEAVE WHEN THE TEXT IS A TICKER: this chart's key and, through the host (ChartWidget
+  // onTypedTail), every linked chart's, without waiting for the origin gate (prefetch.tailAhead: a copy behind the clock
+  // only, in a running session; the prepare at Enter joins the request or finds its answer held). Told by the exact lanes
+  // only (SymbolSearch `meta.exact`, onTypedExact), never for a completion of a half-typed text; a newer text abandons
+  // the older one's tails. Nothing at a member date (a window key), nothing for the legacy source.
+  const hostTypedTailRef = useRef(onTypedTail)
+  hostTypedTailRef.current = onTypedTail
+  const tailTfRef = useRef(effectiveTf)
+  tailTfRef.current = effectiveTf
+  const tailExact = useCallback((s) => {
+    if (!BARSTORE || !s) return
+    const tf = tailTfRef.current
+    try {
+      if (!_typedViewWindow(paintMemberRef.current, tf)) Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: 'typed' })).catch(() => {})
+    } catch { /* a warm never breaks search */ }
+    try { hostTypedTailRef.current?.(s) } catch { /* a warm never breaks search */ }
+  }, [])
+  const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
+  // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)
   const handleTypedIntent = useCallback((s, meta) => {
     const originGate = meta && meta.originGate ? meta.originGate : null
+    const exact = !!meta && meta.exact === true
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
     const cur = typedNextRef.current
@@ -1381,7 +1405,9 @@ function ChartPane({
     if (typedU) typedTextRef.current = { top: typedU, at: Date.now() }
     // (review of #2979) ...on the same timeframe: a re-type after a timeframe change is a new key, warmed again
     // (2026-12-11) ...for the same text: a text typed through and back carries a new origin gate
-    if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && cur.gate === originGate && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
+    // (2026-12-14) ...the intent told first (the candidate pool's top, the same text and gate) was not marked exact: the tails
+    // still leave now
+    if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && cur.gate === originGate && Date.now() - cur.at < TYPED_INTENT_SAME_MS) { if (exact) tailExact(s); return }
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
     let cover = 0
     // (date-flip item 3) at a member date a D/W/M view needs the rows back through the date (paintLog viewNeed with the
@@ -1392,6 +1418,8 @@ function ChartPane({
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
     if (BARSTORE && overnightOnRef.current) warmOvernight(s, effectiveTf)
     tellHost(s)
+    // (after the chart's own warm and the host's device reads: their reads of the keys are the ones the tails wait for)
+    if (exact) tailExact(s)
     if (!BARSTORE) return
     // ⭐ (2026-12-09, members' field data: `daily-hold` 2 of 24 within 60 ms) A D/W/M CHART RUNS ENTER'S OWN PREPARE NOW, for
     // the same text, at the view's cover and on Enter's key (the handoff names no session for D/W/M): Enter then finds answered rows covering the view and the deep join settled, and
@@ -1466,7 +1494,7 @@ function ChartPane({
       }
       return storeLakeJoined(s, effectiveTf).then(() => { if (live()) nameHeld(() => publishTypedNext(center, s)) })
     }).catch(() => {})
-  }, [effectiveTf, tellHost])
+  }, [effectiveTf, tellHost, tailExact])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a
   // paste, the text's likeliest completions (SymbolSearch onTypedCandidates, lib/tickerUniverse rankedCompletions). All
   // of them are warmed (data/barStore/prefetch warmTypedCandidates: each its own abort; a list that drops one aborts it),
@@ -1786,7 +1814,7 @@ function ChartPane({
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
           onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
-          onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? tellHost : null}
+          onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}
