@@ -152,3 +152,12 @@ def test_the_field_key_moves_when_a_field_is_added_removed_or_re_pointed():
     reworded = copy.deepcopy(CATALOG)
     reworded["families"]["financial"]["fields"]["UCT_LATEST_EARNINGS_DAYS_SINCE"]["disclosure"] += " (reworded)"
     assert pf.fields_key(reworded) == base, "a disclosure edit is not a new field map"
+
+
+def test_a_change_in_how_values_are_made_retires_every_held_copy(monkeypatch):
+    """⭐⭐ (2026-12-14) the ATM IV became percent and production served the old fractions for hours: a copy's stamp now
+    holds FIELD_VALUES_VERSION, so bumping it changes the key with no field added, removed or re-pointed."""
+    from api.services import pine_financial as pf
+    before = pf.fields_key()
+    monkeypatch.setattr(pf, "FIELD_VALUES_VERSION", pf.FIELD_VALUES_VERSION + 1)
+    assert pf.fields_key() != before
