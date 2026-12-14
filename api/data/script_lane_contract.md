@@ -64,7 +64,7 @@ More output types, each drawn by the chart:
   this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
-- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
+- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#2962ff' }`. Paint in colours the candles do not already use (blue, orange, purple, yellow), never the chart's own up / down green and red (`#26a69a`, `#ef5350`, `#089981`, `#f23645`): a candle painted the colour it already has looks unpainted. Colours the member names are theirs.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
 - A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
 - A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
@@ -86,6 +86,7 @@ More output types, each drawn by the chart:
 `pane` is where the indicator draws by default: its outputs AND its drawings (labels, boxes, lines, tables), on that
 pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the candles
 belong on `'price'`; an oscillator (RSI, a 0 to 100 reading) belongs in `'own'`, a pane below, on its own scale.
+ANOTHER SYMBOL ON THE CANDLES is on another price scale (an ETF at 70 beside a stock at 400), so rebase it to meet the chart's close at an anchor NEAR THE END: the bar `bar.index === bar.count - 252` (about a year; a `date` setting when the member names a start), factor = `bar.close` / its close on that bar, and nothing drawn before the anchor. A factor fixed on the first loaded bar (years back) drifts far from today's price, so the line sits off the visible scale and the member sees nothing. For the whole history, draw the ratio or the percent change in its own pane instead.
 
 ONE OUTPUT CAN NAME ITS OWN PANE, so ONE indicator builds a request that needs both (TradingView's `force_overlay`):
 `pane: 'price'` on an output draws it on the candles, `pane: 'own'` in the indicator's pane below, and `'own2'`,
