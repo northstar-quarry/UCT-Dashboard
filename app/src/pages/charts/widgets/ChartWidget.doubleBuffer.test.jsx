@@ -36,6 +36,11 @@
 //      the next quiet moment (`promptChange`), and the arrow that follows flips to it, on the store's bars
 //   W21 (2026-12-11) a typed ticker named before Enter (the typed lanes: its held copy paints) moves the hidden layer off the
 //      row ahead, and Enter on it flips to that very layer
+//   W22 (2026-12-14, the flip floor) on the /charts header (the widget chrome), with funds that have a leveraged family:
+//      a flip renders NEITHER layer's pane (each layer carries its own symbol's menu rows, ChartWidget `layerActions`) and
+//      mounts or unmounts none of their controls; a leverage pick from the front's menu switches the front pane
+//   W22b a holdings panel open on the front closes in the commit of the flip that hides it; the Agent's door is the
+//      front layer's control, before and after
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -163,10 +168,43 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false
 // (review of #2947, H2) the date's window warm the widget asks for (components/chart/useDateWindowWarm.js has its rails)
 const dateWarms = vi.hoisted(() => [])
 vi.mock('../../../components/chart/useDateWindowWarm', () => ({ useDateWindowWarm: (a) => { dateWarms.push(a) } }))
+// (W22) every pane memo answer while `on`, with the props that made it render; the funds and families the test names; the
+// symbol menu's two controls, counted and addressable by symbol
+const paneMemo = vi.hoisted(() => ({ on: false, calls: [] }))
+vi.mock('../../../components/chart/pane/samePaneProps', async (orig) => {
+  const m = await orig()
+  const changed = (a, b) => Object.keys(b).filter((k) => !Object.is(a[k], b[k]) && !((k === 'stockChartProps' || k === 'slots') && m.sameStructure(a[k], b[k], 1)))
+  return { ...m, samePaneProps: (a, b) => { const r = m.samePaneProps(a, b); if (paneMemo.on) paneMemo.calls.push({ r, sym: b.sym, changed: r ? [] : changed(a, b) }); return r } }
+})
+const acts = vi.hoisted(() => ({ funds: new Set(), lev: new Set(), mounts: 0, unmounts: 0, doors: {} }))
+vi.mock('../../../hooks/useEtfSymbols', async (orig) => ({ ...(await orig()), default: () => ({ isEtf: (s) => acts.funds.has(String(s)) }) }))
+vi.mock('../../../components/chart/restedReaders', async (orig) => ({ ...(await orig()), useChartSingleStockEtfs: (s) => ({ family: null, hasFamily: !!s && acts.lev.has(String(s)) }) }))
+vi.mock('../../../lib/symbolResourceWarm', async (orig) => ({ ...(await orig()), useSymbolResource: () => {} }))
+vi.mock('./LeverageInverseControl', async () => {
+  const { useLayoutEffect } = await import('react')
+  return { default: ({ sym, onSelect }) => {
+    useLayoutEffect(() => { acts.mounts += 1; return () => { acts.unmounts += 1 } }, [])
+    if (!acts.lev.has(String(sym))) return null   // (as the control: nothing without a family)
+    return <button type="button" data-testid={`lev-${sym}`} onClick={() => onSelect?.('CCC')}>lev {sym}</button>
+  } }
+})
+vi.mock('./ViewHoldingsControl', async () => {
+  const { useLayoutEffect, useState } = await import('react')
+  return { default: ({ sym, doorRef }) => {
+    const [open, setOpen] = useState(false)
+    const door = { holdable: true, open, symbol: sym, set: (v) => setOpen(!!v) }
+    if (doorRef) doorRef.current = door
+    acts.doors[sym] = door
+    useLayoutEffect(() => { acts.mounts += 1; return () => { acts.unmounts += 1 } }, [])
+    if (!acts.funds.has(String(sym))) return null   // (as the control: nothing for a stock)
+    return <span data-testid={`holdings-${sym}`} data-open={open ? '1' : '0'}>holdings {sym}</span>
+  } }
+})
 
 
 import ChartWidget from './ChartWidget'
 import { BoardChartsContext } from '../boardCharts'
+import { WidgetChromeContext } from '../widgetChromeContext'
 import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 import { createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
@@ -183,7 +221,8 @@ let setGroup = null
 const DOORS = Object.freeze({ stepReplayTo: () => {}, setReplayPlayId: () => {}, setReplaySpeed: () => {}, exitReplay: () => {}, startReplayAt: () => {},
   replayPlayId: null, replaySpeed: 1 })
 let wrapStore = null
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null }) {
+const CHROME = Object.freeze({ left: <span>dot</span>, right: <span>controls</span>, dragHandleClass: 'charts-widget-drag-handle' })
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null, chrome = false }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
@@ -215,6 +254,7 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
             </Profiler>
           </BoardVisibilityContext.Provider>
         ) : many ? (<BoardChartsContext.Provider value={counted ? (count ?? many) : null}>{Array.from({ length: many }, (_, i) => <ChartWidget key={i} color="A" opts={{ tf: 'D' }} />)}</BoardChartsContext.Provider>)
+          : chrome ? (<WidgetChromeContext.Provider value={CHROME}><ChartWidget color="A" opts={{ tf }} /></WidgetChromeContext.Provider>)
           : (<><ChartWidget color="A" opts={{ tf }} />{second ? <ChartWidget color="A" opts={{ tf: 'W' }} /> : null}</>)}
       </WorkspaceContext.Provider>
     </MemoryRouter>
@@ -250,6 +290,8 @@ beforeEach(() => {
   renders.meta = null
   renders.reports.length = 0
   renders.joined.clear()
+  paneMemo.on = false; paneMemo.calls.length = 0
+  acts.funds = new Set(); acts.lev = new Set(); acts.mounts = 0; acts.unmounts = 0; acts.doors = {}
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
@@ -848,4 +890,43 @@ test('W14 (lane C, PR 2.1) no list: the hidden layer is AAA at W; pressing W sho
   expect(layer('front')).toBe(shadowEl)                     // the very layer, now shown
   expect(dbm.doubleBufferStats().flips, JSON.stringify(dbm.doubleBufferStats().why)).toBe(1)
   expect(tfsOf().filter((t) => t === 'W').length, 'the flip rendered the W chart again').toBe(wRenders)
+})
+
+// ⚡⚡ (2026-12-14, the flip floor; slow-PC CPU profiles run v2p-20261214T0333Z: ChartPane 5.0 ms of the arrow flip's key
+// task at ~4x CPU, four of its five switches funds) the symbol menu's rows were the WIDGET symbol's, on the pane showing it
+test("W22 a flip between funds with leveraged families renders neither layer's pane and mounts none of their controls", async () => {
+  acts.funds = new Set(['AAA', 'BBB', 'CCC']); acts.lev = new Set(['AAA', 'BBB', 'CCC'])
+  render(<Wrap chrome />)
+  await settle()
+  const shadowEl = layer('shadow')
+  expect(symIn(shadowEl)).toBe('BBB')
+  expect(acts.mounts, 'NON-VACUITY: the front layer carries its menu rows').toBeGreaterThan(0)
+  const mounts = acts.mounts, unmounts = acts.unmounts
+  paneMemo.calls.length = 0
+  paneMemo.on = true
+  act(() => { setGroup('BBB') })
+  paneMemo.on = false
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  expect(layer('front')).toBe(shadowEl)
+  expect(paneMemo.calls.length, 'NON-VACUITY: the press rendered the widget (its panes were asked)').toBeGreaterThan(0)
+  expect(paneMemo.calls.filter((c) => !c.r).map((c) => `${c.sym}: ${c.changed.join(',')}`), 'the flip rendered a pane').toEqual([])
+  expect([acts.mounts - mounts, acts.unmounts - unmounts], 'the flip mounted or unmounted menu controls').toEqual([0, 0])
+  // each layer's menu rows are its own symbol's, and a pick from the front's asks the group for the picked symbol
+  expect(document.querySelector('[data-testid="lev-BBB"]'), "the front's menu holds its symbol's rows").not.toBe(null)
+  act(() => { fireEvent.click(document.querySelector('[data-testid="lev-BBB"]')) })
+  expect(wrapStore.get().A).toBe('CCC')
+})
+
+test('W22b a holdings panel open on the front closes in the flip that hides it; the door is the front layer\'s', async () => {
+  acts.funds = new Set(['AAA', 'BBB', 'CCC'])
+  render(<Wrap chrome />)
+  await settle()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  act(() => { acts.doors.AAA.set(true) })
+  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open'), 'NON-VACUITY: open').toBe('1')
+  act(() => { setGroup('BBB') })
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open'), 'the panel stayed open on the layer the flip hid').toBe('0')
+  expect(document.querySelector('[data-testid="holdings-BBB"]').getAttribute('data-open')).toBe('0')
 })

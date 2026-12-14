@@ -107,6 +107,22 @@ const MEMBER_VIEW_REST_MS = 150
 // the double buffer's layer slots: the front and one hidden layer
 const DB_SLOTS = [0, 1]
 
+// ⚡ (2026-12-14, the flip floor) THE WARMS A SYMBOL CHANGE ENDS ARE ABORTED AFTER THE PAINT, NOT IN THE PRESS.
+// A symbol press's passive effects run inside the key's task (a discrete update flushes them in its commit), and an
+// abort is not free: its listeners drop queued asks (barStore historyFeed), and an aborted in-flight ask settles, which
+// frees its history-lake lane, which STARTS THE NEXT QUEUED REQUEST (lane _pump -> fetch) in the same task. Measured in
+// the slow-PC CPU profiles (run v2p-20261214T0333Z, arrow flips at ~4x CPU): the tail warm's abort 1.9 ms in the key
+// task, the lane's settle-and-start after it 2.2 ms, between the key and the pixels, drawing nothing.
+// Nothing is asked under these signals any more once the effect is gone (`alive` false, timers cleared at once), so the
+// abort only takes back what is queued or in flight: a frame later (utils/afterPaint: at once on a hidden page, never
+// later than its backstop), and nothing on screen differs. `now`: the widget went (no press is waiting on a paint).
+function abortAfterPaint(ctl, now = false) {
+  if (!ctl || ctl.signal?.aborted) return
+  const abort = () => { try { ctl.abort() } catch { /* gone */ } }
+  if (now) abort()
+  else afterPaint(abort)
+}
+
 // The chart capture (symbol, tf, visible range, merged settings) is built by ONE
 // shared builder, also used by the touch shell's Tools sheet (MobileChartsApp).
 
@@ -280,14 +296,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // pane owns): a synthetic index has no leveraged/inverse family, so that
   // control is hidden for one.
   const isThemeIndex = typeof sym === 'string' && sym.startsWith('$IDX:')
-  // Which context actions this symbol has — the chart widget's symbol menu (▾) rows.
-  // SWR / the module cache dedupe these with the controls' own lookups.
-  const { hasFamily: symHasLeverage } = useSingleStockEtfs(widgetChrome && !isThemeIndex ? sym : null)
+  // Which context actions this symbol has — the chart widget's symbol menu (▾) rows: read PER LAYER, for the layer's own
+  // symbol (`layerActions`, below the double buffer). SWR / the module cache dedupe these with the controls' own lookups.
   // ...and the rows a member is about to reach have theirs asked for ahead (the control
   // appeared 0.85 s after the candles at the median on production, 2026-11-13).
   useSymbolResource(widgetChrome && !isThemeIndex ? singleStockEtfsKey : null, singleStockEtfsFetcher)
   const { isEtf } = useEtfSymbols()
-  const symIsFund = !!sym && (isEtf(sym) || String(sym).startsWith('$IDX:'))
 
   // Replay Mode: the moment a cutoff is set, warm every intraday timeframe for THIS chart's
   // symbol at that date in the background, so switching to 5m/1m is instant (the backend
@@ -495,9 +509,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const dated = !!anchorKey
   // the intraday tails' warm, per symbol (below): aborted when the symbol changes or the widget unmounts, never by a press
   const tailCtlRef = useRef({ sym: null, ctl: null })
+  // (declared first: on unmount its cleanup runs before the two below) a widget that GOES aborts at once (abortAfterPaint)
+  const goneRef = useRef(false)
+  useEffect(() => { goneRef.current = false; return () => { goneRef.current = true } }, [])
   useEffect(() => () => {
     const tc = tailCtlRef.current
-    try { tc.ctl?.abort() } catch { /* gone */ }
+    abortAfterPaint(tc.ctl, goneRef.current)
     tc.sym = null; tc.ctl = null
   }, [sym])
   useEffect(() => {
@@ -570,7 +587,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     }
     timer = setTimeout(dwell, TF_DWELL_MS)
     return () => {
-      alive = false; clearTimeout(timer); clearTimeout(depthTimer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
+      alive = false; clearTimeout(timer); clearTimeout(depthTimer); cancelPaintWait?.(); abortAfterPaint(ctl, goneRef.current)
       try { offShown?.() } catch { /* gone */ } offShown = null
       if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
     }
@@ -1007,12 +1024,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     pane: paneRef.current, symbol: symRef.current, tf: tfRef.current, settings: chartCsRef.current,
   }), [])
 
-  // the View Holdings button (an ETF or a UCT index): its toggle, read back from whether its panel is open
-  const holdingsRef = useRef(null)
+  // the View Holdings button (an ETF or a UCT index): its toggle, read back from whether its panel is open. Each layer has
+  // its own control (and door): the Agent's is the FRONT layer's (`holdingsAtRef`, set below the double buffer)
+  const [layerHoldingsRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
+  const holdingsAtRef = useRef(0)
   useWidgetDoor(() => ({
     capture: () => ({ kind: 'chart', capture: buildJournalCapture() }),
-    read: () => { const h = holdingsRef.current; return h && (h.holdable || h.open) ? { holdingsOpen: !!h.open } : {} },
-    write: (key, v) => { if (key === 'holdingsOpen') holdingsRef.current?.set?.(v) },
+    read: () => { const h = layerHoldingsRefs[holdingsAtRef.current]?.current; return h && (h.holdable || h.open) ? { holdingsOpen: !!h.open } : {} },
+    write: (key, v) => { if (key === 'holdingsOpen') layerHoldingsRefs[holdingsAtRef.current]?.current?.set?.(v) },
   }))
 
   const handleSendToJournal = useCallback(async () => {
@@ -1091,14 +1110,17 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     openAskAi()
   }, [openAskAi, closeCtx])
 
-  // Leverage (Stock / 2x up / 2x down) + ETF holdings, at the right of the timeframe row.
-  // The /charts integrated header shows only the holdings button (see tfBarRight).
-  const symbolActionsEl = (
+  // Leverage (Stock / 2x up / 2x down) + ETF holdings, at the right of the timeframe row, for layer `ai`'s own symbol
+  // (`layerActions` below). The /charts integrated header shows only the holdings button (see tfBarRight).
+  // (a pick switches the FRONT pane: paneRef is the front's; one function for the widget's life, so a render hands the
+  // pane no new prop for it)
+  const [pickLeverage] = useState(() => (s) => paneRef.current?.changeSymbol(s))
+  const symbolActionsElFor = (ai) => (
     <>
-    {!isThemeIndex && (
+    {!layerActions[ai].idx && (
       <LeverageInverseControl
-        sym={sym}
-        onSelect={(s) => paneRef.current?.changeSymbol(s)}
+        sym={layerActions[ai].sym}
+        onSelect={pickLeverage}
         themeVars={menuVars}
         /* From master fec7c5e4: the LONG/SHORT headers + factor badges
            follow the chart's candle up/down colors. Carried across the
@@ -1111,7 +1133,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         the fund/index constituents (a thematic index lists the theme's merged
         basket, which tracks the Theme Tracker). ViewHoldingsControl decides
         whether to render based on the symbol. */}
-    <ViewHoldingsControl sym={sym} doorRef={holdingsRef} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+    <ViewHoldingsControl sym={layerActions[ai].sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
     </>
   )
 
@@ -1169,6 +1191,31 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useLayoutEffect(() => {
     if (db.on) paneRef.current = layerInstRef.current[db.front] || null
   }, [db.on, db.front])
+  // ⚡⚡ (2026-12-14, the flip floor) EACH LAYER CARRIES ITS OWN SYMBOL'S ACTIONS (the symbol menu's rows: the leveraged
+  // family, the holdings). They were the WIDGET symbol's, carried only by the pane showing it, so a flip to or from a fund
+  // or a stock with a leveraged family (most of a popular list) changed BOTH layers' `slots`: both panes rendered, the
+  // old front's controls unmounted and the new front's mounted, inside the press's task (the slow-PC CPU profiles, run
+  // v2p-20261214T0333Z: ChartPane 5.0 ms of the arrow flip's key task at ~4x CPU, four of its five switches funds).
+  // A layer's actions now follow its own symbol: made when the layer takes its row (in idle time, for the hidden one) and
+  // untouched by a flip, whose layers keep their symbols. What stays the FRONT's: the leverage pick (paneRef), the Agent's
+  // holdings door (`holdingsAtRef`), and an open holdings panel (closed on the layer a flip hides, as its unmount did).
+  const actionSyms = db.on ? DB_SLOTS.map((i) => db.syms[i] || null) : [sym, null]
+  const famKey = (s) => (widgetChrome && s && !String(s).startsWith('$IDX:') ? s : null)
+  const actionLev = [useSingleStockEtfs(famKey(actionSyms[0])).hasFamily, useSingleStockEtfs(famKey(actionSyms[1])).hasFamily]
+  const layerActions = DB_SLOTS.map((i) => {
+    const s = actionSyms[i]
+    const idx = typeof s === 'string' && s.startsWith('$IDX:')
+    return { sym: s, idx, lev: !!actionLev[i] && !idx, fund: !!s && (idx || isEtf(s)) }
+  })
+  holdingsAtRef.current = db.on ? db.front : 0
+  useLayoutEffect(() => {
+    if (!db.on) return
+    for (const i of DB_SLOTS) {
+      if (i === db.front) continue
+      const h = layerHoldingsRefs[i].current
+      if (h?.open) { try { h.set(false) } catch { /* a control mid-unmount */ } }
+    }
+  }, [db.on, db.front, layerHoldingsRefs])
   // each layer's crosshair: the board's rule (skip our own, nothing while hidden, clear at a hide) on the LAYER's handle,
   // re-made only when that layer's symbol changes (a flip changes neither layer's symbol: no chart re-subscribes)
   const layerSubscribeCrosshair = [
@@ -1227,7 +1274,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useEffect(() => () => {
     if (replayPlayIdRef.current != null && replayPlayIdRef.current === widgetIdRef.current) setReplayPlayId?.(null)
   }, [setReplayPlayId])
-  const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null) => (
+  const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null, ai = layerIdx ?? 0, acts = layerActions[ai]) => (
         <ChartPane
           ref={paneRefArg}
           sym={paneSym}
@@ -1334,25 +1381,25 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // widget's title bar — link dot left, window controls right, drag handle.
             headerLeft: widgetChrome?.left ?? null,
             headerRight: widgetChrome?.right ?? null,
-            // (F4) the symbol menu's actions are the widget symbol's: only the pane showing it carries them
-            symbolActions: widgetChrome && paneSym === sym && (symHasLeverage || symIsFund) ? (
+            // (F4) the symbol menu's actions are the LAYER's own symbol's (`layerActions`, 2026-12-14): a flip changes none
+            symbolActions: widgetChrome && (acts.lev || acts.fund) ? (
               <>
-                {symHasLeverage && !isThemeIndex && (
+                {acts.lev && (
                   <div className={styles.symActRow}>
                     <span className={styles.symActLabel}>Leveraged ETFs</span>
                     <LeverageInverseControl
                       variant="tabs"
-                      sym={sym}
-                      onSelect={(s) => paneRef.current?.changeSymbol(s)}
+                      sym={acts.sym}
+                      onSelect={pickLeverage}
                       themeVars={menuVars}
                       candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }}
                     />
                   </div>
                 )}
-                {symIsFund && (
+                {acts.fund && (
                   <div className={styles.symActRow}>
                     <span className={styles.symActLabel}>Top holdings</span>
-                    <ViewHoldingsControl sym={sym} doorRef={holdingsRef} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+                    <ViewHoldingsControl sym={acts.sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
                   </div>
                 )}
               </>
@@ -1387,7 +1434,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 {/* /charts integrated header (owner 11-11): no leveraged-ETF switcher; the
                     ETF holdings button keeps its seat. Elsewhere: both, unchanged. */}
                 {/* /charts chart widget: leverage + holdings live in the symbol menu (▾). */}
-                {!widgetChrome && symbolActionsEl}
+                {!widgetChrome && symbolActionsElFor(ai)}
                 {/* Add-tab entry point — only when the strip isn't showing yet (0
                     extra tabs). Once a tab exists, the strip's own + button takes over. */}
                 {/* Integrated /charts header (owner 11-11): no New-chart-tab button here. */}

@@ -8,8 +8,13 @@
 //      and a click opens nothing
 //   C3 a pane that is not a chart widget's (no slot asked for) and has no actions renders no caret, as before
 //   C4 (review of #3413, N1) open, then inert, then active again: closed
-import { render, cleanup, fireEvent } from '@testing-library/react'
+//   C5 (2026-12-14, the flip floor) a double-buffered layer keeps its menu through a flip (ChartWidget `layerActions`):
+//      used, then its layer hidden: closed and its rows mounted afresh (what they opened goes with them); never used: a
+//      hide touches nothing
+import { render, cleanup, fireEvent, act } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
 import { vi, test, expect, afterEach } from 'vitest'
+import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
 
 vi.mock('../../StockChart', () => ({ default: () => <div /> }))
 vi.mock('../SymbolSearch', async () => {
@@ -68,6 +73,31 @@ test('C2 the reserved caret is invisible and inert', () => {
 test('C3 no slot asked for and no actions: no caret, as before', () => {
   const { container } = render(pane({ symbolActions: null }))
   expect(caret(container)).toBeNull()
+})
+
+const rowMounts = { n: 0 }
+function Row() {
+  useLayoutEffect(() => { rowMounts.n += 1 }, [])
+  return <div data-testid="lev-row">Leveraged ETFs</div>
+}
+test('C5 used, then its layer hidden: the menu closes and its rows mount afresh; a menu never opened is left alone', () => {
+  const board = createBoardVisibility({ layer: true })
+  const layerVis = createBoardVisibility({ layer: true, parent: board })
+  rowMounts.n = 0
+  const view = render(<BoardVisibilityContext.Provider value={layerVis}>{pane({ symbolActionsSlot: true, symbolActions: <Row /> })}</BoardVisibilityContext.Provider>)
+  expect(rowMounts.n, 'NON-VACUITY: the rows are mounted while the menu is closed').toBe(1)
+  // never opened: a hide and a show (a flip away and back) touch nothing
+  act(() => { layerVis.flip('hidden') })
+  act(() => { layerVis.flip('visible') })
+  expect(rowMounts.n, 'a hide remounted the rows of a menu never used').toBe(1)
+  fireEvent.click(caret(view.container))
+  expect(caret(view.container).getAttribute('aria-expanded'), 'NON-VACUITY: open').toBe('true')
+  act(() => { layerVis.flip('hidden') })                   // the flip hides this layer
+  expect(caret(view.container).getAttribute('aria-expanded'), 'the menu stayed open on the layer a flip hid').toBe('false')
+  expect(rowMounts.n, 'its rows (and what they opened) were kept').toBe(2)
+  act(() => { layerVis.flip('visible') })
+  act(() => { layerVis.flip('hidden') })
+  expect(rowMounts.n, 'a second hide after no use remounted again').toBe(2)
 })
 
 test('C4 a menu open when the caret goes inert is closed when it comes back', () => {

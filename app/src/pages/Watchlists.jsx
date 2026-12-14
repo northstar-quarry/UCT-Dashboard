@@ -29,6 +29,7 @@
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { createHubSeen, observeHub, NO_PICK, pickAt, selectionOf } from './watchlist/hubSelection'
 import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
@@ -1308,7 +1309,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   useUctHeaderScale(headerScaleFor(wlSettings.fontSize, WATCHLIST_BASE_FONT_PX))
 
   const [activeTab, setActiveTab] = useState('mine')
-  const [selectedSym, setSelectedSym] = useState(null)
   // A ticker the user CLICKED in the list (vs searched): the scan list must NOT scroll to
   // it — only the gold highlight moves. The list only snaps on an external SEARCH.
   const clickSelectRef = useRef(null)
@@ -1325,13 +1325,21 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   hubGroupRef.current = hubGroup
   // ⚡ (2026-11-30, the 40 ms flip program) A HUB SYMBOL SET FROM OUTSIDE (a chart's search, another list) SELECTS ITS ROW IN
   // THE RENDER THAT SHOWS IT, not in an effect after it: an effect's setState was a second render and commit of this
-  // whole page. Adjusting state during render re-runs only this body before the commit. Same rule as before: a new hub symbol is selected,
-  // whatever `selectedSym` is now (it is not a dependency, so a row picked here is never undone by an old hub symbol).
-  const [seenHubSym, setSeenHubSym] = useState(hubSym)
-  if (hubSym !== seenHubSym) {
-    setSeenHubSym(hubSym)
-    if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
-  }
+  // whole page. Same rule as before: a new hub symbol is selected, whatever was picked here; a row picked here is never
+  // undone by an old hub symbol.
+  // ⚡ (2026-12-14, the flip floor) ...DERIVED, NOT ADJUSTED: the adjustment was a state update made while rendering, so
+  // React ran this whole body twice in every arrow press's key task. The hub's changes are counted as renders see them
+  // and the newer of the hub and the member's pick is the selection (watchlist/hubSelection.js). `setSelectedSym` is a
+  // pick, one stable function as the state setter was.
+  const hubSeenRef = useRef(null)
+  if (hubSeenRef.current === null) hubSeenRef.current = createHubSeen(hubSym)
+  observeHub(hubSeenRef.current, hubSym)
+  const [selPick, setSelPick] = useState(NO_PICK)
+  const selectedSym = selectionOf(hubSeenRef.current, selPick)
+  const [setSelectedSym] = useState(() => (sym) => {
+    const next = pickAt(hubSeenRef.current, sym)
+    setSelPick((p) => (p.sym === next.sym && p.seq === next.seq ? p : next))
+  })
   // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
   // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {

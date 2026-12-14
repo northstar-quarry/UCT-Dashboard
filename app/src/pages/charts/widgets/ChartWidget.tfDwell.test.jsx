@@ -49,6 +49,7 @@ vi.mock('../../../lib/firstChartPaint', async (orig) => ({
 
 import ChartWidget, { TF_DWELL_MS, TF_DEPTH_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
 import { __resetTfHabitForTests, habitualTfs } from '../../../components/chart/tfHabit'
+import { MAX_WAIT_MS } from '../../../utils/afterPaint'
 
 const BAR = ['1', '5', '15', '45', '60', '240', 'D', 'W']
 const ctl = { setOpts: null }
@@ -120,6 +121,9 @@ test('(review of #2996, F1) device + edge only (edge: true), and leaving the sym
   expect(w.edge).toBe(true)
   expect(w.signal.aborted).toBe(false)
   act(() => { ctl.setOpts(optsFor('W')) })   // the member left (the timeframe moved on)
+  // ⚡ (2026-12-14, the flip floor) the abort waits for the press's paint (ChartWidget abortAfterPaint): never inside it
+  expect(w.signal.aborted, 'the press aborted the dwell inside its own task').toBe(false)
+  act(() => { vi.advanceTimersByTime(MAX_WAIT_MS + 5) })
   expect(w.signal.aborted).toBe(true)
 })
 
@@ -132,6 +136,7 @@ test("O1 (red first) the dwell passes the symbol's signal: a timeframe press doe
   expect(w.ownSignal, 'no symbol signal handed to the warm').toBeTruthy()
   expect(w.ownSignal).not.toBe(w.signal)
   act(() => { ctl.setOpts(optsFor('W')) })   // a timeframe press
+  act(() => { vi.advanceTimersByTime(MAX_WAIT_MS + 5) })   // (after the press's paint: abortAfterPaint)
   expect(w.signal.aborted, "CONTROL: the dwell's own signal is aborted by the press").toBe(true)
   expect(w.ownSignal.aborted).toBe(false)
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
