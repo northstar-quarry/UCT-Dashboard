@@ -2,6 +2,16 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-13c (sector card header, breadth and driver-chain pass): darkpool_db and
+darkpool_sectors change modules this worker reaches but does not watch. ADDITIVE / PRESENTATION ONLY --
+`driverIndustry` now names the industry the driver ticker itself sits in (it named the biggest-moving
+subsector, which is a DIFFERENT fact and was wrong on 2 of 5 live rows); BREADTH prints a count instead
+of a top-five figure that is forced to 100% below 6 movers; the header drops every em-dash and en-dash
+per the owner's standing rule. No stored field changed meaning, no schema change, and this worker calls
+none of it: the card, its scheduler and both routes run on web.
+`tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it prescribes.
+Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-12-13b (sector card readability pass): darkpool_db changes a module this worker reaches but
 does not watch. ADDITIVE ONLY -- rotation rows gain `paceMultiple` and `topNPctOfMove`, `_rotation_rows` gains an
 optional trailing `multiples` argument, and a new `_pace_multiple` helper; no existing field changed meaning and this

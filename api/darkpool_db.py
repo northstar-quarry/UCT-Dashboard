@@ -1450,12 +1450,16 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
             ind = (row["industry"] or "").strip()
             ind = ind if ind.lower() not in _EMPTY_SECTORS else "Unclassified"
             total += n
+            tick_ind[(s, tk)] = ind
             for bucket, key in ((sec, s), (sub, (s, ind))):
                 b = bucket[key]
                 b["notional"] += n; b["prints"] += c
                 b["tickers"][tk] = b["tickers"].get(tk, 0.0) + n
         return sec, sub, funds, uncl, total
 
+    # (sector, ticker) -> that ticker's OWN industry, so a sector row can
+    # name the subsector its driver actually sits in. See the note below.
+    tick_ind: dict = {}
     cur_sec, cur_sub, funds, uncl, cur_total = classify(cur_rows)
     pri_sec, pri_sub, p_funds, p_uncl, pri_total = classify(prior_rows)
 
@@ -1503,19 +1507,28 @@ def _build_sector_rotation(cur_rows, prior_rows, daily_rows, cur_dates, prior_da
     sub_rows = _rotation_rows(cur_sub, pri_sub, cur_total, pri_total, sub_pct,
                               min_notional, sub_mult)
 
-    # Name the subsector and ticker driving each sector, so a row reads as a
-    # chain: Technology <- Semiconductors <- NVDA.
-    sub_by_sector = defaultdict(list)
-    for r in sub_rows:
-        sub_by_sector[r["key"][0]].append(r)
+    # Name the subsector and ticker driving each sector so the row reads as
+    # a chain: Technology <- Semiconductors <- MU.
+    #
+    # (2026-12-13) IT DID NOT. This block picked the biggest-MOVING
+    # subsector while `driver` held the biggest-moving ticker in the WHOLE
+    # sector, computed independently in _rotation_rows: two true facts with
+    # a separator between them, which reads as containment. On the card that
+    # posted, Healthcare showed "Drug Manufacturers - General + UNH" (UNH is
+    # Healthcare Plans; Drug Manufacturers HAD moved more, $16.2B against
+    # $6.5B, and its own top name was LLY at $5.1B against UNH's $5.2B) and
+    # Consumer Cyclical showed "Internet Retail + HD" (HD is Home
+    # Improvement Retail). 3 of 5 rows were right only by coincidence.
+    #
+    # The fix names the industry the DRIVER ITSELF sits in rather than
+    # changing which ticker is shown: the column is called BIGGEST NAME, so
+    # the biggest name is the fact worth keeping, and the card already ranks
+    # subsectors in their own section two blocks down, so "biggest
+    # subsector" was redundant there as well as wrong here.
     for r in sec_rows:
-        kids = sub_by_sector.get(r["key"]) or []
-        same = [k for k in kids if k["rising"] == r["rising"]]
-        if same:
-            lead = max(same, key=lambda k: abs(k["notional"] - k["priorNotional"]))
-            r["driverIndustry"] = lead["key"][1]
-        else:
-            r["driverIndustry"] = None
+        tk = (r.get("driver") or {}).get("t")
+        ind = tick_ind.get((r["key"], tk)) if tk else None
+        r["driverIndustry"] = ind if ind and ind != "Unclassified" else None
         r["sector"] = r.pop("key")
     for r in sub_rows:
         sector, industry = r.pop("key")

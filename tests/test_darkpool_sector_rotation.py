@@ -321,3 +321,37 @@ def test_concentration_counts_only_names_moving_the_rows_own_way():
     assert row["rising"] is False
     assert row["breadth"] == {"moved": 2, "total": 3}      # A and B fell
     assert row["topNPctOfMove"] == pytest.approx(100.0)    # of the 38 that left
+
+
+# ── BIGGEST NAME must be a real chain ──────────────────────────────────────
+# (2026-12-13) `driverIndustry` named the biggest-MOVING subsector while
+# `driver` named the biggest-moving ticker in the whole sector. Two true facts
+# printed with a separator between them, which reads as containment.
+
+def test_the_driver_industry_is_the_drivers_own_industry():
+    """UNH is Healthcare Plans. The sector's biggest-moving SUBSECTOR is Drug
+    Manufacturers, which really did move more ($16B against $7B) and whose own
+    top name is LLY. The row used to print "Drug Manufacturers + UNH"."""
+    cur = [_r("UNH", "Healthcare", "Healthcare Plans", 20.0),
+           _r("LLY", "Healthcare", "Drug Manufacturers - General", 19.0),
+           _r("ABBV", "Healthcare", "Drug Manufacturers - General", 15.0)]
+    pri = [_r("UNH", "Healthcare", "Healthcare Plans", 1.0),
+           _r("LLY", "Healthcare", "Drug Manufacturers - General", 1.0),
+           _r("ABBV", "Healthcare", "Drug Manufacturers - General", 1.0)]
+    out = _build(cur, pri, min_shift=0.0, min_notional=0.0)
+    sec = [r for r in out["rotatingIn"] if r["sector"] == "Healthcare"]
+    assert sec, "Healthcare did not make the card"
+    row = sec[0]
+    # Drug Manufacturers moved +32 against Healthcare Plans' +19, so the OLD
+    # code would have paired it with UNH, the sector's biggest single mover.
+    assert row["driver"]["t"] == "UNH"
+    assert row["driverIndustry"] == "Healthcare Plans"
+
+
+def test_an_unclassified_industry_prints_nothing_rather_than_the_word():
+    cur = [_r("XYZ", "Healthcare", "", 20.0)]
+    pri = [_r("XYZ", "Healthcare", "", 1.0)]
+    out = _build(cur, pri, min_shift=0.0, min_notional=0.0)
+    rows = [r for r in out["rotatingIn"] if r["sector"] == "Healthcare"]
+    if rows:
+        assert rows[0]["driverIndustry"] is None

@@ -115,11 +115,11 @@ def _fmt_n(v) -> str:
     try:
         v = float(v or 0)
     except (TypeError, ValueError):
-        return "—"
+        return "n/a"
     if v <= 0:
-        return "—"
+        return "n/a"
     if v >= 1e9:
-        return f"${v / 1e9:.1f}B"
+        return f"${v / 1e9:,.1f}B"
     if v >= 1e6:
         return f"${v / 1e6:.0f}M"
     if v >= 1e3:
@@ -149,7 +149,7 @@ def _fmt_pct(v) -> str:
     try:
         v = float(v)
     except (TypeError, ValueError):
-        return "—"
+        return "n/a"
     if abs(v) < _FLAT_PCT:
         return "flat"
     if abs(v) >= 1000:
@@ -194,19 +194,24 @@ def _fmt_share(v) -> str:
     try:
         return f"{float(v):.1f}%"
     except (TypeError, ValueError):
-        return "—"
+        return "n/a"
 
 
-def _fmt_shift(v) -> str:
-    """Share shift in PERCENTAGE POINTS. 'pp' is not pedantry here: 7.2% -> 8.4%
-    is +1.2pp but +17%, and a card that blurs the two is unreadable."""
+def _fmt_points(v) -> str:
+    """The share move in WORDS, for the headline.
+
+    The SHIFT column was removed because "+1.4pp" was read as "1.4% more
+    money" (7.2% -> 8.4% is +1.2pp but +17%, and blurring the two is exactly
+    what went wrong). "points" says the same thing without the unit nobody
+    outside a trading desk reads. Returns "" when the move is noise, so the
+    caller drops the clause rather than printing "flat"."""
     try:
         v = float(v)
     except (TypeError, ValueError):
-        return "—"
+        return ""
     if abs(v) < 0.05:
-        return "flat"
-    return f"{'+' if v > 0 else ''}{v:.1f}pp"
+        return ""
+    return f"{abs(v):.1f} points"
 
 
 def _fmt_pace(v) -> str:
@@ -219,13 +224,13 @@ def _fmt_pace(v) -> str:
     four times the money. It is a personal best, not a podium, and a multiple
     cannot be read as a rank. The percentile is still computed, and still drives
     the colour and the headline gate; it is simply no longer the thing printed.
-    '—' when the baseline is too thin: a made-up one is worse than none."""
+    'n/a' when the baseline is too thin: a made-up one is worse than none."""
     if v is None:
-        return "\u2014"
+        return "n/a"
     try:
         f = float(v)
     except (TypeError, ValueError):
-        return "\u2014"
+        return "n/a"
     if f >= 10:
         return f"{f:.0f}x"
     return f"{f:.1f}x"
@@ -248,7 +253,7 @@ def _pace_color(v):
 def _driver_text(row: dict) -> str:
     d = row.get("driver")
     if not d or not d.get("t"):
-        return "—"
+        return "n/a"
     delta = d.get("delta") or 0
     sign = "+" if delta > 0 else "-"
     part = f"{sign}{_fmt_n(abs(delta))}"
@@ -257,6 +262,11 @@ def _driver_text(row: dict) -> str:
     head = f"{_clip(ind, 26)} · " if ind else ""
     tail = f" ({pct:.0f}% of move)" if pct is not None else ""
     return f"{head}{d['t']} {part}{tail}"
+
+
+# Below this many movers the top-five figure is forced to 100% and says
+# nothing; the row prints its count instead. Five, because it IS "top 5".
+_TOP5_MIN_NAMES = 5
 
 
 def _breadth_text(row: dict) -> str:
@@ -269,8 +279,17 @@ def _breadth_text(row: dict) -> str:
     b = row.get("breadth") or {}
     total = b.get("total") or 0
     if not total:
-        return "\u2014"
-    pct = (b.get("moved", 0) / total) * 100.0
+        return "n/a"
+    moved = b.get("moved", 0) or 0
+    # (2026-12-13) "top 5 = 100%" is ARITHMETIC, not a finding, whenever
+    # five or fewer names moved: the top five ARE all of them. On the card
+    # that posted, three subsector rows read 100% for exactly that reason
+    # while the sector rows (hundreds of names) sat at 42-94%. Stating a
+    # percentage of four names also implies a precision that is not there,
+    # so a small set gives its COUNT and claims nothing about concentration.
+    if moved <= _TOP5_MIN_NAMES:
+        return f"{moved} of {total} names"
+    pct = (moved / total) * 100.0
     out = f"{pct:.0f}% of names"
     top = row.get("topNPctOfMove")
     if top is not None:
@@ -288,15 +307,23 @@ def _headline(payload: dict):
         r = max(ranked, key=lambda x: x["percentile"])
         name = r.get("industry") or r.get("sector")
         mult = r.get("paceMultiple")
-        pace = (f"{_fmt_pace(mult)} its usual pace" if mult is not None
-                else f"its busiest in {payload.get('baselineSessions', 0)} sessions")
-        return (f"{name} is trading at {pace}, and took "
-                f"{_fmt_shift(r['shareShift'])} of dark-pool share")
+        pace = (f"traded {_fmt_pace(mult)} its usual pace" if mult is not None
+                else f"was its busiest in {payload.get('baselineSessions', 0)} sessions")
+        pts = _fmt_points(r.get("shareShift"))
+        tail = ""
+        if pts:
+            verb = "gained" if (r.get("shareShift") or 0) > 0 else "gave up"
+            tail = f" and {verb} {pts} of dark-pool share"
+        return f"{name} {pace}{tail}"
     movers = sorted(pool, key=lambda r: abs(r.get("shareShift") or 0), reverse=True)
     if movers:
         r = movers[0]
         name = r.get("industry") or r.get("sector")
-        return f"{name} took {_fmt_shift(r['shareShift'])} of single-name flow"
+        pts = _fmt_points(r.get("shareShift"))
+        if not pts:
+            return None
+        verb = "gained" if (r.get("shareShift") or 0) > 0 else "gave up"
+        return f"{name} {verb} {pts} of dark-pool share"
     return None
 
 
@@ -389,7 +416,7 @@ def render_card(sections: list[tuple], date_text: str, summary: dict) -> bytes:
     tx = 94
     tx += txt(tx, 24, "UCT Intelligence", f_title, _GOLD) + 12
     tx += txt(tx, 24, "· Sector Rotation", f_title, _GOLD_DIM) + 12
-    txt(tx, 32, "— " + date_text, f_date, _DIM)
+    txt(tx + 8, 32, date_text, f_date, _DIM)
 
     # The headline is the point of the card: one line you can act on.
     hl = summary.get("headline")
@@ -415,16 +442,21 @@ def render_card(sections: list[tuple], date_text: str, summary: dict) -> bytes:
 
     # ⚠ EACH LINE MUST FIT 1288px AT f_sub, which is about 175 characters.
     # Longer and it runs off the right edge with no warning (measured 12-13).
+    # SHORT lines on purpose. Three FULL-width lines of grey 9pt read as a
+    # paragraph and get skipped; a ragged right edge reads as a key. Each line
+    # explains ONE column and stops. "Funds held out" and the cross caveat
+    # left this block: the summary line and the footer already carry them.
     d_ = summary.get("days", 21)
-    txt(36, 130, f"DARK POOL SHARE = each sector's cut of all single-name dark-pool dollars, "
-                 f"prior {d_} sessions \u2192 this {d_}. DOLLARS = the change in actual money.",
+    base_ = summary.get("baselineSessions") or 0
+    txt(36, 130, f"DARK POOL SHARE = the sector's cut of that {_fmt_n(equity)}, "
+                 f"prior {d_} sessions then this {d_}.", f_sub, _DIM)
+    tape_txt = _fmt_pct(tape) if tape is not None else "its own prior window"
+    txt(36, 152, f"DOLLARS = real money. Compare it with the whole tape at {tape_txt}: grow "
+                 f"slower than the tape and your share falls while MORE money arrives.",
         f_sub, _DIM)
-    txt(36, 152, f"Growing slower than the whole tape loses share while still taking MORE "
-                 f"money. VS OWN NORMAL compares a sector only with ITSELF: 2.0x = twice "
-                 f"its own median.", f_sub, _DIM)
-    txt(36, 174, "BREADTH = how many of its names moved with it, and what the five biggest "
-                 "carried. Notional TRADED, not inflow: a dark-pool print is a cross, with "
-                 "no side. Funds held out.", f_sub, _DIM)
+    txt(36, 174, f"VS OWN NORMAL = the sector against its own {base_}-session median, never "
+                 f"against other sectors. BREADTH = share of names that moved, and what the "
+                 f"top five carried.", f_sub, _DIM)
 
     for key, hdr, x, al in _COLS:
         if hdr:
@@ -479,7 +511,8 @@ def render_card(sections: list[tuple], date_text: str, summary: dict) -> bytes:
     d.rectangle([s(36), s(H - 42), s(_W - 36), s(H - 42) + 1], fill=_DIV)
     txt(36, H - 34, f"UCT Intelligence  ·  {_fmt_n(summary.get('equityNotional'))} single-name "
                     f"·  baseline {summary.get('baselineSessions', 0)} sessions  ·  "
-                    f"non-directional", f_foot, _DIM)
+                    f"non-directional: a dark-pool print is a cross, not a buy",
+        f_foot, _DIM)
     txt(_W - 36, H - 34, "uctintelligence.com", f_foot, _GOLD_DIM, "r")
 
     out = img.resize((_W, H), Image.LANCZOS)
@@ -493,7 +526,30 @@ def _date_text(summary: dict) -> str:
     if not dates:
         return ""
     newest, oldest = dates[0], dates[-1]
-    return f"{oldest} – {newest}" if newest != oldest else str(newest)
+    if newest == oldest:
+        return _pretty_day(oldest) or str(newest)
+    a, b = _pretty_day(oldest), _pretty_day(newest)
+    # NO EN-DASH / EM-DASH anywhere a reader sees (owner standing rule), and
+    # "to" is clearer than a dash between two dates anyway.
+    return f"{a} to {b}" if a and b else f"{oldest} to {newest}"
+
+
+def _pretty_day(v) -> str:
+    """`2026-12-11` or `12/11/2026` -> `Dec 11, 2026`; "" when it is neither,
+    so the caller falls back to the raw string instead of guessing.
+    the ISO form is tried FIRST: M/D/Y and D/M/Y are indistinguishable for a
+    day <= 12 and would be silently wrong half the time.
+    the day is assembled by hand because `%-d` is a glibc extension that
+    raises ValueError on Windows, where the tests run."""
+    from datetime import datetime
+    raw = str(v or "").strip()
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+        except (ValueError, TypeError):
+            continue
+        return "%s %d, %d" % (dt.strftime("%b"), dt.day, dt.year)
+    return ""
 
 
 # ── orchestration ──────────────────────────────────────────────────────────
@@ -524,8 +580,8 @@ def run_sector_rotation(*, force: bool = False, post: bool = True) -> dict:
             # which was right; the card simply disagreed with itself.
             ("GAINING SHARE", payload.get("rotatingIn") or [], True),
             ("LOSING SHARE", payload.get("rotatingOut") or [], False),
-            ("SUBSECTORS  —  GAINING SHARE", payload.get("subsectorsIn") or [], True),
-            ("SUBSECTORS  —  LOSING SHARE", payload.get("subsectorsOut") or [], False),
+            ("SUBSECTORS:  GAINING SHARE", payload.get("subsectorsIn") or [], True),
+            ("SUBSECTORS:  LOSING SHARE", payload.get("subsectorsOut") or [], False),
         ]
         png = render_card(sections, _date_text(payload), payload)
 

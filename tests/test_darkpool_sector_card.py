@@ -22,7 +22,7 @@ def test_a_rounding_artifact_is_not_painted_as_a_move():
 
 
 @pytest.mark.parametrize("v,expect", [
-    (0, "—"), (None, "—"), (-5, "—"), (950, "$950"),
+    (0, "n/a"), (None, "n/a"), (-5, "n/a"), (950, "$950"),
     (12_400, "$12K"), (4.2e6, "$4M"), (3.15e9, "$3.1B"),
 ])
 def test_notional_formatting(v, expect):
@@ -31,10 +31,11 @@ def test_notional_formatting(v, expect):
 
 def test_share_shift_is_reported_in_points_not_percent():
     # 7.2% -> 8.4% is +1.2pp but +17%. A card that blurs the two is unreadable.
-    assert ds._fmt_shift(1.2) == "+1.2pp"
-    assert ds._fmt_shift(-7.44) == "-7.4pp"
-    assert ds._fmt_shift(0.01) == "flat"
-    assert ds._fmt_shift(None) == "—"
+    assert ds._fmt_points(0.01) == ""          # noise drops the clause entirely
+    assert ds._fmt_points(None) == ""
+    assert ds._fmt_points(1.4) == "1.4 points"
+    assert ds._fmt_points(-1.4) == "1.4 points"   # the verb carries the sign
+    assert "pp" not in ds._fmt_points(1.4)        # the unit the column lost
 
 
 @pytest.mark.parametrize("v,expect", [
@@ -57,7 +58,7 @@ def test_pace_never_reads_as_a_rank():
 
 def test_pace_is_blank_without_a_baseline():
     # A made-up percentile is worse than none.
-    assert ds._fmt_pace(None) == "—"
+    assert ds._fmt_pace(None) == "n/a"
     assert ds._pace_color(None) == ds._DIM
 
 
@@ -81,8 +82,8 @@ def test_driver_text_handles_a_fall_and_a_missing_subsector():
 
 
 def test_driver_text_is_a_dash_when_nothing_drove_the_move():
-    assert ds._driver_text({"driver": None}) == "—"
-    assert ds._driver_text({}) == "—"
+    assert ds._driver_text({"driver": None}) == "n/a"
+    assert ds._driver_text({}) == "n/a"
 
 
 def test_a_long_subsector_name_never_pushes_the_ticker_off_the_row():
@@ -94,10 +95,11 @@ def test_a_long_subsector_name_never_pushes_the_ticker_off_the_row():
 
 
 def test_breadth_reads_as_a_share_of_names():
-    """The direction word is gone: the block heading already says it."""
-    out = ds._breadth_text({"rising": True, "breadth": {"moved": 3, "total": 6}})
+    """The direction word is gone: the block heading already says it.
+    The set has to clear _TOP5_MIN_NAMES or the row states a count instead."""
+    out = ds._breadth_text({"rising": True, "breadth": {"moved": 30, "total": 60}})
     assert out == "50% of names"
-    assert ds._breadth_text({"rising": True, "breadth": {"moved": 0, "total": 0}}) == "\u2014"
+    assert ds._breadth_text({"rising": True, "breadth": {"moved": 0, "total": 0}}) == "n/a"
 
 
 def test_breadth_carries_dollar_concentration_when_it_is_known():
@@ -108,10 +110,41 @@ def test_breadth_carries_dollar_concentration_when_it_is_known():
     assert out == "61% of names  \u00b7  top 5 = 38%"
 
 
+def test_a_small_mover_set_states_its_count_not_a_forced_percentage():
+    """The regression this closes. With five or fewer movers the top-five
+    figure is ARITHMETIC: the top five ARE all of them, so 100% is guaranteed
+    and says nothing. Three subsector rows on the card that posted read
+    "top 5 = 100%" for exactly this reason, beside sector rows at 42-94%."""
+    out = ds._breadth_text({"rising": False, "breadth": {"moved": 3, "total": 4},
+                            "topNPctOfMove": 100.0})
+    assert out == "3 of 4 names"
+    assert "top 5" not in out and "%" not in out
+
+
+def test_the_boundary_is_five_movers():
+    small = ds._breadth_text({"breadth": {"moved": 5, "total": 10},
+                              "topNPctOfMove": 100.0})
+    big = ds._breadth_text({"breadth": {"moved": 6, "total": 10},
+                            "topNPctOfMove": 99.0})
+    assert small == "5 of 10 names"          # forced, so withheld
+    assert "top 5 = 99%" in big              # 6 movers can genuinely concentrate
+
+
+def test_a_genuinely_concentrated_wide_set_still_reports_it():
+    """100% is only suppressed when it is forced. Eight movers where the top
+    five carry everything is a real finding and must survive."""
+    out = ds._breadth_text({"breadth": {"moved": 8, "total": 25},
+                            "topNPctOfMove": 100.0})
+    assert out == "32% of names  ·  top 5 = 100%"
+
+
 def test_breadth_omits_concentration_rather_than_inventing_it():
-    out = ds._breadth_text({"rising": False, "breadth": {"moved": 2, "total": 2},
+    """A missing top-five figure drops the clause; it is never fabricated.
+    Uses a wide set so the small-sample path is not what is being exercised."""
+    out = ds._breadth_text({"rising": False, "breadth": {"moved": 40, "total": 40},
                             "topNPctOfMove": None})
     assert out == "100% of names"
+    assert "top 5" not in out
 
 
 # ── headline ───────────────────────────────────────────────────────────────
@@ -131,7 +164,8 @@ def test_headline_prefers_an_unusual_pace_over_a_big_shift():
     payload["subsectorsIn"][0]["paceMultiple"] = 3.4
     hl = ds._headline(payload)
     assert "Semiconductors" in hl and "3.4x its usual pace" in hl
-    assert "+2.1pp" in hl
+    assert "gained 2.1 points of dark-pool share" in hl
+    assert "pp" not in hl
 
 
 def test_headline_still_reads_without_a_multiple():
@@ -150,13 +184,13 @@ def test_headline_falls_back_to_the_largest_shift_without_percentiles():
                "rotatingIn": [_row("Energy", 3.7), _row("Technology", 14.9)],
                "subsectorsIn": []}
     hl = ds._headline(payload)
-    assert "Technology" in hl and "+14.9pp" in hl
+    assert "Technology" in hl and "gained 14.9 points" in hl
 
 
 def test_headline_ignores_an_unremarkable_percentile():
     payload = {"baselineSessions": 126,
                "rotatingIn": [_row("Energy", 9.9, 40)], "subsectorsIn": []}
-    assert "9.9pp" in ds._headline(payload)       # not the 40th percentile
+    assert "9.9 points" in ds._headline(payload)  # not the 40th percentile
 
 
 def test_headline_is_none_when_nothing_rotated():
@@ -206,9 +240,36 @@ def test_render_handles_a_subsector_row_with_a_parent():
 
 
 def test_date_text_collapses_a_single_session():
-    assert ds._date_text({"dates": ["12/11/2026"]}) == "12/11/2026"
-    assert ds._date_text({"dates": ["12/11/2026", "11/13/2026"]}) == "11/13/2026 – 12/11/2026"
+    assert ds._date_text({"dates": ["12/11/2026"]}) == "Dec 11, 2026"
+    assert ds._date_text({"dates": ["12/11/2026", "11/13/2026"]}) == "Nov 13, 2026 to Dec 11, 2026"
     assert ds._date_text({}) == ""
+
+
+def test_the_card_renders_no_em_dash_or_en_dash_anywhere():
+    """Owner standing rule, and it was being broken on a card that POSTED:
+    an em-dash before the date, an en-dash inside the range, both subsector
+    labels, and every empty-cell placeholder. A character check is the only
+    thing that catches the escaped form `"\\u2014"`, which reads as ASCII in
+    the source and renders as a dash on the card."""
+    bad = {"\u2014", "\u2013"}
+    samples = [ds._date_text({"dates": ["12/11/2026", "11/13/2026"]}),
+               ds._date_text({"dates": ["2026-12-11"]}),
+               ds._fmt_pace(None), ds._fmt_points(None), ds._fmt_n(0),
+               ds._breadth_text({"rising": True, "breadth": {"moved": 0, "total": 0}}),
+               ds._headline({"baselineSessions": 126, "subsectorsIn": [],
+                             "rotatingIn": [_row("Energy", 9.9, 40)]}) or ""]
+    for out in samples:
+        assert not (bad & set(out)), f"dash rendered in {out!r}"
+
+
+def test_an_unparseable_date_falls_back_instead_of_guessing():
+    """A format we do not know is returned as-is. ⚠ ISO is tried BEFORE
+    %m/%d/%Y on purpose: M/D/Y and D/M/Y cannot be told apart for a day <= 12,
+    so guessing would be silently wrong half the time."""
+    assert ds._pretty_day("week 47") == ""
+    assert ds._date_text({"dates": ["wk2", "wk1"]}) == "wk1 to wk2"
+    assert ds._pretty_day("2026-12-11") == "Dec 11, 2026"
+    assert ds._pretty_day("2026-12-05") == "Dec 5, 2026"   # no zero padding
 
 
 # ── gating + posting ───────────────────────────────────────────────────────
