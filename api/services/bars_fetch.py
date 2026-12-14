@@ -1465,7 +1465,7 @@ def _local_tail_repair(ticker_up: str, tf: str, last_ts: int):
         d = _local_derived_tail(ticker_up, tf, last_ts, base)
         if not d:
             return None
-        if not _sqlite.put_bars(ticker_up, tf, d["rows"], date_tf=False):
+        if not _put_bars_bounded(ticker_up, tf, d["rows"], date_tf=False):   # sliced in market hours
             return None
         # Inherit the base's proof only when the derivation ran to the base tail with no
         # missing slot — a truncated derivation proves nothing about what lies beyond.
@@ -3915,8 +3915,90 @@ def _put_fetched_intraday(ticker: str, tf: str, bars: list) -> int:
     the store lacks but never overwrites a Massive row (different volume basis, and an
     RTH-only FMP series would otherwise replace good bars with its own)."""
     if _last_intraday_fetch_was_fallback():
-        return _sqlite.put_bars(ticker, tf, bars, date_tf=False, on_conflict="ignore")
-    return _sqlite.put_bars(ticker, tf, bars, date_tf=False)
+        return _put_bars_bounded(ticker, tf, bars, date_tf=False, on_conflict="ignore")
+    return _put_bars_bounded(ticker, tf, bars, date_tf=False)
+
+
+def _without_stored_twins(ticker_up: str, tf: str, rows: list) -> list:
+    """The intraday `rows` less those the store already holds with the very values put_bars would store (each price at
+    the store's grain, `_grain_px`; the same volume): writing one is a no-op. Any doubt (an unreadable row or store):
+    every row. One read from the oldest of them, outside the write lock."""
+    try:
+        g = _sqlite._grain_px
+        held = {int(r[0]): r for r in _sqlite.get_bars_since(ticker_up, tf, min(int(b["t"]) for b in rows) - 1)}
+        out = []
+        for b in rows:
+            r = held.get(int(b["t"]))
+            if not (r is not None and g(b["o"]) == r[1] and g(b["h"]) == r[2] and g(b["l"]) == r[3]
+                    and g(b["c"]) == r[4] and int(b.get("v") or 0) == int(r[5] or 0)):
+                out.append(b)
+        return out
+    except Exception:  # noqa: BLE001 - unknown: write them all
+        return rows
+
+
+def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False,
+                      on_conflict: str = "replace") -> int:
+    """⭐ A BACKGROUND WRITE THAT NEVER HOLDS THE STORE WRITE LOCK LONG IN MARKET HOURS (2026-12-14; rth_write_budget
+    `in_market_hours`, its WHY: `_bg_delta` held it 4.9-9.4 s, `_local_tail_repair` 5.3 s, `_put_fetched_intraday`
+    0.6-1.9 s, each in ONE transaction while live pushes and member reads waited). Outside market hours, or a write of
+    at most SLICE_FIRST_ROWS rows: ONE put_bars, exactly as before. Otherwise the rows go by where they land against the
+    stored series (its first and last key):
+      * rows INSIDE the stored span: ONE transaction, so a correction (a split re-basis, a restated bar) is never seen
+        half applied. An intraday row the store already holds with the very values it would store is a no-op and is
+        not written (`_without_stored_twins`; counted as accepted, as put_bars counts it). D/W/M compare nothing: their reads
+        pass the read door, so a stored row's served values are not its stored ones;
+      * rows NEWER than the stored tail: slices, oldest first (the series grows forward, contiguous);
+      * rows OLDER than the stored head (every row, on an empty store): slices, newest first (it grows backward, never
+        an island).
+    Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
+    `market_rest()` between two. Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
+    before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars."""
+    kw = {"date_tf": date_tf}
+    if on_conflict != "replace":
+        kw["on_conflict"] = on_conflict
+    if not rows or not _rth.in_market_hours() or len(rows) <= _rth.SLICE_FIRST_ROWS:
+        return _sqlite.put_bars(ticker, tf, rows, **kw) if rows else 0
+    tu = ticker.upper()
+    try:
+        keyed = [(int(str(b["t"]).replace("-", "")) if date_tf else int(b["t"]), b) for b in rows]
+        first, last = _sqlite.get_first_ts(tu, tf), _sqlite.get_last_ts(tu, tf)
+    except Exception:  # noqa: BLE001 - an unreadable key or store: the one write, as before
+        return _sqlite.put_bars(ticker, tf, rows, **kw)
+    if first is None or last is None:
+        inside, newer, older = [], [], [b for _k, b in sorted(keyed, key=lambda kb: -kb[0])]
+    else:
+        inside = [b for k, b in keyed if first <= k <= last]
+        newer = [b for _k, b in sorted((kb for kb in keyed if kb[0] > last), key=lambda kb: kb[0])]
+        older = [b for _k, b in sorted((kb for kb in keyed if kb[0] < first), key=lambda kb: -kb[0])]
+    n = 0
+    if inside and not date_tf:
+        changed = _without_stored_twins(tu, tf, inside)
+        n += len(inside) - len(changed)
+        inside = changed
+    if not newer and not older:                       # one transaction: put_bars' own history bump, as before
+        return n + (_sqlite.put_bars(ticker, tf, inside, **kw) if inside else 0)
+    acc: dict = {}
+    _rth.mark_pending_bump(acc, tu, tf, min(k for k, _b in keyed))
+    size = _rth.SLICE_FIRST_ROWS
+    try:
+        parts = 0
+        for group, one in ((inside, True), (newer, False), (older, False)):
+            i = 0
+            while i < len(group):
+                part = group if one else group[i:i + size]
+                if parts:
+                    _rth.market_rest()
+                t0 = _time.monotonic()
+                n += _sqlite.put_bars(ticker, tf, part, history_acc=acc, **kw)
+                if not one:
+                    size = _rth.next_slice_rows(len(part), _time.monotonic() - t0)
+                i += len(part)
+                parts += 1
+    finally:
+        if acc:
+            _sqlite.bump_history_once(acc)
+    return n
 
 
 def _payload_last_session_yyyymmdd(payload) -> int:
@@ -5644,7 +5726,7 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         if got:
             try:
                 with _provider_write(_t0):
-                    _sqlite.put_bars(ticker_up, tf, got, date_tf=False)
+                    _put_bars_bounded(ticker_up, tf, got, date_tf=False)   # sliced in market hours
             except Exception as _we:       # noqa: BLE001
                 import logging as _log_tw
                 _log_tw.getLogger(__name__).warning(
@@ -6088,10 +6170,13 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             _to_d = datetime.strptime(_fetch_to_str, "%Y-%m-%d")
             from_ymd = (_to_d - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
             cold_key = f"replayto::{ticker_up}::{tf}::{_fetch_to_str}"
-            # A window with NOTHING stored waits the deep ceiling (there is nothing else
-            # to paint); a short one already has bars to serve, so it waits briefly and
-            # then answers `filling` instead of holding the request.
-            _win_wait = _DEEP_DEADLINE_SECONDS if _intraday_window_missing else _TO_SHORT_WAIT_SECONDS
+            # ⭐ (2026-12-14) A SHORT window answers from the store AT ONCE (`_TO_SHORT_WAIT_SECONDS`, 0): the stored
+            # part, flagged `filling`, while `_fill_to_window` runs in the background (it waited 2 s). A window with
+            # NOTHING stored has nothing to paint: it waits as briefly as a cold first ask does (`_TO_MISSING_WAIT_SECONDS`,
+            # 0.9 s, the `_cold_first_wait_s` measure: a small window lands in ~0.1 s), never the 6 s deep ceiling, then
+            # the warming 503 (re-poll).
+            _win_wait = (min(_TO_MISSING_WAIT_SECONDS, _DEEP_DEADLINE_SECONDS) if _intraday_window_missing
+                         else _TO_SHORT_WAIT_SECONDS)
             with _inflight_lock:
                 ev = _inflight.get(cold_key)
                 do_fetch = ev is None
@@ -6106,8 +6191,9 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 # ceiling, and a peer waited 30 s — every one past the edge's 8 s abort. The
                 # fetch now runs on a daemon thread (still persists when the request has
                 # stopped waiting) and the request waits at most the request budget.
-                got_slot = (_replay_cold_sem.acquire(blocking=False) if warm
-                            else _replay_cold_sem.acquire(timeout=_bounded_wait(1.0)))
+                # ⛔ (2026-12-14) never waits for a slot either (a chart waited up to 1 s): no slot = the store's answer
+                # now (`filling` / warming), and the re-ask 3 s later tries again.
+                got_slot = _replay_cold_sem.acquire(blocking=False)
                 if got_slot:
                     def _replay_job(_ev=ev, _key=cold_key):
                         try:
@@ -6151,7 +6237,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                     ev.set()
             else:
                 # another request is fetching this exact window — wait (bounded), then read
-                ev.wait(timeout=_bounded_wait(_win_wait + 0.5))
+                ev.wait(timeout=_bounded_wait(_win_wait + 0.5 if _win_wait > 0 else 0.0))
             rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
             # ⛔ RE-CHECK COVERAGE, not just emptiness (review F1): a store holding an
             # OLDER era (2012 rows for a 2015 cutoff) is non-empty but still does not
@@ -6226,7 +6312,12 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
 # How long a fetched `to=` window vouches that the store holds all the provider has for
 # it (see `_get_bars_to_response`). Long: history before a date does not change.
 _TO_WINDOW_TTL = int(_os.environ.get("BARS_TO_WINDOW_TTL_SECONDS", str(6 * 3600)))
-_TO_SHORT_WAIT_SECONDS = 2.0
+#: (2026-12-14) How long a `to=` window the store holds SHORT waits for its background fill before the stored part is
+#: answered `filling`: none (it was 2 s). See the `_win_wait` note in `_get_bars_to_response`.
+_TO_SHORT_WAIT_PROD = 0.0
+_TO_SHORT_WAIT_SECONDS = _TO_SHORT_WAIT_PROD
+#: ...and a window with NOTHING stored (capped by `_DEEP_DEADLINE_SECONDS`): the cold first ask's own brief wait.
+_TO_MISSING_WAIT_SECONDS = float(_os.environ.get("BARS_TO_MISSING_WAIT_S", "0.9"))
 
 
 # Timeframes the snapshot warm serves. Custom intraday tfs (2/45/240/…) are
@@ -7182,6 +7273,45 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
     return done
 
 
+#: (2026-12-14) The deep depth jobs a member's pan started (`_kick_deep_depth`): (TICKER, tf, depth tier) -> (done-Event,
+#: monotonic start). For _DEEP_JOB_REUSE_S after a start, an ask of the same key gets that job (running or done), never
+#: a new fetch: the client re-asks a `filling` answer every 3 s, and one pan must cost one provider fetch.
+_deep_jobs: dict = {}
+_deep_jobs_lock = _threading.Lock()
+_DEEP_JOB_REUSE_S = float(_os.environ.get("BARS_DEEP_JOB_REUSE_S", "60"))
+_DEEP_JOBS_MAX = 2000
+
+
+def _kick_deep_depth(ticker_up: str, tf: str, bars: int):
+    """Start (or join) the background deep fetch of a member's pan (`_start_bounded_fetch_intraday`: persists, proves
+    its span, marks the history complete); never waits for it. Returns its done-Event, or None when no slot was free
+    (nothing runs: the next ask tries again)."""
+    key = (ticker_up, tf, _depth_tier(bars))
+    now = _time.monotonic()
+    with _deep_jobs_lock:
+        job = _deep_jobs.get(key)
+        if job is not None and (not job[0].is_set() or now - job[1] < _DEEP_JOB_REUSE_S):
+            return job[0]
+        ev = _start_bounded_fetch_intraday(ticker_up, tf, bars)
+        if ev is not None:
+            _deep_jobs.pop(key, None)
+            _deep_jobs[key] = (ev, now)
+            while len(_deep_jobs) > _DEEP_JOBS_MAX:
+                _deep_jobs.pop(next(iter(_deep_jobs)))
+        return ev
+
+
+def _deep_filling_response(payload: dict) -> JSONResponse:
+    """A deep intraday answer from the store while its depth is still being fetched (`_kick_deep_depth`): the rows held,
+    `filling: true` (the client asks again and never commits it as the whole series), Retry-After 3, `no-store`, never
+    memory-cached. The same three facts a `to=` window still filling states (`_to_window_filling_response`)."""
+    _mark_serve("deep-filling")
+    payload["filling"] = True
+    r = JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+    r.headers["Retry-After"] = "3"
+    return r
+
+
 def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None:
     """Fire-and-forget cache warmer. Submits one task per ticker to a bounded
     thread pool and returns immediately. Errors are silenced (best-effort).
@@ -7689,16 +7819,19 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         # re-run the full yfinance/Massive pull on every poll forever.
         is_partial = _depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
 
-        # Deep INTRADAY pan-backfill is served SYNCHRONOUSLY (2026-07-02).
-        # A deep request (bars >= _DEEP_REQUEST_THRESHOLD) on an intraday TF
-        # only fires when the user pans into history they don't have — the
-        # old stale+bg path answered that explicit ask with the same shallow
-        # window (the client treats a non-delta response as authoritative and
-        # won't re-poll for up to 30s; a TF switch resets depth), so panning
-        # visibly loaded nothing: "intraday won't load more than 1 day."
-        # Mirrors the cold-stale synchronous precedent; the inflight dedup in
-        # Layer 4 prevents a stampede and _mark_history_complete prevents
-        # refetch loops, so each (ticker, tf) pays the ~3-8s fetch once.
+        # Deep INTRADAY pan-backfill (bars >= _DEEP_REQUEST_THRESHOLD on an intraday TF, more than the store holds).
+        # ⭐⭐ THE DEPTH IS FETCHED IN THE BACKGROUND AND NEVER AWAITED (2026-12-14). This branch used to hold the
+        # request up to _DEEP_DEADLINE_SECONDS (6 s) for the provider: bars-api production 2026-12-14, pre-market, 18-27
+        # `deep-deadline` answers took 2.3-5.0 s. It now answers from the store at once, stating what it holds: while
+        # the depth job runs (or found no slot: still owed) the answer is flagged `filling` with Retry-After 3 and is
+        # never memory-cached, so the client asks again (barStore network `_armFillRetry`, bounded rounds), never
+        # commits the short copy as whole (`held_from` is not taken from a filling answer; `series_from` is stamped
+        # only once `_history_complete` holds, which a partial read never does), and the edge never keeps it (a
+        # Retry-After answer is not cacheable, tail.js). The job persists the depth and marks the history complete,
+        # so the re-ask is the ordinary store answer. One job per (ticker, tf, depth tier) at a time
+        # (`_kick_deep_depth`), so a member's re-asks never start a second fetch.
+        # ⭐⭐ TAIL FIRST STAYS (2026-11-10: UPST 60m bars=2000 served a tail 4 h behind while bars=600 of the same key
+        # was current): a stale tail is still repaired, bounded by its own short ceiling, before the answer.
         # D/W/M deliberately KEEP the background path — their 2.5s dwell-warm
         # fires on every chart open and must never block a request thread.
         if is_partial and _is_deep_request(bars) and tf in ("1", "5", "15", "30", "60"):
@@ -7711,42 +7844,27 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                     i_fetch_deep = True
             if i_fetch_deep:
                 try:
-                    # ⭐⭐ TAIL FIRST (2026-11-10). The deep branch used to run ONLY the
-                    # full-depth fetch; when that was shed, slow, or came back without
-                    # today (validation fallback), the stale tail was served AND pinned
-                    # for the full TTL — measured 2026-11-10 RTH: UPST 60m bars=2000
-                    # served a tail 4h behind while bars=600 of the same key was current.
-                    # The bounded tail-only repair runs first so the answer reaches the
-                    # live bucket even when the depth has to wait for the re-poll.
-                    # ⭐ Both jobs start NOW and run IN PARALLEL (review F5): the tail
-                    # waits its own short ceiling, the depth fetch the rest of the
-                    # request budget — never their sum.
                     _tail_ev = (_start_bounded_delta(ticker_up, tf, last_ts, False)
                                 if _fresh_needed else None)
-                    # ⛔ BOUNDED (was a bare `_fetch_intraday` on the request thread).
-                    # A shed fetch still persists, so the next poll paints the deep
-                    # window; what it can no longer do is hold the request past the
-                    # edge's 8 s abort. See `_bounded_fetch_intraday`.
-                    _deep_ev = _start_bounded_fetch_intraday(ticker_up, tf, bars)
+                    _deep_ev = _kick_deep_depth(ticker_up, tf, bars)
                     _deep_tail_ok = (not _fresh_needed) or (
                         _tail_ev is not None
                         and _tail_ev.wait(timeout=_bounded_wait(_REQUEST_DEADLINE_SECONDS)))
-                    _deep_ok = _deep_ev is not None and _deep_ev.wait(
-                        timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS))
-                    if not _deep_ok:
-                        _mark_serve("deep-deadline")
                     if not _deep_tail_ok:
                         _mark_serve("delta-deadline")
-                    fresh_rows = read_newest(ticker_up, tf, bars)
+                    _filling = _deep_ev is None or not _deep_ev.is_set()
+                    fresh_rows = (read_newest(ticker_up, tf, bars)
+                                  if (_fresh_needed or not _filling) else None)
                     payload = {
                         "ticker": ticker_up, "tf": tf,
                         "bars": _fmt_sqlite_bars(fresh_rows or stored_rows, tf, ticker_up),
                     }
+                    if _filling:
+                        return _deep_filling_response(payload)
                     if payload["bars"]:
-                        # A shed tail or depth must not pin the partial answer for a
-                        # full TTL — same rule as the same-session branch below.
-                        _cset(cache_key, payload,
-                              _CACHE_TTL.get(tf, 300) if (_deep_ok and _deep_tail_ok) else 5)
+                        # A shed tail must not pin the answer for a full TTL — same rule as the
+                        # same-session branch below.
+                        _cset(cache_key, payload, _CACHE_TTL.get(tf, 300) if _deep_tail_ok else 5)
                     return JSONResponse(
                         content=payload,
                         headers={"Cache-Control": f"public, max-age={_mage(5)}"},
@@ -7754,7 +7872,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                 except Exception as _deep_e:
                     import logging as _log_deep
                     _log_deep.getLogger(__name__).error(
-                        f"[bars] deep intraday sync fetch failed {ticker_up} tf={tf}: "
+                        f"[bars] deep intraday serve failed {ticker_up} tf={tf}: "
                         f"{type(_deep_e).__name__}: {_deep_e}"
                     )
                     # Fall through to the stale-serve below — same UX as before.
@@ -7763,17 +7881,12 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                         _inflight.pop(cache_key, None)
                     deep_waiter.set()
             else:
-                # Another request is already deep-fetching this key — wait
-                # briefly, then serve whatever is freshest.
-                # ⛔ Was 12 s — past the edge's 8 s abort. Now the fetcher's own ceiling
-                # (+0.5 s so the waiter loses the race), capped by the request budget.
-                deep_waiter.wait(timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS + 0.5))
-                hit = cache.get(cache_key)
-                if hit is not None:
-                    return JSONResponse(
-                        content=hit,
-                        headers={"Cache-Control": f"public, max-age={_mage(5)}"},
-                    )
+                # Another request of this key is repairing its tail right now: never wait for it (it was up to 6.5 s).
+                # The stored rows, flagged `filling` (the depth job is the same one, `_kick_deep_depth`): the re-ask
+                # reads the repaired tail and whatever depth has landed.
+                _kick_deep_depth(ticker_up, tf, bars)
+                return _deep_filling_response(
+                    {"ticker": ticker_up, "tf": tf, "bars": _fmt_sqlite_bars(stored_rows, tf, ticker_up)})
 
         # SAME-SESSION STALE intraday on the FIRST PAINT (no `since`): serve it
         # SYNCHRONOUSLY, not stale-while-revalidate. `_is_cold_stale_intraday` only
@@ -7913,7 +8026,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                             # data) since it'd be served as fresh next time.
                             if new and (_dtf or not _stale_fetch(new)):
                                 if _dtf:
-                                    _sqlite.put_bars(_sym, _tf, new, date_tf=_dtf)
+                                    _put_bars_bounded(_sym, _tf, new, date_tf=_dtf)   # sliced in market hours
                                 else:
                                     with _provider_write(_fetch_t0):
                                         _put_fetched_intraday(_sym, _tf, new)   # fallback = add-only

@@ -290,9 +290,47 @@ def test_deep_partial_key_repairs_the_tail_even_when_the_deep_fetch_is_shed(onon
     # 2026-11-25: the 15m mem-cache TTL is also cut at the next 15m boundary (#2732 _bucket_capped_ttl), so within
     # 5 s of :00/:15/:30/:45 it is below 5 (merge-queue run 45664248014 recorded 0.328 s and failed). The rail is "short,
     # never the full TTL": the boundary cut is the expected value, computed on the same clock.
-    got = onon["ttls"]["bars_UPST_15_2000"]
-    assert got == 5, "a shed deep fetch must not pin for a full TTL (the full 15m TTL is 10)"
-    assert bars_fetch.get_serve_layer() == "deep-deadline"
+    # (2026-12-14) the depth is never awaited: an answer whose depth is still owed is flagged `filling` (the client asks
+    # again) and is never memory-cached, so it can never pin
+    assert body.get("filling") is True and resp.headers.get("Retry-After") == "3"
+    assert "bars_UPST_15_2000" not in onon["ttls"], "a filling answer must never be memory-cached"
+    assert bars_fetch.get_serve_layer() == "deep-filling"
+
+
+def test_a_pan_answers_from_the_store_at_once_and_its_depth_lands_in_the_background(onon, monkeypatch):
+    """(2026-12-14) bars-api production, pre-market: 18-27 `deep-deadline` answers took 2.3-5.0 s, the request waiting
+    up to 6 s for the provider. The depth now runs in the background: the answer is the store's at once, flagged
+    `filling` while the depth is owed; the client's re-asks join the one fetch; once it lands the answer is whole."""
+    started, gate = [], threading.Event()
+
+    def _start_deep(t, tf, bars):
+        started.append((t, tf, bars))
+        return gate                                   # a depth fetch that has not landed yet
+    monkeypatch.setattr(bars_fetch, "_start_bounded_fetch_intraday", _start_deep)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)   # the tail is current
+    t0 = time.perf_counter()
+    resp = bars_fetch._get_bars_inner("PANX", "15", 2000)
+    elapsed = time.perf_counter() - t0
+    body = orjson.loads(resp.body)
+    assert elapsed < 0.5, f"the pan waited {elapsed:.2f}s for its depth"
+    assert body.get("filling") is True and resp.headers.get("Retry-After") == "3"
+    assert resp.headers.get("Cache-Control") == "no-store" and "bars_PANX_15_2000" not in onon["mem"]
+    assert len(body["bars"]) == 40                    # what the store holds, never more and never less
+    bars_fetch._get_bars_inner("PANX", "15", 2000)    # the client's re-ask while the fetch runs
+    assert started == [("PANX", "15", 2000)], "one pan, one provider fetch"
+    gate.set()                                        # landed
+    again = orjson.loads(bars_fetch._get_bars_inner("PANX", "15", 2000).body)
+    assert not again.get("filling") and started == [("PANX", "15", 2000)]
+
+
+def test_a_second_ask_of_a_pan_never_waits_for_the_first(onon, monkeypatch):
+    monkeypatch.setattr(bars_fetch, "_start_bounded_fetch_intraday", lambda *a, **k: threading.Event())
+    bars_fetch._inflight["bars_AVGX_15_2000"] = threading.Event()     # another request is repairing this key's tail
+    t0 = time.perf_counter()
+    resp = bars_fetch._get_bars_inner("AVGX", "15", 2000)
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 0.5, f"the second ask waited {elapsed:.2f}s"
+    assert orjson.loads(resp.body).get("filling") is True
 
 
 # ── 3. the request budget ────────────────────────────────────────────────────

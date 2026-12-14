@@ -41,7 +41,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "derived-local":    ("warm",     "30m/60m tail rebuilt from the stored 15m base before any provider call (#1090)"),
     "delta-async-heal": ("deadline", "delta served now, tail heal running in background"),
     "delta-deadline":   ("deadline", "delta/date-delta heal hit its ceiling; served what is held"),
-    "deep-deadline":    ("deadline", "deep-history fetch hit its ceiling"),
+    "deep-filling":     ("deadline", "deep intraday pan: the stored rows served at once (filling), the depth landing in the background (2026-12-14)"),
     "sd-deadline":      ("deadline", "same-day tail fetch hit its ceiling (unverified tail)"),
     "sd-partial":       ("deadline", "same-day tail fetch returned partial coverage"),
     "stale-swr":        ("stale",    "stale-while-revalidate: cached rows served, refresh behind"),
