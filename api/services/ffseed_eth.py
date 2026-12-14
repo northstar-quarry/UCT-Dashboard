@@ -340,13 +340,27 @@ def workers() -> int:
 
 def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[datetime] = None,
           floor: Optional[Callable[[str], int]] = None, children: Optional[int] = None, section: str = "",
-          limit: Optional[float] = None, bid: Optional[str] = None, **kw) -> Tuple[dict, dict]:
+          limit: Optional[float] = None, bid: Optional[str] = None,
+          served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None,
+          trades_after: Optional[Callable[[str], bool]] = None, **kw) -> Tuple[dict, dict]:
     """(manifest without its keys uploaded yet, {timeframe: pack bytes}). One pass over the symbols, in `children` clean
     processes when that is more than 1 (None: `workers`). `kw`: `read_part`'s, in this process. `section` "ext": the packs
     of THE EXT PACKS (below), under `<build>/ext/`, read for at most `limit` seconds (default `deadline_s`), in build `bid`
-    (default a new one)."""
+    (default a new one).
+    ⛔ SERVED DELISTED (2026-12-14): a symbol the server answers "delisted" at every intraday timeframe is in no pack of
+    this build, main (e) or ext (y), at any timeframe: the main build's own rule, called, never restated
+    (`ffseed._served_delisted`: `routers/bars.delisted_intraday_among` with its trading-again check; `served_delisted` /
+    `trades_after` are its arguments). QUIET lets rows that end before the as-of session in, so a delisted ticker's last
+    stored rows (MAXN, ending 2026-04-30) were packed and painted, then `/api/bars` answered `no_data reason=delisted` and
+    the chart emptied. Left out before any read, counted in the manifest's `skipped.delisted`. Any error, or
+    `FFSEED_UNPACK_DELISTED=0`: none left out (as before)."""
     n, t0 = depth(), time.monotonic()
     syms = list(symbols if symbols is not None else universe(asof))
+    dead = ffseed._served_delisted(served_delisted, syms, trades_after) if syms else set()
+    if dead:
+        syms = [s for s in syms if str(s).upper() not in dead]
+        log.info("[ffseed-eth] %d symbol(s) the server answers delisted: in no%s pack (%s)", len(dead),
+                 f" {section}" if section else "", ", ".join(sorted(dead)[:20]))
     # (four fifths of what was asked, never more than the main pack's own floor)
     floor = floor or (lambda tf: min(ffseed.floor_for(tf), max(1, len(syms) * 4 // 5)))
     lim = deadline_s() if limit is None else limit
@@ -369,7 +383,7 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     parts = None
     manifest = {"v": fmt.FORMAT_VERSION, "kind": fmt.KIND, "session": "eth", "build": bid, "asof": asof.isoformat(),
                 "built_at": int((now or datetime.now(timezone.utc)).timestamp()), "comp": "gzip", "counts": count,
-                "tfs": {}}
+                "skipped": {"delisted": len(dead)}, "tfs": {}}
     packs: Dict[str, bytes] = {}
     for tf in ETH_TFS:
         if len(pbs[tf]) < floor(tf):
@@ -381,8 +395,9 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
             "key": f"{ffseed.PREFIX}/{path}", "url": f"{ffseed.EDGE_PATH}/{path}", "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pbs[tf]), "bars": stats[tf]["bars"],
             "short": stats[tf]["short"], "depth": n, "tunit": fmt.T_UNIT[tf], "complete": {"proven": True}}
-    log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s", bid, f" {section}" if section else "", asof,
-             time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count)
+    log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s skipped %s", bid, f" {section}" if section else "",
+             asof, time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count,
+             manifest["skipped"])
     return manifest, packs
 
 
