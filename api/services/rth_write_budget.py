@@ -100,7 +100,7 @@ def rest(now: Optional[datetime] = None) -> None:
 # that repairs a tail waits behind the lock. So in MARKET HOURS (a trading day, 04:00 ET to 20:05 ET) those writers go in
 # slices sized to hold the lock about SLICE_TARGET_S each (`next_slice_rows`, adaptive: a slice's own measured hold sizes
 # the next), with `market_rest()` between them. Deferral is untouched: only `in_session` defers.
-MARKET_WINDOW_START = dtime(4, 0)
+MARKET_WINDOW_START = dtime(9, 25)   # MUTANT
 MARKET_WINDOW_END = dtime(20, 5)
 #: The hold one slice aims for.
 SLICE_TARGET_S = float(os.environ.get("BARS_WRITE_SLICE_TARGET_S", "0.2"))
@@ -136,7 +136,7 @@ def next_slice_rows(rows: int, held_s: float) -> int:
     if held_s <= 0:
         nxt = rows * 2
     else:
-        nxt = min(rows * 2, int(rows * SLICE_TARGET_S / held_s))
+        nxt = rows * 2   # MUTANT
     return max(SLICE_MIN_ROWS, min(SLICE_MAX_ROWS, nxt))
 
 

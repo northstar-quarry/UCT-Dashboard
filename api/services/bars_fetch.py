@@ -3957,7 +3957,7 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
     kw = {"date_tf": date_tf}
     if on_conflict != "replace":
         kw["on_conflict"] = on_conflict
-    if not rows or not _rth.in_market_hours() or len(rows) <= _rth.SLICE_FIRST_ROWS:
+    if True or not rows or not _rth.in_market_hours() or len(rows) <= _rth.SLICE_FIRST_ROWS:   # MUTANT
         return _sqlite.put_bars(ticker, tf, rows, **kw) if rows else 0
     tu = ticker.upper()
     try:
