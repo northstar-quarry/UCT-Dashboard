@@ -237,6 +237,47 @@ def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_p
     assert (tmp_path / ".earnings_pack_day").read_text().endswith(ei._KIND)
 
 
+def test_the_foreign_read_runs_beside_the_passes_once_at_a_time(disk, monkeypatch):
+    """2026-12-13: 20 minutes inside the pass reached ~60 of several hundred foreign filers."""
+    import threading
+    from api.services import earnings_foreign as ef
+    go, calls = threading.Event(), []
+
+    def slow(symbols, budget_s, **kw):
+        calls.append(budget_s)
+        go.wait(5)
+        return {"skipped": True}
+    monkeypatch.setattr(ef, "refresh", slow)
+    assert ep._foreign_in_background() is True
+    assert ep.foreign_reading() is True
+    assert ep._foreign_in_background() is False              # running: not a second one
+    go.set()
+    for _ in range(100):
+        if not ep.foreign_reading():
+            break
+        threading.Event().wait(0.02)
+    assert not ep.foreign_reading() and calls == [ep._FOREIGN_BUDGET_S]
+    assert ep._FOREIGN_BUDGET_S >= 3600
+
+
+def test_the_night_is_not_marked_done_while_the_foreign_read_goes_on(disk, tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(ep, "_check_sources", lambda: None)
+    monkeypatch.setattr(ep, "run_night", lambda: {})
+    monkeypatch.setattr(ep, "foreign_reading", lambda: True)
+    waits = []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            raise SystemExit
+    monkeypatch.setattr(ep.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ep._loop()
+    assert not (tmp_path / ".earnings_pack_day").exists()     # passes go on, every _POLL_S
+    assert waits[1:] == [ep._POLL_S, ep._POLL_S]
+
+
 def test_a_pass_stops_when_its_time_is_up(disk, monkeypatch):
     clock = iter(range(0, 9000, 200))
     monkeypatch.setattr(ep.time, "monotonic", lambda: next(clock))

@@ -27,6 +27,7 @@ _ET = ZoneInfo("America/New_York")
 _DONE = "earnings_calendar_next_done"
 WEEKS = 14                           # a quarter ahead, and the week that has just begun
 KEEP_DAYS = 120
+FULL = 1500                          # Finnhub's most rows in one answer: a week this full lost its first days
 PAUSE_S = 1.5                        # between weeks: members' Finnhub calls come first
 
 
@@ -55,12 +56,7 @@ def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
     answered = 0
     for w in range(WEEKS):
         start = today + timedelta(days=7 * w)
-        try:
-            data = fetch(start.isoformat(), (start + timedelta(days=6)).isoformat())
-        except Exception as e:  # noqa: BLE001 -- a week that fails is asked again tomorrow
-            _log.debug("calendar week %s failed: %s", start, e)
-            data = None
-        rows = (data or {}).get("earningsCalendar") if isinstance(data, dict) else None
+        rows = _week(start, fetch, sleep)
         if rows is not None:
             answered += 1
         for r in rows or []:
@@ -84,6 +80,36 @@ def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
             changed += 1
     snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
     return {"weeks": answered, "companies": len(nearest), "changed": changed}
+
+
+def _ask(fetch, start: date, end: date):
+    try:
+        data = fetch(start.isoformat(), end.isoformat())
+    except Exception as e:  # noqa: BLE001 -- a range that fails is asked again tomorrow
+        _log.debug("calendar %s..%s failed: %s", start, end, e)
+        return None
+    rows = data.get("earningsCalendar") if isinstance(data, dict) else None
+    return rows if isinstance(rows, list) else None
+
+
+def _week(start: date, fetch, sleep):
+    """One week's rows; None where Finnhub did not answer. A week as full as an answer can be is
+    asked again a day at a time: Finnhub fills a capped answer from the end backward, so a peak week
+    of reports lost its first days (ARGX's 2027-02-25, 2026-12-13: no consensus kept)."""
+    rows = _ask(fetch, start, start + timedelta(days=6))
+    if rows is None or len(rows) < FULL:
+        return rows
+    out, seen = [], set()
+    for d in range(7):
+        sleep(PAUSE_S)
+        day = start + timedelta(days=d)
+        got = _ask(fetch, day, day)
+        for r in (rows if got is None else got):    # a day that fails keeps what the week gave
+            k = (r.get("symbol"), str(r.get("date") or "")[:10])
+            if (got is not None or k[1] == day.isoformat()) and k not in seen:
+                seen.add(k)
+                out.append(r)
+    return out
 
 
 def next_report(sym: str, today: date | None = None) -> dict | None:

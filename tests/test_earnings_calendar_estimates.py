@@ -39,6 +39,31 @@ def _weeks(rows_by_start):
 
 
 # ── the read ────────────────────────────────────────────────────────────────
+def test_a_week_as_full_as_an_answer_is_asked_a_day_at_a_time():
+    """ARGX, 2026-12-13: Finnhub fills a capped answer from the end backward, so the peak week's
+    1,500 rows held no 2027-02-25 and ARGX kept no consensus."""
+    filler = [_row(f"F{i}", "2027-02-26") for i in range(ece.FULL)]
+    asked = []
+
+    def fetch(start, end):
+        asked.append((start, end))
+        if start == "2027-02-20" and end == "2027-02-26":
+            return {"earningsCalendar": filler}
+        if start == end == "2027-02-25":
+            return {"earningsCalendar": [_row("ARGX", "2027-02-25")]}
+        if start == end == "2027-02-23":
+            return None                                   # a day that fails keeps the week's rows for it
+        return {"earningsCalendar": []}
+    ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)
+    assert ece.next_report("ARGX", TODAY)["eps"] == 7.46
+    assert sum(1 for s, e in asked if s == e) == 7
+    fetch_small = lambda s, e: {"earningsCalendar": [_row("ARGX", "2027-02-25")]} if s == "2027-02-20" else {"earningsCalendar": []}  # noqa: E731
+    store.put(ece._DONE, "*", {"day": "2026-01-01"}, 9e6)
+    asked.clear()
+    ece.refresh(TODAY + _td(days=1), fetch=lambda s, e: asked.append((s, e)) or fetch_small(s, e), sleep=lambda s: None)
+    assert not any(s == e for s, e in asked)              # a week under the cap is one question
+
+
 def test_each_company_keeps_its_nearest_report_with_a_consensus():
     fetch, asked = _weeks({"2026-12-12": [], "2027-02-20": [_row("ARGX", "2027-02-25"), _row("BRK.B", "2027-02-21")],
                            "2027-02-27": [_row("ARGX", "2027-03-01", eps=9.0)], "2027-01-16": [_row("NIL", "2027-01-19", None, None)]})
