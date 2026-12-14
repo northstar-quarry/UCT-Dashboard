@@ -168,6 +168,44 @@ def test_a_quiet_proof_that_does_not_cover_the_rows_packs_nothing():
     assert not _build(_fake_read(t), quiet=lambda s: None, thin=lambda s: False)[1]
 
 
+# ---- served delisted: never packed ------------------------------------------------------------
+
+def test_a_symbol_the_server_answers_delisted_is_in_no_pack_at_any_timeframe(monkeypatch):
+    """⛔ (2026-12-14) QUIET let a delisted ticker's last stored rows in (MAXN: 1,000 rows ending 2026-04-30): the device
+    painted them, `/api/bars` answered `no_data reason=delisted` and the chart emptied. The main build's own rule
+    (`ffseed._served_delisted`) leaves such a symbol out of every pack here too, counted under `skipped.delisted`."""
+    t = _store()
+    for s in ("MAXN", "CSGS"):
+        for tf in DAYS:
+            t[(s, tf)] = t[("AAA", tf)]
+    t.update({k: v for k, v in _before_asof(t).items() if k[0] == "MAXN"})   # MAXN: rows end before the as-of session
+    syms = ["AAA", "MAXN", "CSGS"]
+    asked = []
+
+    def served(universe):
+        asked.append(sorted(universe))
+        return ["MAXN", "CSGS"]
+    kw = {"symbols": syms, "quiet": lambda s: PREV, "served_delisted": served, "trades_after": lambda s: False}
+    m, packs = _build(_fake_read(t), **kw)
+    assert asked == [sorted(syms)], "the main build's rule, asked over this build's universe"
+    assert set(packs) == set(eth.ETH_TFS)
+    for tf in packs:
+        assert sorted(fmt.read_trailer(packs[tf])["symbols"]) == ["AAA"], f"{tf}: no delisted symbol packed"
+    assert m["skipped"] == {"delisted": 2}
+    # NON-VACUITY: the same rows with the switch off pack both (MAXN by its quiet proof, CSGS at every timeframe)
+    monkeypatch.setenv("FFSEED_UNPACK_DELISTED", "0")
+    m, packs = _build(_fake_read(t), **kw)
+    assert m["skipped"] == {"delisted": 0}
+    assert all("CSGS" in fmt.read_trailer(packs[tf])["symbols"] for tf in eth.ETH_TFS)
+    assert all("MAXN" in fmt.read_trailer(packs[tf])["symbols"] for tf in ("5", "15", "30", "60"))
+    monkeypatch.delenv("FFSEED_UNPACK_DELISTED")
+    # its trading-again check holds (a reused ticker that trades in this store stays packed), and any doubt packs it
+    m, packs = _build(_fake_read(t), **{**kw, "trades_after": lambda s: s == "CSGS"})
+    assert sorted(fmt.read_trailer(packs["5"])["symbols"]) == ["AAA", "CSGS"] and m["skipped"] == {"delisted": 1}
+    m, packs = _build(_fake_read(t), **{**kw, "served_delisted": lambda u: 1 / 0})
+    assert m["skipped"] == {"delisted": 0} and "MAXN" in fmt.read_trailer(packs["5"])["symbols"]
+
+
 def test_the_default_gate_brings_the_pass_own_quiet_proof(monkeypatch):
     from api.services import ffseed_intraday
     seen = {}
@@ -684,6 +722,20 @@ def test_an_ext_pack_only_beside_a_main_pack_of_its_timeframe(r2x, monkeypatch):
     monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: (lambda s, tf: not (s == "AAA" and tf == "30")))
     m = eth.run_due(NOW)
     assert "30" not in m["tfs"] and "30" not in m["ext"] and "5" in m["ext"]
+
+
+def test_the_ext_packs_leave_out_what_the_server_answers_delisted_by_its_own_rule(r2x, monkeypatch):
+    """The ext (y) packs too, through the DEFAULT rule: `routers/bars.delisted_intraday_among`, then the store's
+    trading-again check (`ffseed._stored_intraday_trade_after_record`), as the main build calls them."""
+    store, puts, calls, _ = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setattr(route, "delisted_intraday_among", lambda syms: [s for s in syms if s == "BBB"])
+    monkeypatch.setattr(ffseed, "_stored_intraday_trade_after_record", lambda s: False)
+    m = eth.run_due(NOW)
+    assert set(m["ext"]) == {"1", "5", "15", "30", "60"}
+    for tf, e in m["ext"].items():
+        assert _syms(store[e["key"]]) == ["CCC", "DDD"], f"{tf}: the delisted BBB in no ext pack"
+        assert _syms(store[m["tfs"][tf]["key"]]) == ["AAA"]
 
 
 def test_anything_wrong_with_the_ext_packs_publishes_the_main_ones(r2x, monkeypatch):
