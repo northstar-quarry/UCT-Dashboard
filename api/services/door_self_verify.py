@@ -918,6 +918,45 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
     return []                                                # (an own pane's scale: `check_one_scale`, advice)
 
 
+#: ⭐⭐ (2026-12-14, set d impossible_refuse-D003) how far outside the bars IN VIEW a moving price-pane line may run before it
+#: is off the chart: an oil ETF rebased on XLE's first bar of 2007 ended at 9.8 beside candles near 90, inside the whole
+#: history's band (so `check_scale` passed) and nowhere near the bars a member sees. Half / double, so a slow average lagging
+#: a strong run (a 200-day line under a stock up 40%) is never caught.
+VIEW_FAR_LOW, VIEW_FAR_HIGH = 0.5, 2.0
+#: the share of the in-view values that must be that far off
+VIEW_FAR_SHARE = 0.9
+
+
+def check_line_view(meta: Mapping[str, Any], columns: Mapping[str, Any],
+                    bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
+    """⭐⭐ (2026-12-14) A FINDING: a moving (not level) price-pane line whose values in view are nearly all under half the
+    lowest bar in view or over double the highest. The number is drawn where no member can see it; the usual cause is an
+    overlay rebased on the first bar of the whole history instead of a bar in view."""
+    if not isinstance(meta, Mapping) or meta.get("pane") != "price" or not bars:
+        return []
+    view = list(bars)[-VIEW_BARS:]
+    low, high = min(b["l"] for b in view), max(b["h"] for b in view)
+    if not (low > 0 and high > 0):
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("hidden") or spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES:
+            continue
+        col = list(columns.get(key) or [])
+        if _is_level(_finite(col)):
+            continue                                          # a level off view is `level-off-view`'s advice
+        seen = _finite(col[max(0, len(col) - len(view)):])
+        if len(seen) < 10:
+            continue
+        far = [v for v in seen if v < low * VIEW_FAR_LOW or v > high * VIEW_FAR_HIGH]
+        if len(far) >= VIEW_FAR_SHARE * len(seen):
+            out.append(Finding("line-off-view", key,
+                               f"`{_label(key, spec)}` runs {min(seen):.4g} to {max(seen):.4g} in the bars in view while "
+                               f"price there runs {low:.4g} to {high:.4g}, so it is drawn off the chart; if it is another "
+                               "series put on price, rebase it on a bar in view (for example 252 bars back), not the first bar"))
+    return out
+
+
 def _same(a: Any, b: Any) -> bool:
     fa = isinstance(a, (int, float)) and math.isfinite(a)
     fb = isinstance(b, (int, float)) and math.isfinite(b)
@@ -1385,6 +1424,7 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
     # (2026-12-12, plan V1) a pane's levels and scale are judged pane by pane (`pane_metas`), and every pane draws
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + _per_pane(check_levels, meta, columns, bars) + _per_pane(check_scale, meta, columns, bars)
+             + _per_pane(check_line_view, meta, columns, bars)
              + check_states(meta, columns, intent) + check_panes(meta, columns)
              + check_candle_colours(meta, columns, intent))
     held = {k: m for m in pane_metas(meta) for k in _outputs(m)} if isinstance(meta, Mapping) else {}
@@ -1561,7 +1601,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     "drawings-lost": lambda f: f.sentence.split(" (", 1)[0],
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
-        "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale",
+        "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
         # advice: the look the member may choose to change

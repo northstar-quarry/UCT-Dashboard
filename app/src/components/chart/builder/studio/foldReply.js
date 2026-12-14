@@ -27,7 +27,13 @@ const LIMIT = /\b(?:(?:the|its|only the) (?:newest|last|latest) \d+ (?!(?:\w+ )?
 const SETTINGS = /\bI (?:also )?(?:assumed|chose|used)\b|\bin the settings\b|\bmy assumptions?\b/i
 
 /** A mark, line or colour, and what it stands for. */
-const DRAWN = /^(?:An?|The|Each|Every|Green|Red|Blue|Orange|Grey|Gray|Yellow|Purple|White|It|Above|Below)\b[^.]*\b(?:marks?|means?|shows?|shows that|is the|are the|tells?|turns?|colou?red|shaded|shades?|fires?)\b/i
+const DRAWN_SAYS = /^(?:An?|The|Each|Every|Green|Red|Blue|Orange|Grey|Gray|Yellow|Purple|White|It|Above|Below)\b[^.]*\b(?:marks?|means?|shows?|shows that|is the|are the|tells?|turns?|colou?red|shaded|shades?|fires?)\b/i
+/** ⭐⭐ (2026-12-14, set d bundle 2: ~10 PASSING ideas lost points because the visible reply never said a part was built: exit markers,
+ *  a ratio pane, background shading, an alert, a trend line) a sentence that names a THING ON THE CHART and DRAWING it is what was
+ *  drawn, however it opens: "It also draws exit markers ...", "A second pane plots the ratio", "An alert fires when ...". */
+const DRAWN_THING = /\b(?:lines?|markers?|arrows?|triangles?|diamonds?|dots?|circles?|labels?|tags?|boxes|box|zones?|bands?|clouds?|channels?|tables?|panes?|backgrounds?|shading|histograms?|columns?|bars?|candles?|levels?|alerts?|signals?|ribbons?|fills?)\b/i
+const DRAWN_VERB = /\b(?:draws?|drawn|plots?|plotted|marks?|marked|shades?|shaded|paints?|painted|colou?rs?|colou?red|highlights?|labels?|labelled|lists?|fires?|appears?|sits?|adds?|shows?|puts?|places?)\b/i
+const DRAWN = { test: (s) => DRAWN_SAYS.test(s) || (DRAWN_THING.test(s) && DRAWN_VERB.test(s)) }
 
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/

@@ -129,10 +129,12 @@ back), on or before the bar being computed: a drawing placed on a later bar is r
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
-- `bar.table(id, position, rows, { bg, border })`: `position` is `'top_left'`, `'top_center'`, `'top_right'`,
+- `bar.table(id, position, rows, { bg, border })`: `position` is `null` unless the member names a place: UCT then puts
+  the table in the corner that hides the fewest bars and moves it as the chart pans (a corner you pick covers the
+  newest candles or the range buttons). A place the member names is `'top_left'`, `'top_center'`, `'top_right'`,
   `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
   `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size }`. Draw a
-  table on the last bar only: `if (bar.isLast) bar.table('dash', 'top_right', [['ADR', adr.toFixed(1) + '%']])`.
+  table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
 - `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 
@@ -343,3 +345,4 @@ many sessions may `bar.remove` the oldest.
 19. A fixed guide line (zero, 70 and 30, a threshold setting) is an `hline` output: `zero: { type: 'hline', price: 0, color: '#787b86' }`. A guide at a level the script also declares as a setting names that input (`price: 'hi'`), never the same number again as a literal: a literal guide stays put when the member changes the setting. Never a `line` that returns a constant (`0 * close`, `bar.close * 0`, `bar.input.level` on every bar): that is a plotted series with a value in the legend on every bar.
 20. A divergence compares PRICE swings with the oscillator at the same bars: find the swings on price (a pivot high is the bar `r` back whose `high` is above the `l` bars before it and the `r` after it, read with `bar.past('high', k)`; a pivot low the same on `low`) and read the oscillator on those pivot bars (`bar.past('rsi', r)`). Swings found on the oscillator are another indicator; if you build that, say so in `reply`.
 21. `reply` names EVERY condition the script applies, including any you added that the member did not ask for (a gap that must also clear the prior high, a minimum price, a trend filter). A condition in the code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.
+22. WHAT A MEMBER WOULD TUNE IS A SETTING. Every length, threshold, multiplier, count and colour the build uses is in `inputs`, read as `bar.input.<key>` and labelled as a trader says it ('Up colour', 'Breakout lookback', 'Volume multiple'): a `color` input for each colour a state, a column, a background, a box or a label is drawn in, never a `'#hex'` literal in `compute`. One setting per thing: two averages, two timeframes' RSI or two thresholds each get their own. Only STRUCTURAL numbers stay literals and are never settings: 0, 1, 100 for a percent, the shift that puts an oscillator on 0-100, the bars in a week.
