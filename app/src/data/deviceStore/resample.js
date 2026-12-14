@@ -168,7 +168,7 @@ export function periodKnown(cols, nowMs) {
   if (last === today) return true
   const begun = sessionISO(today) && etMinuteOfDay(nowSec) >= SESSION_BEGUN_MIN
   if (last !== prevSessionISO(today)) return false
-  return !begun || (cols.noDayRow === today && Number.isFinite(cols.through) && nowSec - cols.through <= NO_DAY_ROW_FRESH_S)
+  return !begun // MUTATION A: the word ignored
 }
 
 /** The label time (unix s, 00:00 UTC) of the W / M period holding the day `iso` ('YYYY-MM-DD'): its ISO week's Friday,
