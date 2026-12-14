@@ -1068,29 +1068,51 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
     document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
   }
-  // EXACT toolbar-button colours (passed as props because the CSS vars are chart-
+  // EXACT toolbar-button colors (passed as props because the CSS vars are chart-
   // scoped and this portals to <body>). Border = the button hover shade so the
   // pill reads as "made of buttons," not a foreign gray panel.
   const bg = colors?.bg || 'rgba(26,28,23,0.92)'
   const bgHover = colors?.bgHover || 'rgba(46,49,39,0.95)'
   const text = colors?.text || '#a8a290'
   const textHover = colors?.textHover || '#e2dfd6'
+  const light = !!colors?.light
+  // UCT Signature "satin pill" (owner 2026-12-14, design option A, SAME size as before): the body is the theme's
+  // toolbar color under a soft top-lit sheen, with an inner top highlight, an inner bottom shade and a deep drop
+  // shadow, so it sits above the chart like a machined key strip. Opaque: no backdrop blur over charts. The chosen
+  // tool is a raised key with a gold icon and a short gold underline (gold only on what is chosen).
+  const gold = light ? '#a8862a' : '#dcbb5e'
+  const sheen = light
+    ? 'linear-gradient(180deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.04) 100%)'
+    : 'linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.18) 100%)'
+  const pillShadow = light
+    ? 'inset 0 1px 0 rgba(255,255,255,0.7), inset 0 -1px 0 rgba(0,0,0,0.06), 0 8px 22px rgba(0,0,0,0.16), 0 1px 3px rgba(0,0,0,0.14)'
+    : 'inset 0 1px 0 rgba(255,255,255,0.07), inset 0 -1px 0 rgba(0,0,0,0.45), 0 10px 26px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.4)'
+  const keyLit = light ? 'inset 0 1px 0 rgba(255,255,255,0.8)' : 'inset 0 1px 0 rgba(255,255,255,0.06)'
+  const keyRaised = light
+    ? 'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(0,0,0,0.18)'
+    : 'inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.5)'
+  const divider = light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.09)'
   return createPortal(
-    <div ref={elRef} style={{ position: 'fixed', left: box ? box.left : -9999, top: box ? box.top : -9999,
+    <div ref={elRef} data-fav-toolbar="" style={{ position: 'fixed', left: box ? box.left : -9999, top: box ? box.top : -9999,
         opacity: box ? 1 : 0, zIndex: 900, display: 'flex', alignItems: 'center', gap: 3,
-        padding: '4px 6px', borderRadius: 8, background: bg,
-        border: `1px solid ${bgHover}`, boxShadow: '0 1px 5px rgba(0,0,0,0.16)' }}>
-      <span onPointerDown={startDrag} title="Drag to move" style={{ cursor: 'grab', color: text, display: 'flex', padding: '0 1px', touchAction: 'none' }}>{ICONS.grip}</span>
+        padding: '4px 6px', borderRadius: 9, background: `${sheen}, ${bg}`,
+        border: `1px solid ${bgHover}`, boxShadow: pillShadow }}>
+      <span onPointerDown={startDrag} title="Drag to move" style={{ position: 'relative', cursor: 'grab', color: text, display: 'flex', padding: '0 1px', touchAction: 'none', opacity: 0.8 }}>
+        {ICONS.grip}
+        {/* the grip's hairline sits in the 3px gap after it: no extra width */}
+        <span aria-hidden="true" style={{ position: 'absolute', right: -2, top: 2, bottom: 2, width: 1, background: divider }} />
+      </span>
       {favTools.map(t => {
         const on = activeTool === t.id
         return (
-          <button key={t.id} onClick={() => onSelect(t.id)} title={t.label}
-            onMouseEnter={e => { if (!on) { e.currentTarget.style.background = bgHover; e.currentTarget.style.color = textHover } }}
-            onMouseLeave={e => { if (!on) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = text } }}
-            style={{ width: 26, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none',
-              borderRadius: 4, background: on ? bgHover : 'transparent',
-              color: on ? '#c9a84c' : text, cursor: 'pointer' }}>
+          <button key={t.id} onClick={() => onSelect(t.id)} title={t.label} aria-label={t.label} aria-pressed={on}
+            onMouseEnter={e => { if (!on) { e.currentTarget.style.background = bgHover; e.currentTarget.style.color = textHover; e.currentTarget.style.boxShadow = keyLit } }}
+            onMouseLeave={e => { if (!on) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = text; e.currentTarget.style.boxShadow = 'none' } }}
+            style={{ position: 'relative', width: 26, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none',
+              borderRadius: 6, background: on ? bgHover : 'transparent', boxShadow: on ? keyRaised : 'none',
+              color: on ? gold : text, cursor: 'pointer', transition: 'background 0.12s, color 0.12s' }}>
             {ICONS[t.id]}
+            {on && <span aria-hidden="true" style={{ position: 'absolute', left: '50%', bottom: 1, width: 10, height: 2, borderRadius: 1, background: gold, transform: 'translateX(-50%)' }} />}
           </button>
         )
       })}
