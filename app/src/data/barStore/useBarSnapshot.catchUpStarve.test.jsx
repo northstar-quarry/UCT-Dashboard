@@ -3,10 +3,14 @@
 // TRANSITION COMMITS AS A PLAIN UPDATE (boardVisibility HIDDEN_CATCHUP_STARVE_MS, useBarSnapshot's idleNotify).
 //   CS1 a catch-up transition still uncommitted HIDDEN_CATCHUP_STARVE_MS after it was scheduled (a starving main thread:
 //       here React never gets to run it) is committed plainly once input is quiet: the layer renders the store's
-//       snapshot of now, its pending entry is gone, and the page is marked (transitionsStarve)
+//       snapshot of now, its pending entry is gone, and the starve is counted; ⛔⛔ (2026-12-14, normal-PC sweep:
+//       charts|click within 60 ms 95.8% -> 88.6%) ONE starve does not mark the page (transitionsStarve stays off)
 //   CS2 (the fast PC) a transition that commits leaves nothing to watch: no mark, no plain commit, the snapshot current
-//   CS3 on a marked page the catch-up is a plain commit from the start (no transition, no 250 ms wait)
-//   CS4 ONE page signal: a starved catch-up makes the re-targets commit plainly too (doubleBuffer.retargetCommitsPlain),
+//   CS3 on a page that starves repeatedly (TRANSITION_STARVE_ON_COUNT within the window) the catch-up is a plain commit
+//       from the start (no transition, no 250 ms wait)
+//   CS3b after ONE earlier starve the next catch-up is still a transition
+//   CS3c a page that starved repeatedly and then went TRANSITION_STARVE_QUIET_MS without a starve: a transition again
+//   CS4 ONE page signal: starved catch-ups make the re-targets commit plainly too (doubleBuffer.retargetCommitsPlain),
 //       and the double buffer's test reset clears it
 //   CS5 not watched where no commit is expected: a hidden document marks nothing
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -32,7 +36,7 @@ import { keyOf } from './types'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { BoardVisibilityContext, createBoardVisibility, hasPendingCurrent, hiddenFeedStats, __resetHiddenFeedForTests,
   HIDDEN_CATCHUP_STARVE_MS, transitionsStarve, transitionStarveStats, noteTransitionStarved, __resetTransitionStarveForTests,
-  HIDDEN_QUIET_MS } from '../../components/chart/boardVisibility'
+  HIDDEN_QUIET_MS, TRANSITION_STARVE_ON_COUNT, TRANSITION_STARVE_QUIET_MS } from '../../components/chart/boardVisibility'
 import { retargetCommitsPlain, __resetDoubleBufferStatsForTests } from '../../components/chart/doubleBuffer'
 
 const K = keyOf({ sym: 'AAA', tf: '5' })
@@ -77,8 +81,9 @@ describe('a hidden catch-up that cannot commit as a transition commits plainly',
     expect(view.result.current, 'the layer still draws the bars it had').toBe(s.getBaseSnapshot(K))
     expect(view.result.current).not.toBe(drawn)
     expect(hasPendingCurrent(vis), 'the plain commit did not report the catch-up').toBe(false)
-    expect(transitionsStarve()).toBe(true)
     expect(transitionStarveStats().by['catch-up']).toBe(1)
+    expect(transitionStarveStats().count, 'the starve is counted in the page window').toBe(1)
+    expect(transitionsStarve(), 'ONE starve marked the page: every later catch-up would be plain').toBe(false)
     expect(hiddenFeedStats().starved).toBe(1)
     expect(hiddenFeedStats().plain).toBe(1)
     view.unmount()
@@ -98,9 +103,10 @@ describe('a hidden catch-up that cannot commit as a transition commits plainly',
     view.unmount()
   })
 
-  it('CS3 on a marked page the catch-up is a plain commit from the start', async () => {
+  it('CS3 on a page that starves repeatedly the catch-up is a plain commit from the start', async () => {
     vi.useFakeTimers()
-    noteTransitionStarved('retarget')
+    for (let i = 0; i < TRANSITION_STARVE_ON_COUNT; i++) noteTransitionStarved('retarget')
+    expect(transitionsStarve(), 'NON-VACUITY: the page starves').toBe(true)
     const { s, vis, view, drawn } = await hiddenLayerBehind()
     H.hold = true
     H.seen = 0
@@ -114,10 +120,40 @@ describe('a hidden catch-up that cannot commit as a transition commits plainly',
     view.unmount()
   })
 
-  it('CS4 one page signal: a starved catch-up makes the re-targets commit plainly; the double buffer reset clears it', () => {
+  // the catch-up's mode on this page: a transition (the hook asked startTransition) or a plain commit from the start
+  async function catchUpMode() {
+    const { s, view, drawn } = await hiddenLayerBehind()
+    H.hold = true
+    H.seen = 0
+    const plain0 = hiddenFeedStats().plain
+    await act(async () => { await vi.advanceTimersByTimeAsync(TO_RUN) })
+    const mode = H.seen > 0 ? 'transition' : hiddenFeedStats().plain > plain0 && view.result.current === s.getBaseSnapshot(K) && view.result.current !== drawn ? 'plain' : 'none'
+    view.unmount()
+    return mode
+  }
+
+  it('CS3b (the fast PC) after ONE earlier starve the next catch-up is still a transition', async () => {
+    vi.useFakeTimers()
+    noteTransitionStarved('catch-up')
+    expect(transitionStarveStats().count, 'NON-VACUITY: one starve counted').toBe(1)
+    expect(await catchUpMode(), 'one starve latched every later catch-up plain').toBe('transition')
+  })
+
+  it('CS3c the repeatedly starved page goes back to transitions after the quiet period', async () => {
+    vi.useFakeTimers()
+    for (let i = 0; i < TRANSITION_STARVE_ON_COUNT; i++) noteTransitionStarved('retarget')
+    expect(await catchUpMode(), 'NON-VACUITY: plain while it starves').toBe('plain')
+    await act(async () => { await vi.advanceTimersByTimeAsync(TRANSITION_STARVE_QUIET_MS + 10) })
+    expect(transitionsStarve(), 'still marked after the quiet period').toBe(false)
+    expect(await catchUpMode()).toBe('transition')
+  })
+
+  it('CS4 one page signal: starved catch-ups make the re-targets commit plainly; the double buffer reset clears it', () => {
     expect(retargetCommitsPlain()).toBe(false)
     noteTransitionStarved('catch-up')
-    expect(retargetCommitsPlain(), 'a re-target after a starved catch-up would still be a transition').toBe(true)
+    expect(retargetCommitsPlain(), 'ONE starved catch-up made the re-targets plain').toBe(false)
+    for (let i = 1; i < TRANSITION_STARVE_ON_COUNT; i++) noteTransitionStarved('catch-up')
+    expect(retargetCommitsPlain(), 'a re-target on a page whose catch-ups starve repeatedly would still be a transition').toBe(true)
     __resetDoubleBufferStatsForTests()
     expect(retargetCommitsPlain()).toBe(false)
     expect(transitionsStarve()).toBe(false)

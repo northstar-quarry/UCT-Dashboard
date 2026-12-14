@@ -8,8 +8,12 @@
 //      layer still empty) or 'shadow-other-row'
 //   S2 CONTROL (the fast PC): a transition that commits in time changes nothing: no starve, the page stays on
 //      transitions, the front never moves
-//   S3 once a re-target starved, the page's next re-targets commit plainly at once (no second wait)
+//   S3 while the page starves REPEATEDLY (boardVisibility TRANSITION_STARVE_ON_COUNT within TRANSITION_STARVE_WINDOW_MS:
+//      this starve makes the count) the page's next re-targets commit plainly at once (no second wait)
 //   S4 the stage clocks are on the page from the module's load (window.__uctDoubleBuffer.retargetLog)
+//   S5 ⛔⛔ (2026-12-14, normal-PC sweep: charts|click within 60 ms 95.8% -> 88.6%) ONE starve on a fast page is rescued
+//      by its own plain commit and changes nothing after it: the next re-target is a transition again
+//   S6 the page that starved repeatedly goes back to transitions after TRANSITION_STARVE_QUIET_MS without a starve
 // Mutation proof (remote run 49122375946): the starve timer disabled -> S1 red ('no-shadow'), S3 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -17,7 +21,7 @@ import { renderHook, act } from '@testing-library/react'
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 
 const { useDoubleBuffer, RETARGET_STARVE_MS } = await import('./useDoubleBuffer')
-const { HIDDEN_QUIET_MS } = await import('./boardVisibility')
+const { HIDDEN_QUIET_MS, TRANSITION_STARVE_ON_COUNT, TRANSITION_STARVE_QUIET_MS, noteTransitionStarved, transitionStarveStats } = await import('./boardVisibility')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 
@@ -62,7 +66,8 @@ describe('a starved hidden re-target commits as a plain update', () => {
     expect(why()['shadow-unreported'], JSON.stringify(why())).toBe(1)
     expect(db.doubleBufferStats().flips, 'no flip before the layer reported (the proof is unchanged)').toBe(0)
     expect(db.doubleBufferStats().starvedRetargets).toBe(1)
-    expect(db.retargetCommitsPlain()).toBe(true)
+    expect(transitionStarveStats().count, 'the starve is counted in the page window').toBe(1)
+    expect(db.retargetCommitsPlain(), 'ONE starve made the later re-targets of the page plain').toBe(false)
     const rec = db.doubleBufferStats().retargetLog[0]
     expect(rec.starved).toBe(true)
     expect(rec.toSet, 'the commit is stamped on the record').not.toBeNull()
@@ -86,7 +91,9 @@ describe('a starved hidden re-target commits as a plain update', () => {
     expect(rec.toReport).not.toBeNull()
   })
 
-  it('S3 once starved, the next re-target commits plainly at once', () => {
+  it('S3 while the page starves repeatedly, the next re-target commits plainly at once', () => {
+    for (let i = 1; i < TRANSITION_STARVE_ON_COUNT; i++) noteTransitionStarved('catch-up')   // the page starved before
+    expect(db.retargetCommitsPlain(), 'NON-VACUITY: not yet on').toBe(false)
     const h = renderHook((p) => useDoubleBuffer(p), { initialProps: base() })
     reportFront(h)
     act(() => {
@@ -111,6 +118,47 @@ describe('a starved hidden re-target commits as a plain update', () => {
     expect(d('shadow-other-row'), JSON.stringify(why())).toBe(0)
     expect(d('shadow-unreported'), JSON.stringify(why())).toBe(1)
     expect(h.result.current.front, 'not a flip: the layer never reported').toBe(f)
+  })
+
+  // the mount's re-target starves (RETARGET_STARVE_MS), then the front moves to the layer's row by a normal switch and
+  // draws it: the mode of the re-target issued next (to the row ahead of CCC)
+  const starveTheMount = (h) => {
+    reportFront(h)
+    act(() => {
+      runFrames(); vi.advanceTimersByTime(1)
+      vi.advanceTimersByTime(RETARGET_STARVE_MS + HIDDEN_QUIET_MS + 5)
+    })
+    expect(db.doubleBufferStats().starvedRetargets, 'NON-VACUITY: the re-target of the mount starved').toBe(1)
+    expect(h.result.current.syms, 'NON-VACUITY: its own plain commit rescued it').toEqual(['AAA', 'BBB'])
+  }
+  const nextRetargetMode = (h) => {
+    h.rerender({ ...base(), sym: 'CCC' })
+    reportFront(h)
+    const n = db.doubleBufferStats().retargets
+    let mode = null
+    act(() => {
+      runFrames(); vi.advanceTimersByTime(1)
+      expect(db.doubleBufferStats().retargets, 'NON-VACUITY: a re-target was issued').toBe(n + 1)
+      mode = db.doubleBufferStats().retargetLog.at(-1)?.mode
+    })
+    return mode
+  }
+
+  it('S5 (the fast PC) ONE starve changes nothing after it: the next re-target is a transition', () => {
+    const h = renderHook((p) => useDoubleBuffer(p), { initialProps: base() })
+    starveTheMount(h)
+    expect(db.retargetCommitsPlain()).toBe(false)
+    expect(nextRetargetMode(h), `one starve latched the page plain: ${JSON.stringify(db.doubleBufferStats().retargetLog)}`).toBe('transition')
+  })
+
+  it('S6 the starving page goes back to transitions after the quiet period', () => {
+    for (let i = 1; i < TRANSITION_STARVE_ON_COUNT; i++) noteTransitionStarved('catch-up')
+    const h = renderHook((p) => useDoubleBuffer(p), { initialProps: base() })
+    starveTheMount(h)
+    expect(db.retargetCommitsPlain(), 'NON-VACUITY: the page starves').toBe(true)
+    act(() => { vi.advanceTimersByTime(TRANSITION_STARVE_QUIET_MS + 10) })
+    expect(db.retargetCommitsPlain(), 'still plain after the quiet period').toBe(false)
+    expect(nextRetargetMode(h), JSON.stringify(db.doubleBufferStats().retargetLog)).toBe('transition')
   })
 
   it('S4 the stage clocks are readable from the page before any press', () => {

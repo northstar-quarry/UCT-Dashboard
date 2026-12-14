@@ -226,27 +226,70 @@ export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hidde
 // takes the normal switch. #5206 measured the same for the re-target (useDoubleBuffer RETARGET_STARVE_MS). So: a catch-up
 // still uncommitted HIDDEN_CATCHUP_STARVE_MS after it was scheduled is committed as a plain update (useBarSnapshot: the same
 // state bump again, outside the transition, a render React does not yield in) once input is quiet, and from then on every
-// hidden catch-up on this page commits that way, from the input-quiet task that runs it. ONE page-wide signal
-// (`transitionsStarve`): a starved re-target sets it too (doubleBuffer noteRetargetStarved), and either one makes both
-// commit plainly (the CPU that starved one starves the other).
+// hidden catch-up on this page commits that way, from the input-quiet task that runs it, WHILE THE PAGE STARVES. ONE
+// page-wide signal (`transitionsStarve`): a starved re-target counts too (doubleBuffer noteRetargetStarved), and while it
+// is on both commit plainly (the CPU that starved one starves the other).
+// ⛔⛔ (2026-12-14, the normal-PC regular-hours sweep: charts|click within 60 ms 95.8% -> 88.6%, p95 39 -> 132 ms; typed
+// 94.9% -> 83.5%) THE SIGNAL IS A RATE, NEVER A LATCH. It was set by the FIRST starve and never cleared: one starve on a
+// FAST PC (the page's load, a deep history join) made every later hidden re-target and catch-up of the session a plain,
+// non-yielding render, and clicks and typing waited behind them. Now it turns ON only when TRANSITION_STARVE_ON_COUNT
+// starves fall within TRANSITION_STARVE_WINDOW_MS (a slow PC starves continuously: it is on within seconds, as #5206 /
+// #5233 had it), and OFF again after TRANSITION_STARVE_QUIET_MS with no new starve. A single starve still rescues THAT
+// transition (its own plain commit, at the caller's starve watch); it no longer decides how the next ones commit.
 // ⛔ Nothing about WHAT is drawn changes: the same render of the same snapshot, committed without yielding; the flip's proof
 // (doubleBuffer.flipDecision) is untouched. The cost is that the catch-up holds the main thread for its render (in an
 // input-quiet task, never in front of a press made before it started).
 // (fast PC: the transition commits within a task or two, long before HIDDEN_CATCHUP_STARVE_MS: nothing changes)
 /** How long a hidden catch-up's transition may stay uncommitted before it is committed as a plain update. */
 export const HIDDEN_CATCHUP_STARVE_MS = 250
-const _starve = { on: false, by: {}, first: null }
-try { if (typeof window !== 'undefined') window.__uctTransitionStarve = _starve } catch { /* no window */ }
-/** A transition starved on this page (`by`: 'catch-up' | 'retarget'): from here hidden catch-ups and re-targets commit plainly. */
-export function noteTransitionStarved(by = 'other') {
-  _starve.by[by] = (_starve.by[by] || 0) + 1
-  if (!_starve.on) { _starve.on = true; _starve.first = by }
+/** How many starves within TRANSITION_STARVE_WINDOW_MS turn the page's plain commits on. */
+export const TRANSITION_STARVE_ON_COUNT = 3
+/** The rolling window those starves are counted in. */
+export const TRANSITION_STARVE_WINDOW_MS = 60000
+/** With no new starve for this long, the page's re-targets and catch-ups are transitions again. */
+export const TRANSITION_STARVE_QUIET_MS = 120000
+// (the rig: window.__uctTransitionStarve) `on` (derived on every read), `count` (starves in the window now), `recent` (their
+// times, ms on the page clock), `need` / `windowMs` / `quietMs` (the rule), `by` (all starves per reason), `first` (the
+// reason that first turned it on), `lastAt`, `onAt` / `offAt`, `ons` / `offs` (how often it turned on / off). No member data.
+const _starve = {
+  _on: false, by: {}, first: null, recent: [], lastAt: null, onAt: null, offAt: null, ons: 0, offs: 0,
+  need: TRANSITION_STARVE_ON_COUNT, windowMs: TRANSITION_STARVE_WINDOW_MS, quietMs: TRANSITION_STARVE_QUIET_MS,
+  get on() { return _starveRefresh() },
+  get count() { _starveRefresh(); return this.recent.length },
 }
-/** Has a transition starved on this page? */
-export function transitionsStarve() { return _starve.on }
-/** (rails, the rig) { on, by: { reason: count }, first } */
-export function transitionStarveStats() { return { ..._starve, by: { ..._starve.by } } }
-export function __resetTransitionStarveForTests() { _starve.on = false; _starve.by = {}; _starve.first = null }
+function _starveRefresh(now = _hiddenNow()) {
+  while (_starve.recent.length && now - _starve.recent[0] > TRANSITION_STARVE_WINDOW_MS) _starve.recent.shift()
+  if (_starve._on && _starve.lastAt != null && now - _starve.lastAt >= TRANSITION_STARVE_QUIET_MS) {
+    _starve._on = false; _starve.offAt = now; _starve.offs += 1
+  }
+  return _starve._on
+}
+try { if (typeof window !== 'undefined') window.__uctTransitionStarve = _starve } catch { /* no window */ }
+/** A transition starved on this page (`by`: 'catch-up' | 'retarget'): counted in the rolling window; the
+ *  TRANSITION_STARVE_ON_COUNT-th within TRANSITION_STARVE_WINDOW_MS turns the page's plain commits on. */
+export function noteTransitionStarved(by = 'other') {
+  const now = _hiddenNow()
+  _starveRefresh(now)
+  _starve.by[by] = (_starve.by[by] || 0) + 1
+  _starve.recent.push(now)
+  _starve.lastAt = now
+  if (!_starve._on && _starve.recent.length >= TRANSITION_STARVE_ON_COUNT) {
+    _starve._on = true; _starve.onAt = now; _starve.ons += 1
+    if (_starve.first == null) _starve.first = by
+  }
+}
+/** Does this page's main thread starve transitions NOW (repeatedly, recently)? */
+export function transitionsStarve() { return _starveRefresh() }
+/** (rails, the rig) { on, count, recent, need, windowMs, quietMs, by: { reason: count }, first, lastAt, onAt, offAt, ons, offs } */
+export function transitionStarveStats() {
+  const on = _starveRefresh()
+  const { first, lastAt, onAt, offAt, ons, offs, need, windowMs, quietMs } = _starve
+  return { on, count: _starve.recent.length, recent: _starve.recent.slice(), need, windowMs, quietMs, by: { ..._starve.by }, first, lastAt, onAt, offAt, ons, offs }
+}
+export function __resetTransitionStarveForTests() {
+  _starve._on = false; _starve.by = {}; _starve.first = null; _starve.recent.length = 0
+  _starve.lastAt = null; _starve.onAt = null; _starve.offAt = null; _starve.ons = 0; _starve.offs = 0
+}
 
 // ⭐⭐ (2026-12-13, the low-end rig: the pointerdown's hidden pre-render ran as ONE 127-269 ms task at ~6x CPU, and the click
 // that followed ~100 ms after the press waited behind it) THE PRESS'S HIDDEN PRE-RENDER HAS A BUDGET. A mouse press on a row

@@ -222,7 +222,9 @@ const _now = () => (typeof performance !== 'undefined' && performance.now ? perf
 // live frame restarted it, so the layer stayed on the old row until React expired the transition (~5 s). A transition
 // still uncommitted RETARGET_STARVE_MS after it was issued is committed again as a plain update (the typed name's urgent
 // write, `set()`: React renders it without yielding, so nothing can restart it) in a task of its own once input is quiet,
-// and from then on every re-target on this page commits that way (the CPU that starved one starves the next).
+// and while this page starves transitions REPEATEDLY (boardVisibility `transitionsStarve`: TRANSITION_STARVE_ON_COUNT
+// starves within TRANSITION_STARVE_WINDOW_MS, off after TRANSITION_STARVE_QUIET_MS without one) every re-target commits
+// that way from the start. ⛔ (2026-12-14) never after ONE starve: that latch made a fast PC's whole session plain.
 // ⛔ Only the HIDDEN layer moves (the overlay `ovl`: the front's props do not change, its pane is memo'd), and the flip's
 // proof (`decide` / flipDecision) is untouched: the layer is flippable only after its chart reports the row.
 // (fast PC: the transition commits within the next task or two, long before RETARGET_STARVE_MS: nothing changes)
@@ -916,7 +918,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       else {
         startRet(set)
         // ⭐⭐ (RETARGET_STARVE_MS) a transition still uncommitted then is committed as a plain update, once input is quiet,
-        // and this page's re-targets commit plainly from here on. "Uncommitted": a layer still holds THIS re-target's own
+        // and counted in the page's starve rate (plain from the start only while it starves repeatedly). "Uncommitted": a layer still holds THIS re-target's own
         // hold object (its commit, or its row's report, takes it away; a press re-plans and drops this watch) and the
         // COMMITTED layers (prevSymsRef / prevTfsRef, written in the commit) do not hold its row: a hold left on a row the
         // layer already shows is the heal's (below), not a starved transition.
@@ -925,7 +927,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         let quiet = null
         const timer = setTimeout(() => {
           if (!starving()) return
-          noteRetargetStarved()   // (doubleBuffer: from here every re-target on this page commits plainly)
+          noteRetargetStarved()   // (doubleBuffer -> boardVisibility: one more starve in the page's rolling window)
           for (const [i] of holds) { const st = stageRef.current[i]; if (st) st.rec.starved = true }
           quiet = whenInputQuiet(() => { quiet = null; if (starving()) commitPlain() })
         }, RETARGET_STARVE_MS)
