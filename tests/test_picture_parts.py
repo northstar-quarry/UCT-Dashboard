@@ -716,11 +716,22 @@ def test_a_line_that_appears_once_a_setting_is_typed_is_not_a_problem():
 
 
 def test_an_object_output_is_repaired_before_it_ships(conv, clean_env, model, lane):
-    bad = _OK.replace("{ sig: bar.close }", "{ sig: { value: bar.close } }")
-    client = model([js_writes(bad), js_writes(_OK)])
+    # (2026-12-14) an AREA takes no per-bar colour, so `mend_bar_color` leaves it: the refusal goes to the model
+    area = _OK.replace("type: 'line'", "type: 'area'")
+    bad = area.replace("{ sig: bar.close }", "{ sig: { value: bar.close } }")
+    client = model([js_writes(bad), js_writes(area)])
     r = ask(conv, "draw the close as a line in javascript")
     assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "returned an object" in str(client.calls[1]["messages"])
+
+
+def test_a_line_returning_an_object_is_mended_with_no_call(conv, clean_env, model, lane):
+    """(2026-12-14, `mend_bar_color`) a line returning `{ value }` gets the `barColor: true` the refusal names"""
+    bad = _OK.replace("{ sig: bar.close }", "{ sig: { value: bar.close } }")
+    client = model([js_writes(bad)])
+    r = ask(conv, "draw the close as a line in javascript")
+    assert len(client.calls) == 1 and r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "barColor: true" in r["script"]["source"]
 
 
 def test_a_low_scoring_formula_build_of_a_picture_is_built_again_as_javascript(monkeypatch):

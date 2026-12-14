@@ -64,10 +64,13 @@ function __levelInput(price, inputs) {
 // positive literal is the tree's 'x[N]': the column itself moves N bars later (nothing past the newest bar is drawn).
 var __OFFSET_MAX = 500;
 var __OFFSET_TYPES = ["line", "step", "area", "histogram", "marker"];
+// (2026-12-14, set d drawing_set-D001) '-right' is that setting's value BACK: a pivot confirmed 'right' bars later is
+// drawn on the pivot's own bar when 'right' is a setting ('right' alone moves it that many bars later)
 function __offsetOf(v, inputs) {
   if (typeof v === "number") return isFinite(v) && Math.floor(v) === v && Math.abs(v) <= __OFFSET_MAX ? v : null;
-  return typeof v === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, v) && !!inputs[v]
-    && String(inputs[v].type) === "int" ? v : null;
+  var k = typeof v === "string" && v.charAt(0) === "-" ? v.slice(1) : v;
+  return typeof k === "string" && !!inputs && Object.prototype.hasOwnProperty.call(inputs, k) && !!inputs[k]
+    && String(inputs[k].type) === "int" ? v : null;
 }
 // a marker's size as the chart's multiplier (Pine's five named sizes, 'pine.js' PINE_MARKER_SIZES), or a number 0.25..4
 var __MARKER_SIZES = { tiny: 0.5, small: 0.8, normal: 1, large: 1.5, huge: 2 };

@@ -62,6 +62,22 @@ describe('1. an output drawn shifted (offset)', () => {
     expect(drawShiftOf(plot('lag'), def, { lagLen: -9 })).toBe(-9)
   })
 
+  // ⭐⭐ (2026-12-14, set d drawing_set-D001) a pivot confirmed 'right' bars later, drawn on the pivot's own bar while
+  // 'right' is a setting: '-right' is that setting's value BACK ('right' alone moves it that many bars later)
+  it('a pivot marker drawn back by a positive setting: offset \'-right\'', () => {
+    const src = (off) => `indicator({ pane: 'price', inputs: { right: { type: 'int', default: 2, min: 1, max: 10 } },
+  outputs: { piv: { type: 'marker', position: 'above', offset: ${off} } },
+  compute(bar) { return { piv: bar.index % 7 === 0 } } })`
+    const { def, plot } = run(src("'-right'"))
+    expect(validateDefinition(def).errors || []).toEqual([])
+    expect(plot('piv').displaceInput).toEqual({ key: 'right', scale: -1, add: 0 })
+    expect(drawShiftOf(plot('piv'), def, {})).toBe(-2)
+    expect(drawShiftOf(plot('piv'), def, { right: 5 })).toBe(-5)
+    const fwd = run(src("'right'"))                                  // CONTROL: the plain name moves it later
+    expect(drawShiftOf(fwd.plot('piv'), fwd.def, {})).toBe(2)
+    expect(refusal(src("'-nope'"))).toBe('script:output')            // ⛔ a name no int setting has: refused by name
+  })
+
   it('a positive offset is the tree\'s x[N]: the column moves N bars later, and nothing else is stored', () => {
     const { r, plot } = run(ICHI(3))
     expect(plot('lag').displace).toBe(undefined)
