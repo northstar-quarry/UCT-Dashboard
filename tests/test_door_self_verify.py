@@ -115,6 +115,20 @@ def test_levels_passes_a_level_inside_the_range():
     assert dsv.check_levels(meta, {"rsi": col}, BARS) == []
 
 
+# ⭐⭐ (2026-12-14, set d relative_strength-D005) 0 and 100 guides frame a percent line kept between 30 and 70: not flagged.
+@pytest.mark.parametrize("price, vals, flagged", [
+    (0, (30, 70), False), (100, (30, 70), False), (-100, (-40, 40), False), (100, (-40, 40), False), (0, (-40, 40), False),
+    (95, (30, 70), True),            # a level inside the scale, far from the series (past the half-range slack): a finding
+    (0, (60, 170), True),            # the series leaves 0..100 (and -100..100): 0 frames nothing
+    (0, (5, 9), False),              # inside 0..100: 0 frames it
+    (-100, (30, 70), False),         # -100..100 holds the series too: its edge frames it
+])
+def test_levels_a_guide_at_the_edge_of_a_bounded_scale_is_its_frame(price, vals, flagged):
+    meta = {"pane": "own", "outputs": {"r": {"type": "line"}, "g": {"type": "hline", "price": price}}}
+    col = [vals[0] + (vals[1] - vals[0]) * (i % 2) for i in range(N)]
+    assert bool(dsv.check_levels(meta, {"r": col}, BARS)) is flagged
+
+
 # ------------------------------------------------------------------------------------------------------- scale
 
 def test_scale_flags_an_oscillator_on_the_price_pane_and_mixed_own_pane():

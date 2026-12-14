@@ -699,6 +699,18 @@ def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: I
     return out
 
 
+#: the bounded scales whose edges are drawn as guides (a percent 0..100, an oscillator -100..100)
+FRAME_SCALES = ((0.0, 100.0), (-100.0, 100.0))
+
+
+def _frames_scale(p: float, lo: float, hi: float) -> bool:
+    """A level at an edge (or the middle zero of -100..100) of a bounded scale that holds every value."""
+    for a, b in FRAME_SCALES:
+        if a <= lo and hi <= b and (p in (a, b) or (a < 0 < b and p == 0.0)):
+            return True
+    return False
+
+
 def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
     outs = _outputs(meta)
     levels = {k: s for k, s in outs.items() if s.get("type") == "hline" and isinstance(s.get("price"), (int, float))}
@@ -722,6 +734,12 @@ def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequ
         p = float(spec["price"])
         # (2026-12-11, lane V) a price-pane level at price size is a right number out of view: `level-off-view`
         if meta.get("pane") == "price" and _at_price_size(p, lo, hi):
+            continue
+        # ⭐⭐ (2026-12-14, set d relative_strength-D005) A GUIDE AT THE BOUND OF A BOUNDED SCALE IS ITS FRAME, NOT A LEVEL
+        # NEVER REACHED: a percent line "from 0 to 100" kept between 30 and 70 had its 0 and 100 guides flagged, and the
+        # repair removed what the member asked for. A level at 0 or 100 on a series wholly inside 0..100 (or at -100, 0
+        # or 100 inside -100..100) stands; a threshold inside the scale (30, 70) is still checked.
+        if meta.get("pane") != "price" and _frames_scale(p, lo, hi):
             continue
         if p < lo - slack or p > hi + slack:
             out.append(Finding("level-off-range", key,
