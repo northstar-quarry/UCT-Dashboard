@@ -51,6 +51,7 @@ label names (`* 1e6` for millions to dollars) before it is a marker's text, so $
 
 Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
 teal. Never a colour name (`'red'`), never `rgba(...)`.
+A shade the member calls "light" or "very light" must still be SEEN on a dark chart: `33` (20%) for light, `26` (15%) for very light, never below `1A` (10%), which disappears.
 
 More output types, each drawn by the chart:
 

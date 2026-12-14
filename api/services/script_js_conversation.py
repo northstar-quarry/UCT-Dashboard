@@ -1388,6 +1388,10 @@ def _tf_minutes(code: Any) -> Optional[int]:
     return int(c) if c.isdigit() and int(c) > 0 else None
 
 
+#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`)
+_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]""")
+
+
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
     rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
@@ -1396,7 +1400,12 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         own = _tf_minutes(chart.get("tf") if isinstance(chart, Mapping) else None)
         if own is None or not isinstance(source, str):
             return None
-        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own]
+        # ⭐⭐ (2026-12-14, set d multi_timeframe-D007) THE DAYS INSIDE A WEEKLY OR MONTHLY BAR ARE NOT A LOWER READ REFUSED:
+        # `bar.intrabars('D', src)` declares 'D' on a chart above daily (the contract's own rule 23). This check, older than
+        # intrabars, sent the build back as "not above this chart", and the repair threw: nothing was built.
+        inside = own > _TF_MINUTES["D"] and bool(_INTRABARS_D.search(source))
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own
+               and not (inside and str(t).strip().upper() == "D")]
         if not low:
             return None
         cc = dconv.cross_context()

@@ -144,6 +144,28 @@ def _inputs_block(source: str) -> str:
     return source[m.end():i - 1]
 
 
+def setting_name(lane: str, built: Any, key: str) -> str:
+    """A setting as the member sees it in the settings panel: its label in quotes ("Bandwidth"), read off the JS
+    `inputs` entry (`label:`) or the Pine `input.*(default, "Title")` / `title =`; the code key in backticks only when
+    the script gives none. Never raises."""
+    try:
+        if isinstance(built, str):
+            if lane == "js":
+                m = re.search(r"\b" + re.escape(key) + r"\s*:\s*\{([^{}]*)\}", built)
+                lab = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){1,60})\1", m.group(1)) if m else None
+            else:
+                m = re.search(r"^[ \t]*(?:var\s+)?(?:\w+\s+)?" + re.escape(key) + r"\s*=\s*input(?:\.\w+)?\s*\(([^\n]*)",
+                              built, re.M)
+                args = m.group(1) if m else ""
+                lab = (re.search(r"\btitle\s*=\s*(['\"])((?:(?!\1).){1,60})\1", args)
+                       or re.match(r"\s*[^,]+,\s*(['\"])((?:(?!\1).){1,60})\1", args))
+            if lab and lab.group(2).strip():
+                return f'"{lab.group(2).strip()}"'
+    except Exception:                                  # noqa: BLE001 -- the key stands
+        pass
+    return f"`{key}`"
+
+
 def inert_settings(lane: str, source: Any) -> List[str]:
     """The settings a script declares and never reads (JavaScript `inputs: {name: {type...}}` without `input.name`;
     Pine `name = input...(` with no other use of `name`), comments not read. [] on any failure."""
@@ -369,9 +391,10 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
                                                 "bar's and not the day's", DAY_EXTREME_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
-            out.append(Lint("inert-setting", "its setting" + ("s " if len(inert) > 1 else " ")
-                            + ", ".join(f"`{n}`" for n in inert[:3]) + " change nothing on the chart"
-                            if len(inert) > 1 else f"its setting `{inert[0]}` changes nothing on the chart",
+            # ⭐ (2026-12-14, set d picture-D003) the setting as the member sees it ("Bandwidth"), never its code key (`h`)
+            named = [setting_name(lane, built, n) for n in inert[:3]]
+            out.append(Lint("inert-setting", "its settings " + ", ".join(named) + " change nothing on the chart"
+                            if len(inert) > 1 else f"its setting {named[0]} changes nothing on the chart",
                             INERT_SETTING_REPAIR))
         return out
     except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn

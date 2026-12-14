@@ -419,6 +419,22 @@ def test_a_timeframe_not_above_the_charts_own_is_sent_back(tf, declared, problem
         assert "not above this chart's own timeframe" in got
 
 
+# ⭐⭐ (2026-12-14, set d multi_timeframe-D007) 'D' declared for bar.intrabars on a weekly or monthly chart is the days inside
+# each bar, not a lower read: it is not sent back. Without the intrabars read, or on a daily chart, it still is.
+@pytest.mark.parametrize("tf,body,problem", [
+    ("W", "bar.intrabars('D', 'close')", False), ("M", 'bar.intrabars( "D" )', False),
+    ("W", "bar.tf('D', 'close')", True), ("D", "bar.intrabars('D', 'close')", True),
+    ("W", "bar.intrabars('D', 'close'); bar.tf('60')", True),
+])
+def test_the_days_inside_a_weekly_bar_are_not_a_lower_read(tf, body, problem):
+    declared = "['D', '60']" if "'60'" in body else "['D']"
+    src = f"indicator({{ symbols: [], timeframes: {declared}, compute(bar) {{ {body} }} }})"
+    got = sjs.timeframe_problem(src, {"sym": "XOM", "tf": tf})
+    assert bool(got) is problem, got
+    if tf == "W" and problem and "'60'" in body:
+        assert "lists 60," in got                      # only the hourly read is named, not the intrabars 'D'
+
+
 def test_the_fidelity_rule_keeps_tables_short_and_timeframes_readable():
     assert "cell helper" in pp.PICTURE_FIDELITY_RULE and "not above THIS chart's own" in pp.PICTURE_FIDELITY_RULE
 
