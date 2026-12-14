@@ -7,7 +7,7 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
-import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard } from '../../components/chart/boardVisibility'
+import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
  *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
@@ -130,11 +130,37 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     }
     // a CURRENT layer (the double-buffered row) keeps its BASE feed: re-rendered in an idle task while hidden
     // (Lane G) on a KEPT current board every other feed is caught up in an idle task about once a second
+    // ⭐⭐ (2026-12-14, boardVisibility HIDDEN_CATCHUP_STARVE_MS: the low-end rig's arrow presses refused 'stale' 38 of 67) THE
+    // CATCH-UP'S TRANSITION, WATCHED: still uncommitted (its report not told: `idleDoneRef`) HIDDEN_CATCHUP_STARVE_MS after it
+    // was scheduled, the same bump is made again OUTSIDE the transition once input is quiet (a render React does not yield
+    // in, so the next urgent update cannot restart it), and the page is marked (`noteTransitionStarved`); on a marked page
+    // every catch-up is that plain bump from the start. Either commit shows a tick >= the transition's: its report is told
+    // by the layout effect below, as ever. Not watched where a commit is not expected (a hidden document, a board away or
+    // kept: their catch-ups take other paths).
+    let watch = null
+    const unwatch = () => { if (watch) { watch(); watch = null } }
+    const waiting = (done) => idleDoneRef.current.some((e) => e.done === done)
+    const watchable = () => !(typeof document !== 'undefined' && document.hidden === true) && !awayNow(layer) && !keptCurrentNow(layer)
     const f = base && layer?.current
       ? forwardWhileCurrent(layer, cb, () => syncCb(), { idleNotify: (done) => {
         const tick = ++idleSeqRef.current
         idleDoneRef.current.push({ tick, done })
+        if (transitionsStarve()) { noteHiddenCatchUp('plain'); setIdleTick(tick); return }
         startTransition(() => setIdleTick(tick))
+        unwatch()
+        let quiet = null
+        const timer = setTimeout(() => {
+          if (!waiting(done) || !watchable()) return
+          noteHiddenCatchUp('starved')
+          noteTransitionStarved('catch-up')
+          quiet = whenInputQuiet(() => {
+            quiet = null
+            if (!waiting(done)) return
+            noteHiddenCatchUp('plain')
+            setIdleTick(++idleSeqRef.current)
+          })
+        }, HIDDEN_CATCHUP_STARVE_MS)
+        watch = () => { clearTimeout(timer); if (quiet) quiet() }
       }, sameAsShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && sameNonBarFields(sh.snap, s.getBaseSnapshot(key))
@@ -156,7 +182,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     const offVis = layer && typeof layer.subscribe === 'function' && typeof off.setHidden === 'function'
       ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer), layerOwnHidden(layer)) } catch { /* ignore */ } })
       : null
-    return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); f.stop(); off() }
+    return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); unwatch(); f.stop(); off() }
   }, [s, key, depth, priority, base, layer])
   useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {
