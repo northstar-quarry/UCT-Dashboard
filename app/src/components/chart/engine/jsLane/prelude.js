@@ -155,10 +155,20 @@ function __checkInputs(decl) {
       if (o.indexOf(d["default"]) < 0) throw new Error(who + ": its default must be one of its options (" + o.join(", ") + "), not " + JSON.stringify(d["default"]));
     } else if (d.type === "session") {
       __sessionSpec(d["default"], who + "'s default");
+    } else if (d.type === "date") {
+      if (!__isDay(d["default"])) throw new Error(who + ": a date setting's default is a calendar day spelled YYYY-MM-DD (as bar.session.day spells it), not " + JSON.stringify(d["default"]));
     } else if (d.type === "source") {
       if (__BUILTIN.indexOf(d["default"]) < 0) throw new Error(who + ": a source setting's default is one of " + __BUILTIN.join(", ") + ", not " + JSON.stringify(d["default"]));
     }
   }
+}
+// (2026-12-13) a DATE SETTING ({ type: 'date', default: '2026-01-02', label: 'Start date' }) is a calendar day, spelled as
+// bar.session.day spells it, so a script compares the two as text: bar.session.day >= bar.input.start
+function __isDay(v) {
+  var m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  if (!m) return false;
+  var t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return t.getUTCFullYear() === +m[1] && t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3];
 }
 // the member's value of a choice or source setting, held to the setting's own list (else its default)
 function __inputValue(d, has, v) {
@@ -166,6 +176,7 @@ function __inputValue(d, has, v) {
   if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "source") return __BUILTIN.indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "session") return typeof v === "string" && __SESSION_RX.test(v.trim()) ? v.trim() : d["default"];
+  if (d && d.type === "date") return __isDay(typeof v === "string" ? v.trim() : v) ? v.trim() : d["default"];
   return v;
 }
 var __syms = [], __tfs = [];

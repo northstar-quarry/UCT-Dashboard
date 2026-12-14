@@ -618,6 +618,20 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
               <span className={styles.unit} aria-hidden="true">UTC</span>
             </>
           )}
+          {field.type === 'date' && (
+            // ⭐⭐ (2026-12-13) a script's date setting: a calendar day, stored as "YYYY-MM-DD" (the script compares it
+            // with bar.session.day, the New York trading day), so no time zone applies
+            <input
+              type="date" className={styles.when} {...aria}
+              value={typeof value === 'string' ? value : ''}
+              onChange={(e) => {
+                const day = e.target.value
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return
+                setDraft((d) => ({ ...d, [field.key]: day }))
+                schedule(field.key, day)
+              }}
+            />
+          )}
           {field.type === 'session' && (
             <input
               type="text" inputMode="numeric" spellCheck={false} className={styles.when} {...aria}
