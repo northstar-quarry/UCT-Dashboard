@@ -27,7 +27,16 @@
 //              'econ', or null (the key handler's same-task show: showDecided)
 //     wait     (2026-12-09) the await the intraday prepare still sat on at the commit (barStore/prefetch prepareWaitOf):
 //              {on: 'hydrate' | 'race' | 'roll' | 'join' | 'full-ask', ms, answered}, null when it had reported. A 'hang'
-//              (HANDOFF_HANG_MS, 4 s) commits while the prepare waits: this names the await it sat on
+//              (HANDOFF_HANG_MS, 4 s) commits while the prepare waits: this names the await it sat on.
+//              (2026-12-14) `ms` is the AGE of that await, never a request's time; `asking` names the key's requests in
+//              flight then ('full' | 'since' | 'to', the slot's first: 'full|since' = a since= tail beside a full read;
+//              'staging' = a full answer of a new history waiting for its deeper `to=` windows), and `settledBy` /
+//              `settledMs` what settled the prepare's race once it has (see `settle`)
+//     settle   (2026-12-14) what settled the intraday prepare's race, {by, ms, held}, also after the prepare reported
+//              (barStore/prefetch prepareSettledOf): `by` 'since' | 'full' | 'to' | 'full+to' | 'full+history' (an answer
+//              of that kind settled it), 'local' | 'device' | 'lake' (a copy that paints), 'none'; `held` true when the held
+//              copy won, that answer proving it current and covering the view while the switch's own request may still be
+//              out; `ms` from the race's start. null: no intraday prepare raced
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
 //     join     (2026-12-10) what became of the device copies just offered to this chart's key (persist.deviceTrailOf): a list,

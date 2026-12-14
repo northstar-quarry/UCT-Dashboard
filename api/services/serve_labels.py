@@ -64,6 +64,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "warm-shed":        ("shed",     "warm request shed under load (503)"),
     "history-read":     ("warm",     "/api/bars-history sealed read (Server-Timing literal)"),
     "history-fallback": ("deadline", "/api/bars-history answered by the web's own store as partial, no-store (Server-Timing literal, #3013)"),
+    "history-unvouched": ("deadline", "/api/bars-history served from rows this process cannot vouch for (rebuilt history not loaded here), no-store (Server-Timing literal, #3583)"),
     # ── api/index_bars.py  (_cached_series tier) ───────────────────────────────
     "index-mem":        ("warm",     "index series memory cache"),
     "index-mem-stale":  ("stale",    "index series memory cache, stale"),
@@ -76,6 +77,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "breadth-cache":       ("warm",  "breadth series cache"),
     "breadth-cache-stale": ("stale", "breadth series cache, stale"),
     "breadth-disk":        ("warm",  "breadth series disk"),
+    "breadth-intraday":    ("warm",  "breadth intraday candles from the local minute record / published minute history (#3903)"),
     # ── get_serve_layer() fallback ─────────────────────────────────────────────
     "unknown":          ("miss",     "get_serve_layer() before any _mark_serve on this thread"),
 }

@@ -3985,6 +3985,14 @@
       "tier": "paid"
     },
     {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "sym (required), cp (required), strike (required), exp (required), on_or_before (required)",
+      "path": "/api/oi-snapshot/lookup-asof",
+      "rate_limit_family": "options-flow",
+      "tier": "paid"
+    },
+    {
       "limit": "600/minute",
       "method": "GET",
       "params": "",

@@ -6,13 +6,15 @@
 //   W2 `ops`: the worker's unanswered messages in the order sent, and `mine`, the place of this switch's own read
 //   W3 a switch LEFT before it committed leaves a record too: outcome 'left', painted 'none', no worker question
 //   W4 `join`: what became of the device copies offered to the chart's key (prefetch.deviceTrailOf)
+//   W5 (2026-12-14) `settle`: what settled the prepare's race (prefetch.prepareSettledOf), also once the prepare reported:
+//      `race:N` is the age of an await, never a request's time
 //   C1 CONTROL: a prepare that reported: `wait` null
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, wait: null, trail: null }
+const st = { prepared: null, wait: null, trail: null, settle: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => false,
   lakePending: () => false,
@@ -22,6 +24,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   deviceVerdict: () => ({ paints: false, reason: 'held:idb', held: 'idb' }),
   prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
   prepareWaitOf: () => st.wait,
+  prepareSettledOf: () => st.settle,
   deviceTrailOf: (sym) => (sym === 'B' ? st.trail : null),
   prepareErrorWhy: () => null,
   prepareDailyForDisplay: () => new Promise(() => {}),
@@ -51,7 +54,7 @@ const switchTo = (tf, to) => {
   return h
 }
 
-beforeEach(() => { Object.assign(st, { prepared: null, wait: null, trail: null }); why.mockClear(); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, wait: null, trail: null, settle: null }); why.mockClear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.deviceStore.diag') })
 
 describe('the switch record names what the switch waited on', () => {
@@ -91,6 +94,15 @@ describe('the switch record names what the switch waited on', () => {
     switchTo('5', 'B')
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(window.__uctDeviceDiag.log()[0].join).toEqual([{ ago: 80, why: 'stamped' }])
+  })
+
+  it('W5 what settled the prepare race: the kind of request and its time, also once the prepare reported', async () => {
+    st.prepared = 'current'
+    st.settle = { by: 'since', ms: 74, held: true }
+    await load()
+    switchTo('5', 'B')
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(window.__uctDeviceDiag.log()[0]).toMatchObject({ outcome: 'current', wait: null, settle: { by: 'since', ms: 74, held: true } })
   })
 
   it('C1 CONTROL: a prepare that reported: no await left (wait null), one record', async () => {

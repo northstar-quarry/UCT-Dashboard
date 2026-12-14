@@ -54,7 +54,7 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
+import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { windowEndOf } from './historyFeed'
@@ -429,6 +429,18 @@ export function createNetwork({
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
+  /** (2026-12-14, diagnostics) key -> what its last tail ANSWER was: 'since' | 'full' | 'to' (a dated window) | 'full+to' (a
+   *  full answer of another history, landed with its staged deeper `to=` windows) | 'full+history' (a D/W/M one, with its
+   *  sealed history) (bounded, oldest out; read by nothing that decides): `answeredBy`, the switch record's `settledBy` */
+  const answeredKinds = new Map()
+  function _noteAnsweredKind(key, kind) {
+    answeredKinds.delete(key)
+    answeredKinds.set(key, kind)
+    if (answeredKinds.size > 1000) answeredKinds.delete(answeredKinds.keys().next().value)
+  }
+  /** (diagnostics) the kind of request a record in flight is: 'since' | 'to' (a window: a scroll-back, a date) | 'full' */
+  const _askKindOf = (rec) => (rec.kind === 'scroll' || rec.viaLake || /[?&]to=/.test(rec.url || '') ? 'to'
+    : /[?&]since=/.test(rec.url || '') ? 'since' : 'full')
   const plainAnsweredAt = new Map()   // present key -> when its newest tail answer landed (`steady` ms): kept past its record (bounded)
   /** A `steady` moment as a time, on `now`'s clock as it is known now. */
   const _timeOf = (at) => (typeof at === 'number' ? now() - (steady() - at) : null)
@@ -680,7 +692,7 @@ export function createNetwork({
 
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
   // `fullRead`: the full read a failed edge history queued (F1: its settle, and no other tail's, ends `fullDue`)
-  function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false, newest = false } = {}) {
+  function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false, newest = false, besideJob = false } = {}) {
     // ⛔ (review of #2989, LOW) ANY non-side tail of a split-off key IS its full read (the split off, it asks the whole
     // depth): an abort of the queued one (kick's invalidate, an idle eviction) re-asks through _schedule/_tail without the
     // mark, and only a marked read ended `fullDue`, so the depth stayed "due" for good. Captured when the job runs.
@@ -763,6 +775,15 @@ export function createNetwork({
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: json?.error || 'bad_answer' } })
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
+      // (2026-12-14, `_besideDelta`) a delta asked beside a full read that the entry would refuse is not applied, nor counted
+      // as an answer (`notAnswer`: `_send`): the full read in flight brings the new history
+      // (only the job `_besideDelta` sent: a caller's `beside` that found no full read in flight asks as any other ask)
+      if (besideJob && delta && !besideDeltaFits(registry.getSnapshot(r.key), json)) {
+        _noteEnd(r.key, 'beside-unfit')
+        lastDelta.delete(r.key)
+        lastDelta.set(r.key, false)   // (what answers its caller is the full read: prefetch._reaskWhole reads it so)
+        return { notAnswer: true }
+      }
       if (cut && !delta && answerReplacesHistory(registry.getSnapshot(r.key), json, { gen })) {
         const page = Math.min(wanted, Math.max(dateCoverFor(p.tf, r.cover), r.cover || 0, dateCoverMaxFor(p.tf)))
         const full = await _wholePage(r, barsUrl(r.key, { bars: page, since: null, session }))
@@ -791,6 +812,7 @@ export function createNetwork({
       const landed = staged && !staged.failed ? staged : null
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
+      _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
@@ -2039,7 +2061,8 @@ export function createNetwork({
       const out = await onJson(json)
       // ⭐ (review of #2947, M1) a WINDOW the server is still fetching answers with the rows it holds, `filling: true` and
       // Retry-After 3 (bars_fetch `to-filling`): this life is answered, but its rows are not the window yet (`filling`)
-      if (kind === 'tail') {
+      // (2026-12-14) ...and a beside delta left unapplied (`notAnswer`, `_besideDelta`) is no answer of this life at all
+      if (kind === 'tail' && !out?.notAnswer) {
         limitRounds.delete(r.key)
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
@@ -2226,8 +2249,40 @@ export function createNetwork({
     return own
   }
 
+  /**
+   * ⭐⭐ (2026-12-14, the live pre-market sweep: the slow switches' prepares sat on a FULL page, ALAB 60m 3,450 ms, CCL 1,911, ROP
+   * 1,963, BABA 1,314, while `since=` tails answered in 73 ms p50 / 138 p95) A `since=` ASK NEVER RIDES A FULL READ IT DOES NOT
+   * NEED. The key has one slot, and an ask finding a tail in flight joins it: a full page asked while the entry held nothing
+   * (a warm of a cold key; the switch's own ask sent before its saved copy's read landed, prefetch HYDRATE_WAIT_MS) was then
+   * what the switch waited for, a 1-3 s cold server read, with a held copy a `since=` delta tops up in one round trip. An
+   * ask that names `beside` (the switch's own: prefetch.prepareForDisplay / _askOwn) goes out BESIDE such a full read, in
+   * the key's side slot, when the entry now takes a delta (`deltaStartFor`, within its budget) and is not a short copy a
+   * chart shows (FIX E: `_copyShort`); it rides a `since=` already beside it. The full read goes on: its rows land after,
+   * as any later answer of the same history does. Anything else joins the slot exactly as before.
+   * ⛔ A delta the entry would refuse (another history: reducer `besideDeltaFits`) is NOT applied: it would void the full
+   * read in flight (a generation bump) and cost a second one. Its caller then waits for that full read, as before.
+   */
+  function _besideDelta(r, inf, priority) {
+    if (inf.viaLake || _askKindOf(inf) !== 'full') return null
+    const orFull = (res) => (res?.notAnswer ? inf.promise : res)
+    if (r.side) return _askKindOf(r.side) === 'since' ? r.side.promise.then(orFull) : null
+    const p = parseKey(r.key)
+    if (!p || !isIntradayTf(p.tf) || p.window) return null
+    const s = registry.getSnapshot(r.key)
+    const session = _session(r)
+    const from = deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
+    const bars = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
+    if (from == null || !deltaWithinBudget(p.tf, from, now(), bars)) return null
+    if (r.refs > 0 && _copyShort(r, s, p, session)) return null
+    return _tailJob(r, priority, { warm: false, side: true, besideJob: true }).then(orFull)
+  }
+
   function _tail(r, priority = r.priority, opts = {}) {
     const inf = r.inflight
+    if (opts.beside && inf?.kind === 'tail' && !opts.warm) {
+      const beside = _besideDelta(r, inf, priority)
+      if (beside) return beside
+    }
     // (2026-11-30) a chart's ask (a subscriber's, not a warm) that finds only a prefetch in flight: a deadline, then its own
     // (a lake read keeps its own race, below: a joiner makes its origin fallback non-warm and starts it)
     if (inf?.kind === 'tail' && inf.prefetch && !inf.viaLake && !opts.warm && r.refs > 0 && !inf.warm) {
@@ -3109,7 +3164,8 @@ export function createNetwork({
      * flight is aborted only when the last one-shot waiter has left AND no subscriber holds
      * the key — a prefetch or a mounted chart riding the same request never loses it.
      */
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false } = {}) {
+    // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (`_besideDelta`)
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       r.depth = Math.max(r.depth, depth || 0)
@@ -3124,7 +3180,7 @@ export function createNetwork({
       // A key a chart is subscribed to is LIVE: a one-shot ask of it rides the chart's rank and
       // never goes out as a shed-able `&warm=1` warm.
       const live = r.refs > 0
-      const out = _tail(r, live ? _best(r.priority, priority) : priority, live ? { front, full, newest } : { warm, front, full, newest })
+      const out = _tail(r, live ? _best(r.priority, priority) : priority, live ? { front, full, newest, beside } : { warm, front, full, newest, beside })
       r.once = (r.once || 0) + 1
       let left = false
       const leave = () => { if (!left) { left = true; r.once--; if (eth) r.ethOnce = Math.max(0, (r.ethOnce || 0) - 1) } }
@@ -3183,6 +3239,19 @@ export function createNetwork({
     /** Was `key`'s last tail request a `since=` delta? null when none is known. (prefetch._reaskWhole: a full read is
      *  never followed by another full read, review of #2708 LOW a) */
     askedDelta(key) { return lastDelta.has(key) ? lastDelta.get(key) : null },
+    /** (2026-12-14, diagnostics) what `key`'s last tail ANSWER was ('since' | 'full' | 'to' | 'full+to' | 'full+history'), or
+     *  null (`answeredKinds`). Read by the switch's record (prefetch `settledBy`), by nothing that decides. */
+    answeredBy(key) { return answeredKinds.get(key) ?? null },
+    /** (2026-12-14, diagnostics) what `key` asks now: its requests in flight, the slot's first ('full' | 'since' | 'to'), then
+     *  one beside it and a scroll-back set aside ('full|since'), and 'staging' while a full answer waits for its deeper
+     *  windows; null when none. Read by the switch's record (prefetch.prepareWaitOf `asking`), by nothing that decides. */
+    asking(key) {
+      const r = keys.get(key)
+      if (!r) return null
+      const out = [r.inflight, r.side, r.back].filter(Boolean).map(_askKindOf)
+      if (r.historyStaging) out.push('staging')
+      return out.length ? out.join('|') : null
+    },
     /** (diagnostics) how `key`'s last tail request ended, or null (see `tailEnds`). */
     tailEnd(key) { return tailEnds.get(key) ?? null },
     /** Listen to `tailExhausted(key)` flips. Returns the unsubscribe function. */

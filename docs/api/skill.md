@@ -644,6 +644,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/nhnl/status` | paid | market-analytics |  |
 | GET | `/api/oi-snapshot/history` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), days=30 |
 | GET | `/api/oi-snapshot/lookup` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), snap_date |
+| GET | `/api/oi-snapshot/lookup-asof` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), on_or_before (required) |
 | GET | `/api/options-screener/iv-percentile` | paid | options-analytics |  |
 | GET | `/api/options-screener/iv-rank` | paid | options-analytics |  |
 | GET | `/api/options-screener/more-strategies` | paid | options-analytics |  |
