@@ -576,7 +576,13 @@
  *  `switch`, a loop) and keeps history (`var`, `ta.*`, `x[k]`). Master served these in a block, from no capture, the way the
  *  pivot fault (109) drew. Of the 810 census-served scripts that define functions, none changes, in either build.
  *  Rail: runtime/__tests__/conditionalReviewFollowups.test.js (H2). */
-export const SCRIPT_ENGINE_VERSION = 113
+/** 114 = (feat/js-intrabars-1213) THE RUNTIME LANE RUNS TWO THINGS IT REFUSED: (1) the alert-frequency template words
+ *  `alert.freq_all`, `alert.freq_once_per_bar` and `alert.freq_once_per_bar_close` are values (`runtimeEnumValue`), so a
+ *  script that names one in `alert()` is no longer refused at it; (2) a script's OWN method called on a value the lane
+ *  cannot type runs unless its name is a real builtin member (`ANY_BUILTIN_MEMBER_NAMES`, from `supportLoop/pineBuiltins.json`).
+ *  Three committed scripts now answer further (one stops at its next wall, a for-in loop). The host lane is unchanged.
+ *  Rail: runtime/__tests__/runtimeAlertFreqAndOwnMethods.test.js. */
+export const SCRIPT_ENGINE_VERSION = 114
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -77,7 +77,7 @@ def test_fan_out_is_the_budget_of_distinct_store_tickers():
 
 
 def test_a_timeframe_outside_the_script_timeframes_is_refused():
-    for c in ("15", "5", "Q", "3"):
+    for c in ("45", "2", "Q", "3"):          # (2026-12-13) 5, 10 and 15 are read now
         v = dr.check_timeframe(c)
         assert v.code == dr.TIMEFRAME and c in v.sentence
     assert dr.check_timeframe("D", "5").source == "bars.daily_on_intraday"

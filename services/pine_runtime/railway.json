@@ -11,6 +11,7 @@
       "app/src/components/chart/timeframes.js",
       "app/src/components/chart/builder/authoring/crossContext.json",
       "app/src/components/chart/builder/authoring/dataRegistry.json",
+      "app/src/components/chart/supportLoop/pineBuiltins.json",
       "app/package*.json",
       "app/vite.config.js",
       "app/scripts/build-pine-runtime.mjs",
