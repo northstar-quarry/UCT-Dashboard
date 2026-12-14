@@ -124,9 +124,9 @@
 /* ── reduced motion and the quick fade: the face, still, and the greeting ── */
 .brandStack { text-align: center; }
 .compassMark {
-  width: 180px;
-  height: 180px;
-  object-fit: contain;
+  /* brand/Mark3D facing you (still); !important beats its inline 180 px so the phone rule below can shrink it */
+  width: 180px !important;
+  height: 180px !important;
 }
 .reducedMotion .brandStack {
   margin-top: 22vh;
@@ -150,6 +150,6 @@
 }
 
 @media (max-width: 640px) {
-  .compassMark { width: 120px; height: 120px; }
+  .compassMark { width: 120px !important; height: 120px !important; }
   .welcomeLineSmall { font-size: 24px; }
 }

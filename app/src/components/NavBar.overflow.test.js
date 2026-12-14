@@ -106,12 +106,13 @@ describe('Option 5 — no group headings or dividers, icons distributed evenly',
 // (2026-11-30, zero shifts: rig 46411551551, the nav rail's items moved 46 px down on every open when the brand logo
 // loaded) the logo's box is fixed before the image arrives: intrinsic width/height on the element and a square aspect
 describe('the brand logo holds its box before it loads', () => {
-  it('the img carries its intrinsic size and the CSS keeps it square', async () => {
+  it('the mark carries its size inline and the CSS keeps it square', async () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const root = globalThis.process.cwd()
     const jsx = readFileSync(join(root, 'src/components/NavBar.jsx'), 'utf8')
-    expect(jsx).toMatch(/<img className=\{styles\.brandLogo\}[^>]*\bwidth=\{138\}[^>]*\bheight=\{138\}/)
+    // (2026-12-13) the logo is the live Mark3D, which sets width and height inline from `size`
+    expect(jsx).toMatch(/<Mark3D className=\{styles\.brandLogo\}[^>]*\bsize=\{46\}/)
     const css = readFileSync(join(root, 'src/components/NavBar.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const rule = css.match(/\.brandLogo\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(rule).toMatch(/aspect-ratio:\s*1\s*\/\s*1/)
