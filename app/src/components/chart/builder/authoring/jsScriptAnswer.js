@@ -11,6 +11,7 @@
 import { cornerLine, cornerMetaOf, rememberCorner } from './tablePlace'
 import CROSS from './crossContext.json'
 import { DATE_INPUT_PATTERN } from '../../engine/defSchema.js'
+import { chipName } from '../../engine/labelText.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
@@ -100,7 +101,7 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
     schemaVersion: 1, id, version: 1,
     compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [],
       ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}) },
-    meta: { name: title, shortName: title.slice(0, 20), category: 'Custom', description: String(reply || '').slice(0, 400),
+    meta: { name: title, shortName: chipName(title), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },
     placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
     inputs, plots,

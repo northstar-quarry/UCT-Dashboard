@@ -53,8 +53,14 @@ export function isChipCut(name, label) {
   if (typeof name !== 'string' || typeof label !== 'string') return false
   const full = name.trim()
   return full.length > CHIP_NAME_MAX && label !== full
-    && (chipName(full) === label || legacyChipName(full) === label)
+    && (chipName(full) === label || legacyChipName(full) === label
+      || (full.length > JS_SHORT_NAME_CUT && label === full.slice(0, JS_SHORT_NAME_CUT)))
 }
+
+/** ⭐⭐ (2026-12-13, set d multi_timeframe-D005 / session_seasonal-D005) the JavaScript lane stored `meta.shortName` as the
+ *  name's first 20 characters, mid-word ("Daily floor pivot + " of "Daily floor pivot + 15m 9 EMA"), and the legend
+ *  showed that cut. A document saved before it stores `chipName` carries it, so it is recognised as a cut too. */
+export const JS_SHORT_NAME_CUT = 20
 
 /** The label to display for a user definition: the whole name where the stored
  *  short label is only the chip cut of it; otherwise the label unchanged. */
