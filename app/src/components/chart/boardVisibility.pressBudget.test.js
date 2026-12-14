@@ -23,8 +23,8 @@
 // slowPressDevice, Watchlists' still rest):
 //   B12 slow once the median is over PRESS_RENDER_SLOW_MS, which is under the budget (a page can be slow and still draw at its
 //       presses); never before PRESS_RENDER_MIN_SAMPLES; CONTROL: a fast PC's draws (~20-35 ms) are not slow
-// Mutation proof (remote runs): slowPressDevice reading the budget (pressRenderOverBudget) -> B12 red; its sample count
-// check removed -> B12 red.
+// Mutation proof (remote runs): slowPressDevice reading the budget (pressRenderOverBudget) -> B12 red; its `>` made `>=`
+// (the line itself slow) -> B12 red.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
