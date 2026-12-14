@@ -4510,6 +4510,20 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
 _DERIVE_BASE_TFS = ("5", "15")
 
 
+class RevConflict(Exception):
+    """`put_bars(expect_revs=...)`: a series it names was written after the caller read it (its `rev` moved). Nothing
+    was written; the caller plans again from the store as it now stands (the derived-bar rule's compare-and-set)."""
+
+
+def _series_revs(c, ticker: str, tfs) -> dict:
+    """{tf: series_meta.rev or None (no row)} of `ticker`'s series `tfs`, read on `c` (inside its transaction)."""
+    tfs = [str(tf) for tf in tfs]
+    got = {str(tf): rev for tf, rev in c.execute(
+        f"SELECT tf, rev FROM series_meta WHERE ticker=? AND tf IN ({','.join('?' * len(tfs))})",
+        (ticker.upper(), *tfs)).fetchall()}
+    return {tf: got.get(tf) for tf in tfs}
+
+
 def _rederive_above(ticker: str, tf: str, keys: list) -> None:
     """ONE RULE FOR A DERIVED BAR (`bars_fetch.rederive_above`): after a 5m / 15m write commits, the 15m buckets above
     it are rebuilt from the stored 5m and the 30m / 60m above those from the stored 15m. Off (the default): one
@@ -4523,7 +4537,8 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
-             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
+             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None,
+             expect_revs: dict | None = None, revs_out: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
 
     ``on_conflict``: "replace" (default — INSERT OR REPLACE, the authoritative
@@ -4548,6 +4563,11 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     its history bump WOULD have been into the dict; the caller makes ONE history bump for all its slices with
     ``bump_history_once``. Per-slice bumps would each move ``history_changed_since``, so a client one fill behind
     would lose its additive claim after the second slice and take a full re-read.
+
+    ``expect_revs`` / ``revs_out`` (2026-12-14, the derived-bar rule's compare-and-set, `bars_fetch._rederive`): the
+    write goes ahead only if every series named in ``expect_revs`` ({tf: rev}, this ticker) still has the ``rev`` the
+    caller planned from, checked inside the write transaction; otherwise nothing is written and ``RevConflict`` is
+    raised. ``revs_out`` receives this series' ``rev`` as the write committed it. Neither given: unchanged.
     """
     if not bars:
         return 0
@@ -4584,6 +4604,12 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             with _WRITE_LOCK:
                 c = _conn()
                 began = _begin_immediate(c)              # the judgements and the write: one transaction
+                if expect_revs is not None and _series_revs(c, ticker, expect_revs) != {
+                        str(k): v for k, v in expect_revs.items()}:
+                    if began:
+                        c.rollback()                     # planned from rows that have moved since: write nothing
+                        _rolled_back(c)
+                    raise RevConflict(f"{ticker} tf={tf}: {sorted(expect_revs)} moved since the plan")
                 _ck = checked_at if checked_at is not None else getattr(_check_ctx, "at", None)
                 if _ck is not None and not date_tf:
                     rows, snapped_rows = _drop_stale_sealed(c, ticker, tf, rows, snapped_rows, _ck)
@@ -4634,6 +4660,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     else:
                         bump_series_revs(c, [(ticker, tf)])        # rev only: the caller bumps history ONCE
                         _fold_history(history_acc, _hist, _kinds)
+                if revs_out is not None:
+                    revs_out.update(_series_revs(c, ticker, (tf,)))
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))

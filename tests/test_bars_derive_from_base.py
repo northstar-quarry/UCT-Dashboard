@@ -70,7 +70,9 @@ def sq(env, monkeypatch):
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)
     bars_fetch._derive_tally.clear()
+    monkeypatch.setitem(bars_fetch._derive_read_state, "spike", None)    # this store's own spike table (or none)
     seed(s, "AZO", five(D0) + five(D1))          # every tier made of the 5m (the switch is off here)
+    bars_fetch._derive_batched_ok(bs._conn())    # the once-a-process probe, before anything counts statements
     yield s
     bars_fetch._derive_tally.clear()
 
@@ -417,7 +419,7 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
            f"hook {one[1]:.1f} ms (the whole write {one[2]:.1f} ms)")
     warnings.warn(msg)
     assert big[3] == 7680 + 3840 + 2040 and one[3] == 3, msg
-    assert big[0]["plan"] == one[0]["plan"] <= 12, msg
+    assert big[0]["plan"] == one[0]["plan"] == 1, "one statement a plan, whatever the write: " + msg
     assert big[0]["hook"] < big[3] / 50, msg            # the derived writes read in batches, never a row at a time
     assert big[1] < 20_000 and one[1] < 500, msg
 
@@ -540,3 +542,95 @@ def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
     assert alone_1[0][1] <= 4 and alone_500[0][1] <= 4, "a constant number of steps whatever the write: " + msg
     assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0, msg
     assert med(busy_1) <= 40.0 and med(busy_500) <= 150.0, msg
+
+
+def test_the_hook_reads_one_row_and_only_indexed_ranges(sq):
+    """The one statement a plan makes is a primary-key SEARCH on every table it reads (never a SCAN) and the store's
+    REALs come back from it exactly (`quote()`, probed once a process)."""
+    assert bars_fetch._derive_batched_ok(bs._conn()) is True
+    spike_repair.record_keys("AZO", "15", [X], time.time())
+    args = {"s": "AZO", **{f"i{tf}": "[[1, 2], [5, 9]]" for tf in ("5", "15", "30", "60")},
+            **{f"{e}{tf}": 1 for tf in ("5", "15", "30", "60") for e in ("lo", "hi")}}
+    for spike in (True, False):
+        plan = [r[-1] for r in bs._conn().execute("EXPLAIN QUERY PLAN " + bars_fetch._DERIVE_SQL[spike],
+                                                   args).fetchall()]
+        reads = [p for p in plan if " ohlcv" in p or " o " in p or " k " in p or "series_meta" in p]
+        assert reads and all(p.startswith("SEARCH") and "PRIMARY KEY" in p for p in reads), plan
+        assert not [p for p in plan if p.startswith("SCAN") and "VIRTUAL TABLE" not in p and "CONSTANT" not in p
+                    and "sqlite_master" not in p], plan
+
+
+def _plans(keysets, spans):
+    out = []
+    for ks in keysets:
+        revs: dict = {}
+        out.append((bars_fetch.plan_rederive("AZO", fifteen=ks, now=ts(15, 50)), revs))
+    for lo, hi, ins in spans:
+        out.append((bars_fetch.plan_rederive("AZO", lo=lo, hi=hi, insert=ins, now=ts(15, 50)), None))
+    return out
+
+
+def test_the_one_row_read_plans_what_the_row_by_row_read_plans(sq, monkeypatch):
+    """Every guard of the rule read through the one-row read and through the row-by-row read (statement by statement,
+    the fallback): the same plans, key sets scattered over days included; a TEXT price takes the row-by-row read."""
+    late_print()
+    basis, spiked, gone = ts(10, 0), ts(12, 0), ts(13, 0)
+    raw_set("AZO", "15", basis, o=160.0, c=160.2, h=160.5)
+    raw_set("AZO", "15", spiked, h=99.0)
+    raw_set("AZO", "5", ts(14, 5), h=78.90000000000001)                 # a REAL no 15-digit text round-trips
+    spike_repair.record_keys("AZO", "15", [spiked], time.time())
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='15' AND ts=?", (gone,))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='5' AND ts=?", (ts(9, 30, D0),))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='30' AND ts=?", (ts(14, 0),))
+    bs._conn().commit()
+    keysets = [[X], [ts(9, 30, D0)], [ts(9, 35, D0), ts(15, 45)], [basis, spiked, gone, ts(14, 5)],
+               [ts(9, 30, D0) + 900 * i for i in range(0, 26, 3)] + [X, gone], [ts(15, 45), ts(15, 50)]]
+    spans = [(ts(4, 0, D0), ts(20, 0), True), (ts(4, 0, D0), ts(20, 0), False), (X - 17, X + 3600 + 7, True),
+             (ts(9, 30, D0), ts(9, 30, D0) + 900, True)]
+    one = _plans(keysets, spans)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")
+    rows = _plans(keysets, spans)
+    assert one == rows
+    assert sum(len(p[0][0]["15"]) for p in one) >= 6 and sum(p[0][1]["15"]["spike"] for p in one) >= 2, one
+    assert sum(p[0][1]["15"]["head"] for p in one) >= 2 and sum(p[0][1]["15"]["basis"] for p in one) >= 2, one
+    # scattered keys: what a set of buckets plans is what each plans alone
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "auto")
+    far = [ts(10, 15, D0), ts(13, 30)]
+    together, _c = bars_fetch.plan_rederive("AZO", fifteen=far)
+    alone = [bars_fetch.plan_rederive("AZO", fifteen=[k])[0] for k in far]
+    assert {tf: sorted(together[tf]) for tf in TFS} == {tf: sorted(alone[0][tf] + alone[1][tf]) for tf in TFS}
+    # a price stored as TEXT cannot travel in the one row: that plan is read row by row, and plans the same
+    bs._conn().execute("UPDATE ohlcv SET l='77.5' WHERE ticker='AZO' AND tf='5' AND ts=?", (X + 300,))
+    bs._conn().commit()
+    got = bars_fetch.plan_rederive("AZO", fifteen=[X])
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")
+    assert got == bars_fetch.plan_rederive("AZO", fifteen=[X])
+
+
+def test_a_base_written_between_the_plan_and_its_write_is_planned_again(sq, monkeypatch):
+    """The plan is read outside the write lock, so the 5m can move before the plan is written: the write is a
+    compare-and-set on the base series' revs, and a moved base is planned again (never written from the old plan)."""
+    late_print()
+    monkeypatch.setenv(ENV, "1")
+    real_plan, moved = bars_fetch.plan_rederive, {"n": 0}
+
+    def plan(*a, **k):
+        out = real_plan(*a, **k)
+        if not moved["n"]:
+            moved["n"] = 1                                # another writer's 5m lands after this plan was read
+            with bars_fetch.derive_deferred():
+                sq.put_bars("AZO", "5", [{**five(D1)[20], "v": 4321, "h": round(five(D1)[20]["h"] + 0.3, 4)}])
+        return out
+    monkeypatch.setattr(bars_fetch, "plan_rederive", plan)
+    sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
+    assert_the_rule()
+    assert bars_fetch.derive_tally()["conflicts"] == 1
+
+
+def test_the_tally_names_the_hook_and_the_span_calls_apart(sq, monkeypatch):
+    monkeypatch.setenv(ENV, "dry")
+    sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
+    bars_fetch.rederive_span("AZO", ts(4, 0), ts(20, 0))
+    t = bars_fetch.derive_tally()
+    assert t["by"]["hook"]["calls"] == 1 and t["by"]["span"]["calls"] == 1 and t["calls"] == 2
+    assert t["plan_ms"] == pytest.approx(t["ms"], abs=0.2), "dry: the time is the plan's"
