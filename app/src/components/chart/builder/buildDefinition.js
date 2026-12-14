@@ -368,6 +368,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // `set_style.breaks`. Only a row that carries `true` writes it, so every
       // document whose rows do not stays byte-identical and keeps drawing joined.
       ...(r.sparse === true ? { sparse: true } : {}),
+      // ⭐⭐ (2026-12-14, set d picture-D005) a histogram's base (Pine `histbase`, the JS lane's `base`): its bars grow
+      // from it, not from zero (`pool` -> the series' `base`). This projection names every field it keeps.
+      ...(Number.isFinite(r.base) && r.style === 'histogram' ? { base: r.base } : {}),
       // ⭐⭐ LINE IDENTITY (owner decision 2026-11-02) — a row ADDED in this edit (or
       // re-keyed) tells the store it is a NEW line, so a key removed and typed again
       // before one save does not inherit the removed line's references or alerts

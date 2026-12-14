@@ -1340,6 +1340,8 @@ function __run(IN) {
     // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined
     if (t3 === "line" && String(ls3) === "circles") m3.lineStyle = "circles";
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
+    // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
+    if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (t3 === "arrow") {

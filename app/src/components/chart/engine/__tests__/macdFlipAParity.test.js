@@ -91,6 +91,7 @@ const LWC_LINE_DEFAULTS_RESTATED = {
 const LWC_HIST_DEFAULTS_RESTATED = {
   visible: true,
   color: '#26a69a',
+  base: 0,                     // (2026-12-14) LWC's own default, restated on every bind (`pool`: a based histogram)
   autoscaleInfoProvider: AUTOSCALE_DEFAULT,
 }
 

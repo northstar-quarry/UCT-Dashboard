@@ -1059,6 +1059,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // N device px and `styles.linewidth` reads back N) — ⚰️ this was clamped to 1-4.
       // Clamped to the width input's own [1, 4], the Builder's Pine-import rule.
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
+      // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
+      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — `plot.style_linebr` / `style_areabr` break at `na` (`pine.js`
       // `PINE_BREAKING_STYLES`); every other style bridges, as TradingView draws it.
@@ -3234,6 +3236,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...(o && o.hiddenWhen ? { hiddenWhen: o.hiddenWhen } : {}),
       // `linewidth`, as the host lane's rows carry it (see that projection).
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
+      // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
+      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — a "with breaks" style breaks at `na`, as the host lane's rows say.
       ...(p && p.sparse === true ? { sparse: true } : {}),

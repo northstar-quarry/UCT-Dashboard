@@ -37540,6 +37540,9 @@ function outputPresentation(args, ctx) {
 
   const w = numberValue((arg('linewidth') || {}).value)
   if (w !== null) pres.width = w
+  // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
+  const hb = numberValue((arg('histbase') || {}).value)
+  if (hb !== null) pres.base = hb
 
   // ⭐⭐ C3A — A MARKER CALL'S `style=` IS A SHAPE, NOT A PLOT STYLE.
   //

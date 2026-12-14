@@ -88,7 +88,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
       const circles = o.type !== 'histogram' && o.lineStyle === 'circles' && o.barColor !== true
-      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}) }
+      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}),
+        ...(Number.isFinite(o.base) ? { base: o.base } : {}) }
         : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
           : { style: 'line', width: o.width || 2, ...(o.lineStyle && o.lineStyle !== 'circles' ? { lineStyle: o.lineStyle } : {}) }
       if (o.barColor === true) {

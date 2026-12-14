@@ -74,7 +74,7 @@ export function houseDocument(def) {
 }
 import { withObjectTransparency } from './ast/objectProgram'
 import { MAIN_PRICE_SCALE_ID } from './placement'
-import { presentedPlot, plotHiddenByMember } from './presentation'
+import { presentedPlot, plotHiddenByMember, histogramBaseline } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
@@ -875,6 +875,10 @@ export function seriesOptionsForPlot(plot, ctx) {
     // histogram can only ever be re-purposed by another histogram, there is
     // nothing of that kind for it to inherit.
     base.color = effectiveColor(plot, LWC_DEFAULTS.histogram.color)
+    // ⭐⭐ (2026-12-14, set d picture-D005) WHERE THE BARS GROW FROM (`presentation.histogramBaseline`, which nothing
+    // called): a histogram centred on 50 (`base: 50`) grew up from zero as a solid block. Emitted on every bind, 0 by
+    // default (LWC's own), so a series re-purposed from a based histogram does not keep the old base.
+    base.base = histogramBaseline(plot, null)
     return base
   }
 
