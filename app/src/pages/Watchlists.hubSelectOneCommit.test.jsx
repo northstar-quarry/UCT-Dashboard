@@ -3,7 +3,11 @@
  * the colour) SELECTS ITS ROW IN ONE COMMIT. The list re-asserted it in an effect: a second render and commit of the whole
  * page, the first with the old row selected. Now adjusted during render.
  *   F2 a hub symbol set from outside selects its row, in one commit
+ *   F3 (2026-12-14, the flip floor) ...and the list's body runs ONCE for it: the selection is derived from the hub's
+ *      changes (watchlist/hubSelection.js), never adjusted by a state update made while rendering, which made React run
+ *      the whole body twice in every arrow press's key task; a row picked here after the hub moved is still kept
  * Mutation proof: the hub's later symbols selected in an effect again -> F2 red (2 commits, the first with the old row).
+ *   The selection adjusted during render again (the two states of 2026-11-30) -> F3 red (two body runs).
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -46,7 +50,8 @@ vi.mock('../utils/prefetchBars', () => ({
 // A NEW prices object on every call, as a live feed hands one over on every tick: the rows' values must not
 // depend on its identity.
 vi.mock('../hooks/useRealtimePrices', () => ({
-  default: () => ({ prices: { ...hoisted.prices }, staleSymbols: new Set(), isStreaming: false, status: 'idle' }),
+  // (F3) the list's body calls it once per run: the count of body runs
+  default: () => { hoisted.bodies = (hoisted.bodies || 0) + 1; return { prices: { ...hoisted.prices }, staleSymbols: new Set(), isStreaming: false, status: 'idle' } },
 }))
 vi.mock('../hooks/useBulkQuotes', () => ({ default: () => ({}) }))
 
@@ -114,5 +119,28 @@ describe('a flip on a store-backed colour group', () => {
     commits.length = 0
     await act(async () => { store.set('D7'); await sleep(30) })
     expect(commits).toEqual(['D7'])
+  })
+
+  it('F3 the list body runs once for a hub symbol set from outside; a pick made after it is kept', async () => {
+    const store = makeStore(null)
+    const commits = []
+    const view = render(<Host store={store} onCommit={(id, phase) => { if (phase !== 'mount') commits.push(selectedRow(document.body)) }} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(30) })
+    hoisted.bodies = 0
+    commits.length = 0
+    await act(async () => { store.set('D3'); await sleep(30) })
+    expect(commits).toEqual(['D3'])
+    expect(hoisted.bodies, 'the hub change ran the list body more than once (a state update while rendering)').toBe(1)
+    // the member's own press from there: the row below, then the hub follows it (one more change, no undo)
+    await press()
+    expect(selectedRow(document.body)).toBe('D4')
+    expect(store.get()).toBe('D4')
+    // the hub goes back to a symbol it held before: a NEW hub change, selected again
+    await act(async () => { store.set('D3'); await sleep(30) })
+    expect(selectedRow(document.body)).toBe('D3')
+    // an empty hub keeps the selection it had
+    await act(async () => { store.set(null); await sleep(30) })
+    expect(selectedRow(document.body)).toBe('D3')
   })
 })

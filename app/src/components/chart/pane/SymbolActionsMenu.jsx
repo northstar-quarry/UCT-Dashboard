@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { BoardVisibilityContext } from '../boardVisibility'
 
 // The /charts chart widget's symbol menu: a small ▾ right after the company name that
 // opens a dropdown of the symbol's context actions (leveraged-ETF switcher, ETF holdings).
@@ -20,8 +21,26 @@ import { createPortal } from 'react-dom'
 const RUM_MENU = 5
 const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 
+// ⚡ (2026-12-14, the flip floor) A DOUBLE-BUFFERED CHART'S HIDDEN LAYER KEEPS ITS MENU: each layer carries its own
+// symbol's actions (ChartWidget `layerActions`), so a flip no longer takes them away from the layer it hides (that was an
+// unmount, and a mount on the layer it shows, inside the press). What the unmount also did, this does: once the menu has
+// been USED (opened) since its rows last mounted, the layer (or board) going hidden closes it and mounts its rows afresh,
+// so nothing it opened (the leveraged family's panel) stays on screen over the chart now in front. A menu never opened
+// costs a flip nothing (one listener's check).
 export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol', inert = false }) {
   const [openState, setOpen] = useState(false)
+  const vis = useContext(BoardVisibilityContext)
+  const usedRef = useRef(false)
+  const [rowsGen, setRowsGen] = useState(0)
+  useEffect(() => {
+    if (!vis || typeof vis.subscribe !== 'function') return undefined
+    return vis.subscribe(() => {
+      if (!usedRef.current || vis.state === 'visible') return
+      usedRef.current = false
+      setOpen(false)
+      setRowsGen((g) => g + 1)
+    })
+  }, [vis])
   // an inert slot can hold no open menu (actions gone, or never known), and (review of #3413, N1) going inert CLOSES it:
   // the menu does not reopen when actions come back (state adjusted in render, React's pattern for a prop change)
   const [wasInert, setWasInert] = useState(inert)
@@ -87,7 +106,7 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
         data-inert={inert ? '' : undefined}
         style={inert ? { visibility: 'hidden' } : undefined}
         data-guide={inert ? undefined : 'chart.symbolActions'}
-        onClick={inert ? undefined : () => { markRum(RUM_MENU); setOpen((o) => !o) }}
+        onClick={inert ? undefined : () => { markRum(RUM_MENU); usedRef.current = true; setOpen((o) => !o) }}
       >
         <svg width="10" height="7" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -102,7 +121,7 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
           hidden={!open || !pos}
           style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(themeVars || {}) }}
         >
-          {children}
+          <Fragment key={rowsGen}>{children}</Fragment>
         </div>,
         target,
       )}
