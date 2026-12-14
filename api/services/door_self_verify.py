@@ -78,6 +78,9 @@ ABSENT_SAYS = {"plots-empty": (" on any bar", ""), "never-fires": (" never fired
 LOOKAHEAD_CUT = 20
 #: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
 RERUN_SKIP_S = 0.5
+#: ⭐⭐ (2026-12-14) the most seconds the longer-history run that catches a late throw may be expected to take (the short
+#: run's time scaled to the longer history); past it the short run stands
+LONGER_RUN_MAX_S = 1.5
 #: a signal that fires on at least this share of its defined bars (with at least ``EVERY_BAR_MIN`` of them) fires "on
 #: every bar": a condition, not an event
 EVERY_BAR_SHARE = 0.98
@@ -396,6 +399,11 @@ def _refused(v: Verdict, guard: str, why: Any, started: float) -> Verdict:
 #: (2026-12-11) the JavaScript sandbox's drawing caps (`drawingBounds.json`): a run they refuse is the build's own fault,
 #: a finding the lane's repair carries (free old drawings with bar.remove, reuse an id, or keep the newest N)
 CAP_GUARDS = ("script:object-cap", "script:table-cells-cap")
+#: ⭐⭐ (2026-12-14, set d event_memory-D001) THE PRELUDE'S OWN REFUSALS OF A PROGRAM'S MISTAKE are findings too: an output
+#: that returned an object without `barColor: true` (`script:output`) was skipped as `engine:refused`, so the check said
+#: nothing, no repair was made, and the member's chart refused the build. Each names what the program did wrong.
+PROGRAM_GUARDS = CAP_GUARDS + ("script:output", "script:object", "script:colour", "script:past-ahead",
+                               "script:object-future", "script:tf-back")
 
 
 #: ⭐ (2026-12-11, event_memory-012 rerun on #4852) the projection is a trigger for the longer run, never a verdict: a
@@ -2192,6 +2200,12 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
+        held: Dict[str, Any] = {}
+
+        def history() -> List[Dict[str, Any]]:      # (2026-12-14) the chart's longer history, read once per check
+            if "rows" not in held:
+                held["rows"] = read_history(sym, tf, confirm_cap(tf))
+            return held["rows"]
         try:
             try:
                 given = supply(rows)
@@ -2201,20 +2215,28 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
-            if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too
-                return _threw(v, refused.sentence, started)
+            if refused.guard in PROGRAM_GUARDS:        # (2026-12-11) more drawings than the chart holds, (2026-12-14) or
+                return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
-        if bars is None and drawings_may_pass_cap(alive, len(rows), tf):
+        may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
+        # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK THROWS ON THE CHART:
+        # the check ran 260 daily bars and the chart runs 5,000, so a step that returned an object only after the first 10%
+        # gap, years back, passed the check and stopped on the member's chart. When the longer run is quick, it is made
+        # once and a throw there is the finding (repaired once), as a cap refusal is.
+        longer_affordable = (bars is None and first_s < LONGER_RUN_MAX_S * len(rows) / max(1, confirm_cap(tf)))
+        if may_pass_cap or longer_affordable:
             # ⭐⭐ (2026-12-11, event_memory-012) drawings still alive at the end of this short run, scaled to the chart's
             # history, would pass the cap: the build is run on that history, and a cap refusal there is the finding
-            longer = read_history(sym, tf, confirm_cap(tf))
+            longer = history()
             if len(longer) > len(rows):
                 try:
                     ssl.run(source, longer, **supply(longer))
+                except der.NotSupplied:
+                    pass                               # the longer reads are not in hand: the short run stands
                 except ssl.ScriptRefused as refused:
-                    if refused.guard in CAP_GUARDS:
+                    if refused.guard in PROGRAM_GUARDS or refused.guard == ssl.GUARD_RUN:
                         return _threw(v, f"on the chart's {len(longer)} bars: {refused.sentence}", started)
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
@@ -2234,7 +2256,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
-            longer = read_history(sym, tf, confirm_cap(tf))
+            longer = history()
             again = None
             if len(longer) > len(rows):
                 try:

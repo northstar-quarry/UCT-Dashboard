@@ -56,8 +56,9 @@ import { createPortal } from 'react-dom'
 import {
   NOT_WIRED, readEnabled, indTarget, signTarget, drawnTarget, styleInputKeys, hiddenPlotOnlyInputKeys,
   fieldsForInstance, sectionize, initialCollapsed, evalActiveWhen,
-  visiblePresets, isPlotHidden, textInputCommit, textInputDraft,
+  visiblePresets, isPlotHidden, textInputCommit, textInputDraft, timeInputText, timeInputMs,
 } from './indicatorRegistry'
+import { isSessionString } from './engine/defSchema'
 import { plotTitlesOf } from './engine/pinePresentation.js'
 // ⭐ UCT RS Phase 3, unit 3-02b — what the LIVE server row declares, read the way
 // the settings dialog and the phone sheet read it (3-02), so a `requiresServer`
@@ -2742,6 +2743,17 @@ export default function ChartSettingsIndicators({
           {/* ⭐ UCT RS Phase 3, unit 3-02b — the generic text box (a `string`
               input), with the settings dialog's rules: commits on Enter or blur,
               never writes a value the input refuses, and says why under itself. */}
+          {/* ⭐⭐ (2026-12-14, set d relative_strength-D003 / pine_edit-D003) a date, a session and a Pine `input.time`: the
+              registry gave these rows their type (`fieldOfInput`) and this tab drew only the label, so the member could not
+              change the start date or the session window. The dialog's own controls, one write per settled value. */}
+          {(f.type === 'date' || f.type === 'session' || f.type === 'datetime') && (
+            <InspectorWhenBox
+              key={`${row.id}::${f.key}`}
+              field={f} value={val} inert={inert} styles={styles}
+              idBase={`ins-when-${resultIdSafe(row.id)}-${resultIdSafe(f.key)}`}
+              onCommit={(next) => onRowPatch?.(row, { [f.key]: next })}
+            />
+          )}
           {f.type === 'text' && (
             <InspectorTextBox
               key={`${row.id}::${f.key}`}
@@ -4816,6 +4828,47 @@ export default function ChartSettingsIndicators({
  * Inspector shrinks the box rather than pushing the row past the panel (the 2a
  * visual round's column truncation); the label column is untouched.
  */
+/** ⭐⭐ (2026-12-14) A date ("YYYY-MM-DD", a script's `date` setting), a session ("0930-1600", Pine `input.session`) or an
+ *  instant (UNIX ms, Pine `input.time`, read and written in UTC): the settings dialog's controls in this tab. A date and an
+ *  instant are written when the picker settles on a valid value; a session on Enter or blur, and only when it reads as one. */
+export function InspectorWhenBox({ field, value, inert, styles, idBase, onCommit }) {
+  const [draft, setDraft] = useState(null)
+  const { 'aria-describedby': whyId, ...rest } = inert || {}
+  const common = { id: idBase, className: styles.insText, 'aria-label': field.label, 'aria-describedby': whyId, ...rest }
+  if (field.type === 'date') {
+    return (
+      <span className={styles.insTextCell} data-text-cell="true">
+        <input type="date" {...common} value={typeof value === 'string' ? value : ''}
+          onChange={(e) => { const day = e.target.value; if (/^\d{4}-\d{2}-\d{2}$/.test(day) && day !== value) onCommit(day) }} />
+      </span>
+    )
+  }
+  if (field.type === 'datetime') {
+    return (
+      <span className={styles.insTextCell} data-text-cell="true">
+        <input type="datetime-local" step="60" {...common} value={timeInputText(value)}
+          onChange={(e) => { const ms = timeInputMs(e.target.value); if (ms !== null && ms !== value) onCommit(ms) }} />
+        <span aria-hidden="true"> UTC</span>
+      </span>
+    )
+  }
+  const shown = draft === null ? (value ?? '') : draft
+  const settle = () => {
+    if (draft === null) return
+    const next = draft.trim()
+    setDraft(null)
+    if (isSessionString(next) && next !== value) onCommit(next)
+  }
+  return (
+    <span className={styles.insTextCell} data-text-cell="true">
+      <input type="text" inputMode="numeric" spellCheck={false} placeholder="0930-1600" {...common}
+        aria-invalid={draft !== null && !isSessionString(draft.trim()) ? 'true' : undefined}
+        value={shown} onChange={(e) => setDraft(e.target.value)} onBlur={settle}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); settle() } }} />
+    </span>
+  )
+}
+
 function InspectorTextBox({ field, value, inert, styles, idBase, onCommit }) {
   const stored = value == null ? '' : String(value)
   const [draft, setDraft] = useState(null)    // null = showing the stored value

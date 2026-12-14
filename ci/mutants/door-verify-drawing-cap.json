@@ -6,7 +6,7 @@
       "id": "DC-1",
       "mutant": "a cap refusal on the check's own bars is skipped",
       "file": "api/services/door_self_verify.py",
-      "from": "            if refused.guard in CAP_GUARDS:            # (2026-12-11) more drawings than the chart holds: a finding too\n                return _threw(v, refused.sentence, started)\n",
+      "from": "            if refused.guard in PROGRAM_GUARDS:        # (2026-12-11) more drawings than the chart holds, (2026-12-14) or\n                return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake\n",
       "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
     },
@@ -14,7 +14,7 @@
       "id": "DC-2",
       "mutant": "the check never runs the chart's longer history for drawings",
       "file": "api/services/door_self_verify.py",
-      "from": "        if bars is None and drawings_may_pass_cap(alive, len(rows), tf):",
+      "from": "        if may_pass_cap or longer_affordable:",
       "to": "        if False:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
     },
@@ -33,6 +33,22 @@
       "from": "ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in (\"script\", \"js\")})",
       "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py"
+    },
+    {
+      "id": "DC-5",
+      "mutant": "the longer run that catches a late throw is never made",
+      "file": "api/services/door_self_verify.py",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py",
+      "from": "        longer_affordable = (bars is None and first_s < LONGER_RUN_MAX_S * len(rows) / max(1, confirm_cap(tf)))",
+      "to": "        longer_affordable = False"
+    },
+    {
+      "id": "DC-6",
+      "mutant": "the prelude's refusals of a program mistake are skipped again",
+      "file": "api/services/door_self_verify.py",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_drawing_cap.py",
+      "from": "PROGRAM_GUARDS = CAP_GUARDS + (\"script:output\", \"script:object\", \"script:colour\", \"script:past-ahead\",\n                               \"script:object-future\", \"script:tf-back\")",
+      "to": "PROGRAM_GUARDS = CAP_GUARDS"
     }
   ]
 }
