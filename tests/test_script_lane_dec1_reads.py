@@ -55,7 +55,7 @@ def _ints(bars):
 # ─── the timeframes: one bounds file, the formula lane's trees ──────────────────────────────────────────────────────
 
 def test_the_script_timeframes_are_the_formula_lanes_codes_from_the_one_bounds_file():
-    assert CROSS["scriptTimeframes"] == ["W", "M", "D", "30", "60", "120", "240"]
+    assert CROSS["scriptTimeframes"] == ["W", "M", "D", "5", "10", "15", "30", "60", "120", "240"]
     assert set(CROSS["scriptTimeframes"]) <= set(CROSS["tfCodes"] + CROSS["tfBelowADayCodes"] + CROSS["tfIntradayCodes"])
     # the daily read holds the other symbol (`tf(sym('SPY', close), 'D')`), every other read sits inside `sym`
     assert ssl.read_tree("", "D", "close") == {"type": "tf", "value": "D", "args": [CLOSE]}
@@ -66,7 +66,7 @@ def test_the_script_timeframes_are_the_formula_lanes_codes_from_the_one_bounds_f
     js = (ROOT / "app/src/components/chart/engine/jsLane/scriptReads.js").read_text("utf-8")
     assert "if (tf === SCRIPT_DAILY_READ) {" in js and "return { type: 'tf', value: tf, args: [node] }" in js
     assert ssl.read_refusal(_doc(timeframes=["D", "60"])) is None
-    why = ssl.read_refusal(_doc(timeframes=["15"]))
+    why = ssl.read_refusal(_doc(timeframes=["45"]))
     assert why is not None and why.guard == ssl.GUARD_TIMEFRAME
 
 

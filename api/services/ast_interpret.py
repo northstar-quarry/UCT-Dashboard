@@ -9248,6 +9248,12 @@ def _interpret_column(ast: Any, bars: List[dict],
             if code in INTRADAY_HTF_CODES:
                 if (opts or {}).get("tf") is None:
                     return _nan_col(length)
+                base0 = str((opts or {}).get("tf"))
+                if not base0.isdigit():
+                    # a daily or longer chart: minutes are BELOW it, and the member is told both timeframes
+                    _refuse("interpret:timeframe",
+                            "%r is not above %r \u2014 a higher-timeframe read can only look UP from the bars it was "
+                            "handed, and %r cannot be resampled out of %r." % (code, base0, code, base0))
                 _refuse("interpret:timeframe",
                         "%r minutes is a read of a higher intraday timeframe, which the chart's own engine draws; this "
                         "lane (alerts, scans, the server's runs) does not resample intraday bars, so it answers nothing "
