@@ -11,6 +11,9 @@
 //   A6 the typed warm, its text held, does not ask a second time for a copy the tail ahead already brought to the clock
 //   A7 the hover rest asks the tail of a HELD copy behind the clock (it asked nothing for a held copy before)
 //   A8 the list's urgent next row asks it where the regular-hours re-ask (`_reaskNext`) does not run
+//   A9 (B3b's rule, both paths) ONE ask per next row per bucket between this tail and `_reaskNext`: a next row whose tail
+//      ahead FAILED is not asked again at the next press in the same bucket (a failure is no answer, so the
+//      answered-in-this-bucket check cannot see it; the once-per-bucket record does)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -31,9 +34,9 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.barsHistory.enabled') })
 
-async function boot(opts = {}) {
+async function boot(opts = {}, modeFor = undefined) {
   vi.resetModules()
-  const server = installFakeBarsServer()
+  const server = installFakeBarsServer(modeFor ? { modeFor } : undefined)
   const { createBarStore } = await import('./index')
   const { createPrefetch } = await import('./prefetch')
   const idb = await import('../../utils/barsIDB')
@@ -172,5 +175,22 @@ describe('the list lanes ask it too, while a session runs', () => {
     w.pf.prefetchBars(['ROWX'], '5', { urgent: true })
     await w.server.drain()
     expect(syms(w.server.calls, '5')).toEqual(['ROWX', 'ROWX'])
+  })
+
+  it('A9 a next row whose tail ahead FAILED is not asked again in the same bucket, by either path', async () => {
+    let regular = false
+    let mode = 'ok'
+    const w = await boot({ inSession: () => regular }, () => mode)
+    await heldThenRolled(w, 'ROWY')
+    mode = 'fail'
+    w.pf.prefetchBars(['ROWY'], '5', { urgent: true })
+    await w.server.drain()
+    expect(syms(w.server.calls, '5')).toEqual(['ROWY', 'ROWY'])          // (precondition) the tail ahead asked; it failed
+    regular = true                                                       // the regular-hours re-ask may run now
+    mode = 'ok'
+    vi.setSystemTime(NOW + (4 * 60 + 12) * 1000)                         // 10:06:32: the next press, the same 5m bucket
+    w.pf.prefetchBars(['ROWY'], '5', { urgent: true })
+    await w.server.drain()
+    expect(syms(w.server.calls, '5'), 'a next row was asked twice in one bucket').toEqual(['ROWY', 'ROWY'])
   })
 })
