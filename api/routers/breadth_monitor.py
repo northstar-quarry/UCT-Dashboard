@@ -1452,9 +1452,16 @@ def brief_scheduler_tick() -> dict:
 
 
 @router.post("/api/breadth-monitor/brief/compose")
-async def post_breadth_brief_compose(request: Request):
+async def post_breadth_brief_compose(request: Request, _user: dict = Depends(require_admin)):
     """⛔ DEV ONLY (BREADTH_BRIEF_COMPOSE_ENABLED=1): compose a brief from a snapshot the CALLER sends — how the
-    localhost demo data runs through the real `breadth_brief` code. Off (404) everywhere else."""
+    localhost demo data runs through the real `breadth_brief` code. Off (404) everywhere else.
+
+    ⛔ ADMIN ONLY (2026-12-14): `writer.current` may call Claude (paid) AND `_save`s the result as that date's
+    checkpoint version — the same store members' `GET /api/breadth-monitor/brief` serves. With the switch on and no
+    guard, ANY caller (not even signed in) could spend model calls and plant a made-up brief for a real date. The
+    only caller is the localhost demo (`app/src/dev/breadthDemo`), a same-origin fetch that carries the dev admin's
+    session cookie, so `require_admin` keeps it working. A caller who is not an admin gets 401/403 before the
+    switch is read."""
     if os.environ.get("BREADTH_BRIEF_COMPOSE_ENABLED") != "1":
         raise HTTPException(status_code=404, detail="Not Found")
     from api.services import breadth_brief_writer as writer

@@ -401,13 +401,53 @@ def test_both_routes_are_SERVED_by_the_real_app(real_app):
     assert ("/flow/alert", "GET") in served
 
 
+def _top_level_index(tree, pred):
+    """Index of the first MODULE-LEVEL statement of `tree` for which `pred` holds
+    anywhere inside it (module-level statements run in source order at import)."""
+    import ast
+    hits = [i for i, stmt in enumerate(tree.body) if any(pred(n) for n in ast.walk(stmt))]
+    return hits[0] if hits else None
+
+
 def test_the_page_is_registered_AHEAD_of_the_spa_catch_all(real_app):
     """⛔ `spa_fallback` answers ANY unmatched GET with index.html. Registered
     after it, /flow/alert would hand the member an SPA shell that renders
-    nothing for that URL."""
+    nothing for that URL.
+
+    ⚰️ 2026-12-14: this read ONLY the real app's route table, and `api/main.py`
+    mounts the catch-all only when `app/dist` is built (`if os.path.exists(DIST):`).
+    A runner that builds no front-end has no catch-all to find, so the rail was
+    red there for a reason unrelated to the order it guards. It now holds the
+    order in BOTH shapes: the route table when the bundle is mounted, and in
+    every checkout the import order in `api/main.py` itself (the include is a
+    module-level statement ABOVE the module-level `if os.path.exists(DIST):`
+    that registers `spa_fallback`; module statements run in source order)."""
+    import ast
+    from pathlib import Path
+    import api.main as main_mod
+
+    # (1) build-independent: the source order that decides the route-table order
+    tree = ast.parse(Path(main_mod.__file__).read_text(encoding="utf-8"))
+    include_at = _top_level_index(tree, lambda n: (
+        isinstance(n, ast.Call) and ast.unparse(n.func) == "app.include_router"
+        and n.args and ast.unparse(n.args[0]) == "flow_alert_receipt_router.router"))
+    catch_all_at = _top_level_index(tree, lambda n: (
+        isinstance(n, ast.FunctionDef) and n.name == "spa_fallback"
+        and any(isinstance(d, ast.Call) and d.args
+                and isinstance(d.args[0], ast.Constant) and d.args[0].value == "/{full_path:path}"
+                for d in n.decorator_list)))
+    assert include_at is not None, "flow_alert_receipt's include_router moved; re-derive this rail"
+    assert catch_all_at is not None, "the SPA catch-all (spa_fallback) moved; re-derive this rail"
+    assert include_at < catch_all_at, (
+        "flow_alert_receipt is included AFTER the SPA catch-all: /flow/alert would be the SPA shell")
+
+    # (2) when the bundle is built, the catch-all is mounted: ask the real table too
     paths = [getattr(r, "path", "") for r in real_app.routes]
-    assert "/{full_path:path}" in paths, "the SPA catch-all moved; re-derive this rail"
-    assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
+    if "/{full_path:path}" in paths:
+        assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
+    else:
+        assert not os.path.exists(main_mod.DIST), (
+            "app/dist is built but the SPA catch-all is not mounted: re-derive this rail")
 
 
 def test_the_page_is_passed_through_by_the_FRONT_DOOR_not_answered_with_the_shell():
