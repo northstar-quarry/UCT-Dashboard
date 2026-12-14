@@ -116,6 +116,7 @@ import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
+import ChartsTitleSync from './ChartsTitleSync'
 import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
@@ -5527,6 +5528,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     <WorkspaceContext.Provider value={workspaceValue}>
     <WidgetLookContext.Provider value={widgetLook}>
     <WidgetDockContext.Provider value={widgetDock}>
+      {/* the page title names the linked symbol: "Charts · QQQ" (renders nothing) */}
+      <ChartsTitleSync store={groupSymsStore} active={!boardHidden} />
       <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
