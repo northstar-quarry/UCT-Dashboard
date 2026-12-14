@@ -17,7 +17,10 @@ never moves; no price moves by more than 0.00005. Left as they are, and counted:
   * `repair_held`: a row an un-reverted split / basis repair wrote (its undo log, compare-and-set on what it wrote, must
     still find it: split_heal_undo, split_repair_undo, junction_repair_undo, wm_rewrite_undo);
   * `split_pending` (tickers): a split the split check has not finished (waiting, failed, refused) or was told to leave;
-  * `zero`: a row whose price would round to 0 (an impossible bar).
+  * `zero`: a row whose price would round to 0 (an impossible bar);
+  * `subpenny`: a row with ANY price below $0.01 (`SUBPENNY`). The 0.00005 a re-grain may move is a visible share of
+    such a price (production's first dry pass, 12-14: AAGC 5m 0.00035 -> 0.0003, 14.3%), so it keeps its stored digits
+    (the device packs leave such a series out, `ffseed_format.OffGrainError`, and the server answers it as stored).
 THE WRITE: compare-and-set per row (only while it is still exactly what was read), BATCH rows a transaction, each row's
 pre- and post-image in `regrain_undo` (bars.db) IN THE SAME TRANSACTION, history_rev moved ONCE per changed series (in
 its one transaction, or after the last of several: `bars_sqlite.bump_history_once`), served caches dropped. `undo` puts
@@ -51,7 +54,10 @@ BUDGET_S_DEFAULT = 600.0
 BATCH = 2000
 TOP = 20
 STATE_FILE = "bars_regrain.json"
-_COUNTS = ("tickers", "series", "rows", "written", "raced", "repair_held", "split_pending", "zero", "failed")
+_COUNTS = ("tickers", "series", "rows", "written", "raced", "repair_held", "split_pending", "zero", "subpenny",
+           "failed")
+#: a row with any price below this keeps its stored digits (module doc: `subpenny`)
+SUBPENNY = 0.01
 _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS regrain_undo (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL, "
              "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, o2 REAL, h2 REAL, l2 REAL, c2 REAL, v2 INTEGER, "
              "reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
@@ -111,7 +117,7 @@ def regrained(old: tuple) -> tuple:
 def plan_series(sym: str, tf: str) -> Tuple[List[tuple], dict]:
     """([(ts, stored (o, h, l, c, v), at the grain)], counts) of one series. READ ONLY, SQL of its own."""
     from api.services import bars_sqlite
-    counts = {"repair_held": 0, "zero": 0}
+    counts = {"repair_held": 0, "zero": 0, "subpenny": 0}
     c = bars_sqlite._conn()
     rows = [r for r in c.execute(_candidates_sql(), (sym, str(tf))).fetchall() if bars_sqlite.off_grain(*r[1:6])]
     if not rows:
@@ -125,6 +131,9 @@ def plan_series(sym: str, tf: str) -> Tuple[List[tuple], dict]:
         new = regrained(tuple(r[1:6]))
         if any(x is not None and float(x) > 0 and not float(y) > 0 for x, y in zip(r[1:5], new[:4])):
             counts["zero"] += 1
+            continue
+        if any(x is not None and float(x) < SUBPENNY for x in r[1:5]):
+            counts["subpenny"] += 1
             continue
         out.append((int(r[0]), tuple(r[1:6]), new))
     return out, counts
