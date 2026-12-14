@@ -2176,8 +2176,12 @@ export function createPrefetch(o = {}) {
    * ⛔ BOUNDED: a newer name on a `lane` abandons that lane's older names (`abort`: the request is dropped unless the
    *    prepare already joined it; network fetchOnce ref-counts its waiters), `signal` abandons it too, and at most
    *    TAIL_AHEAD_MAX run at once. Resolves true when it asked and the answer landed, else false. Never rejects.
+   * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
+   *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
+   *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
+   *    answer, so `_answeredThisBucket` cannot see it) is not made again here.
    */
-  function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}) {
+  function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
     const T = String(sym).trim().toUpperCase()
     // a newer name on this lane: the older names' tails are no longer wanted
@@ -2199,6 +2203,7 @@ export function createPrefetch(o = {}) {
     return read.then((h) => {
       const s = S().peek(key) || h
       if (!live() || !s?.bars?.length || !_behindClock(key, s, showExtended) || _answeredThisBucket(key, p.tf)) return false
+      if (once && !_claimBucket(once, key, p.tf)) return false
       return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended) })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
@@ -2680,8 +2685,10 @@ export function createPrefetch(o = {}) {
           // read (tailAhead): a saved copy the registry did not hold at the press (`_reaskNext` judges held rows only) that
           // the warm's legacy rule let paint one bucket short, or the extended session's pre-market, which `_reaskNext`
           // (regular hours) never asks. Under this row's own signal: the row passed, its tail goes too.
+          // ⛔ (B3b) ...claimed in `nextReasked`, the record `_reaskNext` keeps: at most ONE ask per next row per bucket
+          // between the two, a FAILED re-ask included (a failure is no answer, so `_answeredThisBucket` cannot see it)
           prefetch([k], { priority: 'urgent', signal: c.signal, front: true, _trace: call })
-            .then(() => (c.signal.aborted || wOpts ? false : tailAhead(sym, tf, { priority: 'urgent', signal: c.signal })))
+            .then(() => (c.signal.aborted || wOpts ? false : tailAhead(sym, tf, { priority: 'urgent', signal: c.signal }, nextReasked)))
             .catch(() => {}).finally(done)
         }
         tickerMeta(sym)
@@ -2718,14 +2725,23 @@ export function createPrefetch(o = {}) {
     if (!s?.bars?.length || preparing.get(k) || !inSession()) return false
     const tf = parseKey(k)?.tf
     if (!tf || !isIntradayTf(tf) || _bucketsBehind(k, s) < 1) return false
-    const b = bucketEndUnix(Math.floor(now() / 1000), tf) - 1
-    if (nextReasked.get(k) === b) return false
+    if (nextReasked.get(k) === _bucketMark(tf)) return false
     const a = asked.get(k)
     if (a && !a.answered) return false                           // its ask is in flight
     if (a?.answered && now() - (steady() - a.at) >= _rollMs(tf)) return false          // already answered in this bucket (its answer's age, on the clock)
-    nextReasked.delete(k)
-    nextReasked.set(k, b)
-    if (nextReasked.size > COOLDOWN_MAX_KEYS) nextReasked.delete(nextReasked.keys().next().value)
+    return _claimBucket(nextReasked, k, tf)
+  }
+  /** The current bucket of `tf` on the clock, as a once-per-bucket record holds it (its last second, unix s). */
+  function _bucketMark(tf) { return bucketEndUnix(Math.floor(now() / 1000), tf) - 1 }
+  /** Claim `key`'s ONE ask of the current bucket in `once` (nextReasked): false when an ask was already made in this
+   *  bucket (whatever came of it: still behind, or FAILED), else it is recorded and true. The ONE place the record is
+   *  written: `_reaskNext` and the next-row lane's `tailAhead` both claim through it. */
+  function _claimBucket(once, key, tf) {
+    const b = _bucketMark(tf)
+    if (once.get(key) === b) return false
+    once.delete(key)
+    once.set(key, b)
+    if (once.size > COOLDOWN_MAX_KEYS) once.delete(once.keys().next().value)
     return true
   }
 
