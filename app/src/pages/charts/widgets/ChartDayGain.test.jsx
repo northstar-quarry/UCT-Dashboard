@@ -74,3 +74,23 @@ describe('ChartDayGain', () => {
     expect(screen.queryByText('AH')).toBeNull()
   })
 })
+
+// ⚡ (2026-12-13, the flip's renders: 1.1 ms of an arrow flip) a leaf memo'd on its primitive props
+describe('ChartDayGain: renders for its own inputs only', () => {
+  it('M1 the row it sits in rendering again with the same props does not render it; a new symbol or colour does', () => {
+    useRealtimePrices.mockReturnValue({ prices: { ORKA: { price: 83.04, prev_close: 83.04, change_pct: 11.75, change: 9.66 }, DDOG: { price: 1, prev_close: 1, change_pct: 1, change: 0.01 } } })
+    const Host = ({ n, sym = 'ORKA', up = null }) => <div data-n={n}><ChartDayGain sym={sym} upOverride={up} downOverride={null} splitPct /></div>
+    const { rerender } = render(<Host n={1} />)
+    const calls = useRealtimePrices.mock.calls.length
+    expect(calls, 'NON-VACUITY: its render asks its price hook').toBeGreaterThan(0)
+    rerender(<Host n={2} />)
+    rerender(<Host n={3} />)
+    expect(useRealtimePrices.mock.calls.length, 'the same props: no render').toBe(calls)
+    rerender(<Host n={4} sym="DDOG" />)
+    expect(useRealtimePrices.mock.calls.length).toBeGreaterThan(calls)
+    const c2 = useRealtimePrices.mock.calls.length
+    rerender(<Host n={5} sym="DDOG" up="#00ff00" />)
+    expect(useRealtimePrices.mock.calls.length).toBeGreaterThan(c2)
+    expect(document.body.textContent).toContain('+0.01')
+  })
+})

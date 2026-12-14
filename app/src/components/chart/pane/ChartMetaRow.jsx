@@ -11,6 +11,7 @@
 // CLICKABLE STATS (owner 11-17): with `onItemClick`, each stat is a control like the timeframes beside it — a click
 // (or Enter / Space) opens its quick-edit menu (HeaderStatMenu.jsx). Per-stat looks ride `item.style`
 // (headerStatStyle.js): a label color, a shaded box, a size. An item with no `style` renders exactly as before.
+import { memo } from 'react'
 import { safeCssColour } from '../engine/objectColour'
 import { STAT_SIZE_SCALE, STAT_WEIGHT_VALUE, DEFAULT_BOX_COLOR } from '../headerStatStyle'
 
@@ -31,7 +32,7 @@ function itemLook(st) {
 }
 
 // ⛔ a colour reaches CSS only through `safeCssColour` — a shared layout may carry anything.
-export default function ChartMetaRow({ items = [], abbrev = false, tight = false, styles, onItemClick = null, openKey = null }) {
+function ChartMetaRow({ items = [], abbrev = false, tight = false, styles, onItemClick = null, openKey = null }) {
   if (!items.length) return null
   const clickable = typeof onItemClick === 'function'
   return (
@@ -73,3 +74,7 @@ export default function ChartMetaRow({ items = [], abbrev = false, tight = false
     </div>
   )
 }
+
+// ⚡ (2026-12-13, the flip's renders) drawn again only when what it shows changes: the pane renders on a flip, a tick or a
+// state change of its own, and the items are memo'd on the stats' own inputs (useHeaderStatItems)
+export default memo(ChartMetaRow)

@@ -47,7 +47,78 @@ export function isModalOpen(target = null) {
   if (target && typeof target.closest === 'function' && target.closest(MODAL_SELECTOR)) {
     return true
   }
-  return !!document.querySelector(MODAL_SELECTOR)
+  if (_watch()) {
+    // ⛔ NEVER STALE IN THE TASK: a dialog rendered earlier in this very task (a commit, then a key) has not reached the
+    // observer's callback yet. Its pending records are taken here, first.
+    try { const pending = _mo.takeRecords(); if (pending.length) _apply(pending) } catch { _forget() }
+    if (_known !== null) return _known
+    // the answer was forgotten (the observer stopped with it): watch again BEFORE asking, so no change is missed between
+    if (_watch()) { _known = _ask(); return _known }
+  }
+  return _ask()
 }
+
+// ⚡ (2026-12-13, the typed switch's profile, rig v2p-20261214T0333Z: 2.3 ms of whole-document `querySelector` from the
+// StockChart keydown of EVERY chart on the board, on every key) THE ANSWER IS KEPT WHILE NOTHING THAT COULD CHANGE IT
+// HAPPENED. Still the DOM's answer (no dialog opts in to anything): one MutationObserver on the document watches for what
+// can change it, and the page is asked again only then.
+//   * no dialog open: only an ADDED element that is, or holds, one; or one of the selector's attributes set anywhere;
+//   * a dialog open: any removal, or any of those attributes.
+// Anything else (text, a row added to a list, a class) keeps the answer. A forgotten answer stops the observer until the
+// next question asks the page (re-watching first), so nothing is recorded while no answer is kept.
+const MODAL_ATTRS = ['role', 'aria-modal', 'open', 'data-chart-keys-through']
+let _mo = null      // the observer; false: this page has none
+let _root = null    // the root it watches (null: stopped)
+let _known = null   // the kept answer (null: ask the page)
+const _stats = { asked: 0 }
+
+function _ask() { _stats.asked += 1; return !!document.querySelector(MODAL_SELECTOR) }
+
+function _forget() {
+  _known = null
+  _root = null
+  try { if (_mo) _mo.disconnect() } catch { /* already stopped */ }
+}
+
+function _apply(records) {
+  for (const r of records) {
+    if (_known === null) return
+    if (r.type === 'attributes') { _forget(); return }
+    if (_known === true) {
+      if (r.removedNodes && r.removedNodes.length) { _forget(); return }
+      continue
+    }
+    for (const n of r.addedNodes || []) {
+      if (n.nodeType !== 1) continue
+      let opens = true
+      try { opens = n.matches(MODAL_SELECTOR) || !!n.querySelector(MODAL_SELECTOR) } catch { /* ask the page */ }
+      if (opens) { _forget(); return }
+    }
+  }
+}
+
+/** Watching the document now (starting when it is not)? false: no observer here, every question asks the page. */
+function _watch() {
+  if (_mo === false) return false
+  const root = document.documentElement
+  if (!root) return false
+  if (_root === root) return true
+  if (!_mo) {
+    if (typeof MutationObserver !== 'function') { _mo = false; return false }
+    try { _mo = new MutationObserver(_apply) } catch { _mo = false; return false }
+  }
+  try {
+    _mo.disconnect()
+    _mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: MODAL_ATTRS })
+  } catch { _mo = false; return false }
+  _root = root
+  _known = null
+  return true
+}
+
+/** (rails, diagnostics) how many times the page itself was asked. */
+export function modalOpenStats() { return _stats }
+/** Tests: forget the observer and the kept answer (the next question builds them again). */
+export function __resetModalOpenForTests() { _forget(); _mo = null; _stats.asked = 0 }
 
 export default isModalOpen

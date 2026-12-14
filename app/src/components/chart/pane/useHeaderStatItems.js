@@ -14,6 +14,10 @@ import { customStatsOf, customStatKey, isCustomStatKey } from '../headerCustomSt
 import { withDevStatFill } from './devStatFill'
 
 const NO_HEADER = {}
+// ⚡ (2026-12-13, the flip's renders) ONE empty colour map: `hdr.colors || {}` was a new object on every render of a pane whose
+// member set no colours (the default), so `metaItems` below was rebuilt on every ChartPane render and the stats row
+// (ChartMetaRow, memo'd on it) drew again with nothing changed
+const NO_COLORS = Object.freeze({})
 
 /**
  * @returns {{ metaItems: object[], shownCustomStats: object[]|null, onHeaderCustomStats: Function,
@@ -21,7 +25,7 @@ const NO_HEADER = {}
  */
 export default function useHeaderStatItems({ sym, cs, enabled, isEcon = false, isFundLike = false, isDelisted = false, companyName = null, warmDelisted = enabled }) {
   const hdr = cs?.header || NO_HEADER
-  const hdrColors = hdr.colors || {}
+  const hdrColors = hdr.colors || NO_COLORS
   const { data: fund } = useHeaderSnapshot(sym, !!enabled && !isEcon)
   // Info Row — the fields the user picked (migrates a legacy show* blob). Each extra data
   // source (live quote / perf / rvol+ipo meta / theme) is fetched for THIS one symbol ONLY
@@ -64,8 +68,14 @@ export default function useHeaderStatItems({ sym, cs, enabled, isEcon = false, i
   }, [hdr, infoFieldKeys, infoGate])
   const [customValues, setCustomValues] = useState(null)
   const onHeaderCustomStats = useCallback((v) => setCustomValues(v && Object.keys(v).length ? v : null), [])
+  // (2026-12-13) the items read THIS symbol's entry of each map, so they are keyed on that entry: a tick for another symbol
+  // (a new map with this symbol's entry the same object) builds nothing
+  const quoteRow = hdrPrices?.[sym]
+  const metaRow = hdrMeta?.[sym]
+  const perfRow = perfData?.[sym]
+  const themeRow = hdrTheme?.[sym]
   const metaItems = useMemo(() => {
-    const ctx = { fund, quote: hdrPrices?.[sym], meta: hdrMeta?.[sym], perf: perfData?.[sym], theme: hdrTheme?.[sym], name: companyName, isFundLike, facts: factsRow, custom: customValues, header: hdr, volCurve, sym }
+    const ctx = { fund, quote: quoteRow, meta: metaRow, perf: perfRow, theme: themeRow, name: companyName, isFundLike, facts: factsRow, custom: customValues, header: hdr, volCurve, sym }
     // one pure builder (headerStatCatalog.js): value, colour override / sign tint, and the member's rename
     const items = headerStatItems(infoFieldKeys, statLabels, hdrColors, ctx)
     // ⛔ DEV ONLY (owner 11-17): placeholder values for empty stats on localhost, so a stat's look can be judged.
@@ -77,7 +87,7 @@ export default function useHeaderStatItems({ sym, cs, enabled, isEcon = false, i
       })
     }
     return items
-  }, [infoFieldKeys, statLabels, hdrColors, fund, hdrPrices, hdrMeta, hdrTheme, perfData, factsRow, sym, companyName, isFundLike, volCurve, customValues, hdr])
+  }, [infoFieldKeys, statLabels, hdrColors, fund, quoteRow, metaRow, themeRow, perfRow, factsRow, sym, companyName, isFundLike, volCurve, customValues, hdr])
   // The SAME next-earnings date the header's "Next Earnings" field shows, handed to the chart's "E" marker so the two
   // always agree (owner test 11-16: the header read 12/9 while /api/chart/markers had no upcoming row → no E).
   const nextEarningsHint = (fund?.next_earnings || hdrMeta?.[sym]?.next_earnings || null)

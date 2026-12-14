@@ -50,3 +50,30 @@ describe('ChartMetaRow thickness (owner 11-17)', () => {
     expect(plainVal.getAttribute('style')).toBeNull()
   })
 })
+
+// ⚡ (2026-12-13, the flip's renders) the row is memo'd: the pane rendering again with the same items draws nothing again
+describe('ChartMetaRow: drawn again only when what it shows changes', () => {
+  it('M1 a host render with the same props does not render it; new items, abbrev or openKey do', () => {
+    let reads = 0
+    const counted = new Proxy({}, { get: (_, k) => { reads++; return String(k) } })
+    const onItemClick = () => {}
+    const Host = ({ n, its = items, abbrev = false, openKey = null }) => (
+      <div data-n={n}><ChartMetaRow items={its} abbrev={abbrev} styles={counted} onItemClick={onItemClick} openKey={openKey} /></div>
+    )
+    const { rerender, container } = render(<Host n={1} />)
+    const first = reads
+    expect(first, 'NON-VACUITY: a render reads its classes').toBeGreaterThan(0)
+    rerender(<Host n={2} />)
+    rerender(<Host n={3} />)
+    expect(reads, 'the same props: no render').toBe(first)
+    rerender(<Host n={4} openKey="earn" />)
+    expect(reads).toBeGreaterThan(first)
+    const r2 = reads
+    rerender(<Host n={5} openKey="earn" abbrev />)
+    expect(reads).toBeGreaterThan(r2)
+    const r3 = reads
+    rerender(<Host n={6} openKey="earn" abbrev its={[items[0]]} />)
+    expect(reads).toBeGreaterThan(r3)
+    expect(container.querySelectorAll('[data-stat-item]').length).toBe(1)
+  })
+})

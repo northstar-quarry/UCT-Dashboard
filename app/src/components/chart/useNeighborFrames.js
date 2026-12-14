@@ -229,7 +229,8 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   yield
   // (renderPlan.lwcSafeData) each array is also checked drawable here, so the switch's setData does not scan it again
   if (!hasDerived(display, 'ohlcBase', r.ohlc.sig)) { lwcSafeData(deriveOhlcBase(display, r)); yield }
-  if (!hasDerived(display, 'close', r.close.sig)) { lwcSafeData(deriveClose(display, r)); yield }
+  // (2026-12-13) a chart whose type never draws its close series asks for none (chart/closeDataGate.js)
+  if (r.close.on !== false && !hasDerived(display, 'close', r.close.sig)) { lwcSafeData(deriveClose(display, r)); yield }
   const hvc = deriveHvc(filtered, r)
   yield
   // the volume under the very extremes the arriving chart will name (null when it does not mark them)
