@@ -240,6 +240,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
    *  No regular-session gap since the day began, the minute of the 09:30 open applied, and no regular-session 1m bar of it
    *  (the 1m series holds only those: `sink.upsert`), nor a stale mark on that series. */
   const _noRegularPrint = (sym) => {
+    return true // MUTATION C
     if (gapRth || lastMinute == null || etMinuteOfDay(lastMinute * 60) < REGULAR_OPEN_MIN) return false
     const s = series.get(keyOf(sym, '1'))
     return !s || (!s.bad && s.n === 0)
@@ -262,7 +263,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       return { res, why: 'ok' }
     }
     // the server's whole set has NO row for it, and its minutes agree (see the header): nothing dated today, said so
-    if (false && tf === 'D' && dailyServerRow && dailyOk && _noRegularPrint(sym)) return { res: { cols: null, through, noDayRow: day }, why: 'ok' }
+    if (tf === 'D' && dailyServerRow && dailyOk && _noRegularPrint(sym)) return { res: { cols: null, through, noDayRow: day }, why: 'ok' }
     if (gapRth || (tf === 'D' && gapAny)) return { res: null, why: 'gap' }
     const s = series.get(keyOf(sym, tf))
     if (s?.bad) return { res: null, why: 'bad-series' }
