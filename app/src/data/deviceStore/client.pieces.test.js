@@ -1,8 +1,10 @@
 // @vitest-environment node
 // THE PIECE SWITCH ON THE PAGE (2026-12-12, client.js PIECES_KEY, piece.js). In a browser whose switch is on ('1' on, '0'
-// off, anything else the default: off) every read asks the leader for the edge's piece; the leader waits for it only on
-// the member's own (URGENT) read and only starts it, inside a budget, for a background one.
-import { describe, it, expect, vi } from 'vitest'
+// off, anything else the default: ON since 2026-12-13, #5195) every read asks the leader for the edge's piece; the leader
+// waits for it only on the member's own (URGENT) read and only starts it, inside a budget, for a background one.
+// (2026-12-14) The cases below name the browser's key themselves (a stubbed localStorage): "off" was written when the
+// default was off and read it from no key at all, so flipping PIECES_DEFAULT turned it red without touching its subject.
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createDeviceClient, piecesOn, PIECES_KEY, PIECES_DEFAULT } from './client'
 
 function manualWorker() {
@@ -15,6 +17,13 @@ const boot = (opts = {}) => {
   const w = manualWorker()
   return { w, c: createDeviceClient({ makeWorker: () => w, afterPaint: () => {}, ...opts }) }
 }
+/** This browser's localStorage holding only `PIECES_KEY` = `piece` (null: the key unset); the client's other keys unset. */
+const storageWithPiece = (piece) => {
+  const getItem = vi.fn((k) => (k === PIECES_KEY ? piece : null))
+  vi.stubGlobal('localStorage', { getItem, setItem: () => {}, removeItem: () => {} })
+  return getItem
+}
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('the piece switch', () => {
   it('is ON by default; "1" on, "0" off, anything else the default', () => {
@@ -42,10 +51,21 @@ describe('the piece switch', () => {
     expect(b.piece).toBe(true)
   })
 
-  it('off (the default): no read carries piece', () => {
+  it("off (this browser's key '0'): no read carries piece", () => {
+    const getItem = storageWithPiece('0')
     const { w, c } = boot()
     c.getBars('SMALL', '5', { urgent: true })
+    expect(getItem, 'NON-VACUITY: the client read the key').toHaveBeenCalledWith(PIECES_KEY)
     expect(w.reads()[0].urgent).toBe(true)
     expect(w.reads()[0].piece).toBeUndefined()
+  })
+
+  it('the default (the key unset): every read carries piece', () => {
+    const getItem = storageWithPiece(null)
+    const { w, c } = boot()
+    c.getBars('SMALL', '5', { urgent: true })
+    c.getBars('OTHER', '5')
+    expect(getItem, 'NON-VACUITY: the client read the key').toHaveBeenCalledWith(PIECES_KEY)
+    expect(w.reads().map((r) => r.piece)).toEqual([true, true])
   })
 })

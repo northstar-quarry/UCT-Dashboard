@@ -111,7 +111,12 @@ describe('the switch\'s own device read races the answer', () => {
   })
 
   // the answer path's own report on the same answer (a device that never answers): what R4 must equal
+  // ⛔ (2026-12-14) EACH CASE STARTS AT THE SAME CLOCK. beforeEach pins it once per test, and R4 runs two cases: the control
+  // began where the first case's roll left it (11:35:03) and the roll below moved it BACK to 11:35:02, so since #5249
+  // (OLDER_WAIT_MAX_MS, counted from the prepare's start) the control's prepare was still inside its bound and asked an older
+  // window while the device-won case, 4 minutes past its own, asked none: `older` 1 vs 0, the clock and not the judging.
   async function rollCase(device) {
+    vi.setSystemTime(THROUGH * 1000)                       // 11:31:00, as beforeEach: the prepare's start, every case
     const { store, pf, request, key, release } = boot(device)
     const out = track(pf.prepareForDisplay('NEWB', '5', { showExtended: false, need: 200 }))
     await vi.advanceTimersByTimeAsync(DEVICE_MS + 60)
