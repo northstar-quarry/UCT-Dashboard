@@ -49,6 +49,9 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
+#: mistake (it was `script:runtime`, so the self-check told the member a build the chart draws "stops with an error")
+GUARD_READ_ROUNDS = "script:read-rounds"
 #: a declared timeframe outside ``crossContext.json::scriptTimeframes`` (``scriptReads.js::SCRIPT_TIMEFRAME_GUARD``)
 GUARD_TIMEFRAME = "script:timeframe"
 #: the source declares a symbol or timeframe the stored document does not supply (``SCRIPT_READS_UNDECLARED_GUARD``)
@@ -318,7 +321,7 @@ def refusal_of(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
 
 #: ⭐⭐ (gap #1) how many runs a script may take to name the reads it asks for (``run``): each round supplies what the
 #: previous one asked; past it every declared read is supplied at once for the last run
-MAX_READ_ROUNDS = 3
+MAX_READ_ROUNDS = 12        # (2026-12-14, set d multi_timeframe-D004: a pivot loop that stops at its first missing read names one read a round; 3 ran out on a build the chart draws)
 #: the reader a round installs in the sandbox, over the reads already computed (no call into Python: the binding refuses
 #: a host call while a time limit is set). A key it does not hold is recorded in ``__uctNeed`` and answered with an empty
 #: column marked pending (2026-12-13): the run stops at the end of that bar (``prelude.js``), so ONE round gathers every
@@ -446,7 +449,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             raise ScriptRefused(GUARD_RUN, msg[:300]) from failure
         break
     else:
-        raise ScriptRefused(GUARD_RUN, "the script kept asking for reads it had already been given")
+        raise ScriptRefused(GUARD_READ_ROUNDS, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
