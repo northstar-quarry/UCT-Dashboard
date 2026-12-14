@@ -108,7 +108,8 @@ def test_in_market_hours_a_big_write_goes_in_short_slices_and_never_rewrites_a_t
     # the changes inside the stored span: ONE transaction, the three restated bars only (no twin is rewritten)
     assert calls[0][0] == sorted(int(b["t"]) for b in inside[:3])
     # every later slice is short; newer rows oldest first, then older rows newest first (the series stays contiguous)
-    assert len(calls) > 3 and max(sizes[1:]) <= rth.SLICE_FIRST_ROWS, sizes
+    # (each later slice is sized from the last one's measured hold: the first is SLICE_FIRST_ROWS, none past the cap)
+    assert len(calls) > 3 and sizes[1] <= rth.SLICE_FIRST_ROWS and max(sizes[1:]) <= rth.SLICE_MAX_ROWS, sizes
     first_new = min(int(b["t"]) for d in new_days for b in _day_rows(d))
     order = [ts for ts, _ in calls[1:]]
     newer = [ts for ts in order if ts[0] >= first_new]

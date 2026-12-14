@@ -315,7 +315,8 @@ def test_a_pan_answers_from_the_store_at_once_and_its_depth_lands_in_the_backgro
     assert elapsed < 0.5, f"the pan waited {elapsed:.2f}s for its depth"
     assert body.get("filling") is True and resp.headers.get("Retry-After") == "3"
     assert resp.headers.get("Cache-Control") == "no-store" and "bars_PANX_15_2000" not in onon["mem"]
-    assert len(body["bars"]) == 40                    # what the store holds, never more and never less
+    held = bars_fetch.read_newest("PANX", "15", 2000)
+    assert held and len(body["bars"]) == len(held)    # what the store's read holds, never more and never less
     bars_fetch._get_bars_inner("PANX", "15", 2000)    # the client's re-ask while the fetch runs
     assert started == [("PANX", "15", 2000)], "one pan, one provider fetch"
     gate.set()                                        # landed
