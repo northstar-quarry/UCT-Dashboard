@@ -401,10 +401,13 @@ def apply_day(obj: dict, *, write: bool) -> dict:
             verdict[(sym, str(tf), int(t))] = {"sym": sym, "tf": str(tf), "t": int(t), "verdict": why, "held": held,
                                                "new": new}
 
+    from api.services import bars_fetch
+    rule = bars_fetch.derive_mode() if write else "off"
     for sym, e in (obj.get("tickers") or {}).items():
         sym = str(sym).upper()
         at = 0.0 if reconcile else float(e.get("at") or 0.0)
         reads: Dict[int, Optional[float]] = {}
+        wrote_keys: List[int] = []
         for tf, rows in (e.get("rows") or {}).items():
             reads.clear()
 
@@ -505,7 +508,17 @@ def apply_day(obj: dict, *, write: bool) -> dict:
                     seen(sym, tf, ch["t"], "write" if write else "would_write", ch["held"], ch["new"])
             mine = [b for b in mine if b["t"] not in drop]
             if write and mine:
-                st["rows"] += int(bars_sqlite.put_bars(sym, tf, mine, checked_at=at) or 0)
+                if rule == "off":
+                    st["rows"] += int(bars_sqlite.put_bars(sym, tf, mine, checked_at=at) or 0)
+                else:
+                    with bars_fetch.derive_deferred():   # the rule runs once, after the symbol's last write (below)
+                        st["rows"] += int(bars_sqlite.put_bars(sym, tf, mine, checked_at=at) or 0)
+                    wrote_keys.extend(int(b["t"]) for b in mine)
+        if rule != "off" and wrote_keys:
+            # (BARS_DERIVE_FROM_BASE) ONE RULE FOR A DERIVED BAR: whatever this object wrote at 5m / 15m / 30m / 60m, the
+            # 15m over its span is its stored 5m's resample and the 30m / 60m its stored 15m's (`bars_fetch.rederive_span`)
+            got = bars_fetch.rederive_span(sym, min(wrote_keys), max(wrote_keys) + 3600, how=rule)
+            st["derived"] = st.get("derived", 0) + int((got or {}).get("n") or 0)
     if watch:
         st["watched"] = [verdict.get(k) or {"sym": k[0], "tf": k[1], "t": k[2], "verdict": "absent"} for k in sorted(watch)]
     if reconcile:

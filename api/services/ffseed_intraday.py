@@ -162,10 +162,24 @@ def deadline_s() -> int:
 # which timeframes are fetched and which are derived: the serve path's own split, never restated
 # --------------------------------------------------------------------------------------------
 
+#: the 5m: the one provider timeframe, and the base of every derived one, under BARS_DERIVE_FROM_BASE=1 (`tf_roles`)
+_BASE_5M = "5"
+
+
 def tf_roles() -> Tuple[Tuple[str, ...], Tuple[str, ...], str]:
     """(provider timeframes, derived timeframes, the derived ones' base) among the seed's gated
-    timeframes, as `bars_fetch` defines them (30m / 60m derive from the stored 15m)."""
+    timeframes, as `bars_fetch` defines them (30m / 60m derive from the stored 15m).
+    ⭐ ONE RULE FOR A DERIVED BAR (BARS_DERIVE_FROM_BASE=1, `bars_fetch.derive_mode`): the 15m is DERIVED too, from the
+    stored 5m, never read from the vendor (a native 15m can carry a late print its own 5m never had). Then the 5m is
+    the only provider timeframe and the base the pass proves the derived ones on; 15m comes first among the derived,
+    so 30m / 60m are built from the 15m the same pass has just derived. Off or dry: as before."""
     from api.services import bars_fetch
+    if bars_fetch.derive_mode() == "on":
+        derived = tuple(tf for tf in ffseed.GATED_TFS
+                        if tf in (bars_fetch._DERIVED_BASE_TF,) + tuple(bars_fetch._DERIVED_TFS))
+        derived = tuple(sorted(derived, key=lambda tf: tf != bars_fetch._DERIVED_BASE_TF))
+        base = tuple(tf for tf in ffseed.GATED_TFS if tf not in derived)
+        return base, derived, bars_fetch._LIVE_BASE_TF
     derived = tuple(tf for tf in ffseed.GATED_TFS if tf in bars_fetch._DERIVED_TFS)
     base = tuple(tf for tf in ffseed.GATED_TFS if tf not in derived)
     return base, derived, bars_fetch._DERIVED_BASE_TF
@@ -360,9 +374,13 @@ def _tail_source(sym: str, tf: str, ts: int) -> Optional[str]:
 
 def _derive(sym: str, tf: str, from_ts: int) -> list:
     """The derived `tf` buckets from `from_ts` on, built from the STORED base (the serve path's one
-    derivation: `bars_fetch._derive_from_stored_base`)."""
+    derivation: `bars_fetch._derive_from_stored_base`). With BARS_DERIVE_FROM_BASE=1 a 15m is built from the stored
+    5m (`bars_fetch.derive_base_of`)."""
     from api.services import bars_fetch
-    return bars_fetch._derive_from_stored_base(sym, tf, bars_fetch._derived_bucket_start(tf, int(from_ts)))
+    b0 = bars_fetch._derived_bucket_start(tf, int(from_ts))
+    if bars_fetch.derive_mode() == "on":
+        return bars_fetch._derive_from_stored_base(sym, tf, b0, bars_fetch.derive_base_of(tf))
+    return bars_fetch._derive_from_stored_base(sym, tf, b0)
 
 
 def _store(sym: str, tf: str, rows: list, checked_at: float) -> int:
@@ -810,6 +828,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     syms = (sorted({str(s).upper() for s in symbols if s}) if symbols is not None
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
+    # (BARS_DERIVE_FROM_BASE=1) the 15m is derived from the 5m like the 30m / 60m: their STORED rows are no record of a
+    # trade the 5m lacks (a native 15m's late print is exactly what the rule leaves out), so `later_trade` and the thin
+    # day read the 1m and the 5m only
+    rule_on = derived_base == _BASE_5M
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
                 "basis", "deepened", "absent", "thin", "reread", "reask")
     if reread is None:
@@ -1080,7 +1102,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         records: List[Tuple[str, int]] = []
         stored_day: List[str] = []                  # the stored timeframes that hold a bar of the as-of day
         try:
-            for r_tf in ("1",) + base_tfs + derived_tfs:
+            for r_tf in ("1",) + base_tfs + (() if rule_on else derived_tfs):
                 t = day_tail(sym, r_tf, asof)
                 if t is not None:
                     records.append((f"the stored {r_tf}m", t))
@@ -1255,6 +1277,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 base_seal = seal_checked(sym, derived_base)
                 if base_seal is not None and base_seal > base_checked:
                     base_checked = base_seal
+                if rule_on:
+                    # (BARS_DERIVE_FROM_BASE=1) the rows are the stored base's resample as it stands NOW: a seal of the
+                    # derived series' own (a provider read of it before the rule) may not drop them
+                    own_seal = seal_checked(sym, tf)
+                    if own_seal is not None and own_seal > base_checked:
+                        base_checked = own_seal
                 own_from = first_day(asof, last_ts(sym, tf), reach)
                 if own_from is None or own_from < base_from:
                     bump(tf, "behind")            # its tail is on a day whose 15m was not refetched
