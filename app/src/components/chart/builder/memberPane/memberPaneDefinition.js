@@ -881,19 +881,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // (`paneGate.everyOutputAuthorHidden`). The hidden rows are carried; nothing is drawn from them.
     if (!everyOutputAuthorHidden(t)) return no('this script declares nothing a chart can draw', null, t)
   }
-  // ⛔ A PANE SCRIPT WHOSE ONLY DRAWING IS A BACKGROUND IS REFUSED BY NAME.
-  // TradingView shades the script's OWN pane; that pane exists here only when a
-  // series is bound in it, and this script binds none — so the shading would land
-  // nowhere (or, worse, on the price pane, which the author did not ask for).
-  // A `barcolor` needs no pane of its own (it recolours the chart's candles), so
-  // it does not trip this.
-  if (!visible.length && !drawsObjects && t.presentation && t.presentation.overlay !== true
-      && drawnPaints.some((p) => p.kind === 'bgcolor')) {
-    return no('this script draws only a background in a pane of its own, and a pane with no '
-      + 'series in it is not built here — so the shading is not drawn rather than drawn '
-      + 'over the price chart. TO UNBLOCK: give the script `overlay = true`, or a plot.',
-    'pine:paint-pane', t)
-  }
+  // ⭐⭐ (2026-12-13) A PANE SCRIPT WHOSE ONLY DRAWING IS A BACKGROUND IS DRAWN. It was refused by name
+  // (`pine:paint-pane`): its pane existed here only when a series was bound in it, and it binds none. Its pane now keeps
+  // one series that draws nothing (`drawingAnchor.js`, `binder.js::syncDrawingAnchors`), and the shading is drawn on it,
+  // in the script's own pane, as on TradingView (set d style_heavy-D003, the same picture from the JavaScript lane).
 
   // ⛔⛔ THE LINT SCOPE MUST BE THE SCOPE THE DOOR WILL USE.
   // `evaluateFormula` decides the repaint mode, and it needs the DEFINITION's

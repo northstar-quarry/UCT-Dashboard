@@ -56,7 +56,7 @@ describe('an indicator that only draws keeps a series in its pane', () => {
     const ctx = { enabled: true, cs, instances, registry, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (t) => t,
       applyData: (s, d) => s.setData(d), plan: { fresh: true }, resolvePlacement: () => ({ paneIndex, scaleId: 'right', scaleOptions: {} }), createObjectLayer: () => layer }
     const id = instances[0].instanceId
-    return { binder, ctx, added, gone, id, hold: (s) => { state = s }, end: () => registry.uninstallUserDefinition(def.id) }
+    return { binder, ctx, added, gone, id, fake, hold: (s) => { state = s }, end: () => registry.uninstallUserDefinition(def.id) }
   }
   it('in the pane it is placed in, one only, with the chart\'s own times; nothing that reads bindings sees it', () => {
     const t = start(); try {
@@ -99,5 +99,31 @@ describe('an indicator that only draws keeps a series in its pane', () => {
       t.binder.sync({ ...t.ctx, bars: [...BARS, { ...BARS[9], t: BARS[9].t + 86400 }] }); expect(a.data).toBe(2)
       t.binder.blankSeries(); expect(a.data).toBe(3); t.binder.sync(t.ctx); expect(a.data).toBe(4)
     } finally { t.end() }
+  })
+  // ⭐⭐ (2026-12-13, set d style_heavy-D003 "colour the whole pane background by RSI value": an EMPTY pane) a background
+  // is drawn on a series, and a pane of its own whose every plot is hidden had none: the anchor is its host
+  const PAINT = ['//@version=5', 'indicator("t")', 'bgcolor(close > open ? color.red : color.blue)'].join('\n')
+  it('a background in a pane of its own, with no series, is drawn on the pane\'s anchor: with drawings or without', () => {
+    for (const src of [PAINT, `${PAINT}\nline.new(bar_index - 1, close[1], bar_index, close)`]) {
+      const t = start(src); try {
+        t.hold(src === PAINT ? null : { ...none, lines: [{ x1: 1, y1: 3, x2: 2, y2: 4 }] })
+        t.binder.sync(t.ctx); t.binder.sync(t.ctx)
+        const a = t.binder.drawingAnchorOf(t.id); expect(a, src).toBeTruthy()
+        expect(t.added.find((x) => x.s === a).pane).toBe(1)
+        expect(t.fake.callsOf('attachPrimitive')).toHaveLength(1)
+      } finally { t.end() }
+    }
+    // a layer that arrives after the anchor was made for the background: its labels set the pane's range
+    const late = start(`${PAINT}\nline.new(bar_index - 1, close[1], bar_index, close)`); try {
+      const make = late.ctx.createObjectLayer; late.ctx.createObjectLayer = () => null
+      late.binder.sync(late.ctx); const a = late.added.find((x) => x.s === late.binder.drawingAnchorOf(late.id))
+      expect(a.options.autoscaleInfoProvider()).toBeNull()
+      late.ctx.createObjectLayer = make; late.hold({ ...none, labels: [{ x: 1, y: 46.7 }] }); late.binder.sync(late.ctx)
+      const r = a.options.autoscaleInfoProvider().priceRange
+      expect(r.minValue).toBeCloseTo(46.233, 6); expect(r.maxValue).toBeCloseTo(47.167, 6)
+    } finally { late.end() }
+    const price = start(PAINT, 0); try {                // CONTROL: on the price chart the candles carry it, never an anchor
+      price.hold(null); price.binder.sync(price.ctx); expect(price.binder.drawingAnchorOf(price.id)).toBeNull()
+    } finally { price.end() }
   })
 })

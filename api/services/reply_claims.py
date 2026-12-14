@@ -513,6 +513,8 @@ _JS_DERIVED_WORDS = frozenset({"upper", "lower", "up", "dn", "down", "band", "ba
                                "middle", "hist", "histogram", "marker", "markers", "cross", "dev", "deviation", "top",
                                "bottom", "cloud", "channel", "envelope"})
 _JS_DERIVED_TYPES = frozenset({"fill", "marker", "markers", "shape", "shapes", "background", "bgcolor"})
+#: outputs that draw nothing of their own (a figure a table or a marker's text reads; a level): never a title's peer
+_JS_UNDRAWN_TYPES = frozenset({"value", "hline"})
 
 
 def _js_words(text: str) -> "set[str]":
@@ -568,9 +570,13 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
         else:
             # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
             kept = [o for o in after if o["key"] in before_keys]
+            # ⭐ (2026-12-13, set d stats_table-D001: "Daily move buckets + Avg volume, lowest bucket + Avg volume…") a
+            # value that is never drawn (a table's figure, a marker's text) is no peer line, and a title never grows by
+            # more than two parts
             peers = [o["label"] or o["key"] for o in after
-                     if o["key"] not in before_keys and not _js_derived(o, kept)]
-            if peers:
+                     if o["key"] not in before_keys and not _js_derived(o, kept)
+                     and str(o.get("type") or "line").lower() not in _JS_UNDRAWN_TYPES]
+            if peers and len(peers) <= 2:
                 joined = " + ".join([name.strip() or title] + peers)
     if joined:
         name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
@@ -1122,8 +1128,15 @@ def _forms(n: float, unit: str) -> List[float]:
     return out
 
 
+#: (2026-12-13) a program's settings this reading cannot count (`_input_count`)
+UNCOUNTED = (-1, -1, -1)
+
+
 def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
-    """(numeric inputs, colour inputs, all inputs) a script declares."""
+    """(numeric inputs, colour inputs, all inputs) a script declares. ``UNCOUNTED`` (each -1: never 0, so no "declares no
+    setting" is said over it) when a JavaScript program's settings are not written out as an object in its
+    `indicator({ inputs: {...} })` (built in a loop or held in a variable: set d house_gallery-D003, twelve lengths declared
+    by `S.forEach`, read "Fixed in the code, not settings: Every length")."""
     code = re.sub(r"//[^\n]*", "", source)
     if lane == "pine":
         every = len(re.findall(r"\binput(?:\.\w+)?\s*\(", code))
@@ -1132,7 +1145,7 @@ def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
         return numbers, colours, every
     m = re.search(r"\binputs\s*:\s*\{", code)
     if not m:
-        return 0, 0, 0
+        return UNCOUNTED if re.search(r"\binputs\b", code) else (0, 0, 0)
     depth, i = 1, m.end()
     while i < len(code) and depth:
         depth += {"{": 1, "}": -1}.get(code[i], 0)

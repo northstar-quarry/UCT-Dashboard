@@ -78,8 +78,8 @@
    "id": "WG-32",
    "mutant": "(6) 'You'll see RSI in a pane below' on a price-pane program is missed again",
    "file": "api/services/script_js_conversation.py",
-   "from": "        if own and pane == \"price\" and _claimed(sentence, own.start(), also=_PANE_SEEN):\n",
-   "to": "        if own and pane == \"price\" and _claimed(sentence, own.start()):\n",
+   "from": "                and _claimed(sentence, own.start(), also=_PANE_SEEN)):\n",
+   "to": "                and _claimed(sentence, own.start())):\n",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_a_pane\"",
    "expectRed": "test_ITEM6_a_pane"
   },

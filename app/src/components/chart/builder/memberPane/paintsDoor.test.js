@@ -72,11 +72,11 @@ describe('a script whose only drawing is its paint', () => {
     const b = build(SRC)
     expect(b.ok).toBe(false)
   })
-  it('⛔ a PANE script whose only drawing is a background is refused by name', () => {
+  it('a PANE script whose only drawing is a background is admitted (2026-12-13): its pane keeps an anchor series to shade', () => {
     on()
     const b = build(v5('bgcolor(close > open ? color.new(color.green, 80) : na)', false))
-    expect(b.ok).toBe(false)
-    expect(b.guard).toBe('pine:paint-pane')
+    expect(b.ok, b.reason).toBe(true)
+    expect(b.definition.paints.map((p) => p.kind)).toEqual(['bgcolor'])
   })
   it('…but a pane script whose only drawing is a `barcolor` is admitted: it recolours the chart\'s own bars', () => {
     on()

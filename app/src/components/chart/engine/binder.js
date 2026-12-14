@@ -1560,7 +1560,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         || (inst.placement && inst.placement.target) || (def.placement && def.placement.target)
       const priceHost = target === 'price' && typeof ctx.priceSeries === 'function'
         ? attempt(() => ctx.priceSeries()).value : null
-      const host = own ? own.series : priceHost
+      // (2026-12-13) a pane of its own with no series: the invisible series that holds its scale (`syncDrawingAnchors`)
+      const host = own ? own.series : (priceHost || drawingAnchorOf(inst.instanceId))
       // ⭐⭐ RT6 — WITHIN ONE SCRIPT THE LATER `barcolor` WINS. CAP round 4
       // (`vw-bgcolor-barcolor-spy-1d-2026-10-02`, screenshot
       // `docs/pine/vendor-harness/cap-round4/vw-bgcolor-barcolor-spy-1d-2026-10-02.png`):
@@ -4023,16 +4024,26 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (a) attempt(() => chart.removeSeries(a.series))
     drawingAnchors.delete(id)
   }
+  /** A definition whose only drawing is a background: it paints one, and its every plot is hidden by design (a plot
+   *  with no value on these bars is not one: its pane waits for its values, rsPhases with a blank feed). */
+  const paintsBackground = (def, inst) => !!def && Array.isArray(def.paints) && def.paints.some((p) => p && p.kind === 'bgcolor')
+    && (def.plots || []).every((p) => !p || plotHiddenAt(p, def, inst && inst.inputs))
   function syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft) {
     const keep = new Set()
     for (const inst of instances) {
       const id = inst && inst.instanceId
-      const layer = objectLayers.get(id)
-      if (!layer || inst.hidden === true || typeof layer.state !== 'function' || held.some((b) => b.instanceId === id && b.series)) continue
+      const layer0 = objectLayers.get(id)
+      const layer = layer0 && typeof layer0.state === 'function' ? layer0 : null
+      if (!id || inst.hidden === true || held.some((b) => b.instanceId === id && b.series)) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      // ⭐⭐ (2026-12-13, set d style_heavy-D003 "colour the whole pane background by RSI value": an EMPTY pane) a background
+      // in a pane of its own whose every plot is hidden binds no series, and a background is drawn on a series: the anchor
+      // is its host too (`syncPaints`)
+      const painted = paintsBackground(def, inst)
+      if (!layer && !painted) continue
       const had = drawingAnchors.get(id)
       // a run in the worker, or a symbol switch: the picture is on its way, and the pane stays as it is meanwhile
-      if (!needsScale(layer.state()) && !had) continue
-      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      if (!painted && !needsScale(layer.state()) && !had) continue
       const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
       const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
       if (!placed || placed.paneIndex === price) continue
@@ -4040,7 +4051,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!a) {
         a = { series: null, times: '', shown: true, guides: '', handles: [], range: '' }
         const ts = chart.timeScale()
-        a.rangeOf = () => drawingsRange(layer.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width())
+        // the instance's layer AT EACH CALL: an anchor made for a background before its drawings' layer existed (a run in
+        // the worker) fits their labels once they arrive (2026-12-13, set d style_heavy-D003: a label off a ±0.5 scale)
+        a.rangeOf = () => {
+          const L = objectLayers.get(id)
+          return L && typeof L.state === 'function' ? drawingsRange(L.state(), (t) => ts.timeToCoordinate(a.adjustTime(t)), ts.width()) : null
+        }
         a.adjustTime = adjustTime
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue

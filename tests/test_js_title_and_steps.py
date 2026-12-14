@@ -130,3 +130,18 @@ def test_THE_WIRE_loops_near_the_run_deadline_are_said(conv, clean_env, model, l
                     calls=[], revision=0, contract_id=dc.PATCH_CONTRACT)
     assert r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "600 steps on every bar" in r["reply"]
+
+
+def test_A_TABLES_FIGURES_ARE_NO_PEER_LINES_AND_A_TITLE_GROWS_BY_TWO_PARTS_AT_MOST():
+    """(2026-12-13, set d stats_table-D001) "add the average volume for each bucket" added five hidden figures for the
+    table and the title became "Daily move buckets + Avg volume, lowest bucket + Avg volume…"."""
+    from api.services import reply_claims as rc
+    head = "indicator({ name: 'Daily move buckets', pane: 'price', inputs: {}, outputs: { t: { type: 'value', label: 'Days' }"
+    tail = " }, compute(bar) { return {} } })"
+    prior = head + tail
+    figures = head + "".join(f", v{i}: {{ type: 'value', label: 'Avg volume, bucket {i}' }}" for i in range(5)) + tail
+    assert rc.synced_title_js(prior, "Daily move buckets", figures, "Daily move buckets")[1] == "Daily move buckets"
+    lines3 = head + "".join(f", l{i}: {{ type: 'line', label: 'EMA {i}' }}" for i in range(3)) + tail
+    assert rc.synced_title_js(prior, "Daily move buckets", lines3, "Daily move buckets")[1] == "Daily move buckets"
+    one = head + ", e: { type: 'line', label: '50 SMA' }" + tail            # CONTROL: one drawn peer is still appended
+    assert rc.synced_title_js(prior, "Daily move buckets", one, "Daily move buckets")[1] == "Daily move buckets + 50 SMA"
