@@ -519,7 +519,7 @@ def request_history(rule: dict) -> dict:
 def saved_keys() -> set:
     """The rule keys some member keeps as a column (a history the builder queued early may be one nobody kept)."""
     import json
-    with bc._conn() as c:
+    with bc._mconn() as c:
         out = set()
         for (r,) in c.execute("SELECT rule FROM metric"):
             try:
