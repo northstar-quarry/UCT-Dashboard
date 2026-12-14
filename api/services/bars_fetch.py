@@ -1350,8 +1350,15 @@ def _same_row(b: dict, r) -> bool:
 # stored 5m rows under it, and a stored 30m / 60m bucket IS the resample of the stored 15m rows under it
 # (`_resample_derived`). Whenever 5m or 15m rows are written (`bars_sqlite.put_bars`, which calls `rederive_above`
 # after its own commit), the 15m buckets above them are rebuilt from the stored 5m and the 30m / 60m buckets above
-# those from the stored 15m, in the same call, batched (a constant number of range reads per call, never a SELECT per
-# row; `tests/test_bars_derive_from_base.py` measures it on a large series). The callers that used to gate it
+# those from the stored 15m, in the same call, batched: ONE statement that returns ONE row (`_derive_read`), reading
+# exactly the rows under the touched buckets (indexed range reads, the series' edges by a seek NEXT to them, never its
+# head). ⛔ WHY ONE ROW (2026-12-14, bars-api dry log: up to 998 ms a call, ~164 ms on average): Python's sqlite3 gives
+# up the GIL around every sqlite3_step, once per statement and once per ROW, and on a serving process with busy threads
+# each give-up costs up to a switch interval (5 ms) to get it back; the row-by-row planner made ~30 of them for a
+# 1-row write. `tests/test_bars_derive_from_base.py` counts them and times the hook beside a busy thread. The plan runs
+# after the write's commit, outside the write lock; "on" writes it compare-and-set on the base series' `rev`
+# (`bars_sqlite.put_bars(expect_revs=)`): a base written in between is planned again, never overwritten from a stale
+# plan. The callers that used to gate it
 # call `rederive_span` over the range they read: `_delta_intraday`, the full-history fetch (which now SAVES its 15m
 # first), `bars_live_store._settle_rederive`, `settle_share.apply_day`; `ffseed_intraday._store` goes through the hook,
 # and the worker's pass builds its 15m from its 5m (`ffseed_intraday.tf_roles`).
@@ -1435,13 +1442,169 @@ def _raw_rows(c, sym: str, tf: str, lo: int, hi: int) -> dict:
         (sym, str(tf), int(lo), int(hi))).fetchall()}
 
 
-def _raw_span(c, sym: str, tf: str):
-    """(first, last) stored key of a series, or None: two primary-key seeks."""
-    lo = c.execute("SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
-    if lo is None:
+def _merge_spans(spans) -> list:
+    """[[lo, hi), ...] ascending, the overlapping or touching ones joined."""
+    out: list = []
+    for lo, hi in sorted((int(a), int(b)) for a, b in spans):
+        if hi <= lo:
+            continue
+        if out and lo <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], hi)
+        else:
+            out.append([lo, hi])
+    return out
+
+
+class _NotPlain(Exception):
+    """A value the one-row read cannot carry exactly (a TEXT or BLOB in a price column): the row-by-row read."""
+
+
+def _sql_num(x: str):
+    """A value as `quote()` renders it: NULL, an INTEGER, or a REAL (always with a point or an exponent)."""
+    if x == "NULL":
         return None
-    hi = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
-    return int(lo), int(hi)
+    if "." in x or "e" in x or "E" in x:
+        return float(x)
+    return int(x)
+
+
+def _sql_rows(s) -> dict:
+    """{ts: (ts, o, h, l, c, v)} ascending, from a `_DERIVE_ROWS` block."""
+    if not s:
+        return {}
+    if "'" in s:
+        raise _NotPlain
+    out = {}
+    for rec in s.split(";"):
+        f = rec.split(",")
+        t = int(f[0])
+        out[t] = (t, *(_sql_num(x) for x in f[1:6]))
+    return dict(sorted(out.items()))
+
+
+#: the rows of one timeframe over the JSON list of [lo, hi) spans in :i<tf>: one primary-key range read per span
+#: (CROSS JOIN keeps json_each outside), the values by `quote()` (a REAL as the text it round-trips through)
+_DERIVE_ROWS = ("(SELECT group_concat(o.ts||','||quote(o.o)||','||quote(o.h)||','||quote(o.l)||','||quote(o.c)||','||"
+                "quote(o.v), ';') FROM json_each(:i{tf}) j CROSS JOIN ohlcv o WHERE o.ticker=:s AND o.tf='{tf}' "
+                "AND o.ts>=json_extract(j.value, '$[0]') AND o.ts<json_extract(j.value, '$[1]'))")
+#: a series' first key as far as [lo, ...) needs it: the key BEFORE lo if there is one (the series starts earlier),
+#: else its first key from lo on. A seek next to the rows read, never to the series' head (a cold page).
+_DERIVE_FIRST = ("COALESCE((SELECT MAX(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts<:lo{tf}), "
+                 "(SELECT MIN(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts>=:lo{tf}))")
+#: ... and its last key as far as [..., hi) needs it
+_DERIVE_LAST = ("COALESCE((SELECT MIN(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts>=:hi{tf}), "
+                "(SELECT MAX(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts<:hi{tf}))")
+#: the 15m keys the spike repair replaced (`spike_repair.repaired_keys`, its table) under the 5m spans
+_DERIVE_SPIKE = ("(SELECT group_concat(k.ts) FROM json_each(:i5) j CROSS JOIN spike_repaired_keys k WHERE "
+                 "k.ticker=:s AND k.tf='15' AND k.ts>=json_extract(j.value, '$[0]') "
+                 "AND k.ts<json_extract(j.value, '$[1]'))")
+_DERIVE_HAS_SPIKE = "(SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='spike_repaired_keys')"
+
+
+def _derive_sql(spike: bool) -> str:
+    cols = [_DERIVE_ROWS.format(tf=tf) for tf in ("5", "15", "30", "60")]
+    cols.append(_DERIVE_FIRST.format(tf="5"))
+    for tf in ("15", "30", "60"):
+        cols += [_DERIVE_FIRST.format(tf=tf), _DERIVE_LAST.format(tf=tf)]
+    cols += [f"(SELECT rev FROM series_meta WHERE ticker=:s AND tf='{tf}')" for tf in ("5", "15")]
+    cols.append(_DERIVE_SPIKE if spike else f"NULL, {_DERIVE_HAS_SPIKE}")
+    return "SELECT " + ", ".join(cols)
+
+
+_DERIVE_SQL = {True: _derive_sql(True), False: _derive_sql(False)}
+#: "auto": the one-row read where this SQLite carries every value exactly (`_derive_batched_ok`); "rows": the
+#: row-by-row read (the fallback, and the equivalence tests)
+_DERIVE_READ = "auto"
+_derive_read_state: dict = {"exact": None, "spike": None}
+#: the values the one-row read must give back exactly before it is used (one probe a process)
+_DERIVE_PROBE = (78.10000000000001, 0.30000000000000004, 1 / 3, 123456.78901234567, 2.675, 3e-07, 99999.99999999999,
+                 5.0, 1e16, 0.1, 7, -12, 4503599627370497.0)
+
+
+def _derive_batched_ok(c) -> bool:
+    ok = _derive_read_state["exact"]
+    if ok is None:
+        try:
+            got = c.execute("SELECT " + ", ".join("quote(?)" for _ in _DERIVE_PROBE) +
+                            ", (SELECT COUNT(*) FROM json_each('[[1, 2]]'))", _DERIVE_PROBE).fetchone()
+            ok = got[-1] == 1 and all(type(_sql_num(g)) is type(p) and _sql_num(g) == p
+                                      for g, p in zip(got, _DERIVE_PROBE))
+        except Exception:                  # noqa: BLE001 — no JSON1, an old SQLite: the row-by-row read
+            ok = False
+        _derive_read_state["exact"] = ok
+    return ok
+
+
+def _derive_read_one(c, sym: str, spans: dict) -> dict:
+    """The one-row read (`_DERIVE_SQL`): one statement, one row, whatever the write."""
+    args = {"s": sym, **{f"i{tf}": _json.dumps(spans[tf]) for tf in ("5", "15", "30", "60")},
+            "lo5": spans["5"][0][0]}
+    for tf in ("15", "30", "60"):
+        args[f"lo{tf}"], args[f"hi{tf}"] = spans[tf][0][0], spans[tf][-1][1]
+    spike = _derive_read_state["spike"] is not False
+    for _ in range(3):
+        used = spike
+        try:
+            row = c.execute(_DERIVE_SQL[used], args).fetchone()
+        except _sqlite.sqlite3.OperationalError as e:
+            if not used or "spike_repaired_keys" not in str(e):
+                raise
+            _derive_read_state["spike"] = spike = False       # no spike repair here yet
+            continue
+        if not used and row[-1]:
+            _derive_read_state["spike"] = spike = True        # the table was made since
+            continue
+        break
+    else:
+        raise _NotPlain                                       # the table came and went meanwhile: row by row
+    rows = {tf: _sql_rows(row[i]) for i, tf in enumerate(("5", "15", "30", "60"))}
+    first5, f15, l15, f30, l30, f60, l60, rev5, rev15 = row[4:13]
+    sp = row[13] if used else None
+    return {"rows": rows, "first5": first5,
+            "span": {tf: (f, l) if f is not None else None
+                     for tf, f, l in (("15", f15, l15), ("30", f30, l30), ("60", f60, l60))},
+            "spiked": {int(x) for x in str(sp).split(",")} if sp else set(),
+            "revs": {"5": rev5, "15": rev15}}
+
+
+def _derive_read_rows(c, sym: str, spans: dict) -> dict:
+    """The same answer row by row (statement by statement): the fallback."""
+    from api.services import spike_repair
+    rows = {}
+    for tf in ("5", "15", "30", "60"):
+        got: dict = {}
+        for lo, hi in spans[tf]:
+            got.update(_raw_rows(c, sym, tf, lo, hi))
+        rows[tf] = dict(sorted(got.items()))
+
+    def one(sql, **kw):
+        return c.execute("SELECT " + sql, {"s": sym, **kw}).fetchone()[0]
+    span = {}
+    for tf in ("15", "30", "60"):
+        lo, hi = spans[tf][0][0], spans[tf][-1][1]
+        f = one(_DERIVE_FIRST.format(tf=tf), **{f"lo{tf}": lo})
+        span[tf] = (f, one(_DERIVE_LAST.format(tf=tf), **{f"hi{tf}": hi})) if f is not None else None
+    spiked: set = set()
+    for lo, hi in spans["5"]:
+        spiked |= spike_repair.repaired_keys(sym, _DERIVED_BASE_TF, lo, hi)
+    try:
+        revs = _sqlite._series_revs(c, sym, ("5", "15"))
+    except Exception:                      # noqa: BLE001 — no meta table: written without the compare-and-set
+        revs = {}
+    return {"rows": rows, "first5": one(_DERIVE_FIRST.format(tf="5"), lo5=spans["5"][0][0]), "span": span,
+            "spiked": spiked, "revs": revs}
+
+
+def _derive_read(c, sym: str, spans: dict) -> dict:
+    """What a plan reads, for the spans {tf: [[lo, hi), ...]} (each non-empty): the rows of each timeframe there, the
+    5m series' first key and the 15m / 30m / 60m series' (first, last) keys as far as those spans need them (None: no
+    row), the spike repair's 15m keys under the 5m spans, and the 5m / 15m series' revs."""
+    if _DERIVE_READ != "rows" and _derive_batched_ok(c):
+        try:
+            return _derive_read_one(c, sym, spans)
+        except _NotPlain:
+            pass
+    return _derive_read_rows(c, sym, spans)
 
 
 def _valid_row(r) -> bool:
@@ -1493,12 +1656,14 @@ def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, ins
 
 
 def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int | None = None, insert: bool = True,
-                  whole_hi: int | None = None, now: float | None = None, conn=None):
+                  whole_hi: int | None = None, now: float | None = None, conn=None, revs_out: dict | None = None):
     """READ ONLY. ({tf: [(start, the stored (o, h, l, c, v) or None, the rebuilt bar)]}, {tf: counts}) for "15" / "30" /
     "60": the 15m buckets `fifteen` (keys; a 5m key names its 15m bucket) or every 15m slot in [lo, hi), rebuilt from
     the stored 5m, then the 30m / 60m buckets above them (keys mode) or above every stored 15m in [lo, hi) (span mode),
     rebuilt from the 15m AS THEY WILL STAND. `insert`: a bucket its series lacks inside its stored span is planned too.
-    `whole_hi`: only buckets ending by it. Seven range reads and seeks, whatever the size (block above)."""
+    `whole_hi`: only buckets ending by it. ONE read (`_derive_read`) of exactly the rows under the touched buckets
+    (keys mode: those buckets' 5m, their 30m / 60m parents' 15m, the parents themselves), whatever the size (block
+    above). `revs_out`: the 5m / 15m series' revs the plan was read at (the compare-and-set of `_apply_rederive`)."""
     sym = str(ticker).upper()
     c = conn if conn is not None else _sqlite._conn()
     now = int(now if now is not None else _time.time())
@@ -1509,25 +1674,33 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if not cand:
             return changes, counts
         q_lo, q_hi = min(cand), max(cand) + 900
+        p30 = {_derived_bucket_start("30", q) for q in cand}
+        p60 = {_derived_bucket_start("60", q) for q in cand}
+        spans = {"5": _merge_spans((b, b + 900) for b in cand),
+                 "15": _merge_spans([(p, p + 1800) for p in p30] + [(p, _bucket_end("60", p, 3600)) for p in p60]),
+                 "30": _merge_spans((p, p + 1) for p in p30), "60": _merge_spans((p, p + 1) for p in p60)}
     else:
         cand = None
         q_lo, q_hi = int(lo) // 900 * 900, int(hi)
-    if q_hi <= q_lo:
-        return changes, counts
-    from api.services import spike_repair
-    # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m to its
-    # end, or the bucket would be rebuilt from its first rows only
-    five = _raw_rows(c, sym, _LIVE_BASE_TF, q_lo, -(-q_hi // 900) * 900)
+        if q_hi <= q_lo:
+            return changes, counts
+        last = q_hi - 1
+        p_lo = min(_derived_bucket_start("30", q_lo), _derived_bucket_start("60", q_lo))
+        p_hi = max(_derived_bucket_start("30", last) + 1800,
+                   _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
+        # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m
+        # to its end, or the bucket would be rebuilt from its first rows only
+        spans = {"5": [[q_lo, -(-q_hi // 900) * 900]], "15": [[p_lo, p_hi]],
+                 **{tf: [[_derived_bucket_start(tf, q_lo), _derived_bucket_start(tf, last) + 1]] for tf in ("30", "60")}}
+    got = _derive_read(c, sym, spans)
+    if revs_out is not None:
+        revs_out.update(got["revs"])
+    five, held15 = got["rows"]["5"], got["rows"]["15"]
     base5 = [_row_bar(r) for t, r in five.items() if _valid_row(r) and (cand is None or t // 900 * 900 in cand)]
     made15 = {int(b["t"]): b for b in _resample_derived(_DERIVED_BASE_TF, base5)} if base5 else {}
-    last = q_hi - 1
-    p_lo = min(_derived_bucket_start("30", q_lo), _derived_bucket_start("60", q_lo))
-    p_hi = max(_derived_bucket_start("30", last) + 1800,
-               _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
-    held15 = _raw_rows(c, sym, _DERIVED_BASE_TF, p_lo, p_hi)
-    span5 = _raw_span(c, sym, _LIVE_BASE_TF) if made15 else None
-    span15 = _raw_span(c, sym, _DERIVED_BASE_TF)
-    spiked = spike_repair.repaired_keys(sym, _DERIVED_BASE_TF, q_lo, q_hi) if made15 else set()
+    first5 = got["first5"] if made15 else None
+    span15 = got["span"]["15"]
+    spiked = got["spiked"] if made15 else set()
     new15: dict = {}
     k15 = counts["15"]
     for b0 in sorted(made15):
@@ -1535,7 +1708,7 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if b0 + 900 > now or (whole_hi is not None and b0 + 900 > int(whole_hi)):
             k15["forming"] += 1
             continue
-        if span5 is not None and span5[0] > b0:
+        if first5 is not None and first5 > b0:
             k15["head"] += 1                     # the 5m series starts inside this bucket
             continue
         r = held15.get(b0)
@@ -1563,8 +1736,7 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
                 groups.setdefault(g, []).append(after15[q])
         if not groups:
             continue                             # no 15m under any of them: left as they are
-        held = _raw_rows(c, sym, tf, min(groups), max(groups) + 1)
-        span = _raw_span(c, sym, tf)
+        held, span = got["rows"][tf], got["span"][tf]
         step = int(tf) * 60
         for b0 in sorted(groups):
             k["checked"] += 1
@@ -1588,10 +1760,14 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
 
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
-                    log_reason: str | None = None) -> dict:
+                    log_reason: str | None = None, expect: dict | None = None, written: dict | None = None) -> dict:
     """Write a plan: one `put_bars` per timeframe, the 15m first; `log_reason`: each row undo-logged first
-    (reseal_backfill's log, as the settle's re-heal does). {tf: rows written}."""
-    written: dict = {}
+    (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
+    `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
+    plan read (`bars_sqlite.put_bars(expect_revs=)`; the 15m's own write moves the 15m rev the next ones expect);
+    `RevConflict`: a base moved since the plan, nothing more is written."""
+    written = {} if written is None else written
+    exp = {str(k): v for k, v in expect.items()} if expect else None
     with derive_deferred(), _no_provider_check():
         for tf in _DERIVE_TFS:
             got = changes.get(tf) or []
@@ -1601,7 +1777,15 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                 from api.services import reseal_backfill as _rb
                 held = {int(t): (int(t), *old) for t, old, _n in got if old is not None}
                 _rb._log_changes(sym, tf, held, [int(t) for t, _o, _n in got], log_reason)
-            written[tf] = int(_sqlite.put_bars(sym, tf, [dict(n) for _t, _o, n in got], checked_at=checked_at) or 0)
+            rows = [dict(n) for _t, _o, n in got]
+            if exp is None:
+                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at)
+            else:
+                out: dict = {}
+                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at, expect_revs=exp, revs_out=out)
+                if tf in exp and tf in out:
+                    exp[tf] = out[tf]
+            written[tf] = written.get(tf, 0) + int(n or 0)
     return written
 
 
@@ -1612,6 +1796,8 @@ _derive_tally: dict = {}
 def _derive_tally_reset(now: float) -> None:
     _derive_tally.clear()
     _derive_tally.update({"since": now, "calls": 0, "ms": 0.0, "max_ms": 0.0, "keys": {}, "beyond": 0,
+                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0,
+                          "by": {k: {"calls": 0, "ms": 0.0, "max_ms": 0.0} for k in ("hook", "span")},
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
                           "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid"), 0)
                                       for tf in _DERIVE_TFS}})
@@ -1642,23 +1828,30 @@ def derive_tally(log: bool = False) -> dict:
     with _derive_tally_lock:
         if not _derive_tally:
             _derive_tally_reset(_time.time())
-        t = _derive_tally
-        planned = dict.fromkeys(_DERIVE_TFS, 0)
-        for (_s, tf, _t) in t["keys"]:
-            planned[tf] += 1
-        out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
-               "max_ms": round(t["max_ms"], 1), "planned": planned, "planned_beyond": t["beyond"],
-               "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
-               "top": _derive_top(t["keys"])}
+        t = dict(_derive_tally)
         if log:
-            _derive_tally_reset(_time.time())
+            _derive_tally_reset(_time.time())   # a new window: the line below is built from the old one, unlocked
+        else:
+            t["keys"] = dict(t["keys"])
+    planned = dict.fromkeys(_DERIVE_TFS, 0)
+    for (_s, tf, _t) in t["keys"]:
+        planned[tf] += 1
+    out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
+           "max_ms": round(t["max_ms"], 1), "plan_ms": round(t["plan_ms"], 1),
+           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"],
+           "by": {k: {"calls": v["calls"], "ms": round(v["ms"], 1), "max_ms": round(v["max_ms"], 1)}
+                  for k, v in t["by"].items()},
+           "planned": planned, "planned_beyond": t["beyond"],
+           "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
+           "top": _derive_top(t["keys"])}
     if log:
         _lg.getLogger(__name__).warning("[derive-from-base]%s %s", "" if out["mode"] == "on" else f" ({out['mode']})",
                                         _json.dumps(out, sort_keys=True))
     return out
 
 
-def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float) -> None:
+def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float, *, kind: str = "span",
+                 plan_ms: float | None = None, conflicts: int = 0) -> None:
     due = False
     with _derive_tally_lock:
         now = _time.time()
@@ -1668,6 +1861,14 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         t["calls"] += 1
         t["ms"] += ms
         t["max_ms"] = max(t["max_ms"], ms)
+        pm = ms if plan_ms is None else plan_ms
+        t["plan_ms"] += pm
+        t["plan_max_ms"] = max(t["plan_max_ms"], pm)
+        t["conflicts"] += int(conflicts)
+        by = t["by"]["hook" if kind == "hook" else "span"]
+        by["calls"] += 1
+        by["ms"] += ms
+        by["max_ms"] = max(by["max_ms"], ms)
         for tf in _DERIVE_TFS:
             t["written"][tf] += int(written.get(tf) or 0)
             for why in t["skipped"][tf]:
@@ -1683,23 +1884,42 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         derive_tally(log=True)
 
 
+#: plans a call makes at most when the base moves under its writes (compare-and-set); past them the write that moved
+#: it owns the buckets (its own hook, or the `rederive_span` its caller runs after it)
+DERIVE_CAS_TRIES = 3
+
+
 def _rederive(ticker: str, how: str, **kw) -> dict | None:
-    """Plan (and with "on" write) one call of the rule; never raises (a failure leaves the bars as they are)."""
+    """Plan (and with "on" write) one call of the rule; never raises (a failure leaves the bars as they are). The plan
+    is read outside the write lock; "on" writes it compare-and-set (`_apply_rederive`), planning again if a base moved."""
     sym = str(ticker).upper()
     checked_at, log_reason = kw.pop("checked_at", None), kw.pop("log_reason", None)
+    kind = kw.pop("_kind", "span")
     t0 = _time.perf_counter()
+    plan_ms, conflicts, written = 0.0, 0, {}
     try:
         with derive_deferred():
-            changes, counts = plan_rederive(sym, **kw)
-            written = (_apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason)
-                       if how == "on" and any(changes.values()) else {})
+            for _try in range(DERIVE_CAS_TRIES):
+                revs: dict = {}
+                p0 = _time.perf_counter()
+                changes, counts = plan_rederive(sym, revs_out=revs, **kw)
+                plan_ms += (_time.perf_counter() - p0) * 1000.0
+                if how != "on" or not any(changes.values()):
+                    break
+                try:
+                    _apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason,
+                                    expect=revs or None, written=written)
+                    break
+                except _sqlite.RevConflict:
+                    conflicts += 1                 # planned from a base that moved: plan again from the store as it is
     except Exception as e:                 # noqa: BLE001 — the write that called it stands as written
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: %s", sym, type(e).__name__)
         return None
     for tf in _DERIVE_TFS:
         counts[tf]["written"] = int(written.get(tf) or 0)
-    _note_derive(sym, changes, counts, written, (_time.perf_counter() - t0) * 1000.0)
+    _note_derive(sym, changes, counts, written, (_time.perf_counter() - t0) * 1000.0, kind=kind, plan_ms=plan_ms,
+                 conflicts=conflicts)
     return {"mode": how, "changes": changes, "counts": counts, "written": written,
             "n": sum(int(v or 0) for v in written.values())}
 
@@ -1717,7 +1937,7 @@ def rederive_above(ticker: str, tf: str, keys) -> dict | None:
         ks = [k for k in ks if k % 900 == 0]
     if not ks:
         return None
-    return _rederive(ticker, how, fifteen=ks)
+    return _rederive(ticker, how, fifteen=ks, _kind="hook")
 
 
 def rederive_span(ticker: str, lo: int, hi: int, *, checked_at: float | None = None, whole_only: bool = False,

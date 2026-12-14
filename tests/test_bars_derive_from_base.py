@@ -70,7 +70,9 @@ def sq(env, monkeypatch):
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)
     bars_fetch._derive_tally.clear()
+    monkeypatch.setitem(bars_fetch._derive_read_state, "spike", None)    # this store's own spike table (or none)
     seed(s, "AZO", five(D0) + five(D1))          # every tier made of the 5m (the switch is off here)
+    bars_fetch._derive_batched_ok(bs._conn())    # the once-a-process probe, before anything counts statements
     yield s
     bars_fetch._derive_tally.clear()
 
@@ -417,6 +419,264 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
            f"hook {one[1]:.1f} ms (the whole write {one[2]:.1f} ms)")
     warnings.warn(msg)
     assert big[3] == 7680 + 3840 + 2040 and one[3] == 3, msg
-    assert big[0]["plan"] == one[0]["plan"] <= 12, msg
+    assert big[0]["plan"] == one[0]["plan"] == 1, "one statement a plan, whatever the write: " + msg
     assert big[0]["hook"] < big[3] / 50, msg            # the derived writes read in batches, never a row at a time
     assert big[1] < 20_000 and one[1] < 500, msg
+
+
+# ---- the hook's cost in production terms (2026-12-14, bars-api dry log: up to 998 ms a call, 164 ms on average) ----
+# bars-api serves from many threads, so the hook's thread waits for the GIL after every point where it gives it up.
+# Python's sqlite3 gives it up around EVERY sqlite3_step: once per statement and once per row fetched. A planner that
+# reads row by row therefore pays one GIL hand-off (up to `sys.getswitchinterval()`, 5 ms) per row and per statement as
+# soon as one other thread is busy: ~30 hand-offs for a 1-row write, hundreds for a day's span. The store below is a
+# realistic size (many tickers, months of extended sessions, the spike repair's keys table); the cost is measured
+# three ways: the GIL hand-offs per call (statements + rows stepped), the time alone, and the time beside a busy thread.
+
+class _Steps:
+    """A connection that counts the sqlite3_step calls made through it (each one releases the GIL)."""
+
+    def __init__(self, c, box):
+        self._c, self._box = c, box
+
+    def execute(self, *a):
+        cur = self._c.execute(*a)
+        self._box["steps"] += 1                       # the execute's own first step
+        return _StepCursor(cur, self._box)
+
+    def __getattr__(self, k):
+        return getattr(self._c, k)
+
+
+class _StepCursor:
+    def __init__(self, cur, box):
+        self._cur, self._box = cur, box
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        self._box["steps"] += len(rows)
+        return rows
+
+    def fetchone(self):
+        r = self._cur.fetchone()
+        self._box["steps"] += 1
+        return r
+
+    def __iter__(self):
+        for r in self._cur:
+            self._box["steps"] += 1
+            yield r
+
+    def __getattr__(self, k):
+        return getattr(self._cur, k)
+
+
+def _bulk_store(syms, days):
+    """Many tickers' 5m and the 15m / 30m / 60m made of it, written straight into the table (a store's own size)."""
+    rows = []
+    for k, sym in enumerate(syms):
+        f5 = [b for j, d in enumerate(days) for b in _extended(d, j + k)]
+        f15 = bars_fetch._resample_derived("15", f5)
+        for tf, bars in (("5", f5), ("15", f15), ("30", bars_fetch._resample_derived("30", f15)),
+                         ("60", bars_fetch._resample_derived("60", f15))):
+            rows += [(sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bars]
+    c = bs._conn()
+    c.executemany("INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)", rows)
+    c.commit()
+    return len(rows)
+
+
+def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
+    import statistics
+    import sys
+    import threading
+    days = _sessions(30)
+    n_store = _bulk_store([f"T{i:02d}" for i in range(40)], days)            # 40 tickers x 30 extended sessions
+    big = [b for k, d in enumerate(_sessions(120)) for b in _extended(d, k)]
+    seed(sq, "BIG", big)                                                     # the written ticker: 120 sessions
+    spike_repair.record_keys("T07", "15", [int(b["t"]) for b in big[:3]], time.time())
+    monkeypatch.setenv(ENV, "dry")
+    box = {"steps": 0}
+    real_plan = bars_fetch.plan_rederive
+
+    def counted(*a, **k):
+        k.setdefault("conn", _Steps(bs._conn(), box))
+        return real_plan(*a, **k)
+    monkeypatch.setattr(bars_fetch, "plan_rederive", counted)
+    bump = {"v": 0}
+
+    def write(rows):
+        bump["v"] += 1                                       # a new volume each time: the write is never a no-op
+        box["steps"] = 0
+        bars_fetch._derive_tally.clear()
+        sq.put_bars("BIG", "5", [{**b, "v": b["v"] + bump["v"]} for b in rows])
+        t = bars_fetch.derive_tally()
+        assert t["calls"] == 1, t
+        return t["ms"], box["steps"]
+
+    one, five_hundred = big[-100:-99], big[-700:-200]       # a finished 5m bucket; 500 rows over three sessions
+    write(one)                                               # warm (statement cache, the one-off checks)
+    alone_1 = [write(one) for _ in range(15)]
+    alone_500 = [write(five_hundred) for _ in range(5)]
+    stop, was = threading.Event(), sys.getswitchinterval()
+
+    def busy():                                              # another serving thread with work to do
+        x = 0
+        while not stop.is_set():
+            for _ in range(2000):
+                x += 1
+    sys.setswitchinterval(0.005)
+    th = threading.Thread(target=busy, daemon=True)
+    th.start()
+    try:
+        busy_1 = [write(one) for _ in range(5)]
+        busy_500 = [write(five_hundred)]
+    finally:
+        stop.set()
+        th.join()
+        sys.setswitchinterval(was)
+    # THE WORKER'S INGEST (production, worker dry 2026-12-14 21:37-21:42Z: 2,194 calls, 72 ms on average, up to 2.9 s,
+    # 53% of the window): ticker after ticker, a whole extended session of 5m in ONE put_bars, over buckets whose
+    # 15m / 30m / 60m the store never had (planned as inserts, old None, inside the series' span)
+    c = bs._conn()
+
+    def ingest(sym, d, busy_thread=False):
+        rows = _extended(d, days.index(d) + int(sym[1:]))
+        lo, hi = rows[0]["t"], rows[-1]["t"] + 300
+        c.execute("DELETE FROM ohlcv WHERE ticker=? AND ts>=? AND ts<?", (sym, lo - 1800, hi + 1800))
+        c.commit()                                             # the day the worker never had, at every timeframe
+        box["steps"] = 0
+        bars_fetch._derive_tally.clear()
+        sq.put_bars(sym, "5", rows)
+        t = bars_fetch.derive_tally()
+        assert t["calls"] == 1 and t["planned"]["15"] >= 64, t
+        assert {x["old"] is None for x in t["top"]} == {True}, "new buckets, never held"
+        return t["ms"], box["steps"]
+
+    def busy_run(fn, n):
+        stop.clear()
+        th = threading.Thread(target=busy, daemon=True)
+        sys.setswitchinterval(0.005)
+        th.start()
+        try:
+            return [fn(i) for i in range(n)]
+        finally:
+            stop.set()
+            th.join()
+            sys.setswitchinterval(was)
+    syms = [f"T{i:02d}" for i in range(40)]
+    ing = [ingest(sym, days[15]) for sym in syms]
+    ing_busy = busy_run(lambda i: ingest(syms[i], days[20]), 10)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")          # the row-by-row read, beside it
+    ing_rows = [ingest(sym, days[10]) for sym in syms[:10]]
+    ing_rows_busy = busy_run(lambda i: ingest(syms[i], days[5]), 2)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "auto")
+    med = lambda xs: statistics.median(m for m, _s in xs)    # noqa: E731
+    msg = (f"[derive-cost] store {n_store + 4 * len(big):,} rows, 41 tickers. 1-row write: {alone_1[0][1]} GIL "
+           f"hand-offs, {med(alone_1):.2f} ms alone, {med(busy_1):.1f} ms beside a busy thread; 500-row write: "
+           f"{alone_500[0][1]} hand-offs, {med(alone_500):.1f} ms alone, {med(busy_500):.1f} ms beside a busy thread; "
+           f"worker ingest (a 192-row session a ticker, new 15m / 30m / 60m): {ing[0][1]} hand-offs, "
+           f"{med(ing):.1f} ms alone (max {max(m for m, _s in ing):.1f}), {med(ing_busy):.1f} ms beside a busy thread "
+           f"(row by row: {ing_rows[0][1]} hand-offs, {med(ing_rows):.1f} ms alone, {med(ing_rows_busy):.1f} ms busy)")
+    warnings.warn(msg)
+    assert alone_1[0][1] <= 4 and alone_500[0][1] <= 4, "a constant number of steps whatever the write: " + msg
+    assert max(s for _m, s in ing + ing_busy) <= 4, msg
+    assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0 and med(ing) <= 20.0, msg
+    assert med(busy_1) <= 60.0 and med(busy_500) <= 150.0 and med(ing_busy) <= 80.0, msg
+
+
+def test_the_hook_reads_one_row_and_only_indexed_ranges(sq):
+    """The one statement a plan makes is a primary-key SEARCH on every table it reads (never a SCAN) and the store's
+    REALs come back from it exactly (`quote()`, probed once a process)."""
+    assert bars_fetch._derive_batched_ok(bs._conn()) is True
+    spike_repair.record_keys("AZO", "15", [X], time.time())
+    args = {"s": "AZO", **{f"i{tf}": "[[1, 2], [5, 9]]" for tf in ("5", "15", "30", "60")},
+            **{f"{e}{tf}": 1 for tf in ("5", "15", "30", "60") for e in ("lo", "hi")}}
+    for spike in (True, False):
+        plan = [r[-1] for r in bs._conn().execute("EXPLAIN QUERY PLAN " + bars_fetch._DERIVE_SQL[spike],
+                                                   args).fetchall()]
+        reads = [p for p in plan if " ohlcv" in p or " o " in p or " k " in p or "series_meta" in p]
+        assert reads and all(p.startswith("SEARCH") and "PRIMARY KEY" in p for p in reads), plan
+        assert not [p for p in plan if p.startswith("SCAN") and "VIRTUAL TABLE" not in p and "CONSTANT" not in p
+                    and "sqlite_master" not in p], plan
+
+
+def _plans(keysets, spans):
+    out = []
+    for ks in keysets:
+        out.append((bars_fetch.plan_rederive("AZO", fifteen=ks, now=ts(15, 50)), None))
+    for lo, hi, ins in spans:
+        out.append((bars_fetch.plan_rederive("AZO", lo=lo, hi=hi, insert=ins, now=ts(15, 50)), None))
+    return out
+
+
+def test_the_one_row_read_plans_what_the_row_by_row_read_plans(sq, monkeypatch):
+    """Every guard of the rule read through the one-row read and through the row-by-row read (statement by statement,
+    the fallback): the same plans, key sets scattered over days included; a TEXT price takes the row-by-row read."""
+    late_print()
+    basis, spiked, gone = ts(10, 0), ts(12, 0), ts(13, 0)
+    raw_set("AZO", "15", basis, o=160.0, c=160.2, h=160.5)
+    raw_set("AZO", "15", spiked, h=99.0)
+    raw_set("AZO", "5", ts(14, 5), h=78.90000000000001)                 # a REAL no 15-digit text round-trips
+    spike_repair.record_keys("AZO", "15", [spiked], time.time())
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='15' AND ts=?", (gone,))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='5' AND ts=?", (ts(9, 30, D0),))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='AZO' AND tf='30' AND ts=?", (ts(14, 0),))
+    bs._conn().commit()
+    keysets = [[X], [ts(9, 30, D0)], [ts(9, 35, D0), ts(15, 45)], [basis, spiked, gone, ts(14, 5)],
+               [ts(9, 30, D0) + 900 * i for i in range(0, 26, 3)] + [X, gone], [ts(15, 45), ts(15, 50)]]
+    spans = [(ts(4, 0, D0), ts(20, 0), True), (ts(4, 0, D0), ts(20, 0), False), (X - 17, X + 3600 + 7, True),
+             (ts(9, 30, D0), ts(9, 30, D0) + 900, True)]
+    one = _plans(keysets, spans)
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "rows")
+    rows = _plans(keysets, spans)
+    assert one == rows
+    assert sum(len(p[0][0]["15"]) for p in one) >= 6 and sum(p[0][1]["15"]["spike"] for p in one) >= 2, one
+    assert sum(p[0][1]["15"]["head"] for p in one) >= 2 and sum(p[0][1]["15"]["basis"] for p in one) >= 2, one
+    # scattered keys: what a set of buckets plans is what each plans alone
+    monkeypatch.setattr(bars_fetch, "_DERIVE_READ", "auto")
+    far = [ts(10, 15, D0), ts(13, 30)]
+    together, _c = bars_fetch.plan_rederive("AZO", fifteen=far)
+    alone = [bars_fetch.plan_rederive("AZO", fifteen=[k])[0] for k in far]
+    assert {tf: sorted(together[tf]) for tf in TFS} == {tf: sorted(alone[0][tf] + alone[1][tf]) for tf in TFS}
+    # a value the one row cannot carry exactly (a TEXT or BLOB: a quote in the block) is read row by row
+    with pytest.raises(bars_fetch._NotPlain):
+        bars_fetch._sql_rows("1,'7',1.0,1.0,1.0,5")
+    assert bars_fetch._sql_rows("2,1.5,NULL,1.0e+16,7,5;1,0.1,2.0,1.0,1.0,-3") == {
+        1: (1, 0.1, 2.0, 1.0, 1.0, -3), 2: (2, 1.5, None, 1e16, 7, 5)}
+    rows_read = []
+    real_rows = bars_fetch._derive_read_rows
+
+    def not_plain(*a):
+        raise bars_fetch._NotPlain
+    monkeypatch.setattr(bars_fetch, "_derive_read_one", not_plain)
+    monkeypatch.setattr(bars_fetch, "_derive_read_rows", lambda *a: rows_read.append(1) or real_rows(*a))
+    assert bars_fetch.plan_rederive("AZO", fifteen=[X], now=ts(15, 50)) == rows[0][0] and rows_read == [1]
+
+
+def test_a_base_written_between_the_plan_and_its_write_is_planned_again(sq, monkeypatch):
+    """The plan is read outside the write lock, so the 5m can move before the plan is written: the write is a
+    compare-and-set on the base series' revs, and a moved base is planned again (never written from the old plan)."""
+    late_print()
+    monkeypatch.setenv(ENV, "1")
+    real_plan, moved = bars_fetch.plan_rederive, {"n": 0}
+
+    def plan(*a, **k):
+        out = real_plan(*a, **k)
+        if not moved["n"]:
+            moved["n"] = 1                                # another writer's 5m lands after this plan was read
+            with bars_fetch.derive_deferred():
+                sq.put_bars("AZO", "5", [{**five(D1)[20], "v": 4321, "h": round(five(D1)[20]["h"] + 0.3, 4)}])
+        return out
+    monkeypatch.setattr(bars_fetch, "plan_rederive", plan)
+    sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
+    assert_the_rule()
+    assert bars_fetch.derive_tally()["conflicts"] == 1
+
+
+def test_the_tally_names_the_hook_and_the_span_calls_apart(sq, monkeypatch):
+    monkeypatch.setenv(ENV, "dry")
+    sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
+    bars_fetch.rederive_span("AZO", ts(4, 0), ts(20, 0))
+    t = bars_fetch.derive_tally()
+    assert t["by"]["hook"]["calls"] == 1 and t["by"]["span"]["calls"] == 1 and t["calls"] == 2
+    assert t["plan_ms"] == pytest.approx(t["ms"], abs=0.2), "dry: the time is the plan's"
