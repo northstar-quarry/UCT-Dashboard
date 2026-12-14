@@ -411,6 +411,11 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // of this chart's own read among them, or null when it is not one of them)
     let wait = null
     try { wait = INTRADAY.has(String(tf)) ? (storePrefetch.prepareWaitOf?.(sym, vtf, sess) ?? null) : null } catch { wait = null }
+    // `settle` (2026-12-14): what settled the intraday prepare's race, {by, ms, held} (prefetch.prepareSettledOf: 'since' |
+    // 'full' | 'to' | 'full+to' | 'local' | 'device' | 'lake' | 'none'), also once the prepare reported: `race:N` is the age of
+    // an await, never a request's time
+    let settle = null
+    try { settle = INTRADAY.has(String(tf)) ? (storePrefetch.prepareSettledOf?.(sym, vtf, sess) ?? null) : null } catch { settle = null }
     let ops = null
     try {
       const o = deviceSource()?.pendingOps?.(6) ?? null
@@ -428,7 +433,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, ops, join })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()

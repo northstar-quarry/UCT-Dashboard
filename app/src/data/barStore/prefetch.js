@@ -260,6 +260,9 @@ export function deepNeighborsEnabled() {
 }
 const LOCAL_PAINTS = Symbol('local copy paints')
 const LAKE_PAINTS = Symbol('lake copy painted')
+/** (2026-12-14) a prepare's race won by the held copy, a server answer on it proving it current and covering the view
+ *  (createPrefetch `_coverWatch`) */
+const HELD_COVERS = Symbol('held copy covers the view')
 /** How long after Enter a lake copy may be committed ALONE (the server has not answered): a normal
  *  answer (~70-300 ms) lands first and the chart paints it with the lake's depth already joined. */
 export const LAKE_ALONE_MS = 450
@@ -738,7 +741,7 @@ export function createPrefetch(o = {}) {
    */
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
-    warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0,
+    warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, beside = false,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
     if (_satisfied(s0, until, depth) && (local || s0.restSeen)) {
@@ -755,7 +758,9 @@ export function createPrefetch(o = {}) {
     // `own`: the SWITCH's own ask (prepareForDisplay, askForDisplay). Only its answer starts the "name not printing" grace
     // of `_behindClock`; every other answer (a list's, a warm's, the tail's) cools the key and lends nothing: see there.
     if (own) a.own = true
-    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover })
+    // `beside` (2026-12-14): a `since=` ask that goes out beside a full read in flight rather than ride it (network
+    // `_besideDelta`); the full re-ask below never names it
+    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside })
     // ⭐ (2026-11-25) A DELTA REFUSED FOR A NEW HISTORY IS READ IN FULL, NOW, ONCE (live session-open test: the biggest wait
     // class, 12 presses, was a FULL ask at the press on rows warmed 5 s before). The warm's own since= answer carried a
     // higher history_rev (the open's gap fills bump it), another cache_key or price basis, or voided restored seals:
@@ -1175,7 +1180,7 @@ export function createPrefetch(o = {}) {
    */
   function _askOwn(key, { signal = null, s0 = null, showExtended, until = ASK_AGAIN } = {}) {
     const sess = session(showExtended)
-    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true })
+    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true, beside: true })
       .then((s1) => (_reaskWhole(key, s1, { signal, showExtended }) ?? s1))
   }
   /** The switch's own answer `s` (no copy painted meanwhile): still behind with no grace, it is asked once more in full,
@@ -1567,17 +1572,76 @@ export function createPrefetch(o = {}) {
   /** (2026-12-09) The report of a prepare the switch's own device read won (_deviceFirst): as a hydrated local copy's
    *  (marked short where it lacks a closed bar, after the lake's join), and a copy still short of the view whose whole
    *  series is not proved waits for the server's answer (`req`): the switch never commits a short copy. */
-  async function _deviceWon(key, showExtended, join, stillShort, req, signal) {
+  async function _deviceWon(key, showExtended, join, stillShort, req, signal, need = 0) {
     _markShort(key, showExtended)
     await _on(key, 'join', _joined(join()))
     // ⛔ (review of #4402, F1) ...and that answer is judged EXACTLY as the answer path judges it (_wholeUntilClosed: one full
     // re-ask of an answer lacking a closed bar, the roll hold, UPDATING while it still lacks it): reported 'current' as it
     // came, a roll's closed bar would land as a second paint
+    // ⭐ (2026-12-14) ...unless an answer proves the held copy current and covering the view first (`_coverWatch`)
     if (stillShort()) {
-      const answered = await _on(key, 'race', req)
+      const raceAt = steady()
+      const answered = await _on(key, 'race', _orCovered(key, req, showExtended, need))
+      _noteSettle(key, answered, raceAt)
+      if (answered === HELD_COVERS) return 'current'
       return _outcome(await _on(key, 'roll', _wholeUntilClosed(key, answered, { signal, showExtended })), { aborted: !!signal?.aborted })
     }
     return _paintedOutcome(key)
+  }
+
+  /**
+   * ⭐⭐ (2026-12-14, the live pre-market sweep: the slow switches' prepares sat 1-3.5 s on a FULL page or a `to=` window read
+   * while `since=` tails answered in 73 ms p50) A PREPARE NEVER WAITS ON A REQUEST ITS HELD COPY NO LONGER NEEDS. Resolves
+   * HELD_COVERS the moment the copy of `key` paints the view whole and proven current, whichever request is still out (the
+   * full read the switch's ask joined, a deeper window, a full re-ask): the prepare then reports, and those rows land after
+   * the paint, as any later answer of the same history does. "Whole and proven current" (`_viewReady`) is every one of:
+   *   * a SERVER answer reduced on this copy (`restSeen`: a `since=` delta on a saved / device / lake copy, or any answer),
+   *     no error, and THE SAME HISTORY: no full read owed (`needsFull`: a refused delta, a new history_rev / cache_key /
+   *     basis, voided restored seals), no newer history pending or staged (`pendingHistoryRev`, `stagedRise`), no deeper
+   *     window staged for a replaced history (network.historyStaging);
+   *   * NO GAP: no live gap under the forming candle, no local hole, no extended-hours gap (`liveGapFrom`, `localHoleFrom`,
+   *     `_behindClock`'s `_extGap`);
+   *   * CURRENT: the clock's rule and the device rule (`_closedHeld`: `_behindClock` with its own-answer grace, unchanged);
+   *     a status the handoff paints;
+   *   * COVERING THE VIEW: the rows the view draws (`_viewRows`) reach `need`, or the whole series is proved
+   *     (`_wholeSeries`). ⛔ The 12-09 rule stands: a copy SHORT of the view and not proved whole never wins (no `need`
+   *     named: only the whole-series proof).
+   * Looked at now and on every answer of the key (network.subscribeAnswered, the depth settling, `ensure`'s own wake):
+   * nothing is subscribed to the entry itself (a subscription marks the key shown). `off()` ends the watch.
+   */
+  function _coverWatch(key, showExtended, need) {
+    const offs = []
+    let done = false
+    let fin = null
+    const promise = new Promise((resolve) => { fin = resolve })
+    const look = () => { if (!done && _viewReady(key, showExtended, need)) { done = true; fin(HELD_COVERS) } }
+    const st = S()
+    try { const u = st.network?.subscribeAnswered?.(key, look); if (u) offs.push(u) } catch { /* no network: no wake */ }
+    try { const u = st.network?.subscribeSettled?.(key, look); if (u) offs.push(u) } catch { /* no network: no wake */ }
+    let set = watchers.get(key)
+    if (!set) { set = new Set(); watchers.set(key, set) }
+    set.add(look)
+    offs.push(() => { set.delete(look); if (!set.size && watchers.get(key) === set) watchers.delete(key) })
+    look()
+    return { promise, off: () => { done = true; for (const u of offs.splice(0)) { try { u() } catch { /* ignore */ } } } }
+  }
+  /** (see _coverWatch) does the copy of `key` paint the view whole, proven current, on the same history? */
+  function _viewReady(key, showExtended, need) {
+    const s = S().peek(key)
+    if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.stagedRise != null) return false
+    if (s.liveGapFrom != null || s.localHoleFrom != null || !HANDOFF_PAINTS.includes(s.status)) return false
+    try { if (S().network?.historyStaging?.(key)) return false } catch { return false }
+    if (!_closedHeld(key, s, showExtended)) return false
+    return (need > 0 && _viewRows(s, key, extOf(showExtended), need) >= need) || _wholeSeries(key)
+  }
+  /** `p`, or HELD_COVERS once the held copy covers the view proven current (`_coverWatch`), whichever is first. */
+  async function _orCovered(key, p, showExtended, need) {
+    const cw = _coverWatch(key, showExtended, need)
+    try { return await Promise.race([p, cw.promise]) } finally { cw.off() }
+  }
+  /** The report of a prepare whose full read of a short copy (`shortAsk`) settled, or whose copy covered the view first. */
+  function _fullAskOutcome(s, signal) {
+    return s === HELD_COVERS ? 'current' : _outcome(s, { aborted: !!signal?.aborted })
   }
 
   /** (2026-12-08, diagnostics) Why `_outcome` read the settled snapshot `s` of `key` as 'error': 'left' (the switch's own
@@ -1604,14 +1668,48 @@ export function createPrefetch(o = {}) {
   const waits = new Map()
   const _monoMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
   function _on(key, on, p) { waits.set(key, { on, at: _monoMs() }); return p }
-  /** (diagnostics) what the prepare of (sym, tf) waits on now: { on, ms, answered } or null (none running, or no key) */
+  /**
+   * ⭐ (diagnostics, 2026-12-14: the live pre-market sweep's `race:N` was read as a request's time) WHAT SETTLED THE PREPARE'S
+   * RACE, per key: `by` 'since' | 'full' | 'to' | 'full+to' | 'full+history' (an answer settled it: the kind of the key's last
+   * tail answer, network.answeredBy), 'local' | 'device' | 'lake' (a copy that paints won), 'none' (no answer: left,
+   * failed); `held` true when the held copy won, that answer proving it current and covering the view while the switch's
+   * own request may still be out (`_coverWatch`); `ms`, from the race's start to its settle. `race:N` is the age of the
+   * await, never a request's time: the requests out then are `asking` (prepareWaitOf). Kept until the key's next prepare
+   * (bounded, oldest out); read by the switch's record, by nothing that decides.
+   */
+  const settles = new Map()
+  function _noteSettle(key, won, at) {
+    let by = 'none'
+    if (won === LOCAL_PAINTS) by = 'local'
+    else if (won === DEVICE_WON) by = 'device'
+    else if (won === LAKE_PAINTS) by = 'lake'
+    else if (won) {
+      try { by = S().network?.answeredBy?.(key) ?? 'answer' } catch { by = 'answer' }
+    }
+    settles.delete(key)
+    settles.set(key, { by, ms: Math.round(steady() - at), held: won === HELD_COVERS })
+    if (settles.size > ERR_WHY_MAX) settles.delete(settles.keys().next().value)
+  }
+  /** (diagnostics) what the prepare of (sym, tf) waits on now: { on, ms, answered, asking, settledBy, settledMs } or null
+   *  (none running, or no key). `asking`: the key's requests in flight (network.asking: 'full', 'since', 'full|since', ...);
+   *  `settledBy` / `settledMs`: what settled its race, once it has (`settles`), else null. */
   function prepareWaitOf(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const w = key ? waits.get(key) : null
     if (!w) return null
     let answered = null
     try { answered = !!S().network?.answered?.(key) } catch { answered = null }
-    return { on: w.on, ms: Math.round(_monoMs() - w.at), answered }
+    let asking = null
+    try { asking = S().network?.asking?.(key) ?? null } catch { asking = null }
+    const st = settles.get(key)
+    return { on: w.on, ms: Math.round(_monoMs() - w.at), answered, asking, settledBy: st?.by ?? null, settledMs: st?.ms ?? null }
+  }
+  /** (diagnostics) what settled the race of the last prepare of (sym, tf): { by, ms, held } (see `settles`), or null (none
+   *  settled, or no key). Kept after the prepare reports, until the key's next one. */
+  function prepareSettledOf(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const st = key ? settles.get(key) : null
+    return st ? { ...st } : null
   }
   /** (diagnostics) What became of the device copies just offered to the chart's key (persist.deviceTrailOf), or null. */
   function deviceTrailOf(sym, tf, { showExtended, viewWindow = null } = {}) {
@@ -1634,7 +1732,7 @@ export function createPrefetch(o = {}) {
 
   async function prepareForDisplay(sym, tf, opts = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
-    if (key) errWhy.delete(key)
+    if (key) { errWhy.delete(key); settles.delete(key) }
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
@@ -1742,16 +1840,40 @@ export function createPrefetch(o = {}) {
         : null)
       const s0 = await _on(key, 'hydrate', Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
       if (s0 === undefined) {
-        const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
+        const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: !date })
+        // ⭐⭐ (2026-12-14, the live pre-market sweep: ALAB 60m waited 3,450 ms on a FULL page, CCL 1,911, ROP 1,963) ...AND THE
+        // HELD COPY'S `since=` TAIL ONCE IT IS READ. The request above left while the saved copy was still being read, over an
+        // entry holding nothing: a full page, a 1-3 s cold server read. The copy that lands a moment later takes a `since=`
+        // delta (73 ms p50 on the same sweep), which now goes out beside the full read (network `_besideDelta`) the moment
+        // it can; the race commits on it once the copy is proven current and covers the view (`_coverWatch`), and the full
+        // read's rows land after the paint. Only while a full read of the key is what is in flight.
+        let raced = false
+        if (!date) {
+          hyd.then(() => {
+            if (raced || signal?.aborted) return
+            let asking = null
+            try { asking = S().network?.asking?.(key) ?? null } catch { asking = null }
+            if (String(asking ?? '').split('|')[0] !== 'full') return
+            ensure(key, { depth, until: PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: true }).catch(() => {})
+          }, () => {})
+        }
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
         const localFirst = hyd.then((h) => {
           if (!_localPaints(h, fetchTf(String(tf)), showExtended)) return new Promise(() => {})
           if (!_behindClock(key, h, showExtended)) return LOCAL_PAINTS
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
-        let won = await _on(key, 'race', Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
+        const raceAt = steady()
+        let won
+        try {
+          won = await _on(key, 'race', date
+            ? Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
+            : _orCovered(key, Promise.race([req, localFirst, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]), showExtended, need))
+        } finally { raced = true }
+        _noteSettle(key, won, raceAt)
+        if (won === HELD_COVERS) return _on(key, 'join', _whole('current', join))
         if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join())); return _paintedOutcome(key) }
-        if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
+        if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
         if (won === LAKE_PAINTS) return 'lake'
         if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended }))
         return _on(key, 'join', _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join))
@@ -1768,13 +1890,13 @@ export function createPrefetch(o = {}) {
         await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended }))
         const ask = shortAsk(S().peek(key))
         await _on(key, 'join', _joined(join()))
-        if (ask && stillShort()) await _on(key, 'full-ask', ask)
+        if (ask && stillShort()) await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need))
         return _paintedOutcome(key)
       }
       if (heldPaints) {
         const ask = shortAsk(s0)
         await _on(key, 'join', _joined(join()))
-        if (ask && stillShort()) return _outcome(await _on(key, 'full-ask', ask), { aborted: !!signal?.aborted })
+        if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'
       }
       if (localPaints) {
@@ -1787,7 +1909,7 @@ export function createPrefetch(o = {}) {
         // answer when the join leaves the copy short. A copy that covers the view, or a caller naming no need: no request.
         const ask = shortAsk(s0)
         await _on(key, 'join', _joined(join()))
-        if (ask && stillShort()) return _outcome(await _on(key, 'full-ask', ask), { aborted: !!signal?.aborted })
+        if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'   // legacy: no request
       }
       // Otherwise only a SERVER answer prepares it. ⛔ NOT a `&warm=1` request and NOT in the
@@ -1797,10 +1919,16 @@ export function createPrefetch(o = {}) {
       // warmers' two lane slots and their backoff (first candles 353 ms median against the
       // legacy path's 30 ms). At `visible` rank it leaves at once, and the chart's own request
       // for the same URL joins it.
-      const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
+      const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true, beside: !date })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
-      let s = await _on(key, 'race', Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)]))
-      if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal)
+      // ⭐ (2026-12-14) ...and an intraday one commits on its held copy the moment an answer proves it current and covering
+      // the view (`_coverWatch`), whatever request is still out for it
+      const raceAt = steady()
+      const contest = Promise.race([req, devWon, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
+      let s = await _on(key, 'race', date ? contest : _orCovered(key, contest, showExtended, need))
+      _noteSettle(key, s, raceAt)
+      if (s === HELD_COVERS) return _on(key, 'join', _whole('current', join))
+      if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
       return _on(key, 'join', _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join))
@@ -2199,7 +2327,7 @@ export function createPrefetch(o = {}) {
     return read.then((h) => {
       const s = S().peek(key) || h
       if (!live() || !s?.bars?.length || !_behindClock(key, s, showExtended) || _answeredThisBucket(key, p.tf)) return false
-      return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended) })
+      return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
   }
@@ -3984,7 +4112,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4019,6 +4147,8 @@ export function prepareForDisplay(sym, tf, opts = {}) { return _f().prepareForDi
 export function prepareErrorWhy(sym, tf, opts = {}) { return _f().prepareErrorWhy(sym, tf, opts) }
 /** (diagnostics) which await the intraday prepare of (sym, tf) sits on now, or null (createPrefetch `prepareWaitOf`). */
 export function prepareWaitOf(sym, tf, opts = {}) { return _f().prepareWaitOf(sym, tf, opts) }
+/** (diagnostics) what settled the race of the last intraday prepare of (sym, tf): { by, ms, held } or null (createPrefetch `settles`). */
+export function prepareSettledOf(sym, tf, opts = {}) { return _f().prepareSettledOf(sym, tf, opts) }
 /** (diagnostics) what became of the device copies just offered to the chart's key (createPrefetch `deviceTrailOf`) */
 export function deviceTrailOf(sym, tf, opts = {}) { return _f().deviceTrailOf(sym, tf, opts) }
 export function lakePending(sym, tf, opts = {}) { return _f().lakePending(sym, tf, opts) }
