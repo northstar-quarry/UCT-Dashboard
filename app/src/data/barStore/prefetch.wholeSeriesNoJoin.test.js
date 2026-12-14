@@ -8,6 +8,7 @@
 //   J2 CONTROL the same copy unstated: it still waits (the 12-09 rule: a short copy commits only on the proof)
 //   J3 (red first) a short FULL answer stating its oldest row: reported at once, the lake's load still out
 //   J4 CONTROL the same answer unstated: still waits (the pair is what shows the wait was the lake's: same server, same lake)
+//   J5 (red first) a depth-only view: the lake load of a copy proved whole is not even begun · J5c CONTROL unstated: it is
 // (2026-12-14) THE PROOF SURVIVES AN ANSWER THAT STATES NOTHING (reducer `wholeFrom`): a cold name's first full page never
 // carries `series_from` (bars `_stamp_series_from`: only after a recorded deep fetch), and it wiped the device's statement
 //   S1 (red first) a device copy stated whole, then a full answer with no `series_from`: still proved whole
@@ -113,6 +114,25 @@ describe('a copy proved the whole series never waits on the lake (2026-12-14)', 
     expect(w.store.peek(w.key)?.bars.length, 'NON-VACUITY: the answer is held').toBe(14)
     expect(w.pf.holdsWholeSeries('NEWB', '5', RTH)).toBe(false)
     expect(r.out).toBe('PENDING')
+    w.store.dispose?.()
+  })
+  // (a view its first page would cover, `_depthOnly`: the lake's load begins only for rows short of it, and not for a copy proved
+  // whole, which it could not add to)
+  const depthOnly = async (seriesFrom) => {
+    const w = boot({ device: fakeDevice(seriesFrom) })
+    w.pf.prepareForDisplay('NEWB', '5', { ...RTH, need: 300 }).catch(() => {})
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(w.pf.heldRows('NEWB', '5', { ...RTH, upTo: 300 }), 'NON-VACUITY: short of the view').toBeLessThan(300)
+    return w
+  }
+  it('J5 a depth-only view, the short device copy proved whole: the lake load is never begun', async () => {
+    const w = await depthOnly(FROM)
+    expect(w.olderBars).not.toHaveBeenCalled()
+    w.store.dispose?.()
+  })
+  it('J5c CONTROL the same copy unstated: its lake load begins', async () => {
+    const w = await depthOnly(null)
+    expect(w.olderBars).toHaveBeenCalled()
     w.store.dispose?.()
   })
 })
