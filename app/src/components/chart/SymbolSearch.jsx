@@ -10,6 +10,7 @@ import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, un
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 import { useTypedLocalReport, useTypedExactReport } from './typedLocal'
+import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -245,6 +246,16 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     },
   }), [])
 
+  // ⭐ (2026-12-14, ./typedPace) THE TYPIST'S PACE: every change of the text is noted BEFORE any lane below arms its timer (an
+  // effect runs in declaration order), so each lane's gate (typedGateMs) knows the gap this keystroke closed. A search that
+  // opens starts the text again; the pace measured so far is the device's and is kept.
+  const pacedOpenRef = useRef(false)
+  useEffect(() => {
+    if (!open) { pacedOpenRef.current = false; return }
+    if (!pacedOpenRef.current) { pacedOpenRef.current = true; resetTypedText() }
+    noteTypedText(query)
+  }, [open, query])
+
   // Focus the input once the modal is mounted.
   useEffect(() => {
     if (open && inputRef.current && document.activeElement !== inputRef.current) {
@@ -401,7 +412,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     toldUnderGateRef.current = { gate: g, names: new Set() }
     let exact = false
     try { exact = knownRef.current.has(text) || isKnownTicker(text) === true } catch { exact = false }
-    const t = setTimeout(g.open, originHoldFor(exact))
+    // (./typedPace) on a busy page, longer than the typist's gap: a prefix typed through asks the origin nothing
+    const t = setTimeout(g.open, typedGateMs(originHoldFor(exact)))
     return () => { clearTimeout(t); if (originGateRef.current === g) originGateRef.current = null; g.cancel() }
   }, [query, open, onTypedIntent, onTypedCandidates])
   // (2026-12-11) THE RESULT ROWS' LOGOS ONCE THE TEXT HAS HELD: LOGO_HOLD_MS after the text (or its result list) last changed,
@@ -446,7 +458,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (!now && onTypedCandidates && hasLongerCompletion(text) === true) return undefined
     // Once per text: a re-run for another reason (the breadth catalogue landing) is not new intent.
     if (lastIntentRef.current === target) return undefined
-    const delay = !now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0)
+    // ⭐ (2026-12-14, ./typedPace) ...and on a busy page with a slow typist, never before the text outlasted the typist's gap:
+    // a prefix that IS a ticker (G, GL on the way to GLD) was told at once and started its warm, its linked charts' reads
+    // and its daily prepare in front of the next key. typedGateMs is the delay itself everywhere else.
+    const delay = typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
@@ -524,7 +539,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       lastCandGateRef.current = g
       if (g && toldUnderGateRef.current.gate === g) for (const x of list) toldUnderGateRef.current.names.add(toldName(x, breadthAllRef.current))
       try { onTypedCandidates(list, { originGate: g ? g.promise : null }) } catch { /* a warm never breaks search */ }
-    }, TYPED_CANDIDATES_DEBOUNCE_MS)
+    }, typedGateMs(TYPED_CANDIDATES_DEBOUNCE_MS))   // (./typedPace: longer than a slow typist's gap on a busy page)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedCandidates, breadthAll, sym])
   // ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once (it withdraws the typed names it gave
