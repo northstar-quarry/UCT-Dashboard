@@ -479,6 +479,11 @@ _add(PAID,
      "/api/transcripts/{symbol}",
      # the options-flow family
      "/api/gex/compare", "/api/oi-snapshot/lookup", "/api/oi-snapshot/history",
+     # (2026-12-14) the as-of twin of /lookup (#5072): the same per-contract OI read from
+     # the paid options feed's snapshots, so the same family. Its one caller, the alert
+     # receipt, reads the WORKER directly over WORKER_INTERNAL_URL, which mounts this
+     # router without the gate; on web (router + flow proxy) it is gated like /lookup.
+     "/api/oi-snapshot/lookup-asof",
      "/api/live/alerts/recent", "/api/live/alerts/history",
      # Live Flow (PARTNER router + the SSE router). auto-push-config,
      # dormant-status and worker-history are PAID, not admin: LiveFlowMassive
