@@ -177,6 +177,12 @@ class DayData:
         self.stats = stats
 
 
+# The first session whose vendor file carries the night session's minutes (read_day).
+NIGHT_ROWS_FROM = "2026-12-07"
+_BAD_PRINTS = json.loads((Path(__file__).resolve().parent / "bad_prints.json").read_text(encoding="utf-8"))
+NIGHT_DAYS = frozenset(_BAD_PRINTS["night_rows"])
+
+
 def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
              foreign_rows: str = "error") -> DayData:
     import pyarrow as pa
@@ -194,7 +200,8 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     if nulls:
         raise BuildError(f"{path}: null values {nulls}")
     stats = {"rows_in_file": tb.num_rows, "rows": 0, "symbols": 0, "out_of_order_rows": 0,
-             "duplicate_rows": 0, "foreign_rows": 0, "outside_0400_2000": 0, "unnamed_rows": 0}
+             "duplicate_rows": 0, "foreign_rows": 0, "outside_0400_2000": 0, "unnamed_rows": 0, "night_rows": 0,
+             "bad_prints": 0}
     # The vendor file occasionally carries rows with NO ticker (2006-08-31: nine, all zero price and
     # volume). A bar nobody can ask for is not data: left out and counted, never a reason to stop.
     import pyarrow.compute as pcmp
@@ -229,6 +236,22 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     t = ws // 1_000_000_000
     ctx = bucketing.day_context(bucketing.to_ymd(day))
     foreign = (t < ctx.mid0) | (t >= ctx.mid1)
+    # THE NIGHT SESSION IS LEFT OUT (2026-12-10). From the session of 2026-12-07 the vendor's file carries the night's
+    # trading too. Its trading day rolls at 20:00 ET (api/services/overnight_session.py, which a job exported with this
+    # folder alone cannot import; a test holds the two together): 20:00-24:00 of the evening before and 00:00-04:00 of
+    # the day are this day's night, and 20:00-24:00 of the day is the next one's. The lake holds 04:00-20:00, the hours
+    # the charts and the server's own bars draw, so all three are dropped and counted. Any OTHER row of another date
+    # still stops the build below (a file of the wrong day). Earlier days are read exactly as they were built.
+    if day >= NIGHT_ROWS_FROM:
+        night = (t >= ctx.mid0 - 4 * 3600) & (t < ctx.mid0)
+        mod = bucketing.et_minute_of_day(t, day)
+        night |= ~foreign & ((mod < 240) | (mod >= 1200))
+        if keep is not None:
+            night &= keep
+        stats["night_rows"] = int(night.sum())
+        if stats["night_rows"]:
+            foreign &= ~night
+            keep = ~night if keep is None else (keep & ~night)
     if keep is not None:
         foreign &= keep
     n_foreign = int(foreign.sum())
@@ -280,7 +303,48 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     mod = bucketing.et_minute_of_day(t, day)
     stats.update(rows=int(sym.size), symbols=len(names),
                  outside_0400_2000=int(((mod < 240) | (mod >= 1200)).sum()))
-    return DayData(day, names, offs, dense, cols, stats)
+    dd = DayData(day, names, offs, dense, cols, stats)
+    fixes = bad_prints(day)
+    stats["bad_prints"] = _keep_to_good_prints(dd, fixes)
+    if symbols is None:
+        # ⛔ THE FILE MUST BE THE ONE THE LIST WAS MADE FROM. A listed minute that is not as listed, or a listed day without
+        # its night rows, means the vendor rewrote the file: somebody looks before it goes into the lake.
+        if stats["bad_prints"] != len(fixes):
+            raise BuildError(f"{path}: {stats['bad_prints']} of the {len(fixes)} bad prints listed for {day} are as listed "
+                             f"(bad_prints.json): the vendor has rewritten the file. Check the list against it")
+        if day in NIGHT_DAYS and not stats["night_rows"]:
+            raise BuildError(f"{path}: no night-session rows on {day}: the vendor has rewritten the file")
+    return dd
+
+
+def bad_prints(day: str) -> list:
+    """The day's minutes whose high or low is a print out of place (bad_prints.json, beside this file)."""
+    return _BAD_PRINTS["days"].get(day) or []
+
+
+def _keep_to_good_prints(dd: DayData, fixes: list) -> int:
+    """Pull the listed minutes' high and low back to the good ones, before any longer bar is made of them. Open,
+    close, volume and count stay. ONLY a minute that is exactly as listed; any other stays as it is. Returns how many
+    were changed."""
+    micro = lambda x: int(round(x * piece.WORK_SCALE))                                           # noqa: E731
+    at = {nm: i for i, nm in enumerate(dd.names)}
+    c, n = dd.cols, 0
+    for name, ts, ohlc, high, low in fixes:
+        i = at.get(name)
+        if i is None:
+            continue
+        a, b = int(dd.offs[i]), int(dd.offs[i + 1])
+        k = a + int(np.searchsorted(c["t"][a:b], ts))
+        if k >= b or int(c["t"][k]) != ts or [int(c[x][k]) for x in "ohlc"] != [micro(x) for x in ohlc]:
+            continue
+        o, cl = int(c["o"][k]), int(c["c"][k])
+        if not (micro(low) <= min(o, cl) and max(o, cl) <= micro(high)):
+            raise BuildError(f"bad_prints.json: a {dd.day} entry leaves the open or the close out")
+        if n == 0:
+            c["h"], c["l"] = c["h"].copy(), c["l"].copy()
+        c["h"][k], c["l"][k] = micro(high), micro(low)
+        n += 1
+    return n
 
 
 def aggregate(dd: DayData, series: str) -> Tuple[np.ndarray, np.ndarray]:
@@ -366,7 +430,7 @@ class Builder:
             "bytes_written": 0, "series": {s: {"pieces": 0, "bars": 0, "bytes": 0} for s in SERIES},
             "flush_seconds": 0.0, "anomalies": {"out_of_order_rows": 0, "duplicate_rows": 0,
                                                 "foreign_rows": 0, "outside_0400_2000": 0,
-                                                "unnamed_rows": 0},
+                                                "unnamed_rows": 0, "night_rows": 0, "bad_prints": 0},
             "uncovered_calendar_days": [],
         }
 
