@@ -442,7 +442,23 @@ def with_drawing_cap_note(reply: Any, source: Any) -> str:
         return text if said_n else (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
     if said_n and re.search(r"\b" + re.escape(cap[2]) + r"\b", text):
         return text
-    return (text.rstrip() + " " + DRAWING_CAP_INPUT_NOTE.format(n=cap[0], noun=cap[1], setting=cap[2])).strip()
+    # ⭐ (2026-12-14, set d drawing_set-D002/D004/D006) the reply that already says the cap in its own words ("keeps the
+    # newest 3 boxes") is not told it again in the door's words
+    if said_n and _CAP_SAID.search(text):
+        return text
+    # ⭐ (2026-12-14, set d volume-D003) the member reads the setting's LABEL in the panel, never its code name
+    label = _input_label(str(source or ""), cap[2]) or cap[2]
+    return (text.rstrip() + " " + DRAWING_CAP_INPUT_NOTE.format(n=cap[0], noun=cap[1], setting=label)).strip()
+
+
+#: a reply that speaks of a cap already: "the newest 3", "latest 50", "keeps 20", "most recent 10"
+_CAP_SAID = re.compile(r"\b(?:newest|latest|most\s+recent|keeps?|kept|last)\b", re.I)
+
+
+def _input_label(code: str, setting: str) -> Optional[str]:
+    m = re.search(r"\b" + re.escape(setting) + r"\s*:\s*\{([^{}]*)\}", code)
+    lab = re.search(r"\b(?:label|title|name)\s*:\s*(['\"`])((?:(?!\1).){1,60})\1", m.group(1)) if m else None
+    return lab.group(2).strip() if lab else None
 
 
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
@@ -1956,7 +1972,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["legend"] = True
                 said = _sc.said_with_line(said, legend, REPLY_MAX_CHARS)
             if not prior:
-                chosen = reply_voice.settings_line(source, message, reply, "js")
+                chosen = reply_voice.settings_line(source, message, reply, "js", turns)
                 if chosen:
                     trace["js"]["settings_said"] = True
                     said = _sc.said_with_line(said, chosen, REPLY_MAX_CHARS)

@@ -1140,7 +1140,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             trace["script"]["legend"] = True
             said = said_with_line(said, legend)
         if not prior:
-            chosen = reply_voice.settings_line(pine, message, reply, "pine")
+            chosen = reply_voice.settings_line(pine, message, reply, "pine", turns)
             if chosen:
                 trace["script"]["settings_said"] = True
                 said = said_with_line(said, chosen)

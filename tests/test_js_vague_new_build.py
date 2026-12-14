@@ -113,3 +113,4 @@ def test_CONTROL_THE_TURN_a_settled_ask_ships_on_the_first_call(model):
 ])
 def test_a_choice_question_using_should_I_is_not_a_yes_no_offer(text, yes_no):
     assert sjs.offers_yes_no(text) is yes_no
+

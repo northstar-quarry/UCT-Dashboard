@@ -453,21 +453,30 @@ def _num_in(n: str, text: str) -> bool:
         v = float(n)
     except ValueError:
         return False
+    # ⭐ (2026-12-14, set d multi_timeframe-D006 / relative_strength-D002) a member's "-1" or "minus 2" is the same number
+    # as a setting's -1: compared by size, so a signed default is never listed as a number the assistant chose
     for m in re.finditer(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w])", text or ""):
         try:
-            if float(m.group(1)) == v:
+            if abs(float(m.group(1))) == abs(v):
                 return True
         except ValueError:
             continue
     return False
 
 
-def unstated_settings(source: Any, message: Any, reply: Any, lane: str = "pine") -> List[str]:
-    """The numeric settings of a build ("Breakout lookback 20") whose default the member's words do not give and the
-    reply does not say, in script order (at most four)."""
+def member_words(turns: Any) -> str:
+    """⭐ (2026-12-14, set d state_machine-D006) everything the member wrote in the conversation's recent turns: a first
+    build after a question ("ok, the first one") carries the numbers the member gave a turn earlier."""
+    return " ".join(t["text"] for t in (turns or []) if isinstance(t, dict) and t.get("role") == "member"
+                    and isinstance(t.get("text"), str))
+
+
+def unstated_settings(source: Any, message: Any, reply: Any, lane: str = "pine", turns: Any = None) -> List[str]:
+    """The numeric settings of a build ("Breakout lookback 20") whose default the member's words (this message and the
+    member's earlier turns) do not give and the reply does not say, in script order (at most four)."""
     if not isinstance(source, str):
         return []
-    said = f"{message or ''} {reply or ''}"
+    said = f"{message or ''} {member_words(turns)} {reply or ''}"
     out: List[str] = []
     if lane == "pine":
         found = [(m.group(2) or "", m.group(1)) for m in _PINE_INPUT.finditer(source)]
@@ -485,10 +494,10 @@ def unstated_settings(source: Any, message: Any, reply: Any, lane: str = "pine")
     return out
 
 
-def settings_line(source: Any, message: Any, reply: Any, lane: str = "pine") -> str:
+def settings_line(source: Any, message: Any, reply: Any, lane: str = "pine", turns: Any = None) -> str:
     """"Numbers I chose, all changeable in the indicator's settings: <title> <value>, ..." for a first build whose
     reply left them unsaid, else ""."""
-    items = unstated_settings(source, message, reply, lane)
+    items = unstated_settings(source, message, reply, lane, turns)
     if not items:
         return ""
     return "Numbers I chose, all changeable in the indicator's settings: " + ", ".join(items) + "."
