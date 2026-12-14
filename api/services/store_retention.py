@@ -88,6 +88,9 @@ REGISTRY: tuple[Retention, ...] = (
               sweeps=("api.services.workspace_doc_store:prune_versions",
                       "api.services.artifact_versions:_prune"),
               path="api.services.workspace_doc_store:_DB_PATH"),
+    Retention("breadth_custom_metrics", "breadth_custom_metrics.db", MEMBER,
+              "kept indefinitely; a metric leaves only when its owner deletes it",
+              path="api.services.breadth_custom:_metrics_db_path"),
     Retention("watchlist_entity_keys", "watchlist_entity_keys.db", MEMBER,
               "Entity Master UC-2: one row per watchlist item ever keyed (item -> entity), "
               "written once and kept; never swept, and a member's item delete leaves it inert",

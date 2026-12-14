@@ -99,6 +99,9 @@ STORES: tuple[Store, ...] = (
     # TERM-021: the versioned workspace document. Registered the day it was built, so its
     # backup exists the night it is armed; until then the file is absent and reported so.
     Store("workspace_docs", CLASS_MEMBER, "api.services.workspace_doc_store", "_DB_PATH"),
+    # Custom breadth metrics (incident 2026-12-12): each member's own metric definitions. They lived inside the
+    # rebuildable minute store, which lost its header at a deploy, with no off-box copy; now their own store.
+    Store("breadth_custom_metrics", CLASS_MEMBER, "api.services.breadth_custom", "_metrics_db_path"),
     Store("modelbook", CLASS_CURATED, "api.services.modelbook_service", "_DB_PATH"),
     Store("education", CLASS_CURATED, "api.services.education_service", "_DB_PATH"),
     Store("desk", CLASS_CURATED, "api.services.desk_store", "_DB_PATH"),

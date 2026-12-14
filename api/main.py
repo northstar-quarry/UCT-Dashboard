@@ -5243,6 +5243,18 @@ async def lifespan(app: FastAPI):
         await _web_follower.shutdown()
         return
 
+    # Custom breadth stores (incident 2026-12-12: breadth_custom.db lost its header at a deploy's container swap). If
+    # SQLite says either store is not a database, it is MOVED (never deleted) into <stem>.unreadable.<UTC>/, the
+    # members' metric rows are recovered from it in a background thread, and a fresh store opens. Healthy: one
+    # read-only open each. See api/services/breadth_custom_recover.py.
+    try:
+        from api.services import breadth_custom as _bc_boot
+        _bcr = _bc_boot.repair_at_boot()
+        if any(v["quarantined"] or v["resumed"] for v in _bcr.values()):
+            print(f"[startup] custom breadth store repair: {_bcr}")
+    except Exception as e:  # noqa: BLE001 - the on-open repair still runs
+        print(f"[startup] custom breadth store repair check failed (non-fatal): {type(e).__name__}: {e}")
+
     # ⚡ The background lane (2026-11-17). For ~15 min after every restart the site answered ~10x
     # slower: a dozen member-invisible sweeps (weekly purge, off-grid sweep, audits, breadth heal and
     # verify, split heal) ran at once and starved every request of the interpreter. Lane users wait
@@ -12299,6 +12311,15 @@ async def lifespan(app: FastAPI):
         print(f"[shutdown] discord-render V2 stop failed (non-fatal): {e}")
     if _scheduler is not None:
         _scheduler.shutdown(wait=False)
+    # Custom breadth stores (incident 2026-12-12): after the sampler's scheduler stops, refuse new connections and
+    # TRUNCATE-checkpoint both stores, so the last close in this dying container has nothing to write into the main
+    # file while the volume is handed to the new one. See breadth_custom.shutdown.
+    try:
+        import asyncio as _bc_aio
+        from api.services import breadth_custom as _bc_stop
+        print(f"[shutdown] custom breadth stores checkpointed: {await _bc_aio.to_thread(_bc_stop.shutdown, 3.0)}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[shutdown] custom breadth checkpoint failed (non-fatal): {type(e).__name__}")
     # The cold-preload pool's idle workers would otherwise hold api/serve_dual.py's bounded exit join for
     # its whole 5 s on every swap (measured 2026-11-22). Never fatal: the join bounds them either way.
     try:
@@ -12491,6 +12512,10 @@ from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noq
 app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# A custom-breadth store that cannot be used right now (damaged, being repaired, shutting down) answers 503 with a
+# rate-limited log line, never an ASGI traceback (incident 2026-12-12).
+from api.services import breadth_custom_recover as _bc_recover  # noqa: E402
+app.add_exception_handler(_bc_recover.StoreUnavailable, _bc_recover.unavailable_response)
 
 
 @app.get("/api/maintenance")

@@ -40,6 +40,7 @@ from typing import Optional
 import numpy as np
 
 from api.services import breadth_custom_levels as bcl
+from api.services import breadth_custom_recover as _recover
 
 _log = logging.getLogger(__name__)
 
@@ -96,12 +97,53 @@ def _db_path() -> str:
     return str(local)
 
 
+#: (incident 2026-12-12) the members' metric definitions live in their OWN small store beside the rebuildable one, so a
+#: damaged minute store can never take them with it, and `store_backup` copies them off-box nightly.
+METRICS_DB_NAME = "breadth_custom_metrics.db"
+StoreUnavailable = _recover.StoreUnavailable
+
+
+def _metrics_db_path() -> str:
+    """The metrics store: always beside the minute store (one path authority, `_db_path`)."""
+    return str(Path(_db_path()).with_name(METRICS_DB_NAME))
+
+
+def _open(path: str) -> sqlite3.Connection:
+    c = sqlite3.connect(path, timeout=5, factory=_recover.GuardedConnection)
+    try:
+        _recover.no_checkpoint_on_close(c)       # a close never deletes the -wal nor writes the main file
+        c.execute("PRAGMA journal_mode=WAL")     # the first statement: it reads the header
+        c.execute("PRAGMA synchronous=NORMAL")
+        c.execute("PRAGMA busy_timeout=3000")
+    except BaseException:
+        c.close()
+        raise
+    return c
+
+
+def _open_repairing(path: str, apply) -> sqlite3.Connection:
+    """Open a store; when SQLite says it is not a database, quarantine it (never delete), recover from it in the
+    background, and open a fresh one. Anything still unusable is StoreUnavailable (a 503, not a traceback)."""
+    if _recover.closing():
+        raise StoreUnavailable("shutting down")
+    try:
+        return _open(path)
+    except sqlite3.DatabaseError as e:
+        if not _recover.is_not_a_database(e):
+            raise StoreUnavailable(str(e)) from e
+    try:
+        _recover.repair(path, apply)
+    except OSError as e:
+        raise StoreUnavailable(f"repair failed: {type(e).__name__}: {e}") from e
+    try:
+        return _open(path)
+    except sqlite3.DatabaseError as e:
+        raise StoreUnavailable(str(e)) from e
+
+
 def _conn() -> sqlite3.Connection:
     global _schema_ready
-    c = sqlite3.connect(_db_path(), timeout=5)
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA synchronous=NORMAL")
-    c.execute("PRAGMA busy_timeout=3000")
+    c = _open_repairing(_db_path(), _apply_recovered_from_minutes)
     if not _schema_ready:
         c.execute("""CREATE TABLE IF NOT EXISTS frame (
                        session_date TEXT NOT NULL, as_of INTEGER NOT NULL, fp TEXT NOT NULL, blob BLOB NOT NULL,
@@ -109,10 +151,6 @@ def _conn() -> sqlite3.Connection:
         c.execute("""CREATE TABLE IF NOT EXISTS session_levels (
                        session_date TEXT NOT NULL, fp TEXT NOT NULL, tickers TEXT NOT NULL, blob BLOB NOT NULL,
                        PRIMARY KEY (session_date, fp))""")
-        c.execute("""CREATE TABLE IF NOT EXISTS metric (
-                       id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, rule TEXT NOT NULL,
-                       text TEXT, created_at REAL NOT NULL)""")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_metric_owner ON metric(owner, created_at)")
         # the category names a stored levels row's codes stand for (sector / industry), per ticker set
         c.execute("""CREATE TABLE IF NOT EXISTS session_meta (
                        session_date TEXT NOT NULL, fp TEXT NOT NULL, body TEXT NOT NULL,
@@ -122,10 +160,148 @@ def _conn() -> sqlite3.Connection:
     return c
 
 
+_metrics_ready = False
+_migrate_tried_at = [0.0]
+MIGRATE_RETRY_S = 60.0
+
+
+def _mconn() -> sqlite3.Connection:
+    """The members' metric definitions (their own store, `METRICS_DB_NAME`)."""
+    global _metrics_ready
+    c = _open_repairing(_metrics_db_path(), _apply_recovered_metrics)
+    if not _metrics_ready:
+        c.execute("""CREATE TABLE IF NOT EXISTS metric (
+                       id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, rule TEXT NOT NULL,
+                       text TEXT, created_at REAL NOT NULL)""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_metric_owner ON metric(owner, created_at)")
+        c.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        c.commit()
+        if _migrate_metrics(c):
+            _metrics_ready = True
+    return c
+
+
+def _migration(c) -> Optional[dict]:
+    r = c.execute("SELECT body FROM meta WHERE key='migrated'").fetchone()
+    return json.loads(r[0]) if r else None
+
+
+def _migrate_metrics(mc) -> bool:
+    """Once: copy the metric rows an older build kept inside the minute store into the metrics store. The old table
+    is left as it was (a rollback still reads it). True once settled; False to try again later."""
+    if _migration(mc) is not None:
+        return True
+    now = time.time()
+    if now - _migrate_tried_at[0] < MIGRATE_RETRY_S:
+        return False
+    _migrate_tried_at[0] = now
+    rows: list = []
+    source = "none"
+    if _recover.quarantined_sets(_metrics_db_path()):
+        # a fresh metrics store after its own repair: the move happened long ago, and the old minute-store table
+        # (kept for a rollback) is stale; the quarantined metrics set is what its recovery reads
+        source = "metrics-store-repaired"
+    try:
+        if source == "none" and os.path.exists(_db_path()):
+            with _conn() as c:                   # an unreadable store is repaired first (its rows come back that way)
+                if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metric'").fetchone():
+                    rows = c.execute("SELECT id, owner, name, rule, text, created_at FROM metric").fetchall()
+                    source = "minute-store"
+    except sqlite3.DatabaseError as e:
+        _recover.note_unavailable("metrics-migration", e)
+        return False
+    mc.executemany("INSERT OR IGNORE INTO metric VALUES (?,?,?,?,?,?)", rows)
+    mc.execute("INSERT OR REPLACE INTO meta VALUES ('migrated', ?)",
+               (json.dumps({"at": now, "rows": len(rows), "source": source}),))
+    mc.commit()
+    if rows:
+        _log.warning("[breadth-custom] moved %d metric rows into %s", len(rows), METRICS_DB_NAME)
+    return True
+
+
+def _insert_recovered(rows: list) -> dict:
+    with _lock, _mconn() as c:
+        before = c.total_changes
+        c.executemany("INSERT OR IGNORE INTO metric VALUES (?,?,?,?,?,?)", rows)
+        c.commit()
+        inserted = c.total_changes - before
+    return {"inserted": inserted, "already_present": len(rows) - inserted}
+
+
+def _requeue_history() -> int:
+    """Every saved metric's history, queued again (the history queue lived in the store that was replaced)."""
+    from api.services import breadth_custom_daily as bcd
+    n = 0
+    for rule in all_rules().values():
+        try:
+            n += bcd.request_history(rule).get("state") == "queued"
+        except Exception:                        # noqa: BLE001 - one rule never stops the rest
+            continue
+    return n
+
+
+def _apply_recovered_from_minutes(rows: list, report: dict) -> dict:
+    """A quarantined MINUTE store: its metric rows are the members' only while they had not moved yet. Once moved, the
+    old table there is a stale copy, and re-inserting it would bring back metrics a member has since deleted."""
+    out: dict = {}
+    with _mconn() as c:
+        moved = _migration(c) or {}
+    if rows and moved.get("source") == "minute-store":
+        out.update(inserted=0, already_present=0,
+                   skipped="the metric rows had already moved to " + METRICS_DB_NAME + "; the old copy is stale")
+    elif rows:
+        out.update(_insert_recovered(rows))
+    with _conn():                                # the fresh store, schema as the code defines it
+        pass
+    out["history_requeued"] = _requeue_history()
+    return out
+
+
+def _apply_recovered_metrics(rows: list, report: dict) -> dict:
+    """A quarantined METRICS store: it was the live copy, so every row it gives back goes in."""
+    out = _insert_recovered(rows) if rows else {"inserted": 0, "already_present": 0}
+    out["history_requeued"] = _requeue_history()
+    return out
+
+
+def repair_at_boot(wait: bool = False) -> dict:
+    """Web boot (api/main.py, the leader): repair either store if SQLite says it is not a database, and finish any
+    earlier recovery a deploy cut short. Cheap when both are healthy (one read-only open each)."""
+    return {"minutes": _recover.repair_at_boot(_db_path(), _apply_recovered_from_minutes, wait=wait),
+            "metrics": _recover.repair_at_boot(_metrics_db_path(), _apply_recovered_metrics, wait=wait)}
+
+
+def shutdown(timeout: float = 5.0) -> dict:
+    """Web lifespan shutdown: refuse new connections, then a TRUNCATE checkpoint of both stores, so the last close in
+    a dying container has nothing left to write into the main file while the volume is handed over."""
+    _recover.set_closing(True)
+    out: dict = {}
+    got = _lock.acquire(timeout=timeout)         # a writer mid-transaction finishes first
+    try:
+        for name, p in (("minutes", _db_path()), ("metrics", _metrics_db_path())):
+            if not os.path.exists(p):
+                continue
+            try:
+                c = _recover.no_checkpoint_on_close(sqlite3.connect(p, timeout=timeout))
+                try:
+                    out[name] = tuple(c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() or ())
+                finally:
+                    c.close()
+            except sqlite3.Error as e:
+                out[name] = type(e).__name__
+    finally:
+        if got:
+            _lock.release()
+    return out
+
+
 def reset() -> None:
-    """Tests: forget the schema flag and every in-memory cache."""
-    global _schema_ready
+    """Tests: forget the schema flags, the shutdown latch and every in-memory cache."""
+    global _schema_ready, _metrics_ready
     _schema_ready = False
+    _metrics_ready = False
+    _migrate_tried_at[0] = 0.0
+    _recover.set_closing(False)
     _frames_cache.clear()
     _path_cache.clear()
     _last_frame_at.clear()
@@ -403,6 +579,9 @@ def record_frame(session_date: str, frame: dict, levels: dict, now: Optional[flo
             c.commit()
         _last_frame_at[session_date] = ts
         return True
+    except StoreUnavailable as e:                # damaged / repairing / shutting down: one line per few minutes
+        _recover.note_unavailable("record_frame", e)
+        return False
     except Exception as e:                       # noqa: BLE001 - the live read is the product; this records it
         _log.warning("[breadth_custom] record_frame failed: %s", e)
         return False
@@ -1936,7 +2115,7 @@ def all_rules() -> dict:
     """{rule_key: rule} over every member's saved metrics, deduplicated (the tip evaluates each once)."""
     out: dict = {}
     try:
-        with _conn() as c:
+        with _mconn() as c:
             for (rule,) in c.execute("SELECT DISTINCT rule FROM metric LIMIT ?", (TIP_RULES_MAX,)):
                 try:
                     r = json.loads(rule)
@@ -2657,7 +2836,7 @@ def _col_names(mine: Optional[dict]) -> dict:
 
 
 def list_metrics(owner: str) -> list:
-    with _conn() as c:
+    with _mconn() as c:
         rows = c.execute("SELECT id, name, rule, text, created_at FROM metric WHERE owner=? ORDER BY created_at",
                          (owner,)).fetchall()
     names = {f"custom:{mid}": name for mid, name, *_ in rows}
@@ -2680,7 +2859,7 @@ def get_metric(owner: str, mid: str) -> Optional[dict]:
 def save_metric(owner: str, name: str, rule: dict, text: Optional[str] = None) -> dict:
     rule = validate(rule)
     name = " ".join((name or "").split())[:40] or "Custom metric"
-    with _lock, _conn() as c:
+    with _lock, _mconn() as c:
         n = c.execute("SELECT COUNT(*) FROM metric WHERE owner=?", (owner,)).fetchone()[0]
         if n >= MAX_METRICS_PER_MEMBER:
             raise RuleError(f"You can keep up to {MAX_METRICS_PER_MEMBER} custom metrics. Delete one first.")
@@ -2695,7 +2874,7 @@ def update_metric(owner: str, mid: str, name: str, rule: dict, text: Optional[st
     """Edit a metric in place (same id, so a chart showing it stays connected). None if it is not the member's."""
     rule = validate(rule)
     name = " ".join((name or "").split())[:40] or "Custom metric"
-    with _lock, _conn() as c:
+    with _lock, _mconn() as c:
         n = c.execute("UPDATE metric SET name=?, rule=?, text=? WHERE owner=? AND id=?",
                       (name, json.dumps(rule, sort_keys=True), (text or "")[:MAX_TEXT], owner, mid)).rowcount
         c.commit()
@@ -2703,7 +2882,7 @@ def update_metric(owner: str, mid: str, name: str, rule: dict, text: Optional[st
 
 
 def delete_metric(owner: str, mid: str) -> bool:
-    with _lock, _conn() as c:
+    with _lock, _mconn() as c:
         n = c.execute("DELETE FROM metric WHERE owner=? AND id=?", (owner, mid)).rowcount
         c.commit()
     return n > 0
