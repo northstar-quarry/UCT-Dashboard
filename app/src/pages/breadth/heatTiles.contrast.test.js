@@ -1,7 +1,7 @@
 // app/src/pages/breadth/heatTiles.contrast.test.js
 //
 // RAIL: the Breadth treemap's tiles follow the member's theme AND stay readable. For every one
-// of the 21 app themes (dark, oled, light + the 18 catalog themes, derived — never typed — from
+// of the 57 app themes (dark, oled, light + the 18 catalog themes, derived — never typed — from
 // tokens.css + styles/appThemes.js by the terminal contrast rail's own reader), every tier's
 // tile is built by the SAME function TreemapView calls (heatTileInks) from that theme's resolved
 // tokens, and its label and value text must clear WCAG AA 4.5:1 on the tile.
@@ -49,11 +49,11 @@ const ROWS = Object.entries(THEMES).flatMap(([theme, vars]) => {
   return [...TIERS, ''].map((tier) => ({ theme, tier: tier || 'none', i, ...heatTileInks(tier, i) }))
 })
 
-describe('Breadth treemap tiles — theme-following, readable in all 21 themes', () => {
+describe('Breadth treemap tiles — theme-following, readable in all 57 themes', () => {
   it('measures every theme and every tier (non-vacuity)', () => {
     expect(Object.keys(THEMES)).toHaveLength(3 + APP_THEMES.length)
-    expect(APP_THEMES.length).toBe(18)
-    expect(ROWS).toHaveLength(21 * 8)
+    expect(APP_THEMES.length).toBe(54)   // 18 hand-tuned + 36 built from the UCT Chart Themes (2026-12-14)
+    expect(ROWS).toHaveLength(57 * 8)
     expect(TIERS).toEqual(['g3', 'g2', 'g1', 'a', 'r1', 'r2', 'r3'])
   })
 

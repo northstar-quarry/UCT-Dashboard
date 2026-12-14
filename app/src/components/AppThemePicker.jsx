@@ -76,8 +76,8 @@ export default function AppThemePicker({ value, onChange }) {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return APP_THEMES.filter(t =>
-      (family === 'all' || t.family === family) &&
-      (!q || t.name.toLowerCase().includes(q) || t.family.includes(q))
+      (family === 'all' || t.group === family) &&
+      (!q || t.name.toLowerCase().includes(q) || t.group.includes(q) || t.family.includes(q))
     )
   }, [family, query])
 
@@ -130,7 +130,7 @@ export default function AppThemePicker({ value, onChange }) {
                   <ThemeMock theme={theme} />
                   <span className={styles.themeMeta}>
                     <span className={styles.themeName}>{theme.name}</span>
-                    <span className={styles.themeTag}>{on ? <><span className={styles.tagCheck} aria-hidden="true">✓</span>In use</> : theme.family}</span>
+                    <span className={styles.themeTag}>{on ? <><span className={styles.tagCheck} aria-hidden="true">✓</span>In use</> : theme.group}</span>
                   </span>
                 </button>
               )

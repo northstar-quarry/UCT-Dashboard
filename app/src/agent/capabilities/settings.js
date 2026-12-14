@@ -18,6 +18,9 @@ import { prefWriteFailed, readsBack } from '../prefFailure'
 // The base themes AppThemePicker offers (plain data-theme values) + the UCT catalog.
 const BASE_THEMES = [{ value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
 const THEME_IDS = [...BASE_THEMES.map(t => t.value), ...APP_THEMES.map(t => t.id).filter(id => !['dark', 'oled', 'light'].includes(id))]
+// Themes whose id is NOT their name lowercased with hyphens — the only ones the hint must spell out.
+const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const THEME_ID_EXCEPTIONS = APP_THEMES.filter(t => slugOf(t.name) !== t.id).map(t => `${t.name} = ${t.id}`).join(', ')
 const themeValue = (id) => (BASE_THEMES.some(t => t.value === id) ? id : uctThemeValue(id))
 export function themeLabel(v) {
   const base = BASE_THEMES.find(t => t.value === v)
@@ -116,7 +119,7 @@ export function registerSettingsCapabilities() {
     surfaces: ['charts'],
     target: 'settings',
     summary: 'Change the WHOLE APP\'s color theme (sidebar, panels, pages) — e.g. "switch to dark mode / light mode". Not a chart\'s colors: for one chart use chart.applyTheme.',
-    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's themes: ${APP_THEMES.map(t => `${t.id} (${t.name}, ${t.family})`).join(', ')}. "Dark mode" = dark; "light mode" = light.`,
+    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's ${APP_THEMES.length} themes (the theme enum). A theme's id is its name in lowercase with hyphens (Electric = electric, Warm Charcoal = warm-charcoal), except ${THEME_ID_EXCEPTIONS}. Light ones: ${APP_THEMES.filter(t => t.family === 'light').map(t => t.id).join(', ')}; the rest are dark. Every chart theme has an app theme of the same name. "Dark mode" = dark; "light mode" = light.`,
     args: { type: 'object', properties: { theme: { type: 'string', enum: THEME_IDS } }, required: ['theme'], additionalProperties: false },
     check: (st, { theme }) => (THEME_IDS.includes(theme) ? null : `“${theme}” isn't one of UCT's app themes.`),
     apply: (st, { theme }) => withValues(st, { theme: themeValue(theme) }),

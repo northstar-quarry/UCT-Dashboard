@@ -15,6 +15,8 @@
    OLED Black and Light remain the two always-present base themes and are NOT in
    this catalog — they're plain data-theme values with no inline overrides. */
 
+import { THEME_FAMILIES, CHART_THEMES } from '../components/chart/chartThemeCatalog'
+
 // "#rrggbb" -> "r, g, b"
 function triplet(hex) {
   const h = hex.replace('#', '')
@@ -72,10 +74,9 @@ function light(id, name, p) {
   }
 }
 
-export const APP_THEME_FAMILIES = [
-  { id: 'dark', label: 'Dark' },
-  { id: 'light', label: 'Light' },
-]
+// The picker's filter pills — the same groups as the UCT Chart Themes gallery.
+// A theme's `group` matches one of these ids.
+export const APP_THEME_FAMILIES = THEME_FAMILIES
 
 export const APP_THEMES = [
   // ── Dark (12) — muted, smooth, one accent each ──
@@ -148,6 +149,71 @@ export const APP_THEMES = [
     bg: '#f4faf6', surface: '#e8f3ec', elevated: '#ffffff', hover: '#ddeee3',
     border: '#d0e6d8', borderAccent: '#b8d9c4', accent: '#1f8a4c' }),
 ]
+
+// Hand-tuned themes carry `group` = their family (the picker's filter pills).
+for (const t of APP_THEMES) t.group = t.family
+
+// ── Every UCT Chart Theme is also an app theme (owner 2026-12-14) ──
+// A chart theme the hand-tuned list above doesn't already cover becomes an app theme
+// built from its own canvas color: the page background is the chart canvas, and the
+// surface/border ramp steps from it toward the theme's axis-text color, so a tinted
+// theme (Electric's blue, Ember's red…) keeps its tint in the sidebar, cards and borders.
+// `group` = the chart family (Gradient, Vibrant…); `family` = dark|light (the base
+// data-theme every token the theme doesn't set falls back to). The accent is still the
+// pinned brand gold (owner 2026-08-24); `accent` only colors the picker preview.
+// `fromChart: true` keeps chartThemeToAppTheme from repainting those charts' canvas with
+// this derived surface — the chart theme keeps its own designed background.
+
+// Chart ids already covered: the basics (Graphite = Classic Dark, Obsidian = OLED Black,
+// Light) and the hand-tuned themes whose chart id differs from the app id.
+const CHART_IDS_COVERED = new Set(['graphite', 'obsidian', 'light', 'deep-forest', 'midnight-navy', 'soft-blue', 'cool-gray'])
+
+function rgbOf(hex) { return triplet(hex).split(', ').map(Number) }
+function hexOf(rgb) { return '#' + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('') }
+// a → b by t (0..1), both #rrggbb
+function mixHex(a, b, t) { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)) }
+function luminance(hex) { const [r, g, b] = rgbOf(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
+const isHex6 = (c) => /^#[0-9a-f]{6}$/i.test(c || '')
+
+// WCAG relative luminance (0..1)
+function relLum(hex) {
+  const [r, g, b] = rgbOf(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+// Contrast guard: green/red/muted text was tuned on the hand-made themes above, so a
+// derived background may be no brighter (dark) / no dimmer (light) than they are.
+// Dark: the hover tone (the brightest surface text sits on) stays at or under the
+// hand-tuned maximum (Midnight Navy's #1f2b44 ≈ 0.024). Light: the page stays at least
+// as bright as Cream (#faf7f0 ≈ 0.93). A chart canvas that is already inside keeps its color.
+const DARK_HOVER_MAX = 0.021
+const LIGHT_BG_MIN = 0.93
+
+export function appThemeFromChartTheme(ct) {
+  let bg = ct.bgGradient ? mixHex(ct.bgGradient.top, ct.bgGradient.bottom, 0.5) : ct.bg
+  const lightFam = luminance(bg) > 0.5
+  const ink = isHex6(ct.text) ? ct.text : (lightFam ? '#000000' : '#ffffff')
+  const accent = [ct.ma?.[0], ct.up].find(isHex6) || '#dcbb5e'
+  const base = bg
+  for (let k = 1; k <= 20; k++) {
+    if (lightFam ? relLum(bg) >= LIGHT_BG_MIN : relLum(mixHex(bg, ink, 0.15)) <= DARK_HOVER_MAX) break
+    bg = mixHex(base, lightFam ? '#ffffff' : '#000000', k * 0.05)
+  }
+  const step = (t) => mixHex(bg, ink, t)
+  if (lightFam) {
+    return { ...light(ct.id, ct.name, {
+      bg, surface: step(0.05), elevated: mixHex(bg, '#ffffff', 0.6), hover: step(0.09),
+      border: step(0.14), borderAccent: step(0.24), accent }), group: ct.family, fromChart: true }
+  }
+  return { ...dark(ct.id, ct.name, {
+    bg, surface: step(0.06), elevated: step(0.10), hover: step(0.15),
+    border: step(0.17), borderAccent: step(0.26), accent }), group: ct.family, fromChart: true }
+}
+
+const HAND_TUNED_IDS = new Set(APP_THEMES.map(t => t.id))
+for (const ct of CHART_THEMES) {
+  if (CHART_IDS_COVERED.has(ct.id) || HAND_TUNED_IDS.has(ct.id)) continue
+  APP_THEMES.push(appThemeFromChartTheme(ct))
+}
 
 export const APP_THEME_BY_ID = Object.fromEntries(APP_THEMES.map(t => [t.id, t]))
 
