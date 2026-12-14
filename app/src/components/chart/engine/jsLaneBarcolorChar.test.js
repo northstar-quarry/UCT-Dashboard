@@ -70,3 +70,16 @@ describe('a clear bar colour hides the candle (2026-12-13, set d style_heavy-D00
     if (flat >= 0) expect(css[flat] == null || isNaColour(css[flat]), 'CONTROL: null keeps the candle').toBe(true)
   })
 })
+
+// ⭐ (2026-12-14, set d style_heavy-D006, failing in nearly every run) the rule is TAUGHT where custom candles are: a build
+// that replaces the candles hides the chart's own, or its look cannot be seen
+import __fs from 'fs'
+import __path from 'path'
+describe('the contract teaches custom candles to hide the chart\'s own', () => {
+  it('next to `candles`', () => {
+    const contract = __fs.readFileSync(__path.resolve(globalThis.process.cwd(), '..', 'api/data/script_lane_contract.md'), 'utf8')
+    const at = contract.indexOf('- `candles`: candles of your own')
+    expect(at).toBeGreaterThan(-1)
+    expect(contract.slice(at, at + 700)).toMatch(/HIDE the chart's[\s\S]*type: 'barcolor', color: '#00000000'/)
+  })
+})

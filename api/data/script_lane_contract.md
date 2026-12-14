@@ -82,6 +82,9 @@ More output types, each drawn by the chart:
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back).
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+  Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
+  `hide: { type: 'barcolor', color: '#00000000' }` and return `true` for it on every bar, or the chart's solid candles
+  show through yours and the look you built cannot be seen.
 
 ## Panes: one indicator can draw on the candles AND in panes below
 
