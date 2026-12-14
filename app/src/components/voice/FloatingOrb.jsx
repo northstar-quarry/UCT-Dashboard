@@ -6,6 +6,7 @@ import { useFirstRunSlot, useFirstRunStageHeld } from '../firstRun/firstRunStage
 import { isViewportLockedRoute } from '../firstRun/viewportLockedRoutes'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import AgentPicker from './AgentPicker'
+import { setOrbHidden } from './orbVisibility'
 import CompassOrb from './CompassOrb'
 import VisionAttachButton from './VisionAttachButton'
 import UIcon from '../ui/UIcon'
@@ -416,7 +417,7 @@ export default function FloatingOrb({ context = 'global' }) {
           </button>
         )}
         {!inSession && !minimized && !tucked && <VisionAttachButton />}
-        {!inSession && !minimized && !tucked && <AgentPicker onMinimize={() => setMin(true)} />}
+        {!inSession && !minimized && !tucked && <AgentPicker onMinimize={() => setMin(true)} onHide={() => setOrbHidden(true)} />}
         {inTrainMode && (
           <div className={styles.trainBadge}>Training</div>
         )}

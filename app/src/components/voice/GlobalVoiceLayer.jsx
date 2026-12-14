@@ -7,6 +7,7 @@ import useProactiveVoice from '../../hooks/useProactiveVoice'
 import useChartIndicatorBus from '../../hooks/useChartIndicatorBus'
 import AudioPlayerBar from './AudioPlayerBar'
 import FloatingOrb from './FloatingOrb'
+import { useOrbHidden } from './orbVisibility'
 import TranscriptBubble from './TranscriptBubble'
 import VoiceErrorBanner from './VoiceErrorBanner'
 
@@ -20,6 +21,8 @@ import VoiceErrorBanner from './VoiceErrorBanner'
 function VoiceMounts() {
   const { wakeEnabled, sessionContext } = useVoice()
   const { connect, disconnect } = useRealtimeSession()
+  // "Hide Compass" (its ⋮ menu) takes the orb off the screen until Settings › Compass turns it back on
+  const orbHidden = useOrbHidden()
   usePushToTalkHotkey({ context: 'global' })
   useWakeWord({ enabled: wakeEnabled, onWake: () => connect('global') })
   // P4-A: Compass speaks proactive alerts when the user has opted in
@@ -47,7 +50,7 @@ function VoiceMounts() {
   }, [connect])
   return (
     <>
-      <FloatingOrb context="global" />
+      {!orbHidden && <FloatingOrb context="global" />}
       <TranscriptBubble />
       <VoiceErrorBanner
         onRetry={() => connect(sessionContext || 'global')}
