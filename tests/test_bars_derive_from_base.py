@@ -420,3 +420,123 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
     assert big[0]["plan"] == one[0]["plan"] <= 12, msg
     assert big[0]["hook"] < big[3] / 50, msg            # the derived writes read in batches, never a row at a time
     assert big[1] < 20_000 and one[1] < 500, msg
+
+
+# ---- the hook's cost in production terms (2026-12-14, bars-api dry log: up to 998 ms a call, 164 ms on average) ----
+# bars-api serves from many threads, so the hook's thread waits for the GIL after every point where it gives it up.
+# Python's sqlite3 gives it up around EVERY sqlite3_step: once per statement and once per row fetched. A planner that
+# reads row by row therefore pays one GIL hand-off (up to `sys.getswitchinterval()`, 5 ms) per row and per statement as
+# soon as one other thread is busy: ~30 hand-offs for a 1-row write, hundreds for a day's span. The store below is a
+# realistic size (many tickers, months of extended sessions, the spike repair's keys table); the cost is measured
+# three ways: the GIL hand-offs per call (statements + rows stepped), the time alone, and the time beside a busy thread.
+
+class _Steps:
+    """A connection that counts the sqlite3_step calls made through it (each one releases the GIL)."""
+
+    def __init__(self, c, box):
+        self._c, self._box = c, box
+
+    def execute(self, *a):
+        cur = self._c.execute(*a)
+        self._box["steps"] += 1                       # the execute's own first step
+        return _StepCursor(cur, self._box)
+
+    def __getattr__(self, k):
+        return getattr(self._c, k)
+
+
+class _StepCursor:
+    def __init__(self, cur, box):
+        self._cur, self._box = cur, box
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        self._box["steps"] += len(rows)
+        return rows
+
+    def fetchone(self):
+        r = self._cur.fetchone()
+        self._box["steps"] += 1
+        return r
+
+    def __iter__(self):
+        for r in self._cur:
+            self._box["steps"] += 1
+            yield r
+
+    def __getattr__(self, k):
+        return getattr(self._cur, k)
+
+
+def _bulk_store(syms, days):
+    """Many tickers' 5m and the 15m / 30m / 60m made of it, written straight into the table (a store's own size)."""
+    rows = []
+    for k, sym in enumerate(syms):
+        f5 = [b for j, d in enumerate(days) for b in _extended(d, j + k)]
+        f15 = bars_fetch._resample_derived("15", f5)
+        for tf, bars in (("5", f5), ("15", f15), ("30", bars_fetch._resample_derived("30", f15)),
+                         ("60", bars_fetch._resample_derived("60", f15))):
+            rows += [(sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bars]
+    c = bs._conn()
+    c.executemany("INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)", rows)
+    c.commit()
+    return len(rows)
+
+
+def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
+    import statistics
+    import sys
+    import threading
+    days = _sessions(30)
+    n_store = _bulk_store([f"T{i:02d}" for i in range(40)], days)            # 40 tickers x 30 extended sessions
+    big = [b for k, d in enumerate(_sessions(120)) for b in _extended(d, k)]
+    seed(sq, "BIG", big)                                                     # the written ticker: 120 sessions
+    spike_repair.record_keys("T07", "15", [int(b["t"]) for b in big[:3]], time.time())
+    monkeypatch.setenv(ENV, "dry")
+    box = {"steps": 0}
+    real_plan = bars_fetch.plan_rederive
+
+    def counted(*a, **k):
+        k.setdefault("conn", _Steps(bs._conn(), box))
+        return real_plan(*a, **k)
+    monkeypatch.setattr(bars_fetch, "plan_rederive", counted)
+    bump = {"v": 0}
+
+    def write(rows):
+        bump["v"] += 1                                       # a new volume each time: the write is never a no-op
+        box["steps"] = 0
+        bars_fetch._derive_tally.clear()
+        sq.put_bars("BIG", "5", [{**b, "v": b["v"] + bump["v"]} for b in rows])
+        t = bars_fetch.derive_tally()
+        assert t["calls"] == 1, t
+        return t["ms"], box["steps"]
+
+    one, five_hundred = big[-100:-99], big[-700:-200]       # a finished 5m bucket; 500 rows over three sessions
+    write(one)                                               # warm (statement cache, the one-off checks)
+    alone_1 = [write(one) for _ in range(15)]
+    alone_500 = [write(five_hundred) for _ in range(5)]
+    stop, was = threading.Event(), sys.getswitchinterval()
+
+    def busy():                                              # another serving thread with work to do
+        x = 0
+        while not stop.is_set():
+            for _ in range(2000):
+                x += 1
+    sys.setswitchinterval(0.005)
+    th = threading.Thread(target=busy, daemon=True)
+    th.start()
+    try:
+        busy_1 = [write(one) for _ in range(5)]
+        busy_500 = [write(five_hundred)]
+    finally:
+        stop.set()
+        th.join()
+        sys.setswitchinterval(was)
+    med = lambda xs: statistics.median(m for m, _s in xs)    # noqa: E731
+    msg = (f"[derive-cost] store {n_store + 4 * len(big):,} rows, 41 tickers. 1-row write: {alone_1[0][1]} GIL "
+           f"hand-offs, {med(alone_1):.2f} ms alone, {med(busy_1):.1f} ms beside a busy thread; 500-row write: "
+           f"{alone_500[0][1]} hand-offs, {med(alone_500):.1f} ms alone, {med(busy_500):.1f} ms beside a busy thread")
+    warnings.warn(msg)
+    assert alone_1[0][1] <= 4 and alone_500[0][1] <= 4, "a constant number of steps whatever the write: " + msg
+    assert med(alone_1) <= 5.0 and med(alone_500) <= 50.0, msg
+    assert med(busy_1) <= 40.0 and med(busy_500) <= 150.0, msg
