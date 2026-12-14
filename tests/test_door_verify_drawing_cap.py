@@ -59,11 +59,49 @@ def test_IT_RUNS_a_run_the_cap_refuses_on_the_checks_own_bars_is_a_finding_not_a
 
 
 @quickjs
-def test_CONTROL_drawings_recycled_under_the_cap_are_not_run_again(monkeypatch):
-    asked = _store(monkeypatch)
+def test_CONTROL_drawings_recycled_under_the_cap_are_not_a_finding(monkeypatch):
+    _store(monkeypatch)
     v = dsv.verify_js(RECYCLED, "draw a line at each close", CHART)
     assert v.ran and not [f for f in v.findings if f.code == "runtime-error"], v.findings
-    assert asked == []                                  # 20 alive of 260: no longer run
+
+
+@quickjs
+def test_CONTROL_a_slow_short_run_is_not_run_again_for_a_late_throw(monkeypatch):
+    asked = _store(monkeypatch)
+    monkeypatch.setattr(dsv, "LONGER_RUN_MAX_S", 0.0)
+    v = dsv.verify_js(RECYCLED, "draw a line at each close", CHART)
+    assert v.ran and asked == []                        # 20 alive of 260 and no time for it: no longer run
+
+
+# ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK than the check's 260 bars
+# threw on the member's chart (a step returned an object only after the first 10% gap): the longer run catches it.
+LATE_THROW = """indicator({ name: 'Late throw', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [],
+  outputs: { a: { type: 'step' } },
+  compute(bar) {
+    if (bar.index === 400) bar.state.hit = bar.close
+    return { a: bar.state.hit == null ? null : { value: bar.state.hit, color: '#ff9800' } } } })"""
+NO_THROW = LATE_THROW.replace("{ value: bar.state.hit, color: '#ff9800' }", "bar.state.hit")
+
+
+@quickjs
+def test_IT_RUNS_a_throw_only_on_the_charts_longer_history_is_a_finding(monkeypatch):
+    _store(monkeypatch)
+    v = dsv.verify_js(LATE_THROW, "a floor at a gap", CHART)
+    assert v.ran and [f.code for f in v.findings] == ["runtime-error"], (v.skipped, v.findings)
+    assert "1500 bars" in v.findings[0].sentence and "returned an object" in v.findings[0].sentence
+
+
+@quickjs
+def test_IT_RUNS_a_prelude_refusal_on_the_checks_own_bars_is_a_finding_not_a_skip():
+    v = dsv.verify_js(LATE_THROW.replace("=== 400", "=== 50"), "a floor at a gap", CHART, bars=_bars(260))
+    assert v.ran and [f.code for f in v.findings] == ["runtime-error"], (v.skipped, v.findings)
+
+
+@quickjs
+def test_CONTROL_the_same_program_returning_a_number_is_not(monkeypatch):
+    _store(monkeypatch)
+    v = dsv.verify_js(NO_THROW, "a floor at a gap", CHART)
+    assert v.ran and not [f for f in v.findings if f.code == "runtime-error"], v.findings
 
 
 def test_the_projection_scales_the_drawings_alive_to_the_charts_history():
