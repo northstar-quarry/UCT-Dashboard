@@ -3915,7 +3915,7 @@ def _put_fetched_intraday(ticker: str, tf: str, bars: list) -> int:
     the store lacks but never overwrites a Massive row (different volume basis, and an
     RTH-only FMP series would otherwise replace good bars with its own)."""
     if _last_intraday_fetch_was_fallback():
-        return _sqlite.put_bars(ticker, tf, bars, date_tf=False, on_conflict="ignore")   # MUTANT
+        return _put_bars_bounded(ticker, tf, bars, date_tf=False, on_conflict="ignore")
     return _put_bars_bounded(ticker, tf, bars, date_tf=False)
 
 
@@ -3972,7 +3972,7 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
         newer = [b for _k, b in sorted((kb for kb in keyed if kb[0] > last), key=lambda kb: kb[0])]
         older = [b for _k, b in sorted((kb for kb in keyed if kb[0] < first), key=lambda kb: -kb[0])]
     n = 0
-    if False and inside and not date_tf:   # MUTANT
+    if inside and not date_tf:
         changed = _without_stored_twins(tu, tf, inside)
         n += len(inside) - len(changed)
         inside = changed
@@ -6193,7 +6193,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 # stopped waiting) and the request waits at most the request budget.
                 # ⛔ (2026-12-14) never waits for a slot either (a chart waited up to 1 s): no slot = the store's answer
                 # now (`filling` / warming), and the re-ask 3 s later tries again.
-                got_slot = (_replay_cold_sem.acquire(blocking=False) if warm else _replay_cold_sem.acquire(timeout=_bounded_wait(1.0)))   # MUTANT
+                got_slot = _replay_cold_sem.acquire(blocking=False)
                 if got_slot:
                     def _replay_job(_ev=ev, _key=cold_key):
                         try:
@@ -6314,7 +6314,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
 _TO_WINDOW_TTL = int(_os.environ.get("BARS_TO_WINDOW_TTL_SECONDS", str(6 * 3600)))
 #: (2026-12-14) How long a `to=` window the store holds SHORT waits for its background fill before the stored part is
 #: answered `filling`: none (it was 2 s). See the `_win_wait` note in `_get_bars_to_response`.
-_TO_SHORT_WAIT_PROD = 2.0   # MUTANT
+_TO_SHORT_WAIT_PROD = 0.0
 _TO_SHORT_WAIT_SECONDS = _TO_SHORT_WAIT_PROD
 #: ...and a window with NOTHING stored (capped by `_DEEP_DEADLINE_SECONDS`): the cold first ask's own brief wait.
 _TO_MISSING_WAIT_SECONDS = float(_os.environ.get("BARS_TO_MISSING_WAIT_S", "0.9"))
@@ -7852,8 +7852,6 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                         and _tail_ev.wait(timeout=_bounded_wait(_REQUEST_DEADLINE_SECONDS)))
                     if not _deep_tail_ok:
                         _mark_serve("delta-deadline")
-                    if _deep_ev is not None:   # MUTANT
-                        _deep_ev.wait(timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS))
                     _filling = _deep_ev is None or not _deep_ev.is_set()
                     fresh_rows = (read_newest(ticker_up, tf, bars)
                                   if (_fresh_needed or not _filling) else None)
@@ -7887,7 +7885,6 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                 # The stored rows, flagged `filling` (the depth job is the same one, `_kick_deep_depth`): the re-ask
                 # reads the repaired tail and whatever depth has landed.
                 _kick_deep_depth(ticker_up, tf, bars)
-                deep_waiter.wait(timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS + 0.5))   # MUTANT
                 return _deep_filling_response(
                     {"ticker": ticker_up, "tf": tf, "bars": _fmt_sqlite_bars(stored_rows, tf, ticker_up)})
 
