@@ -1724,10 +1724,89 @@ YES_NO_REPAIR = ("[js:clarify] The member asked for an indicator, and the reply 
                  "each a concrete build with its numbers, the FIRST the default you will build if they just say go.")
 
 
+_WH_OPENER = re.compile(r"(?:which|what|how|where|when|who|whose)\b", re.I)
+
+
+def offers_yes_no(text: Any) -> bool:
+    """⭐⭐ (2026-12-14) Is there a yes/no offer to build in `text`? "Want me to build ...?" is; "Which levels should I
+    draw?" is NOT: a sentence that opens with which/what/how... asks for a choice, whatever helper verb it uses."""
+    if not isinstance(text, str):
+        return False
+    for m in YES_NO_OFFER.finditer(text):
+        start = max(text.rfind(".", 0, m.start()), text.rfind("?", 0, m.start()), text.rfind("!", 0, m.start()),
+                    text.rfind("\n", 0, m.start())) + 1
+        if not _WH_OPENER.match(text[start:m.start()].strip().strip("*_\"'")):
+            return True
+    return False
+
+
 def yes_no_offer(answer: Any, reply: str, message: Any, prior: Any = None, picture: Any = None) -> bool:
     """A NEW ask (no program yet, no picture, not itself a question) answered with words and a yes/no offer to build."""
     return (isinstance(answer, Mapping) and answer.get("disposition") == "answer" and not prior and not picture
-            and isinstance(message, str) and not message.strip().endswith("?") and bool(YES_NO_OFFER.search(reply or "")))
+            and isinstance(message, str) and not message.strip().endswith("?") and offers_yes_no(reply or ""))
+
+
+#: ⭐⭐ (2026-12-14, set d ambiguous_clarify-D001/D004/D005/D007) A SHORT NEW ASK THAT SETTLES NOTHING GETS A SECOND LOOK.
+#: "show me where the smart money is buying", "show me the oil correlation", "colour code the volume", "key levels for
+#: today please" were each BUILT from a guess, though the prompt's rule (A KIND OR A QUALITY IS NOT AN INDICATOR) says to
+#: ask: a prompt rule alone did not hold on 4 of 5. An ask that names no rule, number, ticker or known indicator, in a few
+#: words, built straight away, NAMING ONE OF THE VAGUE IDEAS (`_VAGUE_IDEAS`) and stating no rule (`_RULE_WORDS`), is sent
+#: back ONCE to decide on purpose (a standard reading is still built).
+VAGUE_MAX_WORDS = 8
+_COMMON_NAMES = re.compile(
+    r"\b(?:rsi|macd|ema|sma|wma|hma|vwap|avwap|atr|adr|adx|dmi|obv|cci|mfi|roc|bollinger|keltner|donchian|stochastic|"
+    r"ichimoku|supertrend|parabolic|sar|pivot|pivots|fibonacci|fib|heikin|ttm|squeeze|aroon|cmf|ppo|trix|zigzag|"
+    r"moving\s+average|rs\s+line|relative\s+strength|gap|gaps|inside\s+bars?|outside\s+bars?|engulfing|doji|"
+    r"52[\s-]?week|all[\s-]time\s+high|earnings|dividends?|premarket|pre-market|opening\s+range|"
+    # a data series names what to draw (UCT's financial and market reads)
+    r"revenue|sales|eps|margins?|cash\s+flow|debt|float|vix|breadth|advance[\s-]decline|new\s+highs|new\s+lows|"
+    r"put[\s/-]*call|open\s+interest|short\s+interest|implied\s+volatility|insiders?|13f|yields?|cpi|unemployment)\b",
+    re.I)
+_LEFT_TO_US = re.compile(r"\b(?:you\s+pick|your\s+(?:best\s+guess|choice|call)|default|surprise\s+me|any(?:thing)?\s+(?:is\s+)?fine)\b",
+                         re.I)
+#: the ideas traders mean DIFFERENT builds by (the contract's A KIND OR A QUALITY IS NOT AN INDICATOR): the check fires only
+#: on one of these, so a short ask that states its own rule ("colour up bars teal and down bars red") is never sent back
+_VAGUE_IDEAS = re.compile(
+    r"\b(?:smart\s+money|big\s+money|institutions?\s+(?:are\s+)?buying|whales?|accumulation|distribution|"
+    r"key\s+levels?|important\s+levels?|levels?\s+(?:that\s+)?matter|support\s+(?:and|&|/)\s+resistance|"
+    r"(?:the\s+)?bases?|the\s+setup|zones?|liquidity|"
+    r"colou?r[\s-]+cod(?:e|ed|ing)|heat\s*map|"
+    r"correlation|correlated|trend\s+strength|momentum|strength|weakness|"
+    r"(?:is\s+)?(?:it\s+)?(?:bullish|bearish)|good\s+entries|entries|exits)\b", re.I)
+#: words that state a rule: an ask with one of these settles its own reading
+_RULE_WORDS = re.compile(r"\b(?:above|below|over|under|cross(?:es|ing)?|when|than|up\s+bars?|down\s+bars?|higher|lower|"
+                         r"rising|falling|green|red|blue|teal|between|after|before|per|each)\b", re.I)
+_TICKER_WORD = re.compile(r"(?<![\w$])\$?[A-Z]{1,5}(?![\w])")
+VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or indicator, and you built one reading of them. "
+                "Decide on purpose: if traders mean DIFFERENT builds by these words (which money, which oil series and "
+                "window, which colouring rule, which levels), set disposition clarify and ask ONE question in `questions` "
+                "with 2-4 `choices`, each a concrete build with its numbers, the FIRST the one you will build if they just "
+                "say go, and say so in `reply`. Only if one standard reading exists, return the build again unchanged.")
+
+
+def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
+    """A NEW ask (no program, no picture) of a few words naming no rule, number, ticker or known indicator, answered with a
+    build. Deterministic; never raises."""
+    try:
+        if prior or picture or not isinstance(answer, Mapping) or answer.get("disposition") != "script":
+            return False
+        if not isinstance(message, str) or not message.strip() or message.strip().endswith("?"):
+            return False
+        text = message.strip()
+        if len(re.findall(r"[A-Za-z0-9']+", text)) > VAGUE_MAX_WORDS or re.search(r"\d", text):
+            return False
+        if not _VAGUE_IDEAS.search(text) or _RULE_WORDS.search(text):
+            return False
+        if _COMMON_NAMES.search(text) or _LEFT_TO_US.search(text) or _TICKER_WORD.search(text):
+            return False
+        from api.services import data_catalogue    # noqa: PLC0415
+        if any(re.search(rx, text, re.I) for _w, rx, _c in data_catalogue.CLAIMS):
+            return False
+        from api.services import named_indicators   # noqa: PLC0415
+        low = text.lower()
+        return not any(re.search(r"\b" + re.escape(ph) + r"\b", low) for ph, _ in named_indicators.phrases())
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revision: int,
@@ -1743,7 +1822,7 @@ def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revi
     if not isinstance(text, str) or not text.strip():
         return None
     choices = [c.strip()[:80] for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
-    if len(choices) < 2 or YES_NO_OFFER.search(text):
+    if len(choices) < 2 or offers_yes_no(text):
         return None             # (2026-12-13, ambiguous_clarify-D006) the formula lane's shape: concrete choices, never yes/no
     qid = q.get("id") if isinstance(q.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", q.get("id")) else "kind"
     question = {"id": qid, "text": text.strip()[:300], **({"choices": choices} if choices else {})}
@@ -2073,6 +2152,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if cut is not None:
                 declined = answered = False
                 problem = cut
+            # ⭐⭐ (2026-12-14) a build that would ship for a few words that settle nothing: one second look, on purpose
+            if (problem is None and not declined and not answered and not trace["js"].get("vague_new_build")
+                    and extra_state["attempts"] < MAX_CALLS and vague_new_build(answer, message, prior, picture)):
+                trace["js"]["vague_new_build"] = True
+                messages = _with_repair(messages, tool_use_id, answer, VAGUE_REPAIR)
+                continue
             # ⭐⭐ (2026-12-13, rank 4) a first build's one literal other symbol becomes a "Benchmark" setting, with no call,
             # kept only when the rewritten program passes the same check
             if problem is None and not answered and not declined and prior is None:
