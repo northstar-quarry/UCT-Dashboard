@@ -1298,6 +1298,9 @@ function __run(IN) {
     if (atOf[key] === true) {
       // a marker at a value: the price it sits at on the bars it marks (a number), else no marker on this bar
       if (val === true) __refuse("script:output", who + " is a marker at a value (position: 'value'): return the price it sits at (a number) on the bars it marks, null elsewhere");
+      // ⭐⭐ (2026-12-14, set d picture-D005) { value, color } was read as no number and DROPPED: the dots never drew and
+      // nothing refused, so no check or repair could see it. Refused by name: a marker's colour is its declared one.
+      if (val !== null && typeof val === "object") __refuse("script:output", who + " is a marker at a value: return the price it sits at (a number), not an object; a marker draws in its declared colour, so a second colour is a second marker output");
       var at = typeof val === "boolean" ? null : __num(val);
       out[key][__i] = at === null ? null : 1;
       out[key + "__at"][__i] = at;
