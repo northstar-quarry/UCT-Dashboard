@@ -1,0 +1,82 @@
+// The Charts title names the linked symbol (owner 2026-12-13).
+//   C1 the title follows group A, and a switch rewrites it without any render
+//   C2 hidden board or another page: nothing is written
+//   C3 anything that is not a plain ticker falls back to the plain Charts title
+import { describe, it, expect, afterEach } from 'vitest'
+import { useEffect } from 'react'
+import { render, cleanup, act } from '@testing-library/react'
+import ChartsTitleSync from './ChartsTitleSync'
+import { chartsTitle } from './chartsTitle'
+import { createGroupSymsStore } from './groupSymsStore'
+
+const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r())))
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); document.title = '' })
+
+describe('ChartsTitleSync', () => {
+  it('C1 follows group A', async () => {
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
+    render(<ChartsTitleSync store={store} active />)
+    await frame()
+    expect(document.title).toBe('Charts · QQQ — UCT Intelligence')
+    act(() => store.set({ A: 'NVDA', B: 'SPY' }))
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+    act(() => store.set((s) => ({ ...s, B: 'IWM' })))
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+    // the shell writes the plain title later (Layout): the symbol title comes back
+    document.title = 'Charts — UCT Intelligence'
+    await frame()
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+  })
+
+  it('C2 writes nothing while hidden or off /charts', async () => {
+    const store = createGroupSymsStore({ A: 'QQQ' })
+    window.history.replaceState(null, '', '/charts')
+    document.title = 'kept'
+    render(<ChartsTitleSync store={store} active={false} />)
+    await frame()
+    act(() => store.set({ A: 'NVDA' }))
+    expect(document.title).toBe('kept')
+    cleanup()
+    window.history.replaceState(null, '', '/breadth')
+    render(<ChartsTitleSync store={store} active />)
+    await frame()
+    act(() => store.set({ A: 'TSLA' }))
+    expect(document.title).toBe('kept')
+  })
+
+  it('C4 off /charts a symbol title is replaced by that page\'s own title', async () => {
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ' })
+    render(<ChartsTitleSync store={store} active />)
+    await frame()
+    expect(document.title).toBe('Charts · QQQ — UCT Intelligence')
+    window.history.replaceState(null, '', '/breadth')
+    document.title = 'Charts · QQQ — UCT Intelligence' // a write that raced the page change
+    await frame()
+    expect(document.title).toBe('Breadth — UCT Intelligence')
+  })
+
+  it('C5 inside a router, a page change puts that page\'s title up at once', async () => {
+    const { MemoryRouter, useNavigate } = await import('react-router-dom')
+    const nav = { go: null }
+    const Grab = () => { const n = useNavigate(); useEffect(() => { nav.go = n }, [n]); return null }
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ' })
+    render(<MemoryRouter initialEntries={['/charts']}><Grab /><ChartsTitleSync store={store} active /></MemoryRouter>)
+    await frame()
+    expect(document.title).toBe('Charts · QQQ — UCT Intelligence')
+    window.history.replaceState(null, '', '/breadth')
+    act(() => nav.go('/breadth'))
+    expect(document.title).toBe('Breadth — UCT Intelligence')
+  })
+
+  it('C3 only a plain ticker is named', () => {
+    expect(chartsTitle('qqq')).toBe('Charts · QQQ — UCT Intelligence')
+    expect(chartsTitle('BRK.B')).toBe('Charts · BRK.B — UCT Intelligence')
+    expect(chartsTitle('')).toBe('Charts — UCT Intelligence')
+    expect(chartsTitle('<img src=x>')).toBe('Charts — UCT Intelligence')
+    expect(chartsTitle(null)).toBe('Charts — UCT Intelligence')
+    expect(chartsTitle('A'.repeat(30))).toBe('Charts — UCT Intelligence')
+  })
+})
