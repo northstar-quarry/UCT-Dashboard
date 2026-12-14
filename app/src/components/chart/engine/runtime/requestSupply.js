@@ -24,7 +24,7 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, TF_RESAMPLABLE, TF_LADDER, isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
+import { requestAlignment, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'

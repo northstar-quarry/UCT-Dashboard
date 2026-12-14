@@ -96,7 +96,7 @@ export const TF_LIVE_BASE_BARS = Object.freeze({ ...TF_BASE_BARS, '3M': 63 })
  *  chart bars such a bucket holds (`interpret.js::INTRADAY_HTF_MIN_SPAN`, bound to it by `intradayHtfFormula.test.js`).
  *  The lint walk has no base, so this is the low claim the 2026-08-30 ruling keeps for an intraday base; `forward` is
  *  unchanged by it (0 stays 0: a CLOSED read stays `non-repainting`, a merge or a forming read keeps its badge). */
-export const INTRADAY_HTF_SPANS = Object.freeze({ 30: 2, 60: 2, 120: 2, 240: 2 })
+export const INTRADAY_HTF_SPANS = Object.freeze({ 5: 2, 10: 2, 15: 2, 30: 2, 60: 2, 120: 2, 240: 2 })
 const spanOf = (table, code) => (table[code] !== undefined ? table[code] : INTRADAY_HTF_SPANS[code])
 
 // --------------------------------------------------------------------------- //

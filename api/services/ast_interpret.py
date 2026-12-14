@@ -301,7 +301,7 @@ TF_LIVE_RESAMPLABLE = TF_RESAMPLABLE + ("3M",)
 #: ⛔ THIS LANE DOES NOT RESAMPLE THEM (``tests/test_ast_intraday_htf_fail_closed.py``): with a stated chart such a read is
 #: refused by name; with none (a door's chart-free check, which asks only whether a tree runs) nothing is computed for it
 #: and its column is empty, as the JS lane withholds it.
-INTRADAY_HTF_CODES = ("30", "60", "120", "240")
+INTRADAY_HTF_CODES = ("5", "10", "15", "30", "60", "120", "240")
 INTRADAY_HTF_MIN_SPAN = 2
 
 #: Base bars per forming period, for the lookback sum — `TF_BASE_BARS` plus the

@@ -73,7 +73,9 @@ export function formulaDataReadOf(ticker) {
 /** Is `ticker` a formula data read (the vocabulary's, or one of them read for another symbol)? */
 export const isFormulaDataRead = (ticker) => formulaDataReadOf(ticker) !== null
 
-export const INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
+// (2026-12-13, set d multi_timeframe-D005 "the 15-minute EMA on a 5-minute chart") 5 / 10 / 15 too: the 09:30 open is a
+// multiple of each, so the session grid and the clock grid are the same grid for them
+export const INTRADAY_HTF_CODES = Object.freeze(['5', '10', '15', '30', '60', '120', '240'])
 
 export { withoutGuardIds, GUARD_NAMESPACES, GUARD_ID_SOURCE } from './guardIdText.js'
 

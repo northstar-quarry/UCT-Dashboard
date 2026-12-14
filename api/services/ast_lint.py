@@ -649,7 +649,7 @@ _TF_LIVE_BASE_BARS = dict(_TF_BASE_BARS, **{"3M": 63})
 #: ⭐⭐ E101 INTRADAY-HTF (2026-11-28) -- the port of ``lint.js::INTRADAY_HTF_SPANS``: the span a read of MINUTES above an
 #: intraday chart counts its child in (the fewest chart bars such a bucket holds). ``forward`` is unchanged by it: a
 #: CLOSED read stays ``non-repainting``, a merge or a forming read keeps its badge.
-_INTRADAY_HTF_SPANS = {"30": 2, "60": 2, "120": 2, "240": 2}
+_INTRADAY_HTF_SPANS = {"5": 2, "10": 2, "15": 2, "30": 2, "60": 2, "120": 2, "240": 2}
 
 
 def _span_of(table: Dict[str, int], code: str) -> Optional[int]:

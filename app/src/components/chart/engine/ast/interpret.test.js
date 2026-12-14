@@ -1961,7 +1961,8 @@ describe('maxLookback and interpret agree about which timeframes exist', () => {
     // below), and the scan door refuses it up front by its own gate (`tests/test_ast_daily_read.py`).
     // ⭐⭐ E101 (2026-11-28) — and a read of MINUTES is evaluated on a chart below them (5 minute bars, one session)
     const intraday = INTRADAY_HTF_CODES.includes(code)
-    const base = code === DAILY_READ || intraday ? '5' : 'D'
+    // (2026-12-13) a read of 5 minutes is asked above a 1 minute chart: it must sit above the chart's own minutes
+    const base = code === DAILY_READ ? '5' : intraday ? (code === '5' ? '1' : '5') : 'D'
     return {
       code,
       lookback: refuses(() => maxLookback(tree)),
