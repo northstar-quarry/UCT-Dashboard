@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 7673,
+  "passed": 7665,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 583.61,
+  "failed_files": [
+    "tests/test_e2e_sandbox_guard.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 7665 passed, 7 skipped, 26 warnings in 583.61s (0:09:43)",
+  "ok": true
+}

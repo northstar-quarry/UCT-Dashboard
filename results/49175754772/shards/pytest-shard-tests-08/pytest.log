@@ -1,0 +1,2172 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+................................................................
+[holiday week] 18:00 ET catch-up — day | store before | OLD downloads | NEW downloads
+  Fri 11-13 | 2026-11-03 | DOWNLOAD |        -
+  Sat 11-14 | 2026-11-03 | DOWNLOAD |        -
+  Sun 11-15 | 2026-11-03 | DOWNLOAD |        -
+  Mon 11-16 | 2026-11-03 | DOWNLOAD | DOWNLOAD
+  Tue 11-17 | 2026-11-10 |        - |        -
+  Wed 11-18 | 2026-11-10 | DOWNLOAD |        -
+  Thu 11-19 | 2026-11-10 | DOWNLOAD |        -
+.
+[normal week] 18:00 ET catch-up — day | store before | OLD downloads | NEW downloads
+  Fri 10-30 | 2026-10-20 | DOWNLOAD | DOWNLOAD
+  Sat 10-31 | 2026-10-27 |        - |        -
+  Sun 11-01 | 2026-10-27 |        - |        -
+  Mon 11-02 | 2026-10-27 |        - |        -
+  Tue 11-03 | 2026-10-27 |        - |        -
+  Wed 11-04 | 2026-10-27 | DOWNLOAD |        -
+  Thu 11-05 | 2026-10-27 | DOWNLOAD |        -
+....... [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+..................sssssssssssss......................................... [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+......................................................F.F.F.FFF......... [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........s............................................................... [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+.............s.......................................................... [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+....................                                                     [100%]
+=================================== FAILURES ===================================
+__________ test_a_raw_span_is_planned_proven_written_once_and_undone ___________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_a_raw_span_is_planned_pro0')
+no_rebuild = None
+
+    def test_a_raw_span_is_planned_proven_written_once_and_undone(store, no_rebuild):
+        truth = _truth()
+        _put("SPN", {"D": _raw(truth), "W": _wm(truth, "W"), "M": _wm(truth, "M")})
+        before = _closes("SPN")
+        p = dbr.plan_symbol("SPN", **_kw(truth))
+        assert p["status"] == "ok" and p["proof"]["D"]["off"] == 0
+>       assert p["pre_vendor"] == "stored-factor" and p["pre_factor"] == pytest.approx(0.5)
+E       AssertionError: assert ('stored-factor' == 'stored-factor'
+E         
+E           stored-factor and 0.500001 == 0.5 ± 5.0e-07
+E         
+E         comparison failed
+E         Obtained: 0.500001
+E         Expected: 0.5 ± 5.0e-07)
+
+tests/test_daily_basis_rewrite.py:95: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,402 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+_______________________ test_the_regular_session_refuses _______________________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_regular_session_refus0')
+no_rebuild = None
+
+    def test_the_regular_session_refuses(store, no_rebuild):
+        truth = _truth()
+        _put("SPN", {"D": _raw(truth)})
+        p = dbr.plan_symbol("SPN", **_kw(truth))
+        out = dbr.start(["SPN"], [p.get("digest")], now=ET_SESSION, **_kw(truth))
+>       assert "refused" in out and "in-session" in out["refused"]
+E       AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1797204634554']} and 'in-session' in [])
+
+tests/test_daily_basis_rewrite.py:120: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,549 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-13 23:30:34,556 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: SPN/D(274d)
+2026-12-13 23:30:34,556 INFO api.services.bars_split_repair: [split-repair] SPN tf=D boundaries=[['split-only-rewrite', 'e60632a28a00cdd5']] rewrote 87/87 rows
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for SPN tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: SPN/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] SPN tf=D boundaries=[['split-only-rewrite', 'e60632a28a00cdd5']] rewrote 87/87 rows
+_ test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor _
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_a_rebuilt_ticker_takes_th0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x79d82c95ad80>
+
+    def test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor(store, monkeypatch):
+        truth = _truth()
+        raw = _raw(truth, before=VF, f=0.5)
+        _put("RBT", {"D": raw, "W": _wm(truth, "W"), "M": _wm(truth, "M")})
+        reb = [{"t": dbr._iso(k), "o": r[0] * 0.9, "h": r[1] * 0.9, "l": r[2] * 0.9, "c": r[3] * 0.9, "v": r[4]}
+               for k, r in sorted(truth.items())]   # continuous, on a basis 0.9 x the vendor's
+        monkeypatch.setattr(R, "active", lambda t: t == "RBT")
+        monkeypatch.setattr(R, "series", lambda t: reb)
+        p = dbr.plan_symbol("RBT", **_kw(truth))
+        assert p["pre_vendor"] == "rebuild" and p["pre_factor"] == pytest.approx(0.9)
+        dbr.start(["RBT"], [p["digest"]], now=ET_NIGHT, **_kw(truth))
+        got = _closes("RBT")
+>       assert len(got) > 150 and all(abs(got[k] / truth[k][3] - 1) < 1e-6 for k in got)
+E       assert (190 > 150 and False)
+E        +  where 190 = len({20030701: 39.88, 20030702: 40.0395, 20030703: 40.1997, 20030707: 40.2394, ...})
+E        +  and   False = all(<generator object test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor.<locals>.<genexpr> at 0x79d7ff072890>)
+
+tests/test_daily_basis_rewrite.py:144: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,582 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for RBT tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-13 23:30:34,591 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: RBT/D(274d)
+2026-12-13 23:30:34,591 INFO api.services.bars_split_repair: [split-repair] RBT tf=D boundaries=[['split-only-rewrite', '7c01e962fcdaeffc']] rewrote 49/49 rows
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for RBT tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: RBT/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] RBT tf=D boundaries=[['split-only-rewrite', '7c01e962fcdaeffc']] rewrote 49/49 rows
+______ test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily _______
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_wrong_basis_weekly_rows_a0')
+no_rebuild = None
+
+    def test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily(store, no_rebuild):
+        truth = _truth()
+        _put("WKB", {"D": _raw(truth), "W": _wm(_raw(truth), "W"), "M": _wm(truth, "M")})
+        p = dbr.plan_symbol("WKB", **_kw(truth))
+        assert p["status"] == "ok" and p["counts"]["W"] > 0 and p["proof"]["W"]["off"] == 0
+        dbr.start(["WKB"], [p["digest"]], now=ET_NIGHT, **_kw(truth))
+        want = _wm(truth, "W")
+        got = _closes("WKB", "W")
+        last = max(want)
+>       assert all(abs(got[k] / want[k][3] - 1) < 1e-6 for k in want if k != last)
+E       assert False
+E        +  where False = all(<generator object test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily.<locals>.<genexpr> at 0x79d7ff097940>)
+
+tests/test_daily_basis_rewrite.py:168: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,619 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for WKB tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-13 23:30:34,627 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: WKB/D(274d)
+2026-12-13 23:30:34,628 INFO api.services.bars_split_repair: [split-repair] WKB tf=D boundaries=[['split-only-rewrite', '35ecb4e4d372fed7']] rewrote 87/87 rows
+2026-12-13 23:30:34,628 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: WKB/W(273d)
+2026-12-13 23:30:34,628 INFO api.services.bars_split_repair: [split-repair] WKB tf=W boundaries=[['split-only-rewrite', '35ecb4e4d372fed7']] rewrote 18/18 rows
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for WKB tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: WKB/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] WKB tf=D boundaries=[['split-only-rewrite', '35ecb4e4d372fed7']] rewrote 87/87 rows
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: WKB/W(273d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] WKB tf=W boundaries=[['split-only-rewrite', '35ecb4e4d372fed7']] rewrote 18/18 rows
+_____ test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D _____
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_B1_a_symbol_is_all_or_not0')
+no_rebuild = None
+
+    def test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D(store, no_rebuild):
+        truth = _truth()
+        _put("AON", {"D": _raw(truth), "W": _wm(_raw(truth), "W"), "M": _wm(truth, "M")})
+        before = {tf: _closes("AON", tf) for tf in ("D", "W", "M")}
+        p = dbr.plan_symbol("AON", **_kw(truth))
+        assert p["counts"]["D"] and p["counts"]["W"]
+    
+        def repair(sym, tf, **k):
+            if tf == "W":
+                raise RuntimeError("disk full")
+            return bsr.repair_ticker(sym, tf, **k)
+    
+        out = dbr.start(["AON"], [p["digest"]], now=ET_NIGHT, repair=repair, **_kw(truth))
+        assert out["failed"] == 1 and not out["written"] and "rolled-back:W" in out["refused"][0]
+>       assert {tf: _closes("AON", tf) for tf in ("D", "W", "M")} == before
+E       AssertionError: assert {'D': {200307...20.5447, ...}} == {'D': {200307...20.5447, ...}}
+E         
+E         Omitting 2 identical items, use -vv to show
+E         Differing items:
+E         {'D': {20030701: 39.8799, 20030702: 40.0395, 20030703: 40.1995, 20030707: 40.2393, ...}} != {'D': {20030701: 19.94, 20030702: 20.0198, 20030703: 20.0998, 20030707: 20.1197, ...}}
+E         
+E         Full diff:
+E           {
+E               'D': {
+E         -         20030701: 19.94,
+E         ?                   ^   ^
+E         +         20030701: 39.8799,
+E         ?                   ^  ++ ^
+E         -         20030702: 20.0198,
+E         ?                   ^   ^ ^
+E         +         20030702: 40.0395,
+E         ?                   ^   ^ ^
+E         -         20030703: 20.0998,
+E         ?                   ^  ^  ^
+E         +         20030703: 40.1995,
+E         ?                   ^  ^  ^
+E         -         20030707: 20.1197,
+E         ?                   ^  ^^ ^
+E         +         20030707: 40.2393,
+E         ?                   ^  ^^ ^
+E         -         20030708: 20.2002,
+E         ?                   ^  ^  ^
+E         +         20030708: 40.4003,
+E         ?                   ^  ^  ^
+E         -         20030709: 20.1396,
+E         ?                   ^   ---
+E         +         20030709: 40.2791,
+E         ?                   ^  +++
+E         -         20030710: 20.2201,
+E         ?                   ^  ^^
+E         +         20030710: 40.4401,
+E         ?                   ^  ^^
+E         -         20030711: 20.301,
+E         ?                   ^  ^
+E         +         20030711: 40.6019,
+E         ?                   ^  ^  +
+E         -         20030714: 20.2401,
+E         ?                   ^  -
+E         +         20030714: 40.4801,
+E         ?                   ^   +
+E         -         20030715: 20.3211,
+E         ?                   ^  ^  -
+E         +         20030715: 40.6421,
+E         ?                   ^  ^^
+E         -         20030716: 20.4024,
+E         ?                   ^   ^^^
+E         +         20030716: 40.8047,
+E         ?                   ^  ++ ^
+E         -         20030717: 20.3411,
+E         ?                   ^  ^^^
+E         +         20030717: 40.6821,
+E         ?                   ^  ^^^
+E         -         20030718: 20.4225,
+E         ?                   ^   ^^^
+E         +         20030718: 40.8449,
+E         ?                   ^  + ^^
+E         -         20030721: 20.5042,
+E         ?                   ^ -- ^^
+E         +         20030721: 41.0083,
+E         ?                   ^^^  ^^
+E         -         20030722: 20.4427,
+E         -         20030723: 20.5245,
+E         -         20030724: 20.6066,
+E         -         20030725: 20.5447,
+E         -         20030728: 20.6269,
+E         -         20030729: 20.7094,
+E         -         20030730: 20.6473,
+E         -         20030731: 20.7299,
+E         -         20030801: 20.8128,
+E         -         20030804: 20.7504,
+E         -         20030805: 20.8334,
+E         -         20030806: 20.9167,
+E         -         20030807: 20.854,
+E         ?              --   ^    ^
+E         +         20030722: 40.8853,
+E         ?               ++  ^   + ^
+E         -         20030808: 20.9374,
+E         -         20030811: 21.0211,
+E         -         20030812: 20.9581,
+E         -         20030813: 21.0419,
+E         ?              ^^   ^    ^
+E         +         20030723: 41.0489,
+E         ?              ^^   ^    ^
+E         -         20030814: 21.1261,
+E         -         20030815: 21.0627,
+E         -         20030818: 21.1469,
+E         -         20030819: 21.2315,
+E         ?              ^^^  ^     -
+E         +         20030724: 41.2131,
+E         ?              ^^^  ^   +
+E         +         20030725: 41.0893,
+E         +         20030728: 41.2537,
+E         -         20030820: 21.1678,
+E         ?              ^ ^  ^   ^ -
+E         +         20030729: 41.4187,
+E         ?              ^ ^  ^  + ^
+E         +         20030730: 41.2945,
+E         +         20030731: 41.4597,
+E         -         20030821: 21.2525,
+E         ?               ^   ^    -
+E         +         20030801: 41.6255,
+E         ?               ^   ^  +
+E         -         20030822: 21.3375,
+E         ?               ^^  ^  ^^ -
+E         +         20030804: 41.5007,
+E         ?               ^^  ^  ^^^
+E         -         20030825: 21.2735,
+E         ?               ^   ^  ^ --
+E         +         20030805: 41.6667,
+E         ?               ^   ^  ^^^
+E         -         20030826: 21.3586,
+E         ?               ^   ^   ^^^
+E         +         20030806: 41.8333,
+E         ?               ^   ^  + ^^
+E         -         20030827: 21.444,
+E         ?               ^   ^  ^^^
+E         +         20030807: 41.7079,
+E         ?               ^   ^  ^^^^
+E         -         20030828: 21.3797,
+E         ?               ^   ^  ^ ^
+E         +         20030808: 41.8747,
+E         ?               ^   ^  ^ ^
+E         +         20030811: 42.0421,
+E         +         20030812: 41.9161,
+E         +         20030813: 42.0837,
+E         +         20030814: 42.2521,
+E         +         20030815: 42.1253,
+E         +         20030818: 42.2937,
+E         -         20030829: 21.4652,
+E         ?               ^    -   -
+E         +         20030819: 42.4629,
+E         ?               ^   +     +
+E         -         20030902: 21.4864,
+E         -         20030903: 21.5724,
+E         -         20030904: 21.6586,
+E         -         20030905: 21.5937,
+E         -         20030908: 21.68,
+E         -         20030909: 21.7668,
+E         -         20030910: 21.7015,
+E         ?              ^^    - ^^^
+E         +         20030820: 42.3355,
+E         ?              ^^   +  ^^^
+E         -         20030911: 21.7883,
+E         -         20030912: 21.8754,
+E         -         20030915: 21.8098,
+E         -         20030916: 21.897,
+E         -         20030917: 21.9846,
+E         -         20030918: 21.9187,
+E         -         20030919: 22.0063,
+E         -         20030922: 22.0944,
+E         ?              ^ ^  ^    --
+E         +         20030821: 42.5049,
+E         ?              ^ ^  ^  + +
+E         +         20030822: 42.6749,
+E         -         20030923: 22.0281,
+E         -         20030924: 22.1162,
+E         -         20030925: 22.2047,
+E         ?              ^    ^  ^^ ^
+E         +         20030825: 42.5469,
+E         ?              ^    ^  ^ ^^
+E         -         20030926: 22.1381,
+E         ?              ^    ^   ^^
+E         +         20030826: 42.7171,
+E         ?              ^    ^  + ^
+E         +         20030827: 42.8879,
+E         +         20030828: 42.7593,
+E         +         20030829: 42.9303,
+E         -         20030929: 22.2266,
+E         ?                -  ^   ^^^
+E         +         20030902: 42.9727,
+E         ?               +   ^  ++ ^
+E         +         20030903: 43.1447,
+E         +         20030904: 43.3171,
+E         +         20030905: 43.1873,
+E         +         20030908: 43.3599,
+E         +         20030909: 43.5335,
+E         +         20030910: 43.4029,
+E         +         20030911: 43.5765,
+E         +         20030912: 43.7509,
+E         +         20030915: 43.6196,
+E         +         20030916: 43.7941,
+E         +         20030917: 43.9693,
+E         +         20030918: 43.8373,
+E         +         20030919: 44.0127,
+E         +         20030922: 44.1887,
+E         +         20030923: 44.0562,
+E         +         20030924: 44.2324,
+E         +         20030925: 44.4093,
+E         +         20030926: 44.2761,
+E         +         20030929: 44.4532,
+E         -         20030930: 22.3155,
+E         ?                   ^^   --
+E         +         20030930: 44.631,
+E         ?                   ^^ +
+E         -         20031001: 22.2486,
+E         ?                   ^^ - ^^
+E         +         20031001: 44.4971,
+E         ?                   ^^  ^^^
+E         -         20031002: 22.3376,
+E         ?                   ^^ ^^ ^
+E         +         20031002: 44.6751,
+E         ?                   ^^ ^ ^^
+E         -         20031003: 22.4269,
+E         ?                   ^^ ^^^^
+E         +         20031003: 44.8538,
+E         ?                   ^^ ^^^^
+E         -         20031006: 22.3596,
+E         ?                   ^^  ---
+E         +         20031006: 44.7193,
+E         ?                   ^^ +++
+E         -         20031007: 22.4491,
+E         ?                   ---
+E         +         20031007: 44.8981,
+E         ?                     ++ +
+E         +         20031008: 45.0777,
+E         +         20031009: 44.9425,
+E         -         20031008: 22.5389,
+E         ?                -    -- --
+E         +         20031010: 45.1223,
+E         ?               +   ++++
+E         -         20031009: 22.4712,
+E         -         20031010: 22.5611,
+E         -         20031013: 22.6514,
+E         ?                    ^^^^^^
+E         +         20031013: 45.3028,
+E         ?                   +++++ ^
+E         -         20031014: 22.5834,
+E         ?                   ^^ ^ --
+E         +         20031014: 45.1668,
+E         ?                   ^^ ^^^
+E         -         20031015: 22.6738,
+E         ?                   ^^ ^ ^^
+E         +         20031015: 45.3475,
+E         ?                   ^^ ^^ ^
+E         -         20031016: 22.7645,
+E         ?                   -----
+E         +         20031016: 45.5289,
+E         ?                     +++++
+E         -         20031017: 22.6962,
+E         -         20031020: 22.7869,
+E         -         20031021: 22.8781,
+E         -         20031022: 22.8095,
+E         -         20031023: 22.9007,
+E         -         20031024: 22.9923,
+E         -         20031027: 22.9233,
+E         ?               ^   ^^    -
+E         +         20031017: 45.3923,
+E         ?               ^   ^^ +
+E         +         20031020: 45.5739,
+E         +         20031021: 45.7562,
+E         +         20031022: 45.6189,
+E         +         20031023: 45.8014,
+E         +         20031024: 45.9846,
+E         +         20031027: 45.8466,
+E         -         20031028: 23.015,
+E         ?                   ^^  ^^
+E         +         20031028: 46.03,
+E         ?                   ^^  ^
+E         -         20031029: 23.1071,
+E         ?                    -- ^^
+E         +         20031029: 46.2141,
+E         ?                   +++  ^
+E         -         20031030: 23.0378,
+E         ?                   ^^  - ^
+E         +         20031030: 46.0755,
+E         ?                   ^^   ^^
+E         -         20031031: 23.1299,
+E         ?                    ^^^^ ^
+E         +         20031031: 46.2598,
+E         ?                   +++ ^ ^
+E                   20031103: 46.4448,
+E                   20031104: 46.3055,
+E                   20031105: 46.4907,
+E                   20031106: 46.6767,
+E                   20031107: 46.5367,
+E                   20031110: 46.7228,
+E                   20031111: 46.9097,
+E                   20031112: 46.769,
+E                   20031113: 46.956,
+E                   20031114: 47.1439,
+E                   20031117: 47.0024,
+E                   20031118: 47.1905,
+E                   20031119: 47.3792,
+E                   20031120: 47.2371,
+E                   20031121: 47.426,
+E                   20031124: 47.6157,
+E                   20031125: 47.4729,
+E                   20031126: 47.6628,
+E                   20031128: 47.7099,
+E                   20031201: 47.9007,
+E                   20031202: 48.0923,
+E                   20031203: 47.948,
+E                   20031204: 48.1398,
+E                   20031205: 48.3324,
+E                   20031208: 48.1874,
+E                   20031209: 48.3801,
+E                   20031210: 48.5737,
+E                   20031211: 48.4279,
+E                   20031212: 48.6216,
+E                   20031215: 48.8161,
+E                   20031216: 48.6697,
+E                   20031217: 48.8644,
+E                   20031218: 49.0598,
+E                   20031219: 48.9126,
+E                   20031222: 49.1083,
+E                   20031223: 49.3047,
+E                   20031224: 49.1568,
+E                   20031226: 49.5508,
+E                   20031229: 49.4022,
+E                   20031230: 49.5998,
+E                   20031231: 49.7982,
+E                   20040102: 49.8474,
+E                   20040105: 50.0468,
+E                   20040106: 49.8967,
+E                   20040107: 50.0962,
+E                   20040108: 50.2966,
+E                   20040109: 50.1457,
+E                   20040112: 50.3463,
+E                   20040113: 50.5477,
+E                   20040114: 50.3961,
+E                   20040115: 50.5976,
+E                   20040116: 50.8,
+E                   20040120: 50.8502,
+E                   20040121: 51.0536,
+E                   20040122: 50.9005,
+E                   20040123: 51.1041,
+E                   20040126: 51.3085,
+E                   20040127: 51.1546,
+E                   20040128: 51.3592,
+E                   20040129: 51.5646,
+E                   20040130: 51.4099,
+E                   20040202: 51.6156,
+E                   20040203: 51.822,
+E                   20040204: 51.6666,
+E                   20040205: 51.8732,
+E                   20040206: 52.0807,
+E                   20040209: 51.9245,
+E                   20040210: 52.1322,
+E                   20040211: 52.3407,
+E                   20040212: 52.1837,
+E                   20040213: 52.3924,
+E                   20040217: 52.4442,
+E                   20040218: 52.654,
+E                   20040219: 52.8646,
+E                   20040220: 52.706,
+E                   20040223: 52.9168,
+E                   20040224: 53.1285,
+E                   20040225: 52.9691,
+E                   20040226: 53.181,
+E                   20040227: 53.3937,
+E                   20040301: 53.2335,
+E                   20040302: 53.4464,
+E                   20040303: 53.6602,
+E                   20040304: 53.4992,
+E                   20040305: 53.7132,
+E                   20040308: 53.9281,
+E                   20040309: 53.7663,
+E                   20040310: 53.9814,
+E                   20040311: 54.1973,
+E                   20040312: 54.0347,
+E                   20040315: 54.2508,
+E                   20040316: 54.4678,
+E                   20040317: 54.3044,
+E                   20040318: 54.5217,
+E                   20040319: 54.7397,
+E                   20040322: 54.5755,
+E                   20040323: 54.7938,
+E                   20040324: 55.013,
+E                   20040325: 54.848,
+E                   20040326: 55.0674,
+E                   20040329: 55.2876,
+E                   20040330: 55.1218,
+E                   20040331: 55.3423,
+E               },
+E               'M': {
+E                   20030701: 41.4598,
+E                   20030801: 42.9304,
+E                   20030901: 44.631,
+E                   20031001: 46.2598,
+E                   20031101: 47.7099,
+E                   20031201: 49.7982,
+E                   20040101: 51.4099,
+E                   20040201: 53.3937,
+E                   20040301: 55.3423,
+E               },
+E               'W': {
+E                   20030704: 20.0998,
+E                   20030711: 20.301,
+E                   20030718: 20.4225,
+E                   20030725: 20.5447,
+E                   20030801: 20.8128,
+E                   20030808: 20.9374,
+E                   20030815: 21.0627,
+E                   20030822: 21.3375,
+E                   20030829: 21.4652,
+E                   20030905: 21.5937,
+E                   20030912: 21.8754,
+E                   20030919: 22.0063,
+E                   20030926: 22.1381,
+E                   20031003: 22.4269,
+E                   20031010: 22.5611,
+E                   20031017: 22.6962,
+E                   20031024: 22.9923,
+E                   20031031: 23.1299,
+E                   20031107: 46.5367,
+E                   20031114: 47.1439,
+E                   20031121: 47.426,
+E                   20031128: 47.7099,
+E                   20031205: 48.3324,
+E                   20031212: 48.6216,
+E                   20031219: 48.9126,
+E                   20031226: 49.5508,
+E                   20040102: 49.8474,
+E                   20040109: 50.1457,
+E                   20040116: 50.8,
+E                   20040123: 51.1041,
+E                   20040130: 51.4099,
+E                   20040206: 52.0807,
+E                   20040213: 52.3924,
+E                   20040220: 52.706,
+E                   20040227: 53.3937,
+E                   20040305: 53.7132,
+E                   20040312: 54.0347,
+E                   20040319: 54.7397,
+E                   20040326: 55.0674,
+E                   20040402: 55.3423,
+E               },
+E           }
+
+tests/test_daily_basis_rewrite.py:186: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,641 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for AON tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-13 23:30:34,650 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: AON/D(274d)
+2026-12-13 23:30:34,650 INFO api.services.bars_split_repair: [split-repair] AON tf=D boundaries=[['split-only-rewrite', '5ca824ea5ab9dfd5']] rewrote 87/87 rows
+2026-12-13 23:30:34,650 WARNING api.services.daily_basis_rewrite: [daily-basis-rewrite] AON rolled back (W:RuntimeError): ['D:0']
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for AON tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: AON/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] AON tf=D boundaries=[['split-only-rewrite', '5ca824ea5ab9dfd5']] rewrote 87/87 rows
+WARNING  api.services.daily_basis_rewrite:daily_basis_rewrite.py:310 [daily-basis-rewrite] AON rolled back (W:RuntimeError): ['D:0']
+___________ test_B1_a_timeframe_not_applied_in_full_also_rolls_back ____________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_B1_a_timeframe_not_applie0')
+no_rebuild = None
+
+    def test_B1_a_timeframe_not_applied_in_full_also_rolls_back(store, no_rebuild):
+        truth = _truth()
+        _put("AON", {"D": _raw(truth), "W": _wm(_raw(truth), "W"), "M": _wm(truth, "M")})
+        before = _closes("AON")
+        p = dbr.plan_symbol("AON", **_kw(truth))
+    
+        def repair(sym, tf, **k):
+            if tf == "W":
+                return {"applied": False, "written": 0, "skipped": "disabled"}
+            return bsr.repair_ticker(sym, tf, **k)
+    
+        out = dbr.start(["AON"], [p["digest"]], now=ET_NIGHT, repair=repair, **_kw(truth))
+        assert "rolled-back:W:not-applied" in out["refused"][0]
+>       assert _closes("AON") == before
+E       assert {20030701: 39... 40.2393, ...} == {20030701: 19... 20.1197, ...}
+E         
+E         Omitting 103 identical items, use -vv to show
+E         Differing items:
+E         {20031001: 44.4971} != {20031001: 22.2486}
+E         {20031002: 44.6751} != {20031002: 22.3376}
+E         {20031003: 44.8538} != {20031003: 22.4269}
+E         {20031006: 44.7193} != {20031006: 22.3596}
+E         {20031007: 44.8981} != {20031007: 22.4491}
+E         {20031008: 45.0777} != {20031008: 22.5389}
+E         {20031009: 44.9425} != {20031009: 22.4712}
+E         {20031010: 45.1223} != {20031010: 22.5611}
+E         {20031013: 45.3028} != {20031013: 22.6514}
+E         {20031014: 45.1668} != {20031014: 22.5834}
+E         {20031015: 45.3475} != {20031015: 22.6738}
+E         {20031016: 45.5289} != {20031016: 22.7645}
+E         {20031017: 45.3923} != {20031017: 22.6962}
+E         {20031020: 45.5739} != {20031020: 22.7869}
+E         {20031021: 45.7562} != {20031021: 22.8781}
+E         {20031022: 45.6189} != {20031022: 22.8095}
+E         {20031023: 45.8014} != {20031023: 22.9007}
+E         {20031024: 45.9846} != {20031024: 22.9923}
+E         {20031027: 45.8466} != {20031027: 22.9233}
+E         {20031028: 46.03} != {20031028: 23.015}
+E         {20031029: 46.2141} != {20031029: 23.1071}
+E         {20031030: 46.0755} != {20031030: 23.0378}
+E         {20031031: 46.2598} != {20031031: 23.1299}
+E         {20030701: 39.8799} != {20030701: 19.94}
+E         {20030702: 40.0395} != {20030702: 20.0198}
+E         {20030703: 40.1995} != {20030703: 20.0998}
+E         {20030707: 40.2393} != {20030707: 20.1197}
+E         {20030708: 40.4003} != {20030708: 20.2002}
+E         {20030709: 40.2791} != {20030709: 20.1396}
+E         {20030710: 40.4401} != {20030710: 20.2201}
+E         {20030711: 40.6019} != {20030711: 20.301}
+E         {20030714: 40.4801} != {20030714: 20.2401}
+E         {20030715: 40.6421} != {20030715: 20.3211}
+E         {20030716: 40.8047} != {20030716: 20.4024}
+E         {20030717: 40.6821} != {20030717: 20.3411}
+E         {20030718: 40.8449} != {20030718: 20.4225}
+E         {20030721: 41.0083} != {20030721: 20.5042}
+E         {20030722: 40.8853} != {20030722: 20.4427}
+E         {20030723: 41.0489} != {20030723: 20.5245}
+E         {20030724: 41.2131} != {20030724: 20.6066}
+E         {20030725: 41.0893} != {20030725: 20.5447}
+E         {20030728: 41.2537} != {20030728: 20.6269}
+E         {20030729: 41.4187} != {20030729: 20.7094}
+E         {20030730: 41.2945} != {20030730: 20.6473}
+E         {20030731: 41.4597} != {20030731: 20.7299}
+E         {20030801: 41.6255} != {20030801: 20.8128}
+E         {20030804: 41.5007} != {20030804: 20.7504}
+E         {20030805: 41.6667} != {20030805: 20.8334}
+E         {20030806: 41.8333} != {20030806: 20.9167}
+E         {20030807: 41.7079} != {20030807: 20.854}
+E         {20030808: 41.8747} != {20030808: 20.9374}
+E         {20030811: 42.0421} != {20030811: 21.0211}
+E         {20030812: 41.9161} != {20030812: 20.9581}
+E         {20030813: 42.0837} != {20030813: 21.0419}
+E         {20030814: 42.2521} != {20030814: 21.1261}
+E         {20030815: 42.1253} != {20030815: 21.0627}
+E         {20030818: 42.2937} != {20030818: 21.1469}
+E         {20030819: 42.4629} != {20030819: 21.2315}
+E         {20030820: 42.3355} != {20030820: 21.1678}
+E         {20030821: 42.5049} != {20030821: 21.2525}
+E         {20030822: 42.6749} != {20030822: 21.3375}
+E         {20030825: 42.5469} != {20030825: 21.2735}
+E         {20030826: 42.7171} != {20030826: 21.3586}
+E         {20030827: 42.8879} != {20030827: 21.444}
+E         {20030828: 42.7593} != {20030828: 21.3797}
+E         {20030829: 42.9303} != {20030829: 21.4652}
+E         {20030902: 42.9727} != {20030902: 21.4864}
+E         {20030903: 43.1447} != {20030903: 21.5724}
+E         {20030904: 43.3171} != {20030904: 21.6586}
+E         {20030905: 43.1873} != {20030905: 21.5937}
+E         {20030908: 43.3599} != {20030908: 21.68}
+E         {20030909: 43.5335} != {20030909: 21.7668}
+E         {20030910: 43.4029} != {20030910: 21.7015}
+E         {20030911: 43.5765} != {20030911: 21.7883}
+E         {20030912: 43.7509} != {20030912: 21.8754}
+E         {20030915: 43.6196} != {20030915: 21.8098}
+E         {20030916: 43.7941} != {20030916: 21.897}
+E         {20030917: 43.9693} != {20030917: 21.9846}
+E         {20030918: 43.8373} != {20030918: 21.9187}
+E         {20030919: 44.0127} != {20030919: 22.0063}
+E         {20030922: 44.1887} != {20030922: 22.0944}
+E         {20030923: 44.0562} != {20030923: 22.0281}
+E         {20030924: 44.2324} != {20030924: 22.1162}
+E         {20030925: 44.4093} != {20030925: 22.2047}
+E         {20030926: 44.2761} != {20030926: 22.1381}
+E         {20030929: 44.4532} != {20030929: 22.2266}
+E         {20030930: 44.631} != {20030930: 22.3155}
+E         
+E         Full diff:
+E           {
+E         -     20030701: 19.94,
+E         ?               ^   ^
+E         +     20030701: 39.8799,
+E         ?               ^  ++ ^
+E         -     20030702: 20.0198,
+E         ?               ^   ^ ^
+E         +     20030702: 40.0395,
+E         ?               ^   ^ ^
+E         -     20030703: 20.0998,
+E         ?               ^  ^  ^
+E         +     20030703: 40.1995,
+E         ?               ^  ^  ^
+E         -     20030707: 20.1197,
+E         ?               ^  ^^ ^
+E         +     20030707: 40.2393,
+E         ?               ^  ^^ ^
+E         -     20030708: 20.2002,
+E         ?               ^  ^  ^
+E         +     20030708: 40.4003,
+E         ?               ^  ^  ^
+E         -     20030709: 20.1396,
+E         ?               ^   ---
+E         +     20030709: 40.2791,
+E         ?               ^  +++
+E         -     20030710: 20.2201,
+E         ?               ^  ^^
+E         +     20030710: 40.4401,
+E         ?               ^  ^^
+E         -     20030711: 20.301,
+E         ?               ^  ^
+E         +     20030711: 40.6019,
+E         ?               ^  ^  +
+E         -     20030714: 20.2401,
+E         ?               ^  -
+E         +     20030714: 40.4801,
+E         ?               ^   +
+E         -     20030715: 20.3211,
+E         ?               ^  ^  -
+E         +     20030715: 40.6421,
+E         ?               ^  ^^
+E         -     20030716: 20.4024,
+E         ?               ^   ^^^
+E         +     20030716: 40.8047,
+E         ?               ^  ++ ^
+E         -     20030717: 20.3411,
+E         ?               ^  ^^^
+E         +     20030717: 40.6821,
+E         ?               ^  ^^^
+E         -     20030718: 20.4225,
+E         ?               ^   ^^^
+E         +     20030718: 40.8449,
+E         ?               ^  + ^^
+E         -     20030721: 20.5042,
+E         ?               ^ -- ^^
+E         +     20030721: 41.0083,
+E         ?               ^^^  ^^
+E         -     20030722: 20.4427,
+E         -     20030723: 20.5245,
+E         -     20030724: 20.6066,
+E         -     20030725: 20.5447,
+E         -     20030728: 20.6269,
+E         -     20030729: 20.7094,
+E         -     20030730: 20.6473,
+E         -     20030731: 20.7299,
+E         -     20030801: 20.8128,
+E         -     20030804: 20.7504,
+E         -     20030805: 20.8334,
+E         -     20030806: 20.9167,
+E         -     20030807: 20.854,
+E         ?          --   ^    ^
+E         +     20030722: 40.8853,
+E         ?           ++  ^   + ^
+E         -     20030808: 20.9374,
+E         -     20030811: 21.0211,
+E         -     20030812: 20.9581,
+E         -     20030813: 21.0419,
+E         ?          ^^   ^    ^
+E         +     20030723: 41.0489,
+E         ?          ^^   ^    ^
+E         -     20030814: 21.1261,
+E         -     20030815: 21.0627,
+E         -     20030818: 21.1469,
+E         -     20030819: 21.2315,
+E         ?          ^^^  ^     -
+E         +     20030724: 41.2131,
+E         ?          ^^^  ^   +
+E         +     20030725: 41.0893,
+E         +     20030728: 41.2537,
+E         -     20030820: 21.1678,
+E         ?          ^ ^  ^   ^ -
+E         +     20030729: 41.4187,
+E         ?          ^ ^  ^  + ^
+E         +     20030730: 41.2945,
+E         +     20030731: 41.4597,
+E         -     20030821: 21.2525,
+E         ?           ^   ^    -
+E         +     20030801: 41.6255,
+E         ?           ^   ^  +
+E         -     20030822: 21.3375,
+E         +     20030804: 41.5007,
+E         -     20030825: 21.2735,
+E         ?           ^   ^  ^ --
+E         +     20030805: 41.6667,
+E         ?           ^   ^  ^^^
+E         -     20030826: 21.3586,
+E         ?           ^   ^   ^^^
+E         +     20030806: 41.8333,
+E         ?           ^   ^  + ^^
+E         -     20030827: 21.444,
+E         +     20030807: 41.7079,
+E         -     20030828: 21.3797,
+E         ?           ^   ^  ^ ^
+E         +     20030808: 41.8747,
+E         ?           ^   ^  ^ ^
+E         +     20030811: 42.0421,
+E         +     20030812: 41.9161,
+E         +     20030813: 42.0837,
+E         +     20030814: 42.2521,
+E         +     20030815: 42.1253,
+E         +     20030818: 42.2937,
+E         -     20030829: 21.4652,
+E         ?           ^    -   -
+E         +     20030819: 42.4629,
+E         ?           ^   +     +
+E         +     20030820: 42.3355,
+E         -     20030902: 21.4864,
+E         -     20030903: 21.5724,
+E         -     20030904: 21.6586,
+E         -     20030905: 21.5937,
+E         -     20030908: 21.68,
+E         -     20030909: 21.7668,
+E         -     20030910: 21.7015,
+E         -     20030911: 21.7883,
+E         -     20030912: 21.8754,
+E         -     20030915: 21.8098,
+E         -     20030916: 21.897,
+E         -     20030917: 21.9846,
+E         -     20030918: 21.9187,
+E         -     20030919: 22.0063,
+E         -     20030922: 22.0944,
+E         ?          ^ ^  ^    --
+E         +     20030821: 42.5049,
+E         ?          ^ ^  ^  + +
+E         +     20030822: 42.6749,
+E         -     20030923: 22.0281,
+E         -     20030924: 22.1162,
+E         -     20030925: 22.2047,
+E         ?          ^    ^  ^^ ^
+E         +     20030825: 42.5469,
+E         ?          ^    ^  ^ ^^
+E         -     20030926: 22.1381,
+E         ?          ^    ^   ^^
+E         +     20030826: 42.7171,
+E         ?          ^    ^  + ^
+E         +     20030827: 42.8879,
+E         +     20030828: 42.7593,
+E         +     20030829: 42.9303,
+E         -     20030929: 22.2266,
+E         ?            -  ^   ^^^
+E         +     20030902: 42.9727,
+E         ?           +   ^  ++ ^
+E         +     20030903: 43.1447,
+E         +     20030904: 43.3171,
+E         +     20030905: 43.1873,
+E         +     20030908: 43.3599,
+E         +     20030909: 43.5335,
+E         +     20030910: 43.4029,
+E         +     20030911: 43.5765,
+E         +     20030912: 43.7509,
+E         +     20030915: 43.6196,
+E         +     20030916: 43.7941,
+E         +     20030917: 43.9693,
+E         +     20030918: 43.8373,
+E         +     20030919: 44.0127,
+E         +     20030922: 44.1887,
+E         +     20030923: 44.0562,
+E         +     20030924: 44.2324,
+E         +     20030925: 44.4093,
+E         +     20030926: 44.2761,
+E         +     20030929: 44.4532,
+E         -     20030930: 22.3155,
+E         ?               ^^   --
+E         +     20030930: 44.631,
+E         ?               ^^ +
+E         -     20031001: 22.2486,
+E         ?               ^^ - ^^
+E         +     20031001: 44.4971,
+E         ?               ^^  ^^^
+E         -     20031002: 22.3376,
+E         ?               ^^ ^^ ^
+E         +     20031002: 44.6751,
+E         ?               ^^ ^ ^^
+E         -     20031003: 22.4269,
+E         +     20031003: 44.8538,
+E         -     20031006: 22.3596,
+E         ?               ^^  ---
+E         +     20031006: 44.7193,
+E         ?               ^^ +++
+E         -     20031007: 22.4491,
+E         ?               ---
+E         +     20031007: 44.8981,
+E         ?                 ++ +
+E         +     20031008: 45.0777,
+E         +     20031009: 44.9425,
+E         -     20031008: 22.5389,
+E         ?            -    -- --
+E         +     20031010: 45.1223,
+E         ?           +   ++++
+E         +     20031013: 45.3028,
+E         -     20031009: 22.4712,
+E         -     20031010: 22.5611,
+E         -     20031013: 22.6514,
+E         -     20031014: 22.5834,
+E         ?               ^^ ^ --
+E         +     20031014: 45.1668,
+E         ?               ^^ ^^^
+E         -     20031015: 22.6738,
+E         ?               ^^ ^ ^^
+E         +     20031015: 45.3475,
+E         ?               ^^ ^^ ^
+E         -     20031016: 22.7645,
+E         ?               -----
+E         +     20031016: 45.5289,
+E         ?                 +++++
+E         -     20031017: 22.6962,
+E         -     20031020: 22.7869,
+E         -     20031021: 22.8781,
+E         -     20031022: 22.8095,
+E         -     20031023: 22.9007,
+E         -     20031024: 22.9923,
+E         -     20031027: 22.9233,
+E         ?           ^   ^^    -
+E         +     20031017: 45.3923,
+E         ?           ^   ^^ +
+E         +     20031020: 45.5739,
+E         +     20031021: 45.7562,
+E         +     20031022: 45.6189,
+E         +     20031023: 45.8014,
+E         +     20031024: 45.9846,
+E         +     20031027: 45.8466,
+E         -     20031028: 23.015,
+E         ?               ^^  ^^
+E         +     20031028: 46.03,
+E         ?               ^^  ^
+E         -     20031029: 23.1071,
+E         ?                -- ^^
+E         +     20031029: 46.2141,
+E         ?               +++  ^
+E         -     20031030: 23.0378,
+E         ?               ^^  - ^
+E         +     20031030: 46.0755,
+E         ?               ^^   ^^
+E         -     20031031: 23.1299,
+E         ?                ^^^^ ^
+E         +     20031031: 46.2598,
+E         ?               +++ ^ ^
+E               20031103: 46.4448,
+E               20031104: 46.3055,
+E               20031105: 46.4907,
+E               20031106: 46.6767,
+E               20031107: 46.5367,
+E               20031110: 46.7228,
+E               20031111: 46.9097,
+E               20031112: 46.769,
+E               20031113: 46.956,
+E               20031114: 47.1439,
+E               20031117: 47.0024,
+E               20031118: 47.1905,
+E               20031119: 47.3792,
+E               20031120: 47.2371,
+E               20031121: 47.426,
+E               20031124: 47.6157,
+E               20031125: 47.4729,
+E               20031126: 47.6628,
+E               20031128: 47.7099,
+E               20031201: 47.9007,
+E               20031202: 48.0923,
+E               20031203: 47.948,
+E               20031204: 48.1398,
+E               20031205: 48.3324,
+E               20031208: 48.1874,
+E               20031209: 48.3801,
+E               20031210: 48.5737,
+E               20031211: 48.4279,
+E               20031212: 48.6216,
+E               20031215: 48.8161,
+E               20031216: 48.6697,
+E               20031217: 48.8644,
+E               20031218: 49.0598,
+E               20031219: 48.9126,
+E               20031222: 49.1083,
+E               20031223: 49.3047,
+E               20031224: 49.1568,
+E               20031226: 49.5508,
+E               20031229: 49.4022,
+E               20031230: 49.5998,
+E               20031231: 49.7982,
+E               20040102: 49.8474,
+E               20040105: 50.0468,
+E               20040106: 49.8967,
+E               20040107: 50.0962,
+E               20040108: 50.2966,
+E               20040109: 50.1457,
+E               20040112: 50.3463,
+E               20040113: 50.5477,
+E               20040114: 50.3961,
+E               20040115: 50.5976,
+E               20040116: 50.8,
+E               20040120: 50.8502,
+E               20040121: 51.0536,
+E               20040122: 50.9005,
+E               20040123: 51.1041,
+E               20040126: 51.3085,
+E               20040127: 51.1546,
+E               20040128: 51.3592,
+E               20040129: 51.5646,
+E               20040130: 51.4099,
+E               20040202: 51.6156,
+E               20040203: 51.822,
+E               20040204: 51.6666,
+E               20040205: 51.8732,
+E               20040206: 52.0807,
+E               20040209: 51.9245,
+E               20040210: 52.1322,
+E               20040211: 52.3407,
+E               20040212: 52.1837,
+E               20040213: 52.3924,
+E               20040217: 52.4442,
+E               20040218: 52.654,
+E               20040219: 52.8646,
+E               20040220: 52.706,
+E               20040223: 52.9168,
+E               20040224: 53.1285,
+E               20040225: 52.9691,
+E               20040226: 53.181,
+E               20040227: 53.3937,
+E               20040301: 53.2335,
+E               20040302: 53.4464,
+E               20040303: 53.6602,
+E               20040304: 53.4992,
+E               20040305: 53.7132,
+E               20040308: 53.9281,
+E               20040309: 53.7663,
+E               20040310: 53.9814,
+E               20040311: 54.1973,
+E               20040312: 54.0347,
+E               20040315: 54.2508,
+E               20040316: 54.4678,
+E               20040317: 54.3044,
+E               20040318: 54.5217,
+E               20040319: 54.7397,
+E               20040322: 54.5755,
+E               20040323: 54.7938,
+E               20040324: 55.013,
+E               20040325: 54.848,
+E               20040326: 55.0674,
+E               20040329: 55.2876,
+E               20040330: 55.1218,
+E               20040331: 55.3423,
+E           }
+
+tests/test_daily_basis_rewrite.py:202: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:30:34,800 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 7/197 impossible bars for AON tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+2026-12-13 23:30:34,809 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: AON/D(274d)
+2026-12-13 23:30:34,809 INFO api.services.bars_split_repair: [split-repair] AON tf=D boundaries=[['split-only-rewrite', '5ca824ea5ab9dfd5']] rewrote 87/87 rows
+2026-12-13 23:30:34,809 WARNING api.services.daily_basis_rewrite: [daily-basis-rewrite] AON rolled back (W:not-applied:disabled): ['D:0']
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 7/197 impossible bars for AON tf=D; first: t=20030704 ['D key on a non-trading day (Independence Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=bars_split_repair.repair_ticker:198 first 10: AON/D(274d)
+INFO     api.services.bars_split_repair:bars_split_repair.py:201 [split-repair] AON tf=D boundaries=[['split-only-rewrite', '5ca824ea5ab9dfd5']] rewrote 87/87 rows
+WARNING  api.services.daily_basis_rewrite:daily_basis_rewrite.py:310 [daily-basis-rewrite] AON rolled back (W:not-applied:disabled): ['D:0']
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_definition_record.py:262
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_record.py:262: SyntaxWarning: invalid escape sequence '\d'
+    the one thing in the run that touched it. On a box where `C:\data` exists
+
+tests/test_definition_sharing.py:55
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_sharing.py:55: SyntaxWarning: invalid escape sequence '\d'
+    passed only because the shared `C:\data\auth.db` happened to hold a real
+
+tests/test_cream_selection_audit_1009.py::test_card_still_renders_with_two_contracts_per_name
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/watchlist_card.py:131: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_cross_module_imports_resolve.py: 5 warnings
+tests/test_crypto_live.py: 1 warning
+tests/test_d3_cp3_staleness_reader.py: 1 warning
+tests/test_d3_realtime_topology_rail.py: 1 warning
+tests/test_definition_concierge.py: 1 warning
+tests/test_definition_record.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_crypto_bars.py: 127 warnings
+tests/test_crypto_board.py: 3 warnings
+tests/test_crypto_live.py: 4 warnings
+tests/test_crypto_pairs_all.py: 8 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_daily_delta_reach.py: 11465 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_daily_delta_reach.py:15: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow() - timedelta(days=back)
+
+tests/test_daily_delta_reach.py: 36 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4346: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+
+tests/test_daily_delta_reach.py: 35 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4329: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 35 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4330: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 59258 warnings
+tests/test_daily_trading_days_only.py: 7 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4245: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_daily_delta_reach.py::test_nor_in_a_whole_read
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.54-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.46-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[15.0-True]
+tests/test_daily_delta_reach.py::test_a_whole_read_that_is_only_yahoos_writes_nothing
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-W-_delta_weekly]
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-M-_delta_monthly]
+tests/test_deep_merge_join.py::test_an_empty_massive_answer_never_rewrites_stored_history_and_only_fills_dates
+tests/test_deep_merge_join.py::test_a_new_ticker_gets_its_unjoined_rows_with_their_provenance
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5032: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py::test_nor_in_a_whole_read
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.54-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.46-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[15.0-True]
+tests/test_daily_delta_reach.py::test_a_whole_read_that_is_only_yahoos_writes_nothing
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-W-_delta_weekly]
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-M-_delta_monthly]
+tests/test_deep_merge_join.py::test_an_empty_massive_answer_never_rewrites_stored_history_and_only_fills_dates
+tests/test_deep_merge_join.py::test_a_new_ticker_gets_its_unjoined_rows_with_their_provenance
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5035: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_darkpool_bigblock.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_bigblock.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow().isoformat()
+
+tests/test_darkpool_eod_card.py::test_render_card_accepts_record_and_tier_rows
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_eod.py:251: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+tests/test_darkpool_sector_card.py::test_render_produces_a_png
+tests/test_darkpool_sector_card.py::test_render_survives_empty_sections_and_missing_cells
+tests/test_darkpool_sector_card.py::test_render_handles_a_subsector_row_with_a_parent
+tests/test_darkpool_sector_card.py::test_force_bypasses_the_gate
+tests/test_darkpool_sector_card.py::test_an_empty_window_posts_nothing
+tests/test_darkpool_sector_card.py::test_a_missing_webhook_is_reported_not_raised
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_sectors.py:355: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in logo.getdata()])
+
+tests/test_data_sync_bounded_reads.py::test_merge_snapshot_streams_and_still_merges
+tests/test_data_sync_bounded_reads.py::test_apply_delta_streams_and_still_merges
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_delta_export_index_seek.py::test_a_daily_bar_reaches_the_web_through_a_delta
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:352: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(dest)
+
+tests/test_definition_record.py::test_the_record_has_EXACTLY_ONE_PRODUCTION_WRITER_and_it_is_NAMED
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:144: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:161: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:167: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:187: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:204: UCT_LAB_CUP_TIER unset
+SKIPPED [6] tests/test_cup_tier_lab_parity.py:223: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:248: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_cup_tier_lab_parity.py:278: UCT_LAB_CUP_TIER unset
+SKIPPED [1] tests/test_deal_status.py:500: no local bars.db
+SKIPPED [1] tests/test_deploy_watch.py:107: a GitHub-hosted runner has no Railway CLI or linked project; this boundary is the operator machine's
+FAILED tests/test_daily_basis_rewrite.py::test_a_raw_span_is_planned_proven_written_once_and_undone - AssertionError: assert ('stored-factor' == 'stored-factor'
+  
+    stored-factor and 0.500001 == 0.5 ± 5.0e-07
+  
+  comparison failed
+  Obtained: 0.500001
+  Expected: 0.5 ± 5.0e-07)
+FAILED tests/test_daily_basis_rewrite.py::test_the_regular_session_refuses - AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1797204634554']} and 'in-session' in [])
+FAILED tests/test_daily_basis_rewrite.py::test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor - assert (190 > 150 and False)
+ +  where 190 = len({20030701: 39.88, 20030702: 40.0395, 20030703: 40.1997, 20030707: 40.2394, ...})
+ +  and   False = all(<generator object test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor.<locals>.<genexpr> at 0x79d7ff072890>)
+FAILED tests/test_daily_basis_rewrite.py::test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily - assert False
+ +  where False = all(<generator object test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily.<locals>.<genexpr> at 0x79d7ff097940>)
+FAILED tests/test_daily_basis_rewrite.py::test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D - AssertionError: assert {'D': {200307...20.5447, ...}} == {'D': {200307...20.5447, ...}}
+  
+  Omitting 2 identical items, use -vv to show
+  Differing items:
+  {'D': {20030701: 39.8799, 20030702: 40.0395, 20030703: 40.1995, 20030707: 40.2393, ...}} != {'D': {20030701: 19.94, 20030702: 20.0198, 20030703: 20.0998, 20030707: 20.1197, ...}}
+  
+  Full diff:
+    {
+        'D': {
+  -         20030701: 19.94,
+  ?                   ^   ^
+  +         20030701: 39.8799,
+  ?                   ^  ++ ^
+  -         20030702: 20.0198,
+  ?                   ^   ^ ^
+  +         20030702: 40.0395,
+  ?                   ^   ^ ^
+  -         20030703: 20.0998,
+  ?                   ^  ^  ^
+  +         20030703: 40.1995,
+  ?                   ^  ^  ^
+  -         20030707: 20.1197,
+  ?                   ^  ^^ ^
+  +         20030707: 40.2393,
+  ?                   ^  ^^ ^
+  -         20030708: 20.2002,
+  ?                   ^  ^  ^
+  +         20030708: 40.4003,
+  ?                   ^  ^  ^
+  -         20030709: 20.1396,
+  ?                   ^   ---
+  +         20030709: 40.2791,
+  ?                   ^  +++
+  -         20030710: 20.2201,
+  ?                   ^  ^^
+  +         20030710: 40.4401,
+  ?                   ^  ^^
+  -         20030711: 20.301,
+  ?                   ^  ^
+  +         20030711: 40.6019,
+  ?                   ^  ^  +
+  -         20030714: 20.2401,
+  ?                   ^  -
+  +         20030714: 40.4801,
+  ?                   ^   +
+  -         20030715: 20.3211,
+  ?                   ^  ^  -
+  +         20030715: 40.6421,
+  ?                   ^  ^^
+  -         20030716: 20.4024,
+  ?                   ^   ^^^
+  +         20030716: 40.8047,
+  ?                   ^  ++ ^
+  -         20030717: 20.3411,
+  ?                   ^  ^^^
+  +         20030717: 40.6821,
+  ?                   ^  ^^^
+  -         20030718: 20.4225,
+  ?                   ^   ^^^
+  +         20030718: 40.8449,
+  ?                   ^  + ^^
+  -         20030721: 20.5042,
+  ?                   ^ -- ^^
+  +         20030721: 41.0083,
+  ?                   ^^^  ^^
+  -         20030722: 20.4427,
+  -         20030723: 20.5245,
+  -         20030724: 20.6066,
+  -         20030725: 20.5447,
+  -         20030728: 20.6269,
+  -         20030729: 20.7094,
+  -         20030730: 20.6473,
+  -         20030731: 20.7299,
+  -         20030801: 20.8128,
+  -         20030804: 20.7504,
+  -         20030805: 20.8334,
+  -         20030806: 20.9167,
+  -         20030807: 20.854,
+  ?              --   ^    ^
+  +         20030722: 40.8853,
+  ?               ++  ^   + ^
+  -         20030808: 20.9374,
+  -         20030811: 21.0211,
+  -         20030812: 20.9581,
+  -         20030813: 21.0419,
+  ?              ^^   ^    ^
+  +         20030723: 41.0489,
+  ?              ^^   ^    ^
+  -         20030814: 21.1261,
+  -         20030815: 21.0627,
+  -         20030818: 21.1469,
+  -         20030819: 21.2315,
+  ?              ^^^  ^     -
+  +         20030724: 41.2131,
+  ?              ^^^  ^   +
+  +         20030725: 41.0893,
+  +         20030728: 41.2537,
+  -         20030820: 21.1678,
+  ?              ^ ^  ^   ^ -
+  +         20030729: 41.4187,
+  ?              ^ ^  ^  + ^
+  +         20030730: 41.2945,
+  +         20030731: 41.4597,
+  -         20030821: 21.2525,
+  ?               ^   ^    -
+  +         20030801: 41.6255,
+  ?               ^   ^  +
+  -         20030822: 21.3375,
+  ?               ^^  ^  ^^ -
+  +         20030804: 41.5007,
+  ?               ^^  ^  ^^^
+  -         20030825: 21.2735,
+  ?               ^   ^  ^ --
+  +         20030805: 41.6667,
+  ?               ^   ^  ^^^
+  -         20030826: 21.3586,
+  ?               ^   ^   ^^^
+  +         20030806: 41.8333,
+  ?               ^   ^  + ^^
+  -         20030827: 21.444,
+  ?               ^   ^  ^^^
+  +         20030807: 41.7079,
+  ?               ^   ^  ^^^^
+  -         20030828: 21.3797,
+  ?               ^   ^  ^ ^
+  +         20030808: 41.8747,
+  ?               ^   ^  ^ ^
+  +         20030811: 42.0421,
+  +         20030812: 41.9161,
+  +         20030813: 42.0837,
+  +         20030814: 42.2521,
+  +         20030815: 42.1253,
+  +         20030818: 42.2937,
+  -         20030829: 21.4652,
+  ?               ^    -   -
+  +         20030819: 42.4629,
+  ?               ^   +     +
+  -         20030902: 21.4864,
+  -         20030903: 21.5724,
+  -         20030904: 21.6586,
+  -         20030905: 21.5937,
+  -         20030908: 21.68,
+  -         20030909: 21.7668,
+  -         20030910: 21.7015,
+  ?              ^^    - ^^^
+  +         20030820: 42.3355,
+  ?              ^^   +  ^^^
+  -         20030911: 21.7883,
+  -         20030912: 21.8754,
+  -         20030915: 21.8098,
+  -         20030916: 21.897,
+  -         20030917: 21.9846,
+  -         20030918: 21.9187,
+  -         20030919: 22.0063,
+  -         20030922: 22.0944,
+  ?              ^ ^  ^    --
+  +         20030821: 42.5049,
+  ?              ^ ^  ^  + +
+  +         20030822: 42.6749,
+  -         20030923: 22.0281,
+  -         20030924: 22.1162,
+  -         20030925: 22.2047,
+  ?              ^    ^  ^^ ^
+  +         20030825: 42.5469,
+  ?              ^    ^  ^ ^^
+  -         20030926: 22.1381,
+  ?              ^    ^   ^^
+  +         20030826: 42.7171,
+  ?              ^    ^  + ^
+  +         20030827: 42.8879,
+  +         20030828: 42.7593,
+  +         20030829: 42.9303,
+  -         20030929: 22.2266,
+  ?                -  ^   ^^^
+  +         20030902: 42.9727,
+  ?               +   ^  ++ ^
+  +         20030903: 43.1447,
+  +         20030904: 43.3171,
+  +         20030905: 43.1873,
+  +         20030908: 43.3599,
+  +         20030909: 43.5335,
+  +         20030910: 43.4029,
+  +         20030911: 43.5765,
+  +         20030912: 43.7509,
+  +         20030915: 43.6196,
+  +         20030916: 43.7941,
+  +         20030917: 43.9693,
+  +         20030918: 43.8373,
+  +         20030919: 44.0127,
+  +         20030922: 44.1887,
+  +         20030923: 44.0562,
+  +         20030924: 44.2324,
+  +         20030925: 44.4093,
+  +         20030926: 44.2761,
+  +         20030929: 44.4532,
+  -         20030930: 22.3155,
+  ?                   ^^   --
+  +         20030930: 44.631,
+  ?                   ^^ +
+  -         20031001: 22.2486,
+  ?                   ^^ - ^^
+  +         20031001: 44.4971,
+  ?                   ^^  ^^^
+  -         20031002: 22.3376,
+  ?                   ^^ ^^ ^
+  +         20031002: 44.6751,
+  ?                   ^^ ^ ^^
+  -         20031003: 22.4269,
+  ?                   ^^ ^^^^
+  +         20031003: 44.8538,
+  ?                   ^^ ^^^^
+  -         20031006: 22.3596,
+  ?                   ^^  ---
+  +         20031006: 44.7193,
+  ?                   ^^ +++
+  -         20031007: 22.4491,
+  ?                   ---
+  +         20031007: 44.8981,
+  ?                     ++ +
+  +         20031008: 45.0777,
+  +         20031009: 44.9425,
+  -         20031008: 22.5389,
+  ?                -    -- --
+  +         20031010: 45.1223,
+  ?               +   ++++
+  -         20031009: 22.4712,
+  -         20031010: 22.5611,
+  -         20031013: 22.6514,
+  ?                    ^^^^^^
+  +         20031013: 45.3028,
+  ?                   +++++ ^
+  -         20031014: 22.5834,
+  ?                   ^^ ^ --
+  +         20031014: 45.1668,
+  ?                   ^^ ^^^
+  -         20031015: 22.6738,
+  ?                   ^^ ^ ^^
+  +         20031015: 45.3475,
+  ?                   ^^ ^^ ^
+  -         20031016: 22.7645,
+  ?                   -----
+  +         20031016: 45.5289,
+  ?                     +++++
+  -         20031017: 22.6962,
+  -         20031020: 22.7869,
+  -         20031021: 22.8781,
+  -         20031022: 22.8095,
+  -         20031023: 22.9007,
+  -         20031024: 22.9923,
+  -         20031027: 22.9233,
+  ?               ^   ^^    -
+  +         20031017: 45.3923,
+  ?               ^   ^^ +
+  +         20031020: 45.5739,
+  +         20031021: 45.7562,
+  +         20031022: 45.6189,
+  +         20031023: 45.8014,
+  +         20031024: 45.9846,
+  +         20031027: 45.8466,
+  -         20031028: 23.015,
+  ?                   ^^  ^^
+  +         20031028: 46.03,
+  ?                   ^^  ^
+  -         20031029: 23.1071,
+  ?                    -- ^^
+  +         20031029: 46.2141,
+  ?                   +++  ^
+  -         20031030: 23.0378,
+  ?                   ^^  - ^
+  +         20031030: 46.0755,
+  ?                   ^^   ^^
+  -         20031031: 23.1299,
+  ?                    ^^^^ ^
+  +         20031031: 46.2598,
+  ?                   +++ ^ ^
+            20031103: 46.4448,
+            20031104: 46.3055,
+            20031105: 46.4907,
+            20031106: 46.6767,
+            20031107: 46.5367,
+            20031110: 46.7228,
+            20031111: 46.9097,
+            20031112: 46.769,
+            20031113: 46.956,
+            20031114: 47.1439,
+            20031117: 47.0024,
+            20031118: 47.1905,
+            20031119: 47.3792,
+            20031120: 47.2371,
+            20031121: 47.426,
+            20031124: 47.6157,
+            20031125: 47.4729,
+            20031126: 47.6628,
+            20031128: 47.7099,
+            20031201: 47.9007,
+            20031202: 48.0923,
+            20031203: 47.948,
+            20031204: 48.1398,
+            20031205: 48.3324,
+            20031208: 48.1874,
+            20031209: 48.3801,
+            20031210: 48.5737,
+            20031211: 48.4279,
+            20031212: 48.6216,
+            20031215: 48.8161,
+            20031216: 48.6697,
+            20031217: 48.8644,
+            20031218: 49.0598,
+            20031219: 48.9126,
+            20031222: 49.1083,
+            20031223: 49.3047,
+            20031224: 49.1568,
+            20031226: 49.5508,
+            20031229: 49.4022,
+            20031230: 49.5998,
+            20031231: 49.7982,
+            20040102: 49.8474,
+            20040105: 50.0468,
+            20040106: 49.8967,
+            20040107: 50.0962,
+            20040108: 50.2966,
+            20040109: 50.1457,
+            20040112: 50.3463,
+            20040113: 50.5477,
+            20040114: 50.3961,
+            20040115: 50.5976,
+            20040116: 50.8,
+            20040120: 50.8502,
+            20040121: 51.0536,
+            20040122: 50.9005,
+            20040123: 51.1041,
+            20040126: 51.3085,
+            20040127: 51.1546,
+            20040128: 51.3592,
+            20040129: 51.5646,
+            20040130: 51.4099,
+            20040202: 51.6156,
+            20040203: 51.822,
+            20040204: 51.6666,
+            20040205: 51.8732,
+            20040206: 52.0807,
+            20040209: 51.9245,
+            20040210: 52.1322,
+            20040211: 52.3407,
+            20040212: 52.1837,
+            20040213: 52.3924,
+            20040217: 52.4442,
+            20040218: 52.654,
+            20040219: 52.8646,
+            20040220: 52.706,
+            20040223: 52.9168,
+            20040224: 53.1285,
+            20040225: 52.9691,
+            20040226: 53.181,
+            20040227: 53.3937,
+            20040301: 53.2335,
+            20040302: 53.4464,
+            20040303: 53.6602,
+            20040304: 53.4992,
+            20040305: 53.7132,
+            20040308: 53.9281,
+            20040309: 53.7663,
+            20040310: 53.9814,
+            20040311: 54.1973,
+            20040312: 54.0347,
+            20040315: 54.2508,
+            20040316: 54.4678,
+            20040317: 54.3044,
+            20040318: 54.5217,
+            20040319: 54.7397,
+            20040322: 54.5755,
+            20040323: 54.7938,
+            20040324: 55.013,
+            20040325: 54.848,
+            20040326: 55.0674,
+            20040329: 55.2876,
+            20040330: 55.1218,
+            20040331: 55.3423,
+        },
+        'M': {
+            20030701: 41.4598,
+            20030801: 42.9304,
+            20030901: 44.631,
+            20031001: 46.2598,
+            20031101: 47.7099,
+            20031201: 49.7982,
+            20040101: 51.4099,
+            20040201: 53.3937,
+            20040301: 55.3423,
+        },
+        'W': {
+            20030704: 20.0998,
+            20030711: 20.301,
+            20030718: 20.4225,
+            20030725: 20.5447,
+            20030801: 20.8128,
+            20030808: 20.9374,
+            20030815: 21.0627,
+            20030822: 21.3375,
+            20030829: 21.4652,
+            20030905: 21.5937,
+            20030912: 21.8754,
+            20030919: 22.0063,
+            20030926: 22.1381,
+            20031003: 22.4269,
+            20031010: 22.5611,
+            20031017: 22.6962,
+            20031024: 22.9923,
+            20031031: 23.1299,
+            20031107: 46.5367,
+            20031114: 47.1439,
+            20031121: 47.426,
+            20031128: 47.7099,
+            20031205: 48.3324,
+            20031212: 48.6216,
+            20031219: 48.9126,
+            20031226: 49.5508,
+            20040102: 49.8474,
+            20040109: 50.1457,
+            20040116: 50.8,
+            20040123: 51.1041,
+            20040130: 51.4099,
+            20040206: 52.0807,
+            20040213: 52.3924,
+            20040220: 52.706,
+            20040227: 53.3937,
+            20040305: 53.7132,
+            20040312: 54.0347,
+            20040319: 54.7397,
+            20040326: 55.0674,
+            20040402: 55.3423,
+        },
+    }
+FAILED tests/test_daily_basis_rewrite.py::test_B1_a_timeframe_not_applied_in_full_also_rolls_back - assert {20030701: 39... 40.2393, ...} == {20030701: 19... 20.1197, ...}
+  
+  Omitting 103 identical items, use -vv to show
+  Differing items:
+  {20031001: 44.4971} != {20031001: 22.2486}
+  {20031002: 44.6751} != {20031002: 22.3376}
+  {20031003: 44.8538} != {20031003: 22.4269}
+  {20031006: 44.7193} != {20031006: 22.3596}
+  {20031007: 44.8981} != {20031007: 22.4491}
+  {20031008: 45.0777} != {20031008: 22.5389}
+  {20031009: 44.9425} != {20031009: 22.4712}
+  {20031010: 45.1223} != {20031010: 22.5611}
+  {20031013: 45.3028} != {20031013: 22.6514}
+  {20031014: 45.1668} != {20031014: 22.5834}
+  {20031015: 45.3475} != {20031015: 22.6738}
+  {20031016: 45.5289} != {20031016: 22.7645}
+  {20031017: 45.3923} != {20031017: 22.6962}
+  {20031020: 45.5739} != {20031020: 22.7869}
+  {20031021: 45.7562} != {20031021: 22.8781}
+  {20031022: 45.6189} != {20031022: 22.8095}
+  {20031023: 45.8014} != {20031023: 22.9007}
+  {20031024: 45.9846} != {20031024: 22.9923}
+  {20031027: 45.8466} != {20031027: 22.9233}
+  {20031028: 46.03} != {20031028: 23.015}
+  {20031029: 46.2141} != {20031029: 23.1071}
+  {20031030: 46.0755} != {20031030: 23.0378}
+  {20031031: 46.2598} != {20031031: 23.1299}
+  {20030701: 39.8799} != {20030701: 19.94}
+  {20030702: 40.0395} != {20030702: 20.0198}
+  {20030703: 40.1995} != {20030703: 20.0998}
+  {20030707: 40.2393} != {20030707: 20.1197}
+  {20030708: 40.4003} != {20030708: 20.2002}
+  {20030709: 40.2791} != {20030709: 20.1396}
+  {20030710: 40.4401} != {20030710: 20.2201}
+  {20030711: 40.6019} != {20030711: 20.301}
+  {20030714: 40.4801} != {20030714: 20.2401}
+  {20030715: 40.6421} != {20030715: 20.3211}
+  {20030716: 40.8047} != {20030716: 20.4024}
+  {20030717: 40.6821} != {20030717: 20.3411}
+  {20030718: 40.8449} != {20030718: 20.4225}
+  {20030721: 41.0083} != {20030721: 20.5042}
+  {20030722: 40.8853} != {20030722: 20.4427}
+  {20030723: 41.0489} != {20030723: 20.5245}
+  {20030724: 41.2131} != {20030724: 20.6066}
+  {20030725: 41.0893} != {20030725: 20.5447}
+  {20030728: 41.2537} != {20030728: 20.6269}
+  {20030729: 41.4187} != {20030729: 20.7094}
+  {20030730: 41.2945} != {20030730: 20.6473}
+  {20030731: 41.4597} != {20030731: 20.7299}
+  {20030801: 41.6255} != {20030801: 20.8128}
+  {20030804: 41.5007} != {20030804: 20.7504}
+  {20030805: 41.6667} != {20030805: 20.8334}
+  {20030806: 41.8333} != {20030806: 20.9167}
+  {20030807: 41.7079} != {20030807: 20.854}
+  {20030808: 41.8747} != {20030808: 20.9374}
+  {20030811: 42.0421} != {20030811: 21.0211}
+  {20030812: 41.9161} != {20030812: 20.9581}
+  {20030813: 42.0837} != {20030813: 21.0419}
+  {20030814: 42.2521} != {20030814: 21.1261}
+  {20030815: 42.1253} != {20030815: 21.0627}
+  {20030818: 42.2937} != {20030818: 21.1469}
+  {20030819: 42.4629} != {20030819: 21.2315}
+  {20030820: 42.3355} != {20030820: 21.1678}
+  {20030821: 42.5049} != {20030821: 21.2525}
+  {20030822: 42.6749} != {20030822: 21.3375}
+  {20030825: 42.5469} != {20030825: 21.2735}
+  {20030826: 42.7171} != {20030826: 21.3586}
+  {20030827: 42.8879} != {20030827: 21.444}
+  {20030828: 42.7593} != {20030828: 21.3797}
+  {20030829: 42.9303} != {20030829: 21.4652}
+  {20030902: 42.9727} != {20030902: 21.4864}
+  {20030903: 43.1447} != {20030903: 21.5724}
+  {20030904: 43.3171} != {20030904: 21.6586}
+  {20030905: 43.1873} != {20030905: 21.5937}
+  {20030908: 43.3599} != {20030908: 21.68}
+  {20030909: 43.5335} != {20030909: 21.7668}
+  {20030910: 43.4029} != {20030910: 21.7015}
+  {20030911: 43.5765} != {20030911: 21.7883}
+  {20030912: 43.7509} != {20030912: 21.8754}
+  {20030915: 43.6196} != {20030915: 21.8098}
+  {20030916: 43.7941} != {20030916: 21.897}
+  {20030917: 43.9693} != {20030917: 21.9846}
+  {20030918: 43.8373} != {20030918: 21.9187}
+  {20030919: 44.0127} != {20030919: 22.0063}
+  {20030922: 44.1887} != {20030922: 22.0944}
+  {20030923: 44.0562} != {20030923: 22.0281}
+  {20030924: 44.2324} != {20030924: 22.1162}
+  {20030925: 44.4093} != {20030925: 22.2047}
+  {20030926: 44.2761} != {20030926: 22.1381}
+  {20030929: 44.4532} != {20030929: 22.2266}
+  {20030930: 44.631} != {20030930: 22.3155}
+  
+  Full diff:
+    {
+  -     20030701: 19.94,
+  ?               ^   ^
+  +     20030701: 39.8799,
+  ?               ^  ++ ^
+  -     20030702: 20.0198,
+  ?               ^   ^ ^
+  +     20030702: 40.0395,
+  ?               ^   ^ ^
+  -     20030703: 20.0998,
+  ?               ^  ^  ^
+  +     20030703: 40.1995,
+  ?               ^  ^  ^
+  -     20030707: 20.1197,
+  ?               ^  ^^ ^
+  +     20030707: 40.2393,
+  ?               ^  ^^ ^
+  -     20030708: 20.2002,
+  ?               ^  ^  ^
+  +     20030708: 40.4003,
+  ?               ^  ^  ^
+  -     20030709: 20.1396,
+  ?               ^   ---
+  +     20030709: 40.2791,
+  ?               ^  +++
+  -     20030710: 20.2201,
+  ?               ^  ^^
+  +     20030710: 40.4401,
+  ?               ^  ^^
+  -     20030711: 20.301,
+  ?               ^  ^
+  +     20030711: 40.6019,
+  ?               ^  ^  +
+  -     20030714: 20.2401,
+  ?               ^  -
+  +     20030714: 40.4801,
+  ?               ^   +
+  -     20030715: 20.3211,
+  ?               ^  ^  -
+  +     20030715: 40.6421,
+  ?               ^  ^^
+  -     20030716: 20.4024,
+  ?               ^   ^^^
+  +     20030716: 40.8047,
+  ?               ^  ++ ^
+  -     20030717: 20.3411,
+  ?               ^  ^^^
+  +     20030717: 40.6821,
+  ?               ^  ^^^
+  -     20030718: 20.4225,
+  ?               ^   ^^^
+  +     20030718: 40.8449,
+  ?               ^  + ^^
+  -     20030721: 20.5042,
+  ?               ^ -- ^^
+  +     20030721: 41.0083,
+  ?               ^^^  ^^
+  -     20030722: 20.4427,
+  -     20030723: 20.5245,
+  -     20030724: 20.6066,
+  -     20030725: 20.5447,
+  -     20030728: 20.6269,
+  -     20030729: 20.7094,
+  -     20030730: 20.6473,
+  -     20030731: 20.7299,
+  -     20030801: 20.8128,
+  -     20030804: 20.7504,
+  -     20030805: 20.8334,
+  -     20030806: 20.9167,
+  -     20030807: 20.854,
+  ?          --   ^    ^
+  +     20030722: 40.8853,
+  ?           ++  ^   + ^
+  -     20030808: 20.9374,
+  -     20030811: 21.0211,
+  -     20030812: 20.9581,
+  -     20030813: 21.0419,
+  ?          ^^   ^    ^
+  +     20030723: 41.0489,
+  ?          ^^   ^    ^
+  -     20030814: 21.1261,
+  -     20030815: 21.0627,
+  -     20030818: 21.1469,
+  -     20030819: 21.2315,
+  ?          ^^^  ^     -
+  +     20030724: 41.2131,
+  ?          ^^^  ^   +
+  +     20030725: 41.0893,
+  +     20030728: 41.2537,
+  -     20030820: 21.1678,
+  ?          ^ ^  ^   ^ -
+  +     20030729: 41.4187,
+  ?          ^ ^  ^  + ^
+  +     20030730: 41.2945,
+  +     20030731: 41.4597,
+  -     20030821: 21.2525,
+  ?           ^   ^    -
+  +     20030801: 41.6255,
+  ?           ^   ^  +
+  -     20030822: 21.3375,
+  +     20030804: 41.5007,
+  -     20030825: 21.2735,
+  ?           ^   ^  ^ --
+  +     20030805: 41.6667,
+  ?           ^   ^  ^^^
+  -     20030826: 21.3586,
+  ?           ^   ^   ^^^
+  +     20030806: 41.8333,
+  ?           ^   ^  + ^^
+  -     20030827: 21.444,
+  +     20030807: 41.7079,
+  -     20030828: 21.3797,
+  ?           ^   ^  ^ ^
+  +     20030808: 41.8747,
+  ?           ^   ^  ^ ^
+  +     20030811: 42.0421,
+  +     20030812: 41.9161,
+  +     20030813: 42.0837,
+  +     20030814: 42.2521,
+  +     20030815: 42.1253,
+  +     20030818: 42.2937,
+  -     20030829: 21.4652,
+  ?           ^    -   -
+  +     20030819: 42.4629,
+  ?           ^   +     +
+  +     20030820: 42.3355,
+  -     20030902: 21.4864,
+  -     20030903: 21.5724,
+  -     20030904: 21.6586,
+  -     20030905: 21.5937,
+  -     20030908: 21.68,
+  -     20030909: 21.7668,
+  -     20030910: 21.7015,
+  -     20030911: 21.7883,
+  -     20030912: 21.8754,
+  -     20030915: 21.8098,
+  -     20030916: 21.897,
+  -     20030917: 21.9846,
+  -     20030918: 21.9187,
+  -     20030919: 22.0063,
+  -     20030922: 22.0944,
+  ?          ^ ^  ^    --
+  +     20030821: 42.5049,
+  ?          ^ ^  ^  + +
+  +     20030822: 42.6749,
+  -     20030923: 22.0281,
+  -     20030924: 22.1162,
+  -     20030925: 22.2047,
+  ?          ^    ^  ^^ ^
+  +     20030825: 42.5469,
+  ?          ^    ^  ^ ^^
+  -     20030926: 22.1381,
+  ?          ^    ^   ^^
+  +     20030826: 42.7171,
+  ?          ^    ^  + ^
+  +     20030827: 42.8879,
+  +     20030828: 42.7593,
+  +     20030829: 42.9303,
+  -     20030929: 22.2266,
+  ?            -  ^   ^^^
+  +     20030902: 42.9727,
+  ?           +   ^  ++ ^
+  +     20030903: 43.1447,
+  +     20030904: 43.3171,
+  +     20030905: 43.1873,
+  +     20030908: 43.3599,
+  +     20030909: 43.5335,
+  +     20030910: 43.4029,
+  +     20030911: 43.5765,
+  +     20030912: 43.7509,
+  +     20030915: 43.6196,
+  +     20030916: 43.7941,
+  +     20030917: 43.9693,
+  +     20030918: 43.8373,
+  +     20030919: 44.0127,
+  +     20030922: 44.1887,
+  +     20030923: 44.0562,
+  +     20030924: 44.2324,
+  +     20030925: 44.4093,
+  +     20030926: 44.2761,
+  +     20030929: 44.4532,
+  -     20030930: 22.3155,
+  ?               ^^   --
+  +     20030930: 44.631,
+  ?               ^^ +
+  -     20031001: 22.2486,
+  ?               ^^ - ^^
+  +     20031001: 44.4971,
+  ?               ^^  ^^^
+  -     20031002: 22.3376,
+  ?               ^^ ^^ ^
+  +     20031002: 44.6751,
+  ?               ^^ ^ ^^
+  -     20031003: 22.4269,
+  +     20031003: 44.8538,
+  -     20031006: 22.3596,
+  ?               ^^  ---
+  +     20031006: 44.7193,
+  ?               ^^ +++
+  -     20031007: 22.4491,
+  ?               ---
+  +     20031007: 44.8981,
+  ?                 ++ +
+  +     20031008: 45.0777,
+  +     20031009: 44.9425,
+  -     20031008: 22.5389,
+  ?            -    -- --
+  +     20031010: 45.1223,
+  ?           +   ++++
+  +     20031013: 45.3028,
+  -     20031009: 22.4712,
+  -     20031010: 22.5611,
+  -     20031013: 22.6514,
+  -     20031014: 22.5834,
+  ?               ^^ ^ --
+  +     20031014: 45.1668,
+  ?               ^^ ^^^
+  -     20031015: 22.6738,
+  ?               ^^ ^ ^^
+  +     20031015: 45.3475,
+  ?               ^^ ^^ ^
+  -     20031016: 22.7645,
+  ?               -----
+  +     20031016: 45.5289,
+  ?                 +++++
+  -     20031017: 22.6962,
+  -     20031020: 22.7869,
+  -     20031021: 22.8781,
+  -     20031022: 22.8095,
+  -     20031023: 22.9007,
+  -     20031024: 22.9923,
+  -     20031027: 22.9233,
+  ?           ^   ^^    -
+  +     20031017: 45.3923,
+  ?           ^   ^^ +
+  +     20031020: 45.5739,
+  +     20031021: 45.7562,
+  +     20031022: 45.6189,
+  +     20031023: 45.8014,
+  +     20031024: 45.9846,
+  +     20031027: 45.8466,
+  -     20031028: 23.015,
+  ?               ^^  ^^
+  +     20031028: 46.03,
+  ?               ^^  ^
+  -     20031029: 23.1071,
+  ?                -- ^^
+  +     20031029: 46.2141,
+  ?               +++  ^
+  -     20031030: 23.0378,
+  ?               ^^  - ^
+  +     20031030: 46.0755,
+  ?               ^^   ^^
+  -     20031031: 23.1299,
+  ?                ^^^^ ^
+  +     20031031: 46.2598,
+  ?               +++ ^ ^
+        20031103: 46.4448,
+        20031104: 46.3055,
+        20031105: 46.4907,
+        20031106: 46.6767,
+        20031107: 46.5367,
+        20031110: 46.7228,
+        20031111: 46.9097,
+        20031112: 46.769,
+        20031113: 46.956,
+        20031114: 47.1439,
+        20031117: 47.0024,
+        20031118: 47.1905,
+        20031119: 47.3792,
+        20031120: 47.2371,
+        20031121: 47.426,
+        20031124: 47.6157,
+        20031125: 47.4729,
+        20031126: 47.6628,
+        20031128: 47.7099,
+        20031201: 47.9007,
+        20031202: 48.0923,
+        20031203: 47.948,
+        20031204: 48.1398,
+        20031205: 48.3324,
+        20031208: 48.1874,
+        20031209: 48.3801,
+        20031210: 48.5737,
+        20031211: 48.4279,
+        20031212: 48.6216,
+        20031215: 48.8161,
+        20031216: 48.6697,
+        20031217: 48.8644,
+        20031218: 49.0598,
+        20031219: 48.9126,
+        20031222: 49.1083,
+        20031223: 49.3047,
+        20031224: 49.1568,
+        20031226: 49.5508,
+        20031229: 49.4022,
+        20031230: 49.5998,
+        20031231: 49.7982,
+        20040102: 49.8474,
+        20040105: 50.0468,
+        20040106: 49.8967,
+        20040107: 50.0962,
+        20040108: 50.2966,
+        20040109: 50.1457,
+        20040112: 50.3463,
+        20040113: 50.5477,
+        20040114: 50.3961,
+        20040115: 50.5976,
+        20040116: 50.8,
+        20040120: 50.8502,
+        20040121: 51.0536,
+        20040122: 50.9005,
+        20040123: 51.1041,
+        20040126: 51.3085,
+        20040127: 51.1546,
+        20040128: 51.3592,
+        20040129: 51.5646,
+        20040130: 51.4099,
+        20040202: 51.6156,
+        20040203: 51.822,
+        20040204: 51.6666,
+        20040205: 51.8732,
+        20040206: 52.0807,
+        20040209: 51.9245,
+        20040210: 52.1322,
+        20040211: 52.3407,
+        20040212: 52.1837,
+        20040213: 52.3924,
+        20040217: 52.4442,
+        20040218: 52.654,
+        20040219: 52.8646,
+        20040220: 52.706,
+        20040223: 52.9168,
+        20040224: 53.1285,
+        20040225: 52.9691,
+        20040226: 53.181,
+        20040227: 53.3937,
+        20040301: 53.2335,
+        20040302: 53.4464,
+        20040303: 53.6602,
+        20040304: 53.4992,
+        20040305: 53.7132,
+        20040308: 53.9281,
+        20040309: 53.7663,
+        20040310: 53.9814,
+        20040311: 54.1973,
+        20040312: 54.0347,
+        20040315: 54.2508,
+        20040316: 54.4678,
+        20040317: 54.3044,
+        20040318: 54.5217,
+        20040319: 54.7397,
+        20040322: 54.5755,
+        20040323: 54.7938,
+        20040324: 55.013,
+        20040325: 54.848,
+        20040326: 55.0674,
+        20040329: 55.2876,
+        20040330: 55.1218,
+        20040331: 55.3423,
+    }
+6 failed, 3023 passed, 15 skipped, 71038 warnings in 438.12s (0:07:18)

@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 3547,
+  "passed": 3538,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 673.32,
+  "failed_files": [
+    "tests/test_prebuilt_registry_delisted.py",
+    "tests/test_rate_limit_policy.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 3538 passed, 1 skipped, 6 warnings in 673.32s (0:11:13)",
+  "ok": true
+}

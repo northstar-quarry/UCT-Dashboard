@@ -1,0 +1,583 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+................................................s....................... [  8%]
+..................................s.s....s....ssss..................ss.. [  9%]
+.s...................................................................... [ 11%]
+...............................s........................................ [ 12%]
+.............s.......................................................... [ 14%]
+..............FF.................ssssss.........ss....s................. [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+..................................................................ssss.. [ 24%]
+................................................................s....... [ 25%]
+.........................................s.............................. [ 27%]
+........................................................................ [ 28%]
+........F............................................................... [ 29%]
+........................................................................ [ 31%]
+.......................................ssssss........................... [ 32%]
+........................................................................ [ 34%]
+......ssssssssssssssssssss.............................................. [ 35%]
+......s................................................................. [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+.................................................F...................... [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+....F................................................................... [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+.....................................................................sss [ 78%]
+ssssssssssss............................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+..........F................F...F........................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+............                                                             [100%]
+=================================== FAILURES ===================================
+________________ test_every_derived_path_is_declared_text_unset ________________
+
+    def test_every_derived_path_is_declared_text_unset():
+        missing = {p: a for p, a in check_attr(derive()).items() if a != "unset"}
+>       assert not missing, (
+            "these blobs are stored with CR and nothing protects them:\n  "
+            + "\n  ".join(f"{p} (text={a})" for p, a in sorted(missing.items())))
+E       AssertionError: these blobs are stored with CR and nothing protects them:
+E           api/data/entitlements_manifest.json (text=unspecified)
+E       assert not {'api/data/entitlements_manifest.json': 'unspecified'}
+
+tests/test_gitattributes_eol.py:108: AssertionError
+_______________ test_the_declared_list_is_still_the_derived_list _______________
+
+    def test_the_declared_list_is_still_the_derived_list():
+        """⛔ Both directions. A path that qualifies and is missing is the hole this
+        exists to close; a declared path that no longer qualifies is a stale entry
+        claiming protection nothing needs."""
+        d, dec = set(derive()), set(declared())
+        # Entries for paths that are binary-by-extension live elsewhere in the file and
+        # are not part of this list, so compare only against what the derivation covers.
+        unprotected = d - dec
+>       assert not unprotected, f"newly qualifying, undeclared: {sorted(unprotected)}"
+E       AssertionError: newly qualifying, undeclared: ['api/data/entitlements_manifest.json']
+E       assert not {'api/data/entitlements_manifest.json'}
+
+tests/test_gitattributes_eol.py:121: AssertionError
+_____ test_a_merged_history_change_takes_the_shipped_number_when_it_rises ______
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_a_merged_history_change_t0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ddbf2f12750>
+
+    def test_a_merged_history_change_takes_the_shipped_number_when_it_rises(tmp_path, monkeypatch):
+        """When the merge itself changes held history, the pod's new number must RISE above what it served. The
+        worker's number does that when it is higher, and then both pods carry it; otherwise the pod's clock does."""
+        monkeypatch.setattr(bs, "_history_keys", lambda *a, **k: True)
+        monkeypatch.setattr(data_sync, "_merge_basis_agrees", lambda *a, **k: True)
+        monkeypatch.setattr(data_sync, "_merge_split_near", lambda *a, **k: False)
+        base = 1_790_000_100                                              # on the 5-minute grid
+        # The realistic case: the worker's stamp is ABOVE what this pod served (T + 500) but BELOW this pod's clock
+        # (now is past T): only the in-merge choice carries it; the adopt pass alone would leave the pod's clock.
+        for shipped, expect_shipped in ((T + 600, True), (T + 1, False)):
+            p, snap = tmp_path / f"p{shipped}.db", tmp_path / f"s{shipped}.db"
+            _use(p, monkeypatch)
+            bs.init_db()
+            _ohlcv_db(p, [("AAA", "5", base, 9.0), ("AAA", "5", base + 600, 9.0)])
+            _set_meta(p, [("AAA", "5", T + 500, T + 500)])
+            _ohlcv_db(snap, [("AAA", "5", base + 300, 9.5)], ship=[("AAA", "5", shipped)])
+>           data_sync._merge_ohlcv_from(str(snap), local_db=str(p), skip_unchanged=True)
+
+tests/test_history_rev_content_base.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+api/services/data_sync.py:2287: in _merge_ohlcv_from
+    a, c = _merge_pair(conn, ticker, tf)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+conn = <sqlite3.Connection object at 0x7ddbc28aa5c0>, ticker = 'AAA', tf = '5'
+
+    def _merge_pair(conn, ticker: str, tf: str) -> tuple[int, int]:
+        """Merge ONE (ticker, tf). Returns (rows added, rows corrected). Runs inside the
+        caller's transaction; every statement is a primary-key range seek."""
+        mx = conn.execute("SELECT MAX(ts) FROM main.ohlcv WHERE ticker=? AND tf=?",
+                          (ticker, tf)).fetchone()[0]
+        if tf == "60":
+            probe_floor = -(1 << 62) if mx is None else mx - _MERGE_HEAL_WINDOW_S
+            if conn.execute(_OLD_GRID_60_PROBE_SQL, (ticker, probe_floor)).fetchone():
+                return 0, 0
+        before = conn.total_changes
+        if mx is None:
+            conn.execute(_MERGE_ADD_SQL, (ticker, tf, -(1 << 62)))
+            added = conn.total_changes - before
+            if added:
+                _bump_merged_rev(conn, ticker, tf)
+            return added, 0
+        window_floor = mx - _MERGE_HEAL_WINDOW_S
+        interior = (tf in _MERGE_INTRADAY_TFS
+                    and not _merge_split_near(ticker, window_floor)
+                    and _merge_basis_agrees(conn, ticker, tf, mx, window_floor))
+        if tf in _DATE_KEYED_TFS:
+            oldest = conn.execute(_MERGE_BEHIND_SQL, (ticker, tf)).fetchone()[0]
+            if oldest > mx and _period_before(tf, oldest) > mx:
+                # ⛔ A DELTA HOLDS THE LAST DAYS ONLY (`_delta_cutoffs`). Where a whole period lies between our newest row and
+                # its oldest, that period is in neither: adding its rows would leave a hole behind a series that then looks
+                # up to date (2026-12-10, see bars_fetch._delta_days). The day's base, or the next read's own delta, brings
+                # the series whole.
+                return 0, 0
+        floor = window_floor if interior else mx
+        # Bar contract `history_rev`: THE store rule (`bars_sqlite._history_keys`) judges the
+        # rows this merge is about to write below the local tail (hole fills + corrections) —
+        # older than the mutable window or sealed => history; inside the window => a delta.
+        # A forward add (or the tail itself) never is.
+        history = False
+        changed_from = None                                  # the oldest bucket the merge changes in held history
+        if interior:
+            from api.services import bars_sqlite as _bs
+            cand = conn.execute(_MERGE_HISTORY_SQL,
+                                (ticker, tf, floor, mx, ticker, tf, floor, mx)).fetchall()
+            hk = _bs._history_keys(conn, tf, cand) if cand else {}
+            history = bool(hk)
+>           changed_from = min(hk.values()) if hk else None
+E           AttributeError: 'bool' object has no attribute 'values'
+
+api/services/data_sync.py:2083: AttributeError
+----------------------------- Captured stdout call -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:42:05,132 INFO api.services.data_sync: [data_sync] merge start: 1 pairs (0 unchanged since the last delta, skipped)
+------------------------------ Captured log call -------------------------------
+INFO     api.services.data_sync:data_sync.py:2271 [data_sync] merge start: 1 pairs (0 unchanged since the last delta, skipped)
+______________ test_c_classification_equals_the_derived_read_set _______________
+
+launcher = <module 'hub_sandbox_boot_mk' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/scripts/hub_sandbox_boot.py'>
+
+    def test_c_classification_equals_the_derived_read_set(launcher):
+        derived = derive_api_key_reads()
+        model, other = set(launcher.MODEL_PROVIDER_KEYS), set(launcher.NON_MODEL_KEYS)
+        assert not (model & other), f"classified both ways: {sorted(model & other)}"
+        unclassified = sorted(set(derived) - model - other)
+>       assert not unclassified, (
+            f"*_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: "
+            f"{ {n: derived[n][:2] for n in unclassified} } -- add it to MODEL_PROVIDER_KEYS "
+            "(blanked) or NON_MODEL_KEYS")
+E       AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+E       assert not ['COINGECKO_API_KEY']
+
+tests/test_hub_sandbox_model_keys.py:192: AssertionError
+____________ test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes ____________
+
+    def test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes():
+        """Why every refusal here can claim "in either evaluation mode".
+    
+        Each gate's argument ends at `check_condition` answering False. That is only
+        a both-modes claim if both lanes route `triggered` through it — asserted
+        structurally, on the FunctionDefs found BY NAME. (`git grep -c` counted
+        prose comments as call sites twice this phase; an AST does not.)
+        """
+        tree = ast.parse(inspect.getsource(ev))
+        for name in ("_evaluate_one", "_evaluate_one_closed"):
+            fn = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == name)
+            calls = [n for n in ast.walk(fn)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                     and n.func.id == "check_condition"]
+>           assert len(calls) == 1, f"{name} decides `triggered` some other way"
+E           AssertionError: _evaluate_one_closed decides `triggered` some other way
+E           assert 0 == 1
+E            +  where 0 = len([])
+
+tests/test_indicator_alert_service.py:896: AssertionError
+________ test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0] _________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_H1_after_a_split_every_st0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ddbb0e6b410>
+seed = 0
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_H1_after_a_split_every_stored_row_is_on_the_new_basis(store, monkeypatch, seed):
+        rng = random.Random(seed)
+        tk = f"SPL{seed}"
+        days = _sessions(rng.randint(18, 30))
+        r = rng.choice(RATIOS)
+        # the junction: a session boundary, or mid-session (a tail repair rewrote the
+        # afternoon of the last pre-split session on the new basis)
+        j_day = rng.randint(8, len(days) - 9)
+        tfs = ("5", "15", "60")
+        base = _truth(rng, _grid("5", days))
+        truth = {"5": base, "15": _agg(base, "15"), "60": _agg(base, "60")}
+        junction = (_ts(days[j_day], 9, 30) if rng.random() < 0.6
+                    else _ts(days[j_day], rng.choice((10, 11, 12, 13, 14)), 30))
+        for tf in tfs:
+            bs.put_bars(tk, tf, [_old_basis(b, r) if b["t"] < junction else b for b in truth[tf]])
+        _put_daily(tk, base)
+        declared = days[max(0, min(len(days) - 1, j_day + rng.randint(-3, 3)))].isoformat()
+        splits = [(declared, r)]
+        h0 = {tf: bs.series_meta(tk, tf)["history_rev"] for tf in tfs}
+    
+        bumps = []
+        real = bs.bump_series_revs
+    
+        def counting(c, keys, **kw):
+            bumps.extend(sorted({(str(t).upper(), str(f)) for t, f in keys}))
+            return real(c, keys, **kw)
+        monkeypatch.setattr(bs, "bump_series_revs", counting)
+    
+        res = {p["tf"]: p for p in ish.heal_ticker(tk, splits=splits)}
+        target = ab.target_basis_id(splits)
+        for tf in tfs:
+            assert res[tf]["status"] == "applied", (seed, tf, res[tf])
+>           assert _on_basis(_rows(tk, tf), truth[tf], r_tol=max(1.0, r)), (seed, tf)
+E           AssertionError: (0, '5')
+E           assert False
+E            +  where False = _on_basis([(1788269400, 55.535, 55.629, 55.361, 55.539, 20000), (1788269700, 55.539, 55.774, 55.341, 55.695, 14000), (1788270000....796, 46000), (1788270600, 55.796, 56.102, 55.727, 55.9, 47000), (1788270900, 55.9, 56.09, 55.684, 55.757, 36000), ...], [{'c': 55.53876186782446, 'h': 55.628720030352504, 'l': 55.360891983278535, 'o': 55.5350050175778, ...}, {'c': 55.6946...937, ...}, {'c': 55.75715448428786, 'h': 56.09028794416705, 'l': 55.68351105497725, 'o': 55.900121583002836, ...}, ...], r_tol=1.0)
+E            +    where [(1788269400, 55.535, 55.629, 55.361, 55.539, 20000), (1788269700, 55.539, 55.774, 55.341, 55.695, 14000), (1788270000....796, 46000), (1788270600, 55.796, 56.102, 55.727, 55.9, 47000), (1788270900, 55.9, 56.09, 55.684, 55.757, 36000), ...] = _rows('SPL0', '5')
+E            +    and   1.0 = max(1.0, 0.1)
+
+tests/test_intraday_split_heal_basis.py:177: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:45:53,034 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/24 impossible bars for SPL0 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+2026-12-13 23:45:53,040 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/5(all)
+2026-12-13 23:45:53,043 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/15(all)
+2026-12-13 23:45:53,044 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/60(all)
+2026-12-13 23:45:53,044 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL0 tf=5 boundaries=[1789137000] rows=636 held_ms=3
+2026-12-13 23:45:53,044 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL0 tf=15 boundaries=[1789137000] rows=212 held_ms=1
+2026-12-13 23:45:53,044 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL0 tf=60 boundaries=[1789137000] rows=57 held_ms=0
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 1/24 impossible bars for SPL0 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/5(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/15(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL0/60(all)
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL0 tf=5 boundaries=[1789137000] rows=636 held_ms=3
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL0 tf=15 boundaries=[1789137000] rows=212 held_ms=1
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL0 tf=60 boundaries=[1789137000] rows=57 held_ms=0
+________ test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17] ________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_H1_after_a_split_every_st17')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ddbb2462630>
+seed = 17
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_H1_after_a_split_every_stored_row_is_on_the_new_basis(store, monkeypatch, seed):
+        rng = random.Random(seed)
+        tk = f"SPL{seed}"
+        days = _sessions(rng.randint(18, 30))
+        r = rng.choice(RATIOS)
+        # the junction: a session boundary, or mid-session (a tail repair rewrote the
+        # afternoon of the last pre-split session on the new basis)
+        j_day = rng.randint(8, len(days) - 9)
+        tfs = ("5", "15", "60")
+        base = _truth(rng, _grid("5", days))
+        truth = {"5": base, "15": _agg(base, "15"), "60": _agg(base, "60")}
+        junction = (_ts(days[j_day], 9, 30) if rng.random() < 0.6
+                    else _ts(days[j_day], rng.choice((10, 11, 12, 13, 14)), 30))
+        for tf in tfs:
+            bs.put_bars(tk, tf, [_old_basis(b, r) if b["t"] < junction else b for b in truth[tf]])
+        _put_daily(tk, base)
+        declared = days[max(0, min(len(days) - 1, j_day + rng.randint(-3, 3)))].isoformat()
+        splits = [(declared, r)]
+        h0 = {tf: bs.series_meta(tk, tf)["history_rev"] for tf in tfs}
+    
+        bumps = []
+        real = bs.bump_series_revs
+    
+        def counting(c, keys, **kw):
+            bumps.extend(sorted({(str(t).upper(), str(f)) for t, f in keys}))
+            return real(c, keys, **kw)
+        monkeypatch.setattr(bs, "bump_series_revs", counting)
+    
+        res = {p["tf"]: p for p in ish.heal_ticker(tk, splits=splits)}
+        target = ab.target_basis_id(splits)
+        for tf in tfs:
+            assert res[tf]["status"] == "applied", (seed, tf, res[tf])
+>           assert _on_basis(_rows(tk, tf), truth[tf], r_tol=max(1.0, r)), (seed, tf)
+E           AssertionError: (17, '5')
+E           assert False
+E            +  where False = _on_basis([(1788269400, 97.63, 97.929, 97.232, 97.506, 43000), (1788269700, 97.506, 97.864, 97.28, 97.377, 48000), (1788270000, ... 36000), (1788270600, 97.532, 97.849, 96.935, 97.276, 10000), (1788270900, 97.276, 97.707, 96.964, 97.499, 44000), ...], [{'c': 97.50645360898534, 'h': 97.92886577521841, 'l': 97.23178968187777, 'o': 97.6296864594326, ...}, {'c': 97.376736...8143, ...}, {'c': 97.49921536067437, 'h': 97.70702792021895, 'l': 96.96380878469034, 'o': 97.27578935575349, ...}, ...], r_tol=1.0)
+E            +    where [(1788269400, 97.63, 97.929, 97.232, 97.506, 43000), (1788269700, 97.506, 97.864, 97.28, 97.377, 48000), (1788270000, ... 36000), (1788270600, 97.532, 97.849, 96.935, 97.276, 10000), (1788270900, 97.276, 97.707, 96.964, 97.499, 44000), ...] = _rows('SPL17', '5')
+E            +    and   1.0 = max(1.0, 0.1)
+
+tests/test_intraday_split_heal_basis.py:177: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:45:54,195 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/26 impossible bars for SPL17 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+2026-12-13 23:45:54,203 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/5(all)
+2026-12-13 23:45:54,206 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/15(all)
+2026-12-13 23:45:54,207 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/60(all)
+2026-12-13 23:45:54,208 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL17 tf=5 boundaries=[1789651800] rows=936 held_ms=5
+2026-12-13 23:45:54,208 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL17 tf=15 boundaries=[1789651800] rows=312 held_ms=2
+2026-12-13 23:45:54,208 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL17 tf=60 boundaries=[1789651800] rows=84 held_ms=1
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 1/26 impossible bars for SPL17 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/5(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/15(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL17/60(all)
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL17 tf=5 boundaries=[1789651800] rows=936 held_ms=5
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL17 tf=15 boundaries=[1789651800] rows=312 held_ms=2
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL17 tf=60 boundaries=[1789651800] rows=84 held_ms=1
+________ test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21] ________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_H1_after_a_split_every_st21')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ddbb0e72330>
+seed = 21
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_H1_after_a_split_every_stored_row_is_on_the_new_basis(store, monkeypatch, seed):
+        rng = random.Random(seed)
+        tk = f"SPL{seed}"
+        days = _sessions(rng.randint(18, 30))
+        r = rng.choice(RATIOS)
+        # the junction: a session boundary, or mid-session (a tail repair rewrote the
+        # afternoon of the last pre-split session on the new basis)
+        j_day = rng.randint(8, len(days) - 9)
+        tfs = ("5", "15", "60")
+        base = _truth(rng, _grid("5", days))
+        truth = {"5": base, "15": _agg(base, "15"), "60": _agg(base, "60")}
+        junction = (_ts(days[j_day], 9, 30) if rng.random() < 0.6
+                    else _ts(days[j_day], rng.choice((10, 11, 12, 13, 14)), 30))
+        for tf in tfs:
+            bs.put_bars(tk, tf, [_old_basis(b, r) if b["t"] < junction else b for b in truth[tf]])
+        _put_daily(tk, base)
+        declared = days[max(0, min(len(days) - 1, j_day + rng.randint(-3, 3)))].isoformat()
+        splits = [(declared, r)]
+        h0 = {tf: bs.series_meta(tk, tf)["history_rev"] for tf in tfs}
+    
+        bumps = []
+        real = bs.bump_series_revs
+    
+        def counting(c, keys, **kw):
+            bumps.extend(sorted({(str(t).upper(), str(f)) for t, f in keys}))
+            return real(c, keys, **kw)
+        monkeypatch.setattr(bs, "bump_series_revs", counting)
+    
+        res = {p["tf"]: p for p in ish.heal_ticker(tk, splits=splits)}
+        target = ab.target_basis_id(splits)
+        for tf in tfs:
+            assert res[tf]["status"] == "applied", (seed, tf, res[tf])
+>           assert _on_basis(_rows(tk, tf), truth[tf], r_tol=max(1.0, r)), (seed, tf)
+E           AssertionError: (21, '5')
+E           assert False
+E            +  where False = _on_basis([(1788269400, 78.1, 78.167, 77.843, 78.09, 33000), (1788269700, 78.09, 78.255, 77.696, 77.942, 1000), (1788270000, 77...., 48000), (1788270600, 77.757, 78.01, 77.619, 77.883, 22000), (1788270900, 77.883, 78.118, 77.681, 77.902, 24000), ...], [{'c': 78.09020290593774, 'h': 78.16747930347567, 'l': 77.84261530685026, 'o': 78.09999642428323, ...}, {'c': 77.94194...6457, ...}, {'c': 77.90158138623224, 'h': 78.11780981589878, 'l': 77.68069317785304, 'o': 77.88281971536388, ...}, ...], r_tol=1.0)
+E            +    where [(1788269400, 78.1, 78.167, 77.843, 78.09, 33000), (1788269700, 78.09, 78.255, 77.696, 77.942, 1000), (1788270000, 77...., 48000), (1788270600, 77.757, 78.01, 77.619, 77.883, 22000), (1788270900, 77.883, 78.118, 77.681, 77.902, 24000), ...] = _rows('SPL21', '5')
+E            +    and   1.0 = max(1.0, 0.1)
+
+tests/test_intraday_split_heal_basis.py:177: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-13 23:45:54,488 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/20 impossible bars for SPL21 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+2026-12-13 23:45:54,494 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/5(all)
+2026-12-13 23:45:54,497 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/15(all)
+2026-12-13 23:45:54,498 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/60(all)
+2026-12-13 23:45:54,498 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL21 tf=5 boundaries=[1789565400] rows=858 held_ms=4
+2026-12-13 23:45:54,498 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL21 tf=15 boundaries=[1789565400] rows=286 held_ms=2
+2026-12-13 23:45:54,499 WARNING api.services.intraday_split_heal: [intraday-split-heal] RESCALED SPL21 tf=60 boundaries=[1789565400] rows=77 held_ms=1
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4074 [sqlite] put_bars refused 1/20 impossible bars for SPL21 tf=D; first: t='2026-09-07' ['D key on a non-trading day (Labor Day)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/5(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/15(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_intraday_split_heal_basis.counting:170 first 10: SPL21/60(all)
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL21 tf=5 boundaries=[1789565400] rows=858 held_ms=4
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL21 tf=15 boundaries=[1789565400] rows=286 held_ms=2
+WARNING  api.services.intraday_split_heal:intraday_split_heal.py:615 [intraday-split-heal] RESCALED SPL21 tf=60 boundaries=[1789565400] rows=77 held_ms=1
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_gate_trigger3.py::test_a_stuck_queue_turns_the_whole_verdict
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_gate_trigger3.py:148: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    doc = _resume(tmp_path / "r.md", datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), 4)
+
+tests/test_history_lake_jobs.py: 19 warnings
+tests/test_history_lake_pack.py: 7 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2422) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_history_rev_corrections.py::test_a_repair_whose_provider_changed_only_the_boundary_row_does_not_bump
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4648: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_history_rev_corrections.py::test_a_repair_whose_provider_changed_only_the_boundary_row_does_not_bump
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4655: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4245: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_hub_sandbox_model_keys.py::test_a_the_derived_model_keys_are_all_blanked
+tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_i1_tool_registry_contract.py::test_RULE5_nothing_anywhere_mutates_the_registry_at_runtime
+tests/test_i1_tool_registry_contract.py::test_PART1_the_model_is_never_handed_a_tool__domain_choice_is_not_the_models
+tests/test_i1_tool_registry_contract.py::test_PART1_CONTROL_the_tool_detector_sees_a_real_tool_call
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_budget_denied_mid_fanout_gets_short_ttl
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_no_denial_gets_the_full_1h_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_dual_provider_failure_mid_fanout_gets_short_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_no_failure_gets_full_ttl
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 3404 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_feed.py:29: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:267: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=_MARKET_WINDOW_DAYS)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py: 263 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_trades_held.py:23: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py::TestTheBuild::test_sells_are_read_from_their_own_feed_and_classified_as_sales
+tests/test_insider_market_trades_held.py::TestTheBuild::test_both_merges_the_two_sides_largest_first_and_caps_at_fifty
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_window_is_the_trade_date_and_a_long_window_pages_further
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_build_that_hits_its_page_bound_says_how_far_back_it_reached
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_answer_is_held_in_the_module_never_in_the_shared_cache
+tests/test_insider_market_trades_held.py::TestTheRequestPath::test_a_first_ask_is_computing_at_once_and_starts_one_build
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:430: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = now or datetime.utcnow()
+
+tests/test_intraday_tail_currentness.py::TestWeeklyCurrentWeek::test_monday_weekly_request_repairs_synchronously_instead_of_serving_last_week
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:690: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_watchlist_scan_bench.py:32: the scan rail drives a real browser
+SKIPPED [1] tests/test_gallery_w11_fnote1.py:1455: spaces travel between the halves: not an address
+SKIPPED [1] tests/test_gate_box_lock.py:90: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_lock.py:135: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:307: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:489: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_lock.py:542: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:593: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:628: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_sampler.py:148: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_sampler.py:190: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_sampler.py:239: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_shards.py:478: OPT-IN rail: set UCT_RUN_REAL_VITEST=1 — real `npx vitest`, 3s..>300s, unbounded; it killed a landing run on 2026-09-17
+SKIPPED [1] tests/test_gate_shards.py:1848: OPT-IN rail: spawns two real vitest runs and samples process counts
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:120: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:137: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:158: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:172: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:207: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:237: INDICATOR_VISION_ENABLED is not '1' -- deliberate product flag, and DEC-008 requires it set ONLY in the same isolated environment as the scoped key, never globally.
+SKIPPED [1] tests/test_graph_wire_size.py:72: verified 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_graph_wire_size.py:72: measured 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_graph_wire_size.py:72: timed 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_history_lake_build.py:537: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:554: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:560: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:569: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_factors.py:114: the vendor split reference is not on this machine
+SKIPPED [1] tests/test_history_lake_piece.py:599: real-data round trip needs D:/uct-history/raw/_probe-2026-11-13.csv.gz
+SKIPPED [3] tests/test_host_lane_probe_refuses_production.py:50: the probe's fixture patches playwright; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [3] tests/test_host_lane_probe_refuses_production.py:57: the probe's fixture patches playwright; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [20] tests/test_house_gallery_builds.py:159: self-verify cannot run here (no bars or no engine bundle)
+SKIPPED [1] tests/test_house_sizing_table.py:65: SKIP, NOT A PASS: uct-intelligence not found (looked in ['external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence']); the house table was NOT compared against _SIZING_TABLE
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:100: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:113: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:159: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [11] tests/test_inside_day_draw_lab_parity.py:176: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:185: bars.db absent
+FAILED tests/test_gitattributes_eol.py::test_every_derived_path_is_declared_text_unset - AssertionError: these blobs are stored with CR and nothing protects them:
+    api/data/entitlements_manifest.json (text=unspecified)
+assert not {'api/data/entitlements_manifest.json': 'unspecified'}
+FAILED tests/test_gitattributes_eol.py::test_the_declared_list_is_still_the_derived_list - AssertionError: newly qualifying, undeclared: ['api/data/entitlements_manifest.json']
+assert not {'api/data/entitlements_manifest.json'}
+FAILED tests/test_history_rev_content_base.py::test_a_merged_history_change_takes_the_shipped_number_when_it_rises - AttributeError: 'bool' object has no attribute 'values'
+FAILED tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set - AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+assert not ['COINGECKO_API_KEY']
+FAILED tests/test_indicator_alert_service.py::test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes - AssertionError: _evaluate_one_closed decides `triggered` some other way
+assert 0 == 1
+ +  where 0 = len([])
+FAILED tests/test_intraday_split_heal_basis.py::test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0] - AssertionError: (0, '5')
+assert False
+ +  where False = _on_basis([(1788269400, 55.535, 55.629, 55.361, 55.539, 20000), (1788269700, 55.539, 55.774, 55.341, 55.695, 14000), (1788270000....796, 46000), (1788270600, 55.796, 56.102, 55.727, 55.9, 47000), (1788270900, 55.9, 56.09, 55.684, 55.757, 36000), ...], [{'c': 55.53876186782446, 'h': 55.628720030352504, 'l': 55.360891983278535, 'o': 55.5350050175778, ...}, {'c': 55.6946...937, ...}, {'c': 55.75715448428786, 'h': 56.09028794416705, 'l': 55.68351105497725, 'o': 55.900121583002836, ...}, ...], r_tol=1.0)
+ +    where [(1788269400, 55.535, 55.629, 55.361, 55.539, 20000), (1788269700, 55.539, 55.774, 55.341, 55.695, 14000), (1788270000....796, 46000), (1788270600, 55.796, 56.102, 55.727, 55.9, 47000), (1788270900, 55.9, 56.09, 55.684, 55.757, 36000), ...] = _rows('SPL0', '5')
+ +    and   1.0 = max(1.0, 0.1)
+FAILED tests/test_intraday_split_heal_basis.py::test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17] - AssertionError: (17, '5')
+assert False
+ +  where False = _on_basis([(1788269400, 97.63, 97.929, 97.232, 97.506, 43000), (1788269700, 97.506, 97.864, 97.28, 97.377, 48000), (1788270000, ... 36000), (1788270600, 97.532, 97.849, 96.935, 97.276, 10000), (1788270900, 97.276, 97.707, 96.964, 97.499, 44000), ...], [{'c': 97.50645360898534, 'h': 97.92886577521841, 'l': 97.23178968187777, 'o': 97.6296864594326, ...}, {'c': 97.376736...8143, ...}, {'c': 97.49921536067437, 'h': 97.70702792021895, 'l': 96.96380878469034, 'o': 97.27578935575349, ...}, ...], r_tol=1.0)
+ +    where [(1788269400, 97.63, 97.929, 97.232, 97.506, 43000), (1788269700, 97.506, 97.864, 97.28, 97.377, 48000), (1788270000, ... 36000), (1788270600, 97.532, 97.849, 96.935, 97.276, 10000), (1788270900, 97.276, 97.707, 96.964, 97.499, 44000), ...] = _rows('SPL17', '5')
+ +    and   1.0 = max(1.0, 0.1)
+FAILED tests/test_intraday_split_heal_basis.py::test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21] - AssertionError: (21, '5')
+assert False
+ +  where False = _on_basis([(1788269400, 78.1, 78.167, 77.843, 78.09, 33000), (1788269700, 78.09, 78.255, 77.696, 77.942, 1000), (1788270000, 77...., 48000), (1788270600, 77.757, 78.01, 77.619, 77.883, 22000), (1788270900, 77.883, 78.118, 77.681, 77.902, 24000), ...], [{'c': 78.09020290593774, 'h': 78.16747930347567, 'l': 77.84261530685026, 'o': 78.09999642428323, ...}, {'c': 77.94194...6457, ...}, {'c': 77.90158138623224, 'h': 78.11780981589878, 'l': 77.68069317785304, 'o': 77.88281971536388, ...}, ...], r_tol=1.0)
+ +    where [(1788269400, 78.1, 78.167, 77.843, 78.09, 33000), (1788269700, 78.09, 78.255, 77.696, 77.942, 1000), (1788270000, 77...., 48000), (1788270600, 77.757, 78.01, 77.619, 77.883, 22000), (1788270900, 77.883, 78.118, 77.681, 77.902, 24000), ...] = _rows('SPL21', '5')
+ +    and   1.0 = max(1.0, 0.1)
+8 failed, 4974 passed, 71 skipped, 3744 warnings in 791.12s (0:13:11)

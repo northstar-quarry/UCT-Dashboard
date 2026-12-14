@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 5928,
+  "passed": 5911,
+  "failed": 15,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 1042.28,
+  "failed_files": [
+    "tests/test_catalogue_response_cache.py",
+    "tests/test_chart_edge_worker_interop.py",
+    "tests/test_chart_iq_router.py",
+    "tests/test_ci_agent_docs_paths.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "15 failed, 5911 passed, 2 skipped, 237 warnings in 1042.28s (0:17:22)",
+  "ok": true
+}

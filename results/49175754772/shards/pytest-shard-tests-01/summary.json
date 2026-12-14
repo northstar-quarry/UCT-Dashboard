@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 2492,
+  "passed": 2484,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 831.17,
+  "failed_files": [
+    "tests/test_a8_taxonomy.py",
+    "tests/test_account_deletion_manifest.py",
+    "tests/test_account_deletion_tombstone_first.py",
+    "tests/test_address_space.py",
+    "tests/test_ai_doors_census.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 2484 passed, 66 warnings in 831.17s (0:13:51)",
+  "ok": true
+}

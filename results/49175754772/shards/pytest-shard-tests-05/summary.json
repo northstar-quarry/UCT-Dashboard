@@ -1,0 +1,20 @@
+{
+  "suite": "pytest",
+  "collected": 3680,
+  "passed": 3640,
+  "failed": 9,
+  "errored": 0,
+  "skipped": 31,
+  "wall_s": 558.48,
+  "failed_files": [
+    "tests/test_breadth_path_live.py",
+    "tests/test_breadth_pipeline_current.py",
+    "tests/test_breadth_preserialised.py",
+    "tests/test_broker_pins_resolve.py",
+    "tests/test_calendar_week_contract.py",
+    "tests/test_calendar_week_signature.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "9 failed, 3640 passed, 31 skipped, 1 xfailed, 24 warnings in 558.48s (0:09:18)",
+  "ok": true
+}

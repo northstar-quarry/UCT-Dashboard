@@ -1,0 +1,20 @@
+{
+  "suite": "pytest",
+  "collected": 5161,
+  "passed": 5142,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 852.27,
+  "failed_files": [
+    "tests/test_web_jobs_census.py",
+    "tests/test_web_roles.py",
+    "tests/test_widget_sample_book.py",
+    "tests/test_wisdom_ingest_persisted_run.py",
+    "tests/test_worker_bars_history_auth.py",
+    "tests/test_workspace_prune_background.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 5142 passed, 13 skipped, 30 warnings in 852.27s (0:14:12)2026-12-14 00:25:43,139 WARNING api.services.news.adapters.fmp_news: fmp press A: FMP_API_KEY not set",
+  "ok": true
+}

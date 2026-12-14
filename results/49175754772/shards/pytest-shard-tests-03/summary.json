@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 4501,
+  "passed": 4479,
+  "failed": 9,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 587.74,
+  "failed_files": [
+    "tests/test_annual_field_merge.py",
+    "tests/test_audit_sandbox_env.py",
+    "tests/test_auth_surface_reads.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "9 failed, 4479 passed, 13 skipped, 149 warnings in 587.74s (0:09:47)",
+  "ok": true
+}

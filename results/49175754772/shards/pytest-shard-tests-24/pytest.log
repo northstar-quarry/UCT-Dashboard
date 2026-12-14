@@ -1,0 +1,317 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+...............................[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+[startup] cboe refresh: ingested={'VIX9D': 4009, 'VIX3M': 4335, 'VIX6M': 4766, 'VVIX': 5166, 'VXN': 4341, 'RVX': 4332, 'SKEW': 9289} errors={}
+......................................... [  8%]
+.......F................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................F.....F.....F... [ 17%]
+...F.................................................................... [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+..................................................................F..... [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+.....................................................s.................. [ 78%]
+........................................................................ [ 81%]
+..................s....................s................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+................                                                         [100%]
+=================================== FAILURES ===================================
+______ test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves ______
+
+env = (<module 'api.services.bars_sqlite' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_sqlite.py'>,..., 'price': 57.95, 'sip_timestamp': 1716227025000000000, 'size': 2}]}, <function env.<locals>._pages at 0x7a7e70419300>)
+
+    def test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves(env):
+        sq, trades, pages = env
+        day = _day(OLD, 15)
+        spike = next(b for b in day if b["t"] == _ts(OLD, 13, 30))
+        spike["l"] = 57.65                                        # the vendor counted the late-reported prints
+        sq.put_bars("RDDT", "15", day)
+        sq.put_bars("RDDT", "15", [{"t": _ts(date(2024, 6, 3), 10, 0), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}])
+        before = sq.series_meta("RDDT", "15")["history_rev"]
+        untouched = {int(r[0]): tuple(r) for r in sq.get_bars_since("RDDT", "15", 0) if int(r[0]) != spike["t"]}
+        trades["rows"] = [_trade(OLD, 13, 31, 0, spike["o"]), _trade(OLD, 13, 40, 0, spike["l"] + 2.55),
+                          _trade(OLD, 13, 43, 44, 57.65, [32], 457), _trade(OLD, 13, 43, 45, 57.95, [32, 37], 2)]
+        got = sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages, rederive=bls._settle_rederive)
+        assert got == {"flagged": 1, "replaced": 1}
+        r = _row(sq, "RDDT", "15", spike["t"])
+        assert round(r[3], 4) == round(min(spike["o"], spike["c"], spike["l"] + 2.55), 4), "the wick from [32] is gone"
+>       assert (r[1], r[4], r[5]) == (spike["o"], spike["c"], spike["v"]), "open, close and volume stay the vendor's"
+E       AssertionError: open, close and volume stay the vendor's
+E       assert (60.02, 60.05, 1016) == (60.02, 60.05...0000004, 1016)
+E         
+E         At index 1 diff: 60.05 != 60.050000000000004
+E         
+E         Full diff:
+E           (
+E               60.02,
+E         -     60.050000000000004,
+E         +     60.05,
+E               1016,
+E           )
+
+tests/test_spike_repair.py:93: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+__________ test_E3_three_eras_compounded_all_end_on_the_vendors_basis __________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_E3_three_eras_compounded_0')
+
+    def test_E3_three_eras_compounded_all_end_on_the_vendors_basis(store):
+        days = _sessions(30)
+        truth = _truth(random.Random(7), _grid("5", days))
+        ex1, ex2 = days[10].isoformat(), days[20].isoformat()
+        events = [(ex1, 0.2), (ex2, 0.25)]
+        era = lambda d: 0.05 if d < days[5].isoformat() else (0.25 if d < days[15].isoformat() else 1.0)
+        bs.put_bars("SSG", "5", [_scaled(b, era(_day(b["t"]))) for b in truth])
+        p = _plan("SSG", "5", events, truth)
+        assert p["status"] == "ok" and p["ambiguous"] == 0 and p["unjudged"] == 0
+        assert set(p["by_factor"]) == {"0.05", "0.25", "1"}
+        assert len(p["rescale"]) == 2                                    # one span per raw era
+        _apply("SSG", "5", p)
+>       assert _on_truth("SSG", "5", truth)
+E       AssertionError: assert False
+E        +  where False = _on_truth('SSG', '5', [{'c': 59.30546575988497, 'h': 59.584705944107256, 'l': 59.28828228901003, 'o': 59.429965889989745, ...}, {'c': 59.161...75, ...}, {'c': 59.024580486599454, 'h': 59.291828700412026, 'l': 59.01358239387384, 'o': 59.06119353349409, ...}, ...])
+
+tests/test_split_heal_rows.py:79: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-14 00:00:53,871 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_split_heal_rows._apply:55 first 10: SSG/5(all)
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_split_heal_rows._apply:55 first 10: SSG/5(all)
+_ test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest __
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_W_the_write_is_the_heals_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a7e45eaf4d0>
+
+    def test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest(store, monkeypatch):
+        days = _sessions(12)
+        truth = _truth(random.Random(13), _grid("5", days))
+        ex = days[8].isoformat()
+        raw = [_scaled(b, 2.0) if _day(b["t"]) < days[3].isoformat() else b for b in truth]
+        bs.put_bars("DRW", "5", raw)
+        monkeypatch.setattr(drv, "_held_tfs", lambda s: ["5"])
+        monkeypatch.setattr(drv.bars_api_roles if hasattr(drv, "bars_api_roles") else __import__(
+            "api.services.bars_api_roles", fromlist=["x"]), "leader_only", lambda *a, **k: None)
+        rows_planner = lambda s, tf, ev, max_rows: _plan(s, tf, ev, truth)
+        one = lambda s: drv.plan_symbol(s, events=[(ex, 2.0)], rows_planner=rows_planner)
+        planned = drv.plan(symbols=["DRW"], plan_one=one)
+        ent = planned["symbols"][0]["tfs"]["5"]
+        assert ent["planner"] == "rows" and ent["status"] == "ok" and ent["digest"]
+        assert _closes("DRW", "5") == {r[0]: r[4] for r in _rows("DRW", "5")}            # the plan wrote nothing
+        h0 = bs.series_meta("DRW", "5")["history_rev"]
+        out = drv.run(["DRW"], ["0000000000000000"], plan_one=one)                        # not approved
+        assert out["written"] == [] and _closes("DRW", "5")[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0)
+        out = drv.run(["DRW"], [ent["digest"]], plan_one=one)
+        assert len(out["written"]) == 1 and _on_truth("DRW", "5", truth)
+        meta = bs.series_meta("DRW", "5")
+        assert meta["history_rev"] != h0 and meta["adj_basis"] == ent["adj_basis"] is not None
+        undo = bs.undo_split_basis("DRW", "5")
+        assert undo["status"] == "reverted"
+>       assert _closes("DRW", "5")[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0, rel=1e-12)
+E       assert 111.2045 == 111.20449088568172 ± 1.1e-10
+E         
+E         comparison failed
+E         Obtained: 111.2045
+E         Expected: 111.20449088568172 ± 1.1e-10
+
+tests/test_split_heal_rows.py:176: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-14 00:00:54,067 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=split_heal_driver._run_symbol:188 first 10: DRW/5(all)
+2026-12-14 00:00:54,068 WARNING api.services.split_heal_driver: [split-heal-driver] RESCALED DRW {'5': 234}
+2026-12-14 00:00:54,070 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_split_heal_rows.test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest:174 first 10: DRW/5(all)
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=split_heal_driver._run_symbol:188 first 10: DRW/5(all)
+WARNING  api.services.split_heal_driver:split_heal_driver.py:198 [split-heal-driver] RESCALED DRW {'5': 234}
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_split_heal_rows.test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest:174 first 10: DRW/5(all)
+_ test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved _
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_M1_a_correct_squeeze_bar_0')
+
+    def test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved(store):
+        """A real f=1 print at 2x its neighbours (a squeeze), stream-only, before a 2:1 split whose rows are adjusted."""
+        days = _sessions(12)
+        truth = _truth(random.Random(59), _grid("5", days))
+        k = 300
+        sq = dict(truth[k], o=truth[k]["c"] * 2, h=truth[k]["c"] * 2, l=truth[k]["c"] * 2, c=truth[k]["c"] * 2)
+        bs.put_bars("SQZ", "5", [sq if i == k else b for i, b in enumerate(truth)])
+        band = _daily_band(truth)
+        band[_day(truth[k]["t"])] = (sq["c"] * 1.05, sq["c"] * 0.95)
+        p = _plan("SQZ", "5", [(days[8].isoformat(), 2.0)], [sq if i == k else b for i, b in enumerate(truth)],
+                  drop={truth[k]["t"]}, daily=band)
+        assert p["status"] == "unjudged" and p["rescale"] == []
+>       assert _closes("SQZ", "5")[truth[k]["t"]] == sq["c"]                  # nothing written, never halved
+E       assert 106.2747 == 106.2746543796875
+
+tests/test_split_heal_rows.py:248: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+_____________ test_undo_never_touches_a_row_written_after_the_heal _____________
+
+store = PosixPath('/tmp/pytest-of-runner/pytest-0/test_undo_never_touches_a_row_0')
+
+    def test_undo_never_touches_a_row_written_after_the_heal(store):
+        days = _sessions(12)
+        truth = _truth(random.Random(29), _grid("5", days))
+        bs.put_bars("GAP", "5", [_scaled(b, 2.0) if _day(b["t"]) < days[8].isoformat() else b
+                                 for b in truth if b["t"] != truth[50]["t"]])          # a hole at truth[50]
+        _apply("GAP", "5", _plan("GAP", "5", [(days[8].isoformat(), 2.0)], truth))
+        bs.put_bars("GAP", "5", [truth[50], dict(truth[60], c=truth[60]["c"] * 1.001)])   # a gap fill + a rewrite
+        assert bs.undo_split_basis("GAP", "5")["status"] == "reverted"
+        got = _closes("GAP", "5")
+>       assert got[truth[50]["t"]] == truth[50]["c"]                                    # the gap row survives
+E       assert 73.455 == 73.45502837358707
+
+tests/test_split_heal_rows.py:368: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-14 00:00:54,443 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_split_heal_rows._apply:55 first 10: GAP/5(all)
+2026-12-14 00:00:54,445 WARNING api.services.bars_sqlite: [bars-history-bump] 1 deep bumps caller=test_split_heal_rows.test_undo_never_touches_a_row_written_after_the_heal:366 first 10: GAP/5(all)
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_split_heal_rows._apply:55 first 10: GAP/5(all)
+WARNING  api.services.bars_sqlite:bars_sqlite.py:874 [bars-history-bump] 1 deep bumps caller=test_split_heal_rows.test_undo_never_touches_a_row_written_after_the_heal:366 first 10: GAP/5(all)
+_________ test_the_rules_and_pins_are_read_from_the_engines_own_files __________
+
+    def test_the_rules_and_pins_are_read_from_the_engines_own_files():
+        rules, pins = sa.broker_rules(), sa.pinned_rules()
+        src = open(sa.BROKER_RULES_JS, encoding="utf-8").read().split("export const BROKER_RULES", 1)[1]
+        assert set(rules) == set(re.findall(r"'(B-[A-Z0-9-]+)'\s*:\s*Object\.freeze", src))     # every rule, none dropped
+        assert pins == set(json.load(open(sa.PINS_RESOLVED, encoding="utf-8"))["rules"])        # the broker's own ledger
+>       assert pins <= set(rules)                                                               # the ledger names no stranger
+E       AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+E         
+E         Extra items in the left set:
+E         'MK-LOOK'
+
+tests/test_strategy_authoring.py:23: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 37 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5032: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 37 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5035: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_sr_levels_parity.py::test_control_moving_one_parameter_goes_red[TL_MIN_MOVE-1.0]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_study_generators.py:163: needs the PRIVATE uct-intelligence checkout (prompts/01_methodology_bible.txt), which is not on this box: looked under ['/home/runner/work/UCT-Dashboard/UCT-Dashboard/external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence', 'C:\\Users\\pgosz\\projects\\uct-intelligence']. Point UCT_INTEL_PATH at a checkout to run it; it runs on the owner's dev box (C:\Users\Patrick\uct-intelligence). Every other bible assertion in this file still ran, on the committed bank's own quotes.
+SKIPPED [1] tests/test_study_index_charts.py:222: the guard is the Windows box's
+SKIPPED [1] tests/test_study_intraday_charts.py:124: the refusal is the Windows box's guard
+FAILED tests/test_spike_repair.py::test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves - AssertionError: open, close and volume stay the vendor's
+assert (60.02, 60.05, 1016) == (60.02, 60.05...0000004, 1016)
+  
+  At index 1 diff: 60.05 != 60.050000000000004
+  
+  Full diff:
+    (
+        60.02,
+  -     60.050000000000004,
+  +     60.05,
+        1016,
+    )
+FAILED tests/test_split_heal_rows.py::test_E3_three_eras_compounded_all_end_on_the_vendors_basis - AssertionError: assert False
+ +  where False = _on_truth('SSG', '5', [{'c': 59.30546575988497, 'h': 59.584705944107256, 'l': 59.28828228901003, 'o': 59.429965889989745, ...}, {'c': 59.161...75, ...}, {'c': 59.024580486599454, 'h': 59.291828700412026, 'l': 59.01358239387384, 'o': 59.06119353349409, ...}, ...])
+FAILED tests/test_split_heal_rows.py::test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest - assert 111.2045 == 111.20449088568172 ± 1.1e-10
+  
+  comparison failed
+  Obtained: 111.2045
+  Expected: 111.20449088568172 ± 1.1e-10
+FAILED tests/test_split_heal_rows.py::test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved - assert 106.2747 == 106.2746543796875
+FAILED tests/test_split_heal_rows.py::test_undo_never_touches_a_row_written_after_the_heal - assert 73.455 == 73.45502837358707
+FAILED tests/test_strategy_authoring.py::test_the_rules_and_pins_are_read_from_the_engines_own_files - AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+  
+  Extra items in the left set:
+  'MK-LOOK'
+6 failed, 2455 passed, 3 skipped, 7384 warnings in 496.45s (0:08:16)

@@ -1,0 +1,685 @@
+{
+  "verdict": "COVERAGE_LOST",
+  "counts": {
+    "new": 42,
+    "fixed": 17,
+    "unchanged": 100,
+    "missing": 1,
+    "baseline": 118,
+    "current": 142,
+    "current_ran": 285919,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 1,
+    "new_ours": 0,
+    "new_others": 5,
+    "new_unattributed": 37
+  },
+  "arithmetic": "baseline 118 = unchanged 100 + fixed 17 + missing 1  |  current 142 = unchanged 100 + new 42 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "49039042161",
+  "current_run_id": "49175754772",
+  "baseline_sha": "3d2103e96de48bff1d0b58882d73c7b2cdbb832a",
+  "current_sha": "a8481e5088c15016030128e81026a8586253668d",
+  "commit_range": "3d2103e96de48bff1d0b58882d73c7b2cdbb832a..a8481e5088c15016030128e81026a8586253668d",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_ai_doors_census|test_every_module_that_calls_a_model_is_described_in_the_door_table",
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D",
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_timeframe_not_applied_in_full_also_rolls_back",
+    "pytest|tests.test_daily_basis_rewrite|test_a_raw_span_is_planned_proven_written_once_and_undone",
+    "pytest|tests.test_daily_basis_rewrite|test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor",
+    "pytest|tests.test_daily_basis_rewrite|test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily",
+    "pytest|tests.test_indicator_alert_service|test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0]",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17]",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21]",
+    "pytest|tests.test_junction_repair|test_F1_one_undo_restores_exactly_this_runs_base_and_derived_rows_and_a_later_settle_change_survives",
+    "pytest|tests.test_junction_repair|test_N2_undo_run_restores_exactly_what_a_normal_run_wrote",
+    "pytest|tests.test_junction_repair|test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused",
+    "pytest|tests.test_llm_clients_no_sdk_retries|test_no_per_call_override_turns_retries_back_on",
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead",
+    "pytest|tests.test_reseal_backfill|test_recon_deletes_what_the_vendor_lacks_replaces_what_differs_and_seals_whole",
+    "pytest|tests.test_reseal_backfill|test_recon_replaces_an_UNRECORDED_narrowing_on_a_day_with_no_repair",
+    "pytest|tests.test_reseal_backfill|test_review3386_post_ex_date_genuine_diffs_still_reconcile",
+    "pytest|tests.test_reseal_cleanup|test_2_the_planned_deletes_are_recorded_before_any_write",
+    "pytest|tests.test_reseal_cleanup|test_LOW_a_resume_re_applies_the_replacements_too",
+    "pytest|tests.test_reseal_cleanup|test_a_replace_only_series_gets_its_5m_seal_back",
+    "pytest|tests.test_reseal_cleanup|test_a_series_read_twice_from_two_seals_is_cleaned_of_both",
+    "pytest|tests.test_reseal_cleanup|test_plan_is_read_only_and_finds_exactly_the_artifacts",
+    "pytest|tests.test_reseal_cleanup|test_run_restores_the_genuine_rows_exactly_and_never_touches_a_stream_row",
+    "pytest|tests.test_scan_script_lane|test_the_door_refuses_by_gate[doc2-cadence]",
+    "pytest|tests.test_settle_reconcile|test_the_settle_never_writes_a_split_basis_answer_row_by_row",
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once",
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process",
+    "pytest|tests.test_spike_repair|test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves",
+    "pytest|tests.test_split_heal_rows|test_E3_three_eras_compounded_all_end_on_the_vendors_basis",
+    "pytest|tests.test_split_heal_rows|test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved",
+    "pytest|tests.test_split_heal_rows|test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest",
+    "pytest|tests.test_split_heal_rows|test_undo_never_touches_a_row_written_after_the_heal",
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one",
+    "pytest|tests.test_wisdom_ingest_persisted_run|test_it_accepts_the_two_sandbox_roots",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound",
+    "vitest|src/components/screener/reachable.test.js|\ud83d\udd34 every module under app/src is REACHABLE from an entry point > and nothing committed is connected to nothing",
+    "vitest|src/data/deviceStore/client.pieces.test.js|the piece switch > off (the default): no read carries piece",
+    "vitest|src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx|through the replay itself > opened at 20:30 Eastern: the stop hit on the first session after the plan is reported"
+  ],
+  "missing": [
+    "vitest|src/components/chart/engine/__tests__/objectLoopScalars.test.js|C25 (3) \u2014 a helper's `var` carried in its loop is one variable, across passes and bars > \u2b50 the per-bar RUNTIME lane, running the helper as written, agrees value for value"
+  ],
+  "fixed": [
+    "pytest|api.services.bars_sqlite_test|test_put_bars_retries_on_locked_then_succeeds",
+    "pytest|api.services.bars_sqlite_test|test_put_bars_triggers_recovery_on_malformed",
+    "pytest|tests.test_alert_destination|test_the_importers_of_this_module_are_EXACTLY_the_converted_roster",
+    "pytest|tests.test_boot_probe|test_generic_pool_work_names_the_job_a_nameless_pool_is_running",
+    "pytest|tests.test_boot_probe|test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it",
+    "pytest|tests.test_chart_health_severity_vocabulary|test_the_swept_population_is_PINNED_not_floored",
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer",
+    "pytest|tests.test_flag_ledger_knobs|test_each_knob_states_a_decision[PINE_RUNTIME_SERVICE_URL]",
+    "pytest|tests.test_gate_shards|test_the_read_set_covers_every_root_relative_path_the_suite_reads",
+    "pytest|tests.test_terminal_seen|test_route_answers_and_is_gated",
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written",
+    "vitest|src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js|\u2b50 C21 \u2014 dual-view-htf-candlestick-patterns > \u2b50 the door's translation names the 78 `pine:state` as ONE construct and the lists still diverging",
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u26d4 NON-VACUITY: the script still gives the legend many same-named plots to fold",
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u2b50\u2b50 ONE row: the name once, both averages' values on it, no hidden rows",
+    "vitest|src/components/chart/legendV2.test.jsx|\u00a73 \u2014 pane ownership, with no pane-0 assumption > \u2b50 the stack takes the plots the DISPLAY RESOLVER puts in this pane",
+    "vitest|src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx|editing a routine > save_sends_if_match_and_conflict_keeps_draft",
+    "vitest|src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx|editing a tracker > tracker_kind_fixed_after_create"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "vitest|src/components/chart/engine/__tests__/objectLoopScalars.test.js|C25 (3) \u2014 a helper's `var` carried in its loop is one variable, across passes and bars > \u2b50 the per-bar RUNTIME lane, running the helper as written, agrees value for value"
+  ],
+  "missing_buckets": {
+    "vitest|src/components/chart/engine/__tests__/objectLoopScalars.test.js|C25 (3) \u2014 a helper's `var` carried in its loop is one variable, across passes and bars > \u2b50 the per-bar RUNTIME lane, running the helper as written, agrees value for value": [
+      "UNATTRIBUTED",
+      "src/components/chart/engine/__tests__/objectLoopScalars.test.js is absent and no deletion is attributable in the diff"
+    ]
+  },
+  "attribution": {
+    "pytest|tests.test_ai_doors_census|test_every_module_that_calls_a_model_is_described_in_the_door_table": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_ai_doors_census.py or anything it imports"
+    },
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_breadth_library_serve.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_daily_basis_rewrite.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_timeframe_not_applied_in_full_also_rolls_back": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_daily_basis_rewrite.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_a_raw_span_is_planned_proven_written_once_and_undone": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_daily_basis_rewrite.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_daily_basis_rewrite.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_daily_basis_rewrite.py or anything it imports"
+    },
+    "pytest|tests.test_indicator_alert_service|test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes": {
+      "class": "imported-file-change",
+      "commits": [
+        "e79e6ac1b",
+        "eb60bbd93",
+        "38883f452",
+        "61aa2e82b",
+        "0e379a856",
+        "68bf02d1d",
+        "2df24013b",
+        "1fb59c4dc"
+      ],
+      "workstreams": [
+        {
+          "commit": "e79e6ac1b",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "eb60bbd93",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "38883f452",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "61aa2e82b",
+          "workstream": "fix/bars-15m-from-5m-1213",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "0e379a856",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "68bf02d1d",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "2df24013b",
+          "workstream": "HEAD",
+          "confidence": "merge",
+          "ours": false
+        },
+        {
+          "commit": "1fb59c4dc",
+          "workstream": "feat/pine-translate-proven",
+          "confidence": "merge",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_intraday_split_heal_basis.py or anything it imports"
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_intraday_split_heal_basis.py or anything it imports"
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_intraday_split_heal_basis.py or anything it imports"
+    },
+    "pytest|tests.test_junction_repair|test_F1_one_undo_restores_exactly_this_runs_base_and_derived_rows_and_a_later_settle_change_survives": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_junction_repair.py or anything it imports"
+    },
+    "pytest|tests.test_junction_repair|test_N2_undo_run_restores_exactly_what_a_normal_run_wrote": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_junction_repair.py or anything it imports"
+    },
+    "pytest|tests.test_junction_repair|test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_junction_repair.py or anything it imports"
+    },
+    "pytest|tests.test_llm_clients_no_sdk_retries|test_no_per_call_override_turns_retries_back_on": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_llm_clients_no_sdk_retries.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_backfill|test_recon_deletes_what_the_vendor_lacks_replaces_what_differs_and_seals_whole": {
+      "class": "imported-file-change",
+      "commits": [
+        "4567d9703",
+        "1da79fdd6",
+        "c7c084117",
+        "bf12518f8",
+        "7068f50df"
+      ],
+      "workstreams": [
+        {
+          "commit": "4567d9703",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "1da79fdd6",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c7c084117",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        },
+        {
+          "commit": "bf12518f8",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "7068f50df",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_backfill|test_recon_replaces_an_UNRECORDED_narrowing_on_a_day_with_no_repair": {
+      "class": "imported-file-change",
+      "commits": [
+        "4567d9703",
+        "1da79fdd6",
+        "c7c084117",
+        "bf12518f8",
+        "7068f50df"
+      ],
+      "workstreams": [
+        {
+          "commit": "4567d9703",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "1da79fdd6",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c7c084117",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        },
+        {
+          "commit": "bf12518f8",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "7068f50df",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_backfill|test_review3386_post_ex_date_genuine_diffs_still_reconcile": {
+      "class": "imported-file-change",
+      "commits": [
+        "4567d9703",
+        "1da79fdd6",
+        "c7c084117",
+        "bf12518f8",
+        "7068f50df"
+      ],
+      "workstreams": [
+        {
+          "commit": "4567d9703",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "1da79fdd6",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c7c084117",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        },
+        {
+          "commit": "bf12518f8",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "7068f50df",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_2_the_planned_deletes_are_recorded_before_any_write": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_cleanup|test_LOW_a_resume_re_applies_the_replacements_too": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_cleanup|test_a_replace_only_series_gets_its_5m_seal_back": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_cleanup|test_a_series_read_twice_from_two_seals_is_cleaned_of_both": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_cleanup|test_plan_is_read_only_and_finds_exactly_the_artifacts": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_cleanup|test_run_restores_the_genuine_rows_exactly_and_never_touches_a_stream_row": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_reseal_cleanup.py or anything it imports"
+    },
+    "pytest|tests.test_scan_script_lane|test_the_door_refuses_by_gate[doc2-cadence]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_scan_script_lane.py or anything it imports"
+    },
+    "pytest|tests.test_settle_reconcile|test_the_settle_never_writes_a_split_basis_answer_row_by_row": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_settle_reconcile.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_spike_repair|test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_spike_repair.py or anything it imports"
+    },
+    "pytest|tests.test_split_heal_rows|test_E3_three_eras_compounded_all_end_on_the_vendors_basis": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_split_heal_rows.py or anything it imports"
+    },
+    "pytest|tests.test_split_heal_rows|test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_split_heal_rows.py or anything it imports"
+    },
+    "pytest|tests.test_split_heal_rows|test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_split_heal_rows.py or anything it imports"
+    },
+    "pytest|tests.test_split_heal_rows|test_undo_never_touches_a_row_written_after_the_heal": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_split_heal_rows.py or anything it imports"
+    },
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one": {
+      "class": "test-file-change",
+      "commits": [
+        "e4199f91f",
+        "b52a5691f"
+      ],
+      "workstreams": [
+        {
+          "commit": "e4199f91f",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b52a5691f",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_wisdom_ingest_persisted_run|test_it_accepts_the_two_sandbox_roots": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_wisdom_ingest_persisted_run.py or anything it imports"
+    },
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_workspace_prune_background.py or anything it imports"
+    },
+    "vitest|src/components/screener/reachable.test.js|\ud83d\udd34 every module under app/src is REACHABLE from an entry point > and nothing committed is connected to nothing": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/components/screener/reachable.test.js or anything it imports"
+    },
+    "vitest|src/data/deviceStore/client.pieces.test.js|the piece switch > off (the default): no read carries piece": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/data/deviceStore/client.pieces.test.js or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx|through the replay itself > opened at 20:30 Eastern: the stop hit on the first session after the plan is reported": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx or anything it imports"
+    },
+    "pytest|api.services.bars_sqlite_test|test_put_bars_retries_on_locked_then_succeeds": {
+      "class": "test-file-change",
+      "commits": [
+        "769a740ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "769a740ed",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|api.services.bars_sqlite_test|test_put_bars_triggers_recovery_on_malformed": {
+      "class": "test-file-change",
+      "commits": [
+        "769a740ed"
+      ],
+      "workstreams": [
+        {
+          "commit": "769a740ed",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_alert_destination|test_the_importers_of_this_module_are_EXACTLY_the_converted_roster": {
+      "class": "test-file-change",
+      "commits": [
+        "734d20886"
+      ],
+      "workstreams": [
+        {
+          "commit": "734d20886",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": true
+        }
+      ]
+    },
+    "pytest|tests.test_boot_probe|test_generic_pool_work_names_the_job_a_nameless_pool_is_running": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_boot_probe.py or anything it imports"
+    },
+    "pytest|tests.test_boot_probe|test_the_lines_are_built_off_the_loop_and_the_limiter_is_read_on_it": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_boot_probe.py or anything it imports"
+    },
+    "pytest|tests.test_chart_health_severity_vocabulary|test_the_swept_population_is_PINNED_not_floored": {
+      "class": "test-file-change",
+      "commits": [
+        "e79e6ac1b"
+      ],
+      "workstreams": [
+        {
+          "commit": "e79e6ac1b",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_econ_search.py or anything it imports"
+    },
+    "pytest|tests.test_flag_ledger_knobs|test_each_knob_states_a_decision[PINE_RUNTIME_SERVICE_URL]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_flag_ledger_knobs.py or anything it imports"
+    },
+    "pytest|tests.test_gate_shards|test_the_read_set_covers_every_root_relative_path_the_suite_reads": {
+      "class": "imported-file-change",
+      "commits": [
+        "fe963191f"
+      ],
+      "workstreams": [
+        {
+          "commit": "fe963191f",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_terminal_seen|test_route_answers_and_is_gated": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_terminal_seen.py or anything it imports"
+    },
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched tests/test_token_slots.py or anything it imports"
+    },
+    "vitest|src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js|\u2b50 C21 \u2014 dual-view-htf-candlestick-patterns > \u2b50 the door's translation names the 78 `pine:state` as ONE construct and the lists still diverging": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c21DualView.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u26d4 NON-VACUITY: the script still gives the legend many same-named plots to fold": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/components/chart/legend/legendRows.clouds.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legend/legendRows.clouds.test.js|Uncharted Clouds in the legend > \u2b50\u2b50 ONE row: the name once, both averages' values on it, no hidden rows": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/components/chart/legend/legendRows.clouds.test.js or anything it imports"
+    },
+    "vitest|src/components/chart/legendV2.test.jsx|\u00a73 \u2014 pane ownership, with no pane-0 assumption > \u2b50 the stack takes the plots the DISPLAY RESOLVER puts in this pane": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/components/chart/legendV2.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx|editing a routine > save_sends_if_match_and_conflict_keeps_draft": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/pages/journal-2-0/components/notebook/routines/RoutineEditorSheet.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx|editing a tracker > tracker_kind_fixed_after_create": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 3d2103e96..a8481e508 touched src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}
