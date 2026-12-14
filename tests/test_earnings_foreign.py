@@ -318,7 +318,7 @@ def _argx():
 def test_the_night_reads_a_foreign_filers_releases_and_proves_them():
     sc = _argx()
     r = ef.refresh(["ARGX", "BAC"], today=TODAY, client=sc)
-    assert r == {"companies": 1, "read": 3, "releases": 2}
+    assert r == {"companies": 1, "read": 3, "releases": 2, "whole": True}
     rels = store.get(ef._KIND, "ARGX")[0]["releases"]
     assert set(rels) == {"2026-09-30", "2025-09-30"} and rels["2026-09-30"]["filed"] == "2026-10-22"
     assert ef.proven(rels)["2025-09-30"]["rev"] == (1126961e3, True)
@@ -335,6 +335,17 @@ def test_once_a_day_and_a_filing_read_is_not_read_again():
     r = ef.refresh(["ARGX"], today=date(2026, 12, 14), client=sc)
     assert r["read"] == 0 and not any("-index.htm" in u for u in sc.asked)
     assert store.get(ef._KIND, "ARGX")[1] >= held[1]       # releases unchanged: not written, no rebuild
+
+
+def test_a_read_cut_short_is_taken_up_again_the_same_day():
+    """2026-12-13: the day was marked done when the read began, so a read its budget (or a restart)
+    cut short lost the rest of the night's companies."""
+    sc = _argx()
+    r = ef.refresh(["ARGX"], budget_s=-1, today=TODAY, client=sc)
+    assert r["whole"] is False and r["read"] == 0
+    r = ef.refresh(["ARGX"], today=TODAY, client=sc)
+    assert r["read"] == 3 and r["whole"] is True
+    assert ef.refresh(["ARGX"], today=TODAY, client=sc) == {"skipped": True}
 
 
 def test_a_company_whose_6ks_print_no_quarter_is_asked_again_in_a_month():

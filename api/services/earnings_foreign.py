@@ -343,7 +343,9 @@ def _read(sc, cik: int, acc: str) -> dict | None:
 
 
 def refresh(symbols, budget_s: float = 900.0, today: date | None = None, client=None) -> dict:
-    """Read the 6-Ks not yet read of each foreign filer among `symbols`, for `budget_s`. Once a day.
+    """Read the 6-Ks not yet read of each foreign filer among `symbols`, for `budget_s`. Once a day:
+    the day is marked done only when every company was reached, so a read cut short (its budget, a
+    restart) is taken up again where the companies' read filings leave it.
 
     A company's releases are written only when they change (a record is rebuilt when they do); what
     was read, and a company that is not a foreign filer or prints no quarter, is kept apart (`_SEEN`)
@@ -354,12 +356,12 @@ def refresh(symbols, budget_s: float = 900.0, today: date | None = None, client=
     ran = snap_store.get(_DONE, "*")
     if ran and isinstance(ran[0], dict) and ran[0].get("day") == today.isoformat():
         return {"skipped": True}
-    snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
     tickers = sc.company_tickers()
-    start, companies, read, kept = time.monotonic(), 0, 0, 0
+    start, companies, read, kept, whole = time.monotonic(), 0, 0, 0, True
     after = (today - timedelta(days=LOOK_BACK_DAYS)).isoformat()
     for sym in symbols:
         if time.monotonic() - start > budget_s:
+            whole = False
             break
         cik = tickers.get(sym)
         if not cik:
@@ -387,6 +389,7 @@ def refresh(symbols, budget_s: float = 900.0, today: date | None = None, client=
         todo = [(d, a) for d, a in six_ks(subs, after) if a not in seen][:SIX_KS_A_NIGHT]
         for day, acc in todo:
             if time.monotonic() - start > budget_s:
+                whole = False
                 break
             try:
                 got = _read(sc, int(cik), acc)
@@ -406,4 +409,6 @@ def refresh(symbols, budget_s: float = 900.0, today: date | None = None, client=
         if not rels and all(a in seen for _, a in six_ks(subs, after)):
             state["skip_until"] = later                    # every 6-K read, no quarter in any
         snap_store.put(_SEEN, sym, state, KEEP_DAYS * 86400)
-    return {"companies": companies, "read": read, "releases": kept}
+    if whole:
+        snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
+    return {"companies": companies, "read": read, "releases": kept, "whole": whole}

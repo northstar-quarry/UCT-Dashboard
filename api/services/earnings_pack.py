@@ -48,7 +48,7 @@ _NONE_DAYS_MAX = 14                  # 1, 2, 4, 8 days, then this: one bad night
 _AROUND_DAYS = 4                     # a report this near (either side) rebuilds nightly
 _REFRESH_DAYS = 6                    # everything else, at least this often
 _HALF_BUDGET_S = 300                 # six-month releases read a night (a few dozen quiet companies)
-_FOREIGN_BUDGET_S = 1200             # foreign filers' 6-K releases read a night (two years of them, once)
+_FOREIGN_BUDGET_S = 4 * 3600         # one sitting of the foreign filers' 6-K read, beside the rebuilds
 _PRESS_BUDGET_S = 1500               # the company releases read a night (the SEC client paces itself)
 # A record that still carries figures from a source the record no longer uses
 # (Yahoo is unlicensed, T-73) is rebuilt at once, ahead of the routine refresh,
@@ -536,13 +536,7 @@ def _check_sources() -> None:
             print(f"[earnings_calendar_estimates] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_calendar_estimates] %s", e)
-    try:                      # a foreign filer's quarters, from its own 6-K releases (no 10-Q, no XBRL quarter)
-        from api.services import earnings_foreign
-        r = earnings_foreign.refresh(_unfiled(), budget_s=_FOREIGN_BUDGET_S)
-        if not r.get("skipped"):
-            print(f"[earnings_foreign] {r}", flush=True)
-    except Exception as e:  # noqa: BLE001
-        _log.warning("[earnings_foreign] %s", e)
+    _foreign_in_background()  # a foreign filer's quarters, from its own 6-K releases (no 10-Q, no XBRL quarter)
     try:                      # a company that reports twice a year: its half, from its own release
         from api.services import earnings_intel as ei
         from api.services import earnings_half
@@ -552,6 +546,35 @@ def _check_sources() -> None:
             print(f"[earnings_half] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_half] %s", e)
+
+
+_foreign_lock = threading.Lock()
+
+
+def _foreign_in_background() -> bool:
+    """Start the foreign filers' 6-K read beside the rebuilds, unless it is running. In the pass it
+    had 20 minutes a night: about 60 companies of several hundred at the SEC's pace, so CHKP, NICE,
+    GRAB and SE were not reached on its first night (2026-12-13). A company whose releases it writes
+    is rebuilt by the next pass (`_sources_newer`); the passes go on while it reads (`_loop`)."""
+    if not _foreign_lock.acquire(blocking=False):
+        return False
+
+    def run():
+        try:
+            from api.services import earnings_foreign
+            r = earnings_foreign.refresh(_unfiled(), budget_s=_FOREIGN_BUDGET_S)
+            if not r.get("skipped"):
+                print(f"[earnings_foreign] {r}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[earnings_foreign] %s", e)
+        finally:
+            _foreign_lock.release()
+    threading.Thread(target=run, daemon=True, name="earnings-foreign").start()
+    return True
+
+
+def foreign_reading() -> bool:
+    return _foreign_lock.locked()
 
 
 def _unfiled():
@@ -594,8 +617,9 @@ def _loop() -> None:
                 _check_sources()
                 _status["last"] = run_night()
                 _status["error"] = None
-                # While companies are still due the marker stays off, and the next pass starts at once.
-                if _status["left"] <= 0:
+                # While companies are still due the marker stays off, and the next pass starts at once;
+                # while the foreign read goes on, a pass every _POLL_S rebuilds what it has written.
+                if _status["left"] <= 0 and not foreign_reading():
                     with open(_marker(), "w", encoding="utf-8") as f:
                         f.write(f"{now.date().isoformat()} {ei._KIND}")
         except EarningsPackError as e:
