@@ -288,8 +288,9 @@ def test_the_settle_never_writes_a_split_basis_answer_row_by_row(env):
     vendor["rows"][("SPY", "5")] = [dict(b, o=b["o"] / 8, h=b["h"] / 8, l=b["l"] / 8, c=b["c"] / 8, v=b["v"] * 8)
                                     for b in five]
     counts = bls.settle_pass(_AFTER)
-    assert counts["rows_replaced"] == 0 and _tier(sq, "5") == {int(b["t"]): (float(b["o"]), float(b["h"]), float(b["l"]),
-                                                                              float(b["c"]), int(b["v"])) for b in five}
+    px = bars_fetch._px   # (#5214) the store keeps every price at its grain
+    assert counts["rows_replaced"] == 0 and _tier(sq, "5") == {int(b["t"]): (px(b["o"]), px(b["h"]), px(b["l"]),
+                                                                              px(b["c"]), int(b["v"])) for b in five}
 
 
 def test_the_confirming_read_applies_the_ratio_per_session(env, monkeypatch):
