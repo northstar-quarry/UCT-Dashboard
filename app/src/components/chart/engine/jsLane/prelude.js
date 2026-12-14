@@ -358,12 +358,18 @@ function __usDst(ms) {
   return ms >= start && ms < end;
 }
 function __pad2(x) { return x < 10 ? "0" + x : "" + x; }
-function __sessionOf(ms, daily) {
+// ⭐ (2026-12-13, set d stats_table-D007) opens: THIS BAR HOLDS THE 09:30 OPEN, read off its span [minute, minute +
+// barMin), never off its stamp. An extended-hours hourly chart is stamped on the clock hour, so its opening bar is the
+// 09:00 bar (09:00 to 10:00) and no bar starts at 09:30; a regular-hours one stamps it 09:30. A script that found the
+// open by minute === 570 counted no session on the first. (regular stays the stamp's: the 09:00 bar is not regular.)
+function __sessionOf(ms, daily, barMin) {
   if (typeof ms !== "number" || !isFinite(ms)) return null;
   var d = new Date(daily ? ms : ms + (__usDst(ms) ? -4 : -5) * 3600000);
   var minute = daily ? null : d.getUTCHours() * 60 + d.getUTCMinutes(), wd = d.getUTCDay();
+  var weekday = wd >= 1 && wd <= 5, span = barMin > 0 && isFinite(barMin) ? barMin : 1;
   return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
-           weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
+           weekday: wd, regular: daily ? true : (weekday && minute >= 570 && minute < 960),
+           opens: daily ? true : (weekday && minute <= 570 && 570 < minute + span) };
 }
 // ⭐⭐ (2026-12-13) A SESSION WINDOW, Pine's time(timeframe.period, "0930-1600:23456", tz): "HHMM-HHMM" with optional days
 // (Pine's digits, 1 is Sunday ... 7 is Saturday). A window whose end is not after its start runs past midnight. The zone is
@@ -1154,7 +1160,7 @@ function __run(IN) {
   function __session(i) {   // filled oldest to newest, never by recursion (a script may first ask on the last bar)
     if (i < 0) return null;
     for (var q = __sess.length; q <= i; q++) {
-      var s0 = __sessionOf(t[q], __daily), prev = q > 0 ? __sess[q - 1] : null;
+      var s0 = __sessionOf(t[q], __daily, __gap / 60000), prev = q > 0 ? __sess[q - 1] : null;
       if (s0) s0.isNew = !prev || prev.day !== s0.day;
       __sess[q] = s0;
     }
