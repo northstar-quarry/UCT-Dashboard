@@ -125,14 +125,26 @@ export function deriveFromDaily(cols, tf, { through = null, forming = false, who
   return res
 }
 
-/** ET minute from which a session day counts as begun for W / M (04:00, the pre-market open: a vendor's day row may carry
- *  pre-market trades, so from then on the copy must hold today's row to know the period in progress). */
-export const SESSION_BEGUN_MIN = 240
+/** ET minute from which a session day counts as begun for W / M: 09:30, the REGULAR OPEN, the SERVER'S rule for when its
+ *  daily (and so its W / M) may hold a row dated today. Before it the server's W / M are the previous sessions' days alone,
+ *  whatever has traded pre-market:
+ *    - the live daily poll writes NO row before the open (bars_live_store._daily_poll_once, asking
+ *      massive._regular_session_has_opened_today: >= 09:30 ET on a trading day; the minute frames' DAILY section starts
+ *      there too, and todays_daily_bar / the today pack ask the same rule);
+ *    - W / M are derived from a stored daily that is current when it holds the PREVIOUS session before the open, today's
+ *      from it (bars_fetch._wm_required_daily_ymd), each period keyed by bars_fetch._wm_key_of: on a Monday pre-market
+ *      there is no bar for the new week, on the 1st of a month none for the new month, a Wednesday's week holds Mon + Tue.
+ *  ⚰️ (2026-12-14) it was 04:00 (the pre-market open, on the guess that a vendor day row carries pre-market trades): every
+ *  W / M was refused from 04:00 until the symbol's first print after the open (`wm-period`; Monday's 06:32-06:52 ET sweep:
+ *  75.4% of boards with a W / M chart within 60 ms against 98.5% without), and the server's answer then equalled what the
+ *  device held, bar for bar. From the open the copy must hold today's row (the server's own, live.js), as before. */
+export const SESSION_BEGUN_MIN = 570
 
 /**
  * Is the period in progress KNOWN from D columns `cols` at `nowMs`? Their last row is today's (forming, or the server's
- * own row after the close: live.js), or no session has begun since their last row: before 04:00 ET of a session day the
- * last row must be the previous session; on a day that is not a session, the last session before it. Otherwise some
+ * own row after the close: live.js), or no session has begun since their last row: before the 09:30 ET open of a session
+ * day (SESSION_BEGUN_MIN: pre-market included) the last row must be the previous session; on a day that is not a session,
+ * the last session before it. Otherwise some
  * session's bar is missing from the copy and a W / M built from it would lack days the server's has.
  */
 export function periodKnown(cols, nowMs) {

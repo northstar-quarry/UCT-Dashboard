@@ -56,7 +56,8 @@ describe('C4 the keys', () => {
   it('has a session begun since the as-of session?', () => {
     expect(sessionBegunSince(ASOF, et(ASOF, 18))).toBe(false)             // the as-of evening
     expect(sessionBegunSince(ASOF, et('2026-11-19', 3, 59))).toBe(false)  // Thursday before 04:00 ET
-    expect(sessionBegunSince(ASOF, et('2026-11-19', 4))).toBe(true)
+    expect(sessionBegunSince(ASOF, et('2026-11-19', 9, 29))).toBe(false)  // ...and pre-market: the server's daily has no
+    expect(sessionBegunSince(ASOF, et('2026-11-19', 9, 30))).toBe(true)   // row dated today before the 09:30 open
     expect(sessionBegunSince('2026-11-20', et('2026-11-22', 12))).toBe(false)   // the weekend after a Friday build
     expect(sessionBegunSince('2026-11-20', et('2026-11-24', 2))).toBe(true)     // Tuesday 02:00: Monday was missed
     expect(sessionBegunSince('2026-11-25', et('2026-11-26', 12))).toBe(false)   // Thanksgiving: no session
