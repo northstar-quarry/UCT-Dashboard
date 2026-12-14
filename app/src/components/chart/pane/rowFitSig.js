@@ -15,13 +15,42 @@
 // A font that finished loading (document.fonts 'loadingdone'), and a style change of the page: an attribute on <html>
 // (the theme, `data-theme`) or a stylesheet added or changed in <head> (a density or font-size rule). Each starts a new
 // generation, so no fit measured before it is reused.
+// ⚡⚡ (2026-12-13, the flip's forced layout: `isClipped` 10.9 ms of an 80 ms arrow flip at 4x CPU, rig v2p-20261214T0333Z)
+// A <title> WRITE IS NOT A STYLE CHANGE. Since #5226 the Charts page names its symbol in the tab title (ChartsTitleSync),
+// written on EVERY switch, and that text lives in <head>: each switch started a new generation, so the fit the hidden
+// layer had read for this very row (and every fit remembered per chart, ChartPane `_ladderClips`) was thrown away, and the
+// flip read the row's layout again inside its commit. A mutation in <head> starts a new generation only when it can lay
+// something out: anything but a <title>'s or a <script>'s text, or a <title>, a <script> or a <link> that is not a
+// stylesheet (the module preload a lazy chunk adds) coming or going. An attribute on <html> (the theme) always does.
 let _fontGen = 0
 let _styleGen = 0
 try { globalThis.document?.fonts?.addEventListener?.('loadingdone', () => { _fontGen++ }) } catch { /* no font events */ }
+const _tagOf = (n) => (n && n.nodeType === 1 ? String(n.tagName || '').toUpperCase() : '')
+function _inertEl(n) {
+  const tag = _tagOf(n)
+  if (tag === 'TITLE' || tag === 'SCRIPT') return true
+  return tag === 'LINK' && !/(^|\s)stylesheet(\s|$)/i.test((n.getAttribute && n.getAttribute('rel')) || '')
+}
+/** Can this mutation record (of <html>'s attributes, or of <head>'s subtree) change how anything on the page lays out? */
+export function headMutationLaysOut(r) {
+  if (!r || r.type === 'attributes') return true
+  const t = r.target
+  const host = t && t.nodeType === 1 ? t : t?.parentNode
+  const ht = _tagOf(host)
+  if (ht === 'TITLE' || ht === 'SCRIPT') return false   // the text inside a title or a script lays nothing out
+  if (r.type !== 'childList') return true
+  // an inert element, or a bare text / comment node directly under <head>
+  const inert = (n) => _inertEl(n) || (ht === 'HEAD' && !!n && n.nodeType !== 1)
+  for (const n of r.addedNodes || []) if (!inert(n)) return true
+  for (const n of r.removedNodes || []) if (!inert(n)) return true
+  return false
+}
+/** (rails, diagnostics) the page's layout generation now: a font load or a style change moves it. */
+export function layoutGeneration() { return `${_fontGen}.${_styleGen}` }
 try {
   const doc = globalThis.document
   if (typeof globalThis.MutationObserver === 'function' && doc?.documentElement) {
-    const mo = new globalThis.MutationObserver(() => { _styleGen++ })
+    const mo = new globalThis.MutationObserver((records) => { if (records.some(headMutationLaysOut)) _styleGen++ })
     mo.observe(doc.documentElement, { attributes: true })
     if (doc.head) mo.observe(doc.head, { childList: true, subtree: true, characterData: true })
   }
