@@ -162,6 +162,13 @@ class Intent:
     states: bool = False
     #: (2026-12-12) the member asked for the lines in ONE pane: sharing a scale is their choice, never remarked on
     one_pane: bool = False
+    #: (2026-12-13) the member named a colour: the colours are theirs, never remarked on
+    colours_named: bool = False
+
+
+#: (2026-12-13) a colour a member names ("green", "#ff8800")
+_COLOUR_NAMED_RX = re.compile(r"\b(?:green|red|blue|orange|purple|violet|yellow|teal|aqua|cyan|magenta|pink|white|black|"
+                              r"gr[ae]y|lime|maroon|navy|olive|fuchsia|gold|brown)\b|#[0-9a-f]{6}\b", re.I)
 
 
 #: (2026-12-12, coordinator) words that ask for the lines TOGETHER ("all in one pane", "on the same panel", "overlay them")
@@ -181,7 +188,7 @@ def intent_of(message: Any) -> Intent:
     text = message if isinstance(message, str) else ""
     return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)),
                   states=bool(_STATES_RX.search(text)), one_pane=bool(_ONE_PANE_RX.search(text)),
-                  every_bar=bool(_EVERY_BAR_RX.search(text)))
+                  every_bar=bool(_EVERY_BAR_RX.search(text)), colours_named=bool(_COLOUR_NAMED_RX.search(text)))
 
 
 @dataclass
@@ -1247,6 +1254,52 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+#: ⭐⭐ (2026-12-13, set d state_machine-D005) THE CHART'S OWN CANDLE COLOURS: UCT's up / down candles, and TradingView's,
+#: which a model copies from Pine. A bar colour in one of them paints a candle the colour it already has.
+CANDLE_COLOURS = {(0x26, 0xA6, 0x9A): "the chart's own up-candle green", (0xEF, 0x53, 0x50): "the chart's own down-candle red",
+                  (0x08, 0x99, 0x81): "the chart's own up-candle green", (0xF2, 0x36, 0x45): "the chart's own down-candle red"}
+#: how far (each channel) a colour may sit from a candle colour and still read as it
+CANDLE_NEAR = 10
+
+
+def _packed_rgb(word: Any) -> Optional[tuple]:
+    """``(r, g, b)`` of an opaque packed colour word ``0xTTBBGGRR`` (``TT`` = 255 - opacity), or None."""
+    try:
+        w = int(word)
+    except (TypeError, ValueError):
+        return None
+    if w <= 0 or (w >> 24 & 255) > 128:              # nothing painted, or mostly see-through
+        return None
+    return (w & 255, w >> 8 & 255, w >> 16 & 255)
+
+
+def check_candle_colours(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    """⭐⭐ (2026-12-13, set d state_machine-D005) A BAR COLOUR IN THE CANDLES' OWN COLOURS. "Walking the bands" painted its
+    states #26A69A and #EF5350, the chart's own up and down candles, so a painted candle looked like any other and the
+    states could not be seen (the build's colours were the contract's own example). Unless the member named the colours,
+    a bar colour that paints in a candle colour is a finding."""
+    if intent.colours_named:
+        return []
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type") != "barcolor" or spec.get("hidden"):
+            continue
+        same = set()
+        for v in _finite(columns.get(key)):
+            rgb = _packed_rgb(v)
+            if rgb is None:
+                continue
+            for c, name in CANDLE_COLOURS.items():
+                if all(abs(a - b) <= CANDLE_NEAR for a, b in zip(rgb, c)):
+                    same.add(name)
+        if same:
+            out.append(Finding("candle-colours", key,
+                               f"`{_label(key, spec)}` paints candles in {' and '.join(sorted(same))}, so a painted candle "
+                               f"looks like any other; paint in colours the candles do not use (blue, orange, purple, "
+                               f"yellow)"))
+    return out
+
+
 #: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
 #: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
 PANES = ("price", "own", "own2", "own3", "own4")
@@ -1332,7 +1385,8 @@ def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequen
     # (2026-12-12, plan V1) a pane's levels and scale are judged pane by pane (`pane_metas`), and every pane draws
     found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
              + _per_pane(check_levels, meta, columns, bars) + _per_pane(check_scale, meta, columns, bars)
-             + check_states(meta, columns, intent) + check_panes(meta, columns))
+             + check_states(meta, columns, intent) + check_panes(meta, columns)
+             + check_candle_colours(meta, columns, intent))
     held = {k: m for m in pane_metas(meta) for k in _outputs(m)} if isinstance(meta, Mapping) else {}
     found = [f for f in found if f.code != "plots-flat" or not a_held_level(held.get(f.key, meta), columns.get(f.key), bars)]
     silent = {f.key for f in found if f.code == "never-fires"}
@@ -1511,7 +1565,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
         # advice: the look the member may choose to change
-        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", TEXT_UNREADABLE)},
+        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
 }
 #: said in place of a fact that still reads like a note to the assistant
 NOT_AS_EXPECTED = "one part of it did not come out as expected"

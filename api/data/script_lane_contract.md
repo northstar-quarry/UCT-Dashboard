@@ -64,7 +64,7 @@ More output types, each drawn by the chart:
   this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
-- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#26a69a' }`.
+- `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#2962ff' }`. Paint in colours the candles do not already use (blue, orange, purple, yellow), never the chart's own up / down green and red (`#26a69a`, `#ef5350`, `#089981`, `#f23645`): a candle painted the colour it already has looks unpainted. Colours the member names are theirs.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
 - A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
 - A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
