@@ -99,6 +99,7 @@ import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
+import { parsePartId } from './paneParts.js'
 import { safeCssColour } from './objectColour'
 // ⭐ THE SECOND PURE IMPORT, AND IT KEEPS THE PURITY CLAIM TOO. `readoutSchema`
 // resolves a definition's `readout[]` over scalars handed to it — no registry,
@@ -1248,20 +1249,23 @@ const writtenIn = (def) => (def.compute && def.compute.kind === 'script' ? 'Java
  * them: by the setting that differs, else a number, so a name does not change when a copy is hidden. The suffix is kept on the chip, so a pane's longer name takes it too.
  */
 function withNamesakesApart(chips, get, instances) {
+  // ⭐⭐ (2026-12-14, set d multi_part-D002/D006/D007/D008) the panes of ONE indicator (`a` and `a~price`, `paneParts`) are
+  // one indicator, never two copies told apart by '#1' / '#2'
+  const whole = (id) => { const p = parsePartId(id); return p ? p.base : id }
   const groups = new Map()
   for (const c of chips) {
     if (!String(c.defId).startsWith('u_') || (typeof c.suffix === 'string' && c.suffix)) continue
     if (!groups.has(c.label)) groups.set(c.label, new Map())
     const byInstance = groups.get(c.label)
-    byInstance.set(c.instanceId, [...(byInstance.get(c.instanceId) || []), c])
+    byInstance.set(whole(c.instanceId), [...(byInstance.get(whole(c.instanceId)) || []), c])
   }
   for (const byInstance of groups.values()) {
     if (byInstance.size < 2) continue
     const rows = [...byInstance.values()]
-    const words = rows.map(([c]) => writtenIn(get(c.defId) || {}))
+    const words = rows.map(([c]) => writtenIn(get(whole(c.defId)) || get(c.defId) || {}))
     const apart = new Set(words).size === rows.length
-    const one = new Set(rows.map(([c]) => c.defId)).size === 1 ? get(rows[0][0].defId) : null
-    const copies = one ? siblingSuffixes(rows.map(([c]) => resolvedInputsOf(one, ((instances || []).find((i) => i && i.instanceId === c.instanceId) || {}).inputs))) : null
+    const one = new Set(rows.map(([c]) => whole(c.defId))).size === 1 ? (get(whole(rows[0][0].defId)) || get(rows[0][0].defId)) : null
+    const copies = one ? siblingSuffixes(rows.map(([c]) => resolvedInputsOf(one, ((instances || []).find((i) => i && whole(i.instanceId) === whole(c.instanceId)) || {}).inputs))) : null
     rows.forEach((mine, n) => {
       const suffix = copies ? copies[n] : apart ? ` (${words[n]})` : ` #${n + 1}`
       for (const c of mine) {

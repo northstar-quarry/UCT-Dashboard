@@ -54,3 +54,18 @@ describe('two with one name are told apart', () => {
     expect(at(false)).toEqual(['RSI line (len 14)', 'RSI line (len 50)']); expect(at(true)).toEqual(at(false))
   })
 })
+
+// ⭐⭐ (2026-12-14, set d multi_part-D002/D006/D007/D008, strategy-D005, volatility_regime-D003) ONE INDICATOR IN TWO PANES
+// IS ONE INDICATOR: the chart draws it as one instance per pane (`paneParts.expandPaneParts`: `a` and `a~price`), and the
+// legend read the two parts as two copies, 'Laguerre RSI #1' in the pane and '#2' on price.
+describe('the panes of one indicator are not two copies of it', () => {
+  const list = (insts) => legendChips([], null, (id) => (String(id).startsWith('u_js') ? { ...def(), id, compute: { kind: 'script' } } : null), insts).map((c) => c.text)
+  it('its own pane and its price part keep the one name', () => {
+    expect(list([{ instanceId: 'a', defId: 'u_js', inputs: {} }, { instanceId: 'a~price', defId: 'u_js~price', inputs: {} }])).toEqual(['RSI line', 'RSI line'])
+  })
+  it('CONTROL: two copies, each in two panes, are still told apart, part by part', () => {
+    expect(list([{ instanceId: 'a', defId: 'u_js', inputs: {} }, { instanceId: 'a~price', defId: 'u_js~price', inputs: {} },
+      { instanceId: 'b', defId: 'u_js', inputs: {} }, { instanceId: 'b~price', defId: 'u_js~price', inputs: {} }]))
+      .toEqual(['RSI line #1', 'RSI line #1', 'RSI line #2', 'RSI line #2'])
+  })
+})
