@@ -59,3 +59,23 @@ describe('in the dock', () => {
     expect(dockPlain({ kind: 'script-js', said: BASES, jsScript: { runs: true }, lines: [] })).toContain('[Folded. The member sees this only after pressing "More about this": ')
   })
 })
+
+// ⭐⭐ (2026-12-14, set d strategy-D001 / volatility_regime-D007 / alerts-D003) a sentence saying a PART WAS BUILT stays in view
+// however it opens: the exit markers, a second pane, the shading, the alert
+describe('what was built is never folded away', () => {
+  const filler = 'The entry rule waits for the close to clear the prior swing high by a small margin, so a wick alone never counts as a break of that level. '
+  const reply = 'It marks long entries with a green triangle under the bar when the fast average crosses above the slow one. ' +
+    filler + filler + filler +
+    'It also draws exit markers above the bar when the stop or the target is hit, with the reason in the label. ' +
+    'A second pane plots the ratio of the two averages. An alert fires on each entry with the price in its message.'
+  it('the exit markers, the second pane and the alert are in view', () => {
+    const { text } = foldReply(reply)
+    expect(text).toContain('exit markers')
+    expect(text).toContain('second pane plots')
+    expect(text).toContain('An alert fires')
+  })
+  it('CONTROL: an explanation that draws nothing still folds', () => {
+    const { more } = foldReply(reply)
+    expect(more).toContain('wick alone never counts')
+  })
+})
