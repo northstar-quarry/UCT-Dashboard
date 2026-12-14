@@ -191,6 +191,20 @@ def test_a_row_whose_price_would_round_to_nothing_is_left(rgn):
     assert out["total"]["zero"] == 1 and held("TINY", "5")[T] == (0.00003, 0.00003, 0.00003, 0.00003, 1)
 
 
+def test_a_row_with_a_sub_penny_price_is_left_as_it_is_and_counted(rgn):
+    """Production's first dry pass (12-14): its TOP change was AAGC 5m 0.00035 -> 0.0003, 14.3% of the price, a
+    visible candle change. Any price below $0.01 keeps its stored digits; a row at a cent or more is still re-grained."""
+    aagc = (0.00035, 0.0004, 0.00035, 0.0004, 1000)
+    mixed = (0.012345, 0.012345, 0.0099, 0.012345, 10)          # ONE price below a cent is enough
+    cent = (0.010001, 0.01, 0.01, 0.01, 10)                     # at a cent: re-grained as any other row
+    raw("AAGC", "5", [(T, aagc), (T + 300, mixed), (T + 600, cent)])
+    out = run()
+    assert out["total"]["subpenny"] == 2 and out["total"]["zero"] == 0
+    assert held("AAGC", "5")[T] == aagc and held("AAGC", "5")[T + 300] == mixed
+    assert held("AAGC", "5")[T + 600] == (0.01, 0.01, 0.01, 0.01, 10)
+    assert out["total"]["written"] == 5 and not [x for x in out["top"] if x["pct"] > 0.5], out["top"]
+
+
 def test_the_pass_resumes_from_its_cursor_within_a_cap_a_night(rgn, monkeypatch):
     monkeypatch.setenv("BARS_REGRAIN_CAP", "1")
     first = run()
