@@ -725,6 +725,15 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
         _give_back(uid)
         window_back()
         raise HTTPException(status_code=429, detail=refusal)
+    # T-002 OLD-BUNDLE FALLBACK: this chat's PREVIOUS request, read before this message opens its own. A new message (never a
+    # reroute) means the previous one is over (the browser sends one request at a time), so a chat still unnamed can be named
+    # by a call that request still has left, whether or not a browser ever said /api/agent/settle (an old bundle never does).
+    prev_request = None
+    if not body.reroute and body.conversationId:
+        try:
+            prev_request = budget.request_of_conversation(uid, body.conversationId, within_s=NAMING_FALLBACK_WINDOW_S)
+        except Exception:  # noqa: BLE001 -- naming is a nicety; the settle path still names the chat
+            prev_request = None
     try:
         request_id = budget.open_request(uid, body.conversationId, body.message, reroute=body.reroute)
     except Exception:  # noqa: BLE001 -- no request ledger, no paid call (fails closed)
@@ -850,11 +859,20 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     # ⭐ LATENCY: the chat's name and the telemetry row are written AFTER the reply is sent (background
     # tasks, in order); the transcript row above stays before it — the next turn's history needs it.
     title = out.get("title")
+    name_after_settle = False
     if title and nameable and title != nameable and title != (info or {}).get("title"):
         background.add_task(_set_title, uid, cid, title)
     elif nameable == NO_TITLE_YET and not env.get("need_groups"):
-        # Still unnamed and the turn gave no name: one small naming call after the reply is sent.
-        background.add_task(_name_unnamed, uid, cid, request_id, clock)
+        # Still unnamed and the turn gave no name: ONE small naming call — but only once the turn SETTLES (T-002). The naming
+        # call is one of this request's calls (the ceiling is not raised), and the browser may still reroute this same
+        # request (a repair, a rail challenge): named now, it would take the call the reroute needs. The reply asks the
+        # browser to say when the message is done (/api/agent/settle), and the chat is named then.
+        # OLD-BUNDLE FALLBACK: when the chat's previous request (already over) still has a call left, that call names it now,
+        # after this reply, and no settle is asked for; otherwise the settle of THIS request names it.
+        if prev_request is not None and _can_carry(prev_request):
+            background.add_task(_name_unnamed, uid, cid, prev_request, None)
+        else:
+            name_after_settle = True
     background.add_task(store.record_telemetry, uid, cid, {
         # routing in the existing columns: path model | routed | reroute; disposition need_groups
         "path": "reroute" if body.reroute else ("routed" if body.routing else "model"),
@@ -875,7 +893,8 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
             "usage": {**{k: usage.get(k) for k in ("model", "input_tokens", "output_tokens", "cost_usd",
                                                    "latency_ms", "research_calls", "citations", "model_calls",
                                                    "cache_read_tokens", "cache_write_tokens")},
-                      "stages": stages}}
+                      "stages": stages},
+            **({"nameAfterSettle": True, "settleRequest": request_id} if name_after_settle else {})}
 
 
 def _speed_fields(usage: dict) -> dict:
@@ -892,6 +911,37 @@ def _set_title(uid: int, cid: str, title: str) -> None:
 
 
 NAMING_MIN_LEFT_S = 10.0
+NAMING_FALLBACK_WINDOW_S = 86400          # budget.open_request keeps request rows for a day
+NAMING_CARRY_QUIET_S = 20.0               # a carried call never takes a request that answered less than this ago
+
+
+def _can_carry(request_id: int) -> bool:
+    """The OLD-BUNDLE FALLBACK may use this (previous) request's spare call: it has one, and it is QUIET — nothing of it in
+    flight, and its last call ended NAMING_CARRY_QUIET_S ago, so the tab that sent it is not about to reroute it (a reroute
+    follows its reply within seconds; one tab sends one request at a time, a second tab is the case this guards)."""
+    from api.services.uct_agent import budget
+    try:
+        quiet = budget.request_quiet_for(request_id)
+    except Exception:  # noqa: BLE001
+        return False
+    return quiet is not None and quiet >= NAMING_CARRY_QUIET_S and _has_call_left(request_id)
+
+
+def _has_call_left(request_id: int) -> bool:
+    from api.services.uct_agent import budget
+    try:
+        return budget.calls_used(request_id) < budget.max_calls()
+    except Exception:  # noqa: BLE001 -- unreadable ledger: no fallback call (the settle path is metered the same way)
+        return False
+
+
+def _settle_naming(uid, cid: str, request_id: int, slot: str | None) -> None:
+    """Background: the settled request's naming call, holding the member's in-flight slot (limits.py) until it ends."""
+    from api.services.uct_agent import limits
+    try:
+        _name_unnamed(uid, cid, request_id, None)
+    finally:
+        limits.done(slot)
 
 
 def _name_unnamed(uid: int, cid: str, request_id: int | None = None, clock=None) -> None:
@@ -904,16 +954,71 @@ def _name_unnamed(uid: int, cid: str, request_id: int | None = None, clock=None)
             return                                      # a call capped to seconds would time out and cost its worst case
         if over_cost_cap() or (store.title_info(uid, cid) or {}).get("source") is not None:
             return
-        try:
-            title = agent.name_conversation(store.get_turns(uid, cid) or [],
-                                            meter=budget.Meter(user_id=uid, request_id=request_id, clock=clock))
-        except budget.BudgetRefused as e:
-            log.info("[uct-agent] naming skipped reason=%s", e.reason)
+        # T-002 CLAIM-THEN-CALL: one naming call in flight per chat, one per request (budget.claim_naming, atomic)
+        if request_id is not None and not budget.claim_naming(uid, cid, request_id):
             return
-        if title and (store.title_info(uid, cid) or {}).get("source") is None:
-            store.set_auto_title(uid, cid, title)
+        made = True
+        try:
+            try:
+                title = agent.name_conversation(store.get_turns(uid, cid) or [],
+                                                meter=budget.Meter(user_id=uid, request_id=request_id, clock=clock))
+            except budget.BudgetRefused as e:
+                made = False                            # refused before any call: nothing was spent, the claim is dropped
+                log.info("[uct-agent] naming skipped reason=%s", e.reason)
+                return
+            if title and (store.title_info(uid, cid) or {}).get("source") is None:
+                store.set_auto_title(uid, cid, title)
+        finally:
+            if request_id is not None:
+                budget.finish_naming(cid, request_id, made)
     except Exception:  # noqa: BLE001 -- naming is a nicety; the chat keeps its first-message name
         log.exception("[uct-agent] background naming failed")
+
+
+class SettleIn(BaseModel):
+    conversationId: str = Field(..., min_length=1, max_length=64)
+    request: int = Field(..., ge=1)           # the reply's `settleRequest`: the request this settle is for
+
+
+@router.post("/api/agent/settle")
+def agent_settle(body: SettleIn, background: BackgroundTasks, user: dict = Depends(require_admin_dark)):
+    """T-002: the browser says a message is DONE — every reroute / repair / rail challenge of it has run (useAgent releaseLock,
+    never awaited). A chat still on its first-message name is named in the background by ONE small call of that settled
+    request: its call ceiling (2, never raised) and the same spend ledger, daily and per-turn dollar caps (budget.Meter). It
+    goes through the same door (require_admin_dark) and the same rate limiter as a reroute (limits.admit: the member's
+    in-flight slot, held until the naming call ends; no new window place). Everything is re-read here, never taken from the
+    browser but the request id the reply gave (`settleRequest`), which must still be this chat's latest request. A chat
+    that is not the caller's is 404, exactly as one that does not exist (no call, nothing about it said).
+    A chat the member or the Agent has named, a headline's chat, or one with no request left open in it is not named.
+    Nothing is stored for a settle that never comes: the reply's `nameAfterSettle` is the only state, and the chat's next
+    message names it from the previous request's call (the OLD-BUNDLE FALLBACK in _admitted_turn)."""
+    from api.services.uct_agent import budget, limits, news, store
+    uid, cid = user["id"], body.conversationId
+    try:
+        info = store.title_info(uid, cid)                # scoped to the caller: another member's chat reads as absent
+    except Exception:  # noqa: BLE001 -- naming is a nicety; a settle never fails the member
+        log.exception("[uct-agent] settle could not read the chat")
+        return {"naming": False}
+    if not info:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    try:
+        if info.get("source") is not None or news.conversation_headline(store.get_turns(uid, cid) or []):
+            return {"naming": False}                    # named already, or a headline's chat ("News: …")
+        request_id = budget.request_of_conversation(uid, cid)
+    except Exception:  # noqa: BLE001
+        log.exception("[uct-agent] settle could not read the chat")
+        return {"naming": False}
+    # A LATE settle never names on a newer request: the request it was asked for must still be the chat's latest (this
+    # member's, this chat's). Once the next message opened its own, that message names the chat (the carried call).
+    if request_id is None or request_id != body.request or not _has_call_left(request_id):
+        return {"naming": False}
+    try:
+        slot = limits.admit(uid, new_request=False)
+    except limits.Refused as e:
+        raise HTTPException(status_code=503 if e.reason in limits.SERVICE_REASONS else 429, detail=e.sentence,
+                            headers={"Retry-After": str(e.retry_after)})
+    background.add_task(_settle_naming, uid, cid, request_id, slot)
+    return {"naming": True}
 
 
 @router.get("/api/agent/budget")
