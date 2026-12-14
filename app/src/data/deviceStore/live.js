@@ -45,12 +45,24 @@
 // the D bucket (W / M then form from it, engine.js). Minute gaps and a bad D rollup do not touch it: it is not
 // built from minutes. Without a row, or without `dailyOk`, the rollup path decides exactly as before.
 //
+// ⭐ ...AND ITS WORD THAT THERE IS NO ROW (2026-12-14). The server's daily row for today IS the whole-market snapshot's
+// `day` (bars_live_store.daily_rows_from_snapshot, the rows the frames carry: minute_frame_publisher.snapshot_daily_rows),
+// and a ticker whose `day` is still zero (no regular-session print yet) gets NO row: its stored daily ends at the previous
+// session, /api/bars?tf=D appends nothing (massive.todays_daily_bar: None while `day.o` <= 0), and its W / M are that daily
+// resampled (bars_fetch._wm_overlay from the live daily). So from the open, while the consumer vouches for the whole set
+// (`dailyOk`) and the set has no row for a symbol, the D answer is "nothing dated today", MARKED `noDayRow` (the day), and
+// the copy's W / M may be composed from the days it holds (resample.periodKnown). Only when the minutes agree: no gap in
+// the regular session, the open's minute applied, and not one regular-session minute of the symbol (a print the next
+// snapshot poll will turn into a row). ⛔ A row is never BUILT from minutes here: no rollup equals the snapshot's `day`
+// (forming.js DAILY, 0.87% of symbol-days differ on high / low, the volume is the vendor's), so a symbol that traded
+// keeps waiting for the server's row, as before.
+//
 // ⭐ JOINED ONLY ACROSS ONE NIGHT. A symbol's overlay is appended only when its seed window ends at the
 // session right before the overlay's day (the seed entry's `asof`); a seed built after today's close
 // already holds today (the overlay is not used), and an older seed would leave a whole session missing
 // between the two (never joined).
 
-import { isRthBar } from '../../components/chart/barTime'
+import { isRthBar, etMinuteOfDay } from '../../components/chart/barTime'
 import { bucketOf } from '../../lib/minuteFrames/rollup'
 import { serverPrice } from './price'
 import { DEVICE_FORMING_INTRADAY, DEVICE_FORMING_DAILY, DEVICE_DAILY_SERVER_ROW } from './forming'
@@ -64,6 +76,8 @@ const _ETH_TFS = new Set(STORED_TFS.filter((tf) => tf !== 'D' && tf !== '60'))
 /** A series starts this small and doubles: a symbol that trades a few minutes costs a few bars. */
 export const LIVE_INITIAL_CAP = 8
 const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
+/** ET minute of the regular open (09:30): the server writes today's daily rows from it (massive._regular_session_has_opened_today). */
+const REGULAR_OPEN_MIN = 570
 
 export { prevSessionISO, nextSessionISO, isoOfYmd } from './sessions'
 
@@ -222,6 +236,15 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   // (1m never forms: its bar is complete once its minute's frame is applied, so no 1m bucket is ever in progress)
   const formingFor = (tf) => (tf === 'D' ? formingDaily : formingIntraday)
 
+  /** Do this device's minutes agree that `sym` has not printed in today's regular session (see the header, `noDayRow`)?
+   *  No regular-session gap since the day began, the minute of the 09:30 open applied, and no regular-session 1m bar of it
+   *  (the 1m series holds only those: `sink.upsert`), nor a stale mark on that series. */
+  const _noRegularPrint = (sym) => {
+    if (gapRth || lastMinute == null || etMinuteOfDay(lastMinute * 60) < REGULAR_OPEN_MIN) return false
+    const s = series.get(keyOf(sym, '1'))
+    return !s || (!s.bad && s.n === 0)
+  }
+
   // The ONE decision behind read() and why(): the answer and, when there is none, the rule that refused.
   function _read(sym, tf, seedAsof) {
     if (!day || lastMinute == null) return { res: null, why: 'no-day' }
@@ -238,6 +261,8 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       if (r.pc != null) res.prevClose = r.pc          // the engine's split check (engine.js: the prev-close seam)
       return { res, why: 'ok' }
     }
+    // the server's whole set has NO row for it, and its minutes agree (see the header): nothing dated today, said so
+    if (tf === 'D' && dailyServerRow && dailyOk && _noRegularPrint(sym)) return { res: { cols: null, through, noDayRow: day }, why: 'ok' }
     if (gapRth || (tf === 'D' && gapAny)) return { res: null, why: 'gap' }
     const s = series.get(keyOf(sym, tf))
     if (s?.bad) return { res: null, why: 'bad-series' }
@@ -316,7 +341,8 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
      * Today's COMPLETE bars of (sym, tf), when the overlay can vouch for them AND they continue a seed
      * window that ends at `seedAsof` ('YYYY-MM-DD'): `{ cols | null, through }`, where `through` is the
      * unix second the copy is complete up to and `cols` null when the symbol has no complete bar yet
-     * (pre-market, no trade). Null when the overlay cannot vouch. Columns are COPIES.
+     * (pre-market, no trade). Null when the overlay cannot vouch. Columns are COPIES. D only: `noDayRow` ('YYYY-MM-DD',
+     * with `cols` null) when the server's whole daily set has no row dated today for it and the minutes agree (header).
      */
     read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
     /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series. */
