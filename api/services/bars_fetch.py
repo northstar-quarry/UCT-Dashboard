@@ -1335,6 +1335,403 @@ def _same_row(b: dict, r) -> bool:
         return False
 
 
+# ── ONE RULE FOR A DERIVED BAR, ON BOTH STORES (2026-12-14). ONE SWITCH: BARS_DERIVE_FROM_BASE ────────────────────────
+# WHY. The device packs are built from the WORKER's store and /api/bars answers from BARS-API's, and the two derived their
+# 15m / 30m / 60m by different rules. pack_reconcile's run of 2026-12-14 (~03:40Z, production b3380a9f91) flagged
+# 231,925 ext-universe 30m bars (196,832 of them on high / low) and 135,282 60m, about 20 times their own 5m / 15m:
+#   * the worker stores the vendor's NATIVE 5m and 15m (`ffseed_intraday.complete_session`) and derives 30m / 60m from
+#     its stored 15m (`ffseed_intraday._derive` -> `_derive_from_stored_base`);
+#   * bars-api derives 30m / 60m from 15m too, but out of step with its own stored 15m: the full-history fetch
+#     (`_fetch_intraday` tf 30 / 60) derives them from a 15m read it never saves; `_delta_intraday` rewrites them only
+#     inside the heal floor (`_delta_keep_bar`); the settle (`bars_live_store._settle_rederive`) only `_material`ly.
+# The project's rule of truth is the family made of the 5m: pack_reconcile arbitrates high / low against the vendor's
+# 15m MADE OF ITS OWN 5m, because a native 15m can carry a late print its own 5m never had (`bars_own_wicks` WHY).
+# THE RULE, with the switch on, on both services (this code, one definition): a stored 15m bucket IS the resample of the
+# stored 5m rows under it, and a stored 30m / 60m bucket IS the resample of the stored 15m rows under it
+# (`_resample_derived`). Whenever 5m or 15m rows are written (`bars_sqlite.put_bars`, which calls `rederive_above`
+# after its own commit), the 15m buckets above them are rebuilt from the stored 5m and the 30m / 60m buckets above
+# those from the stored 15m, in the same call, batched (a constant number of range reads per call, never a SELECT per
+# row; `tests/test_bars_derive_from_base.py` measures it on a large series). The callers that used to gate it
+# call `rederive_span` over the range they read: `_delta_intraday`, the full-history fetch (which now SAVES its 15m
+# first), `bars_live_store._settle_rederive`, `settle_share.apply_day`; `ffseed_intraday._store` goes through the hook,
+# and the worker's pass builds its 15m from its 5m (`ffseed_intraday.tf_roles`).
+# LEFT AS IT IS, counted per timeframe: a bucket with NO base rows under it (nothing is ever deleted: a deep 15m with no
+# 5m behind it stays the vendor's); a bucket still forming (its end after now: the live tier's read path owns it,
+# `_local_tail_repair`); a bucket the base series starts INSIDE (`head`: its first rows may not be stored); a stored row
+# on another basis than its base (open or close beyond `spike_share.BASIS_TOL`: `basis`, the split repair's to settle);
+# a 15m the spike repair changed itself (`spike`: its 5m may still hold the print); a missing bucket outside the stored
+# span of its series (`outside`: never extends a series' head or tail, whose proofs belong to the tail paths). A row the
+# same price at the grain (`same_price`) and the same whole shares is `same`; a changed row keeps every stored price
+# that is the same price.
+# THE SWITCH, read per call: BARS_DERIVE_FROM_BASE = "0" (default: off, every path byte-identical to before) | "dry"
+# (computes and logs only: `[derive-from-base] (dry)` every BARS_DERIVE_FROM_BASE_LOG_S (300) with the planned changes
+# per timeframe and the 20 largest; writes nothing) | "1". The one-off sweep of what is already stored:
+# `bars_derive_backfill` (the same switch).
+DERIVE_ENV = "BARS_DERIVE_FROM_BASE"
+DERIVE_TOP = 20
+#: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
+DERIVE_TALLY_KEYS = 50_000
+_DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid")
+_DERIVE_TFS = ("15", "30", "60")
+_DERIVE_HOOK_TFS = ("5", "15")
+_PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
+
+
+def derive_mode() -> str:
+    """"off" (the default) | "dry" | "on": BARS_DERIVE_FROM_BASE, read per call on every service."""
+    v = _os.environ.get("BARS_DERIVE_FROM_BASE", "0").strip().lower()
+    return {"1": "on", "on": "on", "true": "on", "dry": "dry"}.get(v, "off")
+
+
+def derive_log_every_s() -> float:
+    try:
+        return max(1.0, float(_os.environ.get("BARS_DERIVE_FROM_BASE_LOG_S") or 300))
+    except ValueError:
+        return 300.0
+
+
+def derive_base_of(tf: str) -> str:
+    """The stored base a derived `tf` is built from under the rule: 15m from the 5m, 30m / 60m from the 15m."""
+    return _LIVE_BASE_TF if str(tf) == _DERIVED_BASE_TF else _DERIVED_BASE_TF
+
+
+_derive_ctx = _threading.local()
+
+
+class derive_deferred:
+    """`with derive_deferred():` the put_bars hook (`rederive_above`) stays quiet on this thread. For a caller that
+    rebuilds the buckets above its own writes itself, once, right after them (`rederive_span`); also the rule's own
+    writes, so a derived write never triggers another."""
+
+    def __enter__(self):
+        _derive_ctx.busy = getattr(_derive_ctx, "busy", 0) + 1
+        return self
+
+    def __exit__(self, *exc):
+        _derive_ctx.busy = max(0, getattr(_derive_ctx, "busy", 1) - 1)
+        return False
+
+
+class _no_provider_check:
+    """The rule's writes carry no provider check of their own (a derivation, like a split repair's rewrite): a
+    `provider_check` the caller opened (a fetch's write) must not judge them as a READ (`bars_sqlite._without_late_wicks`
+    would keep the vendor's long wick over its own 5m's)."""
+
+    def __enter__(self):
+        self._prev = getattr(_sqlite._check_ctx, "at", None)
+        _sqlite._check_ctx.at = None
+        return self
+
+    def __exit__(self, *exc):
+        _sqlite._check_ctx.at = self._prev
+        return False
+
+
+def _raw_rows(c, sym: str, tf: str, lo: int, hi: int) -> dict:
+    """{ts: (ts, o, h, l, c, v)} AS STORED in [lo, hi): SQL of its own, never the read door (what it writes is what it
+    compared; a correction is never written into a row)."""
+    return {int(r[0]): r for r in c.execute(
+        "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? ORDER BY ts",
+        (sym, str(tf), int(lo), int(hi))).fetchall()}
+
+
+def _raw_span(c, sym: str, tf: str):
+    """(first, last) stored key of a series, or None: two primary-key seeks."""
+    lo = c.execute("SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
+    if lo is None:
+        return None
+    hi = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
+    return int(lo), int(hi)
+
+
+def _valid_row(r) -> bool:
+    return r is not None and None not in tuple(r[1:6])
+
+
+def _row_bar(r) -> dict:
+    return {"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+
+
+def _derived_differs(b: dict, r) -> bool:
+    """The resample `b` is not the stored row `r`: a price past half a PRICE_DP tick (`same_price`), or any whole
+    share of volume."""
+    try:
+        return (any(not same_price(b[k], r[i]) for k, i in _PX_FIELDS)
+                or int(float(b.get("v") or 0)) != int(float(r[5] or 0)))
+    except (TypeError, ValueError):
+        return True
+
+
+def _keep_digits(b: dict, r) -> dict:
+    """The rebuilt bar keeps every stored price that is the same price (only what differs moves)."""
+    out = {"t": int(b["t"]), "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": int(float(b.get("v") or 0))}
+    if r is not None:
+        for k, i in _PX_FIELDS:
+            if same_price(out[k], r[i]):
+                out[k] = r[i]
+    return out
+
+
+def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, insert: bool) -> bool:
+    """Is the rebuilt bucket `made` at `b0` to be written over the stored row `r`? Counts why not (block above)."""
+    from api.services.spike_share import _near
+    if r is None:
+        if not insert or span is None or not (span[0] <= b0 <= span[1]):
+            counts["outside"] += 1
+            return False
+        return True
+    if not _valid_row(r):
+        counts["invalid"] += 1
+        return False
+    if not _derived_differs(made, r):
+        counts["same"] += 1
+        return False
+    if not (_near(made["o"], r[1]) and _near(made["c"], r[4])):
+        counts["basis"] += 1
+        return False
+    return True
+
+
+def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int | None = None, insert: bool = True,
+                  whole_hi: int | None = None, now: float | None = None, conn=None):
+    """READ ONLY. ({tf: [(start, the stored (o, h, l, c, v) or None, the rebuilt bar)]}, {tf: counts}) for "15" / "30" /
+    "60": the 15m buckets `fifteen` (keys; a 5m key names its 15m bucket) or every 15m slot in [lo, hi), rebuilt from
+    the stored 5m, then the 30m / 60m buckets above them (keys mode) or above every stored 15m in [lo, hi) (span mode),
+    rebuilt from the 15m AS THEY WILL STAND. `insert`: a bucket its series lacks inside its stored span is planned too.
+    `whole_hi`: only buckets ending by it. Seven range reads and seeks, whatever the size (block above)."""
+    sym = str(ticker).upper()
+    c = conn if conn is not None else _sqlite._conn()
+    now = int(now if now is not None else _time.time())
+    counts = {tf: dict.fromkeys(_DERIVE_COUNTS, 0) for tf in _DERIVE_TFS}
+    changes: dict = {tf: [] for tf in _DERIVE_TFS}
+    if fifteen is not None:
+        cand = {int(k) // 900 * 900 for k in fifteen}
+        if not cand:
+            return changes, counts
+        q_lo, q_hi = min(cand), max(cand) + 900
+    else:
+        cand = None
+        q_lo, q_hi = int(lo) // 900 * 900, int(hi)
+    if q_hi <= q_lo:
+        return changes, counts
+    from api.services import spike_repair
+    # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m to its
+    # end, or the bucket would be rebuilt from its first rows only
+    five = _raw_rows(c, sym, _LIVE_BASE_TF, q_lo, -(-q_hi // 900) * 900)
+    base5 = [_row_bar(r) for t, r in five.items() if _valid_row(r) and (cand is None or t // 900 * 900 in cand)]
+    made15 = {int(b["t"]): b for b in _resample_derived(_DERIVED_BASE_TF, base5)} if base5 else {}
+    last = q_hi - 1
+    p_lo = min(_derived_bucket_start("30", q_lo), _derived_bucket_start("60", q_lo))
+    p_hi = max(_derived_bucket_start("30", last) + 1800,
+               _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
+    held15 = _raw_rows(c, sym, _DERIVED_BASE_TF, p_lo, p_hi)
+    span5 = _raw_span(c, sym, _LIVE_BASE_TF) if made15 else None
+    span15 = _raw_span(c, sym, _DERIVED_BASE_TF)
+    spiked = spike_repair.repaired_keys(sym, _DERIVED_BASE_TF, q_lo, q_hi) if made15 else set()
+    new15: dict = {}
+    k15 = counts["15"]
+    for b0 in sorted(made15):
+        k15["checked"] += 1
+        if b0 + 900 > now or (whole_hi is not None and b0 + 900 > int(whole_hi)):
+            k15["forming"] += 1
+            continue
+        if span5 is not None and span5[0] > b0:
+            k15["head"] += 1                     # the 5m series starts inside this bucket
+            continue
+        r = held15.get(b0)
+        if not _judge(sym, "15", b0, made15[b0], r, span15, k15, insert=insert):
+            continue
+        if b0 in spiked:
+            k15["spike"] += 1                    # the spike repair's own 15m stays
+            continue
+        new = _keep_digits(made15[b0], r)
+        new15[b0] = new
+        changes["15"].append((b0, tuple(r[1:6]) if r is not None else None, new))
+        k15["changes"] += 1
+    after15 = {t: _row_bar(r) for t, r in held15.items() if _valid_row(r)}
+    after15.update(new15)
+    src = sorted(cand) if cand is not None else [k for k in after15 if q_lo <= k < q_hi]
+    for tf in ("30", "60"):
+        k = counts[tf]
+        parents = {_derived_bucket_start(tf, q) for q in src}
+        if not parents:
+            continue
+        groups: dict = {}
+        for q in sorted(after15):
+            g = _derived_bucket_start(tf, q)
+            if g in parents:
+                groups.setdefault(g, []).append(after15[q])
+        if not groups:
+            continue                             # no 15m under any of them: left as they are
+        held = _raw_rows(c, sym, tf, min(groups), max(groups) + 1)
+        span = _raw_span(c, sym, tf)
+        step = int(tf) * 60
+        for b0 in sorted(groups):
+            k["checked"] += 1
+            end = _bucket_end(tf, b0, step)
+            if end > now or (whole_hi is not None and end > int(whole_hi)):
+                k["forming"] += 1
+                continue
+            if span15 is not None and span15[0] > b0:
+                k["head"] += 1
+                continue
+            made = [b for b in _resample_derived(tf, groups[b0]) if int(b["t"]) == b0]
+            if len(made) != 1:
+                k["invalid"] += 1
+                continue
+            r = held.get(b0)
+            if not _judge(sym, tf, b0, made[0], r, span, k, insert=insert):
+                continue
+            changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, _keep_digits(made[0], r)))
+            k["changes"] += 1
+    return changes, counts
+
+
+def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
+                    log_reason: str | None = None) -> dict:
+    """Write a plan: one `put_bars` per timeframe, the 15m first; `log_reason`: each row undo-logged first
+    (reseal_backfill's log, as the settle's re-heal does). {tf: rows written}."""
+    written: dict = {}
+    with derive_deferred(), _no_provider_check():
+        for tf in _DERIVE_TFS:
+            got = changes.get(tf) or []
+            if not got:
+                continue
+            if log_reason:
+                from api.services import reseal_backfill as _rb
+                held = {int(t): (int(t), *old) for t, old, _n in got if old is not None}
+                _rb._log_changes(sym, tf, held, [int(t) for t, _o, _n in got], log_reason)
+            written[tf] = int(_sqlite.put_bars(sym, tf, [dict(n) for _t, _o, n in got], checked_at=checked_at) or 0)
+    return written
+
+
+_derive_tally_lock = _threading.Lock()
+_derive_tally: dict = {}
+
+
+def _derive_tally_reset(now: float) -> None:
+    _derive_tally.clear()
+    _derive_tally.update({"since": now, "calls": 0, "ms": 0.0, "max_ms": 0.0, "keys": {}, "beyond": 0,
+                          "written": dict.fromkeys(_DERIVE_TFS, 0),
+                          "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid"), 0)
+                                      for tf in _DERIVE_TFS}})
+
+
+def _derive_pct(old, new) -> float:
+    try:
+        return abs(float(new) / float(old) - 1.0) * 100.0 if float(old) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _derive_top(keys: dict) -> list:
+    out = []
+    for (sym, tf, t), (old, new) in keys.items():
+        pct = max(_derive_pct(a, new[k]) for k, a in zip("ohlc", old[:4])) if old is not None else 100.0
+        dv = abs(int(float(new["v"])) - int(float(old[4] or 0))) if old is not None else int(float(new["v"]))
+        out.append({"sym": sym, "tf": tf, "t": int(t), "old": list(old) if old is not None else None,
+                    "new": [new["o"], new["h"], new["l"], new["c"], new["v"]], "pct": round(pct, 4), "dv": dv})
+    out.sort(key=lambda x: (-x["pct"], -x["dv"], x["sym"], x["tf"], x["t"]))
+    return out[:DERIVE_TOP]
+
+
+def derive_tally(log: bool = False) -> dict:
+    """The rule's counts since the last line: calls, ms, the planned changes per timeframe (each key once), the rows
+    written, what was left and why, the DERIVE_TOP largest. `log`: logs it and starts a new window."""
+    import logging as _lg
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+        t = _derive_tally
+        planned = dict.fromkeys(_DERIVE_TFS, 0)
+        for (_s, tf, _t) in t["keys"]:
+            planned[tf] += 1
+        out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
+               "max_ms": round(t["max_ms"], 1), "planned": planned, "planned_beyond": t["beyond"],
+               "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
+               "top": _derive_top(t["keys"])}
+        if log:
+            _derive_tally_reset(_time.time())
+    if log:
+        _lg.getLogger(__name__).warning("[derive-from-base]%s %s", "" if out["mode"] == "on" else f" ({out['mode']})",
+                                        _json.dumps(out, sort_keys=True))
+    return out
+
+
+def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float) -> None:
+    due = False
+    with _derive_tally_lock:
+        now = _time.time()
+        if not _derive_tally:
+            _derive_tally_reset(now)
+        t = _derive_tally
+        t["calls"] += 1
+        t["ms"] += ms
+        t["max_ms"] = max(t["max_ms"], ms)
+        for tf in _DERIVE_TFS:
+            t["written"][tf] += int(written.get(tf) or 0)
+            for why in t["skipped"][tf]:
+                t["skipped"][tf][why] += int(counts[tf].get(why) or 0)
+            for b0, old, new in changes.get(tf) or ():
+                key = (sym, tf, int(b0))
+                if key in t["keys"] or len(t["keys"]) < DERIVE_TALLY_KEYS:
+                    t["keys"][key] = (old, new)
+                else:
+                    t["beyond"] += 1
+        due = now - float(t["since"]) >= derive_log_every_s()
+    if due:
+        derive_tally(log=True)
+
+
+def _rederive(ticker: str, how: str, **kw) -> dict | None:
+    """Plan (and with "on" write) one call of the rule; never raises (a failure leaves the bars as they are)."""
+    sym = str(ticker).upper()
+    checked_at, log_reason = kw.pop("checked_at", None), kw.pop("log_reason", None)
+    t0 = _time.perf_counter()
+    try:
+        with derive_deferred():
+            changes, counts = plan_rederive(sym, **kw)
+            written = (_apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason)
+                       if how == "on" and any(changes.values()) else {})
+    except Exception as e:                 # noqa: BLE001 — the write that called it stands as written
+        import logging as _lg
+        _lg.getLogger(__name__).warning("[derive-from-base] %s: %s", sym, type(e).__name__)
+        return None
+    for tf in _DERIVE_TFS:
+        counts[tf]["written"] = int(written.get(tf) or 0)
+    _note_derive(sym, changes, counts, written, (_time.perf_counter() - t0) * 1000.0)
+    return {"mode": how, "changes": changes, "counts": counts, "written": written,
+            "n": sum(int(v or 0) for v in written.values())}
+
+
+def rederive_above(ticker: str, tf: str, keys) -> dict | None:
+    """THE WRITE'S OWN HOOK (`bars_sqlite.put_bars`, after its commit): `keys` of 5m or 15m rows just written; the 15m
+    buckets above them rebuilt from the stored 5m, and the 30m / 60m above those from the stored 15m. None: the
+    switch is off, another timeframe, or a write of the rule's own (or a caller's that rebuilds after it,
+    `derive_deferred`)."""
+    how = derive_mode()
+    if how == "off" or str(tf) not in _DERIVE_HOOK_TFS or getattr(_derive_ctx, "busy", 0):
+        return None
+    ks = [int(k) for k in keys or ()]
+    if str(tf) == _DERIVED_BASE_TF:
+        ks = [k for k in ks if k % 900 == 0]
+    if not ks:
+        return None
+    return _rederive(ticker, how, fifteen=ks)
+
+
+def rederive_span(ticker: str, lo: int, hi: int, *, checked_at: float | None = None, whole_only: bool = False,
+                  log_reason: str | None = None, insert: bool = True, how: str | None = None) -> dict | None:
+    """The rule over [lo, hi) of one ticker: every 15m slot there rebuilt from the stored 5m, every 30m / 60m above a
+    stored 15m there from the stored 15m (no heal floor, no `_material` gate). `checked_at`: the instant its writes
+    carry (the settle's); `whole_only`: only buckets ending by `hi`. None: the switch is off (or the call failed)."""
+    how = how or derive_mode()
+    if how == "off":
+        return None
+    return _rederive(ticker, how, lo=int(lo), hi=int(hi), insert=insert,
+                     whole_hi=int(hi) if whole_only else None, checked_at=checked_at, log_reason=log_reason)
+
+
 def _local_derived_tail(ticker_up: str, tf: str, last_ts: int, base: str | None = None):
     """READ-ONLY: the target `tf` buckets from `last_ts`'s bucket onward, derived from
     the stored base. Returns {"rows", "src"} or None when the base cannot extend the
@@ -4136,6 +4533,31 @@ def _note_refused(ticker, src_tf, rule, bars, anchor) -> None:
         pass
 
 
+def _saved_base_derivation(ticker: str, tf: str, bars_src: list, max_bars: int):
+    """(BARS_DERIVE_FROM_BASE=1) The full-history 30m / 60m fetch SAVES the 15m it read, then answers the 30m / 60m
+    derived from the STORED base (one rule: `rederive_span` over the range read, then `_derive_from_stored_base`), so
+    the store never holds a 30m / 60m bucket its own 15m does not explain. None: the switch is not on, the answer came
+    from a fallback source (never written over a Massive row: `_put_fetched_intraday`), or the stored 15m ends before
+    the answer begins (writing it would leave an interior hole the 15m tail repair can no longer see, review #1090 F3);
+    the caller then resamples the answer in memory as before."""
+    if derive_mode() != "on" or not bars_src or _last_intraday_fetch_was_fallback():
+        return None
+    import logging as _log
+    try:
+        first = int(bars_src[0]["t"])
+        base_last = _sqlite.get_last_ts(ticker, _DERIVED_BASE_TF)
+        if base_last is not None and int(base_last) < first:
+            return None
+        with derive_deferred():
+            _sqlite.put_bars(ticker, _DERIVED_BASE_TF, bars_src, date_tf=False)
+        rederive_span(ticker, first, int(_time.time()), how="on")
+        return _derive_from_stored_base(ticker, tf, _derived_bucket_start(tf, first))[-max_bars:]
+    except Exception as e:                 # noqa: BLE001 — the in-memory resample, as before
+        _log.getLogger(__name__).warning("[bars] %s tf=%s: the 15m was not saved first: %s", ticker, tf,
+                                         type(e).__name__)
+        return None
+
+
 def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
     """Fetch intraday bars — routes the Massive → FMP → yfinance source chain
     through ``fetch_with_validation`` so corrupt primary payloads automatically
@@ -4181,6 +4603,9 @@ def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
         bars_src = fetch_with_validation(ticker, "15", src, prior_close=prior_close, expected_session=expected_session,
                                          validate_for=_valid15)
         if bars_src and not _stale_fetch(bars_src):
+            saved = _saved_base_derivation(ticker, "60", bars_src, max_bars)
+            if saved is not None:
+                return saved
             out = _resample_derived("60", bars_src)[-max_bars:]
             _logger.warning(
                 f"[bars-resample] {ticker} tf=60 src={src} validated_15m={len(bars_src)} resampled_to={len(out)}"
@@ -4205,6 +4630,9 @@ def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
         bars_src = fetch_with_validation(ticker, "15", max_bars * 2, prior_close=prior_close, expected_session=expected_session,
                                          validate_for=_valid15)
         if bars_src and not _stale_fetch(bars_src):
+            saved = _saved_base_derivation(ticker, "30", bars_src, max_bars)
+            if saved is not None:
+                return saved
             return _resample_derived("30", bars_src)[-max_bars:]
         _logger.warning(
             "[bars] %s 15m(for 30m): all sources failed validation, returning empty", ticker
@@ -4723,8 +5151,16 @@ def _delta_intraday(ticker: str, tf: str, last_ts: int, status: "dict | None" = 
                     _floor = _sqlite.history_floor(_DERIVED_BASE_TF, _base_last)
                     _held = {int(r[0]) for r in _sqlite.get_bars_since(ticker, _DERIVED_BASE_TF, bars_src[0]["t"] - 1)}
                     _base_new = [b for b in bars_src if _delta_keep_bar(b["t"], _floor, _held)]
-                if _base_new:
+                _rule = derive_mode()
+                if _base_new and _rule == "off":
                     _sqlite.put_bars(ticker, _DERIVED_BASE_TF, _base_new, date_tf=False)
+                elif _base_new:
+                    with derive_deferred():          # the rule runs once, over the whole window, right below
+                        _sqlite.put_bars(ticker, _DERIVED_BASE_TF, _base_new, date_tf=False)
+                if _rule != "off":
+                    # ⭐ (BARS_DERIVE_FROM_BASE) ONE RULE FOR A DERIVED BAR: over the WHOLE window read, not the heal
+                    # floor's 8 hours: its 15m rebuilt from the stored 5m, its 30m / 60m from the stored 15m
+                    rederive_span(ticker, int(bars_src[0]["t"]), int(_time.time()), how=_rule)
                 resampled = _derive_from_stored_base(
                     ticker, tf, _derived_bucket_start(tf, bars_src[0]["t"]))
             elif bars_src:

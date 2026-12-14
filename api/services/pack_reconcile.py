@@ -583,6 +583,8 @@ def _vendor_day(sym: str, ymd: int) -> Tuple[List[dict], List[dict], float]:
     _arb_take()
     at = time.time()
     five = [b for b in bls._fetch(sym, 5, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
+    if bars_fetch.derive_mode() == "on":
+        return five, [], at                  # (BARS_DERIVE_FROM_BASE=1) no store holds a native 15m: never read
     _arb_take()
     fifteen = [b for b in bls._fetch(sym, 15, lo * 1000, hi * 1000 - 1) if lo <= int(b["t"]) < hi]
     return five, fifteen, at
@@ -592,7 +594,10 @@ def _vendor_series(five: List[dict], fifteen: List[dict]) -> Dict[str, Dict[int,
     """{tf: {t: bar}} of one vendor day. As the WORKER holds it (compared, published): "5", the vendor's native "15",
     "30" / "60" derived from that 15m, and the extended hour ("eth60") resampled from it as `/api/bars` does. As
     BARS-API holds it (its own correction only): "15d" / "30d" / "60d" / "eth60d", from the 5m (bars-api's settle
-    derives its 15m from its 5m)."""
+    derives its 15m from its 5m).
+    ⭐ ONE RULE FOR A DERIVED BAR (BARS_DERIVE_FROM_BASE=1, `bars_fetch.derive_mode`): BOTH stores hold the family made
+    of the 5m, so the worker's form IS bars-api's: "15" / "30" / "60" / "eth60" are the 5m-made family too (every flag
+    arbitrated on it, high / low or volume), and a native 15m (`fifteen`, not read then) is never consulted."""
     from api.services import bars_fetch
 
     def fam(f15):
@@ -602,6 +607,8 @@ def _vendor_series(five: List[dict], fifteen: List[dict]) -> Dict[str, Dict[int,
     five = sorted((dict(b) for b in five), key=lambda b: int(b["t"]))
     native = sorted((dict(b) for b in fifteen), key=lambda b: int(b["t"]))
     derived = bars_fetch._resample_derived("15", five) if five else []
+    if bars_fetch.derive_mode() == "on":
+        native = derived
     out = {"5": five, "15": native, **fam(native), "15d": derived, **{k + "d": v for k, v in fam(derived).items()}}
     return {tf: {int(b["t"]): b for b in rows} for tf, rows in out.items()}
 

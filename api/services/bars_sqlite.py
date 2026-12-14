@@ -4506,6 +4506,22 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
         return rows
 
 
+#: (BARS_DERIVE_FROM_BASE, 2026-12-14) the timeframes whose write rebuilds the derived buckets above it
+_DERIVE_BASE_TFS = ("5", "15")
+
+
+def _rederive_above(ticker: str, tf: str, keys: list) -> None:
+    """ONE RULE FOR A DERIVED BAR (`bars_fetch.rederive_above`): after a 5m / 15m write commits, the 15m buckets above
+    it are rebuilt from the stored 5m and the 30m / 60m above those from the stored 15m. Off (the default): one
+    environment read. Never raises into the write, which stands as written."""
+    try:
+        from api.services import bars_fetch
+        if bars_fetch.derive_mode() != "off":
+            bars_fetch.rederive_above(ticker, tf, keys)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning(f"[sqlite] {ticker} tf={tf}: the derived bars above the write were not rebuilt: {type(e).__name__}")
+
+
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
              on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
@@ -4611,7 +4627,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                         "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                         snapped_rows,
                     )
-                if c.total_changes != _changes0:
+                _wrote = c.total_changes != _changes0
+                if _wrote:
                     if history_acc is None:
                         bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
                     else:
@@ -4620,6 +4637,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))
+            if _wrote and not date_tf and tf in _DERIVE_BASE_TFS:
+                _rederive_above(ticker, tf, [r[2] for r in rows] + [r[2] for r in snapped_rows])
             return len(rows) + len(snapped_rows) + _kept
         except sqlite3.OperationalError as e:
             if began:

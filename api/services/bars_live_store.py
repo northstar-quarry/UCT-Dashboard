@@ -2783,9 +2783,18 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float, log_reason: 
     derives (review of #3249, 4): a stored row with no base behind it (a provider 15m/60m write, an older derivation, an
     off-grid leftover) is not the base's word, and that tf's seal is not advanced over it.
     `log_reason` (the premarket re-heal, review of #3594, 3): each row written is undo-logged first under it;
-    `whole_only`: only buckets that END by `hi` are written (a bucket the base has not finished is left)."""
+    `whole_only`: only buckets that END by `hi` are written (a bucket the base has not finished is left).
+    ⭐ (BARS_DERIVE_FROM_BASE=1) THE ONE RULE (`bars_fetch.rederive_span`): every bucket of the day that differs from its
+    base is rebuilt, with no `_material` gate (a native 15m within the settle's volume floor of its 5m stayed in step
+    with nothing), the same guards as every other write of the rule; held / clean are read as before. "dry": the rule
+    is computed and logged beside the settle's own write, which runs as before."""
     from api.services import bars_fetch, bars_sqlite
     n, held, clean = 0, [], []
+    how = bars_fetch.derive_mode()
+    if how != "off":
+        got = bars_fetch.rederive_span(sym, lo, hi, checked_at=checked_at, whole_only=whole_only,
+                                       log_reason=log_reason, how=how)
+        n += int((got or {}).get("n") or 0)
     for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
         b0 = bars_fetch._derived_bucket_start(tf, lo)
         stored = _stored_rows(sym, tf, b0, hi)
@@ -2793,7 +2802,7 @@ def _settle_rederive(sym: str, lo: int, hi: int, checked_at: float, log_reason: 
             continue                      # a series this tier does not hold for the day is not started here
         held.append(tf)
         rows = [b for b in bars_fetch._derive_from_stored_base(sym, tf, b0, base) if int(b["t"]) < hi]
-        out = [b for b in rows if _material(b, stored.get(int(b["t"])))]
+        out = [] if how == "on" else [b for b in rows if _material(b, stored.get(int(b["t"])))]
         if whole_only:
             out = [b for b in out if int(b["t"]) + int(tf) * 60 <= hi]
         if out:
@@ -3595,6 +3604,11 @@ def _settle_loop() -> None:
             _ymd_due = _regrain.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _regrain.run(_ymd_due)
+            # (2026-12-14) then every stored 15m / 30m / 60m that is not its stored base's, once (BARS_DERIVE_FROM_BASE: off)
+            from api.services import bars_derive_backfill as _derive_backfill
+            _ymd_due = _derive_backfill.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _derive_backfill.run(_ymd_due)
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
             from api.services import spike_share as _share
             _share.republish_step()
