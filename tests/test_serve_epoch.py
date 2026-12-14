@@ -16,9 +16,28 @@ from api.services import bar_contract
 from api.services import serve_epoch as se
 
 
+#: ⚠️ RED ON PURPOSE (2026-12-10) while the serve code's digest is this one. #4062 (2026-12-06) changed
+#: `extended_session` without a bump: currency pairs (BTCUSD, ETHUSD) keep their overnight and weekend bars, and no other
+#: series changed. A bump makes every browser re-read its whole intraday history once, which that is not worth; the next
+#: real change to the serve code bumps EPOCH for both. Delete this, and `_whose`, then.
+WAITING_SHA = "586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8"
+
+
+def _whose(got: str) -> str:
+    if got == WAITING_SHA:
+        return ("KNOWN, AND NOT YOURS: red on purpose since 2026-12-06 (#4062 changed extended_session for currency pairs "
+                "alone, and a bump would make every browser re-read its intraday history once). It stays red until the "
+                "next real change to the serve code bumps EPOCH. Do not bump it for this. ")
+    return "YOURS: this change moves the intraday serve code, so it makes the bump. "
+
+
+def test_a_known_red_is_told_from_a_new_one():
+    assert _whose(WAITING_SHA).startswith("KNOWN, AND NOT YOURS") and _whose(se.SOURCE_SHA).startswith("YOURS")
+
+
 def test_the_pinned_digest_is_the_serve_code():
     got = se.source_digest()
-    assert got == se.SOURCE_SHA, (
+    assert got == se.SOURCE_SHA, _whose(got) + (
         "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
         "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
         f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
@@ -121,7 +140,8 @@ def test_a_change_to_the_serve_code_moves_the_digest(name, pat, rep):
 
 def test_repair_and_counter_code_does_not_move_it():
     patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
-    assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
+    got = se.source_digest(_reader(patch))
+    assert got == se.SOURCE_SHA, _whose(got)
 
 
 def test_the_closure_reaches_the_chokepoint_the_fold_and_their_constants():
