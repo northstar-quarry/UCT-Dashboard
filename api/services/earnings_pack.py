@@ -324,6 +324,8 @@ def _due(sym: str, today: date):
         return 1.5                # a record the pack cannot show: rebuilt (a repair since may clear it)
     if days > 0.5 and _sources_newer(sym, age):
         return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
+    if days > 0.5 and _gaap_waiting(sym, payload):
+        return 1.25               # the filing states the newest quarter's GAAP EPS the record lacks: tonight
     if days > 0.5 and not (payload or {}).get("estimates") and _calendar_newer(sym, age):
         return 1.3                # no estimates shown, and the calendar now holds a consensus: tonight
     near = [(payload or {}).get("next_report_date")]
@@ -356,6 +358,27 @@ def _sources_newer(sym: str, record_age: float) -> bool:
         if held and held[1] < record_age:
             return True
     return False
+
+
+def _gaap_waiting(sym: str, payload) -> bool:
+    """A build now would fill the newest quarter's GAAP EPS from its filing (`earnings_sec`). SKY's
+    FY2027 Q2 (2026-12-13): the fill shipped, but no source moved, so the record waited for its
+    six-day rebuild. Asked of a copy, by the fill itself, so a quarter it refuses is not rebuilt nightly."""
+    import copy
+    try:
+        from api.services import earnings_sec
+        reported = [q for q in (payload or {}).get("quarters") or [] if q.get("reported")]
+        if not reported or reported[0].get("eps_gaap") is not None:
+            return False
+        held = snap_store.get(earnings_sec._EPS_KIND, sym)
+        ends = held[0] if held and isinstance(held[0], dict) else {}
+        if not ends:
+            return False
+        trial = copy.deepcopy(reported)
+        earnings_sec._fill_newest_gaap(ends, trial)
+        return trial[0].get("eps_gaap") is not None
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
 
 
 def _calendar_newer(sym: str, record_age: float) -> bool:

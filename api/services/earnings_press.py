@@ -27,6 +27,7 @@ KEEP_DAYS = 400
 QUARTERS = 4                          # the newest four reported quarters of each company
 _FILED_AFTER, _FILED_BEFORE = -2, 7   # days around the report date the 8-K may be dated
 _SIX_K_DAYS, _SIX_K_TRIES = 3, 2      # a foreign filer's 6-Ks read for a report: days after it, at most
+_UNDATED = (5, 100)                   # days after an undated quarter's end its results 8-K may be filed
 _NEAR = 220                           # characters a figure may stand from the words that name it
 
 _EPS_WORDS = re.compile(r"(?:earnings|income|loss) per (?:diluted |basic and diluted |common )?share"
@@ -186,6 +187,8 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
             end, rd = str(q.get("period_end") or "")[:10], str(q.get("report_date") or "")[:10]
             if len(end) == 10 and len(rd) == 10 and end not in done and _days(rd, today.isoformat()) >= 0:
                 todo.append((rd, sym, cik, q))
+            elif len(end) == 10 and len(rd) < 10 and end not in done and _days(end, today.isoformat()) >= _UNDATED[0]:
+                todo.append((end, sym, cik, q))   # no report date: its release, found by its quarter's end
     todo.sort(key=lambda t: t[0], reverse=True)
     start, n, found, subs = time.monotonic(), 0, 0, {}
     for rd, sym, cik, q in todo:
@@ -196,9 +199,17 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
                 doc = sc.get_json(f"{sc.DATA}/submissions/CIK{cik:010d}.json")
                 subs[cik] = (releases(doc), foreign_reports(doc))
             results, sixk = subs[cik]
-            hit = next((acc for day, acc in results if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None)
             got = {"eps": None, "eps_gaap": None, "rev": None, "url": None}
-            if hit:
+            if len(str(q.get("report_date") or "")) < 10:
+                # No report date (`rd` is the quarter's end): the first results 8-K after it. Its date
+                # is the report's only where it prints one of the quarter's figures (`mark`). SKY's
+                # FY2027 Q2 (2026-12-13) showed none.
+                first = min(((day, acc) for day, acc in results if _UNDATED[0] <= _days(rd, day) <= _UNDATED[1]),
+                            default=None)
+                if first:
+                    got = {**(_read(sc, cik, first[1], q) or got), "filed": first[0]}
+                    found += got["url"] is not None
+            elif hit := next((acc for day, acc in results if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None):
                 got = _read(sc, cik, hit, q) or got
                 found += got["url"] is not None
             else:
@@ -234,6 +245,9 @@ def mark(sym: str, quarters: list) -> None:
         if not got or not got.get("url"):
             continue
         q["press_release_url"] = got["url"]
+        if (len(str(q.get("report_date") or "")) < 10 and got.get("filed")
+                and any(got.get(k) is not None for k in ("eps", "eps_gaap", "rev"))):
+            q["report_date"], q["report_date_source"] = got["filed"], "press_release"
         same = lambda k, f: got.get(k) is not None and q.get(f) is not None and abs(got[k] - q[f]) < 1e-9  # noqa: E731
         if same("eps", "eps_actual"):
             q["eps_checked"] = "press_release"

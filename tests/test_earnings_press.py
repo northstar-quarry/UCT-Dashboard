@@ -156,6 +156,31 @@ def test_an_estimate_or_a_newswire_quarter_is_never_read():
     assert r["due"] == 0
 
 
+def test_an_undated_quarter_is_dated_by_the_first_results_8k_after_its_end():
+    """SKY's FY2027 Q2 (2026-12-13): figures shown, no report date. The release that prints them dates it."""
+    ep.refresh([("AAPL", rec(rd=None))], today=date(2026, 12, 11), client=Client())
+    held = store.get(ep._KIND, "AAPL")[0]["2026-09-26"]
+    assert held["filed"] == "2026-10-30" and held["eps"] == 2.10
+    qs = rec(rd=None)["quarters"]
+    ep.mark("AAPL", qs)
+    assert qs[0]["report_date"] == "2026-10-30" and qs[0]["report_date_source"] == "press_release"
+
+
+def test_an_undated_quarter_is_not_dated_by_a_release_that_prints_none_of_its_figures():
+    ep.refresh([("AAPL", rec(rd=None, eps_actual=9.99, eps_gaap=9.99, revenue_actual=1))],
+               today=date(2026, 12, 11), client=Client())
+    qs = rec(rd=None, eps_actual=9.99, eps_gaap=9.99, revenue_actual=1)["quarters"]
+    ep.mark("AAPL", qs)
+    assert qs[0]["report_date"] is None and "report_date_source" not in qs[0]
+
+
+def test_a_dated_quarter_keeps_its_date():
+    _held(filed="2026-10-01")
+    qs = rec()["quarters"]
+    ep.mark("AAPL", qs)
+    assert qs[0]["report_date"] == "2026-10-30" and "report_date_source" not in qs[0]
+
+
 def test_the_time_budget_holds():
     r = ep.refresh([("AAPL", rec())], budget_s=-1, today=date(2026, 12, 11), client=Client())
     assert r["read"] == 0 and r["due"] == 1
