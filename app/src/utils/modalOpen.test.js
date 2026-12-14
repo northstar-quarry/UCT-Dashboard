@@ -16,10 +16,10 @@
 // because a helper nobody calls is the shape of every feature this repo has
 // shipped green and unreachable.
 
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isModalOpen } from './modalOpen.js'
+import { isModalOpen, modalOpenStats, __resetModalOpenForTests } from './modalOpen.js'
 import { stripComments } from '../components/chart/engine/__tests__/sourceScan'
 
 afterEach(() => { document.body.innerHTML = '' })
@@ -301,5 +301,90 @@ describe('🔴 every chart key handler actually CONSULTS it', () => {
       + 'consult isModalOpen (add it to SITES), belong to the surface that renders it '
       + '(add it to MODAL_OWNED, with the reason), or only read the key\'s timing (add it '
       + 'to TIMING_OBSERVERS, with the reason; readsKeyTimingOnly must pass)').toEqual([])
+  })
+})
+
+// ⚡ (2026-12-13, rig v2p-20261214T0333Z: 2.3 ms of whole-document queries from every chart's keydown on a typed switch)
+// THE ANSWER IS KEPT WHILE NOTHING THAT COULD CHANGE IT HAPPENED (a MutationObserver on the document), and it is never
+// stale, not even within the task that opened the dialog.
+describe('isModalOpen keeps its answer until something that could change it happens', () => {
+  beforeEach(() => { document.body.innerHTML = ''; __resetModalOpenForTests() })
+  afterEach(() => { vi.unstubAllGlobals(); __resetModalOpenForTests() })
+
+  it('K1 every chart asking on every key asks the page once while no dialog comes or goes', () => {
+    document.body.innerHTML = '<div id="chart" tabindex="0"></div>'
+    for (let i = 0; i < 8; i++) expect(isModalOpen(document.getElementById('chart'))).toBe(false)
+    // what a switch does to the page: a row added, its text and its class changed
+    const row = document.createElement('div')
+    row.className = 'row'
+    row.innerHTML = '<span>NVDA</span><b>+1.2%</b>'
+    document.body.appendChild(row)
+    row.firstChild.textContent = 'AMD'
+    row.setAttribute('class', 'row active')
+    for (let i = 0; i < 8; i++) expect(isModalOpen(document.getElementById('chart'))).toBe(false)
+    expect(modalOpenStats().asked).toBe(1)
+  })
+
+  it('K2 never stale in the same task: each way a dialog comes or goes is answered at once', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const seq = []
+    const ask = (why) => seq.push([why, isModalOpen()])
+    ask('bare page')
+    const wrap = document.createElement('section')
+    wrap.innerHTML = '<div><div role="dialog">x</div></div>'
+    document.body.appendChild(wrap); ask('a dialog nested in an added subtree')
+    document.body.appendChild(document.createElement('p')); ask('another element added while one is open')
+    wrap.remove(); ask('its subtree removed')
+    host.setAttribute('aria-modal', 'true'); ask('aria-modal set on a present element')
+    host.removeAttribute('aria-modal'); ask('aria-modal removed')
+    const d = document.createElement('dialog')
+    document.body.appendChild(d); ask('a closed <dialog> added')
+    d.setAttribute('open', ''); ask('the <dialog> opened')
+    d.removeAttribute('open'); ask('the <dialog> closed')
+    host.setAttribute('role', 'dialog'); ask('role=dialog set')
+    host.setAttribute('data-chart-keys-through', ''); ask('the opt-out set')
+    host.removeAttribute('data-chart-keys-through'); ask('the opt-out removed')
+    document.body.innerHTML = ''; ask('the page emptied')
+    expect(seq).toEqual([
+      ['bare page', false],
+      ['a dialog nested in an added subtree', true],
+      ['another element added while one is open', true],
+      ['its subtree removed', false],
+      ['aria-modal set on a present element', true],
+      ['aria-modal removed', false],
+      ['a closed <dialog> added', false],
+      ['the <dialog> opened', true],
+      ['the <dialog> closed', false],
+      ['role=dialog set', true],
+      ['the opt-out set', false],
+      ['the opt-out removed', true],
+      ['the page emptied', false],
+    ])
+  })
+
+  it('K3 ...and the same after the observer has been told (a later task)', async () => {
+    const later = () => new Promise((r) => setTimeout(r, 0))
+    expect(isModalOpen()).toBe(false)
+    document.body.innerHTML = '<div role="dialog">x</div>'
+    await later()
+    expect(isModalOpen()).toBe(true)
+    document.body.innerHTML = '<div>y</div>'
+    await later()
+    expect(isModalOpen()).toBe(false)
+    const asked = modalOpenStats().asked
+    await later()
+    expect(isModalOpen()).toBe(false)
+    expect(modalOpenStats().asked, 'NON-VACUITY: an unchanged page is not asked again').toBe(asked)
+  })
+
+  it('K4 no MutationObserver on the page: it is asked every time, as before', () => {
+    vi.stubGlobal('MutationObserver', undefined)
+    __resetModalOpenForTests()
+    expect(isModalOpen()).toBe(false)
+    expect(isModalOpen()).toBe(false)
+    document.body.innerHTML = '<div role="dialog">x</div>'
+    expect(isModalOpen()).toBe(true)
+    expect(modalOpenStats().asked).toBe(3)
   })
 })
