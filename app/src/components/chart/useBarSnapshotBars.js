@@ -34,7 +34,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } fro
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -706,6 +706,12 @@ export function useBarSnapshotBars({
     const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
       answeredAt: _answeredAt == null ? null : (store.network.answeredTime?.(key) ?? _answeredAt), unanswered: () => _behindUnanswered(snap, tail, f) })
+      // ⭐ (2026-12-14) ...UNLESS A TAIL ASKED AHEAD ALREADY PROVED IT (prefetch.tailWarmed: the server answered the key since
+      // its current bucket opened and the copy holds every closed bucket, the symbol switch's own rule). That ask was a
+      // one-shot (prefetch.keepTails, the shown symbol's other timeframes, once per bucket roll): its network record is
+      // gone a few seconds after it lands, so without this the press read the copy unanswered and held the frame for a
+      // second, identical read. A read, never an ask; any doubt (a store without it) holds as before.
+      && !(() => { try { return tailWarmed(sym, resolvedTf, { showExtended, viewWindow }) === true } catch { return false } })()
   })()
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming

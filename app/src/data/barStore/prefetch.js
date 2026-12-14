@@ -69,7 +69,7 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict } from '../../utils/marketSession'
+import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
@@ -125,6 +125,14 @@ export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most t
 /** (2026-12-14) The switch tails asked ahead (`tailAhead`) in flight at once, every lane together: a typed exact ticker's
  *  linked charts (a board's group is 2-4 charts), a hovered row, the list's next rows. */
 export const TAIL_AHEAD_MAX = 4
+/** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
+export const KEEP_TAILS_MAX = 5
+/** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
+ *  TAIL_LAG_MAX_MS): the server serves the closed minute 1.4-4.2 s after the close (RECHECK_UNTIL_MS), so an earlier ask
+ *  comes back a bucket short and spends the key's one ask of the bucket. */
+export const KEEP_TAIL_LAG_MIN_MS = 4500
+/** (2026-12-14) A `keepTails` pass that found the TAIL_AHEAD_MAX slots full looks again this long after. */
+export const KEEP_TAIL_RETRY_MS = 1000
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
 /** ⚰️ (2026-11-25) How long the handoff USED to wait for the tail of a copy behind the clock before it painted the copy as
@@ -2308,8 +2316,11 @@ export function createPrefetch(o = {}) {
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
    *    answer, so `_answeredThisBucket` cannot see it) is not made again here.
+   * ⛔ (2026-12-14) `press` (internal, `keepTails` only): the copy is judged by the TIMEFRAME PRESS's rule too
+   *    (`_pressHolds`), which holds a copy the switch's clock passes (a device copy, a copy ending at the last closed bucket
+   *    with no forming bar): the timeframe a member presses next on the shown symbol waits on exactly that.
    */
-  function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null) {
+  function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null, press = false) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
     const T = String(sym).trim().toUpperCase()
     // a newer name on this lane: the older names' tails are no longer wanted
@@ -2330,7 +2341,8 @@ export function createPrefetch(o = {}) {
     const read = held?.bars?.length ? Promise.resolve(held) : held ? _untilRows(key, HYDRATE_WAIT_MS, ctl.signal) : _hydrate(key)
     return read.then((h) => {
       const s = S().peek(key) || h
-      if (!live() || !s?.bars?.length || !_behindClock(key, s, showExtended) || _answeredThisBucket(key, p.tf)) return false
+      if (!live() || !s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
+      if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
       if (once && !_claimBucket(once, key, p.tf)) return false
       return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
@@ -2361,6 +2373,125 @@ export function createPrefetch(o = {}) {
   function _answeredThisBucket(key, tf) {
     const a = asked.get(key)
     return !!a?.answered && now() - (steady() - a.at) >= _rollMs(tf)
+  }
+  /**
+   * Would a TIMEFRAME PRESS onto `key` hold for its server answer (useBarSnapshotBars `_behindUnanswered`, the in-session
+   * rules)? While the view's session runs: the copy's newest row (the forming one included) is older than the bucket
+   * forming now, or its forming row was written more than DEV_STALE_MS ago. Not when the server answered the key since the
+   * current bucket opened (`lastAnsweredAt`): one ask a bucket; what is newer than that answer, the press's own read brings. Pure.
+   */
+  function _pressHolds(key, s, showExtended) {
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf) || !s?.bars?.length) return false
+    const f = expectedFormingBar(p.tf, now(), { session: _viewExt(key, showExtended) ? 'extended' : 'rth' })
+    if (f == null) return false
+    const at = S().network?.lastAnsweredAt?.(key)
+    if (Number.isFinite(at) && at >= _rollMs(p.tf)) return false
+    const tail = s.developing?.t ?? s.bars[s.bars.length - 1].t
+    if (!(tail >= f)) return true
+    return !!s.developing && devWrittenStale(s.developing, s, now())
+  }
+  /**
+   * ⭐ (2026-12-14) DID A TAIL ASKED AHEAD PROVE THIS COPY CURRENT? A timeframe press holds a copy behind the forming bucket
+   * until this network life answers the key (useBarSnapshotBars `_behindForming`). A tail asked ahead (`keepTails`,
+   * `tailAhead`) is a one-shot ask: its record is collected when it settles (network `answered` reads it ~5 s more), so a
+   * press a minute later read the warmed copy as unanswered and held it for its own ask, the same request again. True when
+   * the entry holds a server answer, the server answered the key since the current bucket opened (`lastAnsweredAt`, kept
+   * past the record), the view's session runs, the copy is not behind by the switch's own rule (`_behindClock`: every
+   * closed bucket held, or the server's word that none printed), and its newest bar is not stale by the press's own measure
+   * (a forming row written within DEV_STALE_MS; with no forming row, an answer that recent). The press then paints it.
+   * Nothing is read or asked (a render may call it). ⛔ In session only: off hours the press's own proof (edgeSettled) decides.
+   */
+  function tailWarmed(sym, tf, { showExtended, viewWindow = null } = {}) {
+    if (viewWindow) return false
+    const key = viewKeyFor(sym, tf, { showExtended: extOf(showExtended) })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return false
+    const s = S().peek(key)
+    if (!s?.restSeen || s.error || !(s.bars?.length || s.developing)) return false
+    if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return false
+    const at = S().network?.lastAnsweredAt?.(key)
+    if (!(Number.isFinite(at) && at >= _rollMs(p.tf))) return false
+    if (_behindClock(key, s, showExtended)) return false
+    // ⛔ NEVER A STALE NEWEST BAR (the press's own rule, devWrittenStale): a forming row written more than DEV_STALE_MS ago is
+    // the bucket as it was then; and a copy with NO row in the forming bucket is the server's "nothing printed yet" only as
+    // of its answer, so that answer must be as recent. Either way the press then holds for its own read, as before.
+    const f = expectedFormingBar(p.tf, now(), { session: _viewExt(key, showExtended) ? 'extended' : 'rth' })
+    if (f == null) return false
+    const dev = s.developing
+    if (dev && dev.t >= f) return !devWrittenStale(dev, s, now())
+    return now() - at <= DEV_STALE_MS
+  }
+
+  /**
+   * ⭐⭐ (2026-12-14, the live-market sweep at 16:33 UTC: every slow GRID timeframe press, 107-901 ms, held
+   * `empty+behind+unanswered`, 1.3-3.5 s after its symbol showed) THE SHOWN SYMBOL'S OTHER TIMEFRAMES STAY CURRENT. The
+   * dwell's warm (prefetchAllTimeframes `edge: 'tail'`, the worked cell's) reads a timeframe's copy from the device and
+   * asks the server only for a key with NO copy a chart may paint; a device / pack copy behind the forming bucket counts
+   * as one, so nothing was asked, and the press held the previous timeframe for its own `since=` read. Here a chart names
+   * its symbol's other intraday timeframes (the buttons a member presses next); each one's tail is asked (`tailAhead`
+   * with the press's rule, `_pressHolds`: only a copy the press would hold) once its current bucket has been open
+   * KEEP_TAIL_LAG_MIN_MS-TAIL_LAG_MAX_MS (the server holds the closed bucket by then; jittered so a fleet never asks in one
+   * instant), then again once per bucket roll, while the chart keeps naming it. The press finds the answer
+   * (`tailWarmed`) and paints at once.
+   * ⛔ BOUNDED: at most ONE ask per key per bucket (`_claimBucket` on its own record, a failed ask included); only while the
+   *    key's view has a session running and the page is visible; only for TAIL_ACTIVE_MS after the chart last named it (a
+   *    symbol shown, a timeframe pressed); at most KEEP_TAILS_MAX keys a call; nothing for a copy that is current (fed by
+   *    the push stream, answered this bucket), a cold key, a window at a date; the TAIL_AHEAD_MAX slots shared with every
+   *    other tail asked ahead (a full pass looks again KEEP_TAIL_RETRY_MS later, inside the bucket). Charts naming one key
+   *    share it (refs). Expected: one shown symbol off 1m costs 0.32 asks a minute (5m 0.2 + 15m 0.067 + 30m 0.033 + 60m
+   *    0.017), 1.32 with 1m among the others, plus at most one per key when it is first named; a key the board already
+   *    shows costs nothing (its stream keeps it current).
+   * ⛔ IT PAINTS NOTHING: the press's own rule decides (`tailWarmed` is its proof). Returns the release (also on `signal`).
+   */
+  const keptTails = new Map()     // key -> { sym, tf, ext, refs, until, mark, due }
+  const keptClaims = new Map()    // key -> the bucket its one ask was made in (`_claimBucket`)
+  let keepTimer = null
+  const _stopKeep = () => { if (keepTimer != null) { clearTimer(keepTimer); keepTimer = null } }
+  function keepTails(sym, tfs, { showExtended, signal = null } = {}) {
+    if (!sym || !Array.isArray(tfs) || signal?.aborted) return () => {}
+    const T = String(sym).trim().toUpperCase()
+    const mine = []
+    for (const tf of tfs) {
+      if (mine.length >= KEEP_TAILS_MAX) break
+      const key = keyFor(T, tf, { showExtended })
+      const p = key ? parseKey(key) : null
+      if (!p || p.window || !isIntradayTf(p.tf) || mine.includes(key)) continue
+      let e = keptTails.get(key)
+      if (!e) { e = { sym: T, tf: String(tf), ext: showExtended, refs: 0, until: 0, mark: null, due: 0 }; keptTails.set(key, e) }
+      e.refs++
+      e.until = steady() + TAIL_ACTIVE_MS
+      mine.push(key)
+    }
+    let gone = false
+    const release = () => {
+      if (gone) return
+      gone = true
+      // (an ask in flight is not aborted: a press of that timeframe joins it)
+      for (const k of mine) { const e = keptTails.get(k); if (e && --e.refs <= 0) keptTails.delete(k) }
+      if (!keptTails.size) _stopKeep()
+    }
+    signal?.addEventListener?.('abort', release, { once: true })
+    if (mine.length) _keepPass()
+    return release
+  }
+  function _keepPass() {
+    _stopKeep()
+    let next = Infinity
+    for (const [key, e] of [...keptTails]) {
+      if (steady() >= e.until) continue                       // not named lately: nothing more until a chart names it again
+      const tf = parseKey(key).tf
+      const mark = _bucketMark(tf)
+      const rollAfter = bucketEndUnix(Math.floor(now() / 1000), tf) * 1000 + KEEP_TAIL_LAG_MIN_MS
+      if (e.mark !== mark) { e.mark = mark; e.due = _rollMs(tf) + KEEP_TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - KEEP_TAIL_LAG_MIN_MS) }
+      if (keptClaims.get(key) === mark) { next = Math.min(next, rollAfter); continue }   // asked in this bucket
+      if (now() < e.due) { next = Math.min(next, e.due); continue }
+      if (!visible() || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, e.ext))) { next = Math.min(next, rollAfter); continue }
+      if (aheadTails.size >= TAIL_AHEAD_MAX) { next = Math.min(next, now() + KEEP_TAIL_RETRY_MS); continue }
+      tailAhead(e.sym, e.tf, { showExtended: e.ext }, keptClaims, true).catch(() => {})
+      next = Math.min(next, rollAfter)
+    }
+    if (next !== Infinity) keepTimer = setTimer(() => { keepTimer = null; _keepPass() }, Math.max(0, next - now()))
   }
 
   /**
@@ -4133,7 +4264,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead,
+    releaseRefusedCopy, tailAhead, keepTails, tailWarmed,
     settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -4190,6 +4321,10 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
+/** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
+export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
+/** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
+export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }
@@ -4231,6 +4366,7 @@ export const STORE_WARMERS = Object.freeze({
   prefetchBarOnIntent,
   createNeighborHold,   // store only: the legacy caches have no LRU to pin against
   abortUrgentFamily,    // store only: the legacy warm has no key families
+  keepTails,            // store only: the legacy caches have no tail to keep
 })
 if (BARSTORE && typeof globalThis !== 'undefined') globalThis.__uctStoreWarmers = STORE_WARMERS
 /** The warmers in force (utils/barsWarm `warmers()`, which this module stands in for): this module's own. A list keys

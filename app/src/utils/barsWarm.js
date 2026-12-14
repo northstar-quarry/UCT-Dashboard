@@ -49,6 +49,14 @@ export function abortUrgentFamily(...a) {
   try { f = warmers().abortUrgentFamily } catch { f = undefined }   // a strict mock throws on a missing name
   return typeof f === 'function' ? f(...a) : 0
 }
+/** (store only, 2026-12-14) keep the shown symbol's other intraday timeframes' tails current (data/barStore/prefetch
+ *  `keepTails`); returns its release. The legacy warm keeps nothing (a release that does nothing). */
+export function keepTails(...a) {
+  let f
+  try { f = warmers().keepTails } catch { f = undefined }   // a strict mock throws on a missing name
+  if (typeof f !== 'function') return () => {}
+  try { return f(...a) || (() => {}) } catch { return () => {} }   // a warm never breaks its caller
+}
 export function prefetchBar(...a) { return warmers().prefetchBar(...a) }
 export function prefetchBarsToIDB(...a) { return warmers().prefetchBarsToIDB(...a) }
 export function prefetchAllTimeframes(...a) { return warmers().prefetchAllTimeframes(...a) }

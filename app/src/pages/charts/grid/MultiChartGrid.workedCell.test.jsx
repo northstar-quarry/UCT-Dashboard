@@ -8,11 +8,13 @@
 //   W5 a hidden page asks nothing; shown again, it does
 //   W6 (red first) the grid's own warm of every cell waits for the grid to rest, behind this
 //   W7 nothing before the page's first chart has painted
+//   W8 (2026-12-14, red first) ...and its intraday timeframes' tails are KEPT current (prefetch keepTails), at the hours the
+//      cells draw, released when the timeframe or the ticker changes
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { render, screen, act, cleanup, fireEvent } from '@testing-library/react'
 
-const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0, next: null, drew: [], grids: 0, warms: [], bulk: [], painted: true, paints: [] }))
+const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0, next: null, drew: [], grids: 0, warms: [], bulk: [], painted: true, paints: [], kept: [] }))
 const deviceWarm = vi.hoisted(() => vi.fn(() => Promise.resolve(true)))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
@@ -45,7 +47,8 @@ vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false }) }))
 vi.mock('../../../hooks/useLivePrices', () => ({ default: () => { H.grids += 1; return { prices: {} } } }))
 vi.mock('../../../utils/barsWarm', async (orig) => ({ ...(await orig()), prefetchGridWarm: (syms) => H.bulk.push(syms),
-  prefetchAllTimeframes: (sym, o) => H.warms.push({ sym, ...o }) }))
+  prefetchAllTimeframes: (sym, o) => H.warms.push({ sym, ...o }),
+  keepTails: (sym, tfs, o) => { H.kept.push({ sym, tfs, ...o }); return () => {} } }))
 vi.mock('../../../lib/firstChartPaint', () => ({ whenFirstChartPainted: (fn) => { if (H.painted) fn(); else H.paints.push(fn); return () => {} } }))
 vi.mock('../../../components/chart/ChartSettingsModal', () => ({ default: () => null }))
 vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: H.prefs, setPref: () => {}, loading: false }) }))
@@ -75,7 +78,7 @@ const hide = (yes) => { Object.defineProperty(document, 'visibilityState', { con
 beforeEach(async () => {
   vi.useFakeTimers()
   localStorage.clear(); __resetTfHabitForTests()
-  H.hold = new Set(); H.slow = new Set(); H.device = new Set(); H.short = new Set(); H.warms = []; H.bulk = []; H.painted = true; H.paints = []
+  H.hold = new Set(); H.slow = new Set(); H.device = new Set(); H.short = new Set(); H.warms = []; H.bulk = []; H.painted = true; H.paints = []; H.kept = []
   H.prefs = { multichart_state: JSON.stringify({ mode: 'grid', layout: '2x2', cells: A.map((sym, i) => ({ id: `c${i}`, sym, tf: 'D' })) }) }
   render(<Host />)
   await tick(WORKED_CELL_REST_MS * 2)
@@ -143,6 +146,22 @@ describe('the grid cell being worked in', () => {
     expect(H.warms.map((w) => [w.sym, [...w.tfs].sort()])).toEqual([['A0', others('5')]])
     await pick(0, 'B0'); await tick(0)
     expect(first.aborted, 'the ticker left').toBe(true)
+  })
+
+  it('W8 its intraday timeframes' tails are kept current, released when the timeframe or the ticker changes', async () => {
+    expect(H.kept.map((k) => [k.sym, [...k.tfs].sort()]), 'the cell on D: its five intraday timeframes').toEqual([['A0', ['1', '15', '30', '5', '60']]])
+    expect(H.kept[0].showExtended, 'at the hours the cells draw').toBe(true)
+    const first = H.kept[0].signal
+    expect(first.aborted).toBe(false)
+    H.kept = []
+    act(() => { [...cellEl(0).querySelectorAll('button')].find((b) => b.textContent === TF_LABELS['5']).click() })
+    await tick(0)
+    expect(first.aborted, 'a timeframe press releases them').toBe(true)
+    await tick(WORKED_CELL_REST_MS + 20)
+    expect(H.kept.map((k) => [k.sym, [...k.tfs].sort()]), 'and keeps the others of the timeframe now on screen').toEqual([['A0', ['1', '15', '30', '60']]])
+    const second = H.kept[0].signal
+    await pick(0, 'B0'); await tick(0)
+    expect(second.aborted, 'the ticker left').toBe(true)
   })
 
   it('W5 a hidden page asks nothing; shown again it does', async () => {
