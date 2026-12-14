@@ -30,25 +30,27 @@ H = lambda o: hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False).e
 #: origin/master 9b2c540b (#4572), flag off: system / tools / messages per roles × ask × tools mode × context, built by that master's
 #: own turn_v2 on its own GOLDEN. Refreshed 12-10 from 8bf69b02: #4580 changed chart.setSession in the GOLDEN manifest (+overnight),
 #: which moves the four search-layout tools hashes only; the index layout, system and messages are unchanged.
+#: Refreshed 12-14 (#5265, app themes from chart themes): settings.setAppTheme hint/args changed in the GOLDEN; same four
+#: search-layout tools hashes only (turn_v2 itself unchanged from master).
 #: The pin is only meaningful against the GOLDEN it was built on: GOLDEN_SHA256 below fails first, by name, when master moves it.
-GOLDEN_SHA256 = "ad5ffe891e7ffa242906f7f1ba2c1416d59e5925b9d836ec4edea597394ba395"
+GOLDEN_SHA256 = "13513fcd1f26dfa0f51d15a272d1dc59b4c4c1a5c663ba0650c7a61315f1c84b"
 MERGE_BASE = {
     "roles0/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
     "roles0/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
-    "roles0/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "9b89d36a058699cc"},
-    "roles0/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "9b89d36a058699cc"},
+    "roles0/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "d65d11c6645fbba7"},
+    "roles0/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "d65d11c6645fbba7"},
     "roles0/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
     "roles0/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
-    "roles0/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "4063080dd67fea6d"},
-    "roles0/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "4063080dd67fea6d"},
+    "roles0/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "c7e681c9199ab54a"},
+    "roles0/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "c7e681c9199ab54a"},
     "roles1/ask0/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
     "roles1/ask0/index/plain": {"messages": "1a60df35bf9a1d07", "system": "9dd3379015b15a37", "tools": "f4a8670deef92cf9"},
-    "roles1/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "c5cf4381845cfca8"},
-    "roles1/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "c5cf4381845cfca8"},
+    "roles1/ask0/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "897a4910365a766e", "tools": "9da62a08e52af2d2"},
+    "roles1/ask0/search/plain": {"messages": "1a60df35bf9a1d07", "system": "897a4910365a766e", "tools": "9da62a08e52af2d2"},
     "roles1/ask1/index/grid": {"messages": "f7f3fa0ac68766e1", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
     "roles1/ask1/index/plain": {"messages": "1a60df35bf9a1d07", "system": "c2aabf8a04935412", "tools": "eb814d619b8e6a32"},
-    "roles1/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "302bb47dec4a1b8d"},
-    "roles1/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "302bb47dec4a1b8d"},
+    "roles1/ask1/search/grid": {"messages": "f7f3fa0ac68766e1", "system": "4fb5cc0efac69f25", "tools": "08e28d2babfa351e"},
+    "roles1/ask1/search/plain": {"messages": "1a60df35bf9a1d07", "system": "4fb5cc0efac69f25", "tools": "08e28d2babfa351e"},
 }
 
 

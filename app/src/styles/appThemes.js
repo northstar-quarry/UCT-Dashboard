@@ -15,8 +15,6 @@
    OLED Black and Light remain the two always-present base themes and are NOT in
    this catalog — they're plain data-theme values with no inline overrides. */
 
-import { THEME_FAMILIES, CHART_THEMES } from '../components/chart/chartThemeCatalog'
-
 // "#rrggbb" -> "r, g, b"
 function triplet(hex) {
   const h = hex.replace('#', '')
@@ -74,9 +72,17 @@ function light(id, name, p) {
   }
 }
 
-// The picker's filter pills — the same groups as the UCT Chart Themes gallery.
+// The picker's filter pills — the same groups as the UCT Chart Themes gallery (chartThemes THEME_FAMILIES).
 // A theme's `group` matches one of these ids.
-export const APP_THEME_FAMILIES = THEME_FAMILIES
+export const APP_THEME_FAMILIES = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'light', label: 'Light' },
+  { id: 'gradient', label: 'Gradient' },
+  { id: 'vibrant', label: 'Vibrant' },
+  { id: 'muted', label: 'Muted' },
+  { id: 'mono', label: 'Mono' },
+  { id: 'contrast', label: 'High Contrast' },
+]
 
 export const APP_THEMES = [
   // ── Dark (12) — muted, smooth, one accent each ──
@@ -166,7 +172,7 @@ for (const t of APP_THEMES) t.group = t.family
 
 // Chart ids already covered: the basics (Graphite = Classic Dark, Obsidian = OLED Black,
 // Light) and the hand-tuned themes whose chart id differs from the app id.
-const CHART_IDS_COVERED = new Set(['graphite', 'obsidian', 'light', 'deep-forest', 'midnight-navy', 'soft-blue', 'cool-gray'])
+export const CHART_IDS_COVERED = new Set(['graphite', 'obsidian', 'light', 'deep-forest', 'midnight-navy', 'soft-blue', 'cool-gray'])
 
 function rgbOf(hex) { return triplet(hex).split(', ').map(Number) }
 function hexOf(rgb) { return '#' + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('') }
@@ -188,11 +194,54 @@ function relLum(hex) {
 const DARK_HOVER_MAX = 0.021
 const LIGHT_BG_MIN = 0.93
 
-export function appThemeFromChartTheme(ct) {
-  let bg = ct.bgGradient ? mixHex(ct.bgGradient.top, ct.bgGradient.bottom, 0.5) : ct.bg
+// The chart themes this list builds from: [id, name, chart family, canvas (a #hex, or
+// [top, bottom] for a gradient), axis-text color, preview accent (the first MA color)].
+// A compact copy of chart/chartThemes.js CHART_THEMES so the always-loaded app bundle does not
+// carry the whole chart catalog (bytes budget); appThemes.chartParity.test.js fails if the two
+// ever drift, and lists any chart theme that has no app theme yet.
+export const CHART_THEME_SWATCHES = [
+  ['midnight', 'Midnight', 'dark', '#0b1220', '#7f8bb0', '#5b8def'],
+  ['warm-charcoal', 'Warm Charcoal', 'dark', '#14110e', '#a1968a', '#e0a34c'],
+  ['warm-sand', 'Warm Sand', 'light', '#f7f1e7', '#7b6a55', '#c07a2f'],
+  ['mint-light', 'Mint Light', 'light', '#f2faf6', '#5a7a70', '#2f9fd0'],
+  ['ember', 'Ember', 'gradient', ['#3a0e13', '#0d0507'], '#c39090', '#f0b45a'],
+  ['emerald', 'Emerald', 'gradient', ['#0e3a24', '#05130c'], '#8bb59c', '#a3e635'],
+  ['teal-night', 'Teal Night', 'gradient', ['#0a3330', '#04110f'], '#7fb8b0', '#37c2ff'],
+  ['forest-fire', 'Forest Fire', 'gradient', ['#123a1e', '#320f10'], '#b0a888', '#ffd166'],
+  ['aurora', 'Aurora', 'gradient', ['#0c3a30', '#0a1838'], '#8fb5bc', '#818cf8'],
+  ['ocean', 'Ocean', 'gradient', ['#0c2340', '#06302a'], '#8098a0', '#5b8def'],
+  ['twilight', 'Twilight', 'gradient', ['#10224e', '#2a0f38'], '#a09ad0', '#818cf8'],
+  ['dawn', 'Dawn', 'gradient', ['#2e0f38', '#3a1e0a'], '#c0a0a0', '#37c2ff'],
+  ['neon', 'Neon', 'vibrant', '#0a0a12', '#9aa0b5', '#00c2ff'],
+  ['synthwave', 'Synthwave', 'vibrant', ['#241b3a', '#0e0a1a'], '#b59ad6', '#22d3ee'],
+  ['electric', 'Electric', 'vibrant', '#08111a', '#6fb0c8', '#00b4ff'],
+  ['citrus-pop', 'Citrus Pop', 'vibrant', '#12100a', '#a99e7a', '#ffd400'],
+  ['magenta-dusk', 'Magenta Dusk', 'vibrant', ['#2a1030', '#120814'], '#c58fb8', '#37c2ff'],
+  ['aqua-neon', 'Aqua Neon', 'vibrant', '#04121a', '#5fb8c0', '#00e0ff'],
+  ['dust', 'Dust', 'muted', '#16161a', '#8a8a92', '#93b7d6'],
+  ['sage', 'Sage', 'muted', '#131714', '#8b938a', '#a7c5b0'],
+  ['fog', 'Fog', 'muted', '#171a1f', '#8a929c', '#9db4cc'],
+  ['clay', 'Clay', 'muted', '#1a1613', '#9a8f80', '#c2a86f'],
+  ['heather', 'Heather', 'muted', '#17161c', '#918d9c', '#a6a3cf'],
+  ['stonewash', 'Stonewash', 'muted', '#15181a', '#879199', '#9bb6c4'],
+  ['grayscale', 'Grayscale', 'mono', '#121212', '#8a8a8a', '#bdbdbd'],
+  ['paper-mono', 'Paper Mono', 'mono', '#f7f7f5', '#6a6a6a', '#555555'],
+  ['blue-mono', 'Blue Mono', 'mono', '#0d1119', '#7f8bab', '#9db8ff'],
+  ['green-mono', 'Green Mono', 'mono', '#0b120d', '#7fa08c', '#9be0b8'],
+  ['amber-mono', 'Amber Mono', 'mono', '#14100a', '#a8947a', '#f0d2a3'],
+  ['slate-mono', 'Slate Mono', 'mono', '#101418', '#808a95', '#c4ccd6'],
+  ['bold', 'Bold', 'contrast', '#000000', '#cfcfcf', '#2196f3'],
+  ['ink-on-white', 'Ink on White', 'contrast', '#ffffff', '#1a1a1a', '#0645ad'],
+  ['blue-orange', 'Blue / Orange', 'contrast', '#0b0e13', '#c2c8d2', '#ffd23f'],
+  ['teal-magenta', 'Teal / Magenta', 'contrast', '#07100f', '#bfd0cc', '#ffd23f'],
+  ['hi-vis', 'Hi-Vis', 'contrast', '#101010', '#e0e0e0', '#00bfff'],
+  ['sunlight', 'Sunlight', 'contrast', '#fbfbf7', '#2a2a2a', '#1552d6'],
+]
+
+export function appThemeFromChartTheme([id, name, group, canvas, text, accent]) {
+  let bg = Array.isArray(canvas) ? mixHex(canvas[0], canvas[1], 0.5) : canvas
   const lightFam = luminance(bg) > 0.5
-  const ink = isHex6(ct.text) ? ct.text : (lightFam ? '#000000' : '#ffffff')
-  const accent = [ct.ma?.[0], ct.up].find(isHex6) || '#dcbb5e'
+  const ink = isHex6(text) ? text : (lightFam ? '#000000' : '#ffffff')
   const base = bg
   for (let k = 1; k <= 20; k++) {
     if (lightFam ? relLum(bg) >= LIGHT_BG_MIN : relLum(mixHex(bg, ink, 0.15)) <= DARK_HOVER_MAX) break
@@ -200,20 +249,16 @@ export function appThemeFromChartTheme(ct) {
   }
   const step = (t) => mixHex(bg, ink, t)
   if (lightFam) {
-    return { ...light(ct.id, ct.name, {
+    return { ...light(id, name, {
       bg, surface: step(0.05), elevated: mixHex(bg, '#ffffff', 0.6), hover: step(0.09),
-      border: step(0.14), borderAccent: step(0.24), accent }), group: ct.family, fromChart: true }
+      border: step(0.14), borderAccent: step(0.24), accent }), group, fromChart: true }
   }
-  return { ...dark(ct.id, ct.name, {
+  return { ...dark(id, name, {
     bg, surface: step(0.06), elevated: step(0.10), hover: step(0.15),
-    border: step(0.17), borderAccent: step(0.26), accent }), group: ct.family, fromChart: true }
+    border: step(0.17), borderAccent: step(0.26), accent }), group, fromChart: true }
 }
 
-const HAND_TUNED_IDS = new Set(APP_THEMES.map(t => t.id))
-for (const ct of CHART_THEMES) {
-  if (CHART_IDS_COVERED.has(ct.id) || HAND_TUNED_IDS.has(ct.id)) continue
-  APP_THEMES.push(appThemeFromChartTheme(ct))
-}
+for (const row of CHART_THEME_SWATCHES) APP_THEMES.push(appThemeFromChartTheme(row))
 
 export const APP_THEME_BY_ID = Object.fromEntries(APP_THEMES.map(t => [t.id, t]))
 

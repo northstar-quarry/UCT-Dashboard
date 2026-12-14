@@ -119,8 +119,10 @@ export function registerSettingsCapabilities() {
     surfaces: ['charts'],
     target: 'settings',
     summary: 'Change the WHOLE APP\'s color theme (sidebar, panels, pages) — e.g. "switch to dark mode / light mode". Not a chart\'s colors: for one chart use chart.applyTheme.',
-    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's ${APP_THEMES.length} themes (the theme enum). A theme's id is its name in lowercase with hyphens (Electric = electric, Warm Charcoal = warm-charcoal), except ${THEME_ID_EXCEPTIONS}. Light ones: ${APP_THEMES.filter(t => t.family === 'light').map(t => t.id).join(', ')}; the rest are dark. Every chart theme has an app theme of the same name. "Dark mode" = dark; "light mode" = light.`,
-    args: { type: 'object', properties: { theme: { type: 'string', enum: THEME_IDS } }, required: ['theme'], additionalProperties: false },
+    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (default), light = Light, or a UCT theme id: its name lowercase with hyphens, except ${THEME_ID_EXCEPTIONS}. "Dark mode" = dark; "light mode" = light.`,
+    // No enum: 57 ids would cost the settings group its place in the first call's routing budget
+    // (firstCallRatchet). The hint says how ids are spelled; check() refuses an unknown one.
+    args: { type: 'object', properties: { theme: { type: 'string' } }, required: ['theme'], additionalProperties: false },
     check: (st, { theme }) => (THEME_IDS.includes(theme) ? null : `“${theme}” isn't one of UCT's app themes.`),
     apply: (st, { theme }) => withValues(st, { theme: themeValue(theme) }),
     noop: (st) => `Your app theme is already ${themeLabel(st.values.theme)}`,

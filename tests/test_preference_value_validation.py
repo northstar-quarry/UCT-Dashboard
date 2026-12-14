@@ -54,7 +54,7 @@ def test_theme_catalog_matches_the_client_catalog():
     assert len(ids) >= 18, "theme catalog scan is broken"
     assert sorted(ids) == sorted(auth_router._APP_THEME_CATALOG)
     # every chart theme the hand-tuned list lacks is an app theme too (appThemes.js builds them)
-    chart_ids = re.findall(r"\{ id: '([a-z0-9-]+)', name:", _read("components", "chart", "chartThemeCatalog.js"))
+    chart_ids = re.findall(r"\{ id: '([a-z0-9-]+)', name:", _read("components", "chart", "chartThemes.js"))
     assert len(chart_ids) >= 50, "chart theme catalog scan is broken"
     covered_src = re.search(r"CHART_IDS_COVERED = new Set\(\[([^\]]*)\]", _read("styles", "appThemes.js")).group(1)
     covered = set(re.findall(r"'([a-z0-9-]+)'", covered_src)) | set(ids)
