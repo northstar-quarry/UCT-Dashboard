@@ -2085,6 +2085,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, ORIGI
 // so the rows a member is about to reach are derived in idle time and found on the switch.
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
+import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
@@ -3283,6 +3284,8 @@ const NO_DRAWINGS = Object.freeze([])
 function isOhlcType(chartType) {
   return !chartType || OHLC_TYPES.has(chartType)
 }
+/** `closeData` on a chart type that never draws it (chart/closeDataGate.js). */
+const NO_CLOSE_DATA = Object.freeze([])
 
 // ─── Live-tick sanity (SINGLE source of truth) ───────────────────────────────
 // Every developing-bar update path MUST gate through `_liveSane` (below, in the component),
@@ -11616,13 +11619,15 @@ function StockChartBody({
     plain: !(cs.chartType === 'line' || cs.chartType === 'area') || (cs.candleColorMode || 'netchange') === 'onecolor' || !!breadthLineColor,
     mode: cs.candleColorMode || 'netchange', up: mbUp, down: mbDown,
   }
+  // ⚡ (2026-12-13) the close series only where it is drawn: a candle / bar / HLC chart never reads it (chart/closeDataGate.js)
+  const _closeOn = closeDataWanted(isOhlcType(cs.chartType))
   const _nfRecipes = _nfOn ? {
     adjustTime,
     session: _nfSession,
     heikinAshi: !!cs.heikinAshi,
     hvcOn: !!(cs.volume.hvcEnabled && !disableHvc),
     ohlc: { sunrise: canvasTheme === 'sunrise', sig: `${canvasTheme === 'sunrise' ? 'sunrise' : 'plain'}|at${_nfAtSig}` },
-    close: { p: _nfCloseP, sig: `${stableSig(_nfCloseP)}|at${_nfAtSig}` },
+    close: { p: _nfCloseP, sig: `${stableSig(_nfCloseP)}|at${_nfAtSig}`, on: _closeOn },
     vol: null,      // filled beside `volData` (its inputs are read there)
     volMa: null,    // filled beside `volMaData`
     plain: false,   // filled before `useNeighborFrames`
@@ -11931,6 +11936,8 @@ function StockChartBody({
   const closeData = useMemo(
     () => {
       if (!__heavy.displayBars) return []
+      // (2026-12-13) not drawn on this chart type: nothing is derived (one shared empty array, so no identity moves)
+      if (!_closeOn) return NO_CLOSE_DATA
       // Per-segment green/red for line & area in net-change / open-close modes. One
       // color (and every non-line/area type) stays a plain value series. A breadth
       // line forces plain too — per-point colors would override its single ink.
@@ -11938,7 +11945,7 @@ function StockChartBody({
       return _nfRecipes ? deriveClose(__heavy.displayBars, _nfRecipes) : closeDataOf(__heavy.displayBars, _nfCloseP, adjustTime)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `_nfCloseP` / `_nfRecipes` are these deps, named
-    [displayBars, adjustTime, cs.chartType, cs.candleColorMode, mbUp, mbDown, breadthLineColor],
+    [displayBars, adjustTime, cs.chartType, cs.candleColorMode, mbUp, mbDown, breadthLineColor, _closeOn],
   )
   _big.closeData = closeData
   const hvcSet = useMemo(
