@@ -192,7 +192,7 @@ def _wait_out_the_open(sleep=time.sleep) -> float:
         return 0.0
     if hold > 0:
         _log.info("[bars-api] periodic pull held %.0f s: the open (09:00-09:35 ET) is the members'", hold)
-        pass   # MUTANT
+        sleep(hold)
     return hold
 
 
@@ -205,7 +205,7 @@ def _start_periodic_pull() -> None:
         legacy = os.environ.get("R2_PERIODIC_PULL_LEGACY_REPLACE") == "1"
         while True:
             time.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
-            # MUTANT: no hold
+            _wait_out_the_open()
             try:
                 # One-shot clustered adoption, retried here in a later quiet window
                 # if the boot attempt fell outside one (no-op once done / when off).
@@ -336,7 +336,7 @@ def _start_background_work() -> None:
     bars_boot_warm.start_hotset_persist()
     # ⭐ The intraday page warm (5m/15m at the depths members' charts read): once after the boot warm, then 08:00 ET on
     # every trading day. Leader only: the page cache it fills is the volume's, shared by every process.
-    pass   # MUTANT
+    bars_boot_warm.start_page_warm_loop()
     # ⭐ The per-write contract stamp (api/services/contract_stamp.py): the leader's work only (the writers run here),
     # OFF unless CONTRACT_STAMP_ENABLED=1, after the install so its first full describes the installed store.
     def _stamp_after_install():

@@ -231,7 +231,7 @@ def start_hotset_persist(every_s: float = 300.0) -> None:
 # the volume shares, before members open charts. Bounded (PAGE_WARM_BUDGET_S) and paced: it yields between tickers and
 # waits while the store writer holds its lock, exactly as the boot pre-read. Off with BARS_API_PAGE_WARM=0.
 PAGE_WARM_ENABLED = os.environ.get("BARS_API_PAGE_WARM", "1") != "0"
-PAGE_WARM_TFS = (("15", 1199), ("5", 1199))   # MUTANT
+PAGE_WARM_TFS = (("15", 4560), ("5", 1199))
 PAGE_WARM_BUDGET_S = float(os.environ.get("BARS_API_PAGE_WARM_S", "120") or 120)
 PAGE_WARM_AT_ET = (8, 0)
 #: The page warm yields this long between tickers (it is never the first-paint race the boot warm runs).
@@ -251,7 +251,9 @@ def page_warm(reason: str, clock=time.monotonic, sleep=time.sleep) -> dict:
             if clock() >= deadline:
                 out["stopped"] = "budget %.0f s after %d of %d tickers" % (PAGE_WARM_BUDGET_S, i, len(tickers))
                 break
-            pass   # MUTANT
+            while _writer_busy() and clock() < deadline:
+                sleep(WRITER_POLL_S)
+                out["writer_waits"] += 1
             for tf, n in PAGE_WARM_TFS:
                 try:
                     out["rows"] += len(read_newest(t, tf, n) or ())
@@ -281,7 +283,7 @@ def seconds_until_page_warm(now=None) -> float:
     day = now.date()
     for _ in range(15):
         at = datetime(day.year, day.month, day.day, hh, mm, tzinfo=et_zone)
-        if at > now:   # MUTANT
+        if at > now and _is_trading_day(day):
             return (at - now).total_seconds()
         day = day + timedelta(days=1)
     return 86400.0
@@ -299,7 +301,7 @@ def start_page_warm_loop(boot_wait_s: float = WARM_WAIT_INSTALL_S + WARM_BUDGET_
     """The page warm's thread: once after the boot warm has ended (or `boot_wait_s` passed), then at 08:00 ET on every
     trading day. Returns False when it is off: BARS_API_PAGE_WARM=0, or the boot warm itself off (BARS_API_WARMUP=0, as the
     suite runs: a real read thread there reads whatever store a later test opens; see tests/conftest.py)."""
-    if not PAGE_WARM_ENABLED:   # MUTANT
+    if not (PAGE_WARM_ENABLED and WARM_ENABLED):
         return False
 
     def _loop():
