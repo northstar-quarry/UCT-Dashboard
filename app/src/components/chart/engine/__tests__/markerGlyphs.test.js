@@ -138,3 +138,43 @@ describe("Pine's location.top / location.bottom: one row along the pane's edge",
     for (const r of [null, { from: '2026-01-01', to: '2026-02-01' }, { from: { year: 2026 }, to: { year: 2026 } }]) expect(marksInView(all, r)).toHaveLength(3)
   })
 })
+
+// ⭐⭐ (2026-12-13, set d picture-D004) a label mark with words is a label: the words inside a bubble, never on the candles
+import { paintTextLabel, labelInk, labelHeight, LABEL_POINTER } from '../markerPrimitive'
+describe('a label mark with words', () => {
+  const texts = (calls) => calls.filter((c) => c[0] === 'fillText')
+  it('⭐⭐ draws its words INSIDE a bubble below the low (labelUp) and above the high (labelDown), in a readable ink', () => {
+    const { ctx, calls } = recorder()
+    paintGlyphMarkers(ctx, [{ time: 5, shape: 'labelUp', position: 'belowBar', color: '#1b8a1b', text: 'LONG' },
+      { time: 6, shape: 'labelDown', position: 'aboveBar', color: '#ff1a1a', text: 'SHORT' }], MAP)
+    const [long, short] = texts(calls)
+    const H = labelHeight(1)
+    // the low (90) is y 910: the label stands entirely below it, its words at the bubble's middle
+    expect(long[1]).toBe('LONG')
+    expect(long[3]).toBeGreaterThan(910 + GLYPH_GAP + LABEL_POINTER)
+    expect(long[3]).toBeLessThan(910 + GLYPH_GAP + H)
+    // the high (110) is y 890: the label stands entirely above it
+    expect(short[1]).toBe('SHORT')
+    expect(short[3]).toBeLessThan(890 - GLYPH_GAP - LABEL_POINTER)
+    expect(short[3]).toBeGreaterThan(890 - GLYPH_GAP - H)
+    // the words take an ink that reads on the fill, never the fill itself
+    const inks = calls.filter((c) => c[0] === 'set:fillStyle').map((c) => c[1])
+    expect(inks).toContain('#FFFFFF')
+    expect(calls.some((c) => c[0] === 'fillRect')).toBe(true)
+  })
+  it('ink: white on a dark fill, dark on a light one', () => {
+    expect(labelInk('#1b8a1b')).toBe('#FFFFFF')
+    expect(labelInk('#26e0e6')).toBe('#131722')
+    expect(labelInk('rgba(1,2,3,1)')).toBe('#FFFFFF')
+  })
+  it('CONTROL: a label mark with no words stays the glyph; another shape keeps its words beside it', () => {
+    const { ctx, calls } = recorder()
+    paintGlyphMarkers(ctx, [{ time: 5, shape: 'labelUp', position: 'belowBar', color: '#1b8a1b' },
+      { time: 6, shape: 'diamond', position: 'belowBar', color: '#26e0e6', text: 'TP' }], MAP)
+    expect(texts(calls).map((c) => c[1])).toEqual(['TP'])            // the wordless label draws no words
+    const tp = texts(calls)[0]
+    expect(tp[1]).toBe('TP')
+    expect(tp[3]).toBeGreaterThan(910 + GLYPH_GAP + GLYPH_PX)          // beside the diamond, below it
+    expect(typeof paintTextLabel).toBe('function')
+  })
+})

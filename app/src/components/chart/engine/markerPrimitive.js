@@ -59,6 +59,47 @@ export function edgeRowY(side, s, height, margins) {
   return side === 'top' ? off : height - off
 }
 
+/**
+ * ⭐⭐ (2026-12-13, set d picture-D004) A LABEL MARK WITH WORDS IS A LABEL: the words INSIDE a bubble sized to them, with a
+ * pointer to its bar, as TradingView draws `plotshape(style=shape.labelup, text="LONG")` (why scripts set
+ * `textcolor=color.white`). ⚰️ The chart drew a 12 px label glyph and the words outside it, so "LONG" sat on the candles
+ * below. The words take a colour that reads on the fill (`labelInk`).
+ */
+export const LABEL_POINTER = 5
+export const LABEL_PAD_X = 5
+export const LABEL_H = 16
+/** Dark or white text, whichever reads on `fill` ('#RRGGBB'; anything else gets white). */
+export function labelInk(fill) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(fill || ''))
+  if (!m) return '#FFFFFF'
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16) / 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#131722' : '#FFFFFF'
+}
+/** The whole label's height (bubble and pointer) at `scale`. */
+export const labelHeight = (scale = 1) => LABEL_H * scale + LABEL_POINTER
+/** Paint one label centred on (x, cy): its pointer up toward a bar above it (`up`), else down to a bar below it. */
+export function paintTextLabel(ctx, mk, x, cy, up, scale = 1) {
+  const h = LABEL_H * scale, H = h + LABEL_POINTER
+  ctx.font = `${Math.round(11 * scale)}px sans-serif`
+  const mt = typeof ctx.measureText === 'function' ? ctx.measureText(String(mk.text)) : null
+  const tw = mt && Number.isFinite(mt.width) ? mt.width : String(mk.text).length * 6.5 * scale
+  const w = Math.max(h, tw + 2 * LABEL_PAD_X * scale)
+  const top = cy - H / 2
+  const bTop = up ? top + LABEL_POINTER : top
+  const fill = mk.color || '#2962FF'
+  ctx.fillStyle = fill
+  ctx.beginPath()
+  if (up) { ctx.moveTo(x, top); ctx.lineTo(x - LABEL_POINTER, bTop); ctx.lineTo(x + LABEL_POINTER, bTop) }
+  else { ctx.moveTo(x, top + H); ctx.lineTo(x - LABEL_POINTER, bTop + h); ctx.lineTo(x + LABEL_POINTER, bTop + h) }
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillRect(x - w / 2, bTop, w, h)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = labelInk(fill)
+  ctx.fillText(String(mk.text), x, bTop + h / 2)
+}
+
 function glyphText(ctx, mk, x, cy, s, under) {
   ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
@@ -100,6 +141,14 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const yRef = m.priceToY(pos === 'atPriceMiddle' && Number.isFinite(mk.price) ? mk.price
       : pos === 'aboveBar' ? hi : pos === 'belowBar' ? lo : bar.value ?? hi)
     if (yRef == null || !Number.isFinite(yRef)) continue
+    if ((glyph === 'labelup' || glyph === 'labeldown') && mk.text) {
+      const scale = Number.isFinite(mk.size) ? mk.size : 1, H = labelHeight(scale)
+      const ly = pos === 'aboveBar' ? yRef - GLYPH_GAP - H / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + H / 2 : yRef
+      ctx.save()
+      paintTextLabel(ctx, mk, x, ly, glyph === 'labelup', scale)
+      ctx.restore()
+      continue
+    }
     const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
     ctx.save()
     drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
