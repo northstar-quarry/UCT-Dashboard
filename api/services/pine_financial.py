@@ -117,12 +117,20 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
     return out
 
 
+#: ⭐⭐ (2026-12-14) HOW A COPY'S VALUES ARE MADE, by number: bump it with any change to what a field's points hold (a unit,
+#: a scale, a point-in-time rule). The ATM IV moved from a fraction to percent (`ATM_IV_SERVED_SCALE`) and production kept
+#: serving 0.26 for hours after the deploy: the held copies were stamped with an unchanged field map, so `read` served
+#: them until their 12-hour TTL. Part of `fields_key`, so a held copy made the old way is gathered again on its next read.
+FIELD_VALUES_VERSION = 2
+
+
 def fields_key(catalog: Optional[dict] = None) -> str:
-    """⭐⭐ (2026-12-11) What a copy's field set is built from: each mapped key with its series and store. A copy stamps
-    it (`fieldsKey`); a held copy whose stamp is not today's map's was gathered before a field was added, removed or
-    re-pointed, and `read` answers `pending` for it instead of serving it without that field."""
+    """⭐⭐ (2026-12-11) What a copy's field set is built from: each mapped key with its series and store, and how its
+    values are made (`FIELD_VALUES_VERSION`). A copy stamps it (`fieldsKey`); a held copy whose stamp is not today's was
+    gathered before a field was added, removed, re-pointed or re-scaled, and `read` answers `pending` for it instead of
+    serving it as it was."""
     rows = sorted((k, str(v.get("series")), str(v.get("store"))) for k, v in field_map(catalog).items())
-    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([FIELD_VALUES_VERSION, rows], separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
 
 
 _FIELDS_KEY: list = []
