@@ -25,6 +25,7 @@ import orjson
 import pytest
 
 from api.services import bars_fetch
+from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse (2026-12-14)
 from api.routers import bars as bars_router
 from tests.bars_pinned_clock import IN_SESSION, pin_bars_clock
 
