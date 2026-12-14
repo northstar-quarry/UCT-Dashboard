@@ -193,7 +193,8 @@ describe('WS4 the D-only derivation (the engine\'s fallback): the period in prog
   const cases = [
     ['Saturday noon, the copy ends Friday', et('2026-11-21', 12), thruFri, true],
     ['Monday 03:59 ET, no session begun yet', et('2026-11-23', 3, 59), thruFri, true],
-    ['Monday 04:00 ET, the session has begun: Monday is missing', et('2026-11-23', 4), thruFri, false],
+    ['Monday 07:00 ET, pre-market: the server daily has no Monday row before the open either', et('2026-11-23', 7), thruFri, true],
+    ['Monday 09:30 ET, the session has begun: Monday is missing', et('2026-11-23', 9, 30), thruFri, false],
     ['Monday mid-session without Monday\'s row', et('2026-11-23', 11), thruFri, false],
     ['Monday mid-session with Monday\'s (forming) row', et('2026-11-23', 11), dailyCols('2026-08-03', '2026-11-23'), true],
     ['Tuesday 02:00 ET, the copy ends Monday', et('2026-11-24', 2), dailyCols('2026-08-03', '2026-11-23'), true],
