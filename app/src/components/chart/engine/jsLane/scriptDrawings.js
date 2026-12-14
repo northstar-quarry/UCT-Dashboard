@@ -55,8 +55,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   // ⭐⭐ (2026-12-13, path 69-99 M3) an output drawn shifted (`prelude.js` meta `offset`): a negative number is the plot's
   // `displace`, a declared int setting its `displaceInput` (`binder.drawShiftOf`, the one reader). The column never moves.
   const shiftOf = (o) => (typeof o.offset === 'number' && Number.isInteger(o.offset) && o.offset < 0 ? { displace: o.offset }
-    : typeof o.offset === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.offset)
-      ? { displaceInput: { key: o.offset, scale: 1, add: 0 } } : {})
+    : typeof o.offset === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.offset.replace(/^-/, ''))
+      // (2026-12-14) '-right': that setting's value back (a pivot drawn on its own bar), 'right': that many later
+      ? { displaceInput: { key: o.offset.replace(/^-/, ''), scale: o.offset.startsWith('-') ? -1 : 1, add: 0 } } : {})
   for (const [key, o] of outputs) {
     const from = [plots.length, paints.length]
     addOutput(key, o)
