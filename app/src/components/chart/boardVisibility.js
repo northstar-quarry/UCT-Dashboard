@@ -254,6 +254,8 @@ export const TRANSITION_STARVE_QUIET_MS = 120000
 const _starve = {
   _on: false, by: {}, first: null, recent: [], lastAt: null, onAt: null, offAt: null, ons: 0, offs: 0,
   need: TRANSITION_STARVE_ON_COUNT, windowMs: TRANSITION_STARVE_WINDOW_MS, quietMs: TRANSITION_STARVE_QUIET_MS,
+  get on() { return _starveRefresh() },
+  get count() { _starveRefresh(); return this.recent.length },
 }
 function _starveRefresh(now = _hiddenNow()) {
   while (_starve.recent.length && now - _starve.recent[0] > TRANSITION_STARVE_WINDOW_MS) _starve.recent.shift()
@@ -262,8 +264,6 @@ function _starveRefresh(now = _hiddenNow()) {
   }
   return _starve._on
 }
-Object.defineProperty(_starve, 'on', { enumerable: true, get: () => _starveRefresh() })
-Object.defineProperty(_starve, 'count', { enumerable: true, get: () => { _starveRefresh(); return _starve.recent.length } })
 try { if (typeof window !== 'undefined') window.__uctTransitionStarve = _starve } catch { /* no window */ }
 /** A transition starved on this page (`by`: 'catch-up' | 'retarget'): counted in the rolling window; the
  *  TRANSITION_STARVE_ON_COUNT-th within TRANSITION_STARVE_WINDOW_MS turns the page's plain commits on. */
