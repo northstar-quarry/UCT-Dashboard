@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
@@ -29,7 +30,7 @@ import { sessionState } from '../../../lib/marketClock/marketClock'
 // splitPct (the /charts integrated header only): render the % half in its own spans so the
 // header can drop the brackets and dim it. Off = the original single-text markup.
 // `now` (tests only): the market clock's time, a function
-export default function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = false, now = null }) {
+function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = false, now = null }) {
   const { chartsTheme } = useWorkspace()
   // User-chosen up/down colors (Chart Settings → Header); each falls back to the
   // theme's built-in green/red when unset.
@@ -147,3 +148,9 @@ export default function ChartDayGain({ sym, upOverride = null, downOverride = nu
     </span>
   )
 }
+
+// ⚡ (2026-12-13, the flip's renders: 1.1 ms of an arrow flip at 4x CPU) A LEAF THAT RENDERS FOR ITS OWN INPUTS. Its props are
+// primitives (the symbol, two colours, a flag); its numbers come from its own price hooks, which render it on every tick
+// (and so read the market clock again). The header row it sits in renders on a flip, a fit step or a state change of
+// the pane, none of which changes a number here.
+export default memo(ChartDayGain)
