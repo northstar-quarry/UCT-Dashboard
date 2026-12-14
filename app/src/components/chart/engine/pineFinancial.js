@@ -244,7 +244,21 @@ export function financialLabel(ticker) {
   if (r.gaps === true) parts.push('`barmerge.gaps_on`')
   // ⭐⭐ (2026-11-30) a formula's read of another symbol is named by its own spelling, with that symbol
   if (r.symbol) return `\`sym('${String(ticker).trim().toUpperCase()}', close)\` (${r.symbol}'s \`${r.field}\`)`
+  // ⭐ (2026-12-14, set d impossible_refuse-D002 / alerts-D005) a UCT-served field is named as a member reads it, from the
+  // catalogue's own disclosure ("UCT's GEX call wall"), its id kept after it: a JavaScript build's member never wrote
+  // `request.financial`, and the chart said it to them raw
+  const plain = r.field ? plainFieldName(r.field) : null
+  if (plain) return `${plain} (${parts.join(', ')})`
   return `\`request.financial\`${parts.length ? ` (${parts.join(', ')})` : ''}`
+}
+
+/** A UCT-served field's plain name as a member reads it: "UCT's GEX call wall", from the catalogue's `label`; null for a
+ *  field that is not UCT's own (`UCT_`) or has no label. */
+export function plainFieldName(field) {
+  const f = String(field || '')
+  if (!f.startsWith('UCT_')) return null
+  const spec = (((CATALOG.families || {}).financial || {}).fields || {})[f]
+  return spec && typeof spec.label === 'string' && spec.label ? `UCT's ${spec.label}` : null
 }
 
 /** ⭐ THE STATIC REFUSAL of a financial read (its ticker alone, before any chart): `{code, reason}`, or null for a read

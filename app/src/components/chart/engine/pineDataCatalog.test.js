@@ -123,3 +123,20 @@ describe('pineDataCatalog (S4-0)', () => {
     expect(PINE_DATA_CATALOG.rules.valuesLeaveProduct).toBe(true)   // owner answer 2026-11-28: O2 lifted
   })
 })
+
+// ⭐ (2026-12-14, set d impossible_refuse-D002) a UCT-served field is named to members by its catalogue label, not as
+// `request.financial` (which a JavaScript build's member never wrote)
+import { financialLabel as __finLabel, plainFieldName as __plainName } from './pineFinancial.js'
+import __CAT from './pineDataCatalog.json'
+describe('every UCT-served field has a plain name the chart says to members', () => {
+  const fields = __CAT.families.financial.fields
+  it('each UCT_ field carries a short label', () => {
+    const bare = Object.keys(fields).filter((k) => k.startsWith('UCT_') && !(typeof fields[k].label === 'string'
+      && fields[k].label.length > 0 && fields[k].label.length <= 48))
+    expect(bare).toEqual([])
+  })
+  it('the refusal sentence names the field plainly and keeps its id', () => {
+    expect(__plainName('UCT_GEX_CALL_WALL')).toBe("UCT's GEX call wall")
+    expect(__plainName('EPS')).toBeNull()                                    // CONTROL: a filings field keeps Pine's words
+  })
+})
