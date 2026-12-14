@@ -421,6 +421,37 @@ def test_the_report_night_board_is_for_admins_and_reads_a_day(client):
     assert c.get("/api/earningspack/tonight").json()["reports"] == 0
 
 
+def _sky(filed, before):
+    import time
+    from api.services import earnings_sec as es
+    qs = [q(2027, 2, 0.95, 727e6, reported=True, period_end="2026-09-26", eps_gaap=None),
+          q(2027, 1, 0.88, 710e6, reported=True, period_end="2026-06-27", eps_gaap=before)]
+    store.put(es._EPS_KIND, "SKY", {"2026-09-26": filed}, 1e6, now=time.time() - 3 * 86400)   # before the record
+    _age("SKY", 1, quarters=qs, estimates=[{"fiscal_year": 2027, "fiscal_quarter": 3, "eps_estimate": 1.1}])
+
+
+@pytest.mark.parametrize("filed, before, due", [
+    ([0.97], 0.89, 1.25),     # SKY, 2026-12-13: the fill shipped, no source moved; rebuilt tonight
+    ([9.80], 0.40, None),     # a figure the fill refuses: not rebuilt every night for nothing
+    ([0.97, 0.98], 0.89, None),
+])
+def test_a_record_its_filing_would_give_the_newest_gaap_eps_is_rebuilt_tonight(disk, filed, before, due):
+    _sky(filed, before)
+    assert ep._due("SKY", TODAY) == due
+
+
+def test_the_admin_reads_what_each_check_holds_for_a_company(client, disk):
+    from api.middleware.auth_middleware import require_admin
+    from api.services import earnings_calendar_estimates as ece
+    client.app.dependency_overrides[require_admin] = lambda: {}
+    store.put(ece._KIND, "ARGX", {"date": "2027-02-25", "eps": 7.46}, 9e6)
+    body = client.get("/api/earningspack/sources/argx").json()
+    assert body["ticker"] == "ARGX"
+    assert body["sources"]["earnings_calendar_estimates._KIND"]["value"] == {"date": "2027-02-25", "eps": 7.46}
+    assert body["sources"]["earnings_sec._EPS_KIND"] is None
+    assert client.get("/api/earningspack/sources/a%20b").status_code == 400
+
+
 def test_a_record_older_than_its_filings_is_rebuilt_tonight(disk):
     """New SEC figures for a company used to wait up to six days for its record's next rebuild."""
     import time

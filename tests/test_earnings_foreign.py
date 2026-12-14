@@ -197,6 +197,22 @@ def test_sales_are_taken_only_at_the_size_of_the_companys_quarters(scale, shown_
     assert qs[0]["revenue_actual"] == want
 
 
+def test_a_company_that_grew_is_sized_against_its_quarters_of_that_year():
+    """ARGX, 2026-12-13: a proven $1,721M against six years of quarters (median $313M, 5.5x) was
+    refused. The quarters within a year of it are the yardstick; a thousandfold slip is still refused."""
+    store.put(ef._KIND, "ARGX", {"releases": _rels()}, 9e6)
+    old = [_q(f"{y}-{m}", revenue_actual=v) for y in (2020, 2021, 2022, 2023)
+           for m, v in (("03-31", 60e6), ("06-30", 80e6), ("09-30", 120e6), ("12-31", 200e6))]
+    qs = [_q("2026-09-30", revenue_actual=1721e6), _q("2026-06-30", revenue_actual=1516e6),
+          _q("2026-03-31", revenue_actual=1298e6), _q("2025-09-30", revenue_actual=1126961e3)] + old
+    ef.correct("ARGX", qs)
+    assert qs[0]["sales_checked"] == "release" and qs[3]["sales_checked"] == "release"
+    qs = [_q("2026-09-30", revenue_actual=None), _q("2026-06-30", revenue_actual=1516e3),
+          _q("2026-03-31", revenue_actual=1298e3)] + old
+    ef.correct("ARGX", qs)
+    assert qs[0]["revenue_actual"] is None
+
+
 def test_an_analysts_eps_that_is_no_copy_stands():
     """Wix: adjusted $1.22 beside GAAP $0.05, with the release's wording for it missed: not a copy, kept."""
     store.put(ef._KIND, "ARGX", {"releases": _rels()}, 9e6)

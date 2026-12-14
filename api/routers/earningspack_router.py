@@ -6,6 +6,7 @@
   GET /api/earningspack/coverage          ADMIN: tonight's coverage report and its history.
   GET /api/earningspack/tonight           ADMIN: the report-night board (newswire, vendor, table, late).
   POST /api/earningspack/rebuild/{t}      ADMIN: rebuild one company now (the scorecard's automatic fix).
+  GET /api/earningspack/sources/{t}       ADMIN: what each check holds for one company, and how old it is.
   GET /api/earningspack/{version}/{idx}   one gzipped shard. IMMUTABLE: the version is a hash of
                                           what is in it, so a browser never asks twice.
 
@@ -86,6 +87,28 @@ def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
     body = {"ticker": sym, "rebuilt": fresh is not None,
             "retrieved_at": ((fresh or {}).get("meta") or {}).get("retrieved_at")}
     return Response(json.dumps(body), media_type="application/json", headers=_NO_CACHE)
+
+
+@router.get("/sources/{ticker}")
+def sources(ticker: str, _admin: dict = Depends(require_admin)):
+    """ADMIN: each check's held figures for one company ({kind: {"value", "age_s"}}, null where none):
+    the filings, the releases, the calendar's consensus. A nightly check reads why a record shows what
+    it shows here (ARGX's missing estimate, 2026-12-13, could not be told from the record alone)."""
+    import importlib
+    from api.services import fundamentals_snapshot_store as snap_store
+    sym = (ticker or "").upper().strip()
+    if not sym or len(sym) > 12 or not all(c.isalnum() or c in ".-" for c in sym):
+        return Response(json.dumps({"error": "bad ticker"}), status_code=400, media_type="application/json")
+    out = {}
+    kinds = list(earnings_pack._SOURCES) + [("earnings_calendar_estimates", "_KIND"), ("earnings_foreign", "_SEEN")]
+    for mod, attr in kinds:
+        try:
+            held = snap_store.get(getattr(importlib.import_module(f"api.services.{mod}"), attr), sym)
+        except Exception:  # noqa: BLE001 -- one source never hides the others
+            held = None
+        out[f"{mod}.{attr}"] = {"value": held[0], "age_s": round(held[1])} if held else None
+    return Response(json.dumps({"ticker": sym, "sources": out}, default=str), media_type="application/json",
+                    headers=_NO_CACHE)
 
 
 @router.get("/changed")
