@@ -423,6 +423,12 @@ def drawings_may_pass_cap(alive: int, bars: int, tf: str) -> bool:
     return scaled * CAP_PROJECTION_MARGIN >= ssl.drawing_caps()["maxDrawings"]
 
 
+def runtime_error_said(findings: Sequence[Finding]) -> str:
+    """(2026-12-14) the engine's words for a run that stopped (`runtime-error`), for a mend made without a call
+    (`script_js_conversation.mend_bar_color`); "" when the run did not stop."""
+    return " ".join(f.sentence for f in findings if f.code == "runtime-error")
+
+
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
     why = whole_sentences(why, 200)

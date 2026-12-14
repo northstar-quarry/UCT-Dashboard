@@ -608,6 +608,29 @@ def mend_no_output(source: Any) -> Optional[str]:
     return re.sub(r"\breturn\s*\{\s*\}", "return { v: " + m.group(1) + ".close }", out)
 
 
+#: the engine's refusal of an object returned for an output not declared to take one (`prelude.js`, script:output)
+_RETURNED_OBJECT = re.compile(r"outputs\.(\w+) returned an object")
+_OUTPUTS_AT = re.compile(r"\boutputs\s*:\s*\{")
+_BAR_COLOUR_TYPES = re.compile(r"""\btype\s*:\s*['"](?:line|step|histogram)['"]""")
+
+
+def mend_bar_color(source: Any, problem: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-14, set d event_memory-D001, four runs) A COLOURED VALUE WITHOUT ITS DECLARATION, MENDED WITHOUT A CALL.
+    A line, step or histogram returning ``{ value, color }`` with no ``barColor: true`` is refused by the chart, and the
+    model's one repair returned the same program again, so the build shipped refused. The fix is the one the refusal
+    names: ``barColor: true`` on that output's declaration (inside ``outputs``, never an input of the same name). None
+    when the refusal is another, or the output is no line, step or histogram, or already declares it."""
+    m = _RETURNED_OBJECT.search(str(problem or ""))
+    at = _OUTPUTS_AT.search(source) if isinstance(source, str) and m else None
+    if not at:
+        return None
+    decl = re.compile(r"\b" + re.escape(m.group(1)) + r"\s*:\s*\{([^{}]*)\}").search(source, at.end())
+    if not decl or "barColor" in decl.group(1) or not _BAR_COLOUR_TYPES.search(decl.group(1)):
+        return None
+    open_at = source.index("{", decl.start())
+    return source[:open_at + 1] + " barColor: true," + source[open_at + 1:]
+
+
 def blank_on_probe(problem: Any, source: Any) -> bool:
     """Does this `output_problem` say only that the program was BLANK on our made-up bars? ⭐⭐ (2026-12-12, the 300 round:
     state_machine-023) "after an earnings gap up, mark Drift" waits for an event those 160 bars never hold: a sound program
@@ -2201,6 +2224,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["mended_no_output"] = True
                         source = answer["source"] = mended
                         problem, scale = again
+                mended = mend_bar_color(source, problem)
+                again = program_check(mended) if mended else None
+                if mended and again[0] is None:
+                    trace["js"]["mended_bar_color"] = True
+                    source = answer["source"] = mended
+                    problem, scale = again
                 if blank_on_probe(problem, source):
                     # the chart's OWN bars decide (`verified`, below): blank there too, the program is sent back once and, if
                     # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested
@@ -2301,6 +2330,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
                 # otherwise it ships with the honest line (`ship`)
                 verdict = verified(source)
+                # ⭐⭐ (2026-12-14) the same refusal met only on the chart's own bars: mended, kept if the chart then runs it
+                threw = door_self_verify.runtime_error_said(verdict.findings)
+                mended = mend_bar_color(source, threw) if threw else None
+                if mended:
+                    again_v = verified(mended)
+                    if not any(f.code == "runtime-error" for f in again_v.findings):
+                        trace["js"]["mended_bar_color"] = True
+                        source = answer["source"] = mended
+                        verdict = again_v
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
