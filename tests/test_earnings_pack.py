@@ -493,6 +493,27 @@ def test_the_admin_reads_what_each_check_holds_for_a_company(client, disk):
     assert client.get("/api/earningspack/sources/a%20b").status_code == 400
 
 
+def test_the_admin_reads_what_finnhub_says_of_a_company(client, disk, monkeypatch):
+    """ARGX, 2026-12-14: no calendar row kept two nights running; the view asks Finnhub as the read does."""
+    from api.middleware.auth_middleware import require_admin
+    from api.services import earnings_calendar_estimates as ece
+    from api.services import finnhub_client
+    client.app.dependency_overrides[require_admin] = lambda: {}
+    asked = []
+
+    def fh(path, params, timeout=None):
+        asked.append(params)
+        if params.get("symbol"):
+            return {"earningsCalendar": [{"symbol": "ARGX", "date": "2027-02-25", "epsEstimate": 7.46}]}
+        return {"earningsCalendar": [{"symbol": "X", "date": "2027-02-26"}, {"symbol": "ARGX", "date": "2027-02-25"}]}
+    monkeypatch.setattr(finnhub_client, "fh_get", fh)
+    monkeypatch.setattr(ece, "_fetch", lambda a, b: fh("/calendar/earnings", {"from": a, "to": b}))
+    body = client.get("/api/earningspack/sources/ARGX?finnhub=1&week=2027-02-20").json()
+    assert body["finnhub"]["own"][0]["epsEstimate"] == 7.46
+    assert body["finnhub"]["week"]["rows"] == 2 and body["finnhub"]["week"]["has"][0]["date"] == "2027-02-25"
+    assert "finnhub" not in client.get("/api/earningspack/sources/ARGX").json()
+
+
 def test_a_record_older_than_its_filings_is_rebuilt_tonight(disk):
     """New SEC figures for a company used to wait up to six days for its record's next rebuild."""
     import time
