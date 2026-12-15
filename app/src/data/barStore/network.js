@@ -958,7 +958,7 @@ export function createNetwork({
     // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
     // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
     // origin for rows the page held); every other rule stands.
-    const whole = false   // MUTANT M4
+    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
     if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
@@ -1203,7 +1203,7 @@ export function createNetwork({
     // present key holds a server answer on the present basis (no re-read due, no history_rev pending) and shares bars with
     // the lake's newest session. A split after the lake's newest bar re-bases exactly those bars by its ratio, so they
     // agreeing proves there was none. No shared bar, no answer: the origin's, as before.
-    if (got?.publishStopped && !_newestProven(plain, got.newest)) return false
+    // MUTANT M2 (line removed)
     const p = parseKey(key)
     const daily = p ? registry.peek(`${p.sym}_D`)?.bars : null
     return !daily?.length || _dailyAgrees(daily, rows)
