@@ -240,9 +240,28 @@ def check_fourth(sym: str, quarters: list) -> None:
         q[field] = round(approx, 2)
         q["eps_gaap_source" if field == "eps_gaap" else "eps_source"] = "sec-year"
         q["eps_filed_checked"] = "sec-year"
+        _remargin(q, quarters, approx)
         if field == "eps_gaap" and q.get("eps_actual") is not None and abs(q["eps_actual"] - shown) < 1e-9:
             q["eps_actual"], q["eps_source"] = round(approx, 2), "sec-year"
             q.pop("eps_note", None)
+
+
+def _remargin(q: dict, quarters: list, eps: float) -> None:
+    """The quarter's net margin from the corrected EPS, where the feed's came from the same wrong profit
+    (GENC's FY2026 Q4: -34.0% shown, about +16.7%), and the two changes against a year that move with it.
+    No shares or no sales: the margin is not shown rather than shown wrong."""
+    old = q.get("net_margin_pct")
+    shares, rev = q.get("shares_diluted"), q.get("revenue_actual")
+    new = round(eps * shares / rev * 100, 2) if shares and rev and rev > 0 else None
+    q["net_margin_pct"] = new
+    if q.get("net_margin_delta_pp") is not None:
+        q["net_margin_delta_pp"] = None if new is None or old is None else round(q["net_margin_delta_pp"] + new - old, 2)
+    end = str(q.get("period_end") or "")[:10]
+    for r in quarters:
+        e = str(r.get("period_end") or "")[:10]
+        if len(e) == 10 and len(end) == 10 and abs(_days(end, e) - 365) <= _NEAR_DAYS and r.get("net_margin_delta_pp") is not None:
+            r["net_margin_delta_pp"] = None if new is None or old is None or r.get("net_margin_pct") is None \
+                else round(r["net_margin_pct"] - new, 2)
 
 
 def _year_matches(q: dict, quarters: list, filed: dict) -> list:

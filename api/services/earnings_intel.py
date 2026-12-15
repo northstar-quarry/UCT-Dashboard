@@ -659,6 +659,23 @@ def _add_ranges(sym: str, estimates: list) -> None:
                 e[ours] = v
 
 
+def _without_placeholders(estimates: list) -> list:
+    """No estimate where no analyst made one. FMP fills a quarter no analyst covers with $0.00 (no
+    analysts, low and high $0.00): PLAY showed $0.00 for three quarters of FY2029 (2026-12-15), and the
+    pack held 652 such, every one with no analyst. A row with no estimate left is dropped."""
+    out = []
+    for e in estimates:
+        for v, n, lo, hi in (("eps_estimate", "eps_analysts", "eps_low", "eps_high"),
+                             ("revenue_estimate", "revenue_analysts", "revenue_low", "revenue_high")):
+            if e.get(v) == 0 and e.get(n) == 0 and not e.get(lo) and not e.get(hi):
+                e[v] = None
+                e.pop(lo, None)
+                e.pop(hi, None)
+        if e.get("eps_estimate") is not None or e.get("revenue_estimate") is not None:
+            out.append(e)
+    return out
+
+
 #: How an estimate has moved: what it read on earlier builds, oldest first, per quarter ahead.
 _TRAIL = "earnings_estimate_trail"
 _TRAIL_STEP_DAYS, _TRAIL_POINTS = 5, 24
@@ -1274,6 +1291,7 @@ def _build(sym: str) -> dict:
     if not scale:                 # dollars only: a converted record's estimates are another currency
         estimates = _calendar_estimate(sym, cal, full, estimates, quarters)
     _add_ranges(sym, estimates)
+    estimates = _without_placeholders(estimates)
     estimates = _hold_estimates(estimates, held, full)
     converted = _rescale_estimates(estimates, scale, full)
     for e in estimates:

@@ -678,3 +678,24 @@ def test_a_fourth_quarter_whose_check_field_is_held_empty_is_marked():
     qs[0]["eps_filed_checked"] = None
     es.check_fourth("GENC", qs)
     assert qs[0]["eps_filed_checked"] == "sec-year"
+
+
+
+def test_a_corrected_fourth_quarter_takes_its_margin_from_the_corrected_eps():
+    """GENC, 2026-12-15: -34.0% net margin from the feed's -$0.65; about +16.7% from $0.32."""
+    qs = _genc()
+    qs[0].update(shares_diluted=14.6e6, revenue_actual=28.03e6, net_margin_pct=-34.0, net_margin_delta_pp=-44.2)
+    later = _eq(period_end="2027-09-30", eps_gaap=0.40, net_margin_pct=20.0, net_margin_delta_pp=54.0)
+    qs.insert(0, later)
+    es.check_fourth("GENC", qs)
+    q4 = qs[1]
+    assert q4["net_margin_pct"] == pytest.approx(16.67, abs=0.01)
+    assert q4["net_margin_delta_pp"] == pytest.approx(-44.2 + 16.67 + 34.0, abs=0.01)
+    assert later["net_margin_delta_pp"] == pytest.approx(20.0 - 16.67, abs=0.01)
+
+
+def test_a_corrected_fourth_quarter_with_no_shares_shows_no_margin():
+    qs = _genc()
+    qs[0].update(revenue_actual=28.03e6, net_margin_pct=-34.0, net_margin_delta_pp=-44.2)
+    es.check_fourth("GENC", qs)
+    assert qs[0]["net_margin_pct"] is None and qs[0]["net_margin_delta_pp"] is None
