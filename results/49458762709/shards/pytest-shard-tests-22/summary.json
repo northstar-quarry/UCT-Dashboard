@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 1765,
+  "passed": 1755,
+  "failed": 5,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 450.72,
+  "failed_files": [
+    "tests/test_serve_epoch.py",
+    "tests/test_shared_data_root_guard.py",
+    "tests/test_shared_rate_store.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "5 failed, 1755 passed, 5 skipped, 1 xfailed, 6 warnings in 450.72s (0:07:30)",
+  "ok": true
+}

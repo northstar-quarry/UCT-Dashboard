@@ -1,0 +1,334 @@
+{
+  "verdict": "COVERAGE_LOST",
+  "counts": {
+    "new": 11,
+    "fixed": 14,
+    "unchanged": 127,
+    "missing": 1,
+    "baseline": 142,
+    "current": 138,
+    "current_ran": 286468,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 1,
+    "new_ours": 0,
+    "new_others": 0,
+    "new_unattributed": 11
+  },
+  "arithmetic": "baseline 142 = unchanged 127 + fixed 14 + missing 1  |  current 138 = unchanged 127 + new 11 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "49175754772",
+  "current_run_id": "49458762709",
+  "baseline_sha": "a8481e5088c15016030128e81026a8586253668d",
+  "current_sha": "b1ce4746845dc33fb52e83f26d3a172637067145",
+  "commit_range": "a8481e5088c15016030128e81026a8586253668d..b1ce4746845dc33fb52e83f26d3a172637067145",
+  "first_run": false,
+  "new": [
+    "pytest|api.services.journal_two.test_note_convert_d3|test_inline_raw_tags_scale_linearly[<lambda>1]",
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_marks_history_complete",
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_partial_request_returns_full_depth_synchronously",
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window",
+    "pytest|tests.test_pytest_shards_balance|test_thin_timing_coverage_warns_and_never_fails_the_self_check",
+    "pytest|tests.test_sample_notebook_trade_exclusion|test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data]",
+    "pytest|tests.test_terminal_seen|test_route_answers_and_is_gated",
+    "vitest|src/data/barStore/prefetch.firstFrameClosedBar.test.js|B: a copy read before a minute roll is not the frontier > B3b ...and a re-ask that FAILED is not repeated in the bucket either",
+    "vitest|src/pages/breadth/v2/chartsExpansion.test.jsx|the range readout > reads the visible range, with no \"one pane per series \u00b7 points combined\" jargon",
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R7 the scanner moved to a new day while an older replay is on: the next stock opens at the new day",
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)"
+  ],
+  "missing": [
+    "vitest|src/data/deviceStore/client.pieces.test.js|the piece switch > off (the default): no read carries piece"
+  ],
+  "fixed": [
+    "pytest|tests.test_auth_surface_reads|test_every_route_of_the_named_routers_declares_its_audience",
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry",
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_flow_alert_receipt|test_the_page_is_registered_AHEAD_of_the_spa_catch_all",
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating",
+    "pytest|tests.test_serve_label_budget|test_every_serve_label_is_declared",
+    "pytest|tests.test_serve_label_budget|test_server_timing_literals_are_declared",
+    "pytest|tests.test_settle_reconcile|test_the_settle_never_writes_a_split_basis_answer_row_by_row",
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates",
+    "pytest|tests.test_term053_route_families|test_every_WRITE_in_the_six_families_is_gated",
+    "pytest|tests.test_wisdom_ingest_persisted_run|test_it_accepts_the_two_sandbox_roots",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound",
+    "vitest|src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx|through the replay itself > opened at 20:30 Eastern: the stop hit on the first session after the plan is reported",
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "vitest|src/data/deviceStore/client.pieces.test.js|the piece switch > off (the default): no read carries piece"
+  ],
+  "missing_buckets": {
+    "vitest|src/data/deviceStore/client.pieces.test.js|the piece switch > off (the default): no read carries piece": [
+      "UNATTRIBUTED",
+      "src/data/deviceStore/client.pieces.test.js is absent and no deletion is attributable in the diff"
+    ]
+  },
+  "attribution": {
+    "pytest|api.services.journal_two.test_note_convert_d3|test_inline_raw_tags_scale_linearly[<lambda>1]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched api/services/journal_two/test_note_convert_d3.py or anything it imports"
+    },
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_marks_history_complete": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_deep_backfill_sync.py or anything it imports"
+    },
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_partial_request_returns_full_depth_synchronously": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_deep_backfill_sync.py or anything it imports"
+    },
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_earnings_window_single_walk.py or anything it imports"
+    },
+    "pytest|tests.test_pytest_shards_balance|test_thin_timing_coverage_warns_and_never_fails_the_self_check": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_pytest_shards_balance.py or anything it imports"
+    },
+    "pytest|tests.test_sample_notebook_trade_exclusion|test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_sample_notebook_trade_exclusion.py or anything it imports"
+    },
+    "pytest|tests.test_terminal_seen|test_route_answers_and_is_gated": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_terminal_seen.py or anything it imports"
+    },
+    "vitest|src/data/barStore/prefetch.firstFrameClosedBar.test.js|B: a copy read before a minute roll is not the frontier > B3b ...and a re-ask that FAILED is not repeated in the bucket either": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/data/barStore/prefetch.firstFrameClosedBar.test.js or anything it imports"
+    },
+    "vitest|src/pages/breadth/v2/chartsExpansion.test.jsx|the range readout > reads the visible range, with no \"one pane per series \u00b7 points combined\" jargon": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/pages/breadth/v2/chartsExpansion.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R7 the scanner moved to a new day while an older replay is on: the next stock opens at the new day": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/pages/charts/widgets/HistoryScanResults.replay.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/pages/terminal/themeColours.rail.test.js or anything it imports"
+    },
+    "pytest|tests.test_auth_surface_reads|test_every_route_of_the_named_routers_declares_its_audience": {
+      "class": "imported-file-change",
+      "commits": [
+        "1cdc53180"
+      ],
+      "workstreams": [
+        {
+          "commit": "1cdc53180",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry": {
+      "class": "imported-file-change",
+      "commits": [
+        "1cdc53180"
+      ],
+      "workstreams": [
+        {
+          "commit": "1cdc53180",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_breadth_library_serve.py or anything it imports"
+    },
+    "pytest|tests.test_flow_alert_receipt|test_the_page_is_registered_AHEAD_of_the_spa_catch_all": {
+      "class": "test-file-change",
+      "commits": [
+        "4931d910f",
+        "e9be01b69"
+      ],
+      "workstreams": [
+        {
+          "commit": "4931d910f",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "e9be01b69",
+          "workstream": "flow receipt",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating": {
+      "class": "imported-file-change",
+      "commits": [
+        "1cdc53180"
+      ],
+      "workstreams": [
+        {
+          "commit": "1cdc53180",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_serve_label_budget|test_every_serve_label_is_declared": {
+      "class": "imported-file-change",
+      "commits": [
+        "c4074d31a",
+        "49481d710",
+        "dccc4c0be"
+      ],
+      "workstreams": [
+        {
+          "commit": "c4074d31a",
+          "workstream": "perf",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "49481d710",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "dccc4c0be",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_serve_label_budget|test_server_timing_literals_are_declared": {
+      "class": "imported-file-change",
+      "commits": [
+        "c4074d31a",
+        "49481d710",
+        "dccc4c0be"
+      ],
+      "workstreams": [
+        {
+          "commit": "c4074d31a",
+          "workstream": "perf",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "49481d710",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "dccc4c0be",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_settle_reconcile|test_the_settle_never_writes_a_split_basis_answer_row_by_row": {
+      "class": "test-file-change",
+      "commits": [
+        "0f3253223"
+      ],
+      "workstreams": [
+        {
+          "commit": "0f3253223",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates": {
+      "class": "imported-file-change",
+      "commits": [
+        "1cdc53180"
+      ],
+      "workstreams": [
+        {
+          "commit": "1cdc53180",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_term053_route_families|test_every_WRITE_in_the_six_families_is_gated": {
+      "class": "imported-file-change",
+      "commits": [
+        "1cdc53180"
+      ],
+      "workstreams": [
+        {
+          "commit": "1cdc53180",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_wisdom_ingest_persisted_run|test_it_accepts_the_two_sandbox_roots": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_wisdom_ingest_persisted_run.py or anything it imports"
+    },
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched tests/test_workspace_prune_background.py or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx|through the replay itself > opened at 20:30 Eastern: the stop hit on the first session after the plan is reported": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/pages/journal-2-0/components/notebook/ChartPlanPanel.asOfDay.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in a8481e508..b1ce47468 touched src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

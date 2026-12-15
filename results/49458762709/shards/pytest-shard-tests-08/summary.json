@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 3139,
+  "passed": 3116,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 754.66,
+  "failed_files": [
+    "tests/test_daily_basis_rewrite.py",
+    "tests/test_deep_backfill_sync.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 3116 passed, 15 skipped, 71101 warnings in 754.66s (0:12:34)",
+  "ok": true
+}

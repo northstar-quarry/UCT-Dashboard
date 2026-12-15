@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 4191,
+  "passed": 4168,
+  "failed": 18,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 845.75,
+  "failed_files": [
+    "tests/test_prebuilt_registry_delisted.py",
+    "tests/test_pytest_shards_balance.py",
+    "tests/test_rate_limit_policy.py",
+    "tests/test_reseal_backfill.py",
+    "tests/test_reseal_cleanup.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "18 failed, 4168 passed, 5 skipped, 18 warnings in 845.75s (0:14:05)",
+  "ok": true
+}

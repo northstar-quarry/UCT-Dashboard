@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 2731,
+  "passed": 2722,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 548.8,
+  "failed_files": [
+    "tests/test_spike_repair.py",
+    "tests/test_split_heal_rows.py",
+    "tests/test_strategy_authoring.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2722 passed, 3 skipped, 7370 warnings in 548.80s (0:09:08)",
+  "ok": true
+}

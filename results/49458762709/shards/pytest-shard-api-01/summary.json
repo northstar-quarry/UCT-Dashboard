@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2298,
+  "passed": 2295,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 590.07,
+  "failed_files": [
+    "api/services/journal_two/test_books_audit.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2295 passed, 1 skipped, 42 warnings in 590.07s (0:09:50)",
+  "ok": true
+}

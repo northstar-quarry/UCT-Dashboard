@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3938,
+  "passed": 3935,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 511.9,
+  "failed_files": [
+    "tests/test_pattern_scan_depth_and_sym.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 3935 passed, 1 skipped, 19 warnings in 511.90s (0:08:31)",
+  "ok": true
+}

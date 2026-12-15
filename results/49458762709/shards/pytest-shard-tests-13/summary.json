@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1304,
+  "passed": 1299,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 523.49,
+  "failed_files": [
+    "tests/test_junction_repair.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 1299 passed, 2 skipped, 3 warnings in 523.49s (0:08:43)",
+  "ok": true
+}
