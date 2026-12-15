@@ -7,6 +7,7 @@
 // This holds it for EVERY theme that is both an app theme and a widget theme.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   CHART_THEME_BY_ID, appThemeToChartTheme, boardThemeFor, mapThemeToWidgetSettings,
@@ -44,7 +45,7 @@ describe('app theme ⇄ widget theme: one frame', () => {
   })
 
   it('the widget frame draws with the app\'s own --border, over the widget canvas', () => {
-    const css = readFileSync(path.resolve(__dirname, '../pages/charts/ChartsWorkspace.module.css'), 'utf8')
+    const css = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../pages/charts/ChartsWorkspace.module.css'), 'utf8')
     expect(css).toMatch(/\.widget \{\s*background: var\(--widget-canvas[^;]*;\s*border: 1px solid var\(--border[,)]/)
     expect(css).toMatch(/\.widgetUct \{[^}]*border-color: color-mix\(in srgb, var\(--border[,)]/)
   })
