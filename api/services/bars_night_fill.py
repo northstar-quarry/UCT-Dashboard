@@ -166,7 +166,8 @@ def missing(sym: str, wins: list, got: list) -> dict:
 
 
 def _write(sym: str, night: int, rows: dict, checked: float) -> None:
-    """Log, then insert (INSERT OR IGNORE: a bar that landed meanwhile wins). Nothing unlogged is ever written."""
+    """Log, then insert (INSERT OR IGNORE: a bar that landed meanwhile wins). Nothing unlogged is ever written. Each bar
+    is logged AS STORED (`bars_sqlite.stored_image`, the grain): `undo` removes a row only while it equals the log."""
     from api.services import bars_sqlite
     now = time.time()
     with bars_sqlite._WRITE_LOCK:
@@ -174,7 +175,7 @@ def _write(sym: str, night: int, rows: dict, checked: float) -> None:
         try:
             c.execute(_LOG_DDL)
             c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                          [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
+                          [(night, sym, tf, b["t"], *bars_sqlite.stored_image(b), now)     # as put_bars stores it
                            for tf, bars in rows.items() for b in bars])
             c.commit()
             bars_sqlite._committed(c)

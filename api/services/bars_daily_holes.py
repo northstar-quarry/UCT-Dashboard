@@ -449,11 +449,12 @@ def _write(sym: str, at_ms: int, add: dict, leave: Sequence[int] = ()) -> dict:
 
 
 def _add(sym: str, at_ms: int, tf: str, bars: list) -> None:
-    """Log, then add (a bar that landed meanwhile wins)."""
+    """Log, then add (a bar that landed meanwhile wins). Logged AS STORED (`bars_sqlite.stored_image`, the grain): `undo`
+    removes a row only while it equals the log."""
     from api.services import bars_sqlite
     _db(lambda c: c.executemany("INSERT OR REPLACE INTO daily_holes_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                                [(at_ms, sym, tf, int(b["t"].replace("-", "")), b["o"], b["h"], b["l"], b["c"],
-                                  int(b["v"] or 0)) for b in bars]))
+                                [(at_ms, sym, tf, int(b["t"].replace("-", "")), *bars_sqlite.stored_image(b))
+                                 for b in bars]))
     bars_sqlite.put_bars(sym, tf, bars, date_tf=True, on_conflict="ignore")
 
 
