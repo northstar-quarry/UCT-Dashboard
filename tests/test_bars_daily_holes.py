@@ -547,6 +547,7 @@ def test_the_update_is_built_with_them(monkeypatch):
         {"t": t, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for t in series[tf]])
     monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
     monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    monkeypatch.setattr(barspack, "MAX_STALE_DAYS", 10**6)   # CAL ends 2026-12-09: the freshness floor read the wall clock
     monkeypatch.setattr(barspack, "_DELTA_TAIL", 2)
     monkeypatch.setattr(barspack, "_filled", lambda: {"XLP": iso(HOLE[3])})
     monkeypatch.setattr(barspack, "publish", lambda built: built)
