@@ -904,6 +904,70 @@ describe('W13 — review of #2986 round 3: a ceiling on the lake wait (F-A), a w
   })
 })
 
+// ⭐ (2026-12-15) The cloud lake refresh failed on R2 403 from 12-09, so its newest bar and its split stamp stayed at 12-04 and
+// F-C's wall-clock rule refused every date window from 12-12 on (the 12-14/12-15 sweeps: 243 of 243 lake reads refused, every
+// 5m jump to an old date then waited on the origin, 500-1,100 ms). A stopped publish can only miss a split AFTER the lake's
+// newest bar, and that split re-bases the present key's bars of the lake's newest session: a window is the lake's when that
+// comparison was MADE (a server answer of the present key sharing those bars) and agreed; otherwise the origin's, as before.
+describe('W15 — a stopped publish: the lake answers where its newest session was proven against the present key', () => {
+  const P = keyOf({ sym: 'ABC', tf: '5' })
+  const K = winKey('ABC', '5', '2006-02-15')   // shares no bar with the present key: only the newest session can tell
+  const hold = (h, rows, scale = 1) => h.registry.dispatch(P, { type: 'rest-full', key: P, gen: h.registry.getSnapshot(P).gen,
+    payload: { ticker: 'ABC', tf: '5', bars: rows.map((b) => ({ ...b, o: b.o * scale, h: b.h * scale, l: b.l * scale, c: b.c * scale })) } })
+  const mk = (asOf, nowIso) => {
+    const src = fakeSource(M, { through: LAKE_THROUGH })
+    const inner = src.loadIndex
+    src.loadIndex = vi.fn(async (sym) => ({ ...(await inner(sym)), splits_as_of: asOf }))
+    const o = originOf(M)
+    return { o, h: net({ request: o.request, history: createHistoryFeed({ source: src, now: () => Date.parse(nowIso) }) }) }
+  }
+  const STOPPED = ['2006-03-30', '2006-05-01T15:00:00Z']   // the stamp current for the lake's newest bar, the clock weeks past it
+  it('the present key\'s server answer shares the lake\'s newest session and agrees: the lake, no /api/bars', async () => {
+    const { o, h } = mk(...STOPPED)
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('lake')
+    expect(o.urls).toEqual([])
+    expect(ohlcv(h.registry.peek(K).bars)).toEqual(originTo(M.ABC[5], '2006-02-15', h.registry.peek(K).bars.length))
+  })
+  it('a 2-for-1 after the lake\'s newest bar (the present key\'s shared bars at half): the origin', async () => {
+    const { h } = mk(...STOPPED)
+    hold(h, M.ABC[5].slice(-300), 0.5)
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('the present key shares NO bar with the lake\'s newest session (the check passed vacuously): the origin', async () => {
+    const { h } = mk(...STOPPED)
+    hold(h, M.ABC[5].filter((b) => b.t > LAKE_THROUGH))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('no present key held: the origin (F-C stands)', async () => {
+    const { o, h } = mk(...STOPPED)
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+    expect(o.urls.length).toBe(1)
+  })
+  it('a split table lagging the lake\'s OWN newest bar stays the origin\'s, even with the newest session proven', async () => {
+    const { h } = mk('2006-03-01', '2006-03-31T20:00:00Z')
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('CONTROL: a fresh publish with the same present key: the lake', async () => {
+    const { h } = mk('2006-03-30', '2006-03-31T20:00:00Z')
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('lake')
+  })
+})
+
 describe('W14 — review of #2986 round 4: a chart joining a warm (F-E), an unknown newest session (F-F), the deepening, the ceiling on abort', () => {
   const fire = async (h, ms) => { const i = h.timers.findIndex((t) => t.ms === ms); if (i < 0) return false; const [t] = h.timers.splice(i, 1); t.fn(); await h.flush(); return true }
   const stalled = (market, opts) => { const s = fakeSource(market, opts); s.loadIndex = vi.fn(() => new Promise(() => {})); return s }
