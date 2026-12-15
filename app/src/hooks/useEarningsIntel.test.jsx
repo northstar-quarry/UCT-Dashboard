@@ -2,9 +2,9 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn(), earningsChangedAt: vi.fn(() => 0), onEarningsChanged: vi.fn(() => () => {}) }))
-import { earningsChangedAt, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
-import useEarningsIntel, { withFiled, withFlash } from './useEarningsIntel'
+vi.mock('../lib/earningsPack', async (orig) => ({ ...(await orig()), packedEarnings: vi.fn(), earningsChangedAt: vi.fn(() => 0), onEarningsChanged: vi.fn(() => () => {}), earningsFiled: vi.fn(() => undefined) }))
+import { earningsChangedAt, earningsFiled, onEarningsChanged, packedEarnings } from '../lib/earningsPack'
+import useEarningsIntel, { filedQuarter, withFiled, withFiledQuarter, withFlash } from './useEarningsIntel'
 
 const rec = (n, at) => ({ quarters: [{ eps_actual: n }], meta: { retrieved_at: at } })
 const wrapper = ({ children }) => <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
@@ -66,6 +66,16 @@ describe('useEarningsIntel', () => {
     earningsChangedAt.mockReturnValue(0)
   })
 
+  it('shows a filed release\'s quarter as the preliminary row', () => {
+    packedEarnings.mockReturnValue({ quarters: [{ fiscal_year: 2026, fiscal_quarter: 3, report_date: '2025-12-09' }],
+      estimates: [{ fiscal_year: 2027, fiscal_quarter: 3, label: 'FY2027 Q3' }], meta: { retrieved_at: 10 } })
+    earningsFiled.mockReturnValue({ at: Date.parse('2026-12-15T12:01:15Z') / 1000, revenue_actual: 98.15e6,
+      quarter: { fiscal_year: 2027, fiscal_quarter: 3, label: 'FY2027 Q3' } })
+    const { result } = run(() => new Promise(() => {}))
+    expect(result.current.data.flash).toMatchObject({ preliminary_source: 'sec', revenue_actual: 98.15e6 })
+    earningsFiled.mockReturnValue(undefined)
+  })
+
   it('a report already in the record on screen is not asked for again', async () => {
     packedEarnings.mockReturnValue(undefined)
     earningsChangedAt.mockReturnValue(5)
@@ -101,5 +111,34 @@ describe('withFiled', () => {
     expect(withFiled({ quarters: [{ report_date: null }] }, filed).filed).toEqual(filed)
     expect(withFiled(before, undefined)).toBe(before)
     expect(withFiled(undefined, filed)).toBeUndefined()
+  })
+})
+
+
+// VNCE, EH, HSCS (2026-12-15): small companies never on the newswire; their release reaches the SEC's feed first.
+describe('the filed release as the preliminary row', () => {
+  const intel = {
+    quarters: [{ fiscal_year: 2026, fiscal_quarter: 3, revenue_actual: 85e6, report_date: '2025-12-09' }],
+    estimates: [{ fiscal_year: 2027, fiscal_quarter: 3, label: 'FY2027 Q3', period_end: '2026-11-01', eps_estimate: 0.35, revenue_estimate: 90.7e6 }],
+  }
+  const filed = { at: Date.parse('2026-12-15T12:01:15Z') / 1000, quarter: { fiscal_year: 2027, fiscal_quarter: 3, label: 'FY2027 Q3' },
+    revenue_actual: 98.15e6, eps_gaap: 0.41, revenue_estimate: 90.7e6 }
+
+  it('is the quarter the release proves: sales as filed, no EPS until the verified figures', () => {
+    const q = filedQuarter(intel, filed)
+    expect(q).toMatchObject({ label: 'FY2027 Q3', preliminary: true, preliminary_source: 'sec', report_date: '2026-12-15',
+      revenue_actual: 98.15e6, eps_actual: null, eps_estimate: 0.35 })
+    expect(q.rev_yoy_pct).toBeCloseTo(15.47, 1)
+    expect(q.rev_surprise_pct).toBeCloseTo(8.21, 1)
+  })
+
+  it('stands only where nothing else does, and gives way to the newswire and the record', () => {
+    expect(withFiledQuarter({ ...intel, filed }).flash.preliminary_source).toBe('sec')
+    const wire = { fiscal_year: 2027, fiscal_quarter: 3, preliminary: true }
+    expect(withFiledQuarter({ ...intel, filed, flash: wire }).flash).toBe(wire)
+    const reported = { ...intel, filed, quarters: [{ fiscal_year: 2027, fiscal_quarter: 3 }, ...intel.quarters] }
+    expect(withFiledQuarter(reported).flash).toBeUndefined()
+    expect(withFiledQuarter(intel)).toBe(intel)
+    expect(filedQuarter(intel, { ...filed, revenue_actual: null })).toBeNull()      // no proven sales: no row
   })
 })

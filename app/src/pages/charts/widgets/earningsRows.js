@@ -256,6 +256,7 @@ function quarterRow(q, { estimate, ccy, growth, t, moves }) {
     label: q.label || '—',
     estimate,
     preliminary: !!q.preliminary,
+    preliminarySource: q.preliminary ? (q.preliminary_source || 'newswire') : null,
     eps: epsIn(eps, ccy),
     epsNegative: typeof eps === 'number' && eps < 0,
     epsGrowth,
@@ -677,7 +678,9 @@ export function expansionModel(q, ccy = null) {
     }
   }
   if (q.preliminary) {
-    notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
+    notes.push(q.preliminary_source === 'sec'
+      ? 'Preliminary, from the company\'s release on the SEC\'s feed minutes after it was filed: sales as filed, EPS when the verified figures arrive.'
+      : 'Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
   }
   if (q.eps_yoy_note === 'gaap_basis') {
     notes.push('The year-ago EPS is GAAP only, so growth is GAAP EPS against GAAP EPS.')

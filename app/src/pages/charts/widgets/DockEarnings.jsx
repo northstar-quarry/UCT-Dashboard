@@ -180,7 +180,9 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
           <span className={styles.etPeriodShort}>{shortLabel(row.label)}</span>
           {row.estimate && <span className={styles.etEst}>EST</span>}
           {row.preliminary && <span className={styles.etNew}
-            title="From the newswire, moments after the release. The verified figures replace it as they arrive.">NEW</span>}
+            title={row.preliminarySource === 'sec'
+              ? 'From the company\'s release filed with the SEC. The verified figures replace it as they arrive.'
+              : 'From the newswire, moments after the release. The verified figures replace it as they arrive.'}>NEW</span>}
           {row.reportedOn && !row.preliminary && <span className={styles.etOn}>{row.reportedOn}</span>}
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>
