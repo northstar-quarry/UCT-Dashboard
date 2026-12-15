@@ -88,7 +88,59 @@ def universe(fetch=None) -> list[str]:
     """Every listed operating company, never a fund, a warrant or a preferred, by the app's symbol, plus
     the companies the app lists itself (`_named`): the vendor's listing has left out names members open
     (AES, AVB, EQR measured 2026-12-11). A fund named there costs one empty build, then backs off."""
-    return sorted(set(_listing(fetch)) | _named())
+    return sorted(_without_securities(set(_listing(fetch)) | _named()))
+
+
+# A Nasdaq fifth letter on a company's own symbol that names another security of it: G H I convertible
+# notes, M N O P preferreds, R rights, T with warrants, U units, V when issued, W warrants, Z other.
+# A share class (GOOGL's L, a K, an A or B) stays.
+_SECURITY_LETTERS = frozenset("GHIMNOPRTUVWZ")
+
+
+_SECURITY_KINDS = {**dict.fromkeys("GHI", "a note"), **dict.fromkeys("MNOP", "a preferred share"), "R": "a right",
+                   "T": "a security with warrants", "U": "a unit", "V": "a when-issued security", "W": "a warrant",
+                   "Z": "a security"}
+_ciks_held = {"at": 0.0, "map": None}
+
+
+def _ciks() -> dict:
+    """The SEC's ticker -> company map, read at most hourly in this process; {} when unread."""
+    if _ciks_held["map"] is None or time.time() - _ciks_held["at"] > 3600:
+        try:
+            from api.services.fundamentals_pit import sec_client
+            _ciks_held.update(at=time.time(), map=sec_client.company_tickers())
+        except Exception:  # noqa: BLE001
+            return _ciks_held["map"] or {}
+    return _ciks_held["map"] or {}
+
+
+def security_of(sym: str, ciks=None) -> tuple[str, str] | None:
+    """(the company's symbol, what `sym` is) where `sym` is a company's note, preferred, unit or warrant
+    (`_without_securities`'s test, alone); None otherwise. NEWTG -> ("NEWT", "a note")."""
+    s = (sym or "").strip().upper()
+    if len(s) != 5 or s[4] not in _SECURITY_LETTERS:
+        return None
+    ciks = _ciks() if ciks is None else ciks
+    base = s[:4]
+    if ciks.get(s) is not None and ciks.get(s) == ciks.get(base):
+        return base, _SECURITY_KINDS[s[4]]
+    return None
+
+
+def _without_securities(syms: set, ciks=None) -> set:
+    """`syms` less the notes, preferreds, units and warrants the vendor lists as common stock: a five-letter
+    symbol whose first four are a listed company's, with a security's fifth letter, filed by the same
+    company at the SEC. NewtekOne (2026-12-15) showed four tables beside its own, for NEWTG, NEWTH, NEWTI
+    (notes) and NEWTO (a preferred), their figures not even NEWT's; GOOGM and GOOGN are Alphabet's notes.
+    Measured over the universe: 53, every one the same company as its four letters."""
+    ciks = _ciks() if ciks is None else ciks       # {} unread: the letters alone do not decide
+    out = set(syms)
+    for s in syms:
+        base = s[:4]
+        if (len(s) == 5 and s[4] in _SECURITY_LETTERS and base in syms
+                and ciks.get(s) is not None and ciks.get(s) == ciks.get(base)):
+            out.discard(s)
+    return out
 
 
 def listed_company(sym: str) -> bool | None:
