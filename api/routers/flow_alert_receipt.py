@@ -616,9 +616,13 @@ def _esc(v) -> str:
 #: colour in tokens.css and that rail tells you to come here; invent one here
 #: and it tells you it is not the house's.
 #:
-#: ⚠️ `_SIDE_INK` IS DELIBERATELY NOT IN THAT SET. The five side inks are tuned
-#: for colour-vision deficiency against each other (see their own note) and are
-#: this page's alone; the house green and red are a different decision.
+#: ⚠️ `_SIDE_INK` IS DELIBERATELY NOT IN THAT SET, and since 2026-12-14 neither
+#: are its two siblings, `_SIDE_INK_PUT` and `_DIR_INK`. All three are the SAME
+#: five values re-dealt -- tuned for colour-vision deficiency against each other
+#: (see their own note) and this page's alone; the house green and red are a
+#: different decision. ⛔ Because they are one palette in three arrangements,
+#: adding a sixth colour to any of them breaks the measured contrast steps in
+#: all three. Re-run the dataviz validator, do not eyeball it.
 _CSS = """
 *{box-sizing:border-box}
 body{margin:0;background:#0f1012;color:#ededed;
@@ -640,11 +644,16 @@ h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
    ⛔⛔ IT WEARS THE BRAND PAIR, NOT THE SIDE PALETTE, AND THE DIFFERENCE IS THE
    WHOLE POINT. `--ut-green-bright` / `--ut-red-bright` are what the site paints
    up and down with everywhere else. The chart below spends a DIFFERENT green
-   and red (`.b.up` / `.b.down`, from `_SIDE_INK`) on a bucket's AA-versus-BB
-   lean, and those two are CVD-tuned and must not be borrowed up here: if the
+   and red (`.b.up` / `.b.down`, from `_DIR_INK`) on a bucket's lean, and those
+   two are CVD-tuned and must not be borrowed up here: if the
    chip wore them, a red pill on a SOLD put would be claiming the same thing the
    chart's red claims, which is the opposite of what that trade is. Two roles,
    two inks, on purpose. Re-pointing either at the other re-opens that.
+   ⛔⛔ THE 2026-12-14 INVERSION MAKES THIS SHARPER, NOT MOOT. The chart's red now
+   means BEARISH outright, so the gap between it and a chip whose red means only
+   "this contract is a put" is the whole distance between an instrument and a
+   direction: the chip is red on every put, bought or sold, while the bar is red
+   only when the money leaned bearish. One is a noun, the other a verb.
    ⛔ THE WORD STAYS INSIDE THE PILL for the same reason -- the hue restates
    CALL or PUT rather than asserting a direction. Do not shorten it to "C"/"P".
    ⚠️ The FILL is a grouping surface, not an identifier, so its own contrast is
@@ -706,9 +715,12 @@ h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
    its own cue -- the printed figure above it -- rather than spending the one
    place on this chart where colour now means a direction. Reorder these and the
    busiest quarter hour of the session silently loses its side.
-   ⛔ These are the ladder's OUTER rungs, AA and BB, and must stay that pair:
-   `_bucket_lean` counts nothing else, so borrowing the inner greens here would
-   paint a bar a colour whose legend entry it does not belong to. */
+   ⚰️ THESE WERE "the ladder's OUTER rungs, AA and BB" UNTIL 2026-12-14. They are
+   now DIRECTIONS -- `up` is bullish and `down` is bearish, whichever side of the
+   quote produced them on this contract (`_bucket_lean` reads call/put). The two
+   values are unchanged, and `_DIR_INK` is their Python copy; keep the pair in
+   step with it. ⛔ Still the BRIGHT members of each pair, never the deep ones:
+   at 2px wide against #111214 a bar needs the lighter ink to read at all. */
 .chart .b.up i{background:#74ead0}
 .chart .b.down i{background:#ff8b78}
 .chart .b em{font-style:normal;font-size:9.5px;color:#f8f7f3;text-align:center;
@@ -902,6 +914,35 @@ def _render_head(s: str, cp: str, k: str, x: str, d: str) -> str:
 _SIDE_INK = {"AA": "#74ead0", "A": "#0f7a5a", "MID": "#8a8c93",
              "B": "#b84a40", "BB": "#ff8b78"}
 
+#: The same five inks, re-dealt for a PUT (owner's ruling, 2026-12-14).
+#:
+#: ⛔⛔ A HUE SWAP, NEVER A NEW PALETTE, AND THAT IS WHAT KEEPS THE CVD WORK
+#: VALID. Every pair above is reused whole: the ask side takes the red pair on a
+#: put and the bid side takes the green pair, with the OUTER rung (AA/BB) still
+#: the bright member and the INNER one (A/B) still the deep member. So the two
+#: deltas the validator measured -- 34.6 across the bright/deep green pair and
+#: 20.6 across the red -- are not recomputed, only reassigned, and every rung
+#: still clears 3:1 on this surface. Invent a sixth colour here and that stops
+#: being true; re-run the dataviz validator before you do.
+#:
+#: ⛔ THE WORD DOES NOT SWAP WITH THE COLOUR. `_SIDE_WORD` still says "at the
+#: ask" on a put wearing red, because that is literally where the print hit the
+#: quote. The chip carries the direction, the word carries the fact, and a
+#: reader who reads the two together gets the inversion for free.
+_SIDE_INK_PUT = {"AA": "#ff8b78", "A": "#b84a40", "MID": "#8a8c93",
+                 "B": "#0f7a5a", "BB": "#74ead0"}
+
+#: The two directional bar inks, by lean. ⛔ `.b.up` / `.b.down` in `_CSS` are
+#: these, and a bar's class is a DIRECTION now, not a rung -- so a put's red bar
+#: and a put's red chip are finally the same claim.
+_DIR_INK = {"up": "#74ead0", "down": "#ff8b78"}
+
+
+def _side_ink(side: Optional[str], call: bool) -> str:
+    """The chip ink for one rung on this contract, direction-aware."""
+    table = _SIDE_INK if call else _SIDE_INK_PUT
+    return table.get(side or "", "#5f6066")
+
 #: ⚠️ The deep green and deep red clear 3:1 as a SWATCH and not 4.5:1 as 11px
 #: TEXT, so a side is named in a text ink with a colour chip beside it. Text
 #: wears text tokens; the chip carries the identity.
@@ -911,7 +952,7 @@ _SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
               "B": "at the bid", "BB": "below the bid"}
 
 
-def _render_prints(clusters: list) -> str:
+def _render_prints(clusters: list, cp: str = "C") -> str:
     """One row per ORDER, biggest first, not one row per tape print.
 
     ⛔ THE COUNT BADGE IS LOAD-BEARING. A row reading 3,999 at 9.56 that was
@@ -931,6 +972,7 @@ def _render_prints(clusters: list) -> str:
     9.65", not two.
     """
     rows = []
+    call = _is_call(cp)
     for c in clusters:
         ts = c.get("ts_ns") or 0
         try:
@@ -947,7 +989,7 @@ def _render_prints(clusters: list) -> str:
         # word here would tell a reader those two silences apart when they are
         # not. How many rows were priced is said once, in the footnote.
         if side:
-            cell = (f"<span class='sd'><i style='background:{_SIDE_INK.get(side, '#5f6066')}'></i>"
+            cell = (f"<span class='sd'><i style='background:{_side_ink(side, call)}'></i>"
                     f"<span>{_esc(_SIDE_WORD.get(side, side))}</span></span>")
         else:
             cell = "<span class='s-none'>-</span>"
@@ -960,7 +1002,7 @@ def _render_prints(clusters: list) -> str:
         else:
             size_extra = ""
 
-        ink = _SIDE_INK.get(side, "#383b41")
+        ink = _side_ink(side, call) if side else "#383b41"
         rows.append(
             "<tr>"
             f"<td class='when' style='border-left-color:{ink}'>"
@@ -984,15 +1026,17 @@ def _render_prints(clusters: list) -> str:
 # ambiguous share.
 #
 # ⛔ THE OWNER'S REASON WAS "we do not need both", AND IT IS THE RIGHT CALL. On
-# the same page the session chart now leans each bucket by that very AA-versus-BB
-# comparison, so the ladder restated the one fact the chart had just made, in a
-# second visual grammar, directly under it.
+# the same page the session chart leans each bucket by that same comparison, so
+# the ladder restated the one fact the chart had just made, in a second visual
+# grammar, directly under it. ⚠️ Since 2026-12-14 the chart's comparison is the
+# WHOLE ask side against the WHOLE bid side, read through call/put, which is
+# wider than the AA-versus-BB pair the ladder drew -- so the ladder is further
+# from recoverable from the chart than it was, and is still not coming back.
 #
 # ⭐ WHAT SURVIVED IT, SO NOBODY RE-ADDS IT TO RECOVER THESE. The rung-to-words
 # mapping is `_SIDE_WORD`, which the Side COLUMN still renders; how much of the
 # tape carries a side at all is the coverage sentence in `_render_order_note`;
-# and the "only AA and BB mean a direction" caveat is in the session chart's own
-# footnote. `side_summary` is untouched and `/api/alert-receipt` still answers
+# and the chart's own footnote names how much premium leans nothing at all. `side_summary` is untouched and `/api/alert-receipt` still answers
 # with `sides`, so a caller that wants the five-rung split still has it -- this
 # was a PAGE decision, not a data one.
 #
@@ -1015,9 +1059,8 @@ def _render_band(sm: dict, oi: Optional[dict] = None,
     it ever disagreed, neither would mean anything.
 
     ⛔⛔ AND THIS IS NOT THE CHART'S GREEN AND RED. The chart below spends
-    `_SIDE_INK` on a bucket's AA-versus-BB lean, which is a claim about which
-    side of the quote the premium hit. This is a claim about what the contract
-    IS. A reader meets both on one page, so the two tiers are kept apart by
+    `_DIR_INK` on a bucket's lean, which since 2026-12-14 is a claim about which
+    WAY the premium leaned. This is a claim about what the contract IS. A reader meets both on one page, so the two tiers are kept apart by
     hue: brand pair up here, side palette down there. Re-point either at the
     other and a $3.37M call headline starts asserting the flow was bought.
 
@@ -1093,33 +1136,78 @@ def _render_band(sm: dict, oi: Optional[dict] = None,
             f"<div class='stats'>{''.join(cells)}</div></div>")
 
 
-def _bucket_lean(b: dict) -> str:
-    """"up" / "down" / "" for one bucket, from its own sided premium.
+#: Which half of the quote a rung belongs to. MID is on neither, by name.
+_SIDE_HALF = {"AA": "ask", "A": "ask", "MID": None, "B": "bid", "BB": "bid"}
 
-    ⛔ AA AND BB ONLY, THE SAME ARITHMETIC AS THE LADDER. A print at the ask is
-    not automatically a buy and one at the bid is not automatically a sell, so A,
-    B and MID premium is counted into NEITHER direction -- a bucket that is all
-    at-the-ask leans nothing and draws grey. Folding A in would make almost every
-    bar green and the colour would stop meaning anything.
 
-    ⛔ AND A TIE IS GREY, NOT A COIN FLIP. Equal AA and BB in a quarter hour is
-    two-sided trade, which is a real and reportable state; picking one of them
-    because the float comparison fell that way would invent a lean.
+def _lean_of(half: Optional[str], call: bool) -> str:
+    """"up" / "down" / "" -- a half of the quote read as the ALERT reads it.
+
+    ⛔⛔ THE PUT INVERSION IS THE WHOLE POINT, and it is the owner's ruling of
+    2026-12-14 on the CRM $165 PUT: ask-side money on a PUT is BEARISH and draws
+    red, ask-side money on a CALL is bullish and draws green. The chart exists to
+    back the alert up, and the alert's own verdict on a put bought at the offer
+    is bearish -- a page that painted the same tape green would contradict the
+    card a reader tapped through from.
     """
-    by = b.get("by_side") or {}
-    try:
-        up = float(by.get("AA") or 0.0)
-        down = float(by.get("BB") or 0.0)
-    except (TypeError, ValueError):
-        return ""
-    if up > down:
-        return "up"
-    if down > up:
-        return "down"
+    if half == "ask":
+        return "up" if call else "down"
+    if half == "bid":
+        return "down" if call else "up"
     return ""
 
 
-def _render_session_chart(buckets: list) -> str:
+def _bucket_lean(b: dict, call: bool = True) -> str:
+    """"up" / "down" / "" for one bucket, from its own sided premium.
+
+    ⛔⛔ THE WHOLE ASK SIDE IS ONE THING: AA AND A TOGETHER, B AND BB TOGETHER.
+    Owner's ruling, 2026-12-14, in his own words -- "if there is sweep on the ask
+    or above ask or block can mix with sweeps on the ask side". A fill's TYPE
+    does not decide which side of the quote it is on, and neither does the
+    difference between hitting the offer and paying through it.
+
+    ⚰️ THIS COUNTED AA AND BB ONLY UNTIL 2026-12-14, and the measured session is
+    what overturned it. On the CRM $165 PUT of that morning the single biggest
+    order of the day -- 61 fills, 3,669 lots, $2.73M, 96% of the session's
+    premium -- printed AT the ask, so it scored `A`, so the one bar that mattered
+    drew GREY on a page whose entire subject was that order. That is not the rule
+    being conservative, it is the rule being wrong about what an aggressive buyer
+    looks like: lifting the offer prints AT the ask, and `AA` needs a stale or
+    crossed quote. The old rule painted the rare accident and ignored the trade.
+
+    ⛔ THE HOUSE AA/BB RULE IS NOT REPEALED, IT IS SCOPED. `classify_side` and
+    `side_summary` still grade direction on AA and BB alone, because GRADING is a
+    claim about whether we called a trade right and at-the-bid is genuinely not
+    always a sell. This is the other question -- which way the money leaned, as
+    the card already answers it -- and the card has always built its own verdict
+    on ask-side volume. Two questions, two rules; do not collapse them back.
+
+    ⛔ AND A TIE IS GREY, NOT A COIN FLIP. Equal ask-side and bid-side premium in
+    a quarter hour is two-sided trade, which is a real and reportable state;
+    picking one because the float comparison fell that way would invent a lean.
+    """
+    by = b.get("by_side") or {}
+    ask = bid = 0.0
+    for code, prem in by.items():
+        half = _SIDE_HALF.get(code)
+        if half is None:
+            continue
+        try:
+            v = float(prem or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if half == "ask":
+            ask += v
+        else:
+            bid += v
+    if ask > bid:
+        return _lean_of("ask", call)
+    if bid > ask:
+        return _lean_of("bid", call)
+    return ""
+
+
+def _render_session_chart(buckets: list, cp: str = "C") -> str:
     """Premium per quarter hour, across the whole session, leaning by side.
 
     ⛔⛔ THIS IS THE ONE THING THE TABLE CANNOT SAY. On the measured 4 Dec 2026
@@ -1130,18 +1218,20 @@ def _render_session_chart(buckets: list) -> str:
 
     ⚰️ THE BARS USED TO CARRY NO HUE AT ALL, on the argument that painting one
     invites reading a time bucket as a direction. The owner overruled that on
-    2026-12-11 and asked for the lean, so the rule became narrower rather than
-    absent: a bar is coloured ONLY by AA-versus-BB premium inside that bucket
-    (`_bucket_lean`), which is the same pair the ladder is willing to call a
-    direction, and a bar with no sided premium of its own stays grey.
+    2026-12-11 and asked for the lean. ⚰️ The rule it became -- AA versus BB only
+    -- was overruled in turn on 2026-12-14, because it painted grey over the one
+    order the page existed to show. A bar now leans by ASK-SIDE versus BID-SIDE
+    premium inside that bucket, read through call/put (`_bucket_lean`), so the
+    colour means what the alert means. A bar with no leaning premium of its own
+    stays grey.
 
-    ⛔⛔ SO MOST BARS ARE GREY ON MOST SESSIONS, AND THAT IS CORRECT, NOT A GAP.
-    A print carries a side only after a consolidated-NBBO lookup, those cost a
-    vendor call each, and `SIDE_LOOKUP_CAP` spends 120 of them on the biggest
-    prints by premium -- which cluster in the busy buckets by construction. On
-    the FREE tier nothing is sided at all and the whole chart is grey. The
-    footnote says how much of the premium is actually coloured; without it a
-    reader would take a grey bar for "balanced" when it means "not priced".
+    ⛔⛔ GREY IS STILL A REAL AND COMMON ANSWER, AND NOT A GAP. A print carries a
+    side only after a consolidated-NBBO lookup, those cost a vendor call each,
+    and `SIDE_LOOKUP_CAP` spends 120 of them on the biggest prints by premium --
+    which cluster in the busy buckets by construction. On the FREE tier nothing
+    is sided at all and the whole chart is grey. MID premium leans nothing on any
+    tier. The footnote says how much of the premium is actually coloured; without
+    it a reader would take a grey bar for "balanced" when it means "not priced".
 
     ⚠️ The peak's value is the only direct label, and the scale beside the chart
     is what gives every other bar a number. A figure on each of 35 bars is
@@ -1154,6 +1244,7 @@ def _render_session_chart(buckets: list) -> str:
     peak = max((float(b.get("premium") or 0.0) for b in rows), default=0.0)
     if peak <= 0:
         return ""
+    call = _is_call(cp)
     bars = []
     for b in rows:
         v = float(b.get("premium") or 0.0)
@@ -1161,7 +1252,7 @@ def _render_session_chart(buckets: list) -> str:
         # A floor of 2px: a bucket that traded something must not render as
         # nothing, or a quiet hour and a dead one look identical.
         px = max(2, round(v / peak * 117)) if v > 0 else 1
-        lean = _bucket_lean(b)
+        lean = _bucket_lean(b, call)
         # ⛔ THE LEAN IS A CLASS, NEVER AN INLINE COLOUR. The stylesheet owns
         # every bar ink, which is what lets one rail read `_CSS` and know what
         # the chart can possibly paint -- a `style='background:…'` here would be
@@ -1169,7 +1260,13 @@ def _render_session_chart(buckets: list) -> str:
         klass = " ".join(x for x in ("b", "pk" if hit else "", lean) if x)
         money = _esc(_fmt_money(v))
         label = _esc(b.get("label"))
-        word = {"up": " above the ask", "down": " below the bid"}.get(lean, "")
+        # ⛔ THE HOVER NAMES THE DIRECTION IN WORDS, never colour alone, and it
+        # names the SIDE OF THE QUOTE with it -- "bearish" on its own hides the
+        # fact the colour was derived from, and a reader who disagrees with the
+        # put inversion can still see what the tape did.
+        half = "ask" if _lean_of("ask", call) == lean else "bid"
+        word = {"up": f" {half} side, bullish",
+                "down": f" {half} side, bearish"}.get(lean, "")
         bars.append(
             f"<span class='{klass}' title='{label} {money}{word}'>"
             f"<em>{money if hit else ''}</em>"
@@ -1187,14 +1284,25 @@ def _render_session_chart(buckets: list) -> str:
         top = max(rows, key=lambda b: float(b.get("premium") or 0.0))
         share = (f" The busiest quarter hour, {_esc(top.get('label'))}, carries "
                  f"{peak / total * 100:.0f}% of the session's premium on its own.")
-    sided = sum(float(v or 0.0)
-                for b in rows for v in (b.get("by_side") or {}).values())
-    if sided > 0 and total > 0:
-        note = (f"<p class='note'>Green leans above the ask, red below the bid, "
-                f"counted per bucket. Grey is premium with no side: "
-                f"{(total - sided) / total * 100:.0f}% of this session, either "
+    # ⛔⛔ WHAT COUNTS AS GREY HERE MUST BE WHAT `_bucket_lean` PAINTS GREY, and
+    # for two days it was not. This summed all five rungs, so a session whose
+    # every print was priced read "Grey is premium with no side: 0%" directly
+    # under a chart that was almost entirely grey -- the paragraph and the
+    # picture each describing a different definition of the same colour, on the
+    # same page. Grey is premium that LEANS NOTHING: unpriced, or MID.
+    leaning = sum(float(v or 0.0)
+                  for b in rows
+                  for code, v in (b.get("by_side") or {}).items()
+                  if _SIDE_HALF.get(code) is not None)
+    if leaning > 0 and total > 0:
+        bull, bear = ("ask", "bid") if call else ("bid", "ask")
+        note = (f"<p class='note'>Green is bullish premium, red bearish, counted "
+                f"per bucket: on a {'call' if call else 'put'} the "
+                f"{bull} side leans bullish and the {bear} side bearish. "
+                f"Grey is premium that leans neither way: "
+                f"{(total - leaning) / total * 100:.0f}% of this session, either "
                 f"because the print was not priced against the quote or because "
-                f"it landed at the quote, which is not a direction.</p>")
+                f"it struck between the two, which is not a direction.</p>")
     else:
         note = ("<p class='note'>The bars carry no side here. Pricing a print "
                 "against the consolidated quote is a paid read, so an unsigned "
@@ -1323,7 +1431,7 @@ def alert_receipt_page(request: Request,
     parts = [head, _render_band(sm, r.get("prior_oi"), cp1)]
 
     # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
-    parts.append(_render_session_chart(r.get("buckets") or []))
+    parts.append(_render_session_chart(r.get("buckets") or [], cp1))
 
     if paid:
         ranked = _order_prints(clusters, order)
@@ -1332,7 +1440,7 @@ def alert_receipt_page(request: Request,
                   if limit is not None and len(ranked) > len(shown)
                   else f"All {len(ranked):,} orders")
         parts.append(f"<div class='sec'><h2>{_esc(head_n)}</h2></div>")
-        parts.append(_render_prints(shown))
+        parts.append(_render_prints(shown, cp1))
         parts.append(_render_order_note(r, order, s, cp1, k, x, d, t,
                                         shown=len(shown), total=len(ranked),
                                         limit=limit))
