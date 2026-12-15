@@ -175,7 +175,7 @@ def _write(sym: str, night: int, rows: dict, checked: float) -> None:
         try:
             c.execute(_LOG_DDL)
             c.executemany("INSERT OR IGNORE INTO night_fill_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                          [(night, sym, tf, b["t"], *bars_sqlite.stored_image(b), now)     # as put_bars stores it
+                          [(night, sym, tf, b["t"], b["o"], b["h"], b["l"], b["c"], int(b["v"]), now)
                            for tf, bars in rows.items() for b in bars])
             c.commit()
             bars_sqlite._committed(c)

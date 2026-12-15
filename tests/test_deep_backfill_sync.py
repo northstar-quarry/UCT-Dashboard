@@ -1,26 +1,21 @@
-"""A deep intraday pan: the store's rows at once, the depth fetched in the background, then served whole.
+"""Deep intraday pan-backfill must be served SYNCHRONOUSLY.
 
 When the user pans into deep history the chart re-requests with a deep bar
 count (>= _DEEP_REQUEST_THRESHOLD). The partial-cache branch used to serve
 the stale shallow payload and defer the real fetch to a background thread —
-the pan visibly loaded nothing (the client treated the non-delta response as
-authoritative and did not re-poll for up to 30s; a TF switch resets depth
-and the user never saw the data). Observed 2026-07-02: "intraday won't
-load more than 1 day." The first fix fetched the depth SYNCHRONOUSLY on the
-request thread (up to `_DEEP_DEADLINE_SECONDS`).
+the pan visibly loaded nothing (the client treats the non-delta response as
+authoritative and doesn't re-poll for up to 30s; a TF switch resets depth
+and the user never sees the data). Observed 2026-07-02: "intraday won't
+load more than 1 day."
 
-⭐ #5257 (2026-12-14) ENDED THE WAIT ON PURPOSE: pre-market deep pans took 2.3-5.0 s (`deep-deadline`). The depth job
-now runs in the background (`bars_fetch._kick_deep_depth`) and the answer is the store's rows at once, flagged
-`filling` (Retry-After 3, never memory-cached), which the client re-asks (`_armFillRetry`) and never commits as the
-whole series; the job persists the depth and marks the history complete, so the re-ask is served whole. The 2026-07-02
-failure stays closed by `filling`, not by waiting. These two rails assumed the wait (a synchronous fetch, a complete
-history right after the first ask) and went red when #5257 merged: they now pin the new contract.
-D/W/M keep the background path (their dwell-warm is proactive and invisible; blocking those requests would stall every
-chart open for seconds).
+The fix mirrors the cold-stale precedent: an explicit deep request on an
+intraday TF is a user-initiated ask for depth — fetch it synchronously and
+return the full set. D/W/M keep the background path (their dwell-warm is
+proactive and invisible; blocking those requests would stall every chart
+open for seconds).
 """
 import datetime as _dt
 import json
-import threading
 import time
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -50,9 +45,7 @@ def fresh_state(tmp_path, monkeypatch):
     except Exception:
         pass
     bars_fetch._inflight.clear()
-    bars_fetch._deep_jobs.clear()            # (#5257) one test's depth job never answers another's
     yield
-    bars_fetch._deep_jobs.clear()
     bars_sqlite.bump_db_epoch()
 
 
@@ -80,40 +73,23 @@ def _body(resp):
     return json.loads(resp.body)
 
 
-def _deep_job(ticker, tf, bars):
-    """The pan's background depth job (`bars_fetch._kick_deep_depth`): its done-Event."""
-    return bars_fetch._deep_jobs[(ticker, tf, bars_fetch._depth_tier(bars))][0]
-
-
-def test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched(fresh_state):
+def test_deep_intraday_partial_request_returns_full_depth_synchronously(fresh_state):
     _seed_shallow_intraday("MSTR", "5", 600)
-    release = threading.Event()
-
-    def provider(*_a, **_k):                     # the provider answers only when the test lets it
-        assert release.wait(10)
-        return _deep_set(5000)
-
-    with patch.object(bars_fetch, "_fetch_intraday", side_effect=provider) as mf:
-        first = bars_fetch._get_bars_inner("MSTR", "5", 26000)
-        body = _body(first)
-        # the request never waited for the provider: the store's rows, flagged `filling`, re-asked by the client
-        assert body.get("filling") is True and first.headers.get("Retry-After") == "3"
-        assert len(body["bars"]) == 600
-        assert first.headers.get("Cache-Control") == "no-store"
-        release.set()
-        assert _deep_job("MSTR", "5", 26000).wait(10), "the depth job did not finish"
-        assert mf.called, "the deep pan did not start the depth fetch"
-        # the re-ask: the depth the job persisted, served whole
-        again = _body(bars_fetch._get_bars_inner("MSTR", "5", 26000))
-    assert not again.get("filling")
-    assert len(again["bars"]) >= 4000, f"the re-ask returned only {len(again['bars'])} bars"
+    deep = _deep_set(5000)
+    with patch.object(bars_fetch, "_fetch_intraday", return_value=deep) as mf:
+        resp = bars_fetch._get_bars_inner("MSTR", "5", 26000)
+    assert mf.called, "deep intraday request did not trigger a synchronous fetch"
+    body = _body(resp)
+    # The pan response itself must carry the deep history, not the stale 600.
+    assert len(body["bars"]) >= 4000, (
+        f"deep request returned only {len(body['bars'])} bars — stale shallow payload"
+    )
 
 
-def test_a_deep_intraday_pans_depth_job_marks_the_history_complete(fresh_state):
+def test_deep_intraday_marks_history_complete(fresh_state):
     _seed_shallow_intraday("MSTR", "5", 600)
     with patch.object(bars_fetch, "_fetch_intraday", return_value=_deep_set(5000)):
         bars_fetch._get_bars_inner("MSTR", "5", 26000)
-        assert _deep_job("MSTR", "5", 26000).wait(10), "the depth job did not finish"
     # Marker set → the next poll for 26000 bars serves SQLite directly
     # instead of re-running the full fetch forever.
     assert bars_fetch._history_complete("MSTR", "5")
