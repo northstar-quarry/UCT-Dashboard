@@ -914,6 +914,13 @@ def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
                 if p["key"] in keys or (p.get("label") and p["label"].strip().lower() in labels):
                     continue
                 out.append(f"the {kind} `{p.get('label') or p['key']}`")
+        # ⭐⭐ (2026-12-15, set d breadth-D001: 16 of 16 gradings) AND THE DATA IT READS: "add the fed funds rate" rewrote the
+        # served `ECON:UST10Y2Y` to an id the chart reads as company filings, so the whole build was refused. A read the
+        # member's words never took away stays (a new read beside it is the edit).
+        now_data = set(declared_data(source))
+        for d in declared_data(prior_source):
+            if d not in now_data:
+                out.append(f"the data read `{d}` (keep its id exactly; the chart already serves it)")
         return out
     except Exception:                                   # noqa: BLE001
         return []
