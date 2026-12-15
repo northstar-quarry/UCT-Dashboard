@@ -62,8 +62,15 @@ def _seed(sym, daily=None, spoil=None, stored_from=None):
     return daily
 
 
+def _quiet(sym):
+    """The post-close pass's QUIET proof (ffseed_intraday.quiet_day): the day of a symbol's last trade, when its daily ends
+    before the session (the D pack holds a series that ENDED only on that proof, as in production)."""
+    last = bs.get_last_ts(sym, "D")
+    return date(last // 10000, last // 100 % 100, last % 100) if last and last < WED_YMD else None
+
+
 def _pack(syms):
-    data, _s = ffseed.build_tf("D", list(syms), WED, BUILD, comp="raw")
+    data, _s = ffseed.build_tf("D", list(syms), WED, BUILD, comp="raw", quiet=_quiet)
     return data
 
 
