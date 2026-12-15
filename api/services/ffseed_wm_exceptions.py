@@ -17,7 +17,8 @@ IS what the server answers, for every completed period, by construction:
 A ticker with no exception carries its newest completed bar (so it is named). The packs are not `whole` (an older client
 refuses them), and their `series_from` is the `history_rev` bars-api stated for those rows: the device's copy carries it,
 so the first answer of another history replaces the copy (barStore reducer `histRose`). A device uses them only with a D
-copy of the SAME build (resample.composeServed).
+copy of the SAME build (resample.composeServed), so a main build published again (ffseed_preopen) publishes these again in
+the same turn (`ffseed_preopen.wm_now`).
 
 AFTER THE BUILD IS PUBLISHED AND MARKED DONE (ffseed `wm_step`): no pack, no manifest and no marker ever waits for these, and a
 restart meanwhile costs only these. The manifest is then published again with W and M added. Off: FFSEED_WM=0; the whole
@@ -37,7 +38,15 @@ import numpy as np
 from api.services import ffseed, ffseed_format as fmt
 
 log = logging.getLogger(__name__)
-MAX_ROWS = 400                    # a ticker with more exceptions than this is left to the server
+# ⭐ (2026-12-15) EVERY EXCEPTION A TICKER HAS, up to the pack's own depth (ffseed.DEFAULT_DEPTH). It was 400 ("a ticker with
+# more is left to the server"), a size choice and no part of the proof: daily + the shipped bars is the server's answer
+# whatever their number. It left out every ticker whose served weeks differ from its daily's in more than 400 places (a
+# long series whose old weeks are the vendor's own values): build 20261212T2131Z, W `too-many` 526 of 12,834 tickers against
+# M 18, and on build 20261215T0754Z 218 of the 3,579 tickers of the main D pack had an M pack row and none in W (PAA,
+# TRMD, GBCI ...). The ticker sweep of 2026-12-15 then read every such W chart from the server (`missing`).
+MAX_ROWS = 60_000
+#: tickers named per refusal in the build's log line (the counts alone cannot say which ticker a chart misses)
+NAMED = 12
 SPLIT_TOL = 0.02                  # a split ticker's two stores agree: every price within this of the other's
 DAY = 86400
 
@@ -137,7 +146,7 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     from api.services.massive import to_polygon_symbol
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
-    stats = {tf: {"tickers": 0, "bars": 0, "why": {}} for tf in pbs}
+    stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}} for tf in pbs}
     for data in dailies():
         tr = fmt.read_trailer(data)
         for sym in sorted(fmt.whole_symbols(tr)):
@@ -158,6 +167,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                     except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out
                         why = f"error-{type(e).__name__}"
                 st["why"][why] = st["why"].get(why, 0) + 1
+                if why != "ok" and len(st["named"].setdefault(why, [])) < NAMED:
+                    st["named"][why].append(sym)
     return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
 
 
@@ -175,8 +186,9 @@ def after_publish(m: dict, dailies: Callable[[], List[bytes]]) -> dict:
             return m                                       # (it has said why)
         entries = {}
         for tf, (data, st) in build(m, dailies, tails, splits).items():
-            log.warning("[ffseed-wm] tf=%s %d of %d tickers, %d bars, %d bytes %s", tf, st["symbols"], st["tickers"],
-                        st["bars"], len(data), json.dumps(st["why"], sort_keys=True))
+            log.warning("[ffseed-wm] tf=%s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, st["symbols"],
+                        st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
+                        json.dumps(st["named"], sort_keys=True))
             if not st["symbols"]:
                 return m
             key = f"{ffseed.PREFIX}/{m['build']}/{tf}.ffs"

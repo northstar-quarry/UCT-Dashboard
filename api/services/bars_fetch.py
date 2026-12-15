@@ -1378,7 +1378,8 @@ DERIVE_ENV = "BARS_DERIVE_FROM_BASE"
 DERIVE_TOP = 20
 #: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
 DERIVE_TALLY_KEYS = 50_000
-_DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid")
+_DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid",
+                  "spike_base", "thin_widen", "thin_narrow")
 _DERIVE_TFS = ("15", "30", "60")
 _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
@@ -1655,15 +1656,145 @@ def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, ins
     return True
 
 
+# ── THE BASE MUST BE TRUSTWORTHY FOR ITS BUCKET (2026-12-15): the rule never imports a bad print ──────────────────────────
+# WHY. bars-api's first `[derive-backfill] (dry)` (2026-12-15 06:19Z, tickers A..ABNB, 400 days): 208,507 rows would
+# change, and its largest changes CUT BOTH WAYS. REMOVALS, the rule's point (a native bar's print its own base never
+# had): ABM 60m 2026-06-05 06:00 ET high 46.07 -> 40.52, AAOZ 15m 11-06 10:00 high 39.735 -> 35.17, AAOG 15m 11-09 07:45
+# low 0.36 -> 0.3914. IMPORTS, the opposite: AAON 15m 2026-05-07 07:15 [110, 120, 110, 120, 3718] -> [110, 143, 110,
+# 120, 109474], AAON 60m 09-22 08:00 high 78.034 -> 93.81, ABG 15m / 30m / 60m 07-29 16:00 low 248.26 -> 213.33, AAOI
+# 60m 02-20 06:00 high 46.9 -> 53.12: thin EXTENDED-HOURS buckets where a stored 5m (or 15m) carries a stray print the
+# native bar did not. Nothing judged the base: the spike repair reaches HISTORY_DAYS back and flags a wick beyond a
+# bar's own BODY, so a one-print 5m (o = h = l = c = the print) passes it.
+# THE GUARD (`_derive_guard`), on an EXTENDED-HOURS bucket only (`_derive_eth`: it starts before the regular open or
+# from the regular close, or on a day that does not trade; no 15m / 30m / 60m bucket straddles the open or the close).
+# A regular-session bucket follows the rule as before.
+#   (a) `spike_base`: the rebuilt high (low) reaches past the stored bar's and comes from ONE base row that is an
+#       isolated outlier (`_derive_isolated`): past the stored bar's high (low) and every other base row within
+#       DERIVE_NEAR_S of the bucket (its own rows included) by more than the spike repair's flag threshold
+#       (`spike_repair.flag_threshold`: FLAG_RANGE_MULT x those rows' median range, or FLAG_PRICE_PCT of the price).
+#       The base is not trustworthy for that bucket: the stored row stays WHOLE (its volume too: the print's shares
+#       came with it), and a bucket the store does not hold is not inserted from it.
+#   (b) THIN: the stored bar's volume or the rebuilt one's under BARS_DERIVE_THIN_VOL shares (DERIVE_THIN_VOL; 0 = no
+#       bucket is thin). The base never WIDENS the stored range (`thin_widen`: the stored high / low stays), and
+#       narrows it only where the stored extreme is itself an isolated outlier by the same test against the base rows
+#       (`thin_narrow` where it is not: it stays). Open, close and volume follow the rule; a row whose open or close
+#       would then fall outside the range it keeps stays whole.
+# Counted per timeframe beside the rule's other guards (the dry lines' `skipped`, the backfill's); `refused_out` gets
+# each refused row (the backfill's dry line names the largest). `bars_15m_from_5m` (the same 5m -> 15m rule over the
+# last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
+DERIVE_NEAR_S = 3600
+DERIVE_THIN_VOL = 50_000
+DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
+_DERIVE_ET = _ZI("America/New_York")
+
+
+def derive_thin_vol() -> int:
+    """BARS_DERIVE_THIN_VOL (shares, default DERIVE_THIN_VOL): an extended-hours bucket under it is thin."""
+    try:
+        return max(0, int(float(_os.environ.get("BARS_DERIVE_THIN_VOL") or DERIVE_THIN_VOL)))
+    except ValueError:
+        return DERIVE_THIN_VOL
+
+
+def _derive_eth(b0: int) -> bool:
+    """The bucket starting at `b0` is of the extended hours (before the regular open, from its close, or a day that
+    does not trade)."""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(int(b0), _DERIVE_ET)
+    m = d.hour * 60 + d.minute
+    return not cal.is_trading_day(d.date()) or m < cal.RTH_OPEN_MIN or m >= cal.rth_close_min(
+        int(d.strftime("%Y%m%d")))
+
+
+def _derive_near(keys: list, rows: dict, b0: int, end: int) -> list:
+    """The base rows (dicts) within DERIVE_NEAR_S of the bucket [b0, end), its own included. `keys`: `rows`' keys,
+    ascending."""
+    import bisect
+    i, j = bisect.bisect_left(keys, int(b0) - DERIVE_NEAR_S), bisect.bisect_left(keys, int(end) + DERIVE_NEAR_S)
+    return [rows[k] for k in keys[i:j]]
+
+
+def _derive_isolated(x, side: str, rows: list, stored, o, c, *, suspect: bool) -> bool:
+    """`x` (a high: side "h"; a low: "l") is past every row of `rows` and `stored` (a price, or None) by more than the
+    spike repair's flag threshold over those rows' median range. `suspect`: `x` is one of `rows`' own, and that one row
+    is not judged against itself (a second row reaching it: not isolated)."""
+    import statistics
+    from api.services.spike_repair import flag_threshold
+    others = list(rows)
+    if suspect:
+        for i, b in enumerate(others):
+            if same_price(b[side], x):
+                del others[i]
+                break
+    ref = [float(b[side]) for b in others] + ([float(stored)] if stored is not None else [])
+    if not ref:
+        return False
+    med = statistics.median(float(b["h"]) - float(b["l"]) for b in others) if others else 0.0
+    thr = flag_threshold(med, o, c)
+    return float(x) - max(ref) > thr if side == "h" else min(ref) - float(x) > thr
+
+
+def _derive_guard(tf: str, b0: int, made: dict, r, near: list, counts: dict, refused: list | None = None, *,
+                  narrow: bool = True) -> dict | None:
+    """The rebuilt bucket `made` as it may be written over the stored row `r` (or None: not written), by the guard
+    above; `near`: the base rows within DERIVE_NEAR_S of the bucket (`_derive_near`). Counts why into `counts`,
+    and each refused row into `refused` as (tf, start, the stored (o, h, l, c, v) or None, the rebuilt bar, why).
+    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own)."""
+    if not _derive_eth(b0):
+        return made
+    old = tuple(r[1:6]) if r is not None else None
+
+    def note(why: str) -> None:
+        counts[why] = counts.get(why, 0) + 1
+        if refused is not None:
+            refused.append((str(tf), int(b0), old, dict(made), why))
+    if r is None:
+        o, c = made["o"], made["c"]
+        if (_derive_isolated(made["h"], "h", near, None, o, c, suspect=True)
+                or _derive_isolated(made["l"], "l", near, None, o, c, suspect=True)):
+            return note("spike_base")
+        return made
+    so, sh, sl, sc, sv = (float(x) for x in r[1:6])
+    h, l = float(made["h"]), float(made["l"])
+    wide_h = h > sh and not same_price(h, sh)
+    wide_l = l < sl and not same_price(l, sl)
+    if ((wide_h and _derive_isolated(h, "h", near, sh, so, sc, suspect=True))
+            or (wide_l and _derive_isolated(l, "l", near, sl, so, sc, suspect=True))):
+        return note("spike_base")
+    if min(sv, float(made.get("v") or 0)) >= derive_thin_vol():
+        return made
+    keep_h = wide_h or (narrow and h < sh and not same_price(h, sh)
+                        and not _derive_isolated(sh, "h", near, None, so, sc, suspect=False))
+    keep_l = wide_l or (narrow and l > sl and not same_price(l, sl)
+                        and not _derive_isolated(sl, "l", near, None, so, sc, suspect=False))
+    if not (keep_h or keep_l):
+        return made
+    why = "thin_widen" if wide_h or wide_l else "thin_narrow"
+    out = dict(made)
+    if keep_h:
+        out["h"] = r[2]
+    if keep_l:
+        out["l"] = r[3]
+    top, bottom = max(float(out["o"]), float(out["c"])), min(float(out["o"]), float(out["c"]))
+    if (top > float(out["h"]) and not same_price(top, out["h"])) or (
+            bottom < float(out["l"]) and not same_price(bottom, out["l"])) or not _derived_differs(out, r):
+        return note(why)                         # the stored row stays whole
+    note(why)
+    return out
+
+
 def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int | None = None, insert: bool = True,
-                  whole_hi: int | None = None, now: float | None = None, conn=None, revs_out: dict | None = None):
+                  whole_hi: int | None = None, now: float | None = None, conn=None, revs_out: dict | None = None,
+                  refused_out: list | None = None):
     """READ ONLY. ({tf: [(start, the stored (o, h, l, c, v) or None, the rebuilt bar)]}, {tf: counts}) for "15" / "30" /
     "60": the 15m buckets `fifteen` (keys; a 5m key names its 15m bucket) or every 15m slot in [lo, hi), rebuilt from
     the stored 5m, then the 30m / 60m buckets above them (keys mode) or above every stored 15m in [lo, hi) (span mode),
     rebuilt from the 15m AS THEY WILL STAND. `insert`: a bucket its series lacks inside its stored span is planned too.
     `whole_hi`: only buckets ending by it. ONE read (`_derive_read`) of exactly the rows under the touched buckets
-    (keys mode: those buckets' 5m, their 30m / 60m parents' 15m, the parents themselves), whatever the size (block
-    above). `revs_out`: the 5m / 15m series' revs the plan was read at (the compare-and-set of `_apply_rederive`)."""
+    (keys mode: those buckets' 5m, their 30m / 60m parents' 15m, the parents themselves; an extended-hours bucket's
+    with the base rows within DERIVE_NEAR_S of it, which its guard judges it against), whatever the size (block
+    above). `revs_out`: the 5m / 15m series' revs the plan was read at (the compare-and-set of `_apply_rederive`).
+    `refused_out`: each row the base guard refused (`_derive_guard`)."""
     sym = str(ticker).upper()
     c = conn if conn is not None else _sqlite._conn()
     now = int(now if now is not None else _time.time())
@@ -1676,8 +1807,11 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         q_lo, q_hi = min(cand), max(cand) + 900
         p30 = {_derived_bucket_start("30", q) for q in cand}
         p60 = {_derived_bucket_start("60", q) for q in cand}
-        spans = {"5": _merge_spans((b, b + 900) for b in cand),
-                 "15": _merge_spans([(p, p + 1800) for p in p30] + [(p, _bucket_end("60", p, 3600)) for p in p60]),
+
+        def pad(a: int, b: int) -> tuple:         # an extended-hours bucket's guard reads its neighbours too
+            return (a - DERIVE_NEAR_S, b + DERIVE_NEAR_S) if _derive_eth(a) else (a, b)
+        spans = {"5": _merge_spans(pad(b, b + 900) for b in cand),
+                 "15": _merge_spans([pad(p, p + 1800) for p in p30] + [pad(p, _bucket_end("60", p, 3600)) for p in p60]),
                  "30": _merge_spans((p, p + 1) for p in p30), "60": _merge_spans((p, p + 1) for p in p60)}
     else:
         cand = None
@@ -1690,13 +1824,18 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
                    _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
         # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m
         # to its end, or the bucket would be rebuilt from its first rows only
-        spans = {"5": [[q_lo, -(-q_hi // 900) * 900]], "15": [[p_lo, p_hi]],
+        # (and the base rows within DERIVE_NEAR_S around them: what an extended-hours bucket's guard reads)
+        spans = {"5": [[q_lo - DERIVE_NEAR_S, -(-q_hi // 900) * 900 + DERIVE_NEAR_S]],
+                 "15": [[p_lo - DERIVE_NEAR_S, p_hi + DERIVE_NEAR_S]],
                  **{tf: [[_derived_bucket_start(tf, q_lo), _derived_bucket_start(tf, last) + 1]] for tf in ("30", "60")}}
     got = _derive_read(c, sym, spans)
     if revs_out is not None:
         revs_out.update(got["revs"])
     five, held15 = got["rows"]["5"], got["rows"]["15"]
-    base5 = [_row_bar(r) for t, r in five.items() if _valid_row(r) and (cand is None or t // 900 * 900 in cand)]
+    near5 = {t: _row_bar(r) for t, r in five.items() if _valid_row(r)}
+    keys5 = sorted(near5)
+    end5 = -(-q_hi // 900) * 900
+    base5 = [b for t, b in near5.items() if (q_lo <= t < end5 if cand is None else t // 900 * 900 in cand)]
     made15 = {int(b["t"]): b for b in _resample_derived(_DERIVED_BASE_TF, base5)} if base5 else {}
     first5 = got["first5"] if made15 else None
     span15 = got["span"]["15"]
@@ -1717,12 +1856,16 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if b0 in spiked:
             k15["spike"] += 1                    # the spike repair's own 15m stays
             continue
-        new = _keep_digits(made15[b0], r)
+        new = _derive_guard("15", b0, _keep_digits(made15[b0], r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
+                            refused_out)
+        if new is None:
+            continue                             # the base is not trustworthy for this bucket (block above)
         new15[b0] = new
         changes["15"].append((b0, tuple(r[1:6]) if r is not None else None, new))
         k15["changes"] += 1
     after15 = {t: _row_bar(r) for t, r in held15.items() if _valid_row(r)}
     after15.update(new15)
+    keys15 = sorted(after15)
     src = sorted(cand) if cand is not None else [k for k in after15 if q_lo <= k < q_hi]
     for tf in ("30", "60"):
         k = counts[tf]
@@ -1754,7 +1897,11 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
             r = held.get(b0)
             if not _judge(sym, tf, b0, made[0], r, span, k, insert=insert):
                 continue
-            changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, _keep_digits(made[0], r)))
+            new = _derive_guard(tf, b0, _keep_digits(made[0], r), r, _derive_near(keys15, after15, b0, end), k,
+                                refused_out)
+            if new is None:
+                continue
+            changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, new))
             k["changes"] += 1
     return changes, counts
 
@@ -1799,7 +1946,8 @@ def _derive_tally_reset(now: float) -> None:
                           "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0,
                           "by": {k: {"calls": 0, "ms": 0.0, "max_ms": 0.0} for k in ("hook", "span")},
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
-                          "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid"), 0)
+                          "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid",
+                                                         *DERIVE_GUARD_COUNTS), 0)
                                       for tf in _DERIVE_TFS}})
 
 
