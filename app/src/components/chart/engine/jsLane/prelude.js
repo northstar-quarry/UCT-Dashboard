@@ -1312,6 +1312,9 @@ function __run(IN) {
       out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
       return;
     }
+    // ⭐⭐ (2026-12-14, set d stats_table-D005) a marker returning a colour string ('#26a69a') was read as no mark: it never
+    // fired and nothing refused, so the repair did not know why. Refused by name, as a value marker's object is.
+    if (t === "marker" && typeof val === "string") __refuse("script:output", who + " is a marker: return true on the bars it marks (false or null elsewhere), not a string; it draws in its declared colour, so a second colour is a second marker output");
     out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
     if (t === "arrow") {
       // an up arrow where the value is above 0, a down arrow where below; 0 and na draw none (Pine's plotarrow)
