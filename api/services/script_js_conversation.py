@@ -1053,6 +1053,23 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: the reply's first words when the shipped build stops on the chart's bars (`door_self_verify.stops_on_chart`)
+STOPS_LEAD = "This build does not draw on your chart yet: UCT's check found that it stops on your chart's bars."
+STOPS_INTENT = "Once that is fixed, this is what it draws:"
+
+
+def stops_first(said: str, checked: Optional[str]) -> str:
+    """The reply of a build that stops on the chart: the fact first, the check's own line out of the tail (it is the
+    lead now), and the description after as what the build is meant to draw. Never raises."""
+    try:
+        body = said.replace(checked, "").strip() if checked else said.strip()
+        if not body:
+            return STOPS_LEAD
+        return f"{STOPS_LEAD} {STOPS_INTENT} {body}"
+    except Exception:                                   # noqa: BLE001
+        return said
+
+
 def drawn_line(source: Any) -> str:
     """The door's one sentence of what a program draws, from its declared pane, outputs and drawing calls."""
     outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
@@ -2047,6 +2064,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-15, failure map class 2: "the reply describes a full envelope, markers and oscillator, but the
+            # member's chart draws nothing") a build that STOPS on the chart's bars is said so FIRST, and what follows is
+            # what it is meant to draw, never a picture the member is told they can see
+            if door_self_verify.stops_on_chart(verdict):
+                trace["js"]["stops_first"] = True
+                said = stops_first(said, checked)
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
