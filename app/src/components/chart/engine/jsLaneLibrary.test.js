@@ -183,6 +183,45 @@ describe('levels', () => {
   })
 })
 
+describe('⭐⭐ (2026-12-15) JS capability wave 1: the rest of Pine\'s ta.* a member reaches for, against the Pine door', () => {
+  const one = (body) => pine(body)[0]
+  it('alma, mom, dev, cmo, tsi, swma, cog, range: Pine\'s ta.* as translated', () => {
+    const o = ours({ alma: "bar.ta.alma('close', 9, 0.85, 6)", mom: "bar.ta.mom('close', 10)", dev: "bar.ta.dev('close', 20)",
+      cmo: "bar.ta.cmo('close', 9)", tsi: "bar.ta.tsi('close', 13, 25)", swma: "bar.ta.swma('close')", cog: "bar.ta.cog('close', 10)",
+      range: "bar.ta.range('close', 10)" }, DAILY)
+    sameWhereRef(o.alma, engine(one('plot(ta.alma(close, 9, 0.85, 6))'), DAILY), 'alma')
+    sameWhereRef(o.mom, engine(one('plot(ta.mom(close, 10))'), DAILY), 'mom')
+    sameWhereRef(o.dev, engine(one('plot(ta.dev(close, 20))'), DAILY), 'dev')
+    sameWhereRef(o.cmo, engine(one('plot(ta.cmo(close, 9))'), DAILY), 'cmo')
+    sameWhereRef(o.tsi, engine(one('plot(ta.tsi(close, 13, 25))'), DAILY), 'tsi')
+    sameWhereRef(o.swma, engine(one('plot(ta.swma(close))'), DAILY), 'swma')
+    sameWhereRef(o.cog, engine(one('plot(ta.cog(close, 10))'), DAILY), 'cog')
+    sameWhereRef(o.range, engine(one('plot(ta.range(close, 10))'), DAILY), 'range')
+  })
+  it('rising, falling, highestbars, lowestbars: Pine\'s ta.* as translated', () => {
+    const o = ours({ up: "bar.ta.rising('close', 3) ? 1 : 0", dn: "bar.ta.falling('close', 3) ? 1 : 0",
+      hb: "bar.ta.highestbars('high', 10)", lb: "bar.ta.lowestbars('low', 10)" }, DAILY)
+    same(o.up, engine(one('plot(ta.rising(close, 3) ? 1 : 0)'), DAILY), 'rising')
+    same(o.dn, engine(one('plot(ta.falling(close, 3) ? 1 : 0)'), DAILY), 'falling')
+    sameWhereRef(o.hb, engine(one('plot(ta.highestbars(high, 10))'), DAILY), 'highestbars')
+    sameWhereRef(o.lb, engine(one('plot(ta.lowestbars(low, 10))'), DAILY), 'lowestbars')
+  })
+  it('kc, kcw, bbw: Keltner channels and widths, Bollinger width', () => {
+    const o = ours({ b: "bar.ta.kc('close', 20, 2).basis", u: "bar.ta.kc('close', 20, 2).upper", l: "bar.ta.kc('close', 20, 2).lower",
+      kw: "bar.ta.kcw('close', 20, 2)", bw: "bar.ta.bbw('close', 20, 2)" }, DAILY)
+    const [b, u, l] = pine('[m, u, l] = ta.kc(close, 20, 2)\nplot(m)\nplot(u)\nplot(l)')
+    sameWhereRef(o.b, engine(b, DAILY), 'kc basis')
+    sameWhereRef(o.u, engine(u, DAILY), 'kc upper')
+    sameWhereRef(o.l, engine(l, DAILY), 'kc lower')
+    sameWhereRef(o.kw, engine(one('plot(ta.kcw(close, 20, 2))'), DAILY), 'kcw')
+    sameWhereRef(o.bw, engine(one('plot(ta.bbw(close, 20, 2))'), DAILY), 'bbw')
+  })
+  it('variance is the square of the population deviation', () => {
+    const o = ours({ v: "bar.ta.variance('close', 20)", s: "bar.ta.stdev('close', 20)" }, DAILY)
+    sameWhereRef(o.v, o.s.map((x) => (x === null ? null : x * x)), 'variance')
+  })
+})
+
 describe('⭐⭐ the writer\'s table names exactly what the runtime attaches', () => {
   const nameOf = (sig) => sig.split('(')[0]
   it('every bar.ta function and every library part of bar is a row, and every row is one', () => {
