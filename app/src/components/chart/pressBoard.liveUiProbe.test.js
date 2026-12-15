@@ -1,7 +1,7 @@
-// ⭐ (2026-12-15) THE LIVE READOUTS' SLOW-DEVICE PROBE that pressBoard.js installs (lib/liveUiTell `setLiveUiSlowProbe`):
+// ⭐ (2026-12-15) THE LIVE READOUTS' SLOW-DEVICE PROBE that pressBoard.js installs (liveUiQueue.js `installLiveUiQueue`):
 //   S1 slow on a measured slow device (pressBoard.slowPressDevice) or while the page starves transitions
 //      (boardVisibility.transitionsStarve); unmeasured and CONTROL a fast PC: not slow (the readouts told at once, as before)
-// Mutation proof (remote run): the `setLiveUiSlowProbe(liveUiSlowDevice)` line removed -> S1 red; the probe without
+// Mutation proof (remote run): the `installLiveUiQueue(liveUiSlowDevice)` line removed -> S1 red; the probe without
 // `transitionsStarve()` -> S1 red.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
@@ -9,7 +9,7 @@ import {
   TRANSITION_STARVE_ON_COUNT,
 } from './boardVisibility'
 import { PRESS_RENDER_SLOW_MS, liveUiSlowDevice } from './pressBoard'
-import { liveUiSlow } from '../../lib/liveUiTell'
+import { liveUiSlowNow as liveUiSlow } from './liveUiQueue'
 
 const samples = (ms) => { for (let i = 0; i < PRESS_RENDER_SAMPLES; i++) notePressRenderCost(ms) }
 beforeEach(() => { __resetPressRenderForTests(); __resetTransitionStarveForTests() })

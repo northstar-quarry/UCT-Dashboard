@@ -372,14 +372,16 @@ export function createLiveFeed({
       }))
     }
     if (prices?.subscribe) {
-      off.push(prices.subscribe([p.sym], () => {
+      const onPrice = () => {
         const x = prices.getSnapshot?.()?.prices?.[p.sym]
         if (!x) return
         const lt = liveTickTime(x, now())
         tick(lt.trusted ? TICK_SRC.MASSIVE : TICK_SRC.UNTIMED, Number(x.price), lt.ms)
-      // a DATA subscriber: the bar store takes every publish at once, on every device (priceStreamManager: the readouts'
-      // re-render is what a slow device holds back, lib/liveUiTell; the candle's data never is)
-      }, { data: true }))
+      }
+      // a DATA listener: the bar store takes every publish at once, on every device (the live readouts' gate,
+      // components/chart/liveUiQueue.js, holds a readout's re-render on a slow device; the candle's data never)
+      onPrice.liveData = true
+      off.push(prices.subscribe([p.sym], onPrice))
     }
     return a
   }

@@ -13,10 +13,11 @@
 // Deliberately plain module state (not React context) so any component can use
 // useLivePrices with zero provider wiring, exactly as before.
 
+import { flushSync } from 'react-dom'
 import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
 import { getQuotePush, whenQuotePush } from '../lib/quotePushGate'
-import { liveUiTell } from '../lib/liveUiTell'
+import { liveUiGate } from '../lib/liveUiGate'
 // lib/quotePush.js PUSH_HEALTHY_POLL_MS, restated here because the module is lazy (one number, railed by
 // lib/quotePush.lazy.test.js against the module's own export).
 export const PUSH_HEALTHY_POLL_MS = 15000
@@ -116,8 +117,10 @@ function _union() {
   return [...new Set(_refcounts.keys())].filter(Boolean).sort()
 }
 
+// (2026-12-15) each reader's re-render goes to the live readouts' gate first (lib/liveUiGate: a measured slow device holds it for
+// one input-quiet task per LIVE_UI_CADENCE_MS); no gate, or a fast device: at once, as before. `_prices` is current either way.
 function _emit() {
-  for (const l of _listeners) l()
+  for (const l of _listeners) if (!(liveUiGate && liveUiGate(l))) l()
 }
 
 // (2026-11-25, review of #2749) /api/live-prices INSTRUMENT fields: times that move on every server
@@ -234,9 +237,7 @@ async function _poll() {
     }
     if (!changed) return                              // nothing moved: no new snapshot, no renders
     _prices = merged
-    // the readers re-render through lib/liveUiTell: at once on a fast device; on a measured slow one, in one input-quiet
-    // task per LIVE_UI_CADENCE_MS with the stream's (the store already holds the new prices: any render reads them)
-    liveUiTell('rest', _emit)
+    _emit()
   } catch {
     // transient (network blip / brief restart / timeout-abort) — keep last prices, retry next tick
   } finally {
@@ -327,9 +328,8 @@ function _applyPushed(batch) {
   if (!merged) return
   _prices = merged
   // COMMIT IN THIS FRAME: a setState from a store listener is a default-priority render scheduled as a task,
-  // which runs after the frame paints (one more frame, ~16 ms). flushSync renders the changed rows now (`sync`; on a
-  // measured slow device lib/liveUiTell holds it for its input-quiet flush, which commits at once too).
-  liveUiTell('rest', _emit, { sync: true })
+  // which runs after the frame paints (one more frame, ~16 ms). flushSync renders the changed rows now.
+  try { flushSync(_emit) } catch { _emit() }
 }
 function _onPushHealth(healthy) {
   if (healthy || _refcounts.size === 0) return

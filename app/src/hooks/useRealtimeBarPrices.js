@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as barsStreamManager from '../lib/barsStreamManager'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
-import { liveUiSlow, liveUiTell } from '../lib/liveUiTell'
+import { liveUiGate } from '../lib/liveUiGate'
 
 // How recent a Massive bar tick must be (ms) to be trusted over the Finnhub
 // price. The Massive bars feed periodically gaps ~15s (upstream/thin symbols);
@@ -76,10 +76,9 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
       if (rafPending) return
       rafPending = true
       // ⚡ (2026-12-15) on a measured slow device the header's re-render joins the live readouts' one input-quiet flush
-      // per LIVE_UI_CADENCE_MS (lib/liveUiTell; `pricesRef` takes every tick at once, the flush shows the newest); a fast
+      // per LIVE_UI_CADENCE_MS (lib/liveUiGate; `pricesRef` takes every tick at once, the flush shows the newest); a fast
       // device renders on the next frame, as before
-      if (liveUiSlow()) liveUiTell(flush, flushIfLive)
-      else requestAnimationFrame(flush)
+      if (!(liveUiGate && liveUiGate(flushIfLive))) requestAnimationFrame(flush)
     }
 
     // Newest bar time seen per symbol: the pooled stream (protocol v2) may deliver a

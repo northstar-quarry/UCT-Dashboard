@@ -21,7 +21,7 @@
 // ⛔ A module of its own, imported by the chart and the list only: boardVisibility is in the app's entry chunk (the Notebook's
 // first-open bytes, tools/notebook_perf_budgets.py), and only the probe's slot lives there.
 import { setPressBusyProbe, whenInputQuiet, pressRenderMedian, transitionsStarve } from './boardVisibility'
-import { setLiveUiSlowProbe } from '../../lib/liveUiTell'
+import { installLiveUiQueue } from './liveUiQueue'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
 import { setTypedPaceBusyProbe } from './typedPace'
@@ -105,12 +105,12 @@ export const TYPED_BUSY_GAPS = 3
 // TYPED_BUSY_GAPS of the typist's gaps), or a measured slow device (slowPressDevice). Installed here, where the long-frame clock
 // lives, so the search's own chunk imports nothing new.
 setTypedPaceBusyProbe((gap) => slowPressDevice() || longFrameWithin(Math.max(PRESS_BUSY_WINDOW_MS, (Number(gap) || 0) * TYPED_BUSY_GAPS)))
-// ⭐ (2026-12-15, the low-end rig in a live session) THE LIVE READOUTS' SLOW-DEVICE PROBE (lib/liveUiTell): a measured slow
+// ⭐ (2026-12-15, the low-end rig in a live session) THE LIVE READOUTS' GATE AND ITS PROBE (liveUiQueue.js): a measured slow
 // device (slowPressDevice) or a page starving transitions now (boardVisibility.transitionsStarve). While it answers true,
 // the quote readouts (watchlist rows, chart headers) re-render at most once per LIVE_UI_CADENCE_MS, in an input-quiet task.
 // Installed here, with the other probes, so the entry chunk carries none of the rules.
-setLiveUiSlowProbe(liveUiSlowDevice)
-/** (lib/liveUiTell's probe) Is this a measured slow device, or does the page starve transitions now? */
+installLiveUiQueue(liveUiSlowDevice)
+/** (liveUiQueue's probe) Is this a measured slow device, or does the page starve transitions now? */
 export function liveUiSlowDevice() { return slowPressDevice() || transitionsStarve() }
 
 // The charts a press can pre-render: `read()` gives the symbol a chart's front shows while it holds its shadow on a shown
