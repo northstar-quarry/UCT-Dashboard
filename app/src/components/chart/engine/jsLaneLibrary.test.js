@@ -234,6 +234,15 @@ describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku and colours from va
     sameWhereRef(o.s, mid(52), 'span B')
     same(o.l, DAILY.map((x) => x.c), 'lagging')
   })
+  it('sar: the chart\'s own Parabolic SAR (indicators.js computeParabolicSAR), every bar, any step', async () => {
+    const { computeParabolicSAR } = await import('../indicators.js')
+    for (const [st, mx] of [[0.02, 0.2], [0.01, 0.1], [0.03, 0.3]]) {
+      const o = ours({ v: `bar.ta.sar(${st}, ${mx}).value`, d: `bar.ta.sar(${st}, ${mx}).dir` }, DAILY)
+      const ref = computeParabolicSAR(DAILY, st, mx)
+      same(o.v, ref.map((p) => (Number.isFinite(p.value) ? p.value : null)), `sar ${st}/${mx}`)
+      same(o.d, ref.map((p) => (Number.isFinite(p.value) ? (p.isUptrend ? 1 : -1) : null)), `sar dir ${st}/${mx}`)
+    }
+  })
   it('gradient: Pine\'s color.from_gradient, clamped at both ends, opacity blended; alpha sets an opacity', () => {
     const CASES = [
       ["bar.gradient(0, 0, 100, '#000000', '#FFFFFF')", '#000000'], ["bar.gradient(100, 0, 100, '#000000', '#FFFFFF')", '#FFFFFF'],

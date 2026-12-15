@@ -1250,8 +1250,38 @@ var __lib = (function () {
     var c = mid(conv), b = mid(base);
     return { conversion: c, base: b, spanA: c === null || b === null ? null : (c + b) / 2, spanB: mid(spanBLen), lagging: __at("close", __i) };
   }
+  // ── Parabolic SAR, the chart's own rule ('indicators.js::computeParabolicSAR', the indicator a member can add): seeded at
+  // bar 1 (up if the close rose), the stop clamped to the two prior lows (highs), a flip resetting af to step. Walked over
+  // the WHOLE history, so any step is exact (the formula lane's windowed sar refuses one below 0.02). dir 1 up, -1 down
+  function sar(step, maxStep) {
+    step = step === undefined ? 0.02 : step; maxStep = maxStep === undefined ? 0.2 : maxStep;
+    if (typeof step !== "number" || !(step > 0) || typeof maxStep !== "number" || !(maxStep >= step)) throw new Error("bar.ta.sar(step, maxStep): step above 0 and maxStep at least step, e.g. (0.02, 0.2)");
+    var r = walk("__sar|" + step + "|" + maxStep, __i, function () { return { up: null, sar: null, ep: null, af: step }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h0, l0;
+      if (t === 0 || h === null || l === null) return null;
+      if (st.up === null) {
+        var c1 = __at("close", t), c0 = __at("close", t - 1);
+        h0 = __at("high", t - 1); l0 = __at("low", t - 1);
+        if (c1 === null || c0 === null || h0 === null || l0 === null) return null;
+        st.up = c1 > c0; st.sar = st.up ? l0 : h0; st.ep = st.up ? h0 : l0; st.af = step;
+      }
+      var next = st.sar + st.af * (st.ep - st.sar), l1 = __at("low", t - 1), l2 = __at("low", t - 2), h1 = __at("high", t - 1), h2 = __at("high", t - 2);
+      if (st.up) {
+        next = t >= 2 && l2 !== null ? Math.min(next, l1, l2) : Math.min(next, l1);
+        if (l < next) { st.up = false; next = st.ep; st.ep = l; st.af = step; }
+        else if (h > st.ep) { st.ep = h; st.af = Math.min(st.af + step, maxStep); }
+      } else {
+        next = t >= 2 && h2 !== null ? Math.max(next, h1, h2) : Math.max(next, h1);
+        if (h > next) { st.up = true; next = st.ep; st.ep = h; st.af = step; }
+        else if (l < st.ep) { st.ep = l; st.af = Math.min(st.af + step, maxStep); }
+      }
+      st.sar = next;
+      return { value: next, dir: st.up ? 1 : -1 };
+    });
+    return r ? copy(r) : { value: null, dir: null };
+  }
   var TA = {
-    ichimoku: ichimoku,
+    ichimoku: ichimoku, sar: sar,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
