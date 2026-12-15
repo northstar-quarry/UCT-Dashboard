@@ -215,3 +215,16 @@ def test_with_no_listing_held_an_index_is_built_as_before(indexed):
     held.pop("listing")
     d = _app(fund_route.router).get("/api/earnings-intel/VIX").json()
     assert "not_applicable" not in d and built == ["VIX"]
+
+
+
+# ── a company's note or preferred (NEWTG): no earnings of its own; it says whose it is ──
+def test_a_companys_note_says_whose_it_is_and_builds_nothing(indexed, monkeypatch):
+    from api.routers import fundamentals as fund_route
+    from api.services import earnings_pack
+    _, built = indexed
+    monkeypatch.setattr(earnings_pack, "_ciks", lambda: {"NEWT": 1, "NEWTG": 1, "GOOG": 2, "GOOGL": 2})
+    d = _app(fund_route.router).get("/api/earnings-intel/NEWTG").json()
+    assert d["not_applicable"] == "security" and d["quarters"] == [] and built == []
+    assert "a note of NEWT" in d["reason"]
+    assert _app(fund_route.router).get("/api/earnings-intel/GOOGL").json()["quarters"] == [1]   # a share class
