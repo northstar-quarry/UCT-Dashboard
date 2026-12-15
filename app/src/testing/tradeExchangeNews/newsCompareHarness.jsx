@@ -52,7 +52,7 @@ import { formatTimeEt } from '../../lib/presentation/presentationPrimitives'
 import { timeLabel } from '../../pages/charts/widgets/tradeExchangeNewsModel'
 import { NewsAgentContext } from '../../pages/charts/widgets/tradeExchangeNewsAgent'
 import { openAgent, useAgentAsk } from '../../agent/newsAsk'
-import { CHART_THEME_BY_ID, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, boardThemeFor } from '../../components/chart/chartThemes'
+import { CHART_THEME_BY_ID, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import wsStyles from '../../pages/charts/ChartsWorkspace.module.css'
 
 const params = new URLSearchParams(location.search)
@@ -80,7 +80,7 @@ const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify
 
 const appliedTheme = APPLY ? CHART_THEME_BY_ID[APPLY] : null
 const themeTrackerPref = appliedTheme
-  ? mapThemeToWidgetSettings({}, boardThemeFor('themes', appliedTheme), 'themes')
+  ? mapThemeToWidgetSettings({}, themeWithAppSurface(appliedTheme), 'themes')
   : undefined
 
 const HEADLINES = [
@@ -342,7 +342,7 @@ if (!LIVE) {
 }
 
 function themed(type, opts) {
-  return appliedTheme ? patchWidgetOptsWithTheme(type, opts, boardThemeFor(type, appliedTheme)) : opts
+  return appliedTheme ? patchWidgetOptsWithTheme(type, opts, themeWithAppSurface(appliedTheme)) : opts
 }
 
 function Pane({ label, type, Component, initial, index = 0 }) {

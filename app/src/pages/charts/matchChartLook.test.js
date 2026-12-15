@@ -3,7 +3,7 @@ import {
   matchChartOn, leadChartWidget, chartLookTheme, leadChartLook, editsOwnLook,
   applyLookToWidgets, globalPrefWrites, followingTypes, placeGlobalPrefWidgets, followsChart,
 } from './matchChartLook'
-import { CHART_THEME_BY_ID, boardThemeFor, mapThemeToWidgetSettings, resolveGlobalPrefSettings, tagAppTheme } from '../../components/chart/chartThemes'
+import { CHART_THEME_BY_ID, mapThemeToWidgetSettings, resolveGlobalPrefSettings, tagAppTheme, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { paintedSurface } from './uctSurface'
 
 const gradChart = (id, x, y, top = '#0c3a30', bottom = '#0a1838') => ({
@@ -75,7 +75,7 @@ describe('matchChartLook', () => {
     const tracker = { id: 't', type: 'themes', opts: { placedTheme: 'uct:gunmetal' } }
     const list = { id: 'w', type: 'watchlist', opts: { placedTheme: 'uct:gunmetal', settings: {} } }
     const tabbed = { id: 'x', type: 'news', opts: {}, wtabs: [{ id: 'x1', type: 'news', opts: {} }, { id: 'x2', type: 'breadth', opts: { placedTheme: 'graphite' } }] }
-    const written = tagAppTheme(mapThemeToWidgetSettings({}, boardThemeFor('themes', CHART_THEME_BY_ID.electric), 'themes'), 'uct:electric')
+    const written = tagAppTheme(mapThemeToWidgetSettings({}, themeWithAppSurface(CHART_THEME_BY_ID.electric), 'themes'), 'uct:electric')
     const defaults = () => ({ bg: '#default' })
     // before: the tracker ignores the board's write
     expect(resolveGlobalPrefSettings(written, tracker.opts.placedTheme, defaults).bg).toBe('#default')

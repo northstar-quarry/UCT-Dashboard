@@ -10,8 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
-  CHART_THEME_BY_ID, appThemeToChartTheme, boardThemeFor, mapThemeToWidgetSettings,
-  themeWithAppSurface, widgetDefaultsForAppTheme, widgetThemeWithAppSurface,
+  CHART_THEME_BY_ID, appThemeToChartTheme, mapThemeToWidgetSettings, themeWithAppSurface, widgetDefaultsForAppTheme,
 } from '../components/chart/chartThemes'
 import { APP_THEMES } from './appThemes'
 
@@ -32,12 +31,12 @@ describe('app theme ⇄ widget theme: one frame', () => {
 
   it.each(PAIRS.map(p => [p.app.id, p]))('%s: a widget wears the app theme\'s surface, so its border tokens are the site\'s', (_id, { app, widget }) => {
     const surface = app.tokens['--bg-surface']
-    const themed = widgetThemeWithAppSurface(widget)
+    const themed = themeWithAppSurface(widget)
     // The tokens the widget frame paints with: its canvas + the app's --border/--border-accent.
     expect({ canvas: themed.bg, gradient: themed.bgGradient, border: app.tokens['--border'], borderAccent: app.tokens['--border-accent'] })
       .toEqual({ canvas: surface, gradient: null, border: app.tokens['--border'], borderAccent: app.tokens['--border-accent'] })
     for (const type of WIDGET_TYPES) {
-      const s = mapThemeToWidgetSettings({}, boardThemeFor(type, widget), type)
+      const s = mapThemeToWidgetSettings({}, themeWithAppSurface(widget), type)
       expect([type, s.bgMode, s.bg], type).toEqual([type, 'solid', surface])
       // ... exactly what an untouched widget shows under that app theme
       expect(s.bg, type).toBe(widgetDefaultsForAppTheme(type, 'uct:' + app.id, {}).bg)
@@ -50,18 +49,17 @@ describe('app theme ⇄ widget theme: one frame', () => {
     expect(css).toMatch(/\.widgetUct \{[^}]*border-color: color-mix\(in srgb, var\(--border[,)]/)
   })
 
-  it('charts keep a derived theme\'s designed canvas (owner 12-14); a hand-tuned twin still paints the surface', () => {
-    const electric = CHART_THEME_BY_ID.electric
-    expect(themeWithAppSurface(electric).bg).toBe(electric.bg)
-    expect(boardThemeFor('chart', electric).bg).toBe(electric.bg)
-    const slate = APP_THEMES.find(t => t.id === 'slate')
-    expect(boardThemeFor('chart', CHART_THEME_BY_ID.slate).bg).toBe(slate.tokens['--bg-surface'])
+  it('charts act just like Slate on every twin (owner 12-14): the chart canvas is the app surface too', () => {
+    for (const { app, widget } of PAIRS) {
+      const t = themeWithAppSurface(widget) // the one rule board applies, chart settings and widgets all use
+      expect([app.id, t.bg, t.bgGradient]).toEqual([app.id, app.tokens['--bg-surface'], null])
+    }
   })
 
   it('a chart theme with no app twin keeps its own canvas on widgets too', () => {
     const lone = Object.values(CHART_THEME_BY_ID).find(t => !APP_THEMES.some(a => appThemeToChartTheme('uct:' + a.id) === t.id)
       && !['graphite', 'obsidian', 'light'].includes(t.id))
     if (!lone) return
-    expect(widgetThemeWithAppSurface(lone)).toBe(lone)
+    expect(themeWithAppSurface(lone)).toBe(lone)
   })
 })
