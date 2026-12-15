@@ -258,6 +258,10 @@ test("nothing but the three path forms, inside 04:00-19:59, reaches the bucket",
   for (const p of bad) assert.equal(parseLive1mPath(LIVE1M_PREFIX + p), null, p);
   assert.deepEqual(parseLive1mPath(P("0400.bin")), { kind: "frame", rel: `${DAY}/0400.bin` });
   assert.deepEqual(parseLive1mPath(P("1959.bin")), { kind: "frame", rel: `${DAY}/1959.bin` });
+  // (2026-12-15) a minute's EARLY file: a minute file in every respect (written once, the same window)
+  assert.deepEqual(parseLive1mPath(P("0931.early.bin")), { kind: "frame", rel: `${DAY}/0931.early.bin` });
+  for (const p of ["v1/2026-11-18/0359.early.bin", "v1/2026-11-18/0930.late.bin", "v1/2026-11-18/0930.early",
+    "v1/2026-11-18/0930.early.early.bin", "v1/2026-11-18/early.bin"]) assert.equal(parseLive1mPath(LIVE1M_PREFIX + p), null, p);
   const env = { CHART_EDGE_SECRET: SECRET, LIVE1M: bucket() };
   for (const p of bad) assert.equal((await ask(LIVE1M_PREFIX + p, { env })).res.status, 404, p);
   assert.deepEqual(env.LIVE1M.asked, []);
