@@ -679,6 +679,9 @@ export function expansionModel(q, ccy = null) {
   if (q.preliminary) {
     notes.push('Preliminary, from the newswire moments after the release. The verified figures replace it as soon as they arrive.')
   }
+  if (q.eps_yoy_note === 'gaap_basis') {
+    notes.push('The year-ago EPS is GAAP only, so growth is GAAP EPS against GAAP EPS.')
+  }
   if (q.eps_yoy_note === 'basis_differs') {
     notes.push('The year-ago EPS is on a different basis (GAAP against adjusted), so no growth rate is shown.')
   }

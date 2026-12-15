@@ -383,6 +383,19 @@ class TestForwardQuarters:
         assert e["eps_yoy_pct"] is None and e["eps_yoy_note"] == "basis_differs"
         assert e["rev_yoy_pct"] == pytest.approx(100.0)      # revenue has one basis
 
+    def test_a_reported_quarter_grows_gaap_against_a_gaap_only_year_ago(self, stub):
+        """ARGX, 2026-12-15: an adjusted quarter against a year-ago with GAAP only showed no growth."""
+        stub.statements = _statements(values={
+            "2025-05-29": _q("2025-05-29", revenue=5.0e9, eps=0.80),
+            "2026-05-28": _q("2026-05-28", revenue=8.0e9, eps=1.50),
+        })
+        stub.year_earnings = {2026: [
+            {"date": "2026-06-25", "eps_actual": 1.60, "eps_estimate": 1.5,
+             "revenue_actual": 8.0e9, "revenue_estimate": 7.9e9}]}
+        q = next(x for x in ei._build("MU")["quarters"] if x["label"] == "FY2026 Q3")
+        assert q["eps_basis"] == "consensus_comparable" and q.get("eps_gaap") == 1.50
+        assert q["eps_yoy_pct"] == pytest.approx(87.5) and q["eps_yoy_note"] == "gaap_basis"
+
     def test_a_forward_row_for_an_already_reported_quarter_is_dropped(self, stub):
         stub.statements = _statements(values={
             "2026-05-28": _q("2026-05-28", revenue=1e10, eps=2.0),
@@ -588,3 +601,19 @@ class TestNextReportDateAlwaysSurfaces:
         m = re.fullmatch(r"earnings_intel_v(\d+)", ei._KIND)
         assert m, f"unexpected cache kind format: {ei._KIND!r}"
         assert int(m.group(1)) >= 7, "must stay past the v6 shape"
+
+
+
+# ── growth across a change of EPS basis ─────────────────────────────────────
+def test_growth_across_a_basis_change_is_gaap_against_gaap():
+    """ARGX FY2026 Q2 (2026-12-15): adjusted 7.32 (GAAP 7.32) against a year-ago quarter with GAAP 3.74 only."""
+    from api.services import earnings_intel as ei
+    now = {"eps_actual": 7.32, "eps_gaap": 7.32, "eps_basis": "consensus_comparable"}
+    then = {"eps_actual": 3.74, "eps_basis": "gaap"}
+    pct, note = ei._eps_yoy(now, then)
+    assert round(pct) == 96 and note == "gaap_basis"
+    assert ei._eps_yoy({"eps_actual": 7.32, "eps_basis": "consensus_comparable"}, then) == (None, "basis_differs")
+    assert ei._eps_yoy(now, {"eps_actual": 0.0, "eps_basis": "gaap"}) == (None, "basis_differs")
+    same = ei._eps_yoy({"eps_actual": 2.0, "eps_basis": "consensus_comparable"},
+                       {"eps_actual": 1.0, "eps_basis": "consensus_comparable"})
+    assert same == (100.0, None)
