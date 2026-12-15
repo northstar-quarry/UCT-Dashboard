@@ -126,3 +126,28 @@ class TestFilingsEndpoint:
         }) as mock_rf:
             client.get("/api/filings/nvda")
         mock_rf.assert_called_once_with("NVDA", count=10)
+
+
+
+def _by_form(form_type="", count=10):
+    rows = {
+        "10-K": [{"form": "10-K", "filed": "2026-11-01", "period": "2026-09-26", "url": "k26"},
+                 {"form": "10-K", "filed": "2025-10-31", "period": "2025-09-27", "url": "k25"}],
+        "10-Q": [{"form": "10-Q", "filed": "2026-08-01", "period": "2026-06-27", "url": "q3"},
+                 {"form": "10-Q", "filed": "2026-05-02", "period": "2026-03-28", "url": "q2"}],
+        "DEF 14A": [{"form": "DEF 14A", "filed": "2026-01-10", "period": None, "url": "proxy"}],
+    }.get(form_type, [])
+    return {"ticker": "AAPL", "cik": "0000320193", "company": "Apple Inc.", "filings": rows[:count]}
+
+
+def test_a_quarters_own_reports_are_its_own(client):
+    """2026-12-15: an opened row listed the latest 10-K, 10-Q and proxy, not that quarter's."""
+    with patch("api.routers.filings.recent_filings", side_effect=lambda s, form_type="", count=10: _by_form(form_type, count)):
+        got = {f["form"]: f for f in client.get("/api/filings/AAPL/primary?period=2026-03-31").json()["filings"]}
+        assert got["10-Q"]["url"] == "q2" and got["10-Q"]["matched"] is True
+        assert "10-K" not in got                               # no annual report is that quarter's
+        assert got["DEF 14A"]["matched"] is False              # the proxy is the latest, said so
+        year = {f["form"]: f for f in client.get("/api/filings/AAPL/primary?period=2025-09-30").json()["filings"]}
+        assert year["10-K"]["url"] == "k25" and "10-Q" not in year
+        latest = {f["form"]: f for f in client.get("/api/filings/AAPL/primary").json()["filings"]}
+        assert latest["10-Q"]["url"] == "q3" and latest["10-K"]["url"] == "k26"
