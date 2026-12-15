@@ -5,6 +5,7 @@ Synthetic stores and a synthetic vendor; invented prices.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,8 +16,11 @@ from api.services import bars_sqlite as bs
 from api.services import daily_basis_rewrite as dbr
 from tests.test_intraday_split_heal_basis import store  # noqa: F401 -- fixture
 
-ET_NIGHT = datetime(2026, 12, 1, 22, 0)          # a Tuesday, after the session
-ET_SESSION = datetime(2026, 12, 1, 11, 0)
+#: (2026-12-15) both clocks are New York times, said so: `in_session` reads `now.astimezone(ET)`, and a NAIVE datetime is
+#: read there as the runner's LOCAL time (11:00 on a UTC runner is 06:00 ET: not in session, and the refusal never fired)
+ET = ZoneInfo("America/New_York")
+ET_NIGHT = datetime(2026, 12, 1, 22, 0, tzinfo=ET)          # a Tuesday, after the session
+ET_SESSION = datetime(2026, 12, 1, 11, 0, tzinfo=ET)
 SPIN = 20031101                                    # the rows before it are stored x0.5 (the defect)
 VF = 20030910                                      # the vendor's first bar
 
@@ -92,11 +96,18 @@ def test_a_raw_span_is_planned_proven_written_once_and_undone(store, no_rebuild)
     before = _closes("SPN")
     p = dbr.plan_symbol("SPN", **_kw(truth))
     assert p["status"] == "ok" and p["proof"]["D"]["off"] == 0
-    assert p["pre_vendor"] == "stored-factor" and p["pre_factor"] == pytest.approx(0.5)
+    # (#5214) the factor is measured from the vendor-first close AS STORED, at the grain: off 0.5 by at most half a tick
+    # over that close, plus the plan's own 6-decimal rounding (0.500001 here)
+    tick = 0.5 * 10 ** -bars_fetch.PRICE_DP
+    assert p["pre_vendor"] == "stored-factor"
+    assert p["pre_factor"] == pytest.approx(0.5, abs=tick / truth[VF][3] + 0.5e-6)
     out = dbr.start(["SPN"], [p["digest"]], now=ET_NIGHT, **_kw(truth))
     assert out["written"] and not out["refused"]
     got = _closes("SPN")
-    assert len(got) > 150 and all(abs(got[k] / truth[k][3] - 1) < 1e-6 for k in got)    # pre-vendor rescaled too: one basis
+    # pre-vendor rescaled too: one basis. At the grain: a pre-vendor row is off by the measured factor's own error
+    # (relative), its stored half tick / 0.5 and its rewrite's half tick; a vendor row by its half tick
+    rel = abs(p["pre_factor"] / 0.5 - 1) + 2e-6
+    assert len(got) > 150 and all(abs(got[k] - truth[k][3]) <= rel * truth[k][3] + 3 * tick for k in got)
     again = dbr.plan_symbol("SPN", **_kw(truth))
     assert again["status"] == "clean" and again["counts"] == {"D": 0, "W": 0, "M": 0}
     assert bsr.undo_repair("SPN", "D")["status"] == "reverted"
