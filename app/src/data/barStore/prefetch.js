@@ -3637,11 +3637,23 @@ export function createPrefetch(o = {}) {
     })()
   }
 
+  // ⛔⛔ (2026-12-15, the breadth sweep: WD 5m 1,501 ms, AGYS 5m 2.3 s, MYGN 1m 3.7 s) AN INTRADAY LIST WARM ASKS THE FIRST
+  // FRAME, NEVER THE WHOLE DEPTH. The breadth drill warms the rows on screen at its chart's timeframe through here, and this
+  // asked `fullBarsFor(tf)` (20,000 bars on 1m, 30,000 on 5m/15m): a 1.4-3.7 s read on bars-api. A click on a row whose
+  // warm was still waiting in the lane JOINED it (network `_tail`: one request per key) and raised it to the chart's rank,
+  // so the chart's first read WAS that deep read, sent at the press. An intraday key's depth is scroll-back: the chart
+  // reads it after its paint (the lake join / the older window), left of the view, as it does after a /charts list warm
+  // (prewarmVisibleList asks no depth either). D/W/M keep their deep warm: a daily chart's first paint is its depth.
+  function _listWarmDepth(tf) {
+    const t = normTf(tf) ?? fetchTf(String(tf))
+    return isIntradayTf(t) ? 0 : (fullBarsFor(tf) || 0)
+  }
   function prefetchListDeep(tickers, { tfs = DEEP_WARM_TFS, cap = DEEP_WARM_CAP, priority = false } = {}) {
     if (!tickers?.length) return
     const list = [...new Set(tickers.filter(Boolean))].slice(0, cap)
     for (const tf of tfs) {
-      for (const sym of list) _defer(keyFor(sym, tf), 'background', { depth: fullBarsFor(tf) || 0, warm: true, front: !!priority })
+      const depth = _listWarmDepth(tf)
+      for (const sym of list) _defer(keyFor(sym, tf), 'background', { depth, warm: true, front: !!priority })
     }
     for (const sym of list) tickerMeta(sym)
   }
