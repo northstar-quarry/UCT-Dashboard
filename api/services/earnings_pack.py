@@ -29,7 +29,7 @@ import os
 import threading
 import time
 import zlib
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from api.services import fundamentals_snapshot_store as snap_store
@@ -663,6 +663,21 @@ def _unfiled():
             yield s
 
 
+def _night_of(now: datetime) -> str:
+    """The evening a moment belongs to: today from 18:00 ET, else yesterday. A night is marked by it.
+
+    It was marked by the day it finished: Monday's night, kept open past midnight by the foreign read
+    (#5255), was marked Tuesday, and Tuesday's 18:00 pass never ran (2026-12-15: no source read,
+    no record rebuilt, the day's fixes reaching no table)."""
+    d = now.date() if now.hour * 60 + now.minute >= _START_MIN else now.date() - timedelta(days=1)
+    return d.isoformat()
+
+
+def _overnight(now: datetime) -> bool:
+    """18:00 to 06:00 ET: when a night's passes start, and go on until they are done."""
+    return now.hour * 60 + now.minute >= _START_MIN or now.hour < 6
+
+
 def _marker() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), ".earnings_pack_day")
 
@@ -681,8 +696,10 @@ def _loop() -> None:
             except OSError:
                 last = ""
             # The first pack, and the first of a new kind of record, do not wait for the evening.
-            day, _, kind = last.partition(" ")
-            if (now.hour * 60 + now.minute >= _START_MIN and day != now.date().isoformat()) or kind != ei._KIND:
+            parts = last.split()
+            day, kind = (parts[0] if parts else ""), (parts[-1] if len(parts) > 1 else "")
+            night = _night_of(now)
+            if kind != ei._KIND or (_overnight(now) and (day != night or "night" not in parts[1:-1])):
                 _status["running"] = True
                 _check_sources()
                 _status["last"] = run_night()
@@ -691,7 +708,7 @@ def _loop() -> None:
                 # while the foreign read goes on, a pass every _POLL_S rebuilds what it has written.
                 if _status["left"] <= 0 and not foreign_reading():
                     with open(_marker(), "w", encoding="utf-8") as f:
-                        f.write(f"{now.date().isoformat()} {ei._KIND}")
+                        f.write(f"{night} night {ei._KIND}")
         except EarningsPackError as e:
             _status["error"] = str(e)
             _log.warning("[earnings_pack] not published: %s", e)

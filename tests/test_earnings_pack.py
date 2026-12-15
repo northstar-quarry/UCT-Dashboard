@@ -237,6 +237,65 @@ def test_an_unfinished_night_goes_straight_on_and_a_finished_one_is_marked(tmp_p
     assert (tmp_path / ".earnings_pack_day").read_text().endswith(ei._KIND)
 
 
+def _clock(monkeypatch, *moments):
+    """ep.datetime.now() answering each moment in turn (ET), the last one after."""
+    times = [ep.datetime(*m, tzinfo=ep._ET) for m in moments]
+
+    class Clock(ep.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return times.pop(0) if len(times) > 1 else times[0]
+    monkeypatch.setattr(ep, "datetime", Clock)
+
+
+def _nights(monkeypatch, tmp_path, marker, *moments, passes=None):
+    """Run the loop over `moments`; the nights it ran a pass for."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    if marker is not None:
+        (tmp_path / ".earnings_pack_day").write_text(marker)
+    ran = []
+    monkeypatch.setattr(ep, "_check_sources", lambda: None)
+    monkeypatch.setattr(ep, "foreign_reading", lambda: False)
+
+    def night():
+        ran.append(ep.datetime.now(ep._ET).isoformat()[:16])
+        ep._status["left"] = 0
+        return {}
+    monkeypatch.setattr(ep, "run_night", night)
+    _clock(monkeypatch, *moments)
+    n = [0]
+
+    def sleep(s):
+        n[0] += 1
+        if n[0] > len(moments):
+            raise SystemExit
+    monkeypatch.setattr(ep.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ep._loop()
+    return ran
+
+
+def test_a_night_that_ends_after_midnight_is_marked_by_its_evening(tmp_path, monkeypatch):
+    """2026-12-15: Monday's night, finished at 01:00 Tuesday, was marked Tuesday; Tuesday's 18:00 never ran."""
+    ran = _nights(monkeypatch, tmp_path, f"2026-12-13 night {ei._KIND}",
+                  (2026, 12, 14, 12, 0), (2026, 12, 14, 12, 0), (2026, 12, 15, 1, 0),
+                  (2026, 12, 15, 1, 0), (2026, 12, 15, 12, 0), (2026, 12, 15, 18, 5), (2026, 12, 15, 18, 5))
+    assert ran == ["2026-12-15T01:00", "2026-12-15T18:05"]
+    assert (tmp_path / ".earnings_pack_day").read_text() == f"2026-12-15 night {ei._KIND}"
+
+
+def test_a_night_marked_the_old_way_runs_once_overnight(tmp_path, monkeypatch):
+    """Tuesday's skipped night, marked "2026-12-15 <kind>" at 01:00: the deploy runs it that night."""
+    ran = _nights(monkeypatch, tmp_path, f"2026-12-15 {ei._KIND}",
+                  (2026, 12, 15, 23, 40), (2026, 12, 15, 23, 40), (2026, 12, 16, 0, 30), (2026, 12, 16, 0, 30))
+    assert ran == ["2026-12-15T23:40"]
+
+
+def test_no_pass_runs_in_the_day(tmp_path, monkeypatch):
+    ran = _nights(monkeypatch, tmp_path, f"2026-12-14 {ei._KIND}", (2026, 12, 15, 12, 0), (2026, 12, 15, 12, 0))
+    assert ran == []
+
+
 def test_the_foreign_read_runs_beside_the_passes_once_at_a_time(disk, monkeypatch):
     """2026-12-13: 20 minutes inside the pass reached ~60 of several hundred foreign filers."""
     import threading
