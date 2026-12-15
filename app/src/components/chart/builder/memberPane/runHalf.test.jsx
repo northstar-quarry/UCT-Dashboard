@@ -223,16 +223,14 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     expect(d.definition.compute.runtimeObjects).toBeUndefined()
     expect(d.oversize && d.oversize.bytes).toBe(Number(m[1]))
   }, 240000)
-  it('A6 CONTROL — dual-view-htf now moves whole to the per-bar lane, keeping the settings its drawings read', () => {
-    // ⭐ (2026-12-15) its host document dropped the settings its drawings read (`droppedDrawingInputs`), so the cost route
-    // offers it to the per-bar lane, which draws the same picture and keeps all of them: no run half is minted, and the
-    // "with the run half the document is past its cap" sentence has no committed subject here any more; its wording stays
-    // covered by the door's own unit (`runHalfDeclined` builder), as vdubus's did (#4342).
+  it('A6 CONTROL — where the run half is what passes the cap (dual-view-htf), the sentence still says so', () => {
     const d = door(committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b'))
-    expect(d.ok, d.reason || '').toBe(true)
-    expect(d.definition.compute.kind).toBe('runtime')
-    expect(d.costRoute && d.costRoute.moved).toBe(true)
-    expect(d.runHalfDeclined).toBeUndefined()
+    expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')
+    const m = /^with the run half the document is (\d+) bytes as the store counts it, past its (\d+)-byte cap \((\d+) without it; the run half adds (\d+)\)$/.exec(d.runHalfDeclined.why)
+    expect(m, d.runHalfDeclined.why).toBeTruthy()
+    expect(Number(m[3])).toBe(storedBytesOf(d.definition))
+    expect(Number(m[3])).toBeLessThanOrEqual(Number(m[2]))
+    expect(Number(m[1])).toBe(Number(m[3]) + Number(m[4]))
   }, 240000)
 })
 
