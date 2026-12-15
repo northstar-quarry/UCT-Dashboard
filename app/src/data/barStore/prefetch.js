@@ -396,26 +396,19 @@ export { TAIL_LAG_WINDOW_MS }
  *  (createPrefetch `_tradesEveryBar`). */
 export const ACTIVE_BARS = 10
 /** (2026-12-10) A SWITCH HELD ON ITS NEWEST CLOSED BAR ASKS AGAIN this long after its last answer (createPrefetch
- *  `recheckBehind`), while that bar closed less than RECHECK_UNTIL_MS ago. Measured on production, pre-market, nine 1m closes:
- *  the market's minute (the bar of an active name, the proof of a quiet one) is served 1.4 to 4.2 s after the close.
- *  ⛔ COST: only a switch made in the first seconds after a close is held there; RECHECK_MAX (hooks/handoffBudget) small
- *  `since=` reads of it at most, spread over the second by each member's own click; a switch any later asks nothing. */
+ *  `recheckBehind`). Measured on production, pre-market, nine 1m closes: the market's minute (the bar of an active name, the
+ *  proof of a quiet one) is served 1.4 to 4.2 s after the close, the proof 5.3 to 5.6 s after it (2026-12-11).
+ *  ⭐ (2026-12-15) WHILE THE HOLD STANDS: the 4.3 s (8 s for 'proof-short') limits after the close are gone. They stranded a
+ *  switch made later in the minute (TSHA 1m, 10.9 s after the close, its answer in 83 ms: held to the 4 s guard).
+ *  ⛔ COST: only a switch still held after its prepare reported asks; RECHECK_MAX (hooks/handoffBudget) small `newest` reads
+ *  of it at most, none past its own hang guard, spread over the second by each member's own click. */
 export const RECHECK_MS = 1000
-export const RECHECK_UNTIL_MS = 4300
-/** ⭐ (2026-12-11) ...and while the refusal is 'proof-short' (the server's proof has not reached the market's newest minute),
- *  until this long after the close. Measured on production 2026-12-11 (AM, Railway logs): that proof reached the page 5.3 to
- *  5.6 s after each 1m close, ~1 s past RECHECK_UNTIL_MS, so a switch made in those seconds stopped asking just before it
- *  landed and four of them waited out their 4 s hang guard (SPGI 4244 ms, NOVT 4069, VRSN 4036, NFG 4036). ⛔ It only ASKS
- *  longer, never shows sooner (`settled` in useSymbolHandoff is the one rule that shows the chart), and the caps stand:
- *  RECHECK_MAX asks of one switch, none past its own hang guard (useSymbolHandoff `hangIn`). The other refusals keep
- *  RECHECK_UNTIL_MS (K1b). */
-export const PROOF_RECHECK_UNTIL_MS = 8000
 /** ⭐ (2026-12-13) How long after a session's close the server's answer is that session's last word on it (newestBarWhy):
  *  its proof of "no trade" trails its clock by LIVE_LATE_S (30 s, api/services/bars_live_store) and its store lands a minute
  *  7-42 s late at worst; past both, nothing more of the closed session is coming before the next one opens. */
 export const CLOSED_ANSWER_SETTLE_MS = 60_000
-/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. ⛔ Not 'gap': the re-ask starts at the newest
- *  row (the forming one), after the missing bar, and cannot bring it. */
+/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end (and null, recheckBehind: only the newest bar
+ *  unproved). ⛔ Not 'gap': the re-ask starts at the newest row (the forming one), after the missing bar, and cannot bring it. */
 const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open']))
 /** ⭐ (review of #2721; owner: "no lag, proper instant feeling") The longest a switch holds the previous chart for a copy
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
@@ -2736,19 +2729,27 @@ export function createPrefetch(o = {}) {
   /**
    * ⭐ (2026-12-10, the follow-up of #4554) WHEN TO LOOK AGAIN AT A SWITCH HELD ON ITS NEWEST CLOSED BAR: { inMs, ask } or null
    * (nothing can change it before its hang guard). Nothing on the page brings that bar: no stream runs for a name not yet
-   * shown, and the device's minute feed lands 7-10 s after a close. So, inside the first seconds, ask the tail again
-   * (`ask`: recheckTail; RECHECK_MS after the last answer, RECHECK_MAX of one switch); a name refused only for the store's 8 s lag ('printing') needs no
-   * ask, only a look once the lag is over. ⛔ It never shows anything: the switch's own rule decides at each look.
+   * shown, and the device's minute feed lands 7-10 s after a close. So ask the tail again (`ask`: recheckTail; RECHECK_MS
+   * after the last answer, RECHECK_MAX of one switch). ⛔ It never shows anything: the switch's own rule decides at each look.
    */
+  // ⭐⭐ (2026-12-15, the live sweep's hangs) ...WHILE THE HOLD STANDS, NOT ONLY IN THE FIRST SECONDS AFTER THE CLOSE, AND ON A NULL
+  // REASON TOO. TSHA 1m held `behind:active` to its 4 s guard though its answer came in 83 ms: the switch came 10.9 s after the
+  // minute closed, past the 4.3 s limit it then had, so nothing asked again. AGYS breadth 5m held `behind:unknown` (a null reason, not in
+  // RECHECK_WHY): nothing looked again until the guard. Now every refusal a landing can end, and null (only the newest bar
+  // unproved: the proof is due), is asked again RECHECK_MS after the last answer while the session runs; the caller's
+  // budget bounds the asks (RECHECK_MAX of one switch, none past its own hang guard: useSymbolHandoff). ...AND THE LOOK
+  // COMES AT THE INSTANT A RULE OF THE CLOCK ALONE TURNS (no answer, no frame wakes the switch then): RULE_A_MARGIN_MS after the
+  // roll (the push stream's "no trade" rule a, _bucketsBehind) and TAIL_LAG_WINDOW_MS after it ('printing', the server's
+  // proof through the roll: _ownGrace), when either is sooner than RECHECK_MS.
   function recheckBehind(sym, tf, { showExtended, viewWindow = null } = {}) {
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
-    if (!RECHECK_WHY.has(why)) return null
+    if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const roll = _proofRoll(key, parseKey(key).tf, showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
-    if (age < (why === 'proof-short' ? PROOF_RECHECK_UNTIL_MS : RECHECK_UNTIL_MS)) return { inMs: RECHECK_MS, ask: true }
-    return why === 'printing' && age < TAIL_LAG_WINDOW_MS ? { inMs: TAIL_LAG_WINDOW_MS - age, ask: false } : null
+    const turns = [RULE_A_MARGIN_MS, TAIL_LAG_WINDOW_MS].map((t) => t - age).filter((d) => d > 0)
+    return { inMs: Math.min(RECHECK_MS, ...turns), ask: true }
   }
   /** One more read of the held switch's tail (`recheckBehind` `ask`), at the switch's rank: only the rows from the server's
    *  newest one on (network `newest`), never a page, never a full re-ask behind it. Never rejects. */
