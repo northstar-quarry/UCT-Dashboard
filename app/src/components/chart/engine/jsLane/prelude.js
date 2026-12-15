@@ -827,6 +827,25 @@ var __parts = (function () {
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
+    // ⭐⭐ (2026-12-15, JS capability wave 2) COLOURS FROM VALUES: Pine's color.from_gradient (clamped at both ends, the
+    // opacity blended too) and a colour at a chosen opacity, so a heat-mapped line, column or background needs no hand maths
+    name(bar, "gradient", function (v, lo, hi, from, to) {
+      var a = __colour(from, "bar.gradient(fromColour)"), b = __colour(to, "bar.gradient(toColour)");
+      if (typeof v !== "number" || !isFinite(v) || typeof lo !== "number" || typeof hi !== "number" || !isFinite(lo) || !isFinite(hi)) return null;
+      var f = hi === lo ? 1 : Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+      function ch(hex, k) { return parseInt(hex.slice(1 + 2 * k, 3 + 2 * k), 16); }
+      function op(hex) { return hex.length === 9 ? parseInt(hex.slice(7, 9), 16) : 255; }
+      function h2(n) { var x = Math.round(n).toString(16).toUpperCase(); return x.length < 2 ? "0" + x : x; }
+      var out = "#"; for (var k = 0; k < 3; k++) out += h2(ch(a, k) + (ch(b, k) - ch(a, k)) * f);
+      var o = op(a) + (op(b) - op(a)) * f;
+      return o >= 255 ? out : out + h2(o);
+    });
+    name(bar, "alpha", function (c, pct) {
+      var hex = __colour(c, "bar.alpha(colour)");
+      if (typeof pct !== "number" || !(pct >= 0 && pct <= 100)) throw new Error("bar.alpha(colour, opacity): opacity is a percent from 0 (clear) to 100 (solid)");
+      var x = Math.round(pct * 2.55).toString(16).toUpperCase();
+      return hex.slice(0, 7) + (x.length < 2 ? "0" + x : x);
+    });
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -1221,7 +1240,18 @@ var __lib = (function () {
     var v = 0; for (var q = 0; q < len; q++) v += (w[q] - b) * (w[q] - b);
     return 100 * 2 * mult * Math.sqrt(v / len) / b;      // in percent, as TradingView's ta.bbw (ta.kcw is a ratio)
   }
+  // ── ta-style Ichimoku: the conversion and base lines (the middle of the high-low range of conv / base bars), span A
+  // (their average), span B (the middle of spanB bars) and the lagging close. The chart's displacement is the OUTPUTS'
+  // own: span A and B declared 'offset: base - 1' (drawn ahead), the lagging line 'offset: -(base - 1)' (drawn back)
+  function ichimoku(conv, base, spanBLen) {
+    conv = whole(conv === undefined ? 9 : conv, "ichimoku", 1); base = whole(base === undefined ? 26 : base, "ichimoku", 1);
+    spanBLen = whole(spanBLen === undefined ? 52 : spanBLen, "ichimoku", 1);
+    function mid(n) { var h = __window("high", n, __i), l = __window("low", n, __i); return !h || !l ? null : (Math.max.apply(null, h) + Math.min.apply(null, l)) / 2; }
+    var c = mid(conv), b = mid(base);
+    return { conversion: c, base: b, spanA: c === null || b === null ? null : (c + b) / 2, spanB: mid(spanBLen), lagging: __at("close", __i) };
+  }
   var TA = {
+    ichimoku: ichimoku,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
