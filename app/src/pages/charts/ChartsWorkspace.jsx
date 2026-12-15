@@ -331,8 +331,8 @@ function themeNewWidgetOpts(type, opts, stored, seed) {
     if (surf) theme = { ...theme, bg: surf.bg, bgGradient: null }
   } else {
     // Seed from a layout theme set via the gallery → if it mirrors an app theme
-    // (Graphite/Slate/Carbon/Navy… and, for a non-chart widget, Electric/Ember…), still use the
-    // app surface as the canvas — the same rule the board apply used (boardThemeFor).
+    // (Graphite/Slate/Carbon/Navy…, Electric/Ember…), still use the app surface as the canvas,
+    // the same rule the board apply uses (themeWithAppSurface).
     theme = themeWithAppSurface(theme)
   }
   if (stored.scope === 'widgets') return force(patchWidgetOptsWithTheme(type, opts, theme, seed))
@@ -2599,8 +2599,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const applyThemeToAllWidgets = useCallback((rawTheme) => {
     if (!rawTheme) return
     // A theme with an app twin uses that app theme's SURFACE as each widget's canvas, so the
-    // widget's frame matches the site's (boardThemeFor: charts keep a derived theme's designed
-    // canvas; every other widget takes the twin's surface). No twin = the designed background.
+    // widget's frame matches the site's, charts included, for every twin like Slate (themeWithAppSurface).
+    // No twin = the designed background.
     const seed = mergeChartSettings(prefs.chart_settings)
     // The pref stamp below is the CURRENT app theme; a global-pref widget (Theme Tracker…) honors its
     // pref only when the stamp is the theme it was PLACED under, so re-place those widgets under it.

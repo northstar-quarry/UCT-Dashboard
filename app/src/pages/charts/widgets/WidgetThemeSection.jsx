@@ -36,7 +36,7 @@ export default function WidgetThemeSection({
   const handleApply = (theme) => {
     // A theme picked for THIS widget alone is its own look: it steps out of the chart link.
     if (boardMatches && look && !look.ownLook) look.setOwnLook(true)
-    // 'one' = this widget only. A theme with an app twin uses that app theme's surface as canvas (boardThemeFor).
+    // 'one' = this widget only. A theme with an app twin uses that app theme's surface as canvas (themeWithAppSurface).
     onSettings?.(mapThemeToWidgetSettings(currentSettings || {}, themeWithAppSurface(theme), widgetType))
   }
 
