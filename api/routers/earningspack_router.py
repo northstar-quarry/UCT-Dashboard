@@ -90,7 +90,8 @@ def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
 
 
 @router.get("/sources/{ticker}")
-def sources(ticker: str, _admin: dict = Depends(require_admin)):
+def sources(ticker: str, finnhub: bool = False, week: str | None = None,
+            _admin: dict = Depends(require_admin)):
     """ADMIN: each check's held figures for one company ({kind: {"value", "age_s"}}, null where none):
     the filings, the releases, the calendar's consensus. A nightly check reads why a record shows what
     it shows here (ARGX's missing estimate, 2026-12-13, could not be told from the record alone)."""
@@ -107,8 +108,38 @@ def sources(ticker: str, _admin: dict = Depends(require_admin)):
         except Exception:  # noqa: BLE001 -- one source never hides the others
             held = None
         out[f"{mod}.{attr}"] = {"value": held[0], "age_s": round(held[1])} if held else None
-    return Response(json.dumps({"ticker": sym, "sources": out}, default=str), media_type="application/json",
-                    headers=_NO_CACHE)
+    body = {"ticker": sym, "sources": out}
+    if finnhub:
+        body["finnhub"] = _finnhub_view(sym, week)
+    return Response(json.dumps(body, default=str), media_type="application/json", headers=_NO_CACHE)
+
+
+def _finnhub_view(sym: str, week: str | None) -> dict:
+    """What Finnhub's earnings calendar says of one company now (its own ask, four months ahead), and,
+    for `week` (its first day), how many rows the whole week's answer carries and whether the company
+    is among them: whether the nightly read can see it (ARGX, 2026-12-14: no row kept two nights)."""
+    from datetime import date, timedelta
+    from api.services import earnings_calendar_estimates as ece
+    from api.services.finnhub_client import fh_get
+    today = date.today()
+    out: dict = {}
+    try:
+        got = fh_get("/calendar/earnings", {"from": today.isoformat(),
+                                            "to": (today + timedelta(days=120)).isoformat(), "symbol": sym}, timeout=15)
+        out["own"] = (got or {}).get("earningsCalendar") if isinstance(got, dict) else got
+    except Exception as e:  # noqa: BLE001 -- a view, never an error page
+        out["own_error"] = str(e)[:200]
+    if week:
+        try:
+            start = date.fromisoformat(week)
+            rows = ece._ask(ece._fetch, start, start + timedelta(days=6)) or []
+            out["week"] = {"rows": len(rows), "full_at": ece.FULL,
+                           "has": [r for r in rows if str(r.get("symbol") or "").upper().replace(".", "-") == sym],
+                           "first": min((str(r.get("date")) for r in rows), default=None),
+                           "last": max((str(r.get("date")) for r in rows), default=None)}
+        except Exception as e:  # noqa: BLE001
+            out["week_error"] = str(e)[:200]
+    return out
 
 
 @router.get("/changed")
