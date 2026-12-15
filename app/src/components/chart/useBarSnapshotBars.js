@@ -544,6 +544,20 @@ export function useBarSnapshotBars({
   // ── the timeframe-switch hold (TC2000 rule): never a provably incomplete right edge ──
   const _onScr = _onScreenSrcRef.current
   const _localLayer = !!chosen && isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && _localOnly
+  // ⭐ (2026-12-15, the live sweep: RUM 1m 1,169 ms, SNDX 252, CBLL 136, KNF, AEG, each press held `empty+behind+unanswered` on a
+  // device copy the device rule passed) A DEVICE COPY'S RIGHT EDGE ON A PRESS, BY THE SYMBOL SWITCH'S OWN RULE: the device rule
+  // passes it (deviceVerdict, as the entry stands) and its newest bar is the newest closed bucket, or, while the device's minute
+  // feed is due, the bucket that ended with the minute that just closed (prefetch deviceEdgeOnPress). Only the forming bar
+  // (and that one bucket) is to come, and it lands at the right edge as the forming bar's own update. Read by the edge's
+  // `_localTailComplete` and the empty hold's `_behindUnanswered`, the two clock rules of a press.
+  const _deviceEdgeOnPress = (forming) => {
+    if (!(isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !showOvernight && !!snap && snap.deviceRows === true && !snap.restSeen && !!key)) return false
+    try {
+      // eslint-disable-next-line react-hooks/purity
+      return deviceEdgeOnPress(snap, { forming, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow() }) === true
+        && deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true
+    } catch { return false }
+  }
   const _localTailComplete = (() => {
     if (!_localLayer) return true
     // Wall-clock read in render ON PURPOSE: "is the forming bucket in this copy" is a question
@@ -556,7 +570,7 @@ export function useBarSnapshotBars({
     // device copy keeps its own rule (deviceRefusalOf). Otherwise the press holds for this life's answer.
     if (forming == null) return snap?.deviceRows === true || (!!key && edgeSettled(key, { showExtended }) === 'closed')
     const lt = chosen[chosen.length - 1]?.t
-    if (typeof lt !== 'number' || lt < forming) return false
+    if (typeof lt !== 'number' || lt < forming) return _deviceEdgeOnPress(forming)
     return Number.isFinite(savedAt) && savedAt / 1000 >= forming
   })()
   // ⭐ "THE SERVER HAS SPOKEN" MEANS IN THIS LIFE OF THE KEY (network.answered), never merely
@@ -711,7 +725,9 @@ export function useBarSnapshotBars({
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
     // bucket in session are behind whatever the copy's stamp vouches (a 1m copy two minutes short paints, then the server's
     // missing bars append: a staged paint). Out of session there is no forming bucket and the device's own rule decides.
-    if (f != null && typeof tail === 'number' && tail < f) return true
+    // ⭐ (2026-12-15) ...EXCEPT the device copy whose edge leaves only the forming bar to come, or, while the minute feed is
+    // due, the bucket of the minute that just closed (`_deviceEdgeOnPress`): never two minutes short past that grace.
+    if (f != null && typeof tail === 'number' && tail < f && !(_devicePaints && _deviceEdgeOnPress(f))) return true
     if (_devicePaints) return false   // (above: the device rule's own proof of the copy's currentness)
     // ⛔ (2026-11-28, EVGN D -> 1m, above) out of session, a copy the server has not proved complete through the last close
     // (local, or an answer of an earlier life: review of #3156) is not a frame to paint on a press either: held for this

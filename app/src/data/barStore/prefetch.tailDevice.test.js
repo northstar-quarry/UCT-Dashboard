@@ -99,7 +99,9 @@ describe('the tail with the device store on', () => {
   })
 
   it('T3 (the double buffer flip) peekOnly: the same refusal as the entry stands, and nothing else: no device read, no entry change; a current copy and a server answer hold nothing', async () => {
-    vi.setSystemTime(at(10, 1, 1))
+    // (2026-12-15) 20 s after the boundary: past the device feed's due time (prefetch ROLL_FEED_DUE_MS), so the minute short is
+    // 'stale' (inside it, the roll grace paints a copy lacking only the minute that just closed: store.deviceBucketStart)
+    vi.setSystemTime(at(10, 1, 20))
     const w = await boot(deviceHit(OPEN + 29 * 60))               // a minute short of 10:01: 'stale'
     const k = w.pf.keyFor('DEV', '1')
     await w.store.persist.refreshDevice(k)

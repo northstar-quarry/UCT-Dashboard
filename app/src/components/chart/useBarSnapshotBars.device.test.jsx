@@ -6,7 +6,9 @@
 //   FM1 a first mount on a 5m copy whose bucket has just rolled (short its last minute): the loading state, then the answer
 //   FM2 a first mount on an EXTENDED view of the shared 5m key: the loading state (the device copy is the regular
 //       session: today's pre-market bars are not in it), then the answer
-//   FM3 a first mount on a 1m copy that lacks the minute that just closed: the loading state, then the answer
+//   FM3 (2026-12-15, the roll grace: prefetch deviceLacksOnlyClosedMinute) a first mount on a 1m copy that lacks ONLY the minute
+//       that just closed, 5 s after it: painted at once, and the answer changes none of its candles (it adds that minute and
+//       the forming one); FM3c past the device feed's due time (ROLL_FEED_DUE_MS): the loading state, then the answer
 //   FM4 a chart already SHOWING the device copy is never blanked when the copy later reads refused (the bucket ends
 //       before the answer): what is on screen stays until the answer replaces it
 //   FM5 ...per VIEW: the same shared key switched from the regular to the extended view is refused again
@@ -36,6 +38,7 @@ import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { fakeCandle, fakePrices, fakeStream } from '../../data/barStore/testing/fakeFeeds'
 import * as speed from '../../lib/chartSpeed'
+import { ROLL_FEED_DUE_MS } from '../../data/barStore/prefetch'
 
 const S = vi.hoisted(() => ({ store: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -119,6 +122,18 @@ async function answered(w, h, p) {
   h.rerender(p)
 }
 const K = (tf) => keyOf({ sym: SYM, tf: String(tf) })
+/** (2026-12-15) every candle of the first paint (from `from`: the history the fake server's answer carries) is in the later
+ *  frame with the same values, and the later frame adds only `added` after it (the minute that closed and the forming one):
+ *  never a changed or a staged closed bar. */
+function expectSameCandles(first, later, added, from = -Infinity) {
+  const ohlcv = (b) => [b.t, b.open ?? b.o, b.high ?? b.h, b.low ?? b.l, b.close ?? b.c, b.volume ?? b.v]
+  const byT = new Map(later.map((b) => [b.t, JSON.stringify(ohlcv(b))]))
+  const mine = first.filter((b) => b.t >= from)
+  expect(mine.length, 'non-vacuity: candles compared').toBeGreaterThan(300)
+  const changed = mine.filter((b) => byT.get(b.t) !== JSON.stringify(ohlcv(b)))
+  expect(changed, 'a candle of the first paint changed').toEqual([])
+  expect(later.filter((b) => b.t > first.at(-1).t).map((b) => b.t), 'what the answer added').toEqual(added)
+}
 
 /** The device copy of `tf` joins the store with no chart on it (what a warm or a linked chart's prime does). */
 async function joinDevice(w, tf) {
@@ -153,8 +168,20 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
     expect(h.result.current.bars?.some((b) => b.t === et(9, 0))).toBe(true)   // the answer, with today's pre-market bar
   })
 
-  it('FM3 a first mount on a 1m copy that lacks the minute that just closed: loading, then the answer', async () => {
+  it('FM3 a first mount on a 1m copy that lacks only the minute that just closed: painted at once, no candle changed by the answer', async () => {
     vi.setSystemTime(et(10, 5, 5) * 1000)
+    const w = world({ 1: { rows: [...yday(1), ...rows(1, et(9, 30), et(10, 4))], through: et(10, 4) } })
+    const p = params({ resolvedTf: '1', _barsTf: '1', activeTfRef: { current: '1' } })
+    const h = await mount(p)
+    expect(w.store.peek(K(1)).source).toBe('device')
+    const first = h.result.current.bars
+    expect(first?.at(-1).t, 'the device copy, to the minute before the one that just closed').toBe(et(10, 3))
+    await answered(w, h, p)
+    expectSameCandles(first, h.result.current.bars, [et(10, 4), et(10, 5)])
+  })
+
+  it('FM3c CONTROL ...past the device feed\'s due time, the minute still not in: loading, then the answer', async () => {
+    vi.setSystemTime((et(10, 5) * 1000) + ROLL_FEED_DUE_MS)
     const w = world({ 1: { rows: [...yday(1), ...rows(1, et(9, 30), et(10, 4))], through: et(10, 4) } })
     const p = params({ resolvedTf: '1', _barsTf: '1', activeTfRef: { current: '1' } })
     const h = await mount(p)
@@ -365,6 +392,12 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
 //   TFD3 (review of #4456) THE SESSION CLOCK FIRST: a 1m copy whose stamp vouches 10:07 but whose rows stop at 10:05 (two
 //        bars short of the forming 10:07) does not paint before the answer; the answer paints whole
 //   TFD4 ...and a current 1m copy (rows to the forming 10:07) paints in the press's render
+// ⭐ (2026-12-15, the live sweep: RUM 1m 1,169 ms, SNDX 252, CBLL 136, each held `empty+behind+unanswered` on a copy the device
+// rule passed) THE SYMBOL SWITCH'S RULE FOR THE PRESS'S EDGE (prefetch deviceEdgeOnPress):
+//   TFD5 a 1m copy whose rows reach the newest closed minute (only the forming one to come): painted in the press's render;
+//        the answer changes none of its candles and adds the forming minute
+//   TFD6 5 s after a minute closed, a copy lacking only that minute: painted; the answer adds that minute and the forming one
+//   TFD7 CONTROL the same copy past the device feed's due time: held for the answer (as TFD3, two minutes short)
 describe('a timeframe press onto a device copy: the device rule decides, as on a symbol switch', () => {
   const prior = (tf, n) => { const out = []; for (let k = n; k >= 1; k--) out.push(...rows(tf, et(9, 30) - k * DAY, et(16, 0) - k * DAY)); return out }
   async function pressTo5(w, to = '5') {
@@ -434,6 +467,45 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     const { h } = await pressTo5(w, '1')
     expect(w.store.peek(K(1)).restSeen).toBe(false)
     expect(h.result.current._tfSwitchHold).toBe(false)
+    expect(h.result.current.bars?.at(-1).t).toBe(et(10, 7))
+  })
+
+  it('TFD5 a 1m copy reaching the newest closed minute paints in the press render; the answer adds only the forming minute', async () => {
+    vi.setSystemTime(et(10, 7, 30) * 1000)
+    const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 7))], through: et(10, 7) } })   // to 10:06
+    const { h, p } = await pressTo5(w, '1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    h.rerender(p)
+    expect(w.store.peek(K(1)).restSeen).toBe(false)
+    expect(h.result.current._tfSwitchHold, 'held for the forming minute').toBe(false)
+    const first = h.result.current.bars
+    expect(first?.at(-1).t).toBe(et(10, 6))
+    await answered(w, h, p)
+    expectSameCandles(first, h.result.current.bars, [et(10, 7)], et(9, 30) - DAY)
+  })
+
+  it('TFD6 5 s after the 10:06 minute closed, a copy lacking only it paints; the answer adds it and the forming minute', async () => {
+    vi.setSystemTime(et(10, 7, 5) * 1000)
+    const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 6))], through: et(10, 6) } })   // to 10:05
+    const { h, p } = await pressTo5(w, '1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold, 'held for the minute that just closed').toBe(false)
+    const first = h.result.current.bars
+    expect(first?.at(-1).t).toBe(et(10, 5))
+    await answered(w, h, p)
+    expectSameCandles(first, h.result.current.bars, [et(10, 6), et(10, 7)], et(9, 30) - DAY)
+  })
+
+  it('TFD7 CONTROL the same copy past the device feed\'s due time: held for the answer', async () => {
+    vi.setSystemTime(et(10, 7) * 1000 + ROLL_FEED_DUE_MS)
+    const w = world({ 1: { rows: [...prior(1, 2), ...rows(1, et(9, 30), et(10, 6))], through: et(10, 6) } })
+    const { h, p } = await pressTo5(w, '1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold).toBe(true)
+    expect(h.result.current.bars).toBeNull()
+    await answered(w, h, p)
     expect(h.result.current.bars?.at(-1).t).toBe(et(10, 7))
   })
 })

@@ -18,9 +18,11 @@
 // older window came back EMPTY (prefetch.olderWindowEmpty): nothing older is on its way
 //   R6 (red first) reported, short, its older window empty: shown at once, not at the bound
 //   R7 CONTROL the same rule refuses (a re-read due, not this page's answer) or not reported: held as before
+// (2026-12-15, the live sweep: AGYS breadth 5m `behind:unknown`) ...and a held switch looks again while its hold stands
+//   W9 (red first) the reason turns with nothing to wake it: shown within HOLD_LOOK_MS, nothing asked
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { HANDOFF_HANG_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS } from './handoffBudget'
+import { HANDOFF_HANG_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS, HOLD_LOOK_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 const st = { prepared: null, older: false, olderEmpty: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, wake: null, next: null, asks: [], ask: async () => {} }
@@ -194,6 +196,18 @@ describe('a switch held a bar behind looks again before its hang guard', () => {
       h.unmount()
     }
     expect(st.asks.length).toBe(0)
+  })
+  // ⭐ (2026-12-15, the live sweep: AGYS breadth 5m held `behind:unknown` to its 4 s guard) a rule of the clock turning with no
+  // answer, no frame and no store word (`next: null`) to wake the switch: the hold looks again at most HOLD_LOOK_MS later
+  it('W9 a hold whose reason turns with nothing to wake it is looked at again: shown within HOLD_LOOK_MS, nothing asked', async () => {
+    held({ rows: 5, why: 'proof-short', next: null })      // short of the view (no ask); the release refused while 'proof-short'
+    const { result } = to('AGYS')
+    await wait(REPORTED_HOLD_MAX_MS + 500)                  // the release's bound passed while the rule still refused
+    expect(result.current, 'non-vacuity: held past the release bound').toBe('A')
+    st.why = null                                           // the rule turns: no answer, no frame, no wake
+    await wait(HOLD_LOOK_MS + 50)
+    expect(result.current, 'stranded until the 4 s hang guard').toBe('AGYS')
+    expect(st.asks.length, 'a look is a read, never a request').toBe(0)
   })
   it(`W6 a bar that never lands: ${RECHECK_MAX} asks at most`, async () => {
     held({ next: { inMs: 100, ask: true } })

@@ -61,7 +61,7 @@
 import { getBarStore } from './index'
 import { COVER_ROWS, windowReadRows } from './coverRows'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
-import { bucketOf } from './reducer'
+import { bucketOf, bucketEnd } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
@@ -396,26 +396,19 @@ export { TAIL_LAG_WINDOW_MS }
  *  (createPrefetch `_tradesEveryBar`). */
 export const ACTIVE_BARS = 10
 /** (2026-12-10) A SWITCH HELD ON ITS NEWEST CLOSED BAR ASKS AGAIN this long after its last answer (createPrefetch
- *  `recheckBehind`), while that bar closed less than RECHECK_UNTIL_MS ago. Measured on production, pre-market, nine 1m closes:
- *  the market's minute (the bar of an active name, the proof of a quiet one) is served 1.4 to 4.2 s after the close.
- *  ⛔ COST: only a switch made in the first seconds after a close is held there; RECHECK_MAX (hooks/handoffBudget) small
- *  `since=` reads of it at most, spread over the second by each member's own click; a switch any later asks nothing. */
+ *  `recheckBehind`). Measured on production, pre-market, nine 1m closes: the market's minute (the bar of an active name, the
+ *  proof of a quiet one) is served 1.4 to 4.2 s after the close, the proof 5.3 to 5.6 s after it (2026-12-11).
+ *  ⭐ (2026-12-15) WHILE THE HOLD STANDS: the 4.3 s (8 s for 'proof-short') limits after the close are gone. They stranded a
+ *  switch made later in the minute (TSHA 1m, 10.9 s after the close, its answer in 83 ms: held to the 4 s guard).
+ *  ⛔ COST: only a switch still held after its prepare reported asks; RECHECK_MAX (hooks/handoffBudget) small `newest` reads
+ *  of it at most, none past its own hang guard, spread over the second by each member's own click. */
 export const RECHECK_MS = 1000
-export const RECHECK_UNTIL_MS = 4300
-/** ⭐ (2026-12-11) ...and while the refusal is 'proof-short' (the server's proof has not reached the market's newest minute),
- *  until this long after the close. Measured on production 2026-12-11 (AM, Railway logs): that proof reached the page 5.3 to
- *  5.6 s after each 1m close, ~1 s past RECHECK_UNTIL_MS, so a switch made in those seconds stopped asking just before it
- *  landed and four of them waited out their 4 s hang guard (SPGI 4244 ms, NOVT 4069, VRSN 4036, NFG 4036). ⛔ It only ASKS
- *  longer, never shows sooner (`settled` in useSymbolHandoff is the one rule that shows the chart), and the caps stand:
- *  RECHECK_MAX asks of one switch, none past its own hang guard (useSymbolHandoff `hangIn`). The other refusals keep
- *  RECHECK_UNTIL_MS (K1b). */
-export const PROOF_RECHECK_UNTIL_MS = 8000
 /** ⭐ (2026-12-13) How long after a session's close the server's answer is that session's last word on it (newestBarWhy):
  *  its proof of "no trade" trails its clock by LIVE_LATE_S (30 s, api/services/bars_live_store) and its store lands a minute
  *  7-42 s late at worst; past both, nothing more of the closed session is coming before the next one opens. */
 export const CLOSED_ANSWER_SETTLE_MS = 60_000
-/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end. ⛔ Not 'gap': the re-ask starts at the newest
- *  row (the forming one), after the missing bar, and cannot bring it. */
+/** The refusals of `newestBarWhy` that the bar, or its proof, landing can end (and null, recheckBehind: only the newest bar
+ *  unproved). ⛔ Not 'gap': the re-ask starts at the newest row (the forming one), after the missing bar, and cannot bring it. */
 const RECHECK_WHY = Object.freeze(new Set(['proof-short', 'active', 'printing', 'open']))
 /** ⭐ (review of #2721; owner: "no lag, proper instant feeling") The longest a switch holds the previous chart for a copy
  *  lacking a closed bar (_untilClosed): its own ask or the row's push stream, whichever brings the bar first; then what the
@@ -459,9 +452,12 @@ const SHORT_FULL_MAX = 4000
  *               copy short of the bucket that just rolled is the same case, which a separate 'rolling' rule used to
  *               catch: this one covers it (the push-closed short row included: its bucket ended at the current
  *               bucket's start, after the stamp), so 'rolling' is gone.
+ *               ⭐ (2026-12-15) ...EXCEPT a copy whose only missing minute is the one that just closed, while the device's
+ *               minute feed is due to bring it (deviceLacksOnlyClosedMinute). `rollGrace: false` asks the rule without that
+ *               exception: the switch's doors re-read such a copy NEWER, as they re-read a stale one (the minute may be in).
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, overnight = viewShowOvernight() } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, overnight = viewShowOvernight(), rollGrace = true } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
@@ -473,8 +469,72 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
   if (ext && (s.deviceExt !== true || overnight || viewShowOvernight())) return 'ext-hours'
   if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
-  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
+  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs))
+    && !(through >= bucketOf(Math.floor(nowMs / 1000), s)) && !(rollGrace && deviceLacksOnlyClosedMinute(s, { through, nowMs, extended: ext }))) return 'stale'
   return null
+}
+
+/** ⭐ (2026-12-15) How long after a minute closes the device's minute feed is due to have delivered it. Measured on production
+ *  (the 12-15 live sweep): the device's live overlay was 60-67 s old in the seconds after each close, so the minute that just
+ *  closed is applied ~7 s after it (recheckBehind's note: "lands 7-10 s after a close"). Past this, a copy still lacking it
+ *  is behind for real ('stale'), and the switch waits for the server as before. */
+export const ROLL_FEED_DUE_MS = 15_000
+
+/** The start (unix s) of the minute that closed at the last minute boundary, while the device's minute feed is still due to
+ *  deliver it (less than ROLL_FEED_DUE_MS after that boundary); else null. `nowMs`: the SERVER'S time. Pure. */
+export function rollGraceMinute(nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return null
+  const boundary = Math.floor(nowMs / 60_000) * 60
+  return nowMs - boundary * 1000 < ROLL_FEED_DUE_MS ? boundary - 60 : null
+}
+
+/**
+ * ⭐⭐ (2026-12-15, the live sweep: 12 slow intraday switches in the seconds after each minute closed, 12 of 14 1m charts slow
+ * there against 9 of 89 elsewhere, `pre=stale lag=60-67`) A DEVICE COPY WHOSE ONLY MISSING MINUTE IS THE ONE THAT JUST CLOSED IS
+ * NOT STALE. The rule above (P3-M1) refused a copy short of the current bucket's start; in the first seconds of every minute
+ * every device copy is (its live overlay applies the minute ~7 s after the close), so every switch then waited for the
+ * server. The copy is correct up to the bucket that just closed, which the minute feed brings within seconds and the
+ * server's answer brings at once: it lands at the right edge like the forming bar's own update, and no bar already drawn
+ * changes. True only when ALL of:
+ *   * the feed is still due (rollGraceMinute: within ROLL_FEED_DUE_MS of the boundary);
+ *   * the copy is complete through the START of that minute (every older minute applied: one minute missing, no more);
+ *   * no bar of the copy reaches past its stamp: the bucket that just ended is ABSENT, never held one minute short (a
+ *     5m-60m copy carries its bucket in progress as the developing bar, store.deviceBucketRoll B1 / B1p: those values
+ *     would be a stale closed bar, so such a copy stays refused);
+ *   * the bucket it lacks is not the session's first (newestBarWhy 'open': the opening price can rescale the chart).
+ * `s`: the snapshot (its rows, its developing bar), `through`: the copy's stamp (unix s), `extended`: the view's session.
+ */
+export function deviceLacksOnlyClosedMinute(s, { through, nowMs, extended = false } = {}) {
+  const m = rollGraceMinute(nowMs)
+  if (m == null || !s || typeof through !== 'number' || !(through >= m)) return false
+  const last = s.bars?.length ? s.bars[s.bars.length - 1].t : null
+  if (last != null && !(bucketEnd(last, s) <= through)) return false
+  if (s.developing && !(bucketEnd(s.developing.t, s) <= through)) return false
+  const lacking = bucketOf(bucketOf(Math.floor(nowMs / 1000), s) - 1, s)
+  return Number.isFinite(lacking) && etMinuteOfDay(lacking) > (extended ? 240 : 570)
+}
+
+/**
+ * ⭐ (2026-12-15, the live sweep: 5 timeframe presses held `empty+behind+unanswered`, RUM 1m 1,169 ms, SNDX 252, CBLL 136, the
+ * device rule passing each copy) THE SAME RULE FOR A TIMEFRAME PRESS: does a DEVICE copy's right edge leave nothing but the
+ * forming bar to come (and, while the device's minute feed is due, the bucket that ended with the minute that just closed)?
+ * A device copy never carries the forming bucket's row, so the press's clock rule (useBarSnapshotBars `_behindUnanswered`:
+ * rows short of the forming bucket are behind) held EVERY press onto one for the server's answer, although the symbol switch
+ * paints the same copy at once (deviceVerdict). True when the copy's newest bar is the newest CLOSED bucket before `forming`,
+ * or, inside the roll grace (rollGraceMinute) with the timeframe's bucket rolled on that minute, the bucket before it. ⛔ A
+ * bar older than `forming` that reaches past the copy's stamp (`through`, unix s) is a bucket held short: never.
+ * Asked only beside the device rule itself (deviceVerdict paints): this reads the edge, never the stamp's age. Pure.
+ */
+export function deviceEdgeOnPress(s, { forming, through, nowMs } = {}) {
+  if (!s || typeof forming !== 'number' || !Number.isFinite(forming)) return false
+  const rows = s.bars || []
+  const dev = s.developing && s.developing.t < forming ? s.developing : null
+  if (dev && !(typeof through === 'number' && bucketEnd(dev.t, s) <= through)) return false
+  const tail = Math.max(rows.length ? rows[rows.length - 1].t : -Infinity, dev ? dev.t : -Infinity)
+  const newest = bucketOf(forming - 1, s)
+  if (tail >= newest) return true
+  const m = rollGraceMinute(nowMs)
+  return m != null && forming === m + 60 && tail >= bucketOf(newest - 1, s)
 }
 
 /** The refusals of a delta answer that only a full read repairs (reducer.applyRest), and that prefetch.ensure repairs. */
@@ -898,6 +958,10 @@ export function createPrefetch(o = {}) {
       if (!(opened != null && tailT < opened)) return 0
       n = 1
     }
+    // ⭐ (2026-12-15) ...OR A COPY OF THE DEVICE'S ROWS (joined since by the lake or a saved copy) WHOSE ONLY MISSING MINUTE IS THE ONE
+    // THAT JUST CLOSED, while the device's minute feed is due to bring it: the device rule's own exception
+    // (deviceLacksOnlyClosedMinute), the same sentence for both rules so they never disagree on such a copy.
+    if (n === 1 && _rollGraced(s, showExtended)) return 0
     // ⭐ ...UNLESS THE STREAM PROVES NO TRADE PRINTED THERE (review of #2721, rule a; it rests on lib/barsStreamManager's
     // `liveSince` breaking across a roll inside a rebuild gap, 1-A). The stream has delivered without a break since BEFORE the
     // first bucket the copy lacks opened, and sent no frame for that bucket or later (`lastBarT`): every trade there would
@@ -1310,7 +1374,8 @@ export function createPrefetch(o = {}) {
     // device already had the minute (the client's 20 s recently-read cache answered the plain re-read with the copy just
     // refused). Only this facade's switch calls peekDisplayable: urgent, as deviceVerdict's re-read is.
     else if (_deviceHeld(held)) {
-      const stale = _deviceRefusal(held, held.deviceExt === true ? showExtended : false) === 'stale'   // (its age; a copy of both sessions', at the view's clock)
+      // (its age; a copy of both sessions', at the view's clock) ...or one only the roll grace passes (2026-12-15: the minute may be in)
+      const stale = _deviceStaleOrRolling(held, held.deviceExt === true ? showExtended : false)
       try { if (stale) S().persist.refreshDevice?.(key, URGENT_NEWER); else S().persist.refreshDevice?.(key) } catch { /* optional */ }
     }
     // An entry that holds no rows is looked up in mem again, SYNCHRONOUSLY and with no new IDB
@@ -1355,10 +1420,15 @@ export function createPrefetch(o = {}) {
    *  door that commits a held copy: peekDisplayable (the switch's same-task route and its waiter), _localPaints (the
    *  intraday prepare, the warm's flip rule, the lake-alone commit), the lake-alone commit's fallback, and
    *  deviceVerdict. The chart's own paint rule asks the same function (useBarSnapshotBars). */
-  function _deviceRefusal(s, showExtended) {
+  function _deviceRefusal(s, showExtended, { rollGrace = true } = {}) {
     if (!_deviceRows(s)) return null
-    return deviceRefusalOf(s, { extended: extOf(showExtended), through: S().persist?.deviceThroughOf?.(s.key) ?? null, nowMs: now(), killed: deviceStoreKillSeen() })
+    return deviceRefusalOf(s, { extended: extOf(showExtended), through: S().persist?.deviceThroughOf?.(s.key) ?? null, nowMs: now(), killed: deviceStoreKillSeen(), rollGrace })
   }
+  /** (2026-12-15) Would the device rule refuse `s` as 'stale' but for the roll grace (deviceLacksOnlyClosedMinute)? Its doors
+   *  then re-read the device NEWER, exactly as for a stale copy: the minute that just closed may be in the worker already. */
+  function _deviceStaleOrRolling(s, showExtended) { return _deviceRefusal(s, showExtended, { rollGrace: false }) === 'stale' }
+  /** (2026-12-15) The device rule passes `s` only by its roll grace: device rows lacking only the minute that just closed. */
+  function _rollGraced(s, showExtended) { return _deviceRows(s) && !_deviceRefusal(s, showExtended) && _deviceStaleOrRolling(s, showExtended) }
 
   /**
    * SYNCHRONOUS: the bars the store holds for (sym, tf) in the legacy shape (adapter.legacyBars,
@@ -2167,8 +2237,9 @@ export function createPrefetch(o = {}) {
     // a held copy the device rule refuses for its age or a rolled bucket is brought forward first (its synchronous half
     // lands now): the device may hold a newer one
     const s0 = S().peek(key)
-    const r0 = _deviceHeld(s0) ? _deviceRefusal(s0, s0.deviceExt === true ? showExtended : false) : null   // (its age, as in peekDisplayable)
-    if (r0 === 'stale' && !peekOnly) {
+    // (its age, as in peekDisplayable; a copy only the roll grace passes is asked NEWER too: the minute that just closed may be in)
+    const r0 = _deviceHeld(s0) && _deviceStaleOrRolling(s0, s0.deviceExt === true ? showExtended : false)
+    if (r0 && !peekOnly) {
       try { S().persist.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     }
     const s = S().peek(key)
@@ -2736,19 +2807,27 @@ export function createPrefetch(o = {}) {
   /**
    * ⭐ (2026-12-10, the follow-up of #4554) WHEN TO LOOK AGAIN AT A SWITCH HELD ON ITS NEWEST CLOSED BAR: { inMs, ask } or null
    * (nothing can change it before its hang guard). Nothing on the page brings that bar: no stream runs for a name not yet
-   * shown, and the device's minute feed lands 7-10 s after a close. So, inside the first seconds, ask the tail again
-   * (`ask`: recheckTail; RECHECK_MS after the last answer, RECHECK_MAX of one switch); a name refused only for the store's 8 s lag ('printing') needs no
-   * ask, only a look once the lag is over. ⛔ It never shows anything: the switch's own rule decides at each look.
+   * shown, and the device's minute feed lands 7-10 s after a close. So ask the tail again (`ask`: recheckTail; RECHECK_MS
+   * after the last answer, RECHECK_MAX of one switch). ⛔ It never shows anything: the switch's own rule decides at each look.
    */
+  // ⭐⭐ (2026-12-15, the live sweep's hangs) ...WHILE THE HOLD STANDS, NOT ONLY IN THE FIRST SECONDS AFTER THE CLOSE, AND ON A NULL
+  // REASON TOO. TSHA 1m held `behind:active` to its 4 s guard though its answer came in 83 ms: the switch came 10.9 s after the
+  // minute closed, past the 4.3 s limit it then had, so nothing asked again. AGYS breadth 5m held `behind:unknown` (a null reason, not in
+  // RECHECK_WHY): nothing looked again until the guard. Now every refusal a landing can end, and null (only the newest bar
+  // unproved: the proof is due), is asked again RECHECK_MS after the last answer while the session runs; the caller's
+  // budget bounds the asks (RECHECK_MAX of one switch, none past its own hang guard: useSymbolHandoff). ...AND THE LOOK
+  // COMES AT THE INSTANT A RULE OF THE CLOCK ALONE TURNS (no answer, no frame wakes the switch then): RULE_A_MARGIN_MS after the
+  // roll (the push stream's "no trade" rule a, _bucketsBehind) and TAIL_LAG_WINDOW_MS after it ('printing', the server's
+  // proof through the roll: _ownGrace), when either is sooner than RECHECK_MS.
   function recheckBehind(sym, tf, { showExtended, viewWindow = null } = {}) {
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
-    if (!RECHECK_WHY.has(why)) return null
+    if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const roll = _proofRoll(key, parseKey(key).tf, showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
-    if (age < (why === 'proof-short' ? PROOF_RECHECK_UNTIL_MS : RECHECK_UNTIL_MS)) return { inMs: RECHECK_MS, ask: true }
-    return why === 'printing' && age < TAIL_LAG_WINDOW_MS ? { inMs: TAIL_LAG_WINDOW_MS - age, ask: false } : null
+    const turns = [RULE_A_MARGIN_MS, TAIL_LAG_WINDOW_MS].map((t) => t - age).filter((d) => d > 0)
+    return { inMs: Math.min(RECHECK_MS, ...turns), ask: true }
   }
   /** One more read of the held switch's tail (`recheckBehind` `ask`), at the switch's rank: only the rows from the server's
    *  newest one on (network `newest`), never a page, never a full re-ask behind it. Never rejects. */

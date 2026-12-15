@@ -5,10 +5,13 @@
 // minute boundary stayed refused for up to 20 s after the device had applied that minute.
 //   R1 the minute's frame has landed in the worker: the refused copy's re-read asks for one NEWER than it holds, and the
 //      newer copy paints 5 s after the boundary, well inside the cache's 20 s
-//   R2 the frame has not landed yet: the re-read finds nothing newer and the copy stays refused (no newer copy invented)
+//   R2 the frame has not landed yet: the re-read finds nothing newer (no newer copy invented)
+// ⭐ (2026-12-15, the roll grace: prefetch deviceLacksOnlyClosedMinute) a copy lacking ONLY the minute that just closed is no
+// longer refused while the device's minute feed is due (ROLL_FEED_DUE_MS); it is still re-read NEWER (R1: the minute may be
+// in), and past the feed's due time it is refused as before (R2).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch } from './prefetch'
+import { createPrefetch, ROLL_FEED_DUE_MS } from './prefetch'
 import { keyOf } from './types'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { createDeviceClient } from '../deviceStore/client'
@@ -67,7 +70,8 @@ describe('P4-L2 a refused device copy is re-read newer, not from the copy it hol
     vi.setSystemTime((T(605) + 5) * 1000)                            // 10:05:05: the device has applied the 10:04 minute
     state.cols = cols(604, T(605))
     const reads = worker.reads
-    expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: false, reason: 'stale' })
+    // (2026-12-15) short only the 10:04 minute, 5 s after it closed: painted (the roll grace), and still re-read NEWER
+    expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: true, reason: 'paints' })
     await vi.advanceTimersByTimeAsync(5)
     expect(worker.reads).toBeGreaterThan(reads)                      // the worker was asked, inside the cache's 20 s
     expect(store.persist.deviceThroughOf(key)).toBe(T(605))
@@ -75,16 +79,19 @@ describe('P4-L2 a refused device copy is re-read newer, not from the copy it hol
     store.dispose()
   })
 
-  it('R2 the frame has not landed: the re-read finds nothing newer, and the copy stays refused', async () => {
+  it("R2 the frame has not landed: the re-read finds nothing newer; painted inside the feed's due time, refused past it", async () => {
     vi.setSystemTime((T(604) + 58) * 1000)
     const state = { cols: cols(603, T(604)) }
     const { store, pf, key } = boot(state)
     pf.peekDisplayable('NEWB', '1')
     await vi.advanceTimersByTimeAsync(5)
     vi.setSystemTime((T(605) + 3) * 1000)                            // 10:05:03: the 10:04 frame not yet applied
-    expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: false, reason: 'stale' })
+    expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: true, reason: 'paints' })
     await vi.advanceTimersByTimeAsync(5)
     expect(store.persist.deviceThroughOf(key)).toBe(T(604))
+    expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: true, reason: 'paints' })
+    // ...the feed overdue (ROLL_FEED_DUE_MS after the boundary, the minute still not in): refused, as before
+    vi.setSystemTime(T(605) * 1000 + ROLL_FEED_DUE_MS)
     expect(pf.deviceVerdict('NEWB', '1', { showExtended: false })).toMatchObject({ paints: false, reason: 'stale' })
     store.dispose()
   })
