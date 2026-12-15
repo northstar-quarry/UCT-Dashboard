@@ -326,6 +326,8 @@ def _due(sym: str, today: date):
         return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
     if days > 0.5 and _gaap_waiting(sym, payload):
         return 1.25               # the filing states the newest quarter's GAAP EPS the record lacks: tonight
+    if days > 0.5 and _fourth_waiting(sym, payload):
+        return 1.26               # a fourth quarter's EPS the year less its quarters shows is another figure
     if days > 0.5 and not (payload or {}).get("estimates") and _calendar_newer(sym, age):
         return 1.3                # no estimates shown, and the calendar now holds a consensus: tonight
     near = [(payload or {}).get("next_report_date")]
@@ -377,6 +379,22 @@ def _gaap_waiting(sym: str, payload) -> bool:
         trial = copy.deepcopy(reported)
         earnings_sec._fill_newest_gaap(ends, trial)
         return trial[0].get("eps_gaap") is not None
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
+
+
+def _fourth_waiting(sym: str, payload) -> bool:
+    """A build now would replace a fourth quarter's EPS (`earnings_sec.check_fourth`): GENC's FY2026 Q4,
+    2026-12-15, -$0.65 against about $0.32. Asked of a copy, by the check itself; a mark alone waits."""
+    import copy
+    try:
+        from api.services import earnings_sec
+        quarters = [q for q in (payload or {}).get("quarters") or [] if q.get("reported")]
+        if not quarters or not snap_store.get(earnings_sec._Q4_KIND, sym):
+            return False
+        trial = copy.deepcopy(quarters)
+        earnings_sec.check_fourth(sym, trial)
+        return any(a.get(k) != b.get(k) for a, b in zip(quarters, trial) for k in ("eps_gaap", "eps_actual"))
     except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
         return False
 

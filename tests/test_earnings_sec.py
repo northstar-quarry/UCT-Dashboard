@@ -596,3 +596,76 @@ def test_the_filed_quarter_heads_the_built_record(monkeypatch):
     out = ei._build("SKY")
     top = out["quarters"][0]
     assert top["period_end"] == end and top["revenue_actual"] == 727.0e6 and top["eps_actual"] == 0.97
+
+
+# ── a fourth quarter, from the year less its three quarters ────────────────
+def _genc(q4_gaap=-0.65, q4_actual=-0.65, q3=0.39):
+    """GENC, 2026-12-15: the 10-K's year $1.20, its 10-Qs $0.23, $0.26, $0.39: about $0.32 for Q4."""
+    store.put(es._Q4_KIND, "GENC", {"2026-09-30": 0.32}, 9e6)
+    store.put(es._EPS_KIND, "GENC", {"2025-12-31": [0.23], "2026-03-31": [0.26], "2026-06-30": [0.39]}, 9e6)
+    return [_eq(period_end="2026-09-30", eps_gaap=q4_gaap, eps_actual=q4_actual),
+            _eq(period_end="2026-06-30", eps_gaap=q3), _eq(period_end="2026-03-31", eps_gaap=0.26),
+            _eq(period_end="2025-12-31", eps_gaap=0.23)]
+
+
+def test_the_fourth_quarters_frames_are_the_year_less_its_three_quarters():
+    eps = {7: {"2025-12-31": [0.23], "2026-03-31": [0.26], "2026-06-30": [0.39]},
+           8: {"2025-12-31": [0.1], "2026-03-31": [0.1]},                          # two quarters only
+           9: {"2025-12-31": [0.1], "2026-03-31": [0.1], "2026-06-30": [0.1], "2026-09-30": [0.2]}}
+    years = [{"cik": c, "start": "2025-10-01", "end": "2026-09-30", "val": 1.20} for c in (7, 8, 9)]
+    got = es._eps_fourths(eps, ["CY2026"], frame=lambda tag, p, url=None: years if tag == es.EPS_TAGS[0] else [])
+    assert got == {7: {"2026-09-30": 0.32}}       # 9 filed its fourth quarter itself
+
+
+@pytest.mark.parametrize("gaap, actual, want_gaap, want_actual, checked", [
+    (-0.65, -0.65, 0.32, 0.32, "sec-year"),    # GENC: the feed's wrong figure, for both: replaced
+    (-0.65, 0.40, 0.32, 0.40, "sec-year"),     # an adjusted figure of its own stands
+    (0.31, 0.40, 0.31, 0.40, "sec-year"),      # a cent off the approximation: checked, kept
+    (0.27, 0.40, 0.27, 0.40, None),            # between: left alone, unmarked
+])
+def test_a_fourth_quarter_is_checked_against_the_year_less_its_quarters(gaap, actual, want_gaap, want_actual, checked):
+    qs = _genc(gaap, actual)
+    es.check_fourth("GENC", qs)
+    assert (qs[0]["eps_gaap"], qs[0]["eps_actual"], qs[0].get("eps_filed_checked")) == (want_gaap, want_actual, checked)
+
+
+def test_a_far_fourth_quarter_is_left_where_the_years_quarters_are_not_the_filed_ones():
+    """A split or another share between them makes the year less the quarters meaningless."""
+    qs = _genc(q3=3.90)
+    es.check_fourth("GENC", qs)
+    assert qs[0]["eps_gaap"] == -0.65 and "eps_filed_checked" not in qs[0]
+
+
+def test_the_record_checks_its_fourth_quarters_when_it_marks_eps():
+    qs = _genc()
+    es.mark_eps("GENC", qs)
+    assert qs[0]["eps_gaap"] == 0.32 and qs[0]["eps_gaap_source"] == "sec-year"
+
+
+def test_a_fourth_quarter_with_no_figure_is_passed_over():
+    qs = _genc()
+    qs[0].update(eps_gaap=None, eps_actual=None, eps_basis="gaap")
+    es.check_fourth("GENC", qs)
+    assert qs[0]["eps_actual"] is None and "eps_filed_checked" not in qs[0]
+
+
+@pytest.mark.parametrize("approx, three, replaced", [
+    (0.32, (0.23, 0.26, 0.39), True),      # GENC: all one sign and its size; -0.65 is another figure
+    (0.32, (0.50, -0.10, 0.50), False),    # quarters of both signs (DJT 2024): the subtraction means nothing
+    (2.90, (0.23, 0.26, 0.39), False),     # not the size of its quarters: the shares moved
+])
+def test_a_fourth_quarter_is_replaced_only_where_per_share_figures_add_up(approx, three, replaced):
+    store.put(es._Q4_KIND, "X", {"2026-09-30": approx}, 9e6)
+    store.put(es._EPS_KIND, "X", {"2025-12-31": [three[0]], "2026-03-31": [three[1]], "2026-06-30": [three[2]]}, 9e6)
+    qs = [_eq(period_end="2026-09-30", eps_gaap=-0.65, eps_actual=-0.65), _eq(period_end="2026-06-30", eps_gaap=three[2]),
+          _eq(period_end="2026-03-31", eps_gaap=three[1]), _eq(period_end="2025-12-31", eps_gaap=three[0])]
+    es.check_fourth("X", qs)
+    assert (qs[0]["eps_gaap"] != -0.65) is replaced
+
+
+def test_a_fourth_quarter_whose_check_field_is_held_empty_is_marked():
+    """The pack's columns carry every key: `eps_filed_checked: None` stopped a `setdefault` (replay, 2026-12-15)."""
+    qs = _genc(0.31, 0.40)
+    qs[0]["eps_filed_checked"] = None
+    es.check_fourth("GENC", qs)
+    assert qs[0]["eps_filed_checked"] == "sec-year"
