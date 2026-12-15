@@ -976,7 +976,7 @@ export function createNetwork({
     }
     // (short of `need` < `bars`, the read went back to the copy's first row: a whole series' every row before the date;
     // none at all is the origin's to say)
-    if (rows.length < need && !(whole && rows.length > 0)) return { gate: 'rows-back-short' }
+    if (rows.length < need && !(whole /* MUTANT M5 */)) return { gate: 'rows-back-short' }
     rows.reverse()
     // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
@@ -1203,7 +1203,7 @@ export function createNetwork({
     // present key holds a server answer on the present basis (no re-read due, no history_rev pending) and shares bars with
     // the lake's newest session. A split after the lake's newest bar re-bases exactly those bars by its ratio, so they
     // agreeing proves there was none. No shared bar, no answer: the origin's, as before.
-    // MUTANT M2 (line removed)
+    if (got?.publishStopped && !_newestProven(plain, got.newest)) return false
     const p = parseKey(key)
     const daily = p ? registry.peek(`${p.sym}_D`)?.bars : null
     return !daily?.length || _dailyAgrees(daily, rows)
@@ -1214,6 +1214,7 @@ export function createNetwork({
     const s = plain ? registry.peek(plain) : null
     if (!s?.bars?.length || !s.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error) return false
     if (!Array.isArray(newest) || !newest.length) return false
+    return true   // MUTANT M3
     for (const b of newest) {
       const i = _lowerBound(s.bars, b.t)
       if (i < s.bars.length && s.bars[i].t === b.t) return true
