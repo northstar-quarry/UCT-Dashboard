@@ -29,8 +29,11 @@ def _minutes(day, thin=False):
     while t < end:
         quiet = day == D2 and _ts(12, 0, day=day) <= t < _ts(13, 0, day=day)      # an hour nothing traded
         if (not thin or i % 13 in (0, 1, 7)) and not quiet:
-            p = 10.0 + (i % 17) * 0.01
-            out[t] = {"o": p, "h": p + 0.05, "l": p - 0.05, "c": p + 0.01, "v": 100 + i}
+            # (#5214) at the store's grain, as the real `rc._raw_range` returns them (`bars_fetch._px`): the store
+            # keeps 10.06, never the float arithmetic's 10.059999...
+            px = bars_fetch._px
+            p = px(10.0 + (i % 17) * 0.01)
+            out[t] = {"o": p, "h": px(p + 0.05), "l": px(p - 0.05), "c": px(p + 0.01), "v": 100 + i}
         t += 60
         i += 1
     return out

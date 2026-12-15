@@ -19,6 +19,9 @@ ET_NIGHT = datetime(2026, 12, 1, 22, 0)          # a Tuesday, after the session
 ET_SESSION = datetime(2026, 12, 1, 11, 0)
 SPIN = 20031101                                    # the rows before it are stored x0.5 (the defect)
 VF = 20030910                                      # the vendor's first bar
+#: (#5214) the store keeps every price at its grain; a row rescaled from a stored x0.5 row is off by up to half a tick
+#: / 0.5 + half a tick, which a relative 1e-6 at $20-$40 does not absorb
+GRAIN_SLACK = 0.5 * 10 ** -bars_fetch.PRICE_DP * (1 + 1 / 0.5)
 
 
 def _days(lo=date(2003, 7, 1), hi=date(2004, 3, 31)):
@@ -141,7 +144,7 @@ def test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_ven
     assert p["pre_vendor"] == "rebuild" and p["pre_factor"] == pytest.approx(0.9)
     dbr.start(["RBT"], [p["digest"]], now=ET_NIGHT, **_kw(truth))
     got = _closes("RBT")
-    assert len(got) > 150 and all(abs(got[k] / truth[k][3] - 1) < 1e-6 for k in got)
+    assert len(got) > 150 and all(abs(got[k] - truth[k][3]) < 1e-6 * truth[k][3] + GRAIN_SLACK for k in got)
 
 
 def test_a_wm_post_image_the_vendor_contradicts_is_unproven_and_not_written(store, no_rebuild):
@@ -165,7 +168,7 @@ def test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily(store, no_
     want = _wm(truth, "W")
     got = _closes("WKB", "W")
     last = max(want)
-    assert all(abs(got[k] / want[k][3] - 1) < 1e-6 for k in want if k != last)
+    assert all(abs(got[k] - want[k][3]) < 1e-6 * want[k][3] + GRAIN_SLACK for k in want if k != last)
 
 
 # ── review fixes ────────────────────────────────────────────────────────────
