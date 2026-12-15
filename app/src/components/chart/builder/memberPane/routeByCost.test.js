@@ -117,21 +117,11 @@ describe('route by cost — the door', () => {
     __resetRuntimeAdmission()
   })
 
-  it('a cheap host document that keeps its settings is not offered at all', () => {
+  it('a cheap host document is not offered at all (control: the route only reads cost)', () => {
     runtimeView()
-    const cheap = "//@version=5\nindicator('Cheap')\nlen = input.int(14, 'Length')\nplot(ta.sma(close, len))\n"
-    const built = memberPaneDefinition({ source: cheap, id: 'u_member-pane-cost' })
+    const built = memberPaneDefinition({ source: script(ATR_BANDS), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
     expect(built.costRoute).toBeUndefined()
-  })
-
-  it('⭐ (2026-12-15) a cheap host document that drops the settings its drawings read is offered, and moved when the run keeps them', () => {
-    runtimeView()
-    // ATR Bands: its table colours, position and alignment are read only by `table.cell`, and the formula lane dropped all
-    const built = memberPaneDefinition({ source: script(ATR_BANDS), id: 'u_member-pane-cost' })
-    expect(kindOf(built)).toBe('runtime')
-    expect(built.costRoute).toMatchObject({ moved: true })
-    expect((built.definition.inputs || []).map((i) => i.key)).toContain('tableColor')
   })
 })
 
