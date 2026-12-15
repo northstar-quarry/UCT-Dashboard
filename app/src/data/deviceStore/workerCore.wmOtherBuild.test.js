@@ -32,7 +32,9 @@ const rowsOf = (tf, seed) => {
 }
 /** The site's packs of `build` (AAA), its manifest naming `tfs`. */
 function siteOf(build, tfs, site = { manifest: null, packs: {} }) {
-  site.manifest = { v: 1, kind: 'ffseed', build, tfs: {} }
+  // (the split list covers Monday: Friday's packs still serve, engine `expired` is false for every held file, so no
+  // download below skips the jitter under the second exception)
+  site.manifest = { v: 1, kind: 'ffseed', build, tfs: {}, splits: { session: '2026-11-30', symbols: {} } }
   for (const tf of tfs) {
     const pack = seedPackOf({ AAA: rowsOf(tf, build === X ? 3 : 4) }, { tf, build, asof: ASOF })
     site.packs[`${build}/${tf}.ffs`] = pack
@@ -80,6 +82,7 @@ async function load(disk, site, clock) {
   for (const w of A.waits) w.resolve()
   await A.core.ingesting()
   const info = await A.ask({ op: 'info' })
+  info.expired = ['D', 'W', 'M'].map((tf) => A.core.engine().expired(tf))
   A.core.close()
   return info
 }
@@ -92,7 +95,9 @@ describe('O1 D at the manifest build, W / M of the build before: the W / M on sc
     const site = siteOf(X, ['D', 'W', 'M'])
     expect(builds(await load(disk, site, clock))).toEqual({ D: 'X', W: 'X', M: 'X' })
     siteOf(Y, ['D'], site)                                           // the republish: D, no W / M yet
-    expect(builds(await load(disk, site, clock))).toEqual({ D: 'Y', W: 'X', M: 'X' })
+    const held = await load(disk, site, clock)
+    expect(builds(held)).toEqual({ D: 'Y', W: 'X', M: 'X' })
+    expect(held.expired).toEqual([false, false, false])              // NON-VACUITY: no second exception applies
     siteOf(Y, ['D', 'W', 'M'], site)                                 // ...its W / M published beside it
     const edge = edgeOf(site)
     const B = tab(disk, edge, clock)
