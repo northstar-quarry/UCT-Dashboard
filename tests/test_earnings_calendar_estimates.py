@@ -73,6 +73,20 @@ def test_each_company_keeps_its_nearest_report_with_a_consensus():
     assert ece.next_report("NIL", TODAY) is None          # a report with no consensus is not kept
 
 
+def test_a_company_listed_only_on_its_home_exchange_is_kept_under_its_us_symbol():
+    """2026-12-15: Finnhub lists ARGX as ARGX.BR and NICE as NICE.TA, and the read kept them as
+    ARGX-BR and NICE-TA, so neither showed an estimate. A US row, where there is one, wins."""
+    fetch, _ = _weeks({"2027-02-20": [{**_row("ARGX.BR", "2027-02-25", eps=7.54)}, _row("NICE.TA", "2027-02-17"),
+                                      _row("NICE", "2027-02-18", eps=3.1), _row("BRK.B", "2027-02-21")]})
+    ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)
+    argx = ece.next_report("ARGX", TODAY)
+    assert argx["eps"] == 7.54 and argx["listing"] == "ARGX.BR"
+    nice = ece.next_report("NICE", TODAY)
+    assert nice["eps"] == 3.1 and "listing" not in nice
+    assert ece.next_report("BRK-B", TODAY) and "listing" not in ece.next_report("BRK-B", TODAY)
+    assert ece.next_report("ARGX-BR", TODAY) is None
+
+
 def test_it_reads_once_a_day_and_a_silent_finnhub_changes_nothing():
     fetch, _ = _weeks({"2026-12-12": [_row("ARGX", "2026-12-15")]})
     ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)
@@ -111,6 +125,21 @@ def test_the_quarter_fmp_left_empty_takes_the_calendars_consensus():
     assert [(e["fiscal_year"], e["fiscal_quarter"], e["eps_estimate"], e["revenue_estimate"]) for e in out] \
         == [(2026, 4, 7.46, 1.9e9)]
     assert out[0]["source"] == "finnhub-calendar" and out[0]["report_date"] == "2027-02-25"
+
+
+@pytest.mark.parametrize("own_day, used", [
+    ("2027-02-25", True),      # ARGX's own schedule agrees: ARGX.BR is ARGX
+    ("2027-02-27", True),
+    ("2027-04-30", False),     # another company that shares the letters reports another day
+    (None, False),             # nothing to tie it by
+])
+def test_a_home_listing_is_used_only_on_the_companys_own_report_day(monkeypatch, own_day, used):
+    from api.services import earnings_table as et
+    store.put(ece._KIND, "ARGX", {"date": "2027-02-25", "eps": 7.54, "rev": 1.9e9, "year": 2026, "quarter": 4,
+                                  "listing": "ARGX.BR"}, 9e6)
+    monkeypatch.setattr(et, "_next_report_date", lambda sym, now=None: own_day)
+    out = ei._calendar_estimate("ARGX", CAL, REPORTED, [], QUARTERS, today=TODAY)
+    assert [e["eps_estimate"] for e in out] == ([7.54] if used else [])
 
 
 def test_an_fmp_estimate_is_never_replaced_only_a_blank_half_filled():
