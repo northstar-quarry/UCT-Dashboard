@@ -548,6 +548,9 @@ def test_the_update_is_built_with_them(monkeypatch):
     monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
     monkeypatch.setattr(barspack, "MIN_BARS", 1)
     monkeypatch.setattr(barspack, "_DELTA_TAIL", 2)
+    # the fixture's newest daily is a fixed past session: the freshness floor (a function of the wall clock) is not
+    # what this test is about (red from 2026-12-15 on: "pack too stale ... ~5d behind")
+    monkeypatch.setattr(barspack, "MAX_STALE_DAYS", 10 ** 6)
     monkeypatch.setattr(barspack, "_filled", lambda: {"XLP": iso(HOLE[3])})
     monkeypatch.setattr(barspack, "publish", lambda built: built)
     built = barspack.build_and_upload(num_shards=1, tickers=["XLP", "ZZZ"])
