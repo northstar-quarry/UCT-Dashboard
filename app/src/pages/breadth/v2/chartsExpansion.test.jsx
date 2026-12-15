@@ -121,6 +121,11 @@ describe('the loaded window only widens', () => {
 })
 
 describe('the range readout', () => {
+  // ⛔ (2026-12-15) the default range (90d) is counted back from todayET(): unpinned, this test read the wall clock and
+  // went red on 2026-12-14, the first day 90 days back passed the fixture's first session (Sep 14). Pin "today" just
+  // after the fixture so the 90d window holds all three sessions on any day the suite runs.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-09-17T17:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
   it('reads the visible range, with no "one pane per series · points combined" jargon', async () => {
     stubPrefs()
     mount()
