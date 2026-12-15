@@ -64,3 +64,18 @@ def test_a_writer_that_insists_ships_its_program(conv, clean_env, model, lane):
     client = model([writes_js(DROPPED, reply="Added labels."), writes_js(DROPPED, reply="Added labels; the length is fixed.")])
     r = ask(conv, "add H labels on the pivot highs", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DROPPED
+
+
+# ⭐⭐ (2026-12-15, set d breadth-D001: 16 of 16 gradings) a follow-up that rewrites a served data read away is sent back
+SPREAD = ("indicator({ name: 'Spread', pane: 'own', inputs: {}, data: ['ECON:UST10Y2Y'], symbols: [], timeframes: [],\n"
+          "  outputs: { s: { type: 'line', label: '10Y-2Y' } }, compute(bar) { return { s: bar.data('ECON:UST10Y2Y') } } })")
+
+
+def test_a_data_read_the_words_never_took_away_is_kept():
+    swapped = SPREAD.replace("data: ['ECON:UST10Y2Y']", "data: ['EV-FTS-D0', 'FRED:DFF']").replace(
+        "bar.data('ECON:UST10Y2Y')", "bar.data('EV-FTS-D0')")
+    lost = sjs.lost_in_edit(SPREAD, swapped, "add the fed funds rate as a second line")
+    assert len(lost) == 1 and "`ECON:UST10Y2Y`" in lost[0]
+    added = SPREAD.replace("data: ['ECON:UST10Y2Y']", "data: ['ECON:UST10Y2Y', 'ECON:USEFFR']")
+    assert sjs.lost_in_edit(SPREAD, added, "add the fed funds rate as a second line") == []          # CONTROL: kept + new
+    assert sjs.lost_in_edit(SPREAD, swapped, "replace the spread with the fed funds rate") == []      # CONTROL: asked to go
