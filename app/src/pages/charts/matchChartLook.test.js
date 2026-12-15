@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   matchChartOn, leadChartWidget, chartLookTheme, leadChartLook, editsOwnLook,
-  applyLookToWidgets, globalPrefWrites, followingTypes,
+  applyLookToWidgets, globalPrefWrites, followingTypes, placeGlobalPrefWidgets, followsChart,
 } from './matchChartLook'
+import { CHART_THEME_BY_ID, boardThemeFor, mapThemeToWidgetSettings, resolveGlobalPrefSettings, tagAppTheme } from '../../components/chart/chartThemes'
 import { paintedSurface } from './uctSurface'
 
 const gradChart = (id, x, y, top = '#0c3a30', bottom = '#0a1838') => ({
@@ -65,6 +66,31 @@ describe('matchChartLook', () => {
     expect(again).toEqual({})
     expect(Object.keys(globalPrefWrites(widgets, theme, () => first.theme_tracker_settings, 'light'))).toEqual(['theme_tracker_settings'])
     expect([...followingTypes(widgets)]).toEqual(['themes'])
+  })
+
+  // Owner 2026-12-14: Board → Colors "UCT theme: Electric" left a Theme Tracker placed under an earlier app
+  // theme on its old canvas while Watchlist and News took the theme. The write stamped the CURRENT app theme;
+  // the tracker reads its pref only under the theme it was PLACED under. Writer and reader must agree.
+  it('re-places the global-pref widgets under the theme a board write stamps, so they honor it', () => {
+    const tracker = { id: 't', type: 'themes', opts: { placedTheme: 'uct:gunmetal' } }
+    const list = { id: 'w', type: 'watchlist', opts: { placedTheme: 'uct:gunmetal', settings: {} } }
+    const tabbed = { id: 'x', type: 'news', opts: {}, wtabs: [{ id: 'x1', type: 'news', opts: {} }, { id: 'x2', type: 'breadth', opts: { placedTheme: 'graphite' } }] }
+    const written = tagAppTheme(mapThemeToWidgetSettings({}, boardThemeFor('themes', CHART_THEME_BY_ID.electric), 'themes'), 'uct:electric')
+    const defaults = () => ({ bg: '#default' })
+    // before: the tracker ignores the board's write
+    expect(resolveGlobalPrefSettings(written, tracker.opts.placedTheme, defaults).bg).toBe('#default')
+    const out = placeGlobalPrefWidgets([tracker, list, tabbed], 'uct:electric')
+    expect(out[0].opts.placedTheme).toBe('uct:electric')
+    expect(resolveGlobalPrefSettings(written, out[0].opts.placedTheme, defaults)).toBe(written)
+    expect(out[1]).toBe(list)                               // per-widget types carry their own settings
+    expect(out[2].wtabs[1].opts.placedTheme).toBe('uct:electric')
+    expect(out[2].wtabs[0]).toBe(tabbed.wtabs[0])
+    // nothing to change → the same array (the chart-link sync must not loop on its own save)
+    expect(placeGlobalPrefWidgets(out, 'uct:electric')).toBe(out)
+    expect(placeGlobalPrefWidgets(out, null)).toBe(out)
+    // the chart link re-places only the widgets that follow the chart
+    const own = { id: 'f', type: 'fundamentals', opts: { ownLook: true, placedTheme: 'graphite' } }
+    expect(placeGlobalPrefWidgets([own], 'uct:electric', followsChart)[0]).toBe(own)
   })
 
   it('counts only colour edits as a widget taking its own look', () => {

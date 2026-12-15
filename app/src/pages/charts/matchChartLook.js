@@ -161,3 +161,34 @@ export function globalPrefWrites(widgets, theme, readPref, appTheme = null) {
   }
   return out
 }
+
+/**
+ * A GLOBAL-pref widget (Theme Tracker, Fundamentals, Breadth, AI Search) honors its look pref only
+ * when the pref's `_appTheme` stamp is the app theme the widget was PLACED under (`opts.placedTheme`,
+ * resolveGlobalPrefSettings). A board-wide write (Board → Colors, the chart link) stamps the CURRENT
+ * app theme, so a widget placed under an earlier one ignored it and kept its old canvas (owner
+ * 2026-12-14: Theme Tracker stayed dark under "UCT theme: Electric" while Watchlist and News took it).
+ * This re-places each such widget (base widget or widget tab) under `appTheme`, so writer and reader
+ * agree. `include(type, opts)` limits it to the widgets the write was for. Returns the same array
+ * (===) when nothing changes.
+ */
+export function placeGlobalPrefWidgets(widgets, appTheme, include = () => true) {
+  if (appTheme == null || !Array.isArray(widgets)) return widgets
+  const stamp = String(appTheme)
+  let changed = false
+  const place = (t) => {
+    if (!t || !WIDGET_GLOBAL_PREF_KEYS[t.type] || !include(t.type, t.opts) || t.opts?.placedTheme === stamp) return t
+    changed = true
+    return { ...t, opts: { ...(t.opts || {}), placedTheme: stamp } }
+  }
+  const out = widgets.map(w => {
+    const nw = place(w)
+    if (!nw || !Array.isArray(nw.wtabs)) return nw
+    const tabs = nw.wtabs.map(place)
+    return tabs.some((t, i) => t !== nw.wtabs[i]) ? { ...nw, wtabs: tabs } : nw
+  })
+  return changed ? out : widgets
+}
+
+/** `include` for placeGlobalPrefWidgets on the chart link: only the surfaces that follow the chart. */
+export const followsChart = follows

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useDockSlot } from '../density/widgetDock'
 import ChartThemesModal from '../../../components/chart/ChartThemesModal'
-import { mapThemeToWidgetSettings, themeWithAppSurface } from '../../../components/chart/chartThemes'
+import { mapThemeToWidgetSettings, boardThemeFor } from '../../../components/chart/chartThemes'
 import { useWorkspace } from '../WorkspaceContext'
 import { useWidgetLook } from '../widgetLookContext'
 import Switch from '../../../components/ui/Switch'
@@ -36,8 +36,8 @@ export default function WidgetThemeSection({
   const handleApply = (theme) => {
     // A theme picked for THIS widget alone is its own look: it steps out of the chart link.
     if (boardMatches && look && !look.ownLook) look.setOwnLook(true)
-    // 'one' = this widget only. An app-mirrored theme uses the app surface as canvas.
-    onSettings?.(mapThemeToWidgetSettings(currentSettings || {}, themeWithAppSurface(theme), widgetType))
+    // 'one' = this widget only. A theme with an app twin uses that app theme's surface as canvas (boardThemeFor).
+    onSettings?.(mapThemeToWidgetSettings(currentSettings || {}, boardThemeFor(widgetType, theme), widgetType))
   }
 
   return (
