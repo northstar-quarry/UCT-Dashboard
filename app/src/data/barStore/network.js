@@ -953,7 +953,13 @@ export function createNetwork({
     if (s.error) return { gate: 'plain-error' }
     if (s.localHoleFrom != null) return { gate: 'local-hole' }
     if (s.liveGapFrom != null) return { gate: 'live-gap' }
-    if (s.bars.length < need) return { gate: 'plain-short' }
+    // ⭐ (2026-12-15) A WHOLE SERIES IS SHORT BY RIGHT. The server stated where the name's rows start (`wholeFrom`: a full
+    // answer's `series_from`, "every row an ask that deep can bring starts there") and the held rows reach it: a window read
+    // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
+    // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
+    // origin for rows the page held); every other rule stands.
+    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
+    if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
     if (!finite(answeredAt)) return { gate: 'answer-time-unknown' }
@@ -968,7 +974,9 @@ export function createNetwork({
       const b = s.bars[i]
       if (drawnInRth(b)) rows.push({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
     }
-    if (rows.length < need) return { gate: 'rows-back-short' }
+    // (short of `need` < `bars`, the read went back to the copy's first row: a whole series' every row before the date;
+    // none at all is the origin's to say)
+    if (rows.length < need && !(whole && rows.length > 0)) return { gate: 'rows-back-short' }
     rows.reverse()
     // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
@@ -1190,9 +1198,27 @@ export function createNetwork({
     // held, an unchecked basis is the origin's
     if (plainBars?.length && got?.newestUnknown) return false
     if (plainBars?.length && got?.newest?.length && !_seamAgrees(plainBars, got.newest)) return false
+    // ⭐ (2026-12-15) A LAKE WHOSE PUBLISHING STOPPED (historyFeed `publishStopped`: its split table current for every bar
+    // it holds, the wall clock days past both) is taken only where the check above was MADE, not passed vacuously: the
+    // present key holds a server answer on the present basis (no re-read due, no history_rev pending) and shares bars with
+    // the lake's newest session. A split after the lake's newest bar re-bases exactly those bars by its ratio, so they
+    // agreeing proves there was none. No shared bar, no answer: the origin's, as before.
+    if (got?.publishStopped && !_newestProven(plain, got.newest)) return false
     const p = parseKey(key)
     const daily = p ? registry.peek(`${p.sym}_D`)?.bars : null
     return !daily?.length || _dailyAgrees(daily, rows)
+  }
+  /** Was the lake's newest session (`newest`) compared with the present key `plain` on the present basis: a server answer
+   *  held (no re-read due, no history_rev pending, no error) that holds at least one of those bars? (`_windowSeamOk`) */
+  function _newestProven(plain, newest) {
+    const s = plain ? registry.peek(plain) : null
+    if (!s?.bars?.length || !s.restSeen || s.needsFull || s.pendingHistoryRev != null || s.error) return false
+    if (!Array.isArray(newest) || !newest.length) return false
+    for (const b of newest) {
+      const i = _lowerBound(s.bars, b.t)
+      if (i < s.bars.length && s.bars[i].t === b.t) return true
+    }
+    return false
   }
 
   /** The deep history URL of a D/W/M key as its history job will ask it (calendar `d` for D, the held

@@ -197,3 +197,45 @@ def test_the_calendars_consensus_reaches_the_built_record(monkeypatch):
     monkeypatch.setattr(ei, "_calendar_estimate", ei._calendar_estimate)
     out = ei._build("ARGX")
     assert any(e.get("eps_estimate") == 7.46 and e.get("source") == "finnhub-calendar" for e in out["estimates"])
+
+
+def test_the_built_record_shows_no_placeholder_estimate(monkeypatch):
+    """The same build, its forward quarter a placeholder: no analyst, $0.00."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    q = [("2026-09-30", 1.7e9, 8.02), ("2026-06-30", 1.6e9, 7.44), ("2026-03-31", 1.5e9, 5.5),
+         ("2025-12-31", 1.4e9, 4.0), ("2025-09-30", 1.3e9, 3.0)]
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"meta": {"source": "FMP"}, "income": {
+        "quarterly": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in q],
+        "annual": [{"period": "2025-12-31", "values": {"revenue": 5e9, "eps_diluted": 15.0}},
+                   {"period": "2024-12-31", "values": {"revenue": 4e9, "eps_diluted": 10.0}}]}})
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [])
+    monkeypatch.setattr(et, "_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [])
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    row = {"fiscal_year": 2026, "fiscal_quarter": 4, "label": "FY2026 Q4", "period_end": "2026-12-31",
+           "reported": False, "eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0,
+           "revenue_estimate": 1.9e9, "revenue_analysts": 4, "eps_actual": None, "revenue_actual": None}
+    monkeypatch.setattr(ei, "_calendar_estimate", lambda *a, **kw: [dict(row)])
+    out = ei._build("ARGX")
+    got = [e for e in out["estimates"] if e.get("fiscal_quarter") == 4 and e.get("fiscal_year") == 2026]
+    assert got and got[0]["eps_estimate"] is None and got[0]["revenue_estimate"] == 1.9e9
+
+
+
+def test_an_estimate_no_analyst_made_is_not_shown():
+    """PLAY, 2026-12-15: $0.00 for three quarters of FY2029, no analyst behind any (652 in the pack)."""
+    rows = [{"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 5.2e8,
+             "revenue_analysts": 4},
+            {"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 0,
+             "revenue_analysts": 0},
+            {"eps_estimate": 0.0, "eps_analysts": 2, "eps_low": 0, "eps_high": 0, "revenue_estimate": 1e8},
+            {"eps_estimate": 0.27, "eps_analysts": 2, "revenue_estimate": 5.7e8}]
+    out = ei._without_placeholders(rows)
+    assert len(out) == 3                                          # the row with nothing left goes
+    assert out[0]["eps_estimate"] is None and out[0]["revenue_estimate"] == 5.2e8 and "eps_low" not in out[0]
+    assert out[1]["eps_estimate"] == 0.0                          # a real $0.00 consensus stays
+    assert out[2]["eps_estimate"] == 0.27

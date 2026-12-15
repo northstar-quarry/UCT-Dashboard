@@ -17,6 +17,7 @@ import { flushSync } from 'react-dom'
 import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
 import { getQuotePush, whenQuotePush } from '../lib/quotePushGate'
+import { liveUiGate } from '../lib/liveUiGate'
 // lib/quotePush.js PUSH_HEALTHY_POLL_MS, restated here because the module is lazy (one number, railed by
 // lib/quotePush.lazy.test.js against the module's own export).
 export const PUSH_HEALTHY_POLL_MS = 15000
@@ -116,8 +117,10 @@ function _union() {
   return [...new Set(_refcounts.keys())].filter(Boolean).sort()
 }
 
+// (2026-12-15) each reader's re-render goes to the live readouts' gate first (lib/liveUiGate: a measured slow device holds it for
+// one input-quiet task per LIVE_UI_CADENCE_MS); no gate, or a fast device: at once, as before. `_prices` is current either way.
 function _emit() {
-  for (const l of _listeners) l()
+  for (const l of _listeners) if (!(liveUiGate && liveUiGate(l))) l()
 }
 
 // (2026-11-25, review of #2749) /api/live-prices INSTRUMENT fields: times that move on every server

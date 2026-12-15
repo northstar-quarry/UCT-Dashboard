@@ -178,6 +178,25 @@ def test_E3_a_ticker_that_cannot_be_proven_is_in_no_pack(r2, monkeypatch):
     assert wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset())["W"][1]["tickers"] == 0
 
 
+def test_E3b_a_ticker_whose_every_week_differs_ships_them_all(r2):
+    """(2026-12-15) PAA / TRMD / GBCI: in the M pack, in no W pack (build 20261215T0754Z; 218 of the main D pack's 3,579
+    tickers so). Their served weeks differ from the daily's in more than the 400 the cap allowed (`too-many`, W 526 against
+    M 18 on build 20261212T2131Z), and every W chart of theirs was read from the server. The cap was a size choice: daily +
+    the bars shipped is the server's answer however many they are."""
+    whole = _daily(2300)
+    _seed("MANY", daily=whole, spoil=lambda tf, i, p: p.update(v=p["v"] + 3))
+    packs = _run(r2, ["MANY"])
+    assert packs is not None
+    now_in = bf._wm_key_of("W", WED_YMD)
+    done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
+    want = done(_served("MANY", "W"))
+    built = done(_rows(_resample("W", fmt.read_served(_pack(["MANY"]), "MANY"))))
+    assert len(want) > 400 and sum(built.get(t) != r for t, r in want.items()) > 400, "NON-VACUITY: past the old cap"
+    assert "MANY" in packs["W"][1]["symbols"]
+    assert len(fmt.read_served(packs["W"][0], "MANY")) > 400
+    assert done(_device("MANY", "W", packs)) == want, "the device's weeks are the server's, bar for bar"
+
+
 def test_E3_bars_api_publishes_only_settled_rows(r2, monkeypatch):
     """A daily behind the session, and a history that moved under the read: not published."""
     _seed("AAA")

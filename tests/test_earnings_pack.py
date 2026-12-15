@@ -330,6 +330,32 @@ def test_the_universe_is_companies_only(disk):
     assert got == ["C0", "C1", "C2", "TSM"]
 
 
+def test_a_companys_notes_preferreds_and_warrants_are_not_companies():
+    """NewtekOne, 2026-12-15: NEWTG, NEWTH, NEWTI (notes) and NEWTO (a preferred) each showed a table."""
+    syms = {"NEWT", "NEWTG", "NEWTO", "GOOG", "GOOGL", "GOOGN", "ABCDW", "ZZZZP", "MSFT"}
+    ciks = {"NEWT": 1, "NEWTG": 1, "NEWTO": 1, "GOOG": 2, "GOOGL": 2, "GOOGN": 2, "ABCDW": 3, "ZZZZP": 4, "ZZZZ": 5}
+    got = ep._without_securities(syms | {"ABCD", "ZZZZ"}, ciks)
+    assert {"NEWTG", "NEWTO", "GOOGN"}.isdisjoint(got)
+    assert {"NEWT", "GOOG", "GOOGL", "MSFT"} <= got          # a share class stays
+    assert {"ABCDW", "ZZZZP"} <= got                          # not filed by the same company: kept
+    assert ep._without_securities({"NEWT", "NEWTG"}, {}) == {"NEWT", "NEWTG"}   # the SEC unread: nothing decided
+
+
+def test_the_universe_leaves_a_companys_securities_out(disk, monkeypatch):
+    monkeypatch.setattr(ep, "_named", lambda: set())
+    monkeypatch.setattr(ep, "_ciks", lambda: {"NEWT": 1, "NEWTG": 1})
+    got = ep.universe(lambda m: [{"ticker": t, "type": "CS"} for t in ("NEWT", "NEWTG", "MSFT")])
+    assert got == ["MSFT", "NEWT"]
+
+
+def test_a_securitys_page_says_whose_it_is():
+    ciks = {"NEWT": 1, "NEWTG": 1, "NEWTO": 1, "GOOG": 2, "GOOGL": 2, "ABCDW": 3}
+    assert ep.security_of("NEWTG", ciks) == ("NEWT", "a note")
+    assert ep.security_of("newto", ciks) == ("NEWT", "a preferred share")
+    assert ep.security_of("GOOGL", ciks) is None and ep.security_of("ABCDW", ciks) is None
+    assert ep.security_of("NEWT", ciks) is None
+
+
 def test_a_share_class_is_listed_by_the_symbol_the_table_asks_for(disk):
     """2026-12-11: BRK.B, BF.B, AKO.A were packed under the vendor's dot; the table asks for BRK-B."""
     assert ep._listing(lambda m: [{"ticker": "BRK.B", "type": "CS"}, {"ticker": "BF.A", "type": "CS"}]) == ["BF-A", "BRK-B"]
@@ -479,6 +505,23 @@ def _sky(filed, before):
 def test_a_record_its_filing_would_give_the_newest_gaap_eps_is_rebuilt_tonight(disk, filed, before, due):
     _sky(filed, before)
     assert ep._due("SKY", TODAY) == due
+
+
+@pytest.mark.parametrize("q4_gaap, due", [
+    (-0.65, 1.26),            # GENC, 2026-12-15: another figure; rebuilt tonight
+    (0.31, None),             # agrees: only a mark, which waits for the record's own rebuild
+])
+def test_a_record_whose_fourth_quarter_is_another_figure_is_rebuilt_tonight(disk, q4_gaap, due):
+    from api.services import earnings_sec as es
+    qs = [q(2026, 4, q4_gaap, 30e6, reported=True, period_end="2026-09-30", eps_gaap=q4_gaap),
+          q(2026, 3, 0.39, 30e6, reported=True, period_end="2026-06-30", eps_gaap=0.39),
+          q(2026, 2, 0.26, 30e6, reported=True, period_end="2026-03-31", eps_gaap=0.26),
+          q(2026, 1, 0.23, 30e6, reported=True, period_end="2025-12-31", eps_gaap=0.23)]
+    store.put(es._Q4_KIND, "GENC", {"2026-09-30": 0.32}, 9e6)
+    store.put(es._EPS_KIND, "GENC", {"2025-12-31": [0.23], "2026-03-31": [0.26], "2026-06-30": [0.39]}, 9e6,
+              now=__import__("time").time() - 5 * 86400)
+    _age("GENC", 1, quarters=qs, estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1, "eps_estimate": 0.3}])
+    assert ep._due("GENC", TODAY) == due
 
 
 def test_the_admin_reads_what_each_check_holds_for_a_company(client, disk):

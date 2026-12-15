@@ -608,5 +608,14 @@ def get_earnings_intel_endpoint(ticker: str = Depends(ticker_path)):
                     "reason": f"{sym} is an index; an index does not report earnings",
                     "quarters": [], "estimates": [],
                     "annual": {"reported": [], "estimates": []}, "summary": {}}
+    # A company's note, preferred or warrant reports no earnings of its own (NEWTG, NEWTO showed figures
+    # that were not even NewtekOne's, 2026-12-15): say whose security it is.
+    from api.services import earnings_pack as _ep
+    sec = _ep.security_of(sym)
+    if sec:
+        return {"ticker": sym, "not_applicable": "security",
+                "reason": f"{sym} is {sec[1]} of {sec[0]}, not a company: see {sec[0]} for its earnings",
+                "quarters": [], "estimates": [],
+                "annual": {"reported": [], "estimates": []}, "summary": {}}
     from api.services.earnings_intel import get_earnings
     return get_earnings(sym)
