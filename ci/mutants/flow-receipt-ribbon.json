@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "note": "The ribbon the owner picked on 2026-12-14: one framed row of cells, a sector-coloured context line under the masthead, and the orders table folded shut behind its own heading. Every anchor here is ONE LINE on purpose -- the runner does not normalise newlines while the manifest rail does, so a multi-line anchor matches zero times locally and the proof silently stops running. M4 is the one worth reading twice: the sector palette may never borrow green, red or gold, because all three already carry a meaning on this page and a sector wearing one states a second meaning in the same colour. M6-M9 cover the ask/between/bid split bar the owner asked back on 2026-12-14, reversing his own 12-11 ruling: it totals the CHART'S buckets rather than `sides`, which is what stops the page carrying two numbers for one fact.",
+  "mutants": [
+    {
+      "id": "M1",
+      "mutant": "the orders table opens itself, so the fold the owner asked for is decorative",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    return (f\"<details class='ord'><summary><h2>{_esc(heading)}</h2>\"",
+      "to": "    return (f\"<details class='ord' open><summary><h2>{_esc(heading)}</h2>\"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k FOLDED_SHUT"
+    },
+    {
+      "id": "M2",
+      "mutant": "the disclosure grows a client-code handler -- the PAID rows now need a runtime",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "            f\"<i class='cv'></i></summary>{table}</details>\")",
+      "to": "            f\"<i class='cv' onclick='t()'></i></summary>{table}</details>\")",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NO_CLIENT_CODE"
+    },
+    {
+      "id": "M3",
+      "mutant": "the ribbon's labels shout again, and the page reads as a spreadsheet",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".ribbon .l{font-size:11px;font-weight:600;color:#8a8c93}",
+      "to": ".ribbon .l{font-size:11px;font-weight:600;color:#8a8c93;text-transform:uppercase}",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SHOUTS_at_nobody"
+    },
+    {
+      "id": "M4",
+      "mutant": "Energy is painted the call green, so a sector tag reads as a bullish verdict",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    \"energy\": \"#c58a5c\",",
+      "to": "    \"energy\": \"#34d17c\",",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NO_SECTOR_IS_EVER"
+    },
+    {
+      "id": "M5",
+      "mutant": "only the GICS spelling is keyed, so a ticker's sector colour depends on which vendor answered",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    \"information technology\": \"#6ea8ff\", \"technology\": \"#6ea8ff\",",
+      "to": "    \"information technology\": \"#6ea8ff\",",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k VENDOR_SPELLINGS"
+    },
+    {
+      "id": "M6",
+      "mutant": "the split bar stops inverting, so a put's ask side paints bullish above a red chart",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    segs = ((\"ask\", \"Ask side\", _DIR_INK[_lean_of(\"ask\", call)]),",
+      "to": "    segs = ((\"ask\", \"Ask side\", _DIR_INK[\"up\"]),",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k INVERTS_ON_A_PUT"
+    },
+    {
+      "id": "M7",
+      "mutant": "premium nobody priced is folded into Between, so the bar claims full coverage",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    sided = tot[\"ask\"] + tot[\"bid\"] + tot[\"mid\"]",
+      "to": "    sided = sum(float(b.get(\"premium\") or 0.0) for b in (buckets or [])); tot[\"mid\"] = sided - tot[\"ask\"] - tot[\"bid\"]",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k UNPRICED_PREMIUM"
+    },
+    {
+      "id": "M8",
+      "mutant": "a whole rung is dropped from the total, and the percentages still read 100%",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "            if code not in _SIDE_HALF:",
+      "to": "            if code not in _SIDE_HALF or code == \"A\":",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k CHART_TOTALLED"
+    },
+    {
+      "id": "M9",
+      "mutant": "the context line shrinks back to caption size under the heading",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".ctxline{font-size:13.5px;color:#9b9ba2;margin:10px 0 0;line-height:1.5}",
+      "to": ".ctxline{font-size:11.5px;color:#9b9ba2;margin:10px 0 0;line-height:1.5}",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SHRINK_BACK"
+    }
+  ]
+}
