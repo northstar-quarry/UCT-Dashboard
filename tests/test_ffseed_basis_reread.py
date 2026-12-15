@@ -81,6 +81,25 @@ def test_the_build_names_each_symbol_it_leaves_out_as_basis_and_hands_them_over_
     assert "basis_names" not in str(built["manifest"]), "devices are never sent the names"
 
 
+def test_the_nightly_publish_records_them_and_the_seed_loop_re_reads_before_the_spike_share(monkeypatch):
+    from api.services import data_sync, one_writer, pack_reconcile, settle_share, spike_share
+    monkeypatch.setenv("FFSEED_BASIS_REREAD", "dry")
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: True)
+    monkeypatch.setattr(ffseed, "prune", lambda *a: [])
+    s = Store({("AAA", "15"): CLIFF, ("BBB", "15"): ROWS})
+    m = ffseed.build_and_publish(tfs=["15"], symbols=["AAA", "BBB"], asof=ASOF, read=s.read, min_symbols=1,
+                                 complete=_ALL, ext_symbols=[])
+    assert br._read_json(br._CANDIDATES_FILE) == {"build": m["build"], "asof": ASOF.isoformat(),
+                                                  "symbols": {"AAA": ["15"]}}
+    order = []
+    for mod in (pack_reconcile, settle_share, spike_share, br):
+        monkeypatch.setattr(mod, "run_due", lambda *a, _n=mod.__name__.rsplit(".", 1)[-1], **k: order.append(_n))
+    monkeypatch.setattr(one_writer, "reread_due", lambda *a, **k: order.append("one_writer"))
+    ffseed.share_steps()
+    assert order == ["pack_reconcile", "settle_share", "one_writer", "ffseed_basis_reread", "spike_share"]
+
+
 # ---- off / dry -----------------------------------------------------------------------------------------------------
 
 def test_off_records_nothing_and_reads_nothing(tmp_path):
