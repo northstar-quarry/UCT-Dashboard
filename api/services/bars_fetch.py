@@ -2577,9 +2577,11 @@ def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: d
     return out
 
 
-def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
+def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last, *, write: bool = True):
     """READ PATH (2026-12-10), where `_wm_overlay` answered None: the stored rows with the COMPLETED periods behind the
     stored tail's corrected from the daily, or None (nothing to correct, or no daily to correct from).
+    `write` False (2026-12-15, bars-api's W / M export of a series that ENDED, api/services/wm_served.py): the same answer
+    and no background write (that reader only asks whether this read would correct anything).
     WHY. The overlay is refused WHOLE when the period IN PROGRESS holds trading the daily lacks, and that is often a few
     shares of volume bought later than the day's own bar (production: METC's week by 6 shares; about 1 in 6 months).
     The completed weeks and months behind it were then served as stored, some of them frozen as their first day's bar,
@@ -2609,7 +2611,7 @@ def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
         return None
     if not todo:
         return None
-    if not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
+    if write and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}", lambda: _wm_write(ticker_up, tf, todo, pre), 0.0, sem=_WM_WRITE_SEM)
     return [by[k] for k in sorted(by)]
 
