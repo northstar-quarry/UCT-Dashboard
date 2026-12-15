@@ -34,7 +34,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } fro
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, deviceEdgeOnPress, devWrittenStale, edgeSettled, lakeForView, deviceWarm } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -554,7 +554,8 @@ export function useBarSnapshotBars({
     if (!(isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !showOvernight && !!snap && snap.deviceRows === true && !snap.restSeen && !!key)) return false
     try {
       // eslint-disable-next-line react-hooks/purity
-      return deviceEdgeOnPress(snap, { forming, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow() }) === true
+      // (the store's own entry for the key: its rows, its developing bar, its key and timeframe, as the device rule reads them)
+      return deviceEdgeOnPress(store.peek?.(key) ?? snap, { forming, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow() }) === true
         && deviceVerdict(sym, resolvedTf, { showExtended, viewWindow, peekOnly: true }).paints === true
     } catch { return false }
   }
