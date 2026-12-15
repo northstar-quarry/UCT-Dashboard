@@ -305,7 +305,7 @@ describe('W7 — a window the page already holds asks nobody', () => {
     const lake = { ABC: { 5: young } }
     expect((await goTo({ held: young, lake })).from, 'no series_from stated').not.toBe('held')
     expect((await goTo({ held: young, seriesFrom: young[0].t - 86400, lake })).from, 'the held rows do not reach the stated start').not.toBe('held')
-    expect((await goTo({ held: young, seriesFrom: young[0].t, iso: '2006-02-20', lake })).from, 'a date before the listing: no row held').not.toBe('held')
+    expect((await goTo({ held: young, seriesFrom: young[0].t, iso: '2006-02-20', lake })).from, 'a date before the listing: no row held, the origin says').toBe('origin')
   })
 
   // ⭐ (2026-12-13, FIX F step 2) BIIB 60m at a date: the read of a key that carries its session is in THAT session

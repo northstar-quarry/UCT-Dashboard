@@ -970,13 +970,13 @@ export function createNetwork({
     if (end == null || !(s.bars[s.bars.length - 1].t > end)) return { gate: 'rows-not-past-date' }
     // back from the date, and no further than the rows asked (a 1h chart holds 50,000)
     const rows = []
-    let i = _lowerBound(s.bars, end + 1) - 1
-    for (; i >= 0 && rows.length < bars; i--) {
+    for (let i = _lowerBound(s.bars, end + 1) - 1; i >= 0 && rows.length < bars; i--) {
       const b = s.bars[i]
       if (drawnInRth(b)) rows.push({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
     }
-    // (a whole series read back to its first row: every row the window has; none at all is the origin's to say)
-    if (rows.length < need && !(whole && i < 0 && rows.length > 0)) return { gate: 'rows-back-short' }
+    // (short of `need` < `bars`, the read went back to the copy's first row: a whole series' every row before the date;
+    // none at all is the origin's to say)
+    if (rows.length < need && !(whole && rows.length > 0)) return { gate: 'rows-back-short' }
     rows.reverse()
     // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
