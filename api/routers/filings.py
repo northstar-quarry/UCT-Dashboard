@@ -52,8 +52,20 @@ _PRIMARY_FORMS = [
 ]
 
 
+_PERIODIC = ("10-K", "20-F", "40-F", "10-Q")
+_PERIOD_DAYS = 12          # a filing's period of report and the record's quarter end, one quarter
+
+
+def _same_period(a, b) -> bool:
+    from datetime import date
+    try:
+        return abs((date.fromisoformat(str(a)[:10]) - date.fromisoformat(str(b)[:10])).days) <= _PERIOD_DAYS
+    except ValueError:
+        return False
+
+
 @router.get("/api/filings/{ticker}/primary")
-def get_primary_filings(ticker: str):
+def get_primary_filings(ticker: str, period: str | None = None):
     """The latest of each PRIMARY filing type — the source documents behind the
     Financials tab.
 
@@ -65,6 +77,10 @@ def get_primary_filings(ticker: str):
     sym = (ticker or "").upper().strip()
     if not sym:
         return {"ticker": sym, "filings": []}
+    # With `period` (a quarter's end), each periodic report is THAT quarter's: the 10-Q or annual
+    # report whose period of report is it, `matched: true`; a quarter none covers gets none of that
+    # form rather than another quarter's (2026-12-15: an opened row listed the latest 10-K, 10-Q and
+    # proxy, "not yet mapped to this specific quarter").
     # One call PER FORM. The filter is applied before the count cap, so an annual
     # report is found even for a company that files hundreds of Form 4s a year —
     # and because `recent_filings` caches the submissions document per CIK, all
@@ -73,18 +89,21 @@ def get_primary_filings(ticker: str):
     out = []
     try:
         for form, label, blurb in _PRIMARY_FORMS:
-            res = recent_filings(sym, form_type=form, count=1) or {}
+            periodic = bool(period) and form in _PERIODIC
+            res = recent_filings(sym, form_type=form, count=16 if periodic else 1) or {}
             if res.get("error_kind") == "unavailable":
                 raise HTTPException(status_code=503, detail=res.get("error") or "SEC unavailable")
             if res.get("error"):
                 base = res
                 break
             base = base or res
-            hit = next((f for f in (res.get("filings") or []) if f.get("url")), None)
+            rows = [f for f in (res.get("filings") or []) if f.get("url")]
+            hit = (next((f for f in rows if _same_period(f.get("period"), period)), None) if periodic
+                   else next(iter(rows), None))
             if hit:
                 out.append({"form": hit.get("form"), "label": label, "blurb": blurb,
                             "filed": hit.get("filed"), "period": hit.get("period"),
-                            "url": hit.get("url"), "direct": True})
+                            "url": hit.get("url"), "direct": True, "matched": periodic})
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
@@ -103,7 +122,7 @@ def get_primary_filings(ticker: str):
     # all. Rather than fabricate a document URL or fetch more pages, fall back to
     # SEC's own type-filtered index — still authoritative, one click from the
     # filing, and free. Marked `direct: false` so the UI can label it a search.
-    if cik:
+    if cik and not period:
         have = {f["label"] for f in out}
         for form, label in (("10-K", "Annual report"), ("10-Q", "Quarterly report")):
             if label in have:
