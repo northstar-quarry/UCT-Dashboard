@@ -326,7 +326,8 @@ describe('SC4 end to end: the device copy verdicts on a skewed member clock equa
     for (let t = from; t < to; t += 1000) {
       while (i + 1 < applied.length && applied[i + 1].S <= t) i++
       const through = i >= 0 ? (applied[i].minute + 1) * 60 : null
-      out.push(deviceRefusalOf(snap, { through, nowMs: t }) ?? 'paints')
+      // (2026-12-15) with the roll grace and without it (prefetch deviceLacksOnlyClosedMinute): both read the same clock
+      out.push(`${deviceRefusalOf(snap, { through, nowMs: t }) ?? 'paints'}|${deviceRefusalOf(snap, { through, nowMs: t, rollGrace: false }) ?? 'paints'}`)
     }
     return out
   }
@@ -342,8 +343,9 @@ describe('SC4 end to end: the device copy verdicts on a skewed member clock equa
     const to = at(10, 30, 0)
     const e1 = verdicts(exact.applied, '1', from, to)
     const e5 = verdicts(exact.applied, '5', from, to)
-    expect(e1.filter((v) => v === 'paints').length).toBeGreaterThan(e1.length * 0.8)   // the control can paint
-    expect(e1).toContain('stale')                                                     // ...and can refuse
+    expect(e1.filter((v) => v === 'paints|paints').length).toBeGreaterThan(e1.length * 0.8)   // the control can paint
+    expect(e1.some((v) => v.endsWith('|stale')), '...and can refuse').toBe(true)
+    expect(e1.some((v) => v === 'paints|stale'), '...and the roll grace passes what the bucket rule refuses').toBe(true)
     for (const [name, r] of [['fast', fast], ['slow', slow]]) {
       const d1 = verdicts(r.applied, '1', from, to)
       const d5 = verdicts(r.applied, '5', from, to)
@@ -369,7 +371,8 @@ describe('SC6 (review of #4330) a PC 48 s SLOW after a wake keeps its last known
     wall = at(10, 4, 22)
     const B = Math.floor(at(10, 5) / 1000)                            // the 10:00-10:05 bucket closed 10 s ago
     const through = B - 60                                            // the device copy lacks its last minute
-    const snap = { key: keyOf({ sym: 'AAA', tf: '5' }), tf: '5', deviceRows: true, restSeen: false }
+    // (2026-12-15) the copy carries that bucket in progress, one minute short: refused by the roll grace too (never a stale bar)
+    const snap = { key: keyOf({ sym: 'AAA', tf: '5' }), tf: '5', deviceRows: true, restSeen: false, bars: [], developing: { t: B - 300 } }
     const now = serverNow()
     expect(Math.abs(now - at(10, 5, 10))).toBeLessThanOrEqual(1000)
     expect(deviceRefusalOf(snap, { through, nowMs: now })).toBe('stale')

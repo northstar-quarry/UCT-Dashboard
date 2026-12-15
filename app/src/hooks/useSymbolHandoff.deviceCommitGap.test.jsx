@@ -17,6 +17,9 @@
 //   G6 a fresh device copy lets go of the hold too: the device had the minute's frame by the time the switch showed the
 //      chart, and the switch's re-read of the refused copy finds it; B is shown from it at once, with no request
 // While it holds, exactly ONE bars request for B leaves (G1, G2, G4: the hold joins the key's request, never doubles it).
+// ⭐ (2026-12-15) G1 / G2 / G4 / G5 roll a 5m copy carrying its bucket in progress: a 1m copy lacking ONLY the minute that just
+// closed is no longer refused at the boundary (the roll grace, store.deviceBucketStart BS1); a copy holding the ended bucket
+// one minute short still is (BS6), and that is the refusal this mechanism must catch between the decision and the show.
 // P6-L2 (review of #2565): A KILL SEEN ON THE OPEN PAGE (the device client's beat read `uct_device_store=0` fresh):
 //   GK1 a switch to a key holding a fresh device copy does not paint it: A stays until B's answer, never a blank frame
 //   GK2 the kill seen while the switch waits for its panes' columns (decided before, shown after): held the same way
@@ -211,8 +214,8 @@ afterEach(() => { S.store?.dispose(); vi.useRealTimers() })
 describe('P4-M1 the switch asks the chart\'s own refusal when it shows the chart', () => {
   it('G1 the \'now\' route, a minute boundary inside the columns wait: A stays until B is whole; never a blank frame', async () => {
     vi.setSystemTime(etMs(10, 4, 40))
-    const w = world({ BBB: { 1: devCopy(1, et(10, 4)) } })          // complete through 10:04:00 (the 10:03 minute)
-    const { log, press } = await mountBoard(w, ['1'])
+    const w = world({ BBB: { 5: devCopy(5, et(10, 4), { forming: true }) } })   // complete through 10:04:00, 10:00 forming
+    const { log, press } = await mountBoard(w, ['5'])
     expect(last(log)[0]).toMatchObject({ shown: 'AAA' })
     vi.setSystemTime(etMs(10, 4, 59, 800))
     press('BBB')                                                     // fresh now: the switch accepts the copy ('now')
@@ -228,8 +231,8 @@ describe('P4-M1 the switch asks the chart\'s own refusal when it shows the chart
 
   it('G2 the intraday prepare (B\'s device copy lands during it), the same boundary in the wait after it', async () => {
     vi.setSystemTime(etMs(10, 4, 40))
-    const w = world({ BBB: { 1: devCopy(1, et(10, 4), { lagMs: 100 }) } })   // not in hand at the press: a worker read
-    const { log, press } = await mountBoard(w, ['1'])
+    const w = world({ BBB: { 5: devCopy(5, et(10, 4), { forming: true, lagMs: 100 }) } })   // not in hand at the press: a worker read
+    const { log, press } = await mountBoard(w, ['5'])
     vi.setSystemTime(etMs(10, 4, 59, 700))
     press('BBB')                                                     // nothing displayable yet: the intraday prepare
     await advance(100)                                               // 10:04:59.800: the copy lands, fresh: accepted
@@ -262,8 +265,8 @@ describe('P4-M1 the switch asks the chart\'s own refusal when it shows the chart
 
   it('G4 a linked group (1m + 15m): the 1m member holds at the boundary; neither shows B until both can, then in ONE frame', async () => {
     vi.setSystemTime(etMs(10, 4, 40))
-    const w = world({ BBB: { 1: devCopy(1, et(10, 4)), 15: devCopy(15, et(10, 4), { forming: true }) } })
-    const { log, press } = await mountBoard(w, ['1', '15'], { group: 'charts:A' })
+    const w = world({ BBB: { 5: devCopy(5, et(10, 4), { forming: true }), 15: devCopy(15, et(10, 4), { forming: true }) } })
+    const { log, press } = await mountBoard(w, ['5', '15'], { group: 'charts:A' })
     expect(last(log).map((c) => c.shown)).toEqual(['AAA', 'AAA'])
     vi.setSystemTime(etMs(10, 4, 59, 800))
     press('BBB')
@@ -278,8 +281,8 @@ describe('P4-M1 the switch asks the chart\'s own refusal when it shows the chart
 
   it('G5 the hold is bounded: B never answers, and the switch shows it at the hang guard (its loading state)', async () => {
     vi.setSystemTime(etMs(10, 4, 40))
-    const w = world({ BBB: { 1: devCopy(1, et(10, 4)) } })
-    const { log, press } = await mountBoard(w, ['1'])
+    const w = world({ BBB: { 5: devCopy(5, et(10, 4), { forming: true }) } })
+    const { log, press } = await mountBoard(w, ['5'])
     vi.setSystemTime(etMs(10, 4, 59, 800))
     press('BBB')
     await advance(3990)                                              // 10:05:03.790

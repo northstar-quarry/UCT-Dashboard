@@ -16,10 +16,11 @@
 // two minutes short, for a copy holding the just-ended bucket one minute short (a stale closed bar: BS6), and at the open.
 //   BS6 a 5m copy that carries the bucket that just ended as its forming bar, one minute short: refused (never a stale bar)
 //   BS7 painted, the server's answer changes none of the closed bars the device painted: it adds the minute and the forming bar
+//   BS8 the device's rows joined since by a saved copy (the entry no longer the device's): the clock's rule says the same
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch, ROLL_FEED_DUE_MS } from './prefetch'
-import { keyOf } from './types'
+import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
@@ -84,7 +85,7 @@ describe('P3-M1 mid-session, the device copy must reach the start of its current
     const late = await doors(1, et(18, 10, 5) + ROLL_FEED_DUE_MS / 1000, r, et(18, 10, 4))
     expect(late, 'overdue').toMatchObject({ held: 'device', peek: false, paints: false, reason: 'stale', prepare: 'pending' })
     const two = await doors(1, et(18, 10, 5, 5), [...yesterday(1), ...rows(18, 1, et(18, 10, 3))], et(18, 10, 3))
-    expect(two, 'two minutes short').toMatchObject({ held: 'device', peek: false, paints: false, reason: 'stale', prepare: 'pending' })
+    expect(two, 'two minutes short').toMatchObject({ peek: false, paints: false, prepare: 'pending' })
   })
 
   it('BS1 ...once the 10:04 frame has landed (complete through 10:05:00), it paints', async () => {
@@ -179,6 +180,24 @@ describe('(2026-12-15) the roll grace never paints a stale closed bar, and chang
     expect(changed, 'a closed bar the device painted changed').toEqual([])
     expect(after.bars.filter((b) => b.t > painted.at(-1)[0]).map((b) => b.t)).toEqual([et(18, 10, 4)])
     expect(after.developing?.t).toBe(et(18, 10, 5))
+    store.dispose()
+  })
+
+  it("BS8 the device's rows joined since by a saved copy (no longer the device's entry): the clock's rule paints it too; past the due time, not", async () => {
+    vi.setSystemTime(et(18, 10, 5, 5) * 1000)
+    const r = [...yesterday(1), ...rows(18, 1, et(18, 10, 4))]
+    const { store, pf } = boot(fakeDevice(1, copy(r, et(18, 10, 4))))
+    const key = keyOf({ sym: 'NEWB', tf: '1' })
+    pf.peekDisplayable('NEWB', '1')
+    await vi.advanceTimersByTimeAsync(5)
+    store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, payload: { bars: r } })
+    const s = store.peek(key)
+    expect(s.source, 'NON-VACUITY: the entry is no longer the device copy').toBe('idb')
+    expect(s.deviceRows, "NON-VACUITY: its rows are still the device's").toBe(true)
+    expect(s.bars.at(-1).t, 'NON-VACUITY: the 10:04 minute is missing').toBe(et(18, 10, 3))
+    expect(pf.peekDisplayable('NEWB', '1'), 'one bucket behind by the clock, the device rule passing it').toBe(true)
+    vi.setSystemTime(et(18, 10, 5) * 1000 + ROLL_FEED_DUE_MS)
+    expect(pf.peekDisplayable('NEWB', '1'), 'CONTROL overdue').toBe(false)
     store.dispose()
   })
 })

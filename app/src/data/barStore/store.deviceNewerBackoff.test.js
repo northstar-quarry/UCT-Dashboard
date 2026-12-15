@@ -63,14 +63,16 @@ describe('P6-L1 a newer re-read that found nothing is not asked again at once', 
     const { worker, store, pf } = boot(state)
     pf.peekDisplayable('NEWB', '1')
     await vi.advanceTimersByTimeAsync(5)
-    vi.setSystemTime((T(605) + 5) * 1000)                            // 10:05:05: stale; the 10:04 frame not in yet
+    vi.setSystemTime((T(605) + 5) * 1000)                            // 10:05:05: the 10:04 frame not in yet
     const r0 = reads(worker, 'NEWB')
-    expect(verdict(pf, 'NEWB')).toMatchObject({ paints: false, reason: 'stale' })
+    // (2026-12-15) short only the minute that just closed: painted by the roll grace (prefetch deviceLacksOnlyClosedMinute),
+    // and re-read NEWER all the same, under the same backoff
+    expect(verdict(pf, 'NEWB')).toMatchObject({ paints: true, reason: 'paints' })
     await vi.advanceTimersByTimeAsync(1)                             // its newer read answers: nothing newer
     expect(reads(worker, 'NEWB') - r0).toBe(1)
     for (let i = 0; i < 6; i++) {                                    // a held arrow: an ask every 200 ms for 1.2 s
       await vi.advanceTimersByTimeAsync(200)
-      expect(verdict(pf, 'NEWB').paints).toBe(false)
+      expect(verdict(pf, 'NEWB').paints).toBe(true)
     }
     await vi.advanceTimersByTimeAsync(1)
     expect(reads(worker, 'NEWB') - r0).toBe(1)                       // one read, not seven

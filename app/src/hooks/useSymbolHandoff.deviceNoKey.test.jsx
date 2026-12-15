@@ -15,7 +15,10 @@
 //      answer, never a blank frame
 //   K2 ...the worker has NOT applied it yet: A stays, B's bars request leaves, and B is shown whole on its answer
 //   K3 the 'now' route: B's copy is current at the press, the minute rolls in the columns wait and the worker has the
-//      frame: the switch holds, re-reads newer, and shows B from the device copy (no blank, no answer needed)
+//      frame: the switch re-reads newer, and shows B from the device copy (no blank, no answer needed)
+// ⭐ (2026-12-15, the roll grace: prefetch deviceLacksOnlyClosedMinute) a copy lacking ONLY the minute that just closed is not
+// refused while the device's minute feed is due (ROLL_FEED_DUE_MS): K2 presses past that time; K2g inside it shows B from the
+// device copy at once (no answer, no blank); K3's show-time look still re-reads such a copy NEWER (prefetch deviceHold).
 import { render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -43,6 +46,7 @@ SW.__resetDeviceStoreSwitchForTests()
 const { deviceDiagOn } = await import('../data/deviceStore/diag')
 const { createBarStore } = await import('../data/barStore/index')
 const PF = await import('../data/barStore/prefetch')
+const { ROLL_FEED_DUE_MS } = PF
 const { keyOf } = await import('../data/barStore/types')
 const { fakeCandle, fakePrices } = await import('../data/barStore/testing/fakeFeeds')
 const { createDeviceClient } = await import('../data/deviceStore/client')
@@ -216,7 +220,7 @@ describe('a member on the default (no key, no diagnostics): the switch re-reads 
     const { log, press } = await mountChart(w)
     vi.setSystemTime(etMs(10, 4, 58))
     await act(async () => { PF.deviceWarm('BBB', '1', { showExtended: false }); await vi.advanceTimersByTimeAsync(5) })
-    vi.setSystemTime(etMs(10, 5, 5))
+    vi.setSystemTime(etMs(10, 5) + ROLL_FEED_DUE_MS)                 // (the feed overdue: the minute is still not in)
     press('BBB')
     await advance(310)
     expect(last(log).shown).toBe('AAA')
@@ -225,6 +229,24 @@ describe('a member on the default (no key, no diagnostics): the switch re-reads 
     await act(async () => { w.answer('BBB'); await vi.advanceTimersByTimeAsync(50) })
     expect(last(log).shown).toBe('BBB')
     expect(last(log).n).toBeGreaterThan(0)
+    expect(blanks(log)).toEqual([])
+  })
+
+  it('K2g ...inside the feed\'s due time: B is shown from the device copy lacking only that minute, no answer, no blank', async () => {
+    vi.setSystemTime(etMs(10, 4, 40))
+    const state = { BBB: cols(et(10, 4)) }
+    const w = world(state)
+    const { log, press } = await mountChart(w)
+    vi.setSystemTime(etMs(10, 4, 58))
+    await act(async () => { PF.deviceWarm('BBB', '1', { showExtended: false }); await vi.advanceTimersByTimeAsync(5) })
+    vi.setSystemTime(etMs(10, 5, 5))
+    press('BBB')
+    await advance(310)
+    const first = log.find((f) => f.shown === 'BBB')
+    expect(first, 'held for the server with the device copy in hand').toBeTruthy()
+    expect(first.n).toBeGreaterThan(0)
+    expect(first.at).toBeLessThanOrEqual(etMs(10, 5, 5, 310))
+    expect(w.store.persist.deviceThroughOf(KB)).toBe(et(10, 4))
     expect(blanks(log)).toEqual([])
   })
 

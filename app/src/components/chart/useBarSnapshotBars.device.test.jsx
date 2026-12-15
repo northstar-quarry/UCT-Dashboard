@@ -38,7 +38,7 @@ import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { fakeCandle, fakePrices, fakeStream } from '../../data/barStore/testing/fakeFeeds'
 import * as speed from '../../lib/chartSpeed'
-import { ROLL_FEED_DUE_MS } from '../../data/barStore/prefetch'
+import { ROLL_FEED_DUE_MS, deviceVerdict, deviceEdgeOnPress } from '../../data/barStore/prefetch'
 
 const S = vi.hoisted(() => ({ store: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -477,6 +477,10 @@ describe('a timeframe press onto a device copy: the device rule decides, as on a
     await act(async () => { await vi.advanceTimersByTimeAsync(5) })
     h.rerender(p)
     expect(w.store.peek(K(1)).restSeen).toBe(false)
+    const s1 = w.store.peek(K(1))
+    expect({ v: deviceVerdict(SYM, '1', { showExtended: false, peekOnly: true }), tf: s1.tf, last: s1.bars.at(-1).t, dev: s1.developing?.t ?? null, status: s1.status,
+      edge: deviceEdgeOnPress(s1, { forming: et(10, 7), through: w.store.persist.deviceThroughOf(K(1)), nowMs: Date.now() }) }, 'DIAG')
+      .toEqual({ v: { paints: true, reason: 'paints', held: 'device' }, tf: '1', last: et(10, 6), dev: null, status: 'context', edge: true })
     expect(h.result.current._tfSwitchHold, 'held for the forming minute').toBe(false)
     const first = h.result.current.bars
     expect(first?.at(-1).t).toBe(et(10, 6))

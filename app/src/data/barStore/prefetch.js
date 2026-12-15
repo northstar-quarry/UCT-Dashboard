@@ -2271,8 +2271,13 @@ export function createPrefetch(o = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return null
-    const r = _deviceRefusal(S().peek(key), showExtended)
-    if (r !== 'stale' || peekOnly) return r
+    const s0 = S().peek(key)
+    const r = _deviceRefusal(s0, showExtended)
+    if (peekOnly) return r
+    // (2026-12-15) ...and a copy only the roll grace passes is re-read NEWER too, as the switch's other doors do: the chart is
+    // then shown from the copy it holds, and the minute that just closed joins it the moment the read lands
+    if (r == null && _deviceStaleOrRolling(s0, showExtended)) { try { S().persist?.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ } }
+    if (r !== 'stale') return r
     try { S().persist?.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     return _deviceRefusal(S().peek(key), showExtended)
   }
