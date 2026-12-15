@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as barsStreamManager from '../lib/barsStreamManager'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
+import { liveUiSlow, liveUiTell } from '../lib/liveUiTell'
 
 // How recent a Massive bar tick must be (ms) to be trusted over the Finnhub
 // price. The Massive bars feed periodically gaps ~15s (upstream/thin symbols);
@@ -64,6 +65,9 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
       if (boardHiddenNow(layer)) { missed = true; return }
       setPrices(pricesRef.current)
     }
+    // the slow device's deferred flush (below): nothing once this effect is gone (it can come up to seconds later)
+    let live = true
+    const flushIfLive = () => { if (live) flush(); else rafPending = false }
     const stopVis = layer ? layer.subscribe(() => {
       if (missed && layer.state === 'visible') { missed = false; setPrices(pricesRef.current) }
     }) : null
@@ -71,7 +75,11 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
       if (boardHiddenNow(layer)) { missed = true; return }
       if (rafPending) return
       rafPending = true
-      requestAnimationFrame(flush)
+      // ⚡ (2026-12-15) on a measured slow device the header's re-render joins the live readouts' one input-quiet flush
+      // per LIVE_UI_CADENCE_MS (lib/liveUiTell; `pricesRef` takes every tick at once, the flush shows the newest); a fast
+      // device renders on the next frame, as before
+      if (liveUiSlow()) liveUiTell(flush, flushIfLive)
+      else requestAnimationFrame(flush)
     }
 
     // Newest bar time seen per symbol: the pooled stream (protocol v2) may deliver a
@@ -100,6 +108,7 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
     )
 
     return () => {
+      live = false
       stopVis?.()
       unsubs.forEach((u) => { try { u() } catch { /* already gone */ } })
     }

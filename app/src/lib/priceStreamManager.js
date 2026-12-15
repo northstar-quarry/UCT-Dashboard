@@ -36,13 +36,14 @@ import {
 } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { whenInputQuiet } from '../components/chart/boardVisibility'
+import { liveUiTell } from './liveUiTell'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
 const INITIAL_RETRY_MS = 5000
 
 let _nextId = 1
-const _subscribers = new Map()  // id -> { tickers: string[], listener }
+const _subscribers = new Map()  // id -> { tickers: string[], listener, data: boolean }
 let _buckets = []               // [{ key, tickers, es, connected, retryDelay, reconnectTimer, lastMsg, lastEventId }]
 let _lastResume = null          // the newest `event: resume` declaration, with its bucket key
 let _streamPrices = {}
@@ -97,11 +98,22 @@ function _publishConnection() {
   })
 }
 
+// ⚡ (2026-12-15, the low-end rig in a live session) A DATA subscriber (`{ data: true }`: the bar store's live feed,
+// data/barStore/liveFeed.js) is told at once, as ever; the READOUTS are told through lib/liveUiTell, which on a measured
+// slow device holds their re-render to one input-quiet task per LIVE_UI_CADENCE_MS (fast PC: at once, as before).
+function _tellUi() {
+  for (const sub of _subscribers.values()) {
+    if (sub.data) continue
+    try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
+  }
+}
 function _notifyListeners() {
   _told = _snapshot
   for (const sub of _subscribers.values()) {
+    if (!sub.data) continue
     try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
   }
+  liveUiTell('prices', _tellUi)
 }
 
 function _publish() {
@@ -124,9 +136,10 @@ export function getLastResume() {
   return _lastResume
 }
 
-export function subscribe(tickers, listener) {
+/** `opts.data`: a DATA subscriber (a store fed from the quotes, not a readout): told at once on every device. */
+export function subscribe(tickers, listener, { data = false } = {}) {
   const id = _nextId++
-  _subscribers.set(id, { tickers: [...new Set((tickers || []).filter(Boolean))], listener })
+  _subscribers.set(id, { tickers: [...new Set((tickers || []).filter(Boolean))], listener, data: !!data })
   _scheduleRebuild()
   _pushTickers()   // pushed list prices: loads lib/quotePush only when flagged on
   return () => {
@@ -408,7 +421,20 @@ export function applyPushedQuotes(batch) {
   if (!next) return
   _streamPrices = next
   _refreshSnapshot()
+  _tellChanged(changed, true)
+  // the readouts through lib/liveUiTell (see _notifyListeners): the symbols moved since their last tell, all of them
+  for (const s of changed) _pushedUntold.add(s)
+  liveUiTell('pushed', _tellPushed)
+}
+let _pushedUntold = new Set()
+function _tellPushed() {
+  const changed = _pushedUntold
+  _pushedUntold = new Set()
+  _tellChanged(changed, false)
+}
+function _tellChanged(changed, data) {
   for (const sub of _subscribers.values()) {
+    if (sub.data !== data) continue
     if (!sub.tickers.some((t) => changed.has(String(t).toUpperCase()))) continue
     try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
   }
@@ -486,6 +512,7 @@ export function _resetForTests() {
   _streamPrices = {}
   _staleSymbols = new Set()
   _lastResume = null
+  _pushedUntold = new Set()
   _snapshot = { prices: _streamPrices, staleSymbols: _staleSymbols, connected: false }
   _told = _snapshot
 }

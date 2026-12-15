@@ -377,7 +377,9 @@ export function createLiveFeed({
         if (!x) return
         const lt = liveTickTime(x, now())
         tick(lt.trusted ? TICK_SRC.MASSIVE : TICK_SRC.UNTIMED, Number(x.price), lt.ms)
-      }))
+      // a DATA subscriber: the bar store takes every publish at once, on every device (priceStreamManager: the readouts'
+      // re-render is what a slow device holds back, lib/liveUiTell; the candle's data never is)
+      }, { data: true }))
     }
     return a
   }
