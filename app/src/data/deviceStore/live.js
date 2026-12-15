@@ -29,6 +29,18 @@
 // out as a complete bar: at most as today's FORMING bar while the regular session is open (forming.js
 // DEVICE_FORMING_DAILY, off). Today's official row comes from the server's own row below, or the next seed.
 //
+// ⭐ ...AND ONE MINUTE FURTHER FOR THE SYMBOLS AN EARLY FILE BROUGHT (2026-12-15, perf/closed-minute-at-boundary). The
+// frame of a minute comes the publisher's grace (5 s) after it, so a switch in those seconds found every copy a minute
+// short and waited for the server. The minute's EARLY file (lib/minuteFrames/consumer.js, minute_frame_publisher.py: the
+// bars that ARRIVED by `early_ms`, ~2.5 s) is applied to the same rollup as the frame's own minute, and the sink hears it
+// (`early`) only when it is the minute right after the newest frame applied. A symbol whose 1m series then ENDS on that
+// minute holds every minute up to it (the frames through the minute before, its own bar of this one), so ITS copies are
+// complete through that minute's end (`_throughOf`): its 1m bar, and the 5m-60m bucket that ends there, are handed out
+// closed, the very AM bar the server writes. Every other symbol keeps the frame's stamp: an early file never says a
+// symbol did not trade. The frame of the minute then repeats those rows (or replaces one a correction changed, as the
+// server does) and the stamp is the frame's again. D keeps the frame's stamp. ⛔ A 1m bar past a copy's stamp is never
+// handed out, not even as a forming bar (no 1m bucket is ever in progress).
+//
 // ⭐ EXACT, OR NOT USED. The overlay is appended to a read only while it can vouch for every bar it
 // holds. It cannot after: a bucket the rollup marked PARTIAL (it spans minutes this device lacks) or
 // STALE (a correction it could not settle), or a GAP since the day began. A gap is worse than a
@@ -118,6 +130,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   let gapRth = false             // a gap overlapping the regular session since the day began
   let gapAny = false             // any gap since the day began
   let avAll = true               // every frame applied today carried the accumulated day volume (FLAG_AV)
+  let earlyMinute = null         // unix minute of an EARLY file applied right after the newest frame (see the header)
   const series = new Map()       // `${tf}|${SYM}` → series
   let ethOn = eth === true       // extended-hours bars are kept (`ethSeries`: those bars alone, and the '60e' series)
   let ethWhole = ethOn           // ...since the day began: only then can one be handed out
@@ -207,6 +220,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       stats.resets++
       day = info?.day ?? null
       lastMinute = null
+      earlyMinute = null
       gapRth = false
       gapAny = false
       avAll = true
@@ -224,9 +238,15 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
         if (name) dailyRows.set(name, { o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, pc: r.pc ?? null })
       }
     },
+    /** An EARLY file of the minute after the newest frame was applied to the rollup (consumer.js; see the header). */
+    early(info) {
+      if (!info || !day || info.day !== day || lastMinute == null || info.minute !== lastMinute + 1) return
+      earlyMinute = info.minute
+    },
     frameDone(info) {
       if (info?.day && info.day !== day) day = info.day
       if (Number.isFinite(info?.minute) && (lastMinute == null || info.minute > lastMinute)) lastMinute = info.minute
+      if (earlyMinute != null && (lastMinute == null || earlyMinute <= lastMinute)) earlyMinute = null
       // ⛔ fail closed: a frame that does not SAY it carried the day volume did not (consumer.js passes withAv)
       if (info?.withAv !== true) avAll = false
       dailyOk = info?.dailyOk === true
@@ -234,7 +254,21 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   }
 
   // (1m never forms: its bar is complete once its minute's frame is applied, so no 1m bucket is ever in progress)
-  const formingFor = (tf) => (tf === 'D' ? formingDaily : formingIntraday)
+  const formingFor = (tf) => (tf === 'D' ? formingDaily : tf !== '1' && formingIntraday)
+
+  /** How far `sym`'s copies are complete (unix s): the end of the newest frame applied, or of the EARLY minute right
+   *  after it when `sym`'s 1m series (in `intos`: the regular one, and the extended one for the extended read) ends on
+   *  that minute's bar (see the header). */
+  const _throughOf = (sym, ...intos) => {
+    const through = (lastMinute + 1) * 60
+    if (earlyMinute == null || earlyMinute !== lastMinute + 1) return through
+    const t = earlyMinute * 60
+    for (const into of intos) {
+      const s = into.get(keyOf(sym, '1'))
+      if (s && !s.bad && s.n && s.cols.t[s.n - 1] === t) return t + 60
+    }
+    return through
+  }
 
   /** Do this device's minutes agree that `sym` has not printed in today's regular session (see the header, `noDayRow`)?
    *  No regular-session gap since the day began, the minute of the 09:30 open applied, and no regular-session 1m bar of it
@@ -250,7 +284,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     if (!day || lastMinute == null) return { res: null, why: 'no-day' }
     if (!_TFS.has(tf)) return { res: null, why: 'tf' }
     if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
-    const through = (lastMinute + 1) * 60
+    let through = (lastMinute + 1) * 60
     // the server's own day row (from the open; forming until 20:00) (see the header): ahead of every minute-built rule
     if (tf === 'D' && dailyServerRow && dailyOk && dailyRows.has(sym)) {
       const r = dailyRows.get(sym)
@@ -266,6 +300,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     if (gapRth || (tf === 'D' && gapAny)) return { res: null, why: 'gap' }
     const s = series.get(keyOf(sym, tf))
     if (s?.bad) return { res: null, why: 'bad-series' }
+    if (tf !== 'D') through = _throughOf(sym, series)       // an early file's symbol: one minute further (header)
     if (!s || !s.n) return { res: { cols: null, through }, why: 'ok' }
     let n = s.n
     // not finished: never handed out... ⛔ and a D bar built from MINUTES is never finished (review of #2537, H2). Its
@@ -301,7 +336,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     if (!_listed(sym)) return { res: null, why: 'eth-late' }
     if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
     if (gapAny) return { res: null, why: 'gap' }
-    const through = (lastMinute + 1) * 60
+    const through = _throughOf(sym, ethSeries, series)       // an early file's symbol: one minute further (header)
     const btf = tf === '60' ? '60e' : tf
     const x = ethSeries.get(keyOf(sym, btf))
     const r = tf === '60' ? null : series.get(keyOf(sym, tf))
@@ -319,7 +354,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     }
     let n = N
     while (n > 0 && bucketEndOf(cols.t[n - 1], btf) > through) n--
-    const forming = n === N - 1 && formingIntraday ? 'intraday' : null
+    const forming = n === N - 1 && formingIntraday && tf !== '1' ? 'intraday' : null
     const m = forming ? n + 1 : n
     if (!m) return { res: { cols: null, through }, why: 'ok' }
     const out = m === N ? cols : Object.fromEntries(COLS.map((k) => [k, cols[k].slice(0, m)]))
@@ -352,7 +387,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
     state: () => ({ day, lastMinute, gapRth, gapAny, series: series.size, ethSeries: ethSeries.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */
-    clear() { day = null; lastMinute = null; gapRth = false; gapAny = false; avAll = true; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
+    clear() { day = null; lastMinute = null; earlyMinute = null; gapRth = false; gapAny = false; avAll = true; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
     get day() { return day },
   }
 }

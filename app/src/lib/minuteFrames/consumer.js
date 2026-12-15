@@ -91,6 +91,20 @@
 // (deviceStore/liveFeed.js), which now holds the repaired minutes, so its overlay is whole again. A head that does not
 // name a repair (an older publisher) changes nothing. tailOnly never reads the head, so never takes one.
 //
+// ⭐ THE EARLY FILE (2026-12-15, perf/closed-minute-at-boundary). The frame waits the publisher's whole grace (5 s) for the
+// LAST symbol's bar, so every symbol's closed minute reached the device ~6-7 s after the boundary (the rig, 12-14/12-15:
+// `lastAppliedAt` 5.9-6.8 s after each close), and every switch onto a 1m copy (a 5m-60m one at its bucket's end) in those
+// seconds was refused (barStore/prefetch.deviceRefusalOf 'stale') and waited for the server, which serves an active name's
+// closed bar 1.4-4.2 s after the close. A head naming `early_ms` (minute_frame_publisher.py: the bars of a minute that
+// ARRIVED by then, `<HHMM>.early.bin`) has this consumer read that file once, `early_ms` + PUBLISH_MARGIN_MS (+ jitter)
+// after the minute's end, when it holds every frame through the minute before, and apply its records to the rollup exactly
+// as the frame's (the same applyMinute, block by block: its own minute's bars, then the late and replace records the frame
+// will carry too; the frame then repeats them, or replaces one a correction changed since). It
+// tells the sink (`early`), which may hand out THOSE symbols through that minute (deviceStore/live.js). It never claims a
+// minute, a gap or the chain: lastSeq / lastMinute move only with the frame, which comes as before. A file not there is not
+// asked again that minute; EARLY_MISSES_OFF in a row (an edge or a publisher without it) and it is not asked again until a
+// head names it again. A caller's own `pollDelayMs`, tailOnly, and a head without `early_ms`: nothing of this runs.
+//
 // ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
 // switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
@@ -105,7 +119,7 @@
 // Read by no decision: the `stamp` clock and these numbers change nothing of what is fetched, applied or when.
 
 import {
-  decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
+  KIND_ONTIME, decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
   SESSION_START_MIN,
 } from './codec'
 import { createMinuteRollup } from './rollup'
@@ -123,6 +137,8 @@ export const PUBLISH_MARGIN_MS = 700
 export const TIMED_JITTER_MS = 500
 /** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
 export const FIRST_RETRY_MS = 1000
+/** The early files not there in a row after which they are not asked for again until a head names them (see the header). */
+export const EARLY_MISSES_OFF = 3
 /** A minute file that is due and not out: how many times it is asked again before the next minute's read (see the header). */
 export const LATE_TRIES = 6
 /** ...and the longest wait between two of them (ms). */
@@ -186,6 +202,9 @@ export function createMinuteFrameConsumer({
   let pollDelayMs = pollDelayOpt ?? POLL_DELAY_MS
   let jitterMs = jitterOpt ?? JITTER_MS
   let timed = false
+  /** THE EARLY FILE (see the header): the publisher's `early_ms` a head named (0: none), and this consumer's use of it. */
+  let earlyMs = 0
+  const early = { seq: null, misses: 0, off: false, applied: 0, rows: 0, lastAt: null }
   let misses = 0            // asks in a row that found no file (or failed): the first again is FIRST_RETRY_MS when timed
   let day = null            // 'YYYY-MM-DD' being followed
   let lastSeq = null        // newest seq applied (null = none today)
@@ -306,6 +325,8 @@ export function createMinuteFrameConsumer({
     st.gaps = []
     pubGaps.length = 0
     repairCheckedAt = -Infinity
+    early.off = false
+    early.misses = 0
     sink.reset?.({ day: d })
   }
 
@@ -340,6 +361,10 @@ export function createMinuteFrameConsumer({
     pollDelayMs = g + PUBLISH_MARGIN_MS
     jitterMs = jitterOpt ?? TIMED_JITTER_MS
     timed = true
+    const e = head?.early_ms
+    const ms = !tailOnly && Number.isFinite(e) && e > 0 && e < g ? e : 0
+    // (a head naming the same value again does not undo EARLY_MISSES_OFF: a new value, or a new day, does)
+    if (ms !== earlyMs) { earlyMs = ms; early.off = false; early.misses = 0 }
   }
 
   /** The seq whose frame should exist by `ms` (its minute ended pollDelayMs ago), or -1. */
@@ -348,6 +373,14 @@ export function createMinuteFrameConsumer({
     const mod = etMinuteOfDay(sec)
     const s = mod - SESSION_START_MIN - 1          // the minute that just ENDED
     return Math.min(s, SESSION_MINUTES - 1)
+  }
+
+  /** Is an early file asked for now? (a head named one, and they have not stopped answering) */
+  const earlyOn = () => earlyMs > 0 && !early.off
+  /** The seq whose EARLY file should exist by `ms` (its minute ended `earlyMs` + the margin ago), or -1. */
+  function earlyDueSeq(ms) {
+    const s = etMinuteOfDay(Math.floor((ms - earlyMs - PUBLISH_MARGIN_MS) / 1000)) - SESSION_START_MIN - 1
+    return s < SESSION_MINUTES ? s : -1
   }
 
   async function loadToday(upTo, rec = null) {
@@ -500,6 +533,48 @@ export function createMinuteFrameConsumer({
     }
   }
 
+  /** THE EARLY FILE (see the header): the minute after the newest frame held, once, when its early file is due. Never
+   *  throws and never asks again: the frame is the minute's word, and it comes as before. */
+  async function stepEarly() {
+    if (!earlyOn() || lastSeq == null) return { current: true }
+    const seq = earlyDueSeq(now())
+    if (seq < 0 || seq !== lastSeq + 1 || early.seq === seq) return { current: true }
+    early.seq = seq
+    let f = null
+    try {
+      f = decodeFrame(await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.early.bin`))
+    } catch { f = null }
+    if (!f || !applyEarly(f, seq)) {
+      if (++early.misses >= EARLY_MISSES_OFF) early.off = true
+      return { current: true }
+    }
+    early.misses = 0
+    return { current: true }
+  }
+
+  /** An early file's records, as the frame's (rollup.applyMinute, block by block), when it is the minute after the newest
+   *  frame held, of this day: its own minute's ON-TIME bars, and late / replace records of EARLIER minutes. */
+  function applyEarly(f, seq) {
+    if (!f || f.refused || f.seq !== seq || lastSeq !== seq - 1) return false
+    const fd = `${Math.floor(f.day / 10000)}-${String(Math.floor(f.day / 100) % 100).padStart(2, '0')}-${String(f.day % 100).padStart(2, '0')}`
+    if (fd !== day || (lastMinute != null && f.minute !== lastMinute + 1)) return false
+    let n = 0
+    for (const blk of f.blocks) {
+      if (blk.kind === KIND_ONTIME ? blk.minute !== f.minute : blk.minute >= f.minute) continue
+      for (let r = blk.start; r < blk.end; r++) {
+        const av = f.av ? f.av[r] : null
+        rollup.applyMinute(f.symbols[f.sym[r]], blk.minute, f.o[r], f.h[r], f.l[r], f.c[r], f.v[r],
+          av != null && !Number.isNaN(av) ? av : null, blk.kind)
+        if (blk.kind === KIND_ONTIME) n++
+      }
+    }
+    early.applied++
+    early.rows += n
+    early.lastAt = now()
+    sink.early?.({ day, seq, minute: f.minute, rows: n })
+    return true
+  }
+
   /** tailOnly (see the header): the minute now due, and nothing else. One behind is the steady state (the next
    *  file). Further behind, the run starts again at the due minute: never head.json, never today.bin, never a backlog. */
   async function stepTail() {
@@ -538,7 +613,7 @@ export function createMinuteFrameConsumer({
       } catch { /* the step goes on */ }
     }
     const due = dueSeq(now())
-    if (due < 0 || lastSeq >= due) return { current: true }
+    if (due < 0 || lastSeq >= due) return stepEarly()   // current: the next minute's early file, when it is due
     if (due - lastSeq > 1) return catchUp()             // more than one behind: let head decide
     const f = await fetchFrame(lastSeq + 1)
     if (f) { applyChecked(f, true); return { current: true } }
@@ -577,7 +652,12 @@ export function createMinuteFrameConsumer({
 
   /** ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
   function untilNextDue(t) {
-    const nextDue = (Math.floor((t - pollDelayMs) / 60_000) + 1) * 60_000 + pollDelayMs
+    let nextDue = (Math.floor((t - pollDelayMs) / 60_000) + 1) * 60_000 + pollDelayMs
+    if (earlyOn()) {
+      // ...or the next minute's EARLY file (see the header), when that is due first
+      const ed = earlyMs + PUBLISH_MARGIN_MS
+      nextDue = Math.min(nextDue, (Math.floor((t - ed) / 60_000) + 1) * 60_000 + ed)
+    }
     return nextDue - t + Math.floor(random() * jitterMs)
   }
 
@@ -641,7 +721,7 @@ export function createMinuteFrameConsumer({
     },
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
-    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, ...early }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
       rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }
