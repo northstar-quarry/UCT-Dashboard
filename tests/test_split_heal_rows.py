@@ -17,6 +17,7 @@ from datetime import datetime
 
 import pytest
 
+from api.services import bars_fetch
 from api.services import bars_sqlite as bs
 from api.services import split_heal_driver as drv
 from api.services import split_heal_rows as shr
@@ -59,9 +60,17 @@ def _closes(tk, tf):
     return {r[0]: r[4] for r in _rows(tk, tf)}
 
 
-def _on_truth(tk, tf, truth, tol=5e-6):
+#: (#5214) half a tick of the store's price grain: the most a stored price is off the arithmetic that made it
+_HALF_TICK = 0.5 * 10 ** -bars_fetch.PRICE_DP
+
+
+def _on_truth(tk, tf, truth, tol=5e-6, min_scale=None):
+    """Every stored close on the vendor's basis. `min_scale`: the smallest factor a stored row was scaled by before
+    the heal; the store kept that row at its grain and the heal divides by the factor and rounds again, so such a row
+    can be off by up to half a tick / min_scale + half a tick (x0.05: 0.00105), which no relative `tol` absorbs."""
     got = _closes(tk, tf)
-    return all(abs(got[b["t"]] / b["c"] - 1) <= tol for b in truth)
+    slack = 0.0 if min_scale is None else _HALF_TICK * (1 + 1 / min_scale)
+    return all(abs(got[b["t"]] - b["c"]) <= tol * abs(b["c"]) + slack for b in truth)
 
 
 def test_E3_three_eras_compounded_all_end_on_the_vendors_basis(store):
@@ -76,7 +85,7 @@ def test_E3_three_eras_compounded_all_end_on_the_vendors_basis(store):
     assert set(p["by_factor"]) == {"0.05", "0.25", "1"}
     assert len(p["rescale"]) == 2                                    # one span per raw era
     _apply("SSG", "5", p)
-    assert _on_truth("SSG", "5", truth)
+    assert _on_truth("SSG", "5", truth, min_scale=0.05)
     assert bs.series_meta("SSG", "5")["adj_basis"] == p["adj_basis"] is not None
 
 
@@ -173,7 +182,7 @@ def test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest(
     assert meta["history_rev"] != h0 and meta["adj_basis"] == ent["adj_basis"] is not None
     undo = bs.undo_split_basis("DRW", "5")
     assert undo["status"] == "reverted"
-    assert _closes("DRW", "5")[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0, rel=1e-12)
+    assert _closes("DRW", "5")[truth[0]["t"]] == bars_fetch._px(truth[0]["c"] * 2.0)   # (#5214) the stored pre-image
 
 
 def test_A2_a_factor_inside_the_vendor_tolerance_of_1_is_ambiguous_even_with_the_vendors_rows(store):
@@ -245,7 +254,7 @@ def test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halve
     p = _plan("SQZ", "5", [(days[8].isoformat(), 2.0)], [sq if i == k else b for i, b in enumerate(truth)],
               drop={truth[k]["t"]}, daily=band)
     assert p["status"] == "unjudged" and p["rescale"] == []
-    assert _closes("SQZ", "5")[truth[k]["t"]] == sq["c"]                  # nothing written, never halved
+    assert _closes("SQZ", "5")[truth[k]["t"]] == bars_fetch._px(sq["c"])  # nothing written, never halved (#5214 grain)
 
 
 def _lone(tk, mult, r=2.0):
@@ -365,9 +374,10 @@ def test_undo_never_touches_a_row_written_after_the_heal(store):
     bs.put_bars("GAP", "5", [truth[50], dict(truth[60], c=truth[60]["c"] * 1.001)])   # a gap fill + a rewrite
     assert bs.undo_split_basis("GAP", "5")["status"] == "reverted"
     got = _closes("GAP", "5")
-    assert got[truth[50]["t"]] == truth[50]["c"]                                    # the gap row survives
-    assert got[truth[60]["t"]] == pytest.approx(truth[60]["c"] * 1.001)             # the rewrite survives
-    assert got[truth[0]["t"]] == pytest.approx(truth[0]["c"] * 2.0, rel=1e-12)      # the rest restored
+    px = bars_fetch._px   # (#5214) every row was written through the door, at the store's grain
+    assert got[truth[50]["t"]] == px(truth[50]["c"])                                # the gap row survives
+    assert got[truth[60]["t"]] == px(truth[60]["c"] * 1.001)                        # the rewrite survives
+    assert got[truth[0]["t"]] == px(truth[0]["c"] * 2.0)                            # the rest restored
 
 
 def test_W2_a_raced_series_is_replanned_and_retried_once(store, monkeypatch):

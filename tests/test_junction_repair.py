@@ -8,6 +8,7 @@ import random
 
 import pytest
 
+from api.services import bars_fetch
 from api.services import bars_sqlite as bs
 from api.services import junction_repair as jr
 from tests.test_intraday_split_heal_basis import _grid, _sessions, _truth, store  # noqa: F401
@@ -52,8 +53,9 @@ def test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused(ser
     assert p["refused"] == [f"5:{truth[J_MISMATCH]['t']}:close-mismatch"]
     jr.apply_series("JNC", "5", e)
     a = _row(truth[I_RAWH]["t"])
-    assert a[2] == pytest.approx(truth[I_RAWH]["h"]) and a[1] == truth[I_RAWH]["o"] and a[3] == truth[I_RAWH]["l"]
-    assert _row(truth[J_MISMATCH]["t"])[3] == pytest.approx(truth[J_MISMATCH]["l"] / 10.0)
+    px = bars_fetch._px   # (#5214) the open and low were stored through the door, at the store's grain
+    assert a[2] == pytest.approx(truth[I_RAWH]["h"]) and a[1] == px(truth[I_RAWH]["o"]) and a[3] == px(truth[I_RAWH]["l"])
+    assert _row(truth[J_MISMATCH]["t"])[3] == px(truth[J_MISMATCH]["l"] / 10.0)   # refused: the stored row, as it was
 
 
 def test_J1_a_raw_low_beside_a_spike_repaired_high_changes_only_the_low(series):
