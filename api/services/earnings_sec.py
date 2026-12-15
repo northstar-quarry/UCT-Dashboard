@@ -101,8 +101,8 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
     EPS were kept reads the whole three years once, so they are there for every quarter shown."""
     today = today or datetime.now(_ET).date()
     done = snap_store.get(_DONE, "*")
-    if done and done[0].get("day") == today.isoformat():
-        return {"skipped": True}
+    if done and done[0].get("day") == today.isoformat() and done[0].get("q4"):
+        return {"skipped": True}       # a read before the fourth quarters were kept reads once more (2026-12-15)
     whole = (not done or not done[0].get("eps")
              or done[0].get("whole", "") <= (today - timedelta(days=7)).isoformat())
     quarters, years = _periods(today, QUARTERS)
@@ -151,7 +151,7 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
             snap_store.put(_KIND, sym, merged, KEEP_DAYS * 86400)
             n += 1
     snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", ""),
-                                "day": today.isoformat(), "eps": True}, KEEP_DAYS * 86400)
+                                "day": today.isoformat(), "eps": True, "q4": True}, KEEP_DAYS * 86400)
     return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole, "eps_companies": len(eps)}
 
 
