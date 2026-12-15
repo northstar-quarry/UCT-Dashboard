@@ -242,6 +242,56 @@ def test_a_post_market_change_alone_republishes_the_extended_packs_not_the_main_
     assert (SYM, "D", FRI, FRI) not in w["calls"], "the whole-market daily showed no change: no daily read"
 
 
+def _wm_calls(monkeypatch, w):
+    """`ffseed.wm_step` recorded: (its `now`, the main builds published, the extended build devices hold) at each call."""
+    calls = []
+
+    def step(now=None):
+        calls.append((now, list(w["main"]), _eth_build(w)))
+        return True
+    monkeypatch.setattr(ffseed, "wm_step", step)
+    return calls
+
+
+def test_the_w_and_m_of_the_republished_main_build_go_out_in_the_same_turn(world, monkeypatch):
+    """(the ticker sweep of 2026-12-15) this pass's main publish is a NEW build whose manifest names D and no W / M; a
+    device answers W / M only beside a D copy of its pack's own build (resample.composeServed `wm-other-build`), so a
+    device that read that manifest kept the build before's W / M and sent every W / M chart to the server (20261215T0754Z:
+    D held from 08:48Z, its W / M from 16:36Z). The builder's own `wm_step` waited for the loop's next turn."""
+    w = world
+    calls = _wm_calls(monkeypatch, w)
+    w["late"]["on"] = True
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))          # (the loop sleeps at the end of THIS turn: _loop_at)
+    assert w["main"] == [FRI]
+    assert len(calls) == 1, "the W / M exceptions of the new build, in the turn that published it"
+    now, main, held = calls[0]
+    assert main == [FRI], "after the main publish"
+    assert held != w["held"]["build"], "after the extended packs' publish too (their reserve is theirs)"
+    assert now is not None and now.tzinfo is not None and abs(now.timestamp() - w["clock"]["t"]) < 1,         "asked at the turn's own clock (the builder's regular-session gate reads it)"
+
+
+def test_no_main_publish_no_w_and_m_step(world, monkeypatch):
+    w = world
+    calls = _wm_calls(monkeypatch, w)
+    w["late"]["on"], w["late"]["d"] = True, False           # a post-market change alone: the extended packs only
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
+    assert w["main"] == [] and _eth_build(w) != w["held"]["build"]
+    assert calls == [], "the main build devices hold is unchanged: its W / M stand"
+
+
+def test_a_failing_w_and_m_step_never_fails_the_pass(world, monkeypatch):
+    w = world
+    w["late"]["on"] = True
+
+    def boom(now=None):
+        raise RuntimeError("bucket down")
+    monkeypatch.setattr(ffseed, "wm_step", boom)
+    _loop_at(monkeypatch, w, float(et(SAT, 2, 5)))
+    from api.services import ffseed_preopen
+    st = ffseed_preopen.load_state()
+    assert st["done"] is True and st["published"]["main"], "the pass is done; the builder's next turn tries the W / M"
+
+
 def test_once_a_session_never_again_that_weekend(world, monkeypatch):
     w = world
     w["late"]["on"] = True

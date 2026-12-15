@@ -104,6 +104,15 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * expired is downloaded at once when the manifest offers a DELTA from the build held (any file: D, W, M and the ext
  * packs too), and, with no delta, when its timeframe is named as on screen and may first-seed (FIRST_SEED_TFS; its ext
  * pack with it). A full D pack still waits, as ruled. A held copy that still serves waits the jitter as before.
+ * ⭐ THE THIRD, A W / M PACK BESIDE ANOTHER BUILD'S D (2026-12-15). A W / M exceptions pack answers only beside a D copy of
+ * its own build (resample.composeServed `wm-other-build`: it is proven against that build's D bytes). The ticker sweep of
+ * 2026-12-15 16:32Z opened on a profile holding D of build 20261215T0754Z (taken at 08:48Z from a manifest that named no
+ * W / M yet: ffseed_preopen's republish) and W / M of 20261215T0238Z: the manifest now named 0754Z's W / M, and they
+ * waited out the jitter and the pauses while charts were read, committed at 16:36:24Z, and 14 W / M switches went to the
+ * server meanwhile (every one `wm-other-build`, none after). Such a held W / M serves nothing, so it is "a held copy that
+ * no longer serves": with D held at the manifest's build, its W / M (no delta: an exceptions pack is rebuilt whole) is
+ * downloaded at once when named as on screen, under the second exception's rule. One of an older D waits as before (the
+ * new W / M would answer only once that D lands).
  * ⭐ D, ON A DEVICE THAT HOLDS NONE (2026-12-13, tfs.FIRST_SEED_D). A new device's D / W / M charts all read the network
  * until D lands (W / M packs answer only beside it), and D waited its jitter: held at 543 s in a fresh-profile run on
  * production, every other pack by 78 s. So D named on screen (the page names it for a D, W or M chart), with NO generation
@@ -445,6 +454,17 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     try { if (dSeed && !dSeed.ctl.signal.aborted && dSeed.smallDue()) dSeed.ctl.abort() } catch { /* D runs on */ }
   }
 
+  /** THE THIRD EXCEPTION (see the header): is `slot` a W / M pack held (`held`: engine.info()) of another build than the D
+   *  held, with D held at the manifest's build? Every answer of it is refused (resample.composeServed `wm-other-build`),
+   *  and the manifest's own W / M (its build: engine._entryOf) is what answers again. */
+  const _wmBesideOtherD = (slot, manifest, held) => {
+    const tf = tfOfSlot(slot)
+    if (isExtSlot(slot) || !PACK_TFS.includes(tf) || !manifest.tfs?.[tf]) return false
+    const d = held?.tfs?.D?.build
+    const w = held?.tfs?.[tf]?.build
+    return !!d && !!w && d === manifest.build && w !== d
+  }
+
   async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
@@ -494,9 +514,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           const x = extSlot(tf)
           if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
         }
-        // ...and each held file that no longer serves (the second exception above)
+        // ...and each held file that no longer serves (the second exception above), a W / M pack beside another build's
+        // D included (the third)
         for (const slot of held ? engine.due(manifest, { ext: useExt }) : []) {
-          if (tried.has(slot) || only.includes(slot) || !engine.expired(slot)) continue
+          if (tried.has(slot) || only.includes(slot) || !(engine.expired(slot) || _wmBesideOtherD(slot, manifest, held))) continue
           const x = isExtSlot(slot)
           const tf = tfOfSlot(slot)
           const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
