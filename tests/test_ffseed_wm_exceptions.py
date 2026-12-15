@@ -419,7 +419,8 @@ NOV04, MON = date(2026, 11, 4), date(2026, 11, 16)       # (WED's month; NOV04 a
 
 def _seed_ended(sym, last, spoil=(1, 2), recent=()):
     """A stored daily ending `last` and its W / M as a provider left them: the periods `spoil` (old vendor values, older
-    than the serve path's corrections reach), the newest period (the one holding `last`) stale, and the `recent` ones
+    than the serve path's corrections reach), the newest period (the one holding `last`) the vendor's (more volume than the
+    daily, so the serve-time reconcile keeps it: `_reconcile_developing_period`), and the `recent` ones
     (completed, within the corrections' reach) frozen as a partial bar."""
     daily = _daily(130, last)
     bs.put_bars(sym, "D", daily, date_tf=True)
@@ -427,7 +428,7 @@ def _seed_ended(sym, last, spoil=(1, 2), recent=()):
         rows = [dict(p) for p in _resample(tf, daily)]
         for i in spoil:
             rows[i].update(h=rows[i]["h"] + 1, l=rows[i]["l"] - 1, v=rows[i]["v"] + 7)
-        rows[-1].update(c=rows[-1]["l"], v=rows[-1]["v"] - 1)
+        rows[-1].update(c=rows[-1]["l"], v=rows[-1]["v"] + 7)
         for i in recent:
             rows[i].update(h=rows[i]["o"] + 0.25, c=rows[i]["o"], v=rows[i]["v"] // 3)
         bs.put_bars(sym, tf, rows, date_tf=True)
@@ -513,16 +514,16 @@ def test_E11_a_worker_daily_that_moved_or_a_served_row_after_the_end_is_not_prov
 
 
 def test_E11_trading_again_drops_the_mark_at_the_next_build(r2, store):  # noqa: F811
-    _seed_ended("BACK", MON)
-    packs = _run(r2, ["BACK"])
-    assert packs["W"][1]["ended"] == {"BACK": fmt._day_seconds(MON.isoformat())}
+    _seed_ended("RSME", MON)
+    packs = _run(r2, ["RSME"])
+    assert packs["W"][1]["ended"] == {"RSME": fmt._day_seconds(MON.isoformat())}
     for d in (date(2026, 11, 17), WED):                     # it printed again, through the session
-        bs.put_bars("BACK", "D", [{"t": d.isoformat(), "o": 133, "h": 134, "l": 132, "c": 133.5, "v": 900}], date_tf=True)
-    again = _run(r2, ["BACK"])
+        bs.put_bars("RSME", "D", [{"t": d.isoformat(), "o": 133, "h": 134, "l": 132, "c": 133.5, "v": 900}], date_tf=True)
+    again = _run(r2, ["RSME"])
     assert again is not None
     for tf in TFS:
         assert "ended" not in fmt.read_trailer(r2[wm_served.KEY.format(tf=tf)]), tf
-        assert "ended" not in again[tf][1] and "BACK" in again[tf][1]["symbols"], tf
+        assert "ended" not in again[tf][1] and "RSME" in again[tf][1]["symbols"], tf
 
 
 def test_numpy_floats_are_the_packs_own():
