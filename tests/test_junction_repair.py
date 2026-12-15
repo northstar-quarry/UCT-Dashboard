@@ -55,7 +55,7 @@ def test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused(ser
     a = _row(truth[I_RAWH]["t"])
     px = bars_fetch._px   # (#5214) the open and low were stored through the door, at the store's grain
     assert a[2] == pytest.approx(truth[I_RAWH]["h"]) and a[1] == px(truth[I_RAWH]["o"]) and a[3] == px(truth[I_RAWH]["l"])
-    assert _row(truth[J_MISMATCH]["t"])[3] == pytest.approx(truth[J_MISMATCH]["l"] / 10.0)
+    assert _row(truth[J_MISMATCH]["t"])[3] == px(truth[J_MISMATCH]["l"] / 10.0)   # refused: the stored row, as it was
 
 
 def test_J1_a_raw_low_beside_a_spike_repaired_high_changes_only_the_low(series):
