@@ -255,7 +255,7 @@ def rederive(sym: str, days: Sequence[str], at_ms: Optional[int] = None) -> dict
             before = rb._bls()._stored_rows(sym, tf, bars_fetch._derived_bucket_start(tf, lo), hi)
             log = [(sym, tf, at_ms, int(b["t"]), *(tuple(before[int(b["t"])][1:6]) if int(b["t"]) in before
                                                     else (None,) * 5),
-                    float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for b in p["write"]]
+                    *bars_sqlite.stored_image(b)) for b in p["write"]]       # as put_bars stores it (the grain)
             log += [(sym, tf, at_ms, int(t), *tuple(before[int(t)][1:6]), None, None, None, None, None)
                     for t in p["delete"] if int(t) in before]
             with bars_sqlite._WRITE_LOCK:

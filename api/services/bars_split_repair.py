@@ -242,7 +242,7 @@ def _log_undo(ticker: str, tf: str, plan: dict) -> int:
                     pre[int(r[0])] = r
             c.executemany(
                 "INSERT INTO split_repair_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                [(ticker, tf, at_ms, k, *pre[k][1:6], float(post[k]["o"]), float(post[k]["h"]), float(post[k]["l"]), float(post[k]["c"]), int(post[k]["v"])) for k in keys if k in pre])
+                [(ticker, tf, at_ms, k, *pre[k][1:6], *bars_sqlite.stored_image(post[k])) for k in keys if k in pre])
             c.execute("INSERT INTO split_repair_log (ticker, tf, at_ms, boundaries, rows) VALUES (?,?,?,?,?)",
                       (ticker, tf, at_ms, json.dumps(plan["boundaries"]), len(pre)))
             c.commit()

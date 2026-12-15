@@ -20,7 +20,7 @@ from tests.test_intraday_split_heal_basis import store  # noqa: F401 -- fixture
 #: read there as the runner's LOCAL time (11:00 on a UTC runner is 06:00 ET: not in session, and the refusal never fired)
 ET = ZoneInfo("America/New_York")
 ET_NIGHT = datetime(2026, 12, 1, 22, 0, tzinfo=ET)          # a Tuesday, after the session
-ET_SESSION = datetime(2026, 12, 1, 11, 0)
+ET_SESSION = datetime(2026, 12, 1, 11, 0, tzinfo=ET)
 SPIN = 20031101                                    # the rows before it are stored x0.5 (the defect)
 VF = 20030910                                      # the vendor's first bar
 
