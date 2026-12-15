@@ -202,8 +202,15 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
     // AND its stamp together, and through - asOf alone would never see it
-    const splitsStale = Number.isFinite(asOf) && Math.max(through, now() / 1000) - asOf > LAKE_SPLITS_STALE_DAYS * 86400
-    const out = { bars, through, splitsStale }
+    // ⭐ (2026-12-15) ...AND THE TWO ARE NAMED APART. `splitsStale`: the table lags the lake's OWN newest bar (a split the
+    // lake's rows already show may be missing from it): no window, whatever else agrees. `publishStopped`: the table is
+    // current for every bar the lake holds, but nothing was published for days (the cloud refresh failing on R2 403 since
+    // 2026-12-09 refused EVERY date window, 243 of 243 in the 12-14/12-15 sweeps). The only split it can miss is one AFTER
+    // the lake's newest bar, which moves the present key's bars of that newest session by its ratio: the caller takes such
+    // a window only where that comparison was actually made (network `_windowSeamOk`: shared bars, a server answer).
+    const lag = (x) => Number.isFinite(asOf) && x - asOf > LAKE_SPLITS_STALE_DAYS * 86400
+    const splitsStale = lag(through)
+    const out = { bars, through, splitsStale, ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {
       let t = null
