@@ -90,8 +90,9 @@ function __checkOutputs(outs, inputs, home) {
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
-    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram"))) {
-      __refuse("script:output", who + ": barColor: true colours a line, a step or a histogram bar by bar; this output is a " + t);
+    // ⭐⭐ (2026-12-15, JS capability: Pine's plotshape takes a series colour) a MARKER may be coloured bar by bar too
+    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram" || t === "marker"))) {
+      __refuse("script:output", who + ": barColor: true colours a line, a step, a histogram or a marker bar by bar; this output is a " + t);
     }
     if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
       __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
@@ -1424,21 +1425,24 @@ function __run(IN) {
       if (val === true) __refuse("script:output", who + " is a marker at a value (position: 'value'): return the price it sits at (a number) on the bars it marks, null elsewhere");
       // ⭐⭐ (2026-12-14, set d picture-D005) { value, color } was read as no number and DROPPED: the dots never drew and
       // nothing refused, so no check or repair could see it. Refused by name: a marker's colour is its declared one.
-      if (val !== null && typeof val === "object") __refuse("script:output", who + " is a marker at a value: return the price it sits at (a number), not an object; a marker draws in its declared colour, so a second colour is a second marker output");
+      if (val !== null && typeof val === "object" && od.barColor !== true) __refuse("script:output", who + " is a marker at a value: return the price it sits at (a number), or declare barColor: true and return { value: price, color }");
+      var colour = null;
+      if (val !== null && typeof val === "object") { colour = __colour(val.color, who + ".color"); val = val.value; }
       var at = typeof val === "boolean" ? null : __num(val);
+      if (od.barColor === true) out[key + "__color"][__i] = at === null ? null : __pack(colour || __colour(od.color, who + ".color"));
       out[key][__i] = at === null ? null : 1;
       out[key + "__at"][__i] = at;
       return;
     }
     if (val !== null && typeof val === "object") {
-      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line, step or histogram and return { value, color }");
+      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number (true / false for a marker), or declare barColor: true on a line, step, histogram or marker and return { value, color }");
       out[key][__i] = typeof val.value === "boolean" ? (val.value ? 1 : 0) : __num(val.value);
       out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
       return;
     }
     // ⭐⭐ (2026-12-14, set d stats_table-D005) a marker returning a colour string ('#26a69a') was read as no mark: it never
     // fired and nothing refused, so the repair did not know why. Refused by name, as a value marker's object is.
-    if (t === "marker" && typeof val === "string") __refuse("script:output", who + " is a marker: return true on the bars it marks (false or null elsewhere), not a string; it draws in its declared colour, so a second colour is a second marker output");
+    if (t === "marker" && typeof val === "string") __refuse("script:output", who + " is a marker: return true on the bars it marks (false or null elsewhere), not a string; for a colour on each bar declare barColor: true and return { value: true, color }");
     out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
     if (t === "arrow") {
       // an up arrow where the value is above 0, a down arrow where below; 0 and na draw none (Pine's plotarrow)

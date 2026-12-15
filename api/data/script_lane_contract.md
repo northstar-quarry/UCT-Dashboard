@@ -55,7 +55,7 @@ A shade the member calls "light" or "very light" must still be SEEN on a dark ch
 
 More output types, each drawn by the chart:
 
-- **Colour by bar**: a `line` or `histogram` declared with `barColor: true` may return `{ value, color }` on any bar
+- **Colour by bar**: a `line`, `step`, `histogram` or `marker` declared with `barColor: true` may return `{ value, color }` on any bar (a marker's `value` is `true` on the bars it marks, or the price for `position: 'value'`; one marker in two colours is ONE output, never a colour string)
   (a bare number keeps its declared `color`): `ema: { type: 'line', color: '#2962ff', barColor: true }` and
   `return { ema: { value: e, color: bar.close > e ? '#26a69a' : '#ef5350' } }`. Without `barColor: true`, returning an
   object is refused.
