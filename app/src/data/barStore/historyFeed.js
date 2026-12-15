@@ -209,7 +209,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // the lake's newest bar, which moves the present key's bars of that newest session by its ratio: the caller takes such
     // a window only where that comparison was actually made (network `_windowSeamOk`: shared bars, a server answer).
     const lag = (x) => Number.isFinite(asOf) && x - asOf > LAKE_SPLITS_STALE_DAYS * 86400
-    const splitsStale = lag(through)
+    const splitsStale = lag(Math.max(through, now() / 1000))   // MUTANT M1
     const out = { bars, through, splitsStale, ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {

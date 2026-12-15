@@ -958,7 +958,7 @@ export function createNetwork({
     // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
     // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
     // origin for rows the page held); every other rule stands.
-    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
+    const whole = false   // MUTANT M4
     if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
