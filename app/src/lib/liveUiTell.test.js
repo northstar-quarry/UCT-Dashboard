@@ -10,10 +10,11 @@
 //      a readout whose symbol did not move is not
 //   R1 the REST poll, slow device: its prices are in the store at once; its readers are told in the input-quiet flush
 //   B1 the chart header's bar price, slow device: shown after the input-quiet flush, with the newest tick
+//   D1 the bar store's live feed subscribes to the price stream as a DATA subscriber (its candle is never held back)
 // Mutation proofs (remote runs): `liveUiTell` always running `fn` at once -> U2, U3, P1, P3, R1 red; `_notifyListeners`
 // telling every subscriber at once -> P1 red; `_flush`'s quiet wait removed (`_flush()` straight from the timer) -> U2,
 // P1 red; the cadence gap removed (`wait` 0) -> U3 red; `_pushedUntold` replaced per batch -> P3 red; the bar hook always
-// on rAF -> B1 red; `liveUiTell` always queueing -> U1, P2 red.
+// on rAF -> B1 red; `liveUiTell` always queueing -> U1, P2 red; liveFeed's `{ data: true }` removed -> D1 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -29,6 +30,10 @@ import { noteBoardInput, HIDDEN_QUIET_MS, __resetKeptCatchUpForTests } from '../
 import { LIVE_UI_CADENCE_MS } from '../utils/streamStatus'
 import { registerTickers, getSnapshot as restSnapshot, subscribe as restSubscribe, __resetForTest as resetRest } from '../hooks/livePriceStore'
 import useRealtimeBarPrices from '../hooks/useRealtimeBarPrices'
+import { createLiveFeed } from '../data/barStore/liveFeed'
+import { createRegistry } from '../data/barStore/registry'
+import { fakeStream, fakeCandle } from '../data/barStore/testing/fakeFeeds'
+import { keyOf } from '../data/barStore/types'
 
 class FakeEventSource {
   static instances = []
@@ -193,5 +198,17 @@ describe('the REST poll and the bar price through liveUiTell', () => {
     expect(result.current.SYN, 'shown while the member was still pressing').toBeUndefined()
     act(() => { vi.advanceTimersByTime(60) })
     expect(result.current.SYN?.price, 'NON-VACUITY: shown once input is quiet, the newest tick').toBe(11)
+  })
+})
+
+describe('the candle\'s data is never held back', () => {
+  it('D1 the bar store\'s live feed subscribes to the price stream as a DATA subscriber', () => {
+    const seen = []
+    const prices = { subscribe: (tickers, cb, opts) => { seen.push(opts); return () => {} }, getSnapshot: () => ({ prices: {} }) }
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    const off = createLiveFeed({ registry, stream: fakeStream(), candle: fakeCandle(), prices }).attach(keyOf({ sym: 'DAT', tf: '1' }))
+    expect(seen, 'NON-VACUITY: the feed subscribed to the prices').toHaveLength(1)
+    expect(seen[0], 'the candle\'s tick fallback would wait for the readouts\' input-quiet flush').toEqual({ data: true })
+    off()
   })
 })
