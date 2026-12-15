@@ -29,6 +29,10 @@ _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
 _KIND, _KEY = "earnings_flash", "*"
+# {symbol: {"at", "label", "eps", "rev", "answered", "record_eps", "record_rev"}}: every print taken today
+# and what the vendor's quarter said when it answered it. The list above drops an entry once answered,
+# so the report-night board read no newswire time for any company the vendor had (2026-12-14: 0 of 21).
+_LOG_KIND = "earnings_flash_log"
 KEEP_S = 36 * 3600
 LOOK_BACK_S = 18 * 3600               # how far a restart rereads
 EVERY_S = 10
@@ -292,21 +296,45 @@ def tick(now: float | None = None) -> bool:
                         changed |= _take(m, sym, est, figures, rec, float(t["at"]))
                         break
         _state["tw_ids"] = sorted(done)
+        log = _log_of(m, now)
         for sym, e in list(m.items()):
             q = _answered(e, _record(sym))
             if q or now - e["at"] > KEEP_S:
                 del m[sym]
                 changed = True
                 if q:
+                    log.setdefault(sym, {}).update(answered=now, record_eps=q.get("eps_actual"),
+                                                   record_rev=q.get("revenue_actual"))
                     print(f"[earnings_flash] {sym} {e['q']['label']}: newswire {e['q']['eps_actual']} / "
                           f"{e['q']['revenue_actual']}, record {q.get('eps_actual')} / {q.get('revenue_actual')}, "
                           f"{(now - e['at']) / 60:.0f} min later", flush=True)
         if changed:
             snap_store.put(_KIND, _KEY, m, KEEP_S)
+            snap_store.put(_LOG_KIND, _KEY, log, KEEP_S)
         return changed
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_flash] tick failed: %s", e)
         return False
+
+
+def _log_of(m: dict, now: float) -> dict:
+    """The day's log, with every print now on the list (its first time and its figures)."""
+    got = snap_store.get(_LOG_KIND, _KEY)
+    log = {s: dict(v) for s, v in ((got[0] if got else None) or {}).items()
+           if isinstance(v, dict) and now - (v.get("at") or 0) <= KEEP_S}
+    for sym, e in m.items():
+        row = log.setdefault(sym, {})
+        if row.get("label") not in (None, e["q"]["label"]):
+            row.clear()                                   # another quarter's print: a new entry
+        row.update(at=e["at"], label=e["q"]["label"], eps=e["q"]["eps_actual"], rev=e["q"]["revenue_actual"])
+    return log
+
+
+def times() -> dict:
+    """{symbol: when the newswire first had its figures}, answered or not, kept KEEP_S."""
+    got = snap_store.get(_LOG_KIND, _KEY)
+    return {s: v["at"] for s, v in ((got[0] if got else None) or {}).items()
+            if isinstance(v, dict) and isinstance(v.get("at"), (int, float))}
 
 
 def current() -> dict:

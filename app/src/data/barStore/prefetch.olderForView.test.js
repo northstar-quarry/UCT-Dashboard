@@ -9,6 +9,10 @@
 // (2026-12-14, the extended-hours sweep of 12-14: XLPM 5m, JHMC 15m, ZCBG 15m held to the 4 s hang guard, `wait=older:3578-3971`)
 //   O6 (red first) a window the server is still fetching (`filling`): reported on its answer, never slept on and asked again
 //   O7 (red first) a window that answers late: reported at OLDER_WAIT_MAX_MS from the prepare's start; nothing more is asked
+// (2026-12-14, the live-market sweep of 12-14: 6 switches `hold=released:short`, p50 1,114 ms) the switch's reported-hold bound
+// is not waited out once the prepare's older window came back EMPTY (prefetch.olderWindowEmpty; useSymbolHandoff `releasable`)
+//   O8 (red first) the server has nothing older: the prepare says so (olderWindowEmpty), until the key's next prepare
+//   O9 CONTROL a window that added rows (the view covered), a window still filling, a late window past the bound: it does not
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch, OLDER_READS_MAX, OLDER_WAIT_MAX_MS } from './prefetch'
@@ -145,5 +149,29 @@ describe('a prepare never waits seconds on its older windows (2026-12-14)', () =
     await vi.advanceTimersByTimeAsync(6000)
     expect(w.windows.length, 'asked past the bound').toBe(1)
     expect(w.rows(), 'the late window still lands').toBeGreaterThan(1152)
+  })
+})
+
+describe('the prepare says when its older window came back empty (2026-12-14)', () => {
+  const run = async (w, opts, ms = 3000) => { w.pf.prepareForDisplay('WIDE', '15', opts).catch(() => {}); await vi.advanceTimersByTimeAsync(ms) }
+  it('O8 nothing older: olderWindowEmpty, while the entry starts where it did', async () => {
+    const w = boot({ held: 900, tail: 900 })
+    expect(w.pf.olderWindowEmpty('WIDE', '15'), 'NON-VACUITY: nothing said before the prepare').toBe(false)
+    await run(w, { need: 6851 })
+    expect(w.windows.length, 'NON-VACUITY: one window asked').toBe(1)
+    expect(w.rows(), 'NON-VACUITY: short of the view').toBeLessThan(6851)
+    expect(w.pf.olderWindowEmpty('WIDE', '15')).toBe(true)
+    // ...said only of this prepare: the key's next one starts with nothing said
+    w.pf.prepareForDisplay('WIDE', '15', { need: 6851 }).catch(() => {})
+    expect(w.pf.olderWindowEmpty('WIDE', '15')).toBe(false)
+  })
+  it('O9 CONTROL a window that added rows, a window still filling, a late window past the bound: nothing said', async () => {
+    for (const [cfg, opts] of [[{}, { need: 3000 }], [{ filling: true }, { need: 6851 }], [{ windowMs: 3000 }, { need: 6851 }]]) {
+      const w = boot(cfg)
+      await run(w, opts, 1500)
+      expect(w.windows.length, `NON-VACUITY: a window asked ${JSON.stringify(cfg)}`).toBeGreaterThan(0)
+      expect(w.pf.olderWindowEmpty('WIDE', '15'), JSON.stringify(cfg)).toBe(false)
+      w.store.dispose?.()
+    }
   })
 })

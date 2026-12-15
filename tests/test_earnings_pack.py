@@ -481,6 +481,23 @@ def test_a_record_its_filing_would_give_the_newest_gaap_eps_is_rebuilt_tonight(d
     assert ep._due("SKY", TODAY) == due
 
 
+@pytest.mark.parametrize("q4_gaap, due", [
+    (-0.65, 1.26),            # GENC, 2026-12-15: another figure; rebuilt tonight
+    (0.31, None),             # agrees: only a mark, which waits for the record's own rebuild
+])
+def test_a_record_whose_fourth_quarter_is_another_figure_is_rebuilt_tonight(disk, q4_gaap, due):
+    from api.services import earnings_sec as es
+    qs = [q(2026, 4, q4_gaap, 30e6, reported=True, period_end="2026-09-30", eps_gaap=q4_gaap),
+          q(2026, 3, 0.39, 30e6, reported=True, period_end="2026-06-30", eps_gaap=0.39),
+          q(2026, 2, 0.26, 30e6, reported=True, period_end="2026-03-31", eps_gaap=0.26),
+          q(2026, 1, 0.23, 30e6, reported=True, period_end="2025-12-31", eps_gaap=0.23)]
+    store.put(es._Q4_KIND, "GENC", {"2026-09-30": 0.32}, 9e6)
+    store.put(es._EPS_KIND, "GENC", {"2025-12-31": [0.23], "2026-03-31": [0.26], "2026-06-30": [0.39]}, 9e6,
+              now=__import__("time").time() - 5 * 86400)
+    _age("GENC", 1, quarters=qs, estimates=[{"fiscal_year": 2027, "fiscal_quarter": 1, "eps_estimate": 0.3}])
+    assert ep._due("GENC", TODAY) == due
+
+
 def test_the_admin_reads_what_each_check_holds_for_a_company(client, disk):
     from api.middleware.auth_middleware import require_admin
     from api.services import earnings_calendar_estimates as ece
@@ -491,6 +508,27 @@ def test_the_admin_reads_what_each_check_holds_for_a_company(client, disk):
     assert body["sources"]["earnings_calendar_estimates._KIND"]["value"] == {"date": "2027-02-25", "eps": 7.46}
     assert body["sources"]["earnings_sec._EPS_KIND"] is None
     assert client.get("/api/earningspack/sources/a%20b").status_code == 400
+
+
+def test_the_admin_reads_what_finnhub_says_of_a_company(client, disk, monkeypatch):
+    """ARGX, 2026-12-14: no calendar row kept two nights running; the view asks Finnhub as the read does."""
+    from api.middleware.auth_middleware import require_admin
+    from api.services import earnings_calendar_estimates as ece
+    from api.services import finnhub_client
+    client.app.dependency_overrides[require_admin] = lambda: {}
+    asked = []
+
+    def fh(path, params, timeout=None):
+        asked.append(params)
+        if params.get("symbol"):
+            return {"earningsCalendar": [{"symbol": "ARGX", "date": "2027-02-25", "epsEstimate": 7.46}]}
+        return {"earningsCalendar": [{"symbol": "X", "date": "2027-02-26"}, {"symbol": "ARGX", "date": "2027-02-25"}]}
+    monkeypatch.setattr(finnhub_client, "fh_get", fh)
+    monkeypatch.setattr(ece, "_fetch", lambda a, b: fh("/calendar/earnings", {"from": a, "to": b}))
+    body = client.get("/api/earningspack/sources/ARGX?finnhub=1&week=2027-02-20").json()
+    assert body["finnhub"]["own"][0]["epsEstimate"] == 7.46
+    assert body["finnhub"]["week"]["rows"] == 2 and body["finnhub"]["week"]["has"][0]["date"] == "2027-02-25"
+    assert "finnhub" not in client.get("/api/earningspack/sources/ARGX").json()
 
 
 def test_a_record_older_than_its_filings_is_rebuilt_tonight(disk):

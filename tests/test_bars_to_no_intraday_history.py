@@ -10,6 +10,7 @@ consecutive warming answers for one window, the settled 200. Harness: test_bars_
 import pytest
 
 from api.services import bars_fetch
+from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse (2026-12-14)
 from api.services.cache import cache
 from tests.test_bars_to_window_short import TO, ASK, END, _body, _rth, store  # noqa: F401
 

@@ -53,6 +53,7 @@ def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
     if done and done[0].get("day") == today.isoformat():
         return {"skipped": True}
     nearest: dict = {}
+    abroad: dict = {}           # a company's home-exchange listing (ARGX.BR, NICE.TA), by its US symbol
     answered = 0
     for w in range(WEEKS):
         start = today + timedelta(days=7 * w)
@@ -60,18 +61,26 @@ def refresh(today: date | None = None, fetch=_fetch, sleep=time.sleep) -> dict:
         if rows is not None:
             answered += 1
         for r in rows or []:
-            sym = str(r.get("symbol") or "").strip().upper().replace(".", "-")
+            raw = str(r.get("symbol") or "").strip().upper()
+            base, dot, suffix = raw.partition(".")
+            listing = raw if dot and len(suffix) >= 2 else None   # BRK.B is a share class; ARGX.BR a listing
+            sym = base if listing else raw.replace(".", "-")
             d = str(r.get("date") or "")[:10]
             eps, rev = _num(r.get("epsEstimate")), _num(r.get("revenueEstimate"))
             if not sym or len(d) < 10 or d < today.isoformat() or (eps is None and rev is None):
                 continue
-            if sym not in nearest or d < nearest[sym]["date"]:
-                nearest[sym] = {"date": d, "eps": eps, "rev": rev,
-                                "year": r.get("year"), "quarter": r.get("quarter")}
+            into = abroad if listing else nearest
+            if sym not in into or d < into[sym]["date"]:
+                into[sym] = {"date": d, "eps": eps, "rev": rev, "year": r.get("year"), "quarter": r.get("quarter"),
+                             **({"listing": listing} if listing else {})}
         if w + 1 < WEEKS:
             sleep(PAUSE_S)
     if not answered:
         return {"weeks": 0, "kept": False}            # Finnhub did not answer: hold what we have
+    # Finnhub lists some companies only under their home exchange (ARGX as ARGX.BR, NICE as NICE.TA,
+    # 2026-12-15): kept where no US row is, and used only on the company's own report day (`earnings_intel`).
+    for sym, row in abroad.items():
+        nearest.setdefault(sym, row)
     changed = 0
     for sym, row in nearest.items():
         held = snap_store.get(_KIND, sym)
@@ -95,7 +104,7 @@ def _ask(fetch, start: date, end: date):
 def _week(start: date, fetch, sleep):
     """One week's rows; None where Finnhub did not answer. A week as full as an answer can be is
     asked again a day at a time: Finnhub fills a capped answer from the end backward, so a peak week
-    of reports lost its first days (ARGX's 2027-02-25, 2026-12-13: no consensus kept)."""
+    of reports would lose its first days."""
     rows = _ask(fetch, start, start + timedelta(days=6))
     if rows is None or len(rows) < FULL:
         return rows

@@ -527,6 +527,8 @@ def _calendar_estimate(sym: str, cal: FiscalCalendar | None, reported: dict, est
         return estimates
     if not row:
         return estimates
+    if row.get("listing") and not _report_day_agrees(sym, row["date"]):
+        return estimates          # another exchange's listing: only on the day this company reports
     placed = cal.period_end_for_report(row["date"]) or {}
     key = (placed.get("fiscal_year"), placed.get("fiscal_quarter"))
     if not all(key) or key in reported or (reported and key < max(reported)):
@@ -557,6 +559,19 @@ def _calendar_estimate(sym: str, cal: FiscalCalendar | None, reported: dict, est
     }]
     out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
     return out
+
+
+def _report_day_agrees(sym: str, day: str, within: int = 3) -> bool:
+    """The company's own next report date (FMP's scheduled row, else Finnhub's own ask) is `day`, give or
+    take `within` days: what ties a home-exchange listing (ARGX.BR) to this company and not to another
+    that shares its letters."""
+    try:
+        from api.services import earnings_table as et
+        own = et._next_report_date(sym)
+        return bool(own) and abs((date.fromisoformat(str(own)[:10]) - date.fromisoformat(day[:10])).days) <= within
+    except Exception as e:  # noqa: BLE001 -- unproven: not used
+        _log.debug("report day %s: %s", sym, e)
+        return False
 
 
 def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> list:

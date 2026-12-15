@@ -119,7 +119,8 @@ def test_a_quarter_is_read_from_the_release_filed_on_its_report_day():
     r = ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=c)
     assert r == {"due": 1, "read": 1, "releases": 1}
     held = store.get(ep._KIND, "AAPL")[0]["2026-09-26"]
-    assert held == {"eps": 2.10, "eps_gaap": 2.10, "rev": 114_477_000_000, "url": "https://www.sec.gov/Archives/x/ex991.htm"}
+    assert held == {"eps": 2.10, "eps_gaap": 2.10, "rev": 114_477_000_000, "url": "https://www.sec.gov/Archives/x/ex991.htm",
+                    "filed": "2026-10-30"}
 
 
 def test_a_release_filed_far_from_the_report_day_is_not_this_quarters():
@@ -179,6 +180,27 @@ def test_a_dated_quarter_keeps_its_date():
     qs = rec()["quarters"]
     ep.mark("AAPL", qs)
     assert qs[0]["report_date"] == "2026-10-30" and "report_date_source" not in qs[0]
+
+
+@pytest.mark.parametrize("held_day, moved", [
+    ("2026-10-25", True),     # PLAY, 2026-12-14: the vendor's expected day, five days before the release
+    ("2026-10-28", False),    # two days: an 8-K filed a day or two after the release, not a new date
+    ("2026-10-30", False),
+])
+def test_a_report_date_the_release_came_well_after_is_the_releases(held_day, moved):
+    ep.refresh([("AAPL", rec(rd=held_day))], today=date(2026, 12, 11), client=Client())
+    qs = rec(rd=held_day)["quarters"]
+    ep.mark("AAPL", qs)
+    assert qs[0]["report_date"] == ("2026-10-30" if moved else held_day)
+    assert (qs[0].get("report_date_source") == "press_release") is moved
+
+
+def test_a_recent_quarter_read_before_dates_were_kept_is_read_again_once():
+    store.put(ep._KIND, "AAPL", {"2026-09-26": {"eps": 2.10, "eps_gaap": 2.10, "rev": None, "url": "u"}}, 9e6)
+    assert ep.refresh([("AAPL", rec())], today=date(2026, 11, 20), client=Client())["read"] == 1
+    assert store.get(ep._KIND, "AAPL")[0]["2026-09-26"]["filed"] == "2026-10-30"
+    store.put(ep._KIND, "AAPL", {"2026-09-26": {"eps": 2.10, "eps_gaap": 2.10, "rev": None, "url": "u"}}, 9e6)
+    assert ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=Client())["due"] == 0   # 42 days on
 
 
 def test_the_time_budget_holds():

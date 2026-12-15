@@ -40,6 +40,9 @@ EPS_TAGS = ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted")
 EPS_CENT = 0.005                      # one filed EPS figure is the shown one to the cent
 EPS_FIX = 0.05                        # a filed figure this close (and within 5%) replaces the shown one
 EPS_PENNIES = 0.02                    # or this close, whatever the size (NHTC: -$0.0448 shown, -$0.05 filed)
+_Q4_KIND = "earnings_sec_eps_q4"      # symbol -> {"2026-09-30": the year's diluted EPS less its three quarters'}
+Q4_AGREE = (0.02, 0.03)               # the year less three quarters is the shown fourth quarter: 2c, or 3%
+Q4_WRONG = (0.10, 0.25)               # further than this (10c and 25%) the shown figure is another figure
 
 
 def _frame(tag: str, period: str, url: str = _URL) -> list[dict]:
@@ -98,8 +101,8 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
     EPS were kept reads the whole three years once, so they are there for every quarter shown."""
     today = today or datetime.now(_ET).date()
     done = snap_store.get(_DONE, "*")
-    if done and done[0].get("day") == today.isoformat():
-        return {"skipped": True}
+    if done and done[0].get("day") == today.isoformat() and done[0].get("q4"):
+        return {"skipped": True}       # a read before the fourth quarters were kept reads once more (2026-12-15)
     whole = (not done or not done[0].get("eps")
              or done[0].get("whole", "") <= (today - timedelta(days=7)).isoformat())
     quarters, years = _periods(today, QUARTERS)
@@ -120,6 +123,7 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
     if len(by_cik) < 1000:
         return {"companies": len(by_cik), "kept": False}      # the SEC did not answer: hold what we have
     eps = _eps_frames(quarters, frame)
+    q4 = _eps_fourths(eps, years, frame)
     n = 0
     floor = (today - timedelta(days=4 * 366)).isoformat()
     for sym, cik in tickers.items():
@@ -130,6 +134,13 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
             e_merged = {e: v for e, v in {**e_old, **e_new}.items() if e >= floor}
             if e_merged != e_old or (e_held and e_held[1] > 30 * 86400):
                 snap_store.put(_EPS_KIND, sym, e_merged, KEEP_DAYS * 86400)
+        f_new = q4.get(int(cik))
+        if f_new:
+            f_held = snap_store.get(_Q4_KIND, sym)
+            f_old = f_held[0] if f_held else {}
+            f_merged = {e: v for e, v in {**f_old, **f_new}.items() if e >= floor}
+            if f_merged != f_old or (f_held and f_held[1] > 30 * 86400):
+                snap_store.put(_Q4_KIND, sym, f_merged, KEEP_DAYS * 86400)
         new = by_cik.get(int(cik))
         if not new:
             continue
@@ -140,7 +151,7 @@ def refresh(today: date | None = None, frame=_frame, tickers=None) -> dict:
             snap_store.put(_KIND, sym, merged, KEEP_DAYS * 86400)
             n += 1
     snap_store.put(_DONE, "*", {"whole": today.isoformat() if whole else done[0].get("whole", ""),
-                                "day": today.isoformat(), "eps": True}, KEEP_DAYS * 86400)
+                                "day": today.isoformat(), "eps": True, "q4": True}, KEEP_DAYS * 86400)
     return {"companies": len(by_cik), "kept": True, "changed": n, "whole": whole, "eps_companies": len(eps)}
 
 
@@ -166,6 +177,108 @@ def _eps_frames(quarters: list[str], frame=_frame) -> dict[int, dict[str, list[f
     return out
 
 
+def _eps_fourths(eps: dict, years: list[str], frame=_frame) -> dict[int, dict[str, float]]:
+    """{company: {fourth quarter's end: the year's diluted EPS less its three filed quarters'}}.
+
+    Not a filed figure: shares move through a year, so it is a few cents from the true one and is used
+    only to check (`check_fourth`). GENC's FY2026 Q4 (2026-12-15): the year $1.20, its quarters $0.23,
+    $0.26 and $0.39, so about $0.32; the feed showed -$0.65 (the year less its year-to-date figures)."""
+    out: dict = {}
+    for tag in EPS_TAGS:
+        for p in years:
+            try:
+                rows = frame(tag, p, _EPS_URL)
+            except TypeError:
+                return {}
+            for r in rows:
+                try:
+                    cik, start, end, v = int(r["cik"]), r["start"], r["end"], float(r["val"])
+                    n = _days(start, end)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not 340 <= n <= 380:
+                    continue
+                have = eps.get(cik) or {}
+                inside = {e: x for e, x in have.items() if start < e < end and _days(e, end) > 60}
+                if len(inside) != 3 or any(len(set(x)) != 1 for x in inside.values()):
+                    continue
+                if any(abs(_days(e, end)) <= _NEAR_DAYS for e in have):
+                    continue                       # the fourth quarter was filed on its own
+                out.setdefault(cik, {})[end] = round(v - sum(x[0] for x in inside.values()), 4)
+    return out
+
+
+def check_fourth(sym: str, quarters: list) -> None:
+    """A fourth quarter's GAAP EPS against the year less its three quarters, in place.
+
+    Close (2c or 3%): `eps_filed_checked: "sec-year"`. Far (10c and 25%) where the record's three
+    quarters of that year are the filed ones to the cent or two (no split, no other share between them):
+    the shown figure is replaced by the year less the quarters, `eps_gaap_source: "sec-year"`, and the
+    analysts' figure with it where the feed gave the same wrong figure for both (GENC: -$0.65 twice)."""
+    held = snap_store.get(_Q4_KIND, sym)
+    fourths = held[0] if held and isinstance(held[0], dict) else {}
+    if not fourths:
+        return
+    e_held = snap_store.get(_EPS_KIND, sym)
+    filed = e_held[0] if e_held and isinstance(e_held[0], dict) else {}
+    for q in quarters:
+        end = str(q.get("period_end") or "")[:10]
+        if not q.get("reported") or len(end) < 10:
+            continue
+        approx = next((v for e, v in fourths.items() if abs(_days(e, end)) <= _NEAR_DAYS), None)
+        field = "eps_gaap" if q.get("eps_gaap") is not None else (
+            "eps_actual" if str(q.get("eps_basis") or "").startswith("gaap") else None)
+        if approx is None or not field or q.get(field) is None:
+            continue
+        shown, off = q[field], abs(q[field] - approx)
+        if off <= max(Q4_AGREE[0], Q4_AGREE[1] * abs(approx)):
+            q["eps_filed_checked"] = q.get("eps_filed_checked") or "sec-year"
+            continue
+        three = _year_matches(q, quarters, filed)
+        if off <= max(Q4_WRONG[0], Q4_WRONG[1] * abs(approx)) or not three or not _plainly_other(shown, approx, three):
+            continue
+        q[field] = round(approx, 2)
+        q["eps_gaap_source" if field == "eps_gaap" else "eps_source"] = "sec-year"
+        q["eps_filed_checked"] = "sec-year"
+        if field == "eps_gaap" and q.get("eps_actual") is not None and abs(q["eps_actual"] - shown) < 1e-9:
+            q["eps_actual"], q["eps_source"] = round(approx, 2), "sec-year"
+            q.pop("eps_note", None)
+
+
+def _year_matches(q: dict, quarters: list, filed: dict) -> list:
+    """The three quarters before `q` as filed, where the record shows them so (2c each); [] otherwise."""
+    end = str(q.get("period_end") or "")[:10]
+    before = [r for r in quarters if r.get("reported") and 30 < _days(str(r.get("period_end") or "")[:10], end) < 300]
+    if len(before) != 3:
+        return []
+    out = []
+    for r in before:
+        shown = r.get("eps_gaap") if r.get("eps_gaap") is not None else (
+            r.get("eps_actual") if str(r.get("eps_basis") or "").startswith("gaap") else None)
+        vals = _filed(filed, str(r.get("period_end") or "")[:10])
+        if shown is None or not vals:
+            return []
+        near = min(vals, key=lambda v: abs(v - shown))
+        if abs(near - shown) > EPS_PENNIES + 1e-9:
+            return []
+        out.append(near)
+    return out
+
+
+def _plainly_other(shown: float, approx: float, three: list) -> bool:
+    """The year less its quarters is trusted only where per-share figures add up: the three quarters
+    and it all one sign and it the size of them (half to twice their mean); the shown figure is then
+    another figure where it is the other sign, or not that size. The 2026-12-15 replay over the pack:
+    without this, 256 fourth quarters moved, most where a merger or an issue moved the shares (DJT's
+    2024: the year less its quarters +$1.45 for a loss)."""
+    mean = sum(three) / 3
+    if mean == 0 or not all(x * mean > 0 for x in three) or approx * mean <= 0:
+        return False
+    if not 0.5 <= approx / mean <= 2:
+        return False
+    return shown * mean <= 0 or not 0.5 <= shown / mean <= 2
+
+
 def mark_eps(sym: str, quarters: list) -> None:
     """Each quarter's GAAP diluted EPS against the figure the company filed for it, in place.
 
@@ -175,6 +288,7 @@ def mark_eps(sym: str, quarters: list) -> None:
     is another share class, an ADS, or a split since, and the quarter is left as it is, unmarked.
     Measured 2026-12-11 over the pack: 9,798 quarters agree, ~350 a few cents off, 858 left. Where the
     record's EPS is the GAAP one (no consensus basis), `eps_actual` is what is compared."""
+    check_fourth(sym, quarters)
     held = snap_store.get(_EPS_KIND, sym)
     ends = held[0] if held and isinstance(held[0], dict) else {}
     if not ends:

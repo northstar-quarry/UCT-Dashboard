@@ -135,6 +135,22 @@ def test_it_goes_when_the_record_has_the_quarter(wire):
     assert shown() == {}
 
 
+def test_its_time_and_figures_are_kept_after_the_record_answers_them(wire):
+    """2026-12-14: the board read no newswire time for any of 21 reporters: each print left the list
+    when the vendor's quarter arrived, and its time went with it."""
+    say, shown = wire
+    say(FULL)
+    ef.tick(NOW)
+    row = {"fiscal_year": 2027, "fiscal_quarter": 3, "eps_actual": 2.71, "revenue_actual": REV}
+    snap.put(ei._KIND, "ZZQA", record(quarters=[row]), 900)
+    ef.tick(NOW + 120)
+    assert shown() == {}
+    log = snap.get(ef._LOG_KIND, ef._KEY)[0]["ZZQA"]
+    assert (log["at"], log["label"], log["eps"], log["rev"]) == (NOW, "FY2027 Q3", 2.70, REV)
+    assert (log["answered"], log["record_eps"], log["record_rev"]) == (NOW + 120, 2.71, REV)
+    assert ef.times() == {"ZZQA": NOW}
+
+
 def test_it_never_outstays_its_welcome(wire):
     say, shown = wire
     say(FULL)

@@ -118,8 +118,9 @@ def board(day: str) -> dict:
     try:
         from api.services import earnings_flash
         held = snap_store.get(earnings_flash._KIND, earnings_flash._KEY)
-        for sym, e in ((held[0] if held else None) or {}).items():
-            at = e.get("at")
+        times = {s: e.get("at") for s, e in ((held[0] if held else None) or {}).items()}
+        times.update(earnings_flash.times())        # answered prints too: the list drops them
+        for sym, at in times.items():
             if isinstance(at, (int, float)) and datetime.fromtimestamp(at, _ET).date().isoformat() == day:
                 wire[sym] = at
     except Exception as e:  # noqa: BLE001 -- the board stands without the newswire column
