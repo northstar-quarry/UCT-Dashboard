@@ -1057,6 +1057,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["known_wrong"] = 0
     if tf not in fmt.DATE_TFS:
         stats["basis"] = 0
+        stats["basis_names"] = []                   # (2026-12-15) WHO, for the worker's re-read (ffseed_basis_reread)
     # ⭐ SERIES_FROM (2026-12-09): every intraday timeframe (1m included) names, for a symbol packed SHORT of the depth from
     # every stored row (nothing older stored, none clipped), the server's own `series_from` for the stored series it was
     # read from (bars_fetch.series_from: THE authority the /api/bars full answer states it through, never a second
@@ -1128,6 +1129,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 continue
         if tf not in fmt.DATE_TFS and unapplied_splits(sym, bars):
             stats["basis"] += 1                     # (2026-12-13) a split the rows are not all on: the server answers
+            stats["basis_names"].append(str(sym).upper())
             continue
         is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
@@ -1534,6 +1536,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         one_min = ffseed_onemin.known_complete(asof)
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
+    basis: Dict[str, set] = {}          # (2026-12-15) symbol -> the intraday timeframes it was left out of as `basis`
     # SERVED DELISTED (2026-12-09, `_served_delisted`): never in an intraday pack (1m / 5m / 15m / 30m / 60m)
     dead = _served_delisted(served_delisted, list(symbols) + list(ext_syms), trades_after)
     if dead:
@@ -1585,17 +1588,27 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm)
+                    on_ext, refuse_wm, basis)
     finally:
         pool.finish()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
-    return {"manifest": manifest, "packs": packs}
+    # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
+    return {"manifest": manifest, "packs": packs, "basis": {s: sorted(t, key=int) for s, t in sorted(basis.items())}}
+
+
+def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict]) -> None:
+    """Add the symbols `stats` left out of `tf` as `basis` (build_tf) to `basis` ({symbol: {tf}})."""
+    if basis is None:
+        return
+    for s in (stats or {}).get("basis_names") or ():
+        basis.setdefault(str(s).upper(), set()).add(str(tf))
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm) -> None:
-    """`build`'s pack loop, in the serial build's order (see `build`)."""
+                refuse_wm, basis: Optional[Dict[str, set]] = None) -> None:
+    """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
+    intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -1626,6 +1639,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
         data, stats, add = pool.get(tf)
         if add:
             packed |= add
+        _note_basis(basis, tf, stats)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1664,6 +1678,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             xdata, xstats, xadd = pool.get(f"{EXT_DIR}/{tf}")
             if xadd:
                 packed |= xadd
+            _note_basis(basis, tf, xstats)
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
@@ -2070,6 +2085,9 @@ def build_and_publish(**kw) -> dict:
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
+    # (2026-12-15) the symbols left out as `basis`, for the worker's vendor re-read (FFSEED_BASIS_REREAD; never raises)
+    from api.services import ffseed_basis_reread
+    ffseed_basis_reread.note_build(m["build"], asof, built.get("basis"))
     return m
 
 
@@ -2625,6 +2643,8 @@ def share_steps() -> None:
     pack_reconcile.run_due()    # bars-api's rows where the published packs differ from its store (PACK_RECONCILE)
     settle_share.run_due()      # bars-api's settled rows (SETTLE_SHARE)
     one_writer.reread_due()     # (2026-12-12) the vendor re-read of bars-api's proposals (ONE_WRITER_REREAD; off)
+    from api.services import ffseed_basis_reread
+    ffseed_basis_reread.run_due()   # (2026-12-15) the build's `basis` symbols re-read from the vendor (FFSEED_BASIS_REREAD; off)
     spike_share.run_due()       # bars-api's spike repairs (SPIKE_SHARE)
 
 
