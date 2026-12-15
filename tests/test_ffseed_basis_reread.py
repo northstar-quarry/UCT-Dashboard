@@ -172,8 +172,11 @@ def test_the_cap_and_the_hours(monkeypatch):
     monkeypatch.setenv("FFSEED_BASIS_REREAD_MAX", "1")
     _noted(monkeypatch, "1", {"AAA": ["15"], "CCC": ["15"]})
     s = Store({("AAA", "15"): CLIFF, ("CCC", "15"): CLIFF})
-    assert br.run_due(datetime(2026, 11, 18, 12, 0, tzinfo=ffseed.ET), fetch=s.vendor(ROWS)) is None, \
-        "never in the session's hours"
+    # the next morning: the build of the 18th is still the newest, but from 04:00 ET the store is the day's
+    assert br.due(ASOF, datetime(2026, 11, 19, 3, 30, tzinfo=ffseed.ET))
+    assert not br.due(ASOF, datetime(2026, 11, 19, 5, 0, tzinfo=ffseed.ET)), "never in the session's hours"
+    assert br.run_due(datetime(2026, 11, 19, 5, 0, tzinfo=ffseed.ET), fetch=s.vendor(ROWS)) is None
+    assert not br.due(ASOF, datetime(2026, 11, 20, 3, 30, tzinfo=ffseed.ET)), "a newer session's build is due instead"
     st = s.run()
     assert st["reread"] == 1 and st["over_budget"] == 1 and [f[0] for f in s.fetched] == ["AAA"]
 
