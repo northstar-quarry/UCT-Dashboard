@@ -64,7 +64,16 @@ def test_a_store_read_before_the_eps_were_kept_reads_the_whole_three_years():
     asked = []
     r = es.refresh(TODAY, lambda t, p, *a: asked.append(p) or market(t, p), {"AAA": 5})
     assert r["whole"] and len(set(asked)) > 10
-    assert store.get(es._DONE, "*")[0] == {"whole": TODAY.isoformat(), "day": TODAY.isoformat(), "eps": True}
+    assert store.get(es._DONE, "*")[0] == {"whole": TODAY.isoformat(), "day": TODAY.isoformat(), "eps": True, "q4": True}
+
+
+def test_a_read_before_the_fourth_quarters_were_kept_reads_once_more_that_day():
+    """#5279 went live after Tuesday's 18:00 read: GENC's fourth quarter would have waited a day."""
+    store.put(es._DONE, "*", {"whole": TODAY.isoformat(), "day": TODAY.isoformat(), "eps": True}, 9e6)
+    asked = []
+    r = es.refresh(TODAY, lambda t, p, *a: asked.append(p) or market(t, p), {"AAA": 5})
+    assert r.get("kept") and not r["whole"] and len(set(asked)) < 10
+    assert es.refresh(TODAY, market, {"AAA": 5}) == {"skipped": True}
 
 
 def test_an_answer_from_hardly_anyone_changes_nothing():
