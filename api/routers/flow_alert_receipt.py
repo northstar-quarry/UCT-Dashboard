@@ -669,29 +669,81 @@ h1{font-size:26px;margin:.18em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-
    exactly how they would. A custom property costs nothing here: the page
    inlines its own stylesheet, so it can declare what the SPA gets from
    tokens.css even though it cannot reference tokens.css itself.
-   ⚠️ IT ALSO REMOVES AN ORDERING TRAP. `.hero .big` sets a colour and outranks
+   ⚠️ IT ALSO REMOVES AN ORDERING TRAP. `.ribbon .big` sets a colour and outranks
    a bare `.cp-c` on specificity, so an ink shared by both would otherwise have
    to win by rule ORDER -- the same fragility the chart's `.pk`-versus-lean
    rules already need a dedicated rail to hold. Here neither rule fights. */
 :root{--call:#34d17c;--put:#f24b42}
 .cp-c{background:#14251e;color:var(--call)}
 .cp-p{background:#281819;color:var(--put)}
-.hero .big.call{color:var(--call)}
-.hero .big.put{color:var(--put)}
+.ribbon .big.call{color:var(--call)}
+.ribbon .big.put{color:var(--put)}
 /* The contract's dates, trailing the chip ON the heading line. `nowrap` keeps
    the expiry and its DTE together when the heading wraps on a phone. */
 .when{font-size:13.5px;font-weight:400;color:#93939a;margin-left:10px;
   white-space:nowrap;letter-spacing:0;font-variant-numeric:tabular-nums}
 .when .exp{color:#f8f7f3;font-weight:600}
-.hero{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;
-  margin:16px 0 0;padding-bottom:15px;border-bottom:1px solid #26282c}
-.hero .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#f8f7f3;
+/* ⭐ THE RIBBON (owner picked it, 2026-12-14). One framed row, every measure
+   in the same cell shape, premium first and largest because it is the headline.
+   ⚰️ It replaced a 38px number sitting beside a loose `.stats` row with no
+   container: five figures a reader compares against each other, at three
+   different weights, with nothing holding them together. The frame is the
+   point -- it says these belong to one reading. */
+/* ⚠️ 13.5px, NOT THE 11.5px IT SHIPPED AT (owner, 2026-12-14). At the smaller
+   size the sector and the earnings date read as a caption on the heading; they
+   are facts about the underlying, and the reader uses them. */
+.ctxline{font-size:13.5px;color:#9b9ba2;margin:10px 0 0;line-height:1.5}
+.ctxline b{color:#c9c6be;font-weight:600}
+.ctxline .sct{font-weight:700}
+.ribbon{display:flex;flex-wrap:wrap;background:#1a1b1f;border:1px solid #26282c;
+  border-radius:10px;margin:14px 0 0;overflow:hidden}
+.ribbon>div{flex:1 1 110px;min-width:0;padding:11px 13px 12px;border-right:1px solid #26282c}
+.ribbon>div:last-child{border-right:0}
+/* ⛔ SENTENCE CASE, NEVER UPPERCASED. `docs/uct-signature-style.md` is the
+   authority and a rail holds this whole sheet to it -- uppercasing every label
+   is most of why the page used to read as a spreadsheet. Without the caps the
+   label needs its own size rather than letter-spacing to sit under the value. */
+.ribbon .l{font-size:11px;font-weight:600;color:#8a8c93}
+.ribbon .n{font-size:17px;font-weight:600;color:#ededed;margin-top:6px;
   font-variant-numeric:tabular-nums}
-.hero .cap{font-size:12px;color:#93939a;margin-top:5px}
-.stats{display:flex;gap:22px;flex-wrap:wrap;padding-bottom:3px}
-.stats .n{font-size:16px;font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
-.stats .l{font-size:11px;color:#93939a;margin-top:2px}
-.stats .hl .n{color:#dcbb5e}
+.ribbon .big{font-size:23px;font-weight:700;letter-spacing:-.02em;color:#f8f7f3;
+  margin-top:4px;font-variant-numeric:tabular-nums}
+.ribbon .hl .n{color:#dcbb5e}
+/* ⭐ THE SPLIT BAR. Its inks are the CHART'S, not a second palette: this bar is
+   those buckets totalled, so a reader meeting both meets one claim twice. */
+.split{margin:12px 0 0}
+.split .bar{display:flex;height:9px;border-radius:5px;overflow:hidden;background:#26282c}
+.split .bar i{display:block;height:100%}
+.split .key{display:flex;flex-wrap:wrap;align-items:center;gap:15px;margin-top:9px;
+  font-size:12px;color:#a9a59b}
+.split .key span{display:flex;align-items:center;gap:6px}
+.split .key span i{display:block;width:8px;height:8px;border-radius:2px;flex:none}
+.split .key b{color:#ededed;font-weight:600;font-variant-numeric:tabular-nums}
+.split .key .of{color:#8a8c93;margin-left:auto}
+/* ⭐ THE TAIL FOLDS (owner's ask, 2026-12-14: "collapsed and expand on click").
+   ⛔ `<details>`, NEVER A CLIENT-CODE TOGGLE. This page carries no client code of
+   its own, and a disclosure built from some would make the rows a member PAID
+   for the one part of the receipt that needs a working runtime to appear. The
+   element gives the keyboard and the screen reader the right behaviour free.
+   ⛔⛔ AND MIND THE WORDS THIS SHEET CONTAINS AT ALL. It is inlined into EVERY
+   page this router serves, the REFUSAL page included, and that page's rail
+   forbids one substring -- the browser runtime's name, and any word that
+   contains it -- because a refusal must reflect nothing a caller sent. A
+   comment is page bytes here, not source. See the refused-page rail in
+   `tests/test_flow_alert_receipt.py` before writing one. */
+details.ord{margin:14px 0 0}
+details.ord>summary{list-style:none;cursor:pointer;display:flex;align-items:center;
+  gap:10px;padding:10px 12px;background:#1a1b1f;border:1px solid #26282c;
+  border-radius:9px}
+details.ord>summary::-webkit-details-marker{display:none}
+details.ord>summary h2{margin:0;font-size:13px;font-weight:600;color:#f8f7f3}
+details.ord>summary .cnt{margin-left:auto;font-size:11.5px;color:#8a8c93;
+  font-variant-numeric:tabular-nums}
+details.ord>summary .cv{width:7px;height:7px;flex:none;margin-top:-3px;
+  border-right:1.5px solid #8a8c93;border-bottom:1.5px solid #8a8c93;
+  transform:rotate(45deg)}
+details.ord[open]>summary{border-radius:9px 9px 0 0}
+details.ord[open]>summary .cv{margin-top:2px;transform:rotate(-135deg)}
 .note{color:#93939a;font-size:12px;margin:11px 0 0;line-height:1.5}
 .sec{margin:18px 0 0}
 .sec h2{font-size:13px;margin:0 0 3px;font-weight:600;color:#f8f7f3}
@@ -772,8 +824,8 @@ td.when{border-left:3px solid #383b41;white-space:nowrap}
   h1{font-size:22px}
   .wrap{padding:14px 10px 30px}
   .card{padding:18px 15px 16px;border-radius:12px}
-  .hero{gap:16px}
-  .hero .big{font-size:31px}
+  .ribbon>div{flex-basis:46%}
+  .ribbon .big{font-size:20px}
   td,th{padding-left:7px;padding-right:7px}
   .prem{font-size:14.5px}
   /* ⛔ BOTH, ALWAYS. The scale is a sibling of the chart, not a child, so a
@@ -838,6 +890,90 @@ def _days_to_expiry(x: str, d: str) -> Optional[int]:
     except (ValueError, TypeError):
         return None
     return dte if dte >= 0 else None
+
+
+#: One ink per sector, so the tag is read as a category rather than as a word.
+#:
+#: ⛔⛔ NO SECTOR IS GREEN, RED OR GOLD. All three are spent on this page already
+#: -- green and red are the instrument and the side, gold is "current or chosen"
+#: (`docs/uct-signature-style.md`, section 2b) -- and a Health Care tag in green
+#: sitting above a PUT receipt reads as a bullish verdict to anyone skimming.
+#:
+#: ⚠️ REPEATS ARE DELIBERATE AND STAY INSIDE A FAMILY. Eleven sectors on seven
+#: hues, so two blues or two clays may share a family but a repeat never pairs
+#: two sectors a reader would otherwise tell apart by colour alone.
+#:
+#: ⚠️ TWO VENDORS SPELL THESE DIFFERENTLY and both reach us: `ticker_meta`'s
+#: chain is FMP first ("Technology", "Healthcare", "Consumer Cyclical"), then
+#: yfinance, and GICS spellings ("Information Technology", "Health Care") arrive
+#: too. Both families are keyed; an unkeyed sector renders in the line's own
+#: grey rather than borrowing a colour that already means another sector.
+#:
+#: Every ink clears 4.5:1 on the card surface; the lowest measured is Energy at
+#: 6.4:1. Re-measure before editing one.
+_SECTOR_INK = {
+    "information technology": "#6ea8ff", "technology": "#6ea8ff",
+    "communication services": "#9a8cf5",
+    "health care": "#46b6e8", "healthcare": "#46b6e8",
+    "financials": "#8aa4c8", "financial services": "#8aa4c8",
+    "consumer discretionary": "#d98cb4", "consumer cyclical": "#d98cb4",
+    "consumer staples": "#c79bbd", "consumer defensive": "#c79bbd",
+    "industrials": "#9aa7b2",
+    "energy": "#c58a5c",
+    "materials": "#b2977c", "basic materials": "#b2977c",
+    "real estate": "#b58cf0",
+    "utilities": "#6fb0c9",
+}
+
+
+def _sector_ink(sector) -> Optional[str]:
+    """The ink for a sector name, or None for one this page has no colour for."""
+    if not isinstance(sector, str):
+        return None
+    return _SECTOR_INK.get(sector.strip().lower())
+
+
+def _render_context(s: str, d: str) -> str:
+    """Sector and the next earnings date, under the masthead. "" when neither is
+    known, so the line never renders as an empty rule.
+
+    ⛔⛔ BOTH READERS ARE CACHE-ONLY OR CHEAP, AND NEITHER MAY RAISE. This runs on
+    a member's own request for a page that is ALREADY making a worker hop for OI.
+    `peek_ticker_meta` is documented as "a cache read, never a provider" -- the
+    plain `get_ticker_meta` beside it runs the FMP -> yfinance -> Finnhub chain and
+    must never be called from here -- and `_next_report_date` is the fundamentals
+    card's own calendar-aware cached lookup, measured at 0.03 s on the pod.
+
+    ⚠️ A FAILURE DROPS THE LINE, IT DOES NOT FAIL THE PAGE. This is context; the
+    page's subject is the tape, and a receipt that 500s because a sector lookup
+    raised would trade the whole thing for a decoration.
+
+    ⛔ MARKET CAP IS NOT HERE, and that is a deploy-tier decision rather than a
+    design one. `_base_meta` merges only name/sector/industry/exchange, so the
+    `market_cap_musd` the FMP leg already computes is dropped before caching;
+    widening it means editing `api/services/ticker_meta.py`, which is on
+    `railway.bars.json`'s watch list, so a receipt change would restart bars-api.
+    """
+    bits = []
+    try:
+        from api.services.ticker_meta import peek_ticker_meta
+        sector = (peek_ticker_meta(s) or {}).get("sector")
+        if isinstance(sector, str) and sector.strip():
+            ink = _sector_ink(sector)
+            style = f" style='color:{ink}'" if ink else ""
+            bits.append(f"<span class='sct'{style}>{_esc(sector.strip())}</span>")
+    except Exception:
+        pass
+    try:
+        from api.services.discord_chart_context import _next_earnings
+        nxt = _next_earnings(s, datetime.strptime(str(d), "%Y-%m-%d").date()) or {}
+        if nxt.get("report_date"):
+            bits.append(f"Next earnings <b>{_esc(_fmt_day(nxt['report_date']))}</b>")
+    except Exception:
+        pass
+    if not bits:
+        return ""
+    return "<div class='ctxline'>" + " &middot; ".join(bits) + "</div>"
 
 
 def _render_head(s: str, cp: str, k: str, x: str, d: str) -> str:
@@ -950,6 +1086,28 @@ _INK_TEXT = "#c9c6be"
 
 _SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
               "B": "at the bid", "BB": "below the bid"}
+
+
+def _render_orders_fold(heading: str, n: int, premium: float, table: str) -> str:
+    """The orders table, shut (owner's ask, 2026-12-14: "show them as collapsed
+    and expand on click"), behind a summary that is also the section heading.
+
+    ⛔ THE HEADING MOVES INTO THE SUMMARY, IT IS NOT DUPLICATED ABOVE IT. A
+    `<h2>` outside the disclosure plus a label inside is the same sentence twice,
+    and the outer one would stay put while the inner one toggles.
+
+    ⚠️ THE CLOSED STATE STILL SAYS SOMETHING. A summary reading only "Orders"
+    asks a member to tap to find out whether tapping is worth it. The premium
+    and the count are the two facts that answer that, so they ride the summary.
+
+    ⚠️ `<h2>` INSIDE `<summary>` IS VALID -- summary takes phrasing content
+    "optionally intermixed with heading content" -- and it is what keeps the
+    page's outline intact for a screen reader now that the heading moved.
+    """
+    return (f"<details class='ord'><summary><h2>{_esc(heading)}</h2>"
+            f"<span class='cnt'>{_esc(_fmt_money(premium))} &middot; "
+            f"{n:,} {'order' if n == 1 else 'orders'}</span>"
+            f"<i class='cv'></i></summary>{table}</details>")
 
 
 def _render_prints(clusters: list, cp: str = "C") -> str:
@@ -1096,8 +1254,11 @@ def _render_band(sm: dict, oi: Optional[dict] = None,
     `prior_oi` for why a fabricated 0 would be the worst of the three.
     """
     def stat(n, label, hl=False):
-        return (f"<div class='{'hl' if hl else ''}'><div class='n'>{n}</div>"
-                f"<div class='l'>{_esc(label)}</div></div>")
+        # ⚠️ LABEL FIRST, VALUE SECOND -- the reverse of the row this replaced.
+        # In a framed cell the label is what tells a reader which measure they
+        # are about to read, and a number arriving before its name is read twice.
+        return (f"<div class='{'hl' if hl else ''}'><div class='l'>{_esc(label)}</div>"
+                f"<div class='n'>{n}</div></div>")
 
     size = int(sm.get("size") or 0)
     cells = [stat(f"{size:,}", "Session volume")]
@@ -1114,7 +1275,12 @@ def _render_band(sm: dict, oi: Optional[dict] = None,
         # existing position and starts being a position that did not exist
         # yesterday; highlighting anything lower spends the one accent on the
         # band for a fact that is not yet a fact.
-        cells.append(stat(f"{size / n:.2f}x", "Volume / OI", hl=size >= n))
+        # ⛔ "(session)" IS LOAD-BEARING, NOT DECORATION. The Discord card a
+        # reader arrives FROM prints its own Vol/OI from ASK-SIDE volume; this
+        # divides the whole session's. Both are right and they differ, so the
+        # one that does not say which it is reads as the other one being broken.
+        cells.append(stat(f"{size / n:.2f}x", "Volume / OI (session)",
+                          hl=size >= n))
     # ⭐ WHAT THE SESSION PAID, PER CONTRACT. Premium is the headline and volume
     # is beside it, so the price that connects them is already implied -- naming
     # it saves the reader the division and is the one number on this band they
@@ -1130,10 +1296,15 @@ def _render_band(sm: dict, oi: Optional[dict] = None,
         avg = float(sm.get("premium") or 0.0) / (size * 100.0)
         cells.append(stat(f"${avg:,.2f}", "Average fill"))
     tone = "" if cp is None else (" call" if _is_call(cp) else " put")
-    return ("<div class='hero'><div>"
+    # ⭐ PREMIUM IS A CELL OF THE RIBBON NOW, NOT A HEADLINE BESIDE IT, and it
+    # keeps its size and its instrument ink so it still leads the reading.
+    # ⚰️ The caption "traded on this contract" went with the old hero: in a
+    # labelled cell the label already says what the number is, and the sentence
+    # was the band's only prose.
+    return ("<div class='ribbon'>"
+            "<div><div class='l'>Premium</div>"
             f"<div class='big{tone}'>{_esc(_fmt_money(sm.get('premium')))}</div>"
-            "<div class='cap'>traded on this contract</div></div>"
-            f"<div class='stats'>{''.join(cells)}</div></div>")
+            "</div>" + "".join(cells) + "</div>")
 
 
 #: Which half of the quote a rung belongs to. MID is on neither, by name.
@@ -1205,6 +1376,69 @@ def _bucket_lean(b: dict, call: bool = True) -> str:
     if bid > ask:
         return _lean_of("bid", call)
     return ""
+
+
+def _render_split(buckets: list, cp: str = "C") -> str:
+    """The session's premium across the quote: ask side, between, bid side.
+
+    ⭐⭐ THIS IS A REVERSAL, AND IT IS THE OWNER'S, 2026-12-14. On 2026-12-11 he
+    struck the five-rung ladder that stood roughly here -- "we do not need both"
+    -- and that ruling is still recorded at the ladder's deletion a few hundred
+    lines below. He asked for this bar back by name on 2026-12-14, having seen it
+    drawn. ⛔ DO NOT RE-DELETE IT CITING THE 12-11 COMMENT: the later instruction
+    is the live one, and that comment is kept because its reasoning still binds
+    the SHAPE of what came back.
+
+    ⛔⛔ WHICH IS WHY IT TOTALS THE CHART'S OWN BUCKETS AND NOT `sides`. The
+    objection in 12-11 was that a second graphic restated the chart in a second
+    grammar, and the way to answer it is not to argue but to make the restatement
+    impossible to disagree with. `side_summary` grades on AA and BB alone; the
+    chart leans a bucket on the WHOLE ask side against the WHOLE bid side, read
+    through call/put. Summing the buckets makes this bar the chart totalled.
+    Re-point it at `sides` and the page gains two numbers for one fact.
+
+    ⛔ THE DENOMINATOR IS SIDED PREMIUM, AND THE CAPTION SAYS SO OUT LOUD.
+    Premium carrying no side is not "between" -- it is premium nobody priced,
+    and MID is a real and different fact. Folding the two together would let
+    three percentages that sum to 100 be read as "we saw all of it". The caption
+    names what share of the session carries a side at all, for that reason.
+
+    ⚠️ "" WHEN NOTHING CARRIES A SIDE. That is the free tier, where `annotate`
+    never ran, every bucket's `by_side` is empty and the chart above is all grey
+    on purpose. An empty bar would be a claim, not a blank.
+    """
+    call = _is_call(cp)
+    tot = {"ask": 0.0, "bid": 0.0, "mid": 0.0}
+    for b in (buckets or []):
+        for code, v in (b.get("by_side") or {}).items():
+            if code not in _SIDE_HALF:
+                continue
+            try:
+                prem = float(v or 0.0)
+            except (TypeError, ValueError):
+                continue
+            half = _SIDE_HALF[code]
+            tot["mid" if half is None else half] += prem
+    sided = tot["ask"] + tot["bid"] + tot["mid"]
+    if sided <= 0:
+        return ""
+    session = sum(float(b.get("premium") or 0.0) for b in (buckets or []))
+    segs = (("ask", "Ask side", _DIR_INK[_lean_of("ask", call)]),
+            ("mid", "Between", "#383b41"),
+            ("bid", "Bid side", _DIR_INK[_lean_of("bid", call)]))
+    bars, keys = [], []
+    for key, word, ink in segs:
+        pct = tot[key] / sided * 100.0
+        if tot[key] > 0:
+            bars.append(f"<i style='width:{pct:.4f}%;background:{ink}'></i>")
+        keys.append(f"<span><i style='background:{ink}'></i>"
+                    f"{_esc(word)} <b>{pct:.0f}%</b></span>")
+    cap = ""
+    if session > 0:
+        cap = (f"<span class='of'>of {_esc(_fmt_money(sided))}, "
+               f"{sided / session * 100:.0f}% of the session</span>")
+    return ("<div class='split'><div class='bar'>" + "".join(bars) + "</div>"
+            f"<div class='key'>{''.join(keys)}{cap}</div></div>")
 
 
 def _render_session_chart(buckets: list, cp: str = "C") -> str:
@@ -1428,9 +1662,13 @@ def alert_receipt_page(request: Request,
     clusters = _cond.cluster_prints(r.get("prints") or []) or []
     # ⚰️ The spread-leg paragraph stood here until 2026-12-11. See
     # `_render_band` for the owner's ruling and for where the number still is.
-    parts = [head, _render_band(sm, r.get("prior_oi"), cp1)]
+    parts = [head, _render_context(s, d), _render_band(sm, r.get("prior_oi"), cp1)]
 
     # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
+    # ⛔ THE BAR GOES ABOVE THE CHART IT SUMS, not below it. A total read after
+    # its own breakdown is a footnote; read first it is the sentence the chart
+    # then spends its height qualifying by time.
+    parts.append(_render_split(r.get("buckets") or [], cp1))
     parts.append(_render_session_chart(r.get("buckets") or [], cp1))
 
     if paid:
@@ -1439,8 +1677,10 @@ def alert_receipt_page(request: Request,
         head_n = (f"The {len(shown):,} biggest orders"
                   if limit is not None and len(ranked) > len(shown)
                   else f"All {len(ranked):,} orders")
-        parts.append(f"<div class='sec'><h2>{_esc(head_n)}</h2></div>")
-        parts.append(_render_prints(shown, cp1))
+        parts.append(_render_orders_fold(
+            head_n, len(shown),
+            sum(float(c.get("premium") or 0.0) for c in shown),
+            _render_prints(shown, cp1)))
         parts.append(_render_order_note(r, order, s, cp1, k, x, d, t,
                                         shown=len(shown), total=len(ranked),
                                         limit=limit))

@@ -105,17 +105,20 @@ def test_the_CHIP_and_the_HEADLINE_PREMIUM_cannot_hold_different_inks():
     impossible rather than merely currently-absent.
     """
     css = far._CSS
-    for prop, chip_rule, hero_rule in (
-            ("--call", ".cp-c{", ".hero .big.call{"),
-            ("--put",  ".cp-p{", ".hero .big.put{")):
+    # ⚠️ The premium moved out of a `.hero` headline and into a `.ribbon` cell
+    # on 2026-12-14. Only the SELECTOR changed; the rule this pins is the same
+    # one, and the selector is exactly what a rename has to be told about.
+    for prop, chip_rule, premium_rule in (
+            ("--call", ".cp-c{", ".ribbon .big.call{"),
+            ("--put",  ".cp-p{", ".ribbon .big.put{")):
         assert f"{prop}:" in css, f"{prop} is not declared"
-        for rule in (chip_rule, hero_rule):
+        for rule in (chip_rule, premium_rule):
             i = css.index(rule)
             body = css[i:css.index("}", i)]
             assert f"var({prop})" in body, (
                 f"{rule}…}} does not resolve its colour through var({prop}): {body!r}")
     # ⛔ And the headline must not borrow the CHIP's rule, which carries a fill:
     # a $3.37M premium inside a green box is not what was asked for.
-    hero = css[css.index(".hero .big.call{"):]
-    hero = hero[:hero.index("}")]
-    assert "background" not in hero, "the headline premium grew a chip's fill"
+    premium = css[css.index(".ribbon .big.call{"):]
+    premium = premium[:premium.index("}")]
+    assert "background" not in premium, "the headline premium grew a chip's fill"
