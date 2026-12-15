@@ -1810,6 +1810,16 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         return None
 
 
+#: ⭐⭐ (2026-12-15, failure map class 2: 64 failing shortfalls in 14 ideas) the findings that mean the member's chart DRAWS
+#: NOTHING of this build: its run stops, or the chart refuses it
+STOP_CODES = frozenset({"runtime-error", "chart-refuses"})
+
+
+def stops_on_chart(verdict: Optional[Verdict]) -> bool:
+    """Does the shipped build stop (or get refused) on the chart's own bars, so nothing of it is drawn?"""
+    return bool(verdict is not None and verdict.ran and any(f.code in STOP_CODES for f in verdict.findings))
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
