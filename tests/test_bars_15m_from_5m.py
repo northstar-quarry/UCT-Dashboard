@@ -186,3 +186,43 @@ def test_a_real_defect_is_repaired_and_the_precise_price_beside_it_kept(sq):
     got = stored(sq, "AZO", "15")[t]
     assert got[0] == o - HALF, "the stored, more precise open stays"
     assert got[1] < 3162.05, "the late print's high is repaired"
+
+
+# ---- the base guard (2026-12-15): the same 5m -> 15m rule as BARS_DERIVE_FROM_BASE, so the same guard ----------------
+# bars-api's first derive-backfill dry line imported stray prints of a stored 5m into thin pre-market 15m (AAON 15m
+# 2026-05-07 07:15 ET: 120 -> 143). This pass applies the same rule to the last sessions, so it is guarded alike
+# (`bars_fetch._derive_guard`): an isolated print of the base is never taken (`spike_base`), a thin bucket is never
+# WIDENED by its base (`thin_widen`). Its narrowing (the AZO tests above) is its own and stays.
+
+def _premarket(sym, h0, n, p, rng, v):
+    return [{"t": ts(h0, 0, D1) + 300 * i, "o": p, "h": round(p + rng, 4), "l": round(p - rng, 4), "c": p, "v": v}
+            for i in range(n)]
+
+
+def _natives(s, sym, five_rows, clean):
+    s.put_bars(sym, "5", five_rows)
+    f15 = bars_fetch._resample_derived("15", clean)
+    s.put_bars(sym, "15", f15)
+    for tf in ("30", "60"):
+        s.put_bars(sym, tf, bars_fetch._resample_derived(tf, f15))
+
+
+def test_a_stray_print_of_the_base_is_never_taken_and_a_thin_bucket_never_widened(sq, monkeypatch):
+    q = ts(7, 15, D1)
+    clean = ([b for b in _premarket("AAON", 6, 12, 110.0, 0.3, 150) if b["t"] < q]
+             + [{"t": q, "o": 110.0, "h": 112.0, "l": 110.0, "c": 111.0, "v": 1200},
+                {"t": q + 300, "o": 111.0, "h": 118.0, "l": 111.0, "c": 117.0, "v": 1300},
+                {"t": q + 600, "o": 117.0, "h": 120.0, "l": 116.0, "c": 120.0, "v": 1218}]
+             + [{**b, "t": b["t"] + 5400} for b in _premarket("AAON", 6, 12, 120.0, 0.3, 200)])
+    _natives(sq, "AAON", [{**b, "h": 143.0, "v": 107_056} if b["t"] == q + 300 else b for b in clean], clean)
+    burst = _premarket("AAOI", 5, 36, 46.7, 0.1, 100)
+    _natives(sq, "AAOI", [{**b, "h": {ts(6, 25, D1): 53.12, ts(6, 30, D1): 53.0}.get(b["t"], b["h"])} for b in burst],
+             burst)
+    was = {(s, tf): stored(sq, s, tf) for s in ("AAON", "AAOI") for tf in ("15", "30", "60")}
+    out = run()
+    assert (out["spike_base"], out["thin_widen"], out["written"]) == (1, 2, 0), out
+    assert {(s, tf): stored(sq, s, tf) for s in ("AAON", "AAOI") for tf in ("15", "30", "60")} == was
+    assert stored(sq, "AAON", "15")[q] == (110.0, 120.0, 110.0, 120.0, 3718)
+    monkeypatch.setattr(bars_fetch, "_derive_eth", lambda b0: False)       # the pass as it was: it imports both
+    assert m15.run(NIGHT + 1, clock=lambda: AT)["written"] >= 4
+    assert stored(sq, "AAON", "15")[q][1] == 143.0 and stored(sq, "AAOI", "60")[ts(6, 0, D1)][1] == 53.12

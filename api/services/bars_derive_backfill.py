@@ -14,7 +14,10 @@ WHAT. Every ticker of the store, in ticker order, over the last DAYS (default 40
 definition): each STORED 15m bucket that differs from the resample of its stored 5m (prices past half a PRICE_DP tick,
 or any whole share), then each STORED 30m / 60m bucket that differs from the resample of the stored 15m as they will
 stand. Left as they are, counted per timeframe (the rule's own guards): a bucket with no base rows under it, a bucket
-the base starts inside (`head`), another basis than its base (`basis`), a 15m the spike repair changed (`spike`).
+the base starts inside (`head`), another basis than its base (`basis`), a 15m the spike repair changed (`spike`), and
+an extended-hours bucket whose base is not trustworthy for it (`bars_fetch._derive_guard`, 2026-12-15: `spike_base` an
+isolated stray print in the base, `thin_widen` / `thin_narrow` a thin bucket's range; the dry line's `refused_top` names
+the largest refused rows, so a dry night shows the imports it refuses).
 Tickers whose split the split check has not finished or was told to leave (`split_pending`) are skipped whole.
 Nothing is inserted, nothing deleted.
 THE WRITE: compare-and-set (`bars_vendor_check._swap`: only where the row is still exactly what was read; history_rev
@@ -53,7 +56,7 @@ TOP = 20
 STATE_FILE = "bars_derive_backfill.json"
 LOG_FILE = "bars_derive_backfill_log.jsonl"
 _COUNTS = ("tickers", "changed_tickers", "rows", "written", "raced", "split_pending", "failed")
-_SKIPS = ("basis", "spike", "head", "outside", "invalid")
+_SKIPS = ("basis", "spike", "head", "outside", "invalid", "spike_base", "thin_widen", "thin_narrow")
 _state: dict = {"running": False, "ended": None}
 
 
@@ -92,11 +95,12 @@ def _five(b) -> tuple:
     return (b["o"], b["h"], b["l"], b["c"], int(float(b.get("v") or 0)))
 
 
-def plan(sym: str, lo: int, hi: int) -> tuple:
+def plan(sym: str, lo: int, hi: int, refused: Optional[list] = None) -> tuple:
     """({tf: [(ts, stored (o, h, l, c, v), rebuilt (o, h, l, c, v))]}, {tf: counts}) of one ticker over [lo, hi).
-    READ ONLY: the rule's own planner, stored buckets only."""
+    READ ONLY: the rule's own planner, stored buckets only. `refused`: the rows its base guard refused
+    (`bars_fetch._derive_guard`: (tf, ts, stored, rebuilt, why))."""
     from api.services import bars_fetch
-    changes, counts = bars_fetch.plan_rederive(sym, lo=lo, hi=hi, insert=False)
+    changes, counts = bars_fetch.plan_rederive(sym, lo=lo, hi=hi, insert=False, refused_out=refused)
     out = {tf: [(int(t), tuple(old), _five(new)) for t, old, new in changes.get(tf) or () if old is not None]
            for tf in TFS}
     return {tf: v for tf, v in out.items() if v}, counts
@@ -122,7 +126,7 @@ def _save_state(s: dict) -> None:
 def _fresh_state(how: str) -> dict:
     return {"mode": how, "cursor": "", "done": False, "nights": 0, "last_night": None,
             "counts": {k: 0 for k in _COUNTS}, "per_tf": {tf: 0 for tf in TFS},
-            "skipped": {tf: {k: 0 for k in _SKIPS} for tf in TFS}, "top": []}
+            "skipped": {tf: {k: 0 for k in _SKIPS} for tf in TFS}, "top": [], "refused_top": []}
 
 
 def _owed(night: int) -> bool:
@@ -164,13 +168,15 @@ def _pct(old, new) -> float:
         return 0.0
 
 
-def _top(top: list, sym: str, tf: str, rows: List[tuple]) -> list:
-    """The TOP largest changes so far (by the largest relative price change, then the volume's)."""
-    for t, old, new in rows:
+def _top(top: list, sym: str, tf: str, rows: List[tuple], why: Optional[List[str]] = None) -> list:
+    """The TOP largest changes so far (by the largest relative price change, then the volume's). `why`: per row, the
+    base guard's reason it was refused (the refused rows' list)."""
+    for i, (t, old, new) in enumerate(rows):
         pct = max(_pct(a, b) for a, b in zip(old[:4], new[:4]))
         dv = abs(float(old[4] or 0) - float(new[4] or 0))
         top.append({"sym": sym, "tf": tf, "ts": int(t), "et": datetime.fromtimestamp(int(t), _ET).strftime(
-            "%Y-%m-%d %H:%M"), "old": list(old), "new": list(new), "pct": round(pct, 6), "dv": round(dv, 1)})
+            "%Y-%m-%d %H:%M"), "old": list(old), "new": list(new), "pct": round(pct, 6), "dv": round(dv, 1),
+            **({"why": why[i]} if why else {})})
     return sorted(top, key=lambda x: (-x["pct"], -x["dv"], x["sym"], x["tf"], x["ts"]))[:TOP]
 
 
@@ -227,6 +233,7 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
     skipped = {tf: {k: int(((st.get("skipped") or {}).get(tf) or {}).get(k, 0)) for k in _SKIPS} for tf in TFS}
     tonight = {k: 0 for k in _COUNTS}
     top = list(st.get("top") or [])
+    refused_top = list(st.get("refused_top") or [])
     hi = int(now_ts if now_ts is not None else time.time())
     lo = hi - days() * 86400
     t0, ended = time.monotonic(), "done"
@@ -257,7 +264,11 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
                     if split_auto._norm(sym) in pending:
                         got["split_pending"] = 1
                     else:
-                        found, counts = plan(sym, lo, hi)
+                        refused: list = []
+                        found, counts = plan(sym, lo, hi, refused)
+                        for tf, t, old, new, why in refused:
+                            if old is not None:
+                                refused_top = _top(refused_top, sym, tf, [(t, old, _five(new))], [why])
                         for tf in TFS:
                             for k in _SKIPS:
                                 skipped[tf][k] += int(counts[tf].get(k) or 0)
@@ -275,18 +286,19 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, tier: str
                 for k, v in got.items():
                     tonight[k] += v
                     total[k] += v
-                st.update(cursor=sym, counts=total, per_tf=per_tf, skipped=skipped, top=top)
+                st.update(cursor=sym, counts=total, per_tf=per_tf, skipped=skipped, top=top, refused_top=refused_top)
                 _save_state(st)
                 time.sleep(vc.REST * (time.thread_time() - busy))
         if ended == "done":
             st["done"] = True
-        st.update(counts=total, per_tf=per_tf, skipped=skipped, top=top)
+        st.update(counts=total, per_tf=per_tf, skipped=skipped, top=top, refused_top=refused_top)
         _save_state(st)
     finally:
         _state.update(running=False, ended=ended)
     res = {"mode": how, "tier": tier, "night": int(night), "ended": ended, "done": bool(st.get("done")),
            "cursor": st.get("cursor"), "tonight": tonight, "total": total, "per_tf": per_tf, "skipped": skipped,
-           "top": top, "days": days(), "max_rows": max_rows(), "seconds": round(time.monotonic() - t0, 1)}
+           "top": top, "refused_top": refused_top, "days": days(), "max_rows": max_rows(),
+           "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[derive-backfill]%s %s", "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))
     return res
 

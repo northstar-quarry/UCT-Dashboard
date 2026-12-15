@@ -112,6 +112,13 @@ def unrecorded_repair_days() -> set:
         return set()
 
 
+def flag_threshold(median_range: float, o: float, c: float) -> float:
+    """How far past what it is judged against an extreme must reach to be a spike: max(FLAG_RANGE_MULT x the median bar
+    range, FLAG_PRICE_PCT x the price (the body's middle)). The one definition (`flag_sides`, and the derived-bar
+    rule's base guard `bars_fetch._derive_guard`)."""
+    return max(FLAG_RANGE_MULT * float(median_range), FLAG_PRICE_PCT * (float(o) + float(c)) / 2.0)
+
+
 def flag_sides(rows) -> list:
     """[(row, high_flagged, low_flagged)] for the rows (ts, o, h, l, c, v) of ONE ET day and ONE timeframe whose wick
     beyond the body exceeds max(FLAG_RANGE_MULT x the day's median bar range, FLAG_PRICE_PCT x the price)."""
@@ -122,7 +129,7 @@ def flag_sides(rows) -> list:
     out = []
     for r in good:
         o, h, l, c = (float(x) for x in r[1:5])
-        thr = max(FLAG_RANGE_MULT * med, FLAG_PRICE_PCT * (o + c) / 2.0)
+        thr = flag_threshold(med, o, c)
         up, dn = h - max(o, c) > thr, min(o, c) - l > thr
         if up or dn:
             out.append((r, up, dn))
