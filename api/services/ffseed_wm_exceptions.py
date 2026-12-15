@@ -14,7 +14,14 @@ IS what the server answers, for every completed period, by construction:
     worker's daily, within SPLIT_TOL): a split mended as a chart is served moves no history_rev, so rows on the wrong
     scale would stay on the device. No split list tonight: no packs.
 
-A ticker with no exception carries its newest completed bar (so it is named). The packs are not `whole` (an older client
+A ticker with no exception carries its newest completed bar (so it is named).
+
+⭐ (2026-12-15) A SERIES THAT ENDED (bars-api's `ended` mark, wm_served.ended_on: its daily's last session is before the
+as-of one). Its server W / M are its STORED rows, not the daily resampled (wm_served header), and every period of it is
+complete through that last session. So the proof covers EVERY period through the one holding it, only against a D pack
+whose last row IS that session (`ended-moved`: the worker's daily says otherwise), and never with a served row after it
+(`ended-ahead`). The ticker is marked `ended` in the pack: a device composes its W / M only from a D copy that still ends
+there (resample.composeServed). A ticker that trades again has a daily ending on the next as-of session: no mark. The packs are not `whole` (an older client
 refuses them), and their `series_from` is the `history_rev` bars-api stated for those rows: the device's copy carries it,
 so the first answer of another history replaces the copy (barStore reducer `histRose`). A device uses them only with a D
 copy of the SAME build (resample.composeServed).
@@ -87,12 +94,19 @@ def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
 
 
 def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=older_rows,
-               split: bool = False) -> Tuple[Optional[list], str]:
+               split: bool = False, ended: Optional[int] = None) -> Tuple[Optional[list], str]:
     """(the bars to ship, "ok") or (None, why the ticker is not proven). `daily`, `tail`: D pack and bars-api columns;
     `bound`: the first label that is not compared (the period in progress at bars-api's session); `split`: the vendor
-    lists one, so the two stores must agree."""
+    lists one, so the two stores must agree; `ended`: bars-api's mark (unix s of the series' last session): every period
+    through the one holding it is compared instead (see the header)."""
     if daily["vscale"] != 1 or tail["vscale"] != 1:
         return None, "volume"
+    if ended is not None:
+        if int(daily["t"][-1]) != int(ended):
+            return None, "ended-moved"
+        bound = _label(tf, fmt.iso_of_day_seconds(ended)) + 1
+        if int(tail["t"][-1]) >= bound:
+            return None, "ended-ahead"
     served = _rows(tail)
     first = int(tail["t"][0])
     back = older(sym, tf, first)
@@ -150,9 +164,12 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                 if sym in ttr["symbols"] and sym in (ttr.get("series_from") or {}):
                     try:
                         daily = daily or fmt.decode_symbol_fast(data, tr, sym)
+                        end = (ttr.get("ended") or {}).get(sym)
                         rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf], older=older,
-                                               split=to_polygon_symbol(sym).upper() in splits)
+                                               split=to_polygon_symbol(sym).upper() in splits, ended=end)
                         if rows:
+                            if end is not None:
+                                pb.mark_ended(sym, end)
                             st["bars"] += pb.add_served(sym, rows)["bars"]
                             pb.mark_series_from(sym, ttr["series_from"][sym])
                     except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out

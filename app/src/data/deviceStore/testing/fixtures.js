@@ -77,7 +77,7 @@ export function encodeSeedBody(rows, { tunit }) {
 }
 
 /** A whole timeframe pack: {SYM: rows} → UFFSEED1 bytes. */
-export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '2026-11-18', comp = 'gzip', whole = null, rthWhole = null, seriesFrom = null } = {}) {
+export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '2026-11-18', comp = 'gzip', whole = null, rthWhole = null, seriesFrom = null, ended = null } = {}) {
   const tunit = SEED_TUNIT[tf]
   const asofN = Number(asof.replace(/-/g, ''))
   const blobs = []
@@ -98,6 +98,8 @@ export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '
   if (rthWhole) tr.rth_whole = [...rthWhole]
   // `seriesFrom`: {sym: unix s} writes an intraday pack's `series_from` key (codec.seriesFromOf); null writes none
   if (seriesFrom) tr.series_from = { ...seriesFrom }
+  // `ended`: {sym: unix s of its last session} writes a W / M pack's `ended` key (codec.endedOf); null writes none
+  if (ended) tr.ended = { ...ended }
   const trailer = new TextEncoder().encode(JSON.stringify(tr))
   const out = new Uint8Array(at + trailer.length + 16)
   let p = 0

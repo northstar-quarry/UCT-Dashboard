@@ -621,6 +621,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
+      // ENDED (codec.endedOf): the series' daily ended on this session, before the as-of one (resample.composeServed)
+      const endedOn = L.index.ended?.get(S)
+      if (Number.isSafeInteger(endedOn)) seed.endedOn = endedOn
       return { out: seed, why: 'seed-only:pack' }
     }
     if (!overlay) return { out: seed, why: 'seed-only:no-overlay' }
