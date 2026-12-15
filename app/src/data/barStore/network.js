@@ -953,7 +953,13 @@ export function createNetwork({
     if (s.error) return { gate: 'plain-error' }
     if (s.localHoleFrom != null) return { gate: 'local-hole' }
     if (s.liveGapFrom != null) return { gate: 'live-gap' }
-    if (s.bars.length < need) return { gate: 'plain-short' }
+    // ⭐ (2026-12-15) A WHOLE SERIES IS SHORT BY RIGHT. The server stated where the name's rows start (`wholeFrom`: a full
+    // answer's `series_from`, "every row an ask that deep can bring starts there") and the held rows reach it: a window read
+    // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
+    // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
+    // origin for rows the page held); every other rule stands.
+    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
+    if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
     if (!finite(answeredAt)) return { gate: 'answer-time-unknown' }
@@ -964,11 +970,13 @@ export function createNetwork({
     if (end == null || !(s.bars[s.bars.length - 1].t > end)) return { gate: 'rows-not-past-date' }
     // back from the date, and no further than the rows asked (a 1h chart holds 50,000)
     const rows = []
-    for (let i = _lowerBound(s.bars, end + 1) - 1; i >= 0 && rows.length < bars; i--) {
+    let i = _lowerBound(s.bars, end + 1) - 1
+    for (; i >= 0 && rows.length < bars; i--) {
       const b = s.bars[i]
       if (drawnInRth(b)) rows.push({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
     }
-    if (rows.length < need) return { gate: 'rows-back-short' }
+    // (a whole series read back to its first row: every row the window has; none at all is the origin's to say)
+    if (rows.length < need && !(whole && i < 0 && rows.length > 0)) return { gate: 'rows-back-short' }
     rows.reverse()
     // (its first and its last day: the two `_dailyAgrees` reads, without naming the ET day of every row between)
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400

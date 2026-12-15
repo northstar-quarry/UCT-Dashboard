@@ -225,11 +225,11 @@ describe('W2 — the origin answers what the lake cannot', () => {
 describe('W7 — a window the page already holds asks nobody', () => {
   const NOON = Date.UTC(2026, 10, 24, 17)   // Tue 12:00 ET
   /** The present chart answered `held` (the server's newest rows), then the date is gone to `later` ms after. */
-  const goTo = async ({ held = M.ABC[5], iso = '2006-03-10', session = 'rth', at = NOON, later = 0, daily = null } = {}) => {
+  const goTo = async ({ held = M.ABC[5], iso = '2006-03-10', session = 'rth', at = NOON, later = 0, daily = null, seriesFrom = null, lake = M } = {}) => {
     const clock = { ms: at }
     const origin = originOf({ ABC: { 5: M.ABC[5] } })
-    const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '5', bars: held }))
-    const source = fakeSource(M, { through: LAKE_THROUGH })
+    const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '5', bars: held, ...(seriesFrom != null ? { series_from: seriesFrom } : {}) }))
+    const source = fakeSource(lake, { through: LAKE_THROUGH })
     const n = net({ request, history: createHistoryFeed({ source }), now: () => clock.ms })
     await n.network.fetchOnce(keyOf({ sym: 'ABC', tf: '5' }), { priority: 'visible', depth: 12000 })
     if (daily) n.registry.dispatch('ABC_D', { type: 'rest-full', key: 'ABC_D', gen: n.registry.getSnapshot('ABC_D').gen, payload: { ticker: 'ABC', tf: 'D', bars: daily } })
@@ -279,6 +279,33 @@ describe('W7 — a window the page already holds asks nobody', () => {
   it('⛔ rows on other prices than the daily bars held (a split between): read as before', async () => {
     expect((await goTo({ daily: dailyAt(1) })).from, 'CONTROL the same prices').toBe('held')
     expect((await goTo({ daily: dailyAt(0.5) })).from, 'a 2-for-1 split').not.toBe('held')
+  })
+
+  // ⭐ (2026-12-15) A YOUNG LISTING'S WHOLE SERIES IS SHORT BY RIGHT: the server stated where its rows start (`series_from`)
+  // and the present key holds them from there, so the window is every row from that start to the date, as the origin's is
+  // (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the origin for rows the page held)
+  it('a whole series (series_from stated and held) shorter than the rows asked: the held rows, every one to the date', async () => {
+    const LIST = etMidnightEpoch('2006-03-01')
+    const young = M.ABC[5].filter((b) => b.t >= LIST)
+    const lake = { ABC: { 5: young } }   // (the lake holds nothing older than the listing either)
+    const g = await goTo({ held: young, seriesFrom: young[0].t, lake })
+    expect(g.from).toBe('held')
+    expect(g.asks).toBe(0)
+    const cut = windowEndOf(viewWindowOfDate('2006-03-10', '5').to)
+    const want = keepRthBars(young).filter((b) => b.t <= cut)
+    expect(want.length, 'NON-VACUITY: fewer than the 813 a 2,000-row answer draws').toBeLessThan(813)
+    expect(g.bars).toEqual(ohlcv(want))
+    // the copy short of everything (fewer rows held than a view draws): the same
+    const tiny = M.ABC[5].filter((b) => b.t >= etMidnightEpoch('2006-03-28'))
+    expect(tiny.length, 'NON-VACUITY: plain-short').toBeLessThan(813)
+    expect((await goTo({ held: tiny, seriesFrom: tiny[0].t, iso: '2006-03-29', lake: { ABC: { 5: tiny } } })).from).toBe('held')
+  })
+  it('⛔ CONTROL short without the whole-series proof: read as before', async () => {
+    const young = M.ABC[5].filter((b) => b.t >= etMidnightEpoch('2006-03-01'))
+    const lake = { ABC: { 5: young } }
+    expect((await goTo({ held: young, lake })).from, 'no series_from stated').not.toBe('held')
+    expect((await goTo({ held: young, seriesFrom: young[0].t - 86400, lake })).from, 'the held rows do not reach the stated start').not.toBe('held')
+    expect((await goTo({ held: young, seriesFrom: young[0].t, iso: '2006-02-20', lake })).from, 'a date before the listing: no row held').not.toBe('held')
   })
 
   // ⭐ (2026-12-13, FIX F step 2) BIIB 60m at a date: the read of a key that carries its session is in THAT session
