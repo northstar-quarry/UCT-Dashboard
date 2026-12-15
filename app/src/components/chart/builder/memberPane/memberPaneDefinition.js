@@ -637,6 +637,29 @@ export function memberPaneDefinition(args = {}) {
   return doorAnswer(withDoorDeadline(budgetMs, () => withMemberDoorClock(() => memberPaneDefinitionWithin(args)), doorClockForTests), budgetMs)
 }
 
+/** The Pine inputs a script declares (`name = input.int(...)`, v4 `input(...)`), in order. */
+const PINE_INPUT_DECL = /^[ \t]*(?:var\s+|varip\s+)?(?:[A-Za-z_][\w.]*\s+)?([A-Za-z_]\w*)\s*=\s*input(?:\.\w+)?\s*\(/gm
+/** A source line that makes, keeps or removes a drawing (or the array that holds them). */
+const PINE_DRAWING_LINE = /\b(?:label|line|box|table|polyline|linefill|array)\.\w+\s*\(/
+
+/** ⭐⭐ (2026-12-15, set d pine_edit-D004) THE INPUTS ONLY A DRAWING READS that a document leaves out: declared in the
+ *  source, read on a line that makes, keeps or removes a drawing, and absent from the document's own inputs. The formula
+ *  lane draws such a script with the input folded to its default (`keep = input.int(20, "Labels kept")` read by
+ *  `label.delete`), so TradingView's setting has no control here. */
+export function droppedDrawingInputs(source, definition) {
+  if (typeof source !== 'string' || !definition) return []
+  const have = new Set((definition.inputs || []).map((i) => i && i.key))
+  const lines = source.split('\n').map((l) => l.split('//')[0])
+  const out = []
+  for (const m of source.matchAll(PINE_INPUT_DECL)) {
+    const n = m[1]
+    if (have.has(n) || out.includes(n)) continue
+    const used = new RegExp('\\b' + n + '\\b')
+    if (lines.some((l) => PINE_DRAWING_LINE.test(l) && used.test(l) && !new RegExp('^\\s*' + n + '\\s*=').test(l))) out.push(n)
+  }
+  return out
+}
+
 function memberPaneDefinitionWithin({ source, id, name, translation = null, enumInputs = true, routeHostPartial = true } = {}) {
   const no = (reason, guard = null, t = null) => ({
     ok: false, definition: null, reason, guard, translation: t, rows: [], notes: [],
@@ -2091,13 +2114,19 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
 function routeByCost({ host, source, id, name, t, no }) {
   if (!runtimePaneEnabled()) return host
   const cost = hostLaneCostOf(host.definition)
-  if (!cost.over) return host
+  // ⭐⭐ (2026-12-15, set d pine_edit-D004) AND A HOST DOCUMENT THAT DROPS A SETTING A DRAWING READS (`droppedDrawingInputs`)
+  // is offered too, under the same rules: moved only when the run builds, is admitted, draws the same picture AND holds
+  // each dropped setting; anything else keeps the host answer
+  const dropped = droppedDrawingInputs(source, host.definition)
+  if (!cost.over && !dropped.length) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
-    hostReason: `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`,
-    drawnBecause: 'because drawn as formulas it would hold the chart for a noticeable time on every update',
+    hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
+      : `its formula lane leaves out the setting${dropped.length > 1 ? 's' : ''} ${dropped.join(', ')} that its drawings read`,
+    drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
+      : 'because drawn as formulas it would leave out a setting its drawings read',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list
@@ -2107,6 +2136,12 @@ function routeByCost({ host, source, id, name, t, no }) {
   // (`runtime:withheld-all`) kept it too (1).
   const move = costMoveOf(host, heldFull || run)
   if (!move.ok) return { ...host, costRoute: { moved: false, cost, code: move.code, why: move.why } }
+  // (e89) asked of the run with its held withholds IGNORED, as the picture is: a held element never decides the lane
+  const whole = heldFull || run
+  const kept = new Set(((whole.definition && whole.definition.inputs) || []).map((i) => i && i.key))
+  if (!cost.over && !dropped.every((n) => kept.has(n))) {
+    return { ...host, costRoute: { moved: false, cost, code: 'inputs-not-kept', why: 'the bar-by-bar version also leaves the setting out' } }
+  }
   // ⭐⭐ (2026-12-12) with the host document it moved from: what a chart that does not start at the listing draws
   // (`engine/ordinaryForm.js`), built once, here. It is never stored.
   if (run.ok) return { ...run, costRoute: { moved: true, cost, ordinary: host.definition } }
