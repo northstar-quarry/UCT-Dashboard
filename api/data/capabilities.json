@@ -162,7 +162,7 @@
    },
    "js": {
     "status": "yes",
-    "detail": "`barColor: true` on a line, step, histogram or marker returns ANY colour per bar"
+    "detail": "`barColor: true` on a line or histogram returns ANY colour per bar"
    },
    "pine": {
     "status": "yes",
@@ -280,8 +280,8 @@
     "detail": "no polyline"
    },
    "js": {
-    "status": "yes",
-    "detail": "bar.polyline(id, points, ...): one shape through 2 to 500 points, open or closed, filled"
+    "status": "limited",
+    "detail": "no polyline primitive: chained bar.line segments draw one"
    },
    "pine": {
     "status": "no",
@@ -315,7 +315,7 @@
    },
    "js": {
     "status": "yes",
-    "detail": "a `fill` output returns any colour per bar (a gradient fill included); bar.linefill shades between two drawn lines"
+    "detail": "a `fill` output returns any colour per bar (a gradient fill included)"
    },
    "pine": {
     "status": "yes",
@@ -456,8 +456,8 @@
     "detail": "number settings only"
    },
    "js": {
-    "status": "yes",
-    "detail": "a `choice` setting: { type: 'choice', options: [...] }"
+    "status": "no",
+    "detail": "int, float and bool inputs only"
    },
    "pine": {
     "status": "yes",
@@ -473,8 +473,8 @@
     "detail": "an output draws on its own bar"
    },
    "js": {
-    "status": "yes",
-    "detail": "an output's `offset: -26` (or a setting's) draws each value bars back"
+    "status": "no",
+    "detail": "an output draws on its own bar"
    },
    "pine": {
     "status": "yes",
