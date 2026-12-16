@@ -6,6 +6,8 @@ setting is one line. Now an edit whose words take nothing away (`edit_preserve.T
 an output is sent back ONCE, naming it; the program as written is the fallback, so a writer that insists ships."""
 from __future__ import annotations
 
+import pytest
+
 from api.services import script_js_conversation as sjs
 from tests.test_ai_edit_script_indicators import ACCEPTS_JS, ask, lane, writes_js  # noqa: F401 -- fixtures by name
 from tests.test_p2_truth_server import conv, model  # noqa: F401 -- fixtures by name
@@ -64,3 +66,29 @@ def test_a_writer_that_insists_ships_its_program(conv, clean_env, model, lane):
     client = model([writes_js(DROPPED, reply="Added labels."), writes_js(DROPPED, reply="Added labels; the length is fixed.")])
     r = ask(conv, "add H labels on the pivot highs", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DROPPED
+
+
+# ⭐⭐ (2026-12-15, failure map class 17) a name still saying the number the edit changed is sent back
+RSI2 = ("indicator({ name: 'RSI-2 entries', pane: 'price', inputs: { len: { type: 'int', default: 2, label: 'RSI length' },\n"
+        "  gap: { type: 'float', default: 7, label: 'Min gap %' } }, outputs: { e: { type: 'marker', label: 'LONG 2' } },\n"
+        "  compute(bar) { return { e: bar.ta.rsi('close', bar.input.len) < 10 } } })")
+
+
+def test_a_name_still_saying_the_changed_number_is_stale():
+    now = RSI2.replace("default: 2", "default: 3")
+    assert sjs.stale_names(RSI2, now) == ["`RSI-2 entries` (now 3)", "`LONG 2` (now 3)"]
+    assert "still name the old number" in sjs.stale_names_note(sjs.stale_names(RSI2, now))
+
+
+@pytest.mark.parametrize("now", [
+    RSI2,                                                                        # nothing changed
+    RSI2.replace("default: 2", "default: 3").replace("RSI-2", "RSI-3").replace("LONG 2", "LONG 3"),   # renamed too
+    RSI2.replace("default: 7", "default: 5"),                                    # a number no name holds
+    RSI2.replace("default: 2", "default: 12"),                                   # '2' inside '12' is not the old number
+])
+def test_CONTROL_names_that_are_not_stale(now):
+    got = sjs.stale_names(RSI2, now)
+    if "default: 12" in now:
+        assert got == ["`RSI-2 entries` (now 12)", "`LONG 2` (now 12)"]           # (still stale: they say 2)
+    else:
+        assert got == []
