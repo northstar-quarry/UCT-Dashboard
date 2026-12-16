@@ -152,3 +152,32 @@ def test_a_word_shared_with_a_tool_does_not_name_it(ask):
     """(2026-12-16, first 100-idea run of the gate) 'drawdown' offered the backtest tool and 'higher high' the swing
     helper, in place of the retrieved programs, to asks that were neither."""
     assert js.gated_tools(ask) == []
+
+
+@pytest.mark.parametrize("long, kept", [
+    ("Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+     "Smart money concepts: bullish break of structure / change of character"),
+    ("Up day vs down day: teal when the close is above the previous close, red when below it",
+     "Up day vs down day: teal when the close is above the previous close"),
+    ("Institutional ownership as a share of the float with its quarter-over-quarter change drawn underneath it",
+     "Institutional ownership as a share of the float with its quarter-over-quarter"),
+])
+def test_a_choice_too_long_ends_on_a_whole_clause_or_word(long, kept):
+    out = js.fit_choice(long)
+    assert out == kept and len(out) <= js.dconv.CHOICE_MAX_CHARS
+
+
+def test_a_choice_that_fits_is_left_alone_and_one_word_is_still_bounded():
+    assert js.fit_choice("  Anchored VWAP from the 52-week low,  plus a 21-day EMA ") == "Anchored VWAP from the 52-week low, plus a 21-day EMA"
+    assert len(js.fit_choice("x" * 200)) == js.dconv.CHOICE_MAX_CHARS
+
+
+def test_the_question_a_member_sees_carries_no_cut_word():
+    answer = {"questions": [{"id": "which", "text": "Which reading should I draw?", "choices": [
+        "Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]}]}
+    out = js.clarify_answer(answer, "Which one?", "c", 0)
+    assert out is not None
+    assert out["envelope"]["questions"][0]["choices"] == [
+        "Smart money concepts: bullish break of structure / change of character",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]
