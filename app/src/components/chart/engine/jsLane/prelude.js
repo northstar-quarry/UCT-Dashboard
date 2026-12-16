@@ -1309,8 +1309,59 @@ var __lib = (function () {
     });
     return r ? copy(r) : { value: null, dir: null };
   }
+  // ⭐⭐ (2026-12-15, JS capability: market structure) FAIR VALUE GAPS: a bullish gap where this bar's low is above the high two
+  // bars back (the middle bar's range left unfilled), a bearish one where this bar's high is under the low two bars back. Each
+  // gap is open until price trades back through it (a bullish gap's bottom touched by a low, a bearish gap's top by a high).
+  // Returns { created: the gap made on THIS bar or null, open: [the open gaps, newest first] }; a gap is
+  // { side: 'bull' | 'bear', top, bottom, bar (the middle bar), sizePct }.
+  function fvg(minPct, keep) {
+    minPct = minPct === undefined ? 0 : minPct; keep = whole(keep === undefined ? 10 : keep, "fvg", 1);
+    if (typeof minPct !== "number" || !(minPct >= 0)) throw new Error("bar.ta.fvg(minPct, keep): minPct is a percent from 0");
+    var r = walk("__fvg|" + minPct + "|" + keep, __i, function () { return { open: [] }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h2 = __at("high", t - 2), l2 = __at("low", t - 2), created = null;
+      if (h === null || l === null) return { created: null, open: st.open.slice() };
+      st.open = st.open.filter(function (g) { return g.side === "bull" ? l > g.bottom : h < g.top; });
+      if (h2 !== null && l2 !== null) {
+        if (l > h2 && 100 * (l - h2) / h2 >= minPct) created = { side: "bull", top: l, bottom: h2, bar: t - 1, sizePct: 100 * (l - h2) / h2 };
+        else if (h < l2 && 100 * (l2 - h) / l2 >= minPct) created = { side: "bear", top: l2, bottom: h, bar: t - 1, sizePct: 100 * (l2 - h) / l2 };
+      }
+      if (created) { st.open.unshift(created); if (st.open.length > keep) st.open.length = keep; }
+      return { created: created, open: st.open.slice() };
+    });
+    if (!r) return { created: null, open: [] };
+    return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
+  // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
+  // [{ index, price, isHigh }], at most 'keep'
+  function swings(left, right, keep) {
+    left = whole(left === undefined ? 5 : left, "swings", 1); right = whole(right === undefined ? left : right, "swings", 1);
+    keep = whole(keep === undefined ? 20 : keep, "swings", 1);
+    function pivotAt(j, up) {
+      var src = up ? "high" : "low", v = __at(src, j);
+      if (v === null || j - left < 0) return null;
+      for (var k = j - left; k <= j + right; k++) {
+        if (k === j) continue;
+        var w = __at(src, k);
+        if (w === null) { if (k < j) continue; return null; }
+        if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
+      }
+      return v;
+    }
+    var r = walk("__swings|" + left + "|" + right + "|" + keep, __i, function () { return { list: [] }; }, function (st, t) {
+      var j = t - right;
+      if (j >= 0) {
+        var ph = pivotAt(j, true), pl = pivotAt(j, false);
+        if (ph !== null) st.list.unshift({ index: j, price: ph, isHigh: true });
+        if (pl !== null) st.list.unshift({ index: j, price: pl, isHigh: false });
+        if (st.list.length > keep) st.list.length = keep;
+      }
+      return st.list.slice();
+    });
+    return r ? r.map(copy) : [];
+  }
   var TA = {
-    ichimoku: ichimoku, sar: sar,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
