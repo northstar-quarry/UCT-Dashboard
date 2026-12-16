@@ -263,7 +263,7 @@ def test_THE_RUN_a_signal_that_fires_says_how_often_and_when_last():
     assert v.ok, v.findings
     last = max(i for i in range(N) if i % 25 == 3)
     d = dsv.bar_date(BARS[last]["t"])
-    assert dsv.line_for(v) == f"On the last 120 daily bars, `Buy` fired 5 times, most recently {d.day} {d.strftime('%b')}."
+    assert dsv.line_for(v) == f"On the last 120 daily bars, ending 29 Sep, `Buy` fired 5 times, most recently {d.day} {d.strftime('%b')}."
     assert v.seconds < 1.5
 
 
@@ -520,3 +520,17 @@ def test_a_drawing_only_build_whose_newest_drawing_is_off_the_first_view_says_wh
     assert dsv.drawn_fact({"newest": {"kind": "line", "x": None}}, bars) is None
     # a drawing placed ahead of the last bar is on the newest bar for this purpose
     assert dsv.drawn_fact({"newest": {"kind": "box", "x": 430}}, bars)["back"] == 0
+
+
+def test_a_count_sentence_names_the_day_its_bars_end():
+    """(2026-12-16, capability K002 / K025: graded FAIL on this line alone) "most recently 27 Nov" under a chart whose
+    newest signal is on 10 Dec read as a false claim, because the run's bars ended on 27 Nov and the line did not say so."""
+    facts = {"sym": "AAPL", "tf": "D", "bars": 1499, "from": "2020-12-11", "to": "2026-11-27", "lines": 0,
+             "events": [{"key": "up", "label": "Flip to uptrend", "count": 66, "last": "27 Nov", "back": 0}]}
+    line = dsv.verified_line(facts)
+    assert line == "On the last 1499 daily bars, ending 27 Nov, `Flip to uptrend` fired 66 times, most recently 27 Nov."
+    # UCT's own line is still known as UCT's (never judged or trimmed as the assistant's)
+    from api.services import reply_claims
+    assert reply_claims.DOOR_LINE.search(line)
+    # a run that cannot say when it ended says what it said before
+    assert dsv.verified_line({**facts, "to": ""}) == "On the last 1499 daily bars, `Flip to uptrend` fired 66 times, most recently 27 Nov."
