@@ -37,7 +37,9 @@ again:
     manifest's build (the device engine refuses any other: engine.js `ingest: <tf> holds build ...`), so every main
     timeframe gets the new build; each carries its delta (`bases_for`: from the build devices held before the session),
     so a device downloads the bars that moved and a timeframe nothing moved in costs it the delta it would have taken;
-  * the EXTENDED packs (`ffseed_eth.publish`, deltas from the held extended build) when any row of theirs changed.
+  * the EXTENDED packs (`ffseed_eth.publish`, deltas from the held extended build) when any row of theirs changed;
+  * then, when the main build went out, ITS W / M exceptions packs in the same turn (`wm_now`: devices answer W / M only
+    beside a D copy of the pack's own build, so a main build without them sends every W / M chart to the server).
 
 THE BUDGET (weekday: the gap ends 04:00 ET). Reads are paced at `FFSEED_1M_ETH_PER_MIN` (150/min: the night reads' share
 of the key, `ffseed_onemin.eth_per_min`). The main universe costs 2 x ~3,600 = ~7,200 reads (48 min), plus 1 (the
@@ -469,6 +471,26 @@ def _publish_main(asof: date) -> dict:
     return m
 
 
+def wm_now() -> bool:
+    """THE W / M OF THE BUILD JUST REPUBLISHED, IN THE SAME TURN (2026-12-15): `ffseed.wm_step` (the W / M exceptions packs,
+    ffseed_wm_exceptions), after this turn's publishes. Whether the manifest now names them; never raises.
+
+    WHY (the ticker sweep of 2026-12-15 16:32Z): a device answers a W / M chart from its exceptions pack only beside a D copy
+    of the SAME build (resample.composeServed, `wm-other-build`), because the pack is proven against that build's D bytes
+    (a rebuild may re-base a split or carry a correction, so another build's D is not what was proven). This pass's main
+    publish is a NEW build (20261215T0754Z) whose manifest names D and no W / M; the builder's own `wm_step` runs only at
+    the loop's next turn, after `_SLEEP_SECONDS`. A device that read the manifest in between (the rig at 08:48Z) took the
+    new D and kept the W / M of the build before (20261215T0238Z): every W / M chart went to the server until it read the
+    manifest again and downloaded the new W / M (16:36:24Z, 14 of 25 slow W / M switches). Run here, the W / M of the new
+    build follow its publish by their own build time (~9 min) instead of a loop sleep plus that. After BOTH publishes, so
+    the extended packs keep the reserve `reserve_s` gives them."""
+    try:
+        return bool(ffseed.wm_step(datetime.fromtimestamp(time.time(), ffseed.ET)))
+    except Exception:  # noqa: BLE001 - the builder's own turn tries again
+        log.exception("[ffseed-preopen] the W / M of the republished build failed (the builder's next turn tries again)")
+        return False
+
+
 def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     """One turn for `asof`: the reads (unless an earlier turn made them), then each publish a changed row calls for and
     no earlier turn made, the main build first. A turn is counted before its work, in this process and in the file, so
@@ -512,6 +534,8 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
         pub[part] = m["build"]
         out.setdefault("published", {})[part] = m["build"]
         save_state(st)
+    if out.get("published", {}).get("main"):
+        out["wm"] = wm_now()
     st["done"] = True
     save_state(st)
     log.info("[ffseed-preopen] %s", out)

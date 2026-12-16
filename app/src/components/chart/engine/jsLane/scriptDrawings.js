@@ -46,6 +46,13 @@ const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 
  * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
  * @returns {{plots: object[], paints: object[]}}
  */
+/** A key that does not read as words: one letter ('x'), or letters run into digits ('Fu1', 'f2', 'l0'). Short words a
+ *  trader reads ('rsi', 'ema', 'obv', 'up') are words. */
+const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k))
+const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marker: 'Marker', histogram: 'Histogram',
+  hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
+const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })
+
 export function plotsFromScriptMeta(meta, marker = {}) {
   const outputs = Object.entries((meta && meta.outputs) || {})
   const plots = []
@@ -79,8 +86,22 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       if (inp && typeof inp.label === 'string' && inp.label.trim()) return inp.label.trim()
       if (typeof o.price === 'number') return `Level ${o.price}`
     }
+    // ⭐ (2026-12-15, failure map class 8: fill rows 'Fu1', 'Fl2', 'Zt' in settings) a fill is named by the two edges it
+    // shades ("Upper band to Close fill"); a key coded past reading (one letter, or letters and digits) by its kind
+    if (o.type === 'fill' && Array.isArray(o.between) && o.between.length === 2) {
+      return `${edgeName(o.between[0])} to ${edgeName(o.between[1]).replace(/^./, (c) => c.toLowerCase())} fill`
+    }
+    if (coded(key)) return KIND_NAMES[o.type] || 'Line'
+    return inWords(key)
+  }
+  function inWords(key) {
     const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').trim().toLowerCase()
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
+  }
+  function edgeName(k) {
+    const o = meta.outputs && meta.outputs[k]
+    if (o) return o.label && o.label !== k ? o.label : (coded(k) ? KIND_NAMES[o.type] || 'Line' : inWords(k))
+    return BUILTIN_NAMES[k] || inWords(k)
   }
   function addOutput(key, o) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
@@ -114,8 +135,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
       const size = Number.isFinite(o.size) ? { size: o.size } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })
+      // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
+      const byBar = o.barColor === true ? packed(`${key}__color`) : {}
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
+      if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })

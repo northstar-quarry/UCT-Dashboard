@@ -55,7 +55,7 @@ A shade the member calls "light" or "very light" must still be SEEN on a dark ch
 
 More output types, each drawn by the chart:
 
-- **Colour by bar**: a `line` or `histogram` declared with `barColor: true` may return `{ value, color }` on any bar
+- **Colour by bar**: a `line`, `step`, `histogram` or `marker` declared with `barColor: true` may return `{ value, color }` on any bar (a marker's `value` is `true` on the bars it marks, or the price for `position: 'value'`; one marker in two colours is ONE output, never a colour string)
   (a bare number keeps its declared `color`): `ema: { type: 'line', color: '#2962ff', barColor: true }` and
   `return { ema: { value: e, color: bar.close > e ? '#26a69a' : '#ef5350' } }`. Without `barColor: true`, returning an
   object is refused.
@@ -82,6 +82,9 @@ More output types, each drawn by the chart:
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back).
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+  Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
+  `hide: { type: 'barcolor', color: '#00000000', label: 'Hide chart candles' }` and return `true` for it on every bar, or the chart's solid candles
+  show through yours and the look you built cannot be seen.
 
 ## Panes: one indicator can draw on the candles AND in panes below
 
@@ -350,3 +353,4 @@ many sessions may `bar.remove` the oldest.
 22. WHAT A MEMBER WOULD TUNE IS A SETTING. Every length, threshold, multiplier, count and colour the build uses is in `inputs`, read as `bar.input.<key>` and labelled as a trader says it ('Up colour', 'Breakout lookback', 'Volume multiple'): a `color` input for each colour a state, a column, a background, a box or a label is drawn in, never a `'#hex'` literal in `compute`. One setting per thing: two averages, two timeframes' RSI or two thresholds each get their own. Only STRUCTURAL numbers stay literals and are never settings: 0, 1, 100 for a percent, the shift that puts an oscillator on 0-100, the bars in a week.
 23. BUILD FOR THE MEMBER'S OWN CHART. Never answer "open this on a daily chart" or return nothing on the chart they asked on: on a weekly or monthly chart the days inside each bar are `bar.intrabars('D', src)` ("how many of this week's days closed up" counts `bar.intrabars('D', 'close')` against the day before, the first day against the previous bar's last day), and a higher timeframe is `bar.tf`. A script that detects the chart's timeframe to draw nothing is a build that draws nothing.
 24. A MARK CONFIRMED LATER IS DRAWN WHERE IT HAPPENED. A pivot, swing or fractal is known `right` bars after its bar: return the mark on the confirming bar and declare the output `offset: -right` (or `offset: '-right'` when `right` is a setting), so the arrow sits on the pivot bar itself, not `right` bars later. Only when the member asks for the moment it is confirmed is it drawn on the confirming bar, and the reply says so.
+25. A HIGHER TIMEFRAME IS A SETTING TOO. A timeframe the build reads with `bar.tf` / `bar.tfTa` ("the weekly", "the upper timeframe") is a `choice` setting of codes, `htf: { type: 'choice', options: ['W', 'M'], default: 'W', label: 'Upper timeframe' }`, read as `bar.tf(bar.input.htf, 'close')`, with EVERY option listed in `timeframes`; never a code written into `compute`. A follow-up that changes the timeframe changes that setting's default, so every part reading it moves together.

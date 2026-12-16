@@ -26,6 +26,13 @@ def test_the_output_named_by_the_refusal_is_declared_and_not_the_input_of_the_sa
     assert got.count("barColor") == 1
 
 
+def test_a_marker_returning_a_coloured_mark_is_mended_too():
+    """(2026-12-15) a marker takes barColor: true (Pine's plotshape series colour), so its object return is mended"""
+    src = SRC.replace("type: 'step', label: 'Gap floor', color: '#ff9800'", "type: 'marker', position: 'below'")
+    got = sjs.mend_bar_color(src, REFUSED)
+    assert got and "floor: { barColor: true, type: 'marker'" in got
+
+
 @pytest.mark.parametrize("src, problem", [
     (SRC, "unknown series 'o'"),                                                   # another refusal
     (SRC.replace("type: 'step', label", "type: 'step', barColor: true, label"), REFUSED),   # already declared

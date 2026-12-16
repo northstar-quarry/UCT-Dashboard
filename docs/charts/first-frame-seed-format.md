@@ -665,6 +665,11 @@ equals the server's for 200 / 200 symbols. Next: seed the stored W / M rows as t
 and this build's D pack does not give when resampled (the newest completed bar when there is none). A ticker in them is
 proven: its daily with those bars laid over IS the server's answer. `series_from` holds the `history_rev` bars-api stated
 for the ticker's rows. A device uses one only with a D copy of the same build (`resample.composeServed`).
+(2026-12-15) `ended` (OPTIONAL): symbol -> the last session (unix s, 00:00 UTC of its date, before the trailer's `asof`) of a
+series whose daily ENDED before the as-of session (halted, acquired, thin; `api/services/wm_served.py` `ended_on`: /api/bars
+answers it from the store, not the delisted branch). Its server W / M are its STORED rows, so its exceptions cover every
+period through the one holding that session; a device composes them only from a D copy whose last row is that session
+(`codec.endedOf`, `resample.composeServed`). A ticker that trades again is not marked at the next build.
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole

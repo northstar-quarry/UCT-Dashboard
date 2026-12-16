@@ -359,12 +359,22 @@ class PackBuilder:
         # A device holds the whole series while its rows reach back to it (client reducer `wholeFrom`). One optional
         # trailer key (section 8: readers ignore keys they do not know), written only when a symbol is named.
         self.series_from: Dict[str, int] = dict(series_from or {})
+        # ENDED (2026-12-15, the W / M packs: wm_served, ffseed_wm_exceptions): symbol -> the last session (unix s, 00:00 UTC
+        # of its date) of a series whose stored daily ENDED before the pack's as-of session. One optional trailer key,
+        # written only when a symbol is named.
+        self.ended: Dict[str, int] = {}
 
     def mark_series_from(self, symbol: str, t: int) -> None:
         """The server's stated oldest row of `symbol`'s stored series (unix s)."""
         if not _is_count(t):
             raise SeedError(f"series_from of {symbol!r} is not a time")
         self.series_from[symbol] = int(t)
+
+    def mark_ended(self, symbol: str, t: int) -> None:
+        """`symbol`'s daily ended on the session `t` (unix s, 00:00 UTC of its date), before this pack's as-of session."""
+        if not _is_count(t) or int(t) % 86400 or int(t) >= _day_seconds(self.asof):
+            raise SeedError(f"ended of {symbol!r} is not a session before the as-of one")
+        self.ended[symbol] = int(t)
 
     def mark_partial(self, symbol: str) -> None:
         """`symbol`'s window may not be its whole series (only meaningful on a `whole` pack)."""
@@ -422,6 +432,9 @@ class PackBuilder:
         sf = {s: self.series_from[s] for s in sorted(self.series_from) if s in entries}
         if sf:
             tr["series_from"] = sf
+        ended = {s: self.ended[s] for s in sorted(self.ended) if s in entries}
+        if ended:
+            tr["ended"] = ended
         trailer = _json(tr)
         parts.append(trailer)
         parts.append(_TAIL.pack(len(trailer)))
@@ -433,7 +446,7 @@ def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
     """`pack` with each of `symbols` exactly as `donor` holds it (its blob, entry and marks; absent there = absent
     here), every other symbol untouched: byte for byte what one `PackBuilder` given those series writes."""
     a, b = read_trailer(pack), read_trailer(donor)
-    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "blob_bytes")
+    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "ended", "blob_bytes")
     head = {k: v for k, v in a.items() if k not in per_symbol}
     if head != {k: v for k, v in b.items() if k not in per_symbol}:
         raise SeedError("the packs are not of one build and timeframe")
@@ -453,9 +466,10 @@ def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
         got = sorted(s for s, (_d, tr) in src.items() if s in named[id(tr)])
         if got or (mark == "partial" and "partial" in a):      # a whole pack always names its partial list
             head[mark] = got
-    sf = {s: tr["series_from"][s] for s, (_d, tr) in src.items() if s in (tr.get("series_from") or {})}
-    if sf:
-        head["series_from"] = sf
+    for mark in ("series_from", "ended"):
+        got = {s: tr[mark][s] for s, (_d, tr) in src.items() if s in (tr.get(mark) or {})}
+        if got:
+            head[mark] = got
     trailer = _json(head)
     return b"".join(parts + [trailer, _TAIL.pack(len(trailer)), MAGIC])
 
@@ -516,6 +530,10 @@ def read_trailer(data: bytes) -> dict:
                                 or not all(isinstance(k, str) and k in tr["symbols"] and _is_count(v)
                                            for k, v in tr["series_from"].items())):
         raise SeedError("trailer series_from is malformed")
+    if "ended" in tr and (not isinstance(tr["ended"], dict) or not tr["ended"]
+                          or not all(isinstance(k, str) and k in tr["symbols"] and _is_count(v) and v % 86400 == 0
+                                     and v < _day_seconds(tr["asof"]) for k, v in tr["ended"].items())):
+        raise SeedError("trailer ended is malformed")
     tr["blob_bytes"] = blob_end
     return tr
 

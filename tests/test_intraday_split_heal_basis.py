@@ -33,6 +33,7 @@ import pytest
 
 from api.services import adjustment_basis as ab
 from api.services import bar_contract as bc
+from api.services import bars_fetch
 from api.services import bars_sqlite as bs
 from api.services import intraday_split_heal as ish
 
@@ -127,12 +128,14 @@ def _rows(tk, tf):
     return bs.get_bars(tk, tf, 10 ** 6)
 
 
-def _on_basis(rows, truth, r_tol):
+def _on_basis(rows, truth, r_tol, px_slack=0.0):
+    """`px_slack`: what the store's price grain (#5214) allows beyond the relative 5e-6 (an old-basis row was stored
+    at the grain, and the heal divides it by the ratio and rounds again: half a tick / r + half a tick)."""
     by_t = {b["t"]: b for b in truth}
     for ts, o, h, l, c, v in rows:
         b = by_t[ts]
         for got, want in ((o, b["o"]), (h, b["h"]), (l, b["l"]), (c, b["c"])):
-            if abs(got / want - 1.0) > 5e-6:
+            if abs(got - want) > 5e-6 * abs(want) + px_slack:
                 return False
         if abs(v - b["v"]) > r_tol:
             return False
@@ -174,7 +177,8 @@ def test_H1_after_a_split_every_stored_row_is_on_the_new_basis(store, monkeypatc
     target = ab.target_basis_id(splits)
     for tf in tfs:
         assert res[tf]["status"] == "applied", (seed, tf, res[tf])
-        assert _on_basis(_rows(tk, tf), truth[tf], r_tol=max(1.0, r)), (seed, tf)
+        half_tick = 0.5 * 10 ** -bars_fetch.PRICE_DP
+        assert _on_basis(_rows(tk, tf), truth[tf], r_tol=max(1.0, r), px_slack=half_tick * (1 + 1 / r)), (seed, tf)
         m = bs.series_meta(tk, tf)
         assert m["history_rev"] > h0[tf] and m["adj_basis"] == target
         assert bumps.count((tk, tf)) == 1, (seed, tf, bumps)   # exactly once

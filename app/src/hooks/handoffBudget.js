@@ -21,6 +21,10 @@ export const CHAIN_MIN_OWN_MS = 1000
 export const REPORTED_HOLD_MAX_MS = 400
 /** (2026-12-10) how many times one switch held on its newest closed bar may ask for it again (prefetch recheckBehind). */
 export const RECHECK_MAX = 4
+/** ⭐ (2026-12-15, the live sweep's hangs: AGYS breadth 5m `behind:unknown`) THE LONGEST A REPORTED INTRADAY SWITCH STILL HELD GOES
+ *  WITHOUT LOOKING AGAIN at the store (useSymbolHandoff `recheckSoon`): a rule of the clock can turn with nothing to wake it.
+ *  A look is a read, never a request. */
+export const HOLD_LOOK_MS = 1000
 /** The longest a switch waits for its panes' server columns before it commits anyway. */
 export const COLUMNS_WAIT_MS = 300
 /** ⛔ (review of #3034) the linked group's round bound is DERIVED: past the slowest member's own (the hang guard, the cover

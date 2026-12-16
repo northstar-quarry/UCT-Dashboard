@@ -90,8 +90,9 @@ function __checkOutputs(outs, inputs, home) {
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
-    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram"))) {
-      __refuse("script:output", who + ": barColor: true colours a line, a step or a histogram bar by bar; this output is a " + t);
+    // ⭐⭐ (2026-12-15, JS capability: Pine's plotshape takes a series colour) a MARKER may be coloured bar by bar too
+    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "step" || t === "histogram" || t === "marker"))) {
+      __refuse("script:output", who + ": barColor: true colours a line, a step, a histogram or a marker bar by bar; this output is a " + t);
     }
     if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price)) && !__levelInput(od.price, inputs)) {
       __refuse("script:output", who + ": an hline needs price: <a number>, or the name of a declared number input (price: 'level') so the line follows that setting");
@@ -1100,6 +1101,126 @@ var __lib = (function () {
     });
     return r ? copy(r) : null;
   }
+  // ⭐⭐ (2026-12-15, JS capability wave 1) THE REST OF PINE'S ta.* A MEMBER'S IDEA REACHES FOR, each TradingView's own
+  // definition and checked bar for bar against the Pine door's translation in 'jsLaneLibrary.test.js'
+  function emaAt(src, len, j) { return __recursive("ema", src, len, 2 / (len + 1), j); }
+  function smaAt(src, len, j) { var t = __total(src, len, j); return t === null ? null : t / len; }
+  // ── ta.alma(series, length, offset, sigma): Gaussian weights centred offset of the way through the window
+  function alma(src, len, offset, sigma) {
+    len = whole(len, "alma", 1); offset = offset === undefined ? 0.85 : offset; sigma = sigma === undefined ? 6 : sigma;
+    var w = __window(src, len, __i); if (!w) return null;
+    var m = offset * (len - 1), sd = len / sigma, norm = 0, sum = 0;
+    for (var k = 0; k < len; k++) { var wt = Math.exp(-((k - m) * (k - m)) / (2 * sd * sd)); norm += wt; sum += w[k] * wt; }
+    return norm === 0 ? null : sum / norm;
+  }
+  // ── ta.mom(source, length): this value less the one length bars back
+  function mom(src, len) {
+    len = whole(len, "mom", 1);
+    var a = __at(src, __i), b = __at(src, __i - len);
+    return a === null || b === null ? null : a - b;
+  }
+  // ── ta.dev(source, length): the mean absolute deviation from the window's average
+  function dev(src, len) {
+    len = whole(len, "dev", 1);
+    var w = __window(src, len, __i); if (!w) return null;
+    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var d = 0; for (var q = 0; q < len; q++) d += Math.abs(w[q] - mean);
+    return d / len;
+  }
+  // ── ta.variance(source, length): the population variance (Pine's default, biased)
+  function variance(src, len) {
+    len = whole(len, "variance", 1);
+    var w = __window(src, len, __i); if (!w) return null;
+    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
+    return v / len;
+  }
+  // ── ta.cmo(series, length): Chande momentum, 100 x (gains - losses) / (gains + losses) of the bar-to-bar changes
+  function cmo(src, len) {
+    len = whole(len, "cmo", 1);
+    var up = "__cmoU|" + src, dn = "__cmoD|" + src;
+    __series(up, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : a - b >= 0 ? a - b : 0; });
+    __series(dn, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : a - b >= 0 ? 0 : b - a; });
+    var u = __total(up, len, __i), d = __total(dn, len, __i);
+    return u === null || d === null || u + d === 0 ? null : 100 * (u - d) / (u + d);
+  }
+  // ── ta.tsi(source, short, long): the true strength index, the change double-smoothed (EMA long, then EMA short) over
+  // the absolute change double-smoothed the same way
+  function tsi(src, shortLen, longLen) {
+    shortLen = whole(shortLen === undefined ? 13 : shortLen, "tsi", 1); longLen = whole(longLen === undefined ? 25 : longLen, "tsi", 1);
+    var pc = "__tsiPc|" + src, apc = "__tsiApc|" + src, k = "|" + longLen;
+    __series(pc, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : a - b; });
+    __series(apc, function (j) { var v = __at(pc, j); return v === null ? null : Math.abs(v); });
+    __series("__tsiE1" + pc + k, function (j) { return emaAt(pc, longLen, j); });
+    __series("__tsiE1" + apc + k, function (j) { return emaAt(apc, longLen, j); });
+    var n = emaAt("__tsiE1" + pc + k, shortLen, __i), d = emaAt("__tsiE1" + apc + k, shortLen, __i);
+    return n === null || d === null || d === 0 ? null : n / d;
+  }
+  // ── ta.rising / ta.falling(source, length): TradingView's, vendor-pinned (engine 56 / 78): the value rose (fell) on each of
+  // the last length bars in a row, compared with Pine's epsilon (1e-10, inclusive: a step that small is not a rise); a bar
+  // where either value is na holds the run, neither advancing nor resetting it; false, never na, while it warms up
+  function run(src, len, up, who) {
+    len = whole(len, who, 1);
+    var r = walk("__run|" + (up ? "u" : "d") + "|" + src, __i, function () { return { n: 0, prev: null }; }, function (st, t) {
+      var v = __at(src, t), p = st.prev;
+      st.prev = v;
+      if (v !== null && p !== null) {
+        var moved = up ? v > p : v < p, eq = v === p || Math.abs(v - p) <= 1e-10;
+        st.n = moved && !eq ? st.n + 1 : 0;
+      }
+      return st.n;
+    });
+    return r >= len;
+  }
+  function rising(src, len) { return run(src, len, true, "rising"); }
+  function falling(src, len) { return run(src, len, false, "falling"); }
+  // ── ta.swma(source): the symmetric 4-bar weighted average, weights 1/6, 2/6, 2/6, 1/6
+  function swma(src) {
+    var w = __window(src, 4, __i); if (!w) return null;
+    return (w[0] + 2 * w[1] + 2 * w[2] + w[3]) / 6;
+  }
+  // ── ta.cog(source, length): the centre of gravity, -sum(x[i] * (i + 1)) / sum(x) over i = 0 (this bar) to length - 1
+  function cog(src, len) {
+    len = whole(len, "cog", 1);
+    var w = __window(src, len, __i); if (!w) return null;
+    var num = 0, sum = 0; for (var i = 0; i < len; i++) { var v = w[len - 1 - i]; num += v * (i + 1); sum += v; }
+    return sum === 0 ? null : -num / sum;
+  }
+  // ── ta.range(source, length): the window's highest less its lowest
+  function range(src, len) {
+    len = whole(len, "range", 1);
+    var w = __window(src, len, __i); if (!w) return null;
+    return Math.max.apply(null, w) - Math.min.apply(null, w);
+  }
+  // ── ta.highestbars / ta.lowestbars(source, length): the offset (0 or negative) to the window's highest (lowest) value
+  function extremeBars(src, len, hi, who) {
+    len = whole(len, who, 1);
+    var w = __window(src, len, __i); if (!w) return null;
+    var best = 0; for (var k = 1; k < len; k++) if (hi ? w[len - 1 - k] > w[len - 1 - best] : w[len - 1 - k] < w[len - 1 - best]) best = k;
+    return -best;
+  }
+  // ── ta.kc(series, length, mult, useTrueRange = true): Keltner channels, an EMA of the series with an EMA of the true
+  // range (or high - low) times mult either side; ta.kcw is their width over the basis
+  function kc(src, len, mult, useTR) {
+    len = whole(len === undefined ? 20 : len, "kc", 1); mult = mult === undefined ? 2 : mult; useTR = useTR !== false;
+    var rng = useTR ? "__kcTr" : "__kcHl";
+    __series(rng, useTR
+      ? function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); return h === null || l === null || pc === null ? null : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }
+      : function (j) { var h = __at("high", j), l = __at("low", j); return h === null || l === null ? null : h - l; });
+    var b = emaAt(src, len, __i), r = emaAt(rng, len, __i);
+    return { basis: b, upper: b === null || r === null ? null : b + r * mult, lower: b === null || r === null ? null : b - r * mult };
+  }
+  function kcw(src, len, mult, useTR) {
+    var k = kc(src, len, mult, useTR);
+    return k.basis === null || k.basis === 0 ? null : (k.upper - k.lower) / k.basis;
+  }
+  // ── ta.bbw(series, length, mult): the Bollinger band width over the basis, IN PERCENT (population deviation, as bb)
+  function bbw(src, len, mult) {
+    len = whole(len === undefined ? 20 : len, "bbw", 1); mult = mult === undefined ? 2 : mult;
+    var b = smaAt(src, len, __i), w = __window(src, len, __i); if (b === null || !w || b === 0) return null;
+    var v = 0; for (var q = 0; q < len; q++) v += (w[q] - b) * (w[q] - b);
+    return 100 * 2 * mult * Math.sqrt(v / len) / b;      // in percent, as TradingView's ta.bbw (ta.kcw is a ratio)
+  }
   var TA = {
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
@@ -1109,7 +1230,11 @@ var __lib = (function () {
     valuewhen: valuewhen,
     cross: function (a, b) { return __ta.crossover(a, b) || __ta.crossunder(a, b); },
     supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
-    correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag
+    correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag,
+    alma: alma, mom: mom, dev: dev, variance: variance, cmo: cmo, tsi: tsi, rising: rising, falling: falling, swma: swma,
+    cog: cog, range: range, kc: kc, kcw: kcw, bbw: bbw,
+    highestbars: function (src, len) { return extremeBars(src === undefined ? "high" : src, len, true, "highestbars"); },
+    lowestbars: function (src, len) { return extremeBars(src === undefined ? "low" : src, len, false, "lowestbars"); }
   };
   /** The library's names on this run's 'bar.ta' (not enumerable; a name the script already gave 'bar.ta' is its own). */
   function add(bar) {
@@ -1300,18 +1425,24 @@ function __run(IN) {
       if (val === true) __refuse("script:output", who + " is a marker at a value (position: 'value'): return the price it sits at (a number) on the bars it marks, null elsewhere");
       // ⭐⭐ (2026-12-14, set d picture-D005) { value, color } was read as no number and DROPPED: the dots never drew and
       // nothing refused, so no check or repair could see it. Refused by name: a marker's colour is its declared one.
-      if (val !== null && typeof val === "object") __refuse("script:output", who + " is a marker at a value: return the price it sits at (a number), not an object; a marker draws in its declared colour, so a second colour is a second marker output");
+      if (val !== null && typeof val === "object" && od.barColor !== true) __refuse("script:output", who + " is a marker at a value: return the price it sits at (a number), or declare barColor: true and return { value: price, color }");
+      var colour = null;
+      if (val !== null && typeof val === "object") { colour = __colour(val.color, who + ".color"); val = val.value; }
       var at = typeof val === "boolean" ? null : __num(val);
+      if (od.barColor === true) out[key + "__color"][__i] = at === null ? null : __pack(colour || __colour(od.color, who + ".color"));
       out[key][__i] = at === null ? null : 1;
       out[key + "__at"][__i] = at;
       return;
     }
     if (val !== null && typeof val === "object") {
-      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line, step or histogram and return { value, color }");
+      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number (true / false for a marker), or declare barColor: true on a line, step, histogram or marker and return { value, color }");
       out[key][__i] = typeof val.value === "boolean" ? (val.value ? 1 : 0) : __num(val.value);
       out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
       return;
     }
+    // ⭐⭐ (2026-12-14, set d stats_table-D005) a marker returning a colour string ('#26a69a') was read as no mark: it never
+    // fired and nothing refused, so the repair did not know why. Refused by name, as a value marker's object is.
+    if (t === "marker" && typeof val === "string") __refuse("script:output", who + " is a marker: return true on the bars it marks (false or null elsewhere), not a string; for a colour on each bar declare barColor: true and return { value: true, color }");
     out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
     if (t === "arrow") {
       // an up arrow where the value is above 0, a down arrow where below; 0 and na draw none (Pine's plotarrow)

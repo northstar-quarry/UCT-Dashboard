@@ -141,6 +141,9 @@ describe('2. a marker at a value, with a size', () => {
 
   it('⛔ a value marker returning true (no price), or a size outside the chart\'s: refused by name', () => {
     expect(refusal(SQZ('true'))).toBe('script:output')
+    // (2026-12-14, set d stats_table-D005) an above/below marker returning a colour string never fired, and nothing refused
+    expect(refusal(`indicator({ pane: 'price', outputs: { f: { type: 'marker', position: 'below' } }, compute(bar) { return { f: bar.close > bar.open ? '#26a69a' : null } } })`)).toBe('script:output')
+    expect(refusal(`indicator({ pane: 'price', outputs: { f: { type: 'marker', position: 'below' } }, compute(bar) { return { f: bar.close > bar.open } } })`)).toBe(null)   // CONTROL
     // (2026-12-14, set d picture-D005) { value, color } was DROPPED with no refusal: the dots never drew and no check saw it
     expect(refusal(SQZ("bar.close > bar.open ? { value: 0, color: '#ff0000' } : null"))).toBe('script:output')
     expect(refusal(SQZ('0').replace("size: 'large'", 'size: 9'))).toBe('script:output')

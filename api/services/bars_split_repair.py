@@ -215,8 +215,10 @@ _UNDO_DDL = (
 
 
 def _log_undo(ticker: str, tf: str, plan: dict) -> int:
-    """Write the pre-image (the stored row now) and the post-image (the plan's row) of every row the repair will
-    rewrite, and one log line; one transaction under the store's write lock. Returns the entry's `at_ms`."""
+    """Write the pre-image (the stored row now) and the post-image (the plan's row AS `put_bars` WILL STORE IT,
+    `bars_sqlite.stored_image`: a 6-decimal rescale is held at the grain, and `undo_repair` compares the row with what
+    is held) of every row the repair will rewrite, and one log line; one transaction under the store's write lock.
+    Returns the entry's `at_ms`."""
     import json
     import time
     from api.services import bars_sqlite
@@ -240,8 +242,7 @@ def _log_undo(ticker: str, tf: str, plan: dict) -> int:
                     pre[int(r[0])] = r
             c.executemany(
                 "INSERT INTO split_repair_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                [(ticker, tf, at_ms, k, *pre[k][1:6], float(post[k]["o"]), float(post[k]["h"]), float(post[k]["l"]),
-                  float(post[k]["c"]), int(post[k]["v"])) for k in keys if k in pre])
+                [(ticker, tf, at_ms, k, *pre[k][1:6], *bars_sqlite.stored_image(post[k])) for k in keys if k in pre])
             c.execute("INSERT INTO split_repair_log (ticker, tf, at_ms, boundaries, rows) VALUES (?,?,?,?,?)",
                       (ticker, tf, at_ms, json.dumps(plan["boundaries"]), len(pre)))
             c.commit()
