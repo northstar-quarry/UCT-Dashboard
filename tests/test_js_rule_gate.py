@@ -101,6 +101,7 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
     ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
     ("mark double tops and head and shoulders when they confirm", "chartPatterns", "chartPatterns("),
+    ("connect the last two pivot highs and the last two pivot lows with trend lines", "swings", "swings("),
     ("show ascending triangles and falling wedges with the breakout marked", "chartPatterns", "chartPatterns("),
 ])
 def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
@@ -216,3 +217,13 @@ def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told
 def test_a_shape_word_alone_does_not_name_the_chart_pattern_helper(ask):
     """(2026-12-16) 'wedge' and 'triangle' are also a way to draw and a marker's shape, and 'pattern' is a candle's."""
     assert "chartPatterns" not in js.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", [
+    "daily pivot points with R1 R2 S1 S2 as lines",
+    "camarilla pivots for the session",
+])
+def test_floor_trader_pivots_are_not_swing_pivots(ask):
+    """(2026-12-16, capability K021: a hand-written pivot scan passed the wrong sign and drew the lower line through the
+    highs) 'pivot highs / lows' now name the swing helper; the price levels called pivot points are another tool."""
+    assert "swings" not in js.gated_tools(ask)
