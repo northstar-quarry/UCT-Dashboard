@@ -40,7 +40,7 @@ export const SCRIPT_DRAWING_GUARDS = Object.freeze({
 /** The drawing note's key for drawings last written on the bar still forming. */
 export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
 
-const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table' })
+const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table', linefill: 'linefill', polyline: 'polyline' })
 
 /**
  * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
@@ -220,6 +220,8 @@ export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}
     if (!family) continue
     const rec = { id: `js:${d.id}`, family, props: { ...(d.props || {}) }, createdBar: d.born }
     if (family === 'table') rec.cells = (d.cells || []).map((c) => ({ row: c.row, col: c.col, props: { ...(c.props || {}) } }))
+    // (2026-12-15) a linefill names its two lines by the ids they have in this payload
+    if (family === 'linefill') { rec.props.line1 = { __ref: `js:${rec.props.line1}` }; rec.props.line2 = { __ref: `js:${rec.props.line2}` } }
     live.push(rec)
     if (forming !== false && d.at === last) formingIds.push(String(d.id))
   }

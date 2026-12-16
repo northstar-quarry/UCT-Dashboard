@@ -598,11 +598,40 @@ var __draw = {
     return __oput(id, "table", __drop({ position: pos, bgcolor: __colour(o.bg, who + ".bg") || undefined,
       border_color: __colour(o.border, who + ".border") || undefined, border_width: o.border === undefined ? undefined : 1 }), who, cells);
   },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's linefill: the space between two lines this script drew, shaded; it follows them as
+  // they move, and goes when either line is removed
+  linefill: function (id, line1, line2, opts) {
+    var who = "bar.linefill(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var a = line1 === undefined || line1 === null ? null : __oid(line1, who + "'s line1");
+    var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
+    var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
+    if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
+    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined }), who);
+  },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's polyline: one shape through many points, in order ([x, y] pairs or { x, y } with x a
+  // bar index), straight or curved, open or closed, its inside filled if asked: a zigzag, a channel, a projected path
+  polyline: function (id, points, opts) {
+    var who = "bar.polyline(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    if (!Array.isArray(points) || points.length < 2 || points.length > 500) __refuse("script:object", who + "'s points are a list of 2 to 500 points, each [x, y] or { x, y }");
+    var pts = [];
+    for (var q = 0; q < points.length; q++) {
+      var pt = points[q], pw = who + " point " + q;
+      var px = Array.isArray(pt) ? pt[0] : pt && typeof pt === "object" ? pt.x : undefined;
+      var py = Array.isArray(pt) ? pt[1] : pt && typeof pt === "object" ? pt.y : undefined;
+      pts.push({ x: __ox(px, pw), y: __oy(py) });
+    }
+    return __oput(id, "polyline", __drop({ points: pts, line_color: __colour(o.color, who + ".color") || undefined,
+      fill_color: __colour(o.fill, who + ".fill") || undefined, line_width: __owidth(o.width, who + "'s width"),
+      line_style: __oone(o.style, __LINE_STYLES, who + "'s style"), closed: o.closed === true ? true : undefined,
+      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who) }), who);
+  },
   remove: function (id) {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
     if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
     if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
+    // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
+    if (was && was.kind === "line") __objs.forEach(function (f, fid) { if (f.kind === "linefill" && (f.props.line1 === id || f.props.line2 === id)) __objs.delete(fid); });
     return !!was;
   }
 };
@@ -1374,7 +1403,7 @@ function __run(IN) {
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
-    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
+    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
     // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
     // bar's values (Pine's alert()). The alert lane fires once per closed bar that calls it, carrying the text.
     alert: function (message) {

@@ -134,6 +134,11 @@ back), on or before the bar being computed: a drawing placed on a later bar is r
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
+- `bar.linefill(id, line1, line2, { color })`: the space between two lines this script drew with `bar.line` (their ids), shaded;
+  it follows them as they move and goes when either is removed (a channel: two lines and one linefill, `color: '#2962ff22'`).
+- `bar.polyline(id, points, { color, fill, width, style, closed, curved })`: ONE shape through 2 to 500 points in order, each
+  `[x, y]` or `{ x, y }` with x a bar index (a zigzag through swings, a projected path); `closed: true` joins the last to the
+  first and `fill` shades its inside.
 - `bar.table(id, position, rows, { bg, border })`: `position` is `null` unless the member names a place: UCT then puts
   the table in the corner that hides the fewest bars and moves it as the chart pans (a corner you pick covers the
   newest candles or the range buttons). A place the member names is `'top_left'`, `'top_center'`, `'top_right'`,
