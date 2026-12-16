@@ -1599,23 +1599,35 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             name = f"`{e['label']}`" if e in named else "it"
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
-        # ⭐⭐ (2026-12-16) the results table's own numbers, first: they are what a backtest or a study was asked for
+        # ⭐⭐ (2026-12-16) the results table: what a backtest or a study was asked for. Its NUMBERS are said only where this
+        # run read the whole history (a listing shorter than `CONFIRM_CAP`): the chart runs a script over every bar it has
+        # loaded, so on a longer history its table counts more than this run did (J004: the reply said 14 signals and
+        # 28.57% under a table reading 163 and 52.15%). There the reply says where the numbers are and what they count.
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
-            reads = [f"{a} {b}" for a, b in results]
-            # ⛔ the chart's table counts every bar the chart has loaded (up to 12,500 daily bars), this run the newest
-            # `CONFIRM_CAP`: where the history may be longer than the run, the reply says the two can differ
             longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
-            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads "
-                       + (", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0])
-                       + (RESULTS_LONGER_NOTE if longer else "")
-                       + ("; " + "; ".join(parts) if parts else "") + ".")
+            names = [a for a, _ in results]
+            reads = names if longer else [f"{a} {b}" for a, b in results]
+            listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
+            if longer:
+                out.append(RESULTS_ON_CHART.format(rows=listed))
+                if parts:
+                    out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+            else:
+                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads " + listed
+                           + ("; " + "; ".join(parts) if parts else "") + ".")
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
             out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + see + ".")
+        elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
+            # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
+            drawn, first = facts["drawn"], FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
+            if first and drawn.get("back", 0) >= first:
+                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the newest {drawn['word']} it drew is on "
+                           f"{drawn['last']}; scroll back on the chart to see it.")
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
@@ -1646,7 +1658,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "hardcoded-length", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
 }
@@ -2047,7 +2059,27 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"expectancy|return|avg|average|median|mean|signals?|samples?|occurrences|count|"
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
-RESULTS_LONGER_NOTE = " (the table on the chart counts all the history the chart has loaded, so its numbers can be larger)"
+#: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
+
+
+def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-16, capability J001: hammers labelled by the catalogue's trend rule, none in the months first shown, and
+    the reply said nothing of where they are, so the chart read as empty) WHERE THE NEWEST DRAWING IS: ``{"word", "last",
+    "back"}`` for the label, box or line placed furthest right (`script_server_lane.newest_placed`). None when the run
+    placed none on a bar, or one is carried on to the right. Never raises."""
+    try:
+        at = drawings.get("newest") if isinstance(drawings, Mapping) else None
+        if not isinstance(at, Mapping) or not isinstance(at.get("x"), int) or not bars:
+            return None
+        x = min(at["x"], len(bars) - 1)
+        on, newest = bar_date(bars[x].get("t")), bar_date(bars[-1].get("t"))
+        if not on:
+            return None
+        last = _day(on) + (f" {on.year}" if newest and on.year != newest.year else "")
+        return {"word": str(at.get("kind") or "drawing"), "last": last, "back": len(bars) - 1 - x}
+    except Exception:                                  # noqa: BLE001
+        return None
 
 
 def result_rows(drawings: Any) -> List[List[str]]:
@@ -2309,7 +2341,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 prefix = None
         v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
-        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings"))}
+        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
+                   "drawn": drawn_fact(full.get("drawings"), rows)}
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")):
@@ -2323,7 +2356,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
-                               "results": result_rows(full2.get("drawings"))}
+                               "results": result_rows(full2.get("drawings")),
+                               "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                 except ssl.ScriptRefused:
                     again = None

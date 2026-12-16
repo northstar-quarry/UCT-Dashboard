@@ -193,6 +193,45 @@ _LEN_AT = _length_slots()
 _HARD_CALL = re.compile(r"\bbar\.ta\.(?P<fn>[a-z]+)\(\s*(?P<args>[^()]*)\)")
 
 
+#: ⭐⭐ (2026-12-16, capability J004: "after a morning star, how often is the stock higher 5 days later" was built on a
+#: hand-written three-bar test with no gap and no decline before it, so its hit rate counted bars that are not morning
+#: stars, though the writer was shown `bar.ta.candles()`) A PATTERN THE CATALOGUE NAMES IS READ FROM THE CATALOGUE.
+#: The names come from the tool's own trigger (`helperTable.json` gated.candles.when) less its two general words, so a
+#: pattern added there is checked from that day.
+_CANDLE_GENERAL = "candlestick|candle patterns?|"
+
+
+def _named_candle() -> "re.Pattern[str]":
+    path = Path(__file__).resolve().parents[2] / "app/src/components/chart/engine/jsLane/helperTable.json"
+    when = str(json.loads(path.read_text(encoding="utf-8"))["gated"]["candles"]["when"])
+    return re.compile(when[len(_CANDLE_GENERAL):] if when.startswith(_CANDLE_GENERAL) else r"(?!)", re.I)
+
+
+_NAMED_CANDLE = _named_candle()
+#: the member's OWN definition of the pattern (a wick or body measure in the ask): then their rule is the build
+_OWN_CANDLE_RULE = re.compile(r"\b(?:wicks?|bod(?:y|ies)|shadows?|tails?|defined\s+as|my\s+(?:own\s+)?(?:definition|rule|version)|"
+                              r"i\s+define|meaning\s+(?:a|the)|at\s+least\s+\d|\d+(?:\.\d+)?\s*(?:x|times|%)\s+(?:the|its))\b", re.I)
+CANDLE_CATALOGUE_REPAIR = (
+    "A CANDLESTICK PATTERN UCT'S CATALOGUE NAMES IS READ FROM IT: take the pattern from bar.ta.candles() "
+    "(c.matches.includes('<key>'), keys lower-case with hyphens: 'morning-star', 'hammer', 'bullish-engulfing') and delete "
+    "the hand-written open/close/wick test. Change nothing else.")
+
+
+def handwritten_candle(lane: str, built: Any, words: str) -> bool:
+    """A JavaScript build whose ask names a catalogue pattern, gives no definition of its own, and never calls
+    `bar.ta.candles`. Never raises (False)."""
+    try:
+        return (lane == "js" and isinstance(built, str) and bool(_NAMED_CANDLE.search(words))
+                and not _OWN_CANDLE_RULE.search(words) and not re.search(r"\bta\s*\.\s*candles\s*\(", _no_comments(built))
+                and bool(re.search(r"\bbar\.open\b", built)))
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def _no_comments(source: str) -> str:
+    return re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
+
+
 def hardcoded_lengths(lane: str, source: Any) -> List[str]:
     """The `bar.ta.<helper>(...)` calls inside a JavaScript program's compute whose LENGTH is a bare number (never a
     setting), as "`bar.ta.rsi('close', 14)`", at most 3; a length of 1 or 2 (a bar or two back, structural) is not one.
@@ -245,6 +284,10 @@ def inert_settings(lane: str, source: Any) -> List[str]:
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
             # (2026-12-11, lane U) a guide line drawn AT a setting (`price: 'hi'` on an hline) reads it: the chart moves it
             unpacked |= set(re.findall(r"\bprice\s*:\s*['\"](\w+)['\"]", rest))
+            # ⭐⭐ (2026-12-16, capability K027: an Ichimoku's "Cloud displacement" was called a setting that "changes nothing"
+            # on both turns, and the repair turn was spent on it) an output SHIFTED by a setting (`offset: 'ahead'`,
+            # `offset: '-behind'`) reads it: the chart moves the line when the setting changes
+            unpacked |= set(re.findall(r"\boffset\s*:\s*['\"]-?(\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
             if (re.search(rf"\b(?:{own})\s*\[\s*[^'\"\s]", rest)
                     or re.search(rf"[(,]\s*(?:{bar}\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:{bar}\s*\.\s*)?(?:{own})\b",
@@ -335,6 +378,7 @@ REPAIRS: Dict[str, str] = {
     "inert-setting": INERT_SETTING_REPAIR,
     "hardcoded-length": HARDCODED_REPAIR,
     "day-from-one-bar": DAY_EXTREME_REPAIR,
+    "candle-handwritten": CANDLE_CATALOGUE_REPAIR,
 }
 
 
@@ -448,6 +492,10 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
         if day_from_one_bar(lane, built, said, tf):
             out.append(Lint("day-from-one-bar", "it takes the day's low or high from one bar, so on an intraday chart it shows that "
                                                 "bar's and not the day's", DAY_EXTREME_REPAIR))
+        if handwritten_candle(lane, built, said):
+            out.append(Lint("candle-handwritten", "it tests the candlestick pattern with its own open/close rule and not "
+                                                  "UCT's catalogue, so it can count bars that are not the pattern",
+                            CANDLE_CATALOGUE_REPAIR))
         hard = hardcoded_lengths(lane, built)
         if hard:
             out.append(Lint("hardcoded-length", "its length" + ("s " if len(hard) > 1 else " ") + ", ".join(hard)

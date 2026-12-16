@@ -226,6 +226,17 @@ def test_a_part_about_a_look_or_named_in_the_program_is_never_called_missing():
     assert parts == ["keltner channel"]
 
 
+def test_a_part_that_says_an_order_is_never_called_missing():
+    """(2026-12-16, capability J017) "Not added yet: strongest first" sat under a table the build ranks strongest first:
+    an order is how rows are arranged, and no program names it. A thing the program lacks is still listed."""
+    ask = ("Table ranking XLK, XLF, XLE, XLV, XLI and XLY by their 20-day return, strongest first, green for positive and "
+           "red for negative")
+    src = ("indicator({ name: 'Sector rank', outputs: { v: {} }, compute(bar) { const rows = ['XLK','XLF','XLE','XLV','XLI','XLY']"
+           ".map(s => [s, 0]).sort((a, b) => b[1] - a[1]); bar.table('t', rows); return { v: 0 } } })")
+    assert output_budget.unbuilt_parts(ask, src) == []
+    assert output_budget.unbuilt_parts(ask + ", sorted descending, highest at the top, and keltner channel", src) == ["keltner channel"]
+
+
 BAR_LINE_ONLY = """indicator({ name: 'Weekly levels', pane: 'price', inputs: {}, timeframes: ['W'], outputs: {},
   compute(bar) { if (bar.isLast) bar.line('w', bar.index - 5, bar.high, bar.index, bar.high); return {} } })"""
 
@@ -284,3 +295,19 @@ def test_a_rectangle_drawn_as_a_closed_polyline_is_a_box_the_reply_may_name():
     said = "A pale blue rectangle is drawn around the last 30 bars' high and low."
     assert rc.drawn_claims(said, frozenset({"polyline"}), drawn) == []
     assert [c["kind"] for c in rc.drawn_claims(said, frozenset({"line"}), {"box": 0})] == ["box"]     # control: no shape, still cut
+
+
+def test_a_setting_that_shifts_an_output_is_not_called_inert():
+    """(2026-12-16, capability K027) `offset: 'ahead'` reads the setting: the chart moves the line when it changes. The
+    member was told twice that "Cloud displacement" changes nothing, and the repair turn was spent on it."""
+    from api.services import door_lints
+    src = """indicator({
+  inputs: {
+    ahead: { type: 'int', default: 25, label: 'Cloud displacement' },
+    behind: { type: 'int', default: 25, label: 'Lagging displacement' },
+    dead: { type: 'int', default: 3 },
+  },
+  outputs: { a: { type: 'line', offset: 'ahead' }, lag: { type: 'line', offset: '-behind' } },
+  compute(bar) { return { a: bar.close, lag: bar.close } },
+})"""
+    assert door_lints.inert_settings("js", src) == ["dead"]

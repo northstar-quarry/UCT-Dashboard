@@ -511,7 +511,10 @@ function __oid(id, who) {
 }
 function __ox(x, who) {
   if (typeof x !== "number" || !isFinite(x) || Math.floor(x) !== x || x < 0) __refuse("script:object", who + ": x must be a bar index, a whole number from 0 (bar.index is this bar's), got " + JSON.stringify(x));
-  if (x > __i) __refuse("script:object-future", who + " is placed on bar " + x + ", after the bar being computed (" + __i + "): a drawing may only be placed on this bar or an earlier one (no look-ahead)");
+  // (2026-12-16) a drawing may be PLACED ahead (a projection, a target, a profile right of the last bar): no bar is read
+  // there, so it is not look-ahead. How far is the host's bound (drawingBounds.json maxFutureBars; none handed: none).
+  var ahead = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  if (x > __i + ahead) __refuse("script:object-future", who + " is placed on bar " + x + ", " + (ahead ? "more than " + ahead + " bars " : "") + "after the bar being computed (" + __i + "): a drawing may be placed on this bar, an earlier one" + (ahead ? ", or up to " + ahead + " bars ahead" : "") + "");
   return x;
 }
 function __oy(y) { return typeof y === "number" && isFinite(y) ? y : null; }
@@ -2084,7 +2087,9 @@ var __trades = (function () {
       return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
                totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
                avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
-               avgBars: n ? held / n : null };
+               avgBars: n ? held / n : null,
+               // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
+               equity: api.equity };
     }
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
@@ -2351,6 +2356,9 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
+    // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
+    if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
+    if (od.format === "volume" || od.format === "percent") m3.format = od.format;
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (t3 === "arrow") {
