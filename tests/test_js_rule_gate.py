@@ -141,3 +141,14 @@ def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
             assert isinstance(getattr(rules, gate["replaces"]), str)
         if gate.get("example"):
             assert gate["example"] in progs, key
+
+
+@pytest.mark.parametrize("ask", [
+    "plot how far the close is below its highest close ever, the drawdown, in a pane",       # no backtest in it
+    "mark days that make a higher high and a lower low than the day before",                 # a bar pattern, no swing
+    "colour the bar when today's low is a lower low than yesterday's",
+])
+def test_a_word_shared_with_a_tool_does_not_name_it(ask):
+    """(2026-12-16, first 100-idea run of the gate) 'drawdown' offered the backtest tool and 'higher high' the swing
+    helper, in place of the retrieved programs, to asks that were neither."""
+    assert js.gated_tools(ask) == []
