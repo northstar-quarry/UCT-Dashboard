@@ -98,6 +98,16 @@
     "which weekday is strongest for this stock"
    ],
    "source": "indicator({\n  name: 'Seasonality by month',\n  pane: 'price',\n  inputs: {\n    by: { type: 'choice', default: 'month', options: ['month', 'quarter', 'weekday'], label: 'Group by' },\n    minCount: { type: 'int', default: 3, min: 1, max: 50, label: 'Fewest periods to show a row' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {},\n  compute(bar) {\n    if (bar.index !== bar.count - 1) return {}\n    const s = bar.ta.seasonality(bar.input.by)\n    const rows = [['', 'Avg %', 'Up %', 'Periods']]\n    s.rows.filter((r) => r.count >= bar.input.minCount).forEach((r) => {\n      rows.push([r.label + (r.label === s.current ? ' (now)' : ''), r.avgPct.toFixed(2) + '%', r.winRate.toFixed(0) + '%', String(r.count)])\n    })\n    bar.table('season', 'top_right', rows)\n    return {}\n  },\n})\n"
+  },
+  {
+   "id": "capability-candles",
+   "category": "candles",
+   "grade": "AUTHORED",
+   "asks": [
+    "mark hammers and bullish engulfing candles",
+    "label candlestick reversal patterns on the chart"
+   ],
+   "source": "indicator({\n  name: 'Candlestick reversal patterns',\n  pane: 'price',\n  inputs: {\n    show: { type: 'choice', default: 'both', options: ['both', 'bullish', 'bearish'], label: 'Patterns shown' },\n    names: { type: 'bool', default: true, label: 'Name each pattern' },\n    keep: { type: 'int', default: 40, min: 1, max: 200, label: 'Names kept on the chart' },\n    bullCol: { type: 'color', default: '#26a69a', label: 'Bullish colour' },\n    bearCol: { type: 'color', default: '#ef5350', label: 'Bearish colour' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    bull: { type: 'marker', label: 'Bullish reversal', position: 'below', shape: 'triangleUp', color: '#26a69a', barColor: true },\n    bear: { type: 'marker', label: 'Bearish reversal', position: 'above', shape: 'triangleDown', color: '#ef5350', barColor: true },\n  },\n  compute(bar) {\n    const i = bar.input, c = bar.ta.candles()\n    const hit = c.kind === 'reversal' && (c.bias === 'bullish' || c.bias === 'bearish') && (i.show === 'both' || i.show === c.bias)\n    const up = hit && c.bias === 'bullish'\n    if (hit && i.names) {\n      bar.state.n = (bar.state.n || 0) + 1\n      bar.label('c' + (bar.state.n % i.keep), bar.index, up ? bar.low : bar.high, c.label,\n        { style: up ? 'up' : 'down', color: up ? i.bullCol : i.bearCol, textColor: '#ffffff', size: 'small' })\n    }\n    return {\n      bull: up ? { value: true, color: i.bullCol } : false,\n      bear: hit && !up ? { value: true, color: i.bearCol } : false,\n    }\n  },\n})\n"
   }
  ]
 }
