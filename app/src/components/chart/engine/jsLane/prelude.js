@@ -1358,6 +1358,49 @@ var __lib = (function () {
     });
     return r ? copy(r) : { trend: 0, bos: false, choch: false, broke: null, swingHigh: null, swingLow: null };
   }
+  // ── (2026-12-16, JS capability: market structure) ORDER BLOCKS (supply and demand zones): when a CLOSE breaks the latest
+  // confirmed swing high (the rule bar.ta.structure reads), the bullish block is the bar with the lowest low between that
+  // swing and the break: the last base before the move, a demand zone from its low to its high. A break of a swing low
+  // makes a bearish block (a supply zone) of the bar with the highest high. A block is open until a close goes through
+  // its far side (under a bullish block's bottom, over a bearish block's top); 'touched' once a later bar trades back
+  // into it. Returns { created: the block made on THIS bar or null, open: [the open blocks, newest first] }; a block is
+  // { side: 'bull' | 'bear', top, bottom, bar, touched }.
+  function orderBlocks(left, right, keep) {
+    left = whole(left === undefined ? 5 : left, "orderBlocks", 1); right = whole(right === undefined ? left : right, "orderBlocks", 1);
+    keep = whole(keep === undefined ? 10 : keep, "orderBlocks", 1);
+    var r = walk("__ob|" + left + "|" + right + "|" + keep, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
+      var j = t - right, created = null;
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        if (ph !== null) st.hi = { price: ph, bar: j, used: false };
+        if (pl !== null) st.lo = { price: pl, bar: j, used: false };
+      }
+      var c = __at("close", t), h = __at("high", t), l = __at("low", t);
+      if (c === null || h === null || l === null) return { created: null, open: st.open.slice() };
+      st.open = st.open.filter(function (b) { return b.side === "bull" ? c >= b.bottom : c <= b.top; });
+      for (var k = 0; k < st.open.length; k++) {
+        var b = st.open[k];
+        if (!b.touched && (b.side === "bull" ? l <= b.top : h >= b.bottom)) st.open[k] = { side: b.side, top: b.top, bottom: b.bottom, bar: b.bar, touched: true };
+      }
+      var up = st.hi && !st.hi.used && c > st.hi.price, dn = !up && st.lo && !st.lo.used && c < st.lo.price;
+      if (up || dn) {
+        var sw = up ? st.hi : st.lo, at = -1, ext = null;
+        sw.used = true;
+        for (var q = sw.bar; q < t; q++) {
+          var x = __at(up ? "low" : "high", q);
+          if (x !== null && (ext === null || (up ? x <= ext : x >= ext))) { ext = x; at = q; }
+        }
+        var bh = at < 0 ? null : __at("high", at), bl = at < 0 ? null : __at("low", at);
+        if (bh !== null && bl !== null) {
+          created = { side: up ? "bull" : "bear", top: bh, bottom: bl, bar: at, touched: false };
+          st.open.unshift(created); if (st.open.length > keep) st.open.length = keep;
+        }
+      }
+      return { created: created, open: st.open.slice() };
+    });
+    if (!r) return { created: null, open: [] };
+    return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
   // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
   // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
   // [{ index, price, isHigh }], at most 'keep'
@@ -1906,7 +1949,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -2159,7 +2202,7 @@ function __run(IN) {
   // colour computed with it move too (an Ichimoku cloud's green and red ran 25 bars out of step with its spans)
   for (var kf = 0; kf < keys.length; kf++) {
     if (typeOf[keys[kf]] !== "fill") continue;
-    var offF = (__def.outputs[__def.outputs[keys[kf]].between[0]] || {}).offset;
+    var offF = (__def.outputs[(__def.outputs[keys[kf]].between || [])[0]] || {}).offset;
     if (typeof offF !== "number" || offF <= 0) continue;
     var parts = [keys[kf], keys[kf] + "__color"];
     for (var pf = 0; pf < parts.length; pf++) {
