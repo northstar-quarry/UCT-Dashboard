@@ -2155,6 +2155,20 @@ function __run(IN) {
       out[cname] = moved;
     }
   }
+  // (2026-12-16, K027) A FILL RIDES ITS FIRST EDGE: where that line's column moved N bars later, the band's own edge and the
+  // colour computed with it move too (an Ichimoku cloud's green and red ran 25 bars out of step with its spans)
+  for (var kf = 0; kf < keys.length; kf++) {
+    if (typeOf[keys[kf]] !== "fill") continue;
+    var offF = (__def.outputs[__def.outputs[keys[kf]].between[0]] || {}).offset;
+    if (typeof offF !== "number" || offF <= 0) continue;
+    var parts = [keys[kf], keys[kf] + "__color"];
+    for (var pf = 0; pf < parts.length; pf++) {
+      var srcF = out[parts[pf]]; if (!srcF) continue;
+      var movedF = new Array(n);
+      for (var qf = 0; qf < n; qf++) movedF[qf] = qf - offF >= 0 ? srcF[qf - offF] : null;
+      out[parts[pf]] = movedF;
+    }
+  }
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
