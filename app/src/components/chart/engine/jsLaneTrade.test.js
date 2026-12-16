@@ -68,3 +68,16 @@ describe('bar.trade fills by rules a member can trust', () => {
     expect(refusal(SRC.replace("t.enter('long', { stop: 95, target: 110 })", "t.enter('buy')"))).toBe('script:object')
   })
 })
+
+describe('the equity curve', () => {
+  it('⭐ starts at 100, compounds each closed trade and marks the open one at the close', () => {
+    const r = runScript(Q, SRC.replace("outputs: { pct:", "outputs: { eq: { type: 'value' }, pct:").replace("return { pct:", "return { eq: t.equity, pct:"), { bars: BARS })
+    const eq = col(r, 'eq')
+    expect(eq[0]).toBe(100); expect(eq[1]).toBe(100)                           // entered at this close: nothing made yet
+    expect(eq[2]).toBe(102)                                                    // open long from 100, close 102
+    expect(eq[3]).toBe(95)                                                     // stopped at 95: -5%
+    expect(eq[5]).toBe(Math.round(95 * 1.07 * 1e6) / 1e6)                      // +7% at the open through the target
+    expect(eq[7]).toBe(Math.round(95 * 1.07 * 0.95 * 1e6) / 1e6)               // the short's stop: -5%
+    expect(eq.at(-1)).toBe(Math.round(95 * 1.07 * 0.95 * 1.03 * 0.99 * 1e6) / 1e6)
+  })
+})

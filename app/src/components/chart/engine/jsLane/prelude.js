@@ -1515,11 +1515,11 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
   function close(px, reason) {
     var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = pctOf(t, px);
-    st.closed.push(t); st.last = t; st.open = null;
+    st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
   }
   function step() {
     st.last = null;
@@ -1572,6 +1572,12 @@ var __trades = (function () {
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
+  Object.defineProperty(api, "equity", { get: function () {
+    var eq = st.eq, c = st.open ? __at("close", __i) : null;
+    if (c !== null) eq *= 1 + pctOf(st.open, c) / 100;
+    return 100 * eq;
+  }, enumerable: true });
   return { reset: reset, step: step, api: api };
 })();
 function __run(IN) {
