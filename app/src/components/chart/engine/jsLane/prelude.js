@@ -2087,7 +2087,9 @@ var __trades = (function () {
       return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
                totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
                avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
-               avgBars: n ? held / n : null };
+               avgBars: n ? held / n : null,
+               // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
+               equity: api.equity };
     }
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });

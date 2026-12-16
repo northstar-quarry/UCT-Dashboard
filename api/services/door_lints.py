@@ -284,6 +284,10 @@ def inert_settings(lane: str, source: Any) -> List[str]:
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
             # (2026-12-11, lane U) a guide line drawn AT a setting (`price: 'hi'` on an hline) reads it: the chart moves it
             unpacked |= set(re.findall(r"\bprice\s*:\s*['\"](\w+)['\"]", rest))
+            # ⭐⭐ (2026-12-16, capability K027: an Ichimoku's "Cloud displacement" was called a setting that "changes nothing"
+            # on both turns, and the repair turn was spent on it) an output SHIFTED by a setting (`offset: 'ahead'`,
+            # `offset: '-behind'`) reads it: the chart moves the line when the setting changes
+            unpacked |= set(re.findall(r"\boffset\s*:\s*['\"]-?(\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
             if (re.search(rf"\b(?:{own})\s*\[\s*[^'\"\s]", rest)
                     or re.search(rf"[(,]\s*(?:{bar}\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:{bar}\s*\.\s*)?(?:{own})\b",

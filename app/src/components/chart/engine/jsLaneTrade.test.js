@@ -93,6 +93,12 @@ describe('bar.trade fills by rules a member can trust', () => {
 })
 
 describe('the equity curve', () => {
+  // (2026-12-16, capability K031) the natural read: the stats object carries the curve too
+  it('stats().equity is the same curve', () => {
+    const r = runScript(Q, SRC.replace("outputs: { pct:", "outputs: { eq: { type: 'value' }, se: { type: 'value' }, pct:").replace("return { pct:", "return { eq: t.equity, se: t.stats().equity, pct:"), { bars: BARS })
+    expect(col(r, 'se')).toEqual(col(r, 'eq'))
+    expect(col(r, 'se').some((v) => v !== 100 && v !== null)).toBe(true)
+  })
   it('⭐ starts at 100, compounds each closed trade and marks the open one at the close', () => {
     const r = runScript(Q, SRC.replace("outputs: { pct:", "outputs: { eq: { type: 'value' }, pct:").replace("return { pct:", "return { eq: t.equity, pct:"), { bars: BARS })
     const eq = col(r, 'eq')

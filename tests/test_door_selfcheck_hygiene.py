@@ -295,3 +295,19 @@ def test_a_rectangle_drawn_as_a_closed_polyline_is_a_box_the_reply_may_name():
     said = "A pale blue rectangle is drawn around the last 30 bars' high and low."
     assert rc.drawn_claims(said, frozenset({"polyline"}), drawn) == []
     assert [c["kind"] for c in rc.drawn_claims(said, frozenset({"line"}), {"box": 0})] == ["box"]     # control: no shape, still cut
+
+
+def test_a_setting_that_shifts_an_output_is_not_called_inert():
+    """(2026-12-16, capability K027) `offset: 'ahead'` reads the setting: the chart moves the line when it changes. The
+    member was told twice that "Cloud displacement" changes nothing, and the repair turn was spent on it."""
+    from api.services import door_lints
+    src = """indicator({
+  inputs: {
+    ahead: { type: 'int', default: 25, label: 'Cloud displacement' },
+    behind: { type: 'int', default: 25, label: 'Lagging displacement' },
+    dead: { type: 'int', default: 3 },
+  },
+  outputs: { a: { type: 'line', offset: 'ahead' }, lag: { type: 'line', offset: '-behind' } },
+  compute(bar) { return { a: bar.close, lag: bar.close } },
+})"""
+    assert door_lints.inert_settings("js", src) == ["dead"]
