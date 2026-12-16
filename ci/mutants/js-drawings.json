@@ -6,10 +6,10 @@
    "id": "JD1",
    "mutant": "a drawing may be placed after the bar being computed (look-ahead)",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "  if (x > __i) __refuse(\"script:object-future\",",
+   "from": "  if (x > __i + ahead) __refuse(\"script:object-future\",",
    "to": "  if (false) __refuse(\"script:object-future\",",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
-   "expectRed": "after the bar being computed"
+   "expectRed": "past the bound it is refused by name"
   },
   {
    "id": "JD2",
