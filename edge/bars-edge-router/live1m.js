@@ -4,6 +4,9 @@
  *   /api/hist/live1m/v1/<YYYY-MM-DD>/head.json    newest frame published, newest inside today.bin
  *   /api/hist/live1m/v1/<YYYY-MM-DD>/<HHMM>.bin   one minute: every symbol's closed 1m bar
  *   /api/hist/live1m/v1/<YYYY-MM-DD>/today.bin    every frame of the day so far
+ *   /api/hist/live1m/v1/<YYYY-MM-DD>/<HHMM>.early.bin   (2026-12-15) the bars of that minute that arrived by the
+ *                                                  publisher's `early_ms`, before its frame: written once, served and
+ *                                                  kept exactly like a minute file (minute_frame_publisher.py header)
  *
  * stream-ingest publishes them (api/services/minute_frame_publisher.py, format in
  * api/services/minute_frames.py) to the R2 bucket bound here as `LIVE1M`, under
@@ -49,7 +52,7 @@ export const HEAD_EDGE_TTL = 2;
 export const TODAY_EDGE_TTL = 60;
 
 const DATE_RE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const HHMM_RE = /^([01]\d|2[0-3])([0-5]\d)\.bin$/;
+const HHMM_RE = /^([01]\d|2[0-3])([0-5]\d)(\.early)?\.bin$/;
 
 /** What a live1m path names, or null. Nothing from the URL reaches the bucket except through
  *  these patterns. Minute files exist only for 04:00-19:59 ET. */

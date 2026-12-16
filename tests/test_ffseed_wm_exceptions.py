@@ -16,6 +16,10 @@ bars a device cannot build from its daily, published beside the seed build.
   E9 the nightly path: no full W / M packs; the step is a pass's last work, after the build's marker, with the published
      build's D packs (ext's too), once a build, and tried again until it is done
   E10 a ticker with a recent split: only where both stores agree; no split list, no packs
+  E11 a series that ENDED before the as-of session (halted, acquired, thin): its STORED W / M are what /api/bars answers
+      (`_get_bars_inner` itself, field by field), and daily + exceptions is that answer for EVERY period through its last
+      session, the ticker marked `ended`; its rows only when the serve path would correct none; never the delisted branch;
+      a worker daily that moved, or a served row after the end, is not proven; trading again drops the mark
 All data synthetic.
 """
 import json
@@ -28,6 +32,7 @@ import pytest
 from api.services import bars_fetch as bf, bars_sqlite as bs, data_sync, ffseed, ffseed_format as fmt
 from api.services import ffseed_wm_exceptions as wx, wm_served
 from tests.test_ffseed_wm import WED, WED_YMD, _sessions_through, _resample, store  # noqa: F401 -- fixture
+from tests.test_bars_wm_from_live_daily import clock  # noqa: F401 -- fixture
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / "app" / "src" / "data" / "deviceStore" / "__fixtures__" / "wm_from_daily.json"
@@ -57,8 +62,15 @@ def _seed(sym, daily=None, spoil=None, stored_from=None):
     return daily
 
 
+def _quiet(sym):
+    """The post-close pass's QUIET proof (ffseed_intraday.quiet_day): the day of a symbol's last trade, when its daily ends
+    before the session (the D pack holds a series that ENDED only on that proof, as in production)."""
+    last = bs.get_last_ts(sym, "D")
+    return date(last // 10000, last // 100 % 100, last % 100) if last and last < WED_YMD else None
+
+
 def _pack(syms):
-    data, _s = ffseed.build_tf("D", list(syms), WED, BUILD, comp="raw")
+    data, _s = ffseed.build_tf("D", list(syms), WED, BUILD, comp="raw", quiet=_quiet)
     return data
 
 
@@ -178,13 +190,34 @@ def test_E3_a_ticker_that_cannot_be_proven_is_in_no_pack(r2, monkeypatch):
     assert wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset())["W"][1]["tickers"] == 0
 
 
+def test_E3b_a_ticker_whose_every_week_differs_ships_them_all(r2):
+    """(2026-12-15) PAA / TRMD / GBCI: in the M pack, in no W pack (build 20261215T0754Z; 218 of the main D pack's 3,579
+    tickers so). Their served weeks differ from the daily's in more than the 400 the cap allowed (`too-many`, W 526 against
+    M 18 on build 20261212T2131Z), and every W chart of theirs was read from the server. The cap was a size choice: daily +
+    the bars shipped is the server's answer however many they are."""
+    whole = _daily(2300)
+    _seed("MANY", daily=whole, spoil=lambda tf, i, p: p.update(v=p["v"] + 3))
+    packs = _run(r2, ["MANY"])
+    assert packs is not None
+    now_in = bf._wm_key_of("W", WED_YMD)
+    done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
+    want = done(_served("MANY", "W"))
+    built = done(_rows(_resample("W", fmt.read_served(_pack(["MANY"]), "MANY"))))
+    assert len(want) > 400 and sum(built.get(t) != r for t, r in want.items()) > 400, "NON-VACUITY: past the old cap"
+    assert "MANY" in packs["W"][1]["symbols"]
+    assert len(fmt.read_served(packs["W"][0], "MANY")) > 400
+    assert done(_device("MANY", "W", packs)) == want, "the device's weeks are the server's, bar for bar"
+
+
 def test_E3_bars_api_publishes_only_settled_rows(r2, monkeypatch):
     """A daily behind the session, and a history that moved under the read: not published."""
     _seed("AAA")
     _seed("LATE", daily=_daily(130, WED - timedelta(days=1)))
     _export(["AAA", "LATE"])
     tr = fmt.read_trailer(r2["wm-served/W.ffs"])
-    assert list(tr["symbols"]) == ["AAA"] and tr["asof"] == WED.isoformat()
+    # (2026-12-15) a daily that ENDED before the session is published as such, marked (E11); AAA's is the session's
+    assert list(tr["symbols"]) == ["AAA", "LATE"] and tr["asof"] == WED.isoformat()
+    assert tr["ended"] == {"LATE": fmt._day_seconds((WED - timedelta(days=1)).isoformat())}
     assert wm_served.symbols(WED_YMD) == ["AAA"]
     now_in = wx._label("W", WED.isoformat())
     assert max(fmt.decode_symbol(r2["wm-served/W.ffs"], tr, "AAA")["t"]) < now_in, "completed weeks only"
@@ -397,6 +430,119 @@ def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
     assert names(_run(r2, all_)) == ["NEAR"]
     listed[0] = None
     assert _run(r2, all_) is None, "no list: no packs"
+
+
+# ── E11 a series that ENDED ─────────────────────────────────────────────────────────────────────────────────────────
+NOV04, MON = date(2026, 11, 4), date(2026, 11, 16)       # (WED's month; NOV04 an earlier week, MON the same week as WED)
+
+
+def _seed_ended(sym, last, spoil=(1, 2), recent=()):
+    """A stored daily ending `last` and its W / M as a provider left them: the periods `spoil` (old vendor values, older
+    than the serve path's corrections reach), the newest period (the one holding `last`) the vendor's (more volume than the
+    daily, so the serve-time reconcile keeps it: `_reconcile_developing_period`), and the `recent` ones
+    (completed, within the corrections' reach) frozen as a partial bar."""
+    daily = _daily(130, last)
+    bs.put_bars(sym, "D", daily, date_tf=True)
+    for tf in TFS:
+        rows = [dict(p) for p in _resample(tf, daily)]
+        for i in spoil:
+            rows[i].update(h=rows[i]["h"] + 1, l=rows[i]["l"] - 1, v=rows[i]["v"] + 7)
+        rows[-1].update(c=rows[-1]["l"], v=rows[-1]["v"] + 7)
+        for i in recent:
+            rows[i].update(h=rows[i]["o"] + 0.25, c=rows[i]["o"], v=rows[i]["v"] // 3)
+        bs.put_bars(sym, tf, rows, date_tf=True)
+    return daily
+
+
+@pytest.fixture
+def quiet_provider(monkeypatch, clock):  # noqa: F811
+    """/api/bars' revalidation finds no new bar (the series ended), on the morning after the build (Thursday 06:00 ET)."""
+    for name in ("_recent_daily_iso", "_delta_weekly", "_delta_monthly", "_delta_daily"):
+        monkeypatch.setattr(bf, name, lambda *a, **k: [])
+    clock(2026, 11, 19, 6, 0)
+
+
+def _answer(sym, tf):
+    """What /api/bars answers (`_get_bars_inner`, the serve path itself)."""
+    for p in (f"bars_{sym}_",):
+        bf.cache.delete_prefix(p)
+    return _rows(json.loads(bf._get_bars_inner(sym, tf, 600).body)["bars"])
+
+
+def test_E11_a_series_that_ended_daily_plus_exceptions_is_the_servers_answer(r2, store, quiet_provider):  # noqa: F811
+    _seed_ended("ENDW", NOV04)
+    _seed_ended("ENDS", MON)
+    _seed("AAA", spoil=_old)
+    packs = _run(r2, ["AAA", "ENDS", "ENDW"])
+    for tf in TFS:
+        tr = packs[tf][1]
+        assert tr["ended"] == {"ENDS": fmt._day_seconds(MON.isoformat()), "ENDW": fmt._day_seconds(NOV04.isoformat())}, tf
+        for sym, last in (("ENDW", NOV04), ("ENDS", MON)):
+            server = _answer(sym, tf)
+            device = _device(sym, tf, packs)
+            built = _rows(_resample(tf, fmt.read_served(_pack([sym]), sym)))
+            assert server != built, "NON-VACUITY: the stored rows are not the daily resampled"
+            assert max(server) == max(device) == max(built), "through the period of its last session"
+            assert sorted(device) == sorted(server), (sym, tf)
+            for t in server:                                 # field by field
+                assert device[t] == server[t], (sym, tf, t)
+            assert server[max(server)] != built[max(server)], "the period of its last session ships (it is stale)"
+    assert "AAA" not in packs["W"][1]["ended"]
+
+
+def test_E11_only_rows_the_serve_path_answers_unchanged_and_nothing_is_written(r2, store):  # noqa: F811
+    _seed_ended("UNSET", NOV04, recent=(-3,))               # a completed week the serve path corrects from the daily
+    _seed_ended("ENDW", NOV04)
+    before = list(bs._conn().iterdump())
+    st = _export(["ENDW", "UNSET"])
+    assert st["why"].get("ended-unsettled") == 2 and st["ended"] == 2
+    assert list(fmt.read_trailer(r2["wm-served/W.ffs"])["symbols"]) == ["ENDW"]
+    assert list(bs._conn().iterdump()) == before and store == [], "no write, no background job"
+
+
+def test_E11_never_a_ticker_the_delisted_branch_answers(r2, store, monkeypatch):  # noqa: F811
+    from api.routers import bars as router
+    _seed_ended("DEAD", NOV04)
+    _seed_ended("ENDW", NOV04)
+    real = router.serve_family
+    monkeypatch.setattr(router, "serve_family", lambda t, **k: ("delisted", t) if t == "DEAD" else real(t, **k))
+    _export(["DEAD", "ENDW"])
+    tr = fmt.read_trailer(r2["wm-served/W.ffs"])
+    assert list(tr["symbols"]) == ["ENDW"] and tr["ended"] == {"ENDW": fmt._day_seconds(NOV04.isoformat())}
+
+
+def test_E11_a_worker_daily_that_moved_or_a_served_row_after_the_end_is_not_proven(r2, store):  # noqa: F811
+    _seed_ended("MOVED", NOV04)
+    _seed_ended("AHEAD", NOV04)
+    _export(["AHEAD", "MOVED"])
+    tails = wx._tails(lambda tf: r2[wm_served.KEY.format(tf=tf)], WED.isoformat())
+    # after bars-api published: the worker's daily of MOVED holds one more session; bars-api's AHEAD a later period
+    bs.put_bars("MOVED", "D", [{"t": "2026-11-05", "o": 1, "h": 2, "l": 1, "c": 2, "v": 3}], date_tf=True)
+    dpack = _pack(["AHEAD", "MOVED"])
+    got = wx.build(_manifest(), lambda: iter([dpack]), tails, frozenset())
+    assert got["W"][1]["why"] == {"ok": 1, "ended-moved": 1}
+    for tf in TFS:
+        blob, ttr = tails[tf]
+        cols = fmt.decode_symbol_fast(blob, ttr, "AHEAD")
+        later = dict(cols, t=np.append(cols["t"][:-1], wx._label(tf, "2026-12-02")))   # (a period after its end's)
+        rows, why = wx.exceptions("AHEAD", tf, fmt.decode_symbol_fast(dpack, fmt.read_trailer(dpack), "AHEAD"), later,
+                                  wx._label(tf, WED.isoformat()), ended=fmt._day_seconds(NOV04.isoformat()))
+        assert (rows, why) == (None, "ended-ahead"), tf
+        assert wx.exceptions("AHEAD", tf, fmt.decode_symbol_fast(dpack, fmt.read_trailer(dpack), "AHEAD"), cols,
+                             wx._label(tf, WED.isoformat()), ended=fmt._day_seconds(NOV04.isoformat()))[1] == "ok", "CONTROL"
+
+
+def test_E11_trading_again_drops_the_mark_at_the_next_build(r2, store):  # noqa: F811
+    _seed_ended("RSME", MON)
+    packs = _run(r2, ["RSME"])
+    assert packs["W"][1]["ended"] == {"RSME": fmt._day_seconds(MON.isoformat())}
+    for d in (date(2026, 11, 17), WED):                     # it printed again, through the session
+        bs.put_bars("RSME", "D", [{"t": d.isoformat(), "o": 133, "h": 134, "l": 132, "c": 133.5, "v": 900}], date_tf=True)
+    again = _run(r2, ["RSME"])
+    assert again is not None
+    for tf in TFS:
+        assert "ended" not in fmt.read_trailer(r2[wm_served.KEY.format(tf=tf)]), tf
+        assert "ended" not in again[tf][1] and "RSME" in again[tf][1]["symbols"], tf
 
 
 def test_numpy_floats_are_the_packs_own():

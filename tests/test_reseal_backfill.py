@@ -13,6 +13,7 @@ from datetime import datetime
 
 import pytest
 
+from api.services import bars_fetch
 from api.services import bars_live_store as bls
 from api.services import reseal_backfill as rb
 from tests.test_bars_live_settle import _ET, _rows, _ts, env  # noqa: F401
@@ -413,7 +414,10 @@ def _tier(sq, sym, tf):
 
 
 def _key(b):
-    return (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"]))
+    """A bar as the store holds it: (#5214) every price at the store's grain (`bars_fetch._px`), so an expected row
+    built by float arithmetic (10.0 + 0.06 = 10.059999...) compares with the stored 10.06."""
+    px = bars_fetch._px
+    return (px(b["o"]), px(b["h"]), px(b["l"]), px(b["c"]), int(b["v"]))
 
 
 @pytest.fixture

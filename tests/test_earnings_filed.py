@@ -124,7 +124,10 @@ def test_a_page_hears_of_it_until_the_table_has_caught_up(store):
     fd.tick(fetch=store["fetch"], tickers=lambda: {"0000006207": ["AXR"]})
     assert fd.waiting(lambda s: 0) == {"AXR": {"at": store["at"], "url": RELEASE}}
     assert fd.waiting(lambda s: store["at"] + 5) == {}        # rebuilt on the report after the filing
-    assert fd.waiting(lambda s: store["at"] - 5) != {}        # rebuilt before it: still waiting
+    assert fd.waiting(lambda s: store["at"] - 7200) != {}     # rebuilt hours before it: still waiting
+    # ORCL, 2026-12-14: the vendor had its quarter at 16:07, the SEC accepted its 8-K at 16:15, and pages
+    # still said results were out and the table updating 15 hours later.
+    assert fd.waiting(lambda s: store["at"] - 480) == {}
 
 
 def test_the_board_shows_when_the_sec_had_it(store):

@@ -331,7 +331,7 @@
     {
       "limit": "1200/minute",
       "method": "GET",
-      "params": "{ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0",
+      "params": "{ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0, rth_rows=0",
       "path": "/api/bars/{ticker}",
       "rate_limit_family": "market-data",
       "tier": "member"
@@ -365,6 +365,14 @@
       "method": "GET",
       "params": "{date}",
       "path": "/api/barspack/{date}/hot",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "{date}",
+      "path": "/api/barspack/{date}/spark",
       "rate_limit_family": "market-data",
       "tier": "member"
     },
@@ -419,8 +427,48 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/breadth-monitor/custom/daily",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/breadth-monitor/custom/sources",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{mid}",
+      "path": "/api/breadth-monitor/custom/{mid}/breakdown",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{mid}, {date}",
+      "path": "/api/breadth-monitor/custom/{mid}/drill/{date}",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "{mid}, limit=400",
       "path": "/api/breadth-monitor/custom/{mid}/path",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{mid}, name (required)",
+      "path": "/api/breadth-monitor/custom/{mid}/stocks",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
     },
@@ -787,6 +835,30 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "tickers (required)",
+      "path": "/api/chart-iq/daily/cells",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "lines=5, tickers",
+      "path": "/api/chart-iq/daily/overnight",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "risk=1.0, max_atr=0.5, kinds, mine=False, limit=60",
+      "path": "/api/chart-iq/daily/setups",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "since=0.0, limit=5000",
       "path": "/api/chart-iq/feedback/export",
       "rate_limit_family": "screener",
@@ -803,7 +875,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{sym}, date",
+      "params": "{sym}, date, engine, style",
       "path": "/api/chart-iq/{sym}",
       "rate_limit_family": "screener",
       "tier": "paid"
@@ -1195,6 +1267,14 @@
     {
       "limit": "1200/minute",
       "method": "GET",
+      "params": "period=1M, topSectors=12, topSubsectors=6",
+      "path": "/api/darkpool/sector-flows",
+      "rate_limit_family": "options-flow",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
       "params": "",
       "path": "/api/darkpool/stats",
       "rate_limit_family": "options-flow",
@@ -1447,6 +1527,30 @@
       "path": "/api/earnings/transcript/{ticker}",
       "rate_limit_family": "research",
       "tier": "paid"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "since=0",
+      "path": "/api/earningspack/changed",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/earningspack/manifest",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "{version}, {idx}",
+      "path": "/api/earningspack/{version}/{idx}",
+      "rate_limit_family": "market-data",
+      "tier": "member"
     },
     {
       "limit": "600/minute",
@@ -2405,6 +2509,14 @@
       "method": "GET",
       "params": "limit=500",
       "path": "/api/j2/community/trades",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/j2/data-version",
       "rate_limit_family": "member-workspace",
       "tier": "member"
     },
@@ -3985,6 +4097,14 @@
       "tier": "paid"
     },
     {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "sym (required), cp (required), strike (required), exp (required), on_or_before (required)",
+      "path": "/api/oi-snapshot/lookup-asof",
+      "rate_limit_family": "options-flow",
+      "tier": "paid"
+    },
+    {
       "limit": "600/minute",
       "method": "GET",
       "params": "",
@@ -4374,6 +4494,22 @@
       "params": "account_id, account_size",
       "path": "/api/portfolio/heat",
       "rate_limit_family": "member-workspace",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/positioning/overview",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "keys, range=5y",
+      "path": "/api/positioning/series",
+      "rate_limit_family": "market-analytics",
       "tier": "paid"
     },
     {
@@ -6092,6 +6228,22 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/user-definitions/scans",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{job_id}",
+      "path": "/api/user-definitions/scans/run/{job_id}",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/user-definitions/script-lane",
       "rate_limit_family": "screener",
       "tier": "paid"
@@ -6626,8 +6778,7 @@
     }
   ],
   "excluded_no_rate_family": [
-    "/api/positioning/overview",
-    "/api/positioning/series"
+    "/api/overnight-bars/{ticker}"
   ],
   "personal_token": [
     {

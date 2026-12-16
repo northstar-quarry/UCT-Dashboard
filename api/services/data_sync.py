@@ -663,6 +663,34 @@ ADOPT_CONVERGE_ROUNDS = int(os.environ.get("BARS_ADOPT_CONVERGE_ROUNDS", "8"))
 ADOPT_LOCKED_PAIRS_TARGET = int(os.environ.get("BARS_ADOPT_LOCKED_PAIRS_TARGET", "1500"))
 
 
+#: ⛔ THE OPEN IS THE MEMBERS' (2026-12-14). bars-api production: a 20-minute R2 delta merge started 09:25:18 ET and ran to
+#: 09:30:03 ET, holding the store's SQLite write lock 125 s in all (longest chunk 10.7 s), and the live pushes of the
+#: open then took 2.6-5.5 s (`begin` waited up to 4.9 s for the merge's transaction). The pull's merge never starts in
+#: OPEN_HOLD_START-OPEN_HOLD_END ET on a trading day: it waits for the hold to end (`open_hold_s`). The merge only carries
+#: the worker's backfilled history (live bars come from the live store), so 35 minutes later costs nothing a member sees.
+OPEN_HOLD_START = _dt.time(9, 0)
+OPEN_HOLD_END = _dt.time(9, 35)
+
+
+def open_hold_s(now: Optional[_dt.datetime] = None) -> float:
+    """Seconds until OPEN_HOLD_END ET when `now` is inside the open hold of a trading day, else 0. Kill switch:
+    DATA_SYNC_OPEN_HOLD=0."""
+    if os.environ.get("DATA_SYNC_OPEN_HOLD", "1") == "0":
+        return 0.0
+    et = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(_ET)
+    try:
+        from api.services import session_calendar
+        if not session_calendar.is_trading_day(et.date()):
+            return 0.0
+    except Exception:  # noqa: BLE001 - a calendar failure: weekdays
+        if et.weekday() >= 5:
+            return 0.0
+    if not (OPEN_HOLD_START <= et.time() < OPEN_HOLD_END):
+        return 0.0
+    end = et.replace(hour=OPEN_HOLD_END.hour, minute=OPEN_HOLD_END.minute, second=0, microsecond=0)
+    return max(0.0, (end - et).total_seconds())
+
+
 def in_quiet_window(now: Optional[_dt.datetime] = None) -> bool:
     """True overnight ET (20:15 -> 03:45, Mon-Fri) and all weekend: no live store, no
     session -- the only time a store adoption may run."""

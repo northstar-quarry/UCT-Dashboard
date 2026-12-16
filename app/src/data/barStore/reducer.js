@@ -1035,6 +1035,29 @@ export function answerReplacesHistory(state, p, action = null) {
   return inAdj != null && verdict === 'unknown' && !proven && unproven.some((b) => b.t < oldest) ? 'basis' : null
 }
 
+/**
+ * ⛔ (2026-12-14) MAY A `since=` DELTA ASKED BESIDE A FULL READ BE APPLIED WITHOUT VOIDING THAT READ (network `_besideDelta`)?
+ * A delta this entry refuses (restored seals it cannot prove, another cache_key / basis / history_rev, rows rescaled under
+ * the held local ones) bumps the entry's generation, and the full read already in flight, asked under the old one, is then
+ * dropped as late: the new history would cost a SECOND full read. So a beside delta lands only when it names the held
+ * identity exactly (a contract answer, the same cache_key and history_rev, no other basis, no newer history pending) and
+ * rescales no held local row; otherwise it is not applied, and the full read in flight brings the new history as before.
+ * Pure.
+ */
+export function besideDeltaFits(state, p) {
+  if (!state || !p || !Array.isArray(p.bars) || !_hasContract(p)) return false
+  const inCk = p.cache_key ?? null
+  const inHist = numOrNull(p.history_rev)
+  if (inCk == null || inHist == null || inCk !== state.cacheKey || inHist !== state.historyRev) return false
+  if (state.pendingHistoryRev != null || state.needsFull) return false
+  const inAdj = _stampOf(p)
+  if (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis) return false
+  const local = state.bars.filter((b) => b.src === 'local')
+  if (!local.length || !p.bars.length) return true
+  const rows = ingestRows(p.bars, answerFrame(state, p), { rev: numOrNull(p.series_rev), fin: false, src: 'rest' })
+  return !rows.length || _judgeLocal(local, rows, inAdj).verdict !== 'changed'
+}
+
 /** The server's MUTABLE window (api/services/bars_fetch.py `_DELTA_HEAL_WINDOW_SECONDS`, 8 h; network.js
  *  `MUTABLE_WINDOW_S`, equal by a rail): rows a copy holds inside it are never trusted, its `since` poll re-reads them. */
 export const KEEP_WINDOW_S = 8 * 3600
@@ -1410,8 +1433,15 @@ function applyRest(state, action, ctx, kind) {
     // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
     // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
     // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
+    // ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, held for the lake's join)
+    // ...EXCEPT THE STATEMENT ALREADY HELD (a device copy's pack `series_from`, a saved copy's, an earlier answer's): a full
+    // answer that states NOTHING is no claim (bars `_stamp_series_from`: stamped only where a deep fetch is recorded, which a
+    // cold name's first page never runs), not a claim against it, and where the series starts does not move. So it stays,
+    // and the proof is read as always against the rows held (prefetch holdsWholeSeries: they still reach it). A `filling`
+    // answer (the server is still fetching) clears it; a full answer stating another oldest row replaces it.
     wholeFrom: kind === 'full'
-      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
+      ? (!isIntradayTf(state.tf) || p.filling === true ? null
+        : finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : state.wholeFrom)
       : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent

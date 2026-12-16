@@ -600,12 +600,16 @@ export function chartThemeToAppTheme(chartId) {
   if (chartId === 'obsidian') return 'oled'
   if (chartId === 'light') return 'light'
   const appId = _CHART_TO_APP_THEME[chartId] || chartId
+  // EVERY app theme of that name is its twin, the ones built from a chart theme (Electric, Ember…)
+  // too: owner 2026-12-14, "make them act just like Slate" (charts and widgets alike).
   return APP_THEME_BY_ID[appId] ? 'uct:' + appId : null
 }
 
-// Given a CHART theme object, if its id mirrors an app theme, return a clone whose
-// canvas (`bg`) is that app theme's SURFACE tone (solid — a lifted card). Chart themes
-// with no app twin pass through unchanged (they keep their own designed background).
+// Given a CHART theme object, if its id mirrors an app theme, return a clone whose canvas (`bg`) is
+// that app theme's SURFACE tone (solid — a lifted card): the very --bg-surface the site's rail and
+// panels paint, under the same --border, so a chart or widget themed like the app matches the site.
+// Chart themes with no app twin pass through unchanged (they keep their own designed background).
+// appThemes.widgetParity.test.js holds this for every app ⇄ widget pair.
 export function themeWithAppSurface(theme) {
   if (!theme || !theme.id) return theme
   const app = chartThemeToAppTheme(theme.id)

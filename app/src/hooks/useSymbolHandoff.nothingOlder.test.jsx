@@ -14,12 +14,16 @@
 //   R2 (red first) covering the view, only the session's opening bar missing (`behind:open`): shown at the bound
 //   R3 CONTROL a refusal that may mean wrong or missing rows (a re-read due, a gap, a proof short, a name printing): held
 //   R4 CONTROL not this page's answer · R5 CONTROL not reported: held
+// (2026-12-14, the live-market sweep of 12-14: 6 `released:short` switches, p50 1,114 ms) ...and not even the bound once the prepare's
+// older window came back EMPTY (prefetch.olderWindowEmpty): nothing older is on its way
+//   R6 (red first) reported, short, its older window empty: shown at once, not at the bound
+//   R7 CONTROL the same rule refuses (a re-read due, not this page's answer) or not reported: held as before
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, wake: null, next: null, asks: [], ask: async () => {} }
+const st = { prepared: null, older: false, olderEmpty: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, wake: null, next: null, asks: [], ask: async () => {} }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.shows,
   lakePending: () => false,
@@ -28,6 +32,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   holdsWholeSeries: () => false,
   viewDrawsNone: () => false,
   nothingOlder: () => st.older,
+  olderWindowEmpty: () => st.olderEmpty,
   devicePaints: () => false,
   deviceVerdict: () => ({ paints: false, reason: 'held:rest', held: 'rest' }),
   prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
@@ -46,7 +51,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 }))
 import useSymbolHandoff, { __resetGroupRoundsForTests } from './useSymbolHandoff'
 
-beforeEach(() => { Object.assign(st, { prepared: null, older: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, older: false, olderEmpty: false, shows: true, rows: 4, newest: false, answered: true, why: undefined, next: null, asks: [], ask: async () => {} }); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 const switchTo = (to) => {
   const h = renderHook(({ s }) => useSymbolHandoff(s, '1'), { initialProps: { s: 'A' } })
@@ -281,5 +286,20 @@ describe('(2026-12-14) a reported prepare holds a short or opening copy at most 
     const { result } = switchTo('DIRT')
     await wait(HANDOFF_HANG_MS - 200)
     expect(result.current).toBe('A')
+  })
+  it('R6 short of the view, its older window came back empty: shown at once, not at the bound', async () => {
+    rep({ olderEmpty: true })
+    const { result } = switchTo('GEMQ')
+    await wait(20)
+    expect(result.current, 'waited out REPORTED_HOLD_MAX_MS for the same rows').toBe('GEMQ')
+  })
+  it('R7 CONTROL the older window empty, but the rule refuses or the prepare has not reported: held as before', async () => {
+    for (const over of [{ why: 'reread' }, { answered: false }, { prepared: null }]) {
+      rep({ olderEmpty: true, ...over })
+      const h = switchTo('GEMQ')
+      await wait(REPORTED_HOLD_MAX_MS + 200)
+      expect(h.result.current, JSON.stringify(over)).toBe('A')
+      h.unmount()
+    }
   })
 })

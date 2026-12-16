@@ -55,10 +55,10 @@ import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme 
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
 import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
 import { BoardChartsContext, boardChartCount } from './boardCharts'
-import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, themeWithAppSurface, tagAppTheme, resolveGlobalPrefSettings } from '../../components/chart/chartThemes'
+import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
-import { matchChartOn, leadChartLook, leadChartWidget, applyLookToWidgets, globalPrefWrites, pickLook } from './matchChartLook'
+import { matchChartOn, leadChartLook, leadChartWidget, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
 import MergedSeamOverlay from './MergedSeamOverlay'
 import { computeSeams } from './mergedSeams'
 import WidgetHost from './WidgetHost'
@@ -331,7 +331,8 @@ function themeNewWidgetOpts(type, opts, stored, seed) {
     if (surf) theme = { ...theme, bg: surf.bg, bgGradient: null }
   } else {
     // Seed from a layout theme set via the gallery → if it mirrors an app theme
-    // (Graphite/Slate/Carbon/Navy…), still use the app surface as the canvas.
+    // (Graphite/Slate/Carbon/Navy…, Electric/Ember…), still use the app surface as the canvas,
+    // the same rule the board apply uses (themeWithAppSurface).
     theme = themeWithAppSurface(theme)
   }
   if (stored.scope === 'widgets') return force(patchWidgetOptsWithTheme(type, opts, theme, seed))
@@ -2597,18 +2598,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // chart tabs (inside patchWidgetOptsWithTheme), and widget-tabs (wtabs).
   const applyThemeToAllWidgets = useCallback((rawTheme) => {
     if (!rawTheme) return
-    // An app-mirrored chart theme (Graphite/Slate/Carbon/Navy…) uses the app SURFACE
-    // as each widget's canvas; other chart themes keep their own designed background.
-    const theme = themeWithAppSurface(rawTheme)
+    // A theme with an app twin uses that app theme's SURFACE as each widget's canvas, so the
+    // widget's frame matches the site's, charts included, for every twin like Slate (themeWithAppSurface).
+    // No twin = the designed background.
     const seed = mergeChartSettings(prefs.chart_settings)
+    // The pref stamp below is the CURRENT app theme; a global-pref widget (Theme Tracker…) honors its
+    // pref only when the stamp is the theme it was PLACED under, so re-place those widgets under it.
+    const stamp = themeRef.current
     setLayout(prev => {
-      const widgets = prev.widgets.map(w => {
-        let nw = { ...w, opts: patchWidgetOptsWithTheme(w.type, w.opts, theme, seed) }
+      const widgets = placeGlobalPrefWidgets(prev.widgets.map(w => {
+        let nw = { ...w, opts: patchWidgetOptsWithTheme(w.type, w.opts, themeWithAppSurface(rawTheme), seed) }
         if (Array.isArray(w.wtabs)) {
-          nw.wtabs = w.wtabs.map(t => (t && t.type ? { ...t, opts: patchWidgetOptsWithTheme(t.type, t.opts, theme, seed) } : t))
+          nw.wtabs = w.wtabs.map(t => (t && t.type ? { ...t, opts: patchWidgetOptsWithTheme(t.type, t.opts, themeWithAppSurface(rawTheme), seed) } : t))
         }
         return nw
-      })
+      }), stamp)
       // Remember this as the layout's default look for EVERY new widget — stored ON THE
       // LAYOUT so it stays scoped to this board and never leaks to another.
       const next = { ...prev, widgets, layoutTheme: { id: rawTheme.id, scope: 'widgets' } }
@@ -2632,7 +2636,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       const base = parsePref(prefs?.[key], null) || {}
       // Stamp the app theme this apply was made under so it's honored on same-theme
       // widgets but a differently-themed new widget still follows its own app theme.
-      setPref(key, JSON.stringify(tagAppTheme(mapThemeToWidgetSettings(base, theme, type), themeRef.current)))
+      setPref(key, JSON.stringify(tagAppTheme(mapThemeToWidgetSettings(base, themeWithAppSurface(rawTheme), type), stamp)))
     }
   }, [scheduleSave, prefs, setPref, layout])
   applyThemeAllWidgetsRef.current = applyThemeToAllWidgets
@@ -2680,7 +2684,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const theme = matchChartLookTheme
     setLayout(prev => {
       if (!matchChartOn(prev)) return prev
-      const widgets = applyLookToWidgets(prev.widgets, theme)
+      // globalPrefWrites stamps the current app theme: re-place the following global-pref widgets under it
+      const widgets = placeGlobalPrefWidgets(applyLookToWidgets(prev.widgets, theme), themeRef.current, followsChart)
       if (widgets === prev.widgets) return prev
       const next = { ...prev, widgets }
       scheduleSave(next)

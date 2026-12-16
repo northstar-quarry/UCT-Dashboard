@@ -10,7 +10,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: true }
+const st = { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: false }
 let resolvePrepare = null
 const prepareMock = vi.fn(() => new Promise((r) => { resolvePrepare = r }))
 const heldRows = vi.fn((sym, tf, opts = {}) => (opts.answered && !st.answered ? 0 : st.rows))
@@ -40,7 +40,7 @@ import { noteMemberView } from '../components/chart/paintLog'
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: true })
+  Object.assign(st, { displayable: true, lake: true, deep: true, held: true, rows: 0, answered: false, device: true, whole: false })
   prepareMock.mockClear(); heldRows.mockClear(); resolvePrepare = null
 })
 afterEach(() => { vi.useRealTimers() })
@@ -114,8 +114,19 @@ describe('a first paint holds the rows the view will draw', () => {
   })
 
   it('short, and nothing more is coming (the lake settled, the server answered): a young listing paints what there is', async () => {
-    st.rows = 120; st.lake = false; st.answered = true
+    st.rows = 120; st.lake = false; st.answered = true; st.whole = true
     expect(flip('5').result.current).toBe('BBB')
+  })
+
+  // ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, p50 268 ms, held for the lake's
+  // load to settle) the proof needs no lake: the rows reach the series' oldest row, so a load still due brings nothing older
+  it('short, the lake still DUE, proved the whole series: paints at once (no wait on the lake)', async () => {
+    st.rows = 120; st.lake = true; st.answered = true; st.whole = true
+    expect(flip('5').result.current).toBe('BBB')
+  })
+  it('control: short, the lake still due, NOT proved: waits (the 12-09 rule)', async () => {
+    st.rows = 120; st.lake = true; st.answered = true; st.whole = false
+    expect(flip('5').result.current).toBe('AAA')
   })
 
   it('control: short with the lake settled but NOT proved the whole series still waits (more is coming)', async () => {

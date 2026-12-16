@@ -221,6 +221,102 @@ def start_hotset_persist(every_s: float = 300.0) -> None:
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-api-hotset-persist").start()
 
 
+# ── THE INTRADAY PAGE WARM (2026-12-14) ─────────────────────────────────────────────────────────────────────────────
+# ⚰️ WHY. bars-api production 2026-12-14, pre-market (08:1x-08:2x ET, ~1.5 h after an 06:37 ET deploy): 188 member reads
+# answered from the store (`sqlite`) took 0.6-3.1 s in `get_bars` alone, the 15m reads members' charts make (bars=4560,
+# 2408, 15480, 30000; an extended 60m chart reads its 15m) the most. The boot warm reads 1199 rows a tf, inside 45 s,
+# right after the deploy; by the pre-market those pages were long cold. So the 5m and 15m series of the hot set (the
+# tickers members viewed, `hot_tickers`) are read at the depths charts ask (PAGE_WARM_TFS) once after the boot warm and
+# again at PAGE_WARM_AT_ET (08:00 ET) on every trading day: the pages are in the OS page cache, which every process on
+# the volume shares, before members open charts. Bounded (PAGE_WARM_BUDGET_S) and paced: it yields between tickers and
+# waits while the store writer holds its lock, exactly as the boot pre-read. Off with BARS_API_PAGE_WARM=0.
+PAGE_WARM_ENABLED = os.environ.get("BARS_API_PAGE_WARM", "1") != "0"
+PAGE_WARM_TFS = (("15", 4560), ("5", 1199))
+PAGE_WARM_BUDGET_S = float(os.environ.get("BARS_API_PAGE_WARM_S", "120") or 120)
+PAGE_WARM_AT_ET = (8, 0)
+#: The page warm yields this long between tickers (it is never the first-paint race the boot warm runs).
+PAGE_WARM_YIELD_S = 0.02
+PAGE_STATE = {"runs": 0, "last": None}
+
+
+def page_warm(reason: str, clock=time.monotonic, sleep=time.sleep) -> dict:
+    """One paced, bounded read of the hot set's 5m/15m pages (see the block above). Never raises."""
+    out = {"reason": reason, "tickers": 0, "pairs": 0, "rows": 0, "writer_waits": 0, "stopped": None, "seconds": None}
+    t0 = clock()
+    try:
+        from api.services.bars_fetch import read_newest
+        tickers, out["source"] = hot_tickers(WARM_TICKERS)
+        deadline = t0 + PAGE_WARM_BUDGET_S
+        for i, t in enumerate(tickers):
+            if clock() >= deadline:
+                out["stopped"] = "budget %.0f s after %d of %d tickers" % (PAGE_WARM_BUDGET_S, i, len(tickers))
+                break
+            while _writer_busy() and clock() < deadline:
+                sleep(WRITER_POLL_S)
+                out["writer_waits"] += 1
+            for tf, n in PAGE_WARM_TFS:
+                try:
+                    out["rows"] += len(read_newest(t, tf, n) or ())
+                    out["pairs"] += 1
+                except Exception:  # noqa: BLE001 - a missing series is simply not warm
+                    pass
+            out["tickers"] += 1
+            sleep(PAGE_WARM_YIELD_S)
+    except Exception as e:  # noqa: BLE001
+        out["stopped"] = "failed: %s: %s" % (type(e).__name__, e)
+    out["seconds"] = round(clock() - t0, 2)
+    PAGE_STATE["runs"] += 1
+    PAGE_STATE["last"] = out
+    _log.info("[bars-api] page warm (%s) done in %.1f s: %d tickers, %d pairs, %d rows, %d writer waits%s",
+              reason, out["seconds"], out["tickers"], out["pairs"], out["rows"], out["writer_waits"],
+              (" (%s)" % out["stopped"]) if out["stopped"] else "")
+    return out
+
+
+def seconds_until_page_warm(now=None) -> float:
+    """Seconds from `now` (aware; default: now) to the next PAGE_WARM_AT_ET on a trading day."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    et_zone = ZoneInfo("America/New_York")
+    now = (now or datetime.now(et_zone)).astimezone(et_zone)
+    hh, mm = PAGE_WARM_AT_ET
+    day = now.date()
+    for _ in range(15):
+        at = datetime(day.year, day.month, day.day, hh, mm, tzinfo=et_zone)
+        if at > now and _is_trading_day(day):
+            return (at - now).total_seconds()
+        day = day + timedelta(days=1)
+    return 86400.0
+
+
+def _is_trading_day(day) -> bool:
+    try:
+        from api.services import session_calendar
+        return bool(session_calendar.is_trading_day(day))
+    except Exception:  # noqa: BLE001 - a calendar failure: weekdays
+        return day.weekday() < 5
+
+
+def start_page_warm_loop(boot_wait_s: float = WARM_WAIT_INSTALL_S + WARM_BUDGET_S + 30.0) -> bool:
+    """The page warm's thread: once after the boot warm has ended (or `boot_wait_s` passed), then at 08:00 ET on every
+    trading day. Returns False when it is off: BARS_API_PAGE_WARM=0, or the boot warm itself off (BARS_API_WARMUP=0, as the
+    suite runs: a real read thread there reads whatever store a later test opens; see tests/conftest.py)."""
+    if not (PAGE_WARM_ENABLED and WARM_ENABLED):
+        return False
+
+    def _loop():
+        t0 = time.monotonic()
+        while not ready() and time.monotonic() - t0 < boot_wait_s:
+            time.sleep(1.0)
+        page_warm("boot")
+        while True:
+            time.sleep(seconds_until_page_warm())
+            page_warm("08:00 ET")
+
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="bars-api-page-warm").start()
+    return True
+
+
 def _reset_for_tests(enabled: bool = True) -> None:
     STATE.clear()
     STATE.update({"done": not enabled, "skipped": None, "tickers": 0, "pairs": 0, "rows": 0, "served": 0,

@@ -1350,8 +1350,15 @@ def _same_row(b: dict, r) -> bool:
 # stored 5m rows under it, and a stored 30m / 60m bucket IS the resample of the stored 15m rows under it
 # (`_resample_derived`). Whenever 5m or 15m rows are written (`bars_sqlite.put_bars`, which calls `rederive_above`
 # after its own commit), the 15m buckets above them are rebuilt from the stored 5m and the 30m / 60m buckets above
-# those from the stored 15m, in the same call, batched (a constant number of range reads per call, never a SELECT per
-# row; `tests/test_bars_derive_from_base.py` measures it on a large series). The callers that used to gate it
+# those from the stored 15m, in the same call, batched: ONE statement that returns ONE row (`_derive_read`), reading
+# exactly the rows under the touched buckets (indexed range reads, the series' edges by a seek NEXT to them, never its
+# head). ⛔ WHY ONE ROW (2026-12-14, bars-api dry log: up to 998 ms a call, ~164 ms on average): Python's sqlite3 gives
+# up the GIL around every sqlite3_step, once per statement and once per ROW, and on a serving process with busy threads
+# each give-up costs up to a switch interval (5 ms) to get it back; the row-by-row planner made ~30 of them for a
+# 1-row write. `tests/test_bars_derive_from_base.py` counts them and times the hook beside a busy thread. The plan runs
+# after the write's commit, outside the write lock; "on" writes it compare-and-set on the base series' `rev`
+# (`bars_sqlite.put_bars(expect_revs=)`): a base written in between is planned again, never overwritten from a stale
+# plan. The callers that used to gate it
 # call `rederive_span` over the range they read: `_delta_intraday`, the full-history fetch (which now SAVES its 15m
 # first), `bars_live_store._settle_rederive`, `settle_share.apply_day`; `ffseed_intraday._store` goes through the hook,
 # and the worker's pass builds its 15m from its 5m (`ffseed_intraday.tf_roles`).
@@ -1371,7 +1378,8 @@ DERIVE_ENV = "BARS_DERIVE_FROM_BASE"
 DERIVE_TOP = 20
 #: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
 DERIVE_TALLY_KEYS = 50_000
-_DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid")
+_DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid",
+                  "spike_base", "thin_widen", "thin_narrow")
 _DERIVE_TFS = ("15", "30", "60")
 _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
@@ -1435,13 +1443,169 @@ def _raw_rows(c, sym: str, tf: str, lo: int, hi: int) -> dict:
         (sym, str(tf), int(lo), int(hi))).fetchall()}
 
 
-def _raw_span(c, sym: str, tf: str):
-    """(first, last) stored key of a series, or None: two primary-key seeks."""
-    lo = c.execute("SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
-    if lo is None:
+def _merge_spans(spans) -> list:
+    """[[lo, hi), ...] ascending, the overlapping or touching ones joined."""
+    out: list = []
+    for lo, hi in sorted((int(a), int(b)) for a, b in spans):
+        if hi <= lo:
+            continue
+        if out and lo <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], hi)
+        else:
+            out.append([lo, hi])
+    return out
+
+
+class _NotPlain(Exception):
+    """A value the one-row read cannot carry exactly (a TEXT or BLOB in a price column): the row-by-row read."""
+
+
+def _sql_num(x: str):
+    """A value as `quote()` renders it: NULL, an INTEGER, or a REAL (always with a point or an exponent)."""
+    if x == "NULL":
         return None
-    hi = c.execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf=?", (sym, str(tf))).fetchone()[0]
-    return int(lo), int(hi)
+    if "." in x or "e" in x or "E" in x:
+        return float(x)
+    return int(x)
+
+
+def _sql_rows(s) -> dict:
+    """{ts: (ts, o, h, l, c, v)} ascending, from a `_DERIVE_ROWS` block."""
+    if not s:
+        return {}
+    if "'" in s:
+        raise _NotPlain
+    out = {}
+    for rec in s.split(";"):
+        f = rec.split(",")
+        t = int(f[0])
+        out[t] = (t, *(_sql_num(x) for x in f[1:6]))
+    return dict(sorted(out.items()))
+
+
+#: the rows of one timeframe over the JSON list of [lo, hi) spans in :i<tf>: one primary-key range read per span
+#: (CROSS JOIN keeps json_each outside), the values by `quote()` (a REAL as the text it round-trips through)
+_DERIVE_ROWS = ("(SELECT group_concat(o.ts||','||quote(o.o)||','||quote(o.h)||','||quote(o.l)||','||quote(o.c)||','||"
+                "quote(o.v), ';') FROM json_each(:i{tf}) j CROSS JOIN ohlcv o WHERE o.ticker=:s AND o.tf='{tf}' "
+                "AND o.ts>=json_extract(j.value, '$[0]') AND o.ts<json_extract(j.value, '$[1]'))")
+#: a series' first key as far as [lo, ...) needs it: the key BEFORE lo if there is one (the series starts earlier),
+#: else its first key from lo on. A seek next to the rows read, never to the series' head (a cold page).
+_DERIVE_FIRST = ("COALESCE((SELECT MAX(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts<:lo{tf}), "
+                 "(SELECT MIN(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts>=:lo{tf}))")
+#: ... and its last key as far as [..., hi) needs it
+_DERIVE_LAST = ("COALESCE((SELECT MIN(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts>=:hi{tf}), "
+                "(SELECT MAX(ts) FROM ohlcv WHERE ticker=:s AND tf='{tf}' AND ts<:hi{tf}))")
+#: the 15m keys the spike repair replaced (`spike_repair.repaired_keys`, its table) under the 5m spans
+_DERIVE_SPIKE = ("(SELECT group_concat(k.ts) FROM json_each(:i5) j CROSS JOIN spike_repaired_keys k WHERE "
+                 "k.ticker=:s AND k.tf='15' AND k.ts>=json_extract(j.value, '$[0]') "
+                 "AND k.ts<json_extract(j.value, '$[1]'))")
+_DERIVE_HAS_SPIKE = "(SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='spike_repaired_keys')"
+
+
+def _derive_sql(spike: bool) -> str:
+    cols = [_DERIVE_ROWS.format(tf=tf) for tf in ("5", "15", "30", "60")]
+    cols.append(_DERIVE_FIRST.format(tf="5"))
+    for tf in ("15", "30", "60"):
+        cols += [_DERIVE_FIRST.format(tf=tf), _DERIVE_LAST.format(tf=tf)]
+    cols += [f"(SELECT rev FROM series_meta WHERE ticker=:s AND tf='{tf}')" for tf in ("5", "15")]
+    cols.append(_DERIVE_SPIKE if spike else f"NULL, {_DERIVE_HAS_SPIKE}")
+    return "SELECT " + ", ".join(cols)
+
+
+_DERIVE_SQL = {True: _derive_sql(True), False: _derive_sql(False)}
+#: "auto": the one-row read where this SQLite carries every value exactly (`_derive_batched_ok`); "rows": the
+#: row-by-row read (the fallback, and the equivalence tests)
+_DERIVE_READ = "auto"
+_derive_read_state: dict = {"exact": None, "spike": None}
+#: the values the one-row read must give back exactly before it is used (one probe a process)
+_DERIVE_PROBE = (78.10000000000001, 0.30000000000000004, 1 / 3, 123456.78901234567, 2.675, 3e-07, 99999.99999999999,
+                 5.0, 1e16, 0.1, 7, -12, 4503599627370497.0)
+
+
+def _derive_batched_ok(c) -> bool:
+    ok = _derive_read_state["exact"]
+    if ok is None:
+        try:
+            got = c.execute("SELECT " + ", ".join("quote(?)" for _ in _DERIVE_PROBE) +
+                            ", (SELECT COUNT(*) FROM json_each('[[1, 2]]'))", _DERIVE_PROBE).fetchone()
+            ok = got[-1] == 1 and all(type(_sql_num(g)) is type(p) and _sql_num(g) == p
+                                      for g, p in zip(got, _DERIVE_PROBE))
+        except Exception:                  # noqa: BLE001 — no JSON1, an old SQLite: the row-by-row read
+            ok = False
+        _derive_read_state["exact"] = ok
+    return ok
+
+
+def _derive_read_one(c, sym: str, spans: dict) -> dict:
+    """The one-row read (`_DERIVE_SQL`): one statement, one row, whatever the write."""
+    args = {"s": sym, **{f"i{tf}": _json.dumps(spans[tf]) for tf in ("5", "15", "30", "60")},
+            "lo5": spans["5"][0][0]}
+    for tf in ("15", "30", "60"):
+        args[f"lo{tf}"], args[f"hi{tf}"] = spans[tf][0][0], spans[tf][-1][1]
+    spike = _derive_read_state["spike"] is not False
+    for _ in range(3):
+        used = spike
+        try:
+            row = c.execute(_DERIVE_SQL[used], args).fetchone()
+        except _sqlite.sqlite3.OperationalError as e:
+            if not used or "spike_repaired_keys" not in str(e):
+                raise
+            _derive_read_state["spike"] = spike = False       # no spike repair here yet
+            continue
+        if not used and row[-1]:
+            _derive_read_state["spike"] = spike = True        # the table was made since
+            continue
+        break
+    else:
+        raise _NotPlain                                       # the table came and went meanwhile: row by row
+    rows = {tf: _sql_rows(row[i]) for i, tf in enumerate(("5", "15", "30", "60"))}
+    first5, f15, l15, f30, l30, f60, l60, rev5, rev15 = row[4:13]
+    sp = row[13] if used else None
+    return {"rows": rows, "first5": first5,
+            "span": {tf: (f, l) if f is not None else None
+                     for tf, f, l in (("15", f15, l15), ("30", f30, l30), ("60", f60, l60))},
+            "spiked": {int(x) for x in str(sp).split(",")} if sp else set(),
+            "revs": {"5": rev5, "15": rev15}}
+
+
+def _derive_read_rows(c, sym: str, spans: dict) -> dict:
+    """The same answer row by row (statement by statement): the fallback."""
+    from api.services import spike_repair
+    rows = {}
+    for tf in ("5", "15", "30", "60"):
+        got: dict = {}
+        for lo, hi in spans[tf]:
+            got.update(_raw_rows(c, sym, tf, lo, hi))
+        rows[tf] = dict(sorted(got.items()))
+
+    def one(sql, **kw):
+        return c.execute("SELECT " + sql, {"s": sym, **kw}).fetchone()[0]
+    span = {}
+    for tf in ("15", "30", "60"):
+        lo, hi = spans[tf][0][0], spans[tf][-1][1]
+        f = one(_DERIVE_FIRST.format(tf=tf), **{f"lo{tf}": lo})
+        span[tf] = (f, one(_DERIVE_LAST.format(tf=tf), **{f"hi{tf}": hi})) if f is not None else None
+    spiked: set = set()
+    for lo, hi in spans["5"]:
+        spiked |= spike_repair.repaired_keys(sym, _DERIVED_BASE_TF, lo, hi)
+    try:
+        revs = _sqlite._series_revs(c, sym, ("5", "15"))
+    except Exception:                      # noqa: BLE001 — no meta table: written without the compare-and-set
+        revs = {}
+    return {"rows": rows, "first5": one(_DERIVE_FIRST.format(tf="5"), lo5=spans["5"][0][0]), "span": span,
+            "spiked": spiked, "revs": revs}
+
+
+def _derive_read(c, sym: str, spans: dict) -> dict:
+    """What a plan reads, for the spans {tf: [[lo, hi), ...]} (each non-empty): the rows of each timeframe there, the
+    5m series' first key and the 15m / 30m / 60m series' (first, last) keys as far as those spans need them (None: no
+    row), the spike repair's 15m keys under the 5m spans, and the 5m / 15m series' revs."""
+    if _DERIVE_READ != "rows" and _derive_batched_ok(c):
+        try:
+            return _derive_read_one(c, sym, spans)
+        except _NotPlain:
+            pass
+    return _derive_read_rows(c, sym, spans)
 
 
 def _valid_row(r) -> bool:
@@ -1492,13 +1656,145 @@ def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, ins
     return True
 
 
+# ── THE BASE MUST BE TRUSTWORTHY FOR ITS BUCKET (2026-12-15): the rule never imports a bad print ──────────────────────────
+# WHY. bars-api's first `[derive-backfill] (dry)` (2026-12-15 06:19Z, tickers A..ABNB, 400 days): 208,507 rows would
+# change, and its largest changes CUT BOTH WAYS. REMOVALS, the rule's point (a native bar's print its own base never
+# had): ABM 60m 2026-06-05 06:00 ET high 46.07 -> 40.52, AAOZ 15m 11-06 10:00 high 39.735 -> 35.17, AAOG 15m 11-09 07:45
+# low 0.36 -> 0.3914. IMPORTS, the opposite: AAON 15m 2026-05-07 07:15 [110, 120, 110, 120, 3718] -> [110, 143, 110,
+# 120, 109474], AAON 60m 09-22 08:00 high 78.034 -> 93.81, ABG 15m / 30m / 60m 07-29 16:00 low 248.26 -> 213.33, AAOI
+# 60m 02-20 06:00 high 46.9 -> 53.12: thin EXTENDED-HOURS buckets where a stored 5m (or 15m) carries a stray print the
+# native bar did not. Nothing judged the base: the spike repair reaches HISTORY_DAYS back and flags a wick beyond a
+# bar's own BODY, so a one-print 5m (o = h = l = c = the print) passes it.
+# THE GUARD (`_derive_guard`), on an EXTENDED-HOURS bucket only (`_derive_eth`: it starts before the regular open or
+# from the regular close, or on a day that does not trade; no 15m / 30m / 60m bucket straddles the open or the close).
+# A regular-session bucket follows the rule as before.
+#   (a) `spike_base`: the rebuilt high (low) reaches past the stored bar's and comes from ONE base row that is an
+#       isolated outlier (`_derive_isolated`): past the stored bar's high (low) and every other base row within
+#       DERIVE_NEAR_S of the bucket (its own rows included) by more than the spike repair's flag threshold
+#       (`spike_repair.flag_threshold`: FLAG_RANGE_MULT x those rows' median range, or FLAG_PRICE_PCT of the price).
+#       The base is not trustworthy for that bucket: the stored row stays WHOLE (its volume too: the print's shares
+#       came with it), and a bucket the store does not hold is not inserted from it.
+#   (b) THIN: the stored bar's volume or the rebuilt one's under BARS_DERIVE_THIN_VOL shares (DERIVE_THIN_VOL; 0 = no
+#       bucket is thin). The base never WIDENS the stored range (`thin_widen`: the stored high / low stays), and
+#       narrows it only where the stored extreme is itself an isolated outlier by the same test against the base rows
+#       (`thin_narrow` where it is not: it stays). Open, close and volume follow the rule; a row whose open or close
+#       would then fall outside the range it keeps stays whole.
+# Counted per timeframe beside the rule's other guards (the dry lines' `skipped`, the backfill's); `refused_out` gets
+# each refused row (the backfill's dry line names the largest). `bars_15m_from_5m` (the same 5m -> 15m rule over the
+# last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
+DERIVE_NEAR_S = 3600
+DERIVE_THIN_VOL = 50_000
+DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
+_DERIVE_ET = _ZI("America/New_York")
+
+
+def derive_thin_vol() -> int:
+    """BARS_DERIVE_THIN_VOL (shares, default DERIVE_THIN_VOL): an extended-hours bucket under it is thin."""
+    try:
+        return max(0, int(float(_os.environ.get("BARS_DERIVE_THIN_VOL") or DERIVE_THIN_VOL)))
+    except ValueError:
+        return DERIVE_THIN_VOL
+
+
+def _derive_eth(b0: int) -> bool:
+    """The bucket starting at `b0` is of the extended hours (before the regular open, from its close, or a day that
+    does not trade)."""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(int(b0), _DERIVE_ET)
+    m = d.hour * 60 + d.minute
+    return not cal.is_trading_day(d.date()) or m < cal.RTH_OPEN_MIN or m >= cal.rth_close_min(
+        int(d.strftime("%Y%m%d")))
+
+
+def _derive_near(keys: list, rows: dict, b0: int, end: int) -> list:
+    """The base rows (dicts) within DERIVE_NEAR_S of the bucket [b0, end), its own included. `keys`: `rows`' keys,
+    ascending."""
+    import bisect
+    i, j = bisect.bisect_left(keys, int(b0) - DERIVE_NEAR_S), bisect.bisect_left(keys, int(end) + DERIVE_NEAR_S)
+    return [rows[k] for k in keys[i:j]]
+
+
+def _derive_isolated(x, side: str, rows: list, stored, o, c, *, suspect: bool) -> bool:
+    """`x` (a high: side "h"; a low: "l") is past every row of `rows` and `stored` (a price, or None) by more than the
+    spike repair's flag threshold over those rows' median range. `suspect`: `x` is one of `rows`' own, and that one row
+    is not judged against itself (a second row reaching it: not isolated)."""
+    import statistics
+    from api.services.spike_repair import flag_threshold
+    others = list(rows)
+    if suspect:
+        for i, b in enumerate(others):
+            if same_price(b[side], x):
+                del others[i]
+                break
+    ref = [float(b[side]) for b in others] + ([float(stored)] if stored is not None else [])
+    if not ref:
+        return False
+    med = statistics.median(float(b["h"]) - float(b["l"]) for b in others) if others else 0.0
+    thr = flag_threshold(med, o, c)
+    return float(x) - max(ref) > thr if side == "h" else min(ref) - float(x) > thr
+
+
+def _derive_guard(tf: str, b0: int, made: dict, r, near: list, counts: dict, refused: list | None = None, *,
+                  narrow: bool = True) -> dict | None:
+    """The rebuilt bucket `made` as it may be written over the stored row `r` (or None: not written), by the guard
+    above; `near`: the base rows within DERIVE_NEAR_S of the bucket (`_derive_near`). Counts why into `counts`,
+    and each refused row into `refused` as (tf, start, the stored (o, h, l, c, v) or None, the rebuilt bar, why).
+    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own)."""
+    if not _derive_eth(b0):
+        return made
+    old = tuple(r[1:6]) if r is not None else None
+
+    def note(why: str) -> None:
+        counts[why] = counts.get(why, 0) + 1
+        if refused is not None:
+            refused.append((str(tf), int(b0), old, dict(made), why))
+    if r is None:
+        o, c = made["o"], made["c"]
+        if (_derive_isolated(made["h"], "h", near, None, o, c, suspect=True)
+                or _derive_isolated(made["l"], "l", near, None, o, c, suspect=True)):
+            return note("spike_base")
+        return made
+    so, sh, sl, sc, sv = (float(x) for x in r[1:6])
+    h, l = float(made["h"]), float(made["l"])
+    wide_h = h > sh and not same_price(h, sh)
+    wide_l = l < sl and not same_price(l, sl)
+    if ((wide_h and _derive_isolated(h, "h", near, sh, so, sc, suspect=True))
+            or (wide_l and _derive_isolated(l, "l", near, sl, so, sc, suspect=True))):
+        return note("spike_base")
+    if min(sv, float(made.get("v") or 0)) >= derive_thin_vol():
+        return made
+    keep_h = wide_h or (narrow and h < sh and not same_price(h, sh)
+                        and not _derive_isolated(sh, "h", near, None, so, sc, suspect=False))
+    keep_l = wide_l or (narrow and l > sl and not same_price(l, sl)
+                        and not _derive_isolated(sl, "l", near, None, so, sc, suspect=False))
+    if not (keep_h or keep_l):
+        return made
+    why = "thin_widen" if wide_h or wide_l else "thin_narrow"
+    out = dict(made)
+    if keep_h:
+        out["h"] = r[2]
+    if keep_l:
+        out["l"] = r[3]
+    top, bottom = max(float(out["o"]), float(out["c"])), min(float(out["o"]), float(out["c"]))
+    if (top > float(out["h"]) and not same_price(top, out["h"])) or (
+            bottom < float(out["l"]) and not same_price(bottom, out["l"])) or not _derived_differs(out, r):
+        return note(why)                         # the stored row stays whole
+    note(why)
+    return out
+
+
 def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int | None = None, insert: bool = True,
-                  whole_hi: int | None = None, now: float | None = None, conn=None):
+                  whole_hi: int | None = None, now: float | None = None, conn=None, revs_out: dict | None = None,
+                  refused_out: list | None = None):
     """READ ONLY. ({tf: [(start, the stored (o, h, l, c, v) or None, the rebuilt bar)]}, {tf: counts}) for "15" / "30" /
     "60": the 15m buckets `fifteen` (keys; a 5m key names its 15m bucket) or every 15m slot in [lo, hi), rebuilt from
     the stored 5m, then the 30m / 60m buckets above them (keys mode) or above every stored 15m in [lo, hi) (span mode),
     rebuilt from the 15m AS THEY WILL STAND. `insert`: a bucket its series lacks inside its stored span is planned too.
-    `whole_hi`: only buckets ending by it. Seven range reads and seeks, whatever the size (block above)."""
+    `whole_hi`: only buckets ending by it. ONE read (`_derive_read`) of exactly the rows under the touched buckets
+    (keys mode: those buckets' 5m, their 30m / 60m parents' 15m, the parents themselves; an extended-hours bucket's
+    with the base rows within DERIVE_NEAR_S of it, which its guard judges it against), whatever the size (block
+    above). `revs_out`: the 5m / 15m series' revs the plan was read at (the compare-and-set of `_apply_rederive`).
+    `refused_out`: each row the base guard refused (`_derive_guard`)."""
     sym = str(ticker).upper()
     c = conn if conn is not None else _sqlite._conn()
     now = int(now if now is not None else _time.time())
@@ -1509,25 +1805,41 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if not cand:
             return changes, counts
         q_lo, q_hi = min(cand), max(cand) + 900
+        p30 = {_derived_bucket_start("30", q) for q in cand}
+        p60 = {_derived_bucket_start("60", q) for q in cand}
+
+        def pad(a: int, b: int) -> tuple:         # an extended-hours bucket's guard reads its neighbours too
+            return (a - DERIVE_NEAR_S, b + DERIVE_NEAR_S) if _derive_eth(a) else (a, b)
+        spans = {"5": _merge_spans(pad(b, b + 900) for b in cand),
+                 "15": _merge_spans([pad(p, p + 1800) for p in p30] + [pad(p, _bucket_end("60", p, 3600)) for p in p60]),
+                 "30": _merge_spans((p, p + 1) for p in p30), "60": _merge_spans((p, p + 1) for p in p60)}
     else:
         cand = None
         q_lo, q_hi = int(lo) // 900 * 900, int(hi)
-    if q_hi <= q_lo:
-        return changes, counts
-    from api.services import spike_repair
-    # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m to its
-    # end, or the bucket would be rebuilt from its first rows only
-    five = _raw_rows(c, sym, _LIVE_BASE_TF, q_lo, -(-q_hi // 900) * 900)
-    base5 = [_row_bar(r) for t, r in five.items() if _valid_row(r) and (cand is None or t // 900 * 900 in cand)]
+        if q_hi <= q_lo:
+            return changes, counts
+        last = q_hi - 1
+        p_lo = min(_derived_bucket_start("30", q_lo), _derived_bucket_start("60", q_lo))
+        p_hi = max(_derived_bucket_start("30", last) + 1800,
+                   _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
+        # the 5m of WHOLE 15m buckets: a span that ends inside one (`hi` = now, a key + an hour) reads that bucket's 5m
+        # to its end, or the bucket would be rebuilt from its first rows only
+        # (and the base rows within DERIVE_NEAR_S around them: what an extended-hours bucket's guard reads)
+        spans = {"5": [[q_lo - DERIVE_NEAR_S, -(-q_hi // 900) * 900 + DERIVE_NEAR_S]],
+                 "15": [[p_lo - DERIVE_NEAR_S, p_hi + DERIVE_NEAR_S]],
+                 **{tf: [[_derived_bucket_start(tf, q_lo), _derived_bucket_start(tf, last) + 1]] for tf in ("30", "60")}}
+    got = _derive_read(c, sym, spans)
+    if revs_out is not None:
+        revs_out.update(got["revs"])
+    five, held15 = got["rows"]["5"], got["rows"]["15"]
+    near5 = {t: _row_bar(r) for t, r in five.items() if _valid_row(r)}
+    keys5 = sorted(near5)
+    end5 = -(-q_hi // 900) * 900
+    base5 = [b for t, b in near5.items() if (q_lo <= t < end5 if cand is None else t // 900 * 900 in cand)]
     made15 = {int(b["t"]): b for b in _resample_derived(_DERIVED_BASE_TF, base5)} if base5 else {}
-    last = q_hi - 1
-    p_lo = min(_derived_bucket_start("30", q_lo), _derived_bucket_start("60", q_lo))
-    p_hi = max(_derived_bucket_start("30", last) + 1800,
-               _bucket_end("60", _derived_bucket_start("60", last), 3600)) + 1
-    held15 = _raw_rows(c, sym, _DERIVED_BASE_TF, p_lo, p_hi)
-    span5 = _raw_span(c, sym, _LIVE_BASE_TF) if made15 else None
-    span15 = _raw_span(c, sym, _DERIVED_BASE_TF)
-    spiked = spike_repair.repaired_keys(sym, _DERIVED_BASE_TF, q_lo, q_hi) if made15 else set()
+    first5 = got["first5"] if made15 else None
+    span15 = got["span"]["15"]
+    spiked = got["spiked"] if made15 else set()
     new15: dict = {}
     k15 = counts["15"]
     for b0 in sorted(made15):
@@ -1535,7 +1847,7 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if b0 + 900 > now or (whole_hi is not None and b0 + 900 > int(whole_hi)):
             k15["forming"] += 1
             continue
-        if span5 is not None and span5[0] > b0:
+        if first5 is not None and first5 > b0:
             k15["head"] += 1                     # the 5m series starts inside this bucket
             continue
         r = held15.get(b0)
@@ -1544,12 +1856,16 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
         if b0 in spiked:
             k15["spike"] += 1                    # the spike repair's own 15m stays
             continue
-        new = _keep_digits(made15[b0], r)
+        new = _derive_guard("15", b0, _keep_digits(made15[b0], r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
+                            refused_out)
+        if new is None:
+            continue                             # the base is not trustworthy for this bucket (block above)
         new15[b0] = new
         changes["15"].append((b0, tuple(r[1:6]) if r is not None else None, new))
         k15["changes"] += 1
     after15 = {t: _row_bar(r) for t, r in held15.items() if _valid_row(r)}
     after15.update(new15)
+    keys15 = sorted(after15)
     src = sorted(cand) if cand is not None else [k for k in after15 if q_lo <= k < q_hi]
     for tf in ("30", "60"):
         k = counts[tf]
@@ -1563,8 +1879,7 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
                 groups.setdefault(g, []).append(after15[q])
         if not groups:
             continue                             # no 15m under any of them: left as they are
-        held = _raw_rows(c, sym, tf, min(groups), max(groups) + 1)
-        span = _raw_span(c, sym, tf)
+        held, span = got["rows"][tf], got["span"][tf]
         step = int(tf) * 60
         for b0 in sorted(groups):
             k["checked"] += 1
@@ -1582,16 +1897,24 @@ def plan_rederive(ticker: str, *, fifteen=None, lo: int | None = None, hi: int |
             r = held.get(b0)
             if not _judge(sym, tf, b0, made[0], r, span, k, insert=insert):
                 continue
-            changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, _keep_digits(made[0], r)))
+            new = _derive_guard(tf, b0, _keep_digits(made[0], r), r, _derive_near(keys15, after15, b0, end), k,
+                                refused_out)
+            if new is None:
+                continue
+            changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, new))
             k["changes"] += 1
     return changes, counts
 
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
-                    log_reason: str | None = None) -> dict:
+                    log_reason: str | None = None, expect: dict | None = None, written: dict | None = None) -> dict:
     """Write a plan: one `put_bars` per timeframe, the 15m first; `log_reason`: each row undo-logged first
-    (reseal_backfill's log, as the settle's re-heal does). {tf: rows written}."""
-    written: dict = {}
+    (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
+    `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
+    plan read (`bars_sqlite.put_bars(expect_revs=)`; the 15m's own write moves the 15m rev the next ones expect);
+    `RevConflict`: a base moved since the plan, nothing more is written."""
+    written = {} if written is None else written
+    exp = {str(k): v for k, v in expect.items()} if expect else None
     with derive_deferred(), _no_provider_check():
         for tf in _DERIVE_TFS:
             got = changes.get(tf) or []
@@ -1601,7 +1924,15 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                 from api.services import reseal_backfill as _rb
                 held = {int(t): (int(t), *old) for t, old, _n in got if old is not None}
                 _rb._log_changes(sym, tf, held, [int(t) for t, _o, _n in got], log_reason)
-            written[tf] = int(_sqlite.put_bars(sym, tf, [dict(n) for _t, _o, n in got], checked_at=checked_at) or 0)
+            rows = [dict(n) for _t, _o, n in got]
+            if exp is None:
+                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at)
+            else:
+                out: dict = {}
+                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at, expect_revs=exp, revs_out=out)
+                if tf in exp and tf in out:
+                    exp[tf] = out[tf]
+            written[tf] = written.get(tf, 0) + int(n or 0)
     return written
 
 
@@ -1612,8 +1943,11 @@ _derive_tally: dict = {}
 def _derive_tally_reset(now: float) -> None:
     _derive_tally.clear()
     _derive_tally.update({"since": now, "calls": 0, "ms": 0.0, "max_ms": 0.0, "keys": {}, "beyond": 0,
+                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0,
+                          "by": {k: {"calls": 0, "ms": 0.0, "max_ms": 0.0} for k in ("hook", "span")},
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
-                          "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid"), 0)
+                          "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid",
+                                                         *DERIVE_GUARD_COUNTS), 0)
                                       for tf in _DERIVE_TFS}})
 
 
@@ -1642,23 +1976,30 @@ def derive_tally(log: bool = False) -> dict:
     with _derive_tally_lock:
         if not _derive_tally:
             _derive_tally_reset(_time.time())
-        t = _derive_tally
-        planned = dict.fromkeys(_DERIVE_TFS, 0)
-        for (_s, tf, _t) in t["keys"]:
-            planned[tf] += 1
-        out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
-               "max_ms": round(t["max_ms"], 1), "planned": planned, "planned_beyond": t["beyond"],
-               "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
-               "top": _derive_top(t["keys"])}
+        t = dict(_derive_tally)
         if log:
-            _derive_tally_reset(_time.time())
+            _derive_tally_reset(_time.time())   # a new window: the line below is built from the old one, unlocked
+        else:
+            t["keys"] = dict(t["keys"])
+    planned = dict.fromkeys(_DERIVE_TFS, 0)
+    for (_s, tf, _t) in t["keys"]:
+        planned[tf] += 1
+    out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
+           "max_ms": round(t["max_ms"], 1), "plan_ms": round(t["plan_ms"], 1),
+           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"],
+           "by": {k: {"calls": v["calls"], "ms": round(v["ms"], 1), "max_ms": round(v["max_ms"], 1)}
+                  for k, v in t["by"].items()},
+           "planned": planned, "planned_beyond": t["beyond"],
+           "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
+           "top": _derive_top(t["keys"])}
     if log:
         _lg.getLogger(__name__).warning("[derive-from-base]%s %s", "" if out["mode"] == "on" else f" ({out['mode']})",
                                         _json.dumps(out, sort_keys=True))
     return out
 
 
-def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float) -> None:
+def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float, *, kind: str = "span",
+                 plan_ms: float | None = None, conflicts: int = 0) -> None:
     due = False
     with _derive_tally_lock:
         now = _time.time()
@@ -1668,6 +2009,14 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         t["calls"] += 1
         t["ms"] += ms
         t["max_ms"] = max(t["max_ms"], ms)
+        pm = ms if plan_ms is None else plan_ms
+        t["plan_ms"] += pm
+        t["plan_max_ms"] = max(t["plan_max_ms"], pm)
+        t["conflicts"] += int(conflicts)
+        by = t["by"]["hook" if kind == "hook" else "span"]
+        by["calls"] += 1
+        by["ms"] += ms
+        by["max_ms"] = max(by["max_ms"], ms)
         for tf in _DERIVE_TFS:
             t["written"][tf] += int(written.get(tf) or 0)
             for why in t["skipped"][tf]:
@@ -1683,23 +2032,42 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         derive_tally(log=True)
 
 
+#: plans a call makes at most when the base moves under its writes (compare-and-set); past them the write that moved
+#: it owns the buckets (its own hook, or the `rederive_span` its caller runs after it)
+DERIVE_CAS_TRIES = 3
+
+
 def _rederive(ticker: str, how: str, **kw) -> dict | None:
-    """Plan (and with "on" write) one call of the rule; never raises (a failure leaves the bars as they are)."""
+    """Plan (and with "on" write) one call of the rule; never raises (a failure leaves the bars as they are). The plan
+    is read outside the write lock; "on" writes it compare-and-set (`_apply_rederive`), planning again if a base moved."""
     sym = str(ticker).upper()
     checked_at, log_reason = kw.pop("checked_at", None), kw.pop("log_reason", None)
+    kind = kw.pop("_kind", "span")
     t0 = _time.perf_counter()
+    plan_ms, conflicts, written = 0.0, 0, {}
     try:
         with derive_deferred():
-            changes, counts = plan_rederive(sym, **kw)
-            written = (_apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason)
-                       if how == "on" and any(changes.values()) else {})
+            for _try in range(DERIVE_CAS_TRIES):
+                revs: dict = {}
+                p0 = _time.perf_counter()
+                changes, counts = plan_rederive(sym, revs_out=revs, **kw)
+                plan_ms += (_time.perf_counter() - p0) * 1000.0
+                if how != "on" or not any(changes.values()):
+                    break
+                try:
+                    _apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason,
+                                    expect=revs or None, written=written)
+                    break
+                except _sqlite.RevConflict:
+                    conflicts += 1                 # planned from a base that moved: plan again from the store as it is
     except Exception as e:                 # noqa: BLE001 — the write that called it stands as written
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: %s", sym, type(e).__name__)
         return None
     for tf in _DERIVE_TFS:
         counts[tf]["written"] = int(written.get(tf) or 0)
-    _note_derive(sym, changes, counts, written, (_time.perf_counter() - t0) * 1000.0)
+    _note_derive(sym, changes, counts, written, (_time.perf_counter() - t0) * 1000.0, kind=kind, plan_ms=plan_ms,
+                 conflicts=conflicts)
     return {"mode": how, "changes": changes, "counts": counts, "written": written,
             "n": sum(int(v or 0) for v in written.values())}
 
@@ -1717,7 +2085,7 @@ def rederive_above(ticker: str, tf: str, keys) -> dict | None:
         ks = [k for k in ks if k % 900 == 0]
     if not ks:
         return None
-    return _rederive(ticker, how, fifteen=ks)
+    return _rederive(ticker, how, fifteen=ks, _kind="hook")
 
 
 def rederive_span(ticker: str, lo: int, hi: int, *, checked_at: float | None = None, whole_only: bool = False,
@@ -1862,7 +2230,7 @@ def _local_tail_repair(ticker_up: str, tf: str, last_ts: int):
         d = _local_derived_tail(ticker_up, tf, last_ts, base)
         if not d:
             return None
-        if not _sqlite.put_bars(ticker_up, tf, d["rows"], date_tf=False):
+        if not _put_bars_bounded(ticker_up, tf, d["rows"], date_tf=False):   # sliced in market hours
             return None
         # Inherit the base's proof only when the derivation ran to the base tail with no
         # missing slot — a truncated derivation proves nothing about what lies beyond.
@@ -2209,9 +2577,11 @@ def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: d
     return out
 
 
-def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
+def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last, *, write: bool = True):
     """READ PATH (2026-12-10), where `_wm_overlay` answered None: the stored rows with the COMPLETED periods behind the
     stored tail's corrected from the daily, or None (nothing to correct, or no daily to correct from).
+    `write` False (2026-12-15, bars-api's W / M export of a series that ENDED, api/services/wm_served.py): the same answer
+    and no background write (that reader only asks whether this read would correct anything).
     WHY. The overlay is refused WHOLE when the period IN PROGRESS holds trading the daily lacks, and that is often a few
     shares of volume bought later than the day's own bar (production: METC's week by 6 shares; about 1 in 6 months).
     The completed weeks and months behind it were then served as stored, some of them frozen as their first day's bar,
@@ -2241,7 +2611,7 @@ def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last):
         return None
     if not todo:
         return None
-    if not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
+    if write and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}", lambda: _wm_write(ticker_up, tf, todo, pre), 0.0, sem=_WM_WRITE_SEM)
     return [by[k] for k in sorted(by)]
 
@@ -4312,8 +4682,90 @@ def _put_fetched_intraday(ticker: str, tf: str, bars: list) -> int:
     the store lacks but never overwrites a Massive row (different volume basis, and an
     RTH-only FMP series would otherwise replace good bars with its own)."""
     if _last_intraday_fetch_was_fallback():
-        return _sqlite.put_bars(ticker, tf, bars, date_tf=False, on_conflict="ignore")
-    return _sqlite.put_bars(ticker, tf, bars, date_tf=False)
+        return _put_bars_bounded(ticker, tf, bars, date_tf=False, on_conflict="ignore")
+    return _put_bars_bounded(ticker, tf, bars, date_tf=False)
+
+
+def _without_stored_twins(ticker_up: str, tf: str, rows: list) -> list:
+    """The intraday `rows` less those the store already holds with the very values put_bars would store (each price at
+    the store's grain, `_grain_px`; the same volume): writing one is a no-op. Any doubt (an unreadable row or store):
+    every row. One read from the oldest of them, outside the write lock."""
+    try:
+        g = _sqlite._grain_px
+        held = {int(r[0]): r for r in _sqlite.get_bars_since(ticker_up, tf, min(int(b["t"]) for b in rows) - 1)}
+        out = []
+        for b in rows:
+            r = held.get(int(b["t"]))
+            if not (r is not None and g(b["o"]) == r[1] and g(b["h"]) == r[2] and g(b["l"]) == r[3]
+                    and g(b["c"]) == r[4] and int(b.get("v") or 0) == int(r[5] or 0)):
+                out.append(b)
+        return out
+    except Exception:  # noqa: BLE001 - unknown: write them all
+        return rows
+
+
+def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False,
+                      on_conflict: str = "replace") -> int:
+    """⭐ A BACKGROUND WRITE THAT NEVER HOLDS THE STORE WRITE LOCK LONG IN MARKET HOURS (2026-12-14; rth_write_budget
+    `in_market_hours`, its WHY: `_bg_delta` held it 4.9-9.4 s, `_local_tail_repair` 5.3 s, `_put_fetched_intraday`
+    0.6-1.9 s, each in ONE transaction while live pushes and member reads waited). Outside market hours, or a write of
+    at most SLICE_FIRST_ROWS rows: ONE put_bars, exactly as before. Otherwise the rows go by where they land against the
+    stored series (its first and last key):
+      * rows INSIDE the stored span: ONE transaction, so a correction (a split re-basis, a restated bar) is never seen
+        half applied. An intraday row the store already holds with the very values it would store is a no-op and is
+        not written (`_without_stored_twins`; counted as accepted, as put_bars counts it). D/W/M compare nothing: their reads
+        pass the read door, so a stored row's served values are not its stored ones;
+      * rows NEWER than the stored tail: slices, oldest first (the series grows forward, contiguous);
+      * rows OLDER than the stored head (every row, on an empty store): slices, newest first (it grows backward, never
+        an island).
+    Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
+    `market_rest()` between two. Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
+    before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars."""
+    kw = {"date_tf": date_tf}
+    if on_conflict != "replace":
+        kw["on_conflict"] = on_conflict
+    if not rows or not _rth.in_market_hours() or len(rows) <= _rth.SLICE_FIRST_ROWS:
+        return _sqlite.put_bars(ticker, tf, rows, **kw) if rows else 0
+    tu = ticker.upper()
+    try:
+        keyed = [(int(str(b["t"]).replace("-", "")) if date_tf else int(b["t"]), b) for b in rows]
+        first, last = _sqlite.get_first_ts(tu, tf), _sqlite.get_last_ts(tu, tf)
+    except Exception:  # noqa: BLE001 - an unreadable key or store: the one write, as before
+        return _sqlite.put_bars(ticker, tf, rows, **kw)
+    if first is None or last is None:
+        inside, newer, older = [], [], [b for _k, b in sorted(keyed, key=lambda kb: -kb[0])]
+    else:
+        inside = [b for k, b in keyed if first <= k <= last]
+        newer = [b for _k, b in sorted((kb for kb in keyed if kb[0] > last), key=lambda kb: kb[0])]
+        older = [b for _k, b in sorted((kb for kb in keyed if kb[0] < first), key=lambda kb: -kb[0])]
+    n = 0
+    if inside and not date_tf:
+        changed = _without_stored_twins(tu, tf, inside)
+        n += len(inside) - len(changed)
+        inside = changed
+    if not newer and not older:                       # one transaction: put_bars' own history bump, as before
+        return n + (_sqlite.put_bars(ticker, tf, inside, **kw) if inside else 0)
+    acc: dict = {}
+    _rth.mark_pending_bump(acc, tu, tf, min(k for k, _b in keyed))
+    size = _rth.SLICE_FIRST_ROWS
+    try:
+        parts = 0
+        for group, one in ((inside, True), (newer, False), (older, False)):
+            i = 0
+            while i < len(group):
+                part = group if one else group[i:i + size]
+                if parts:
+                    _rth.market_rest()
+                t0 = _time.monotonic()
+                n += _sqlite.put_bars(ticker, tf, part, history_acc=acc, **kw)
+                if not one:
+                    size = _rth.next_slice_rows(len(part), _time.monotonic() - t0)
+                i += len(part)
+                parts += 1
+    finally:
+        if acc:
+            _sqlite.bump_history_once(acc)
+    return n
 
 
 def _payload_last_session_yyyymmdd(payload) -> int:
@@ -6080,7 +6532,7 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         if got:
             try:
                 with _provider_write(_t0):
-                    _sqlite.put_bars(ticker_up, tf, got, date_tf=False)
+                    _put_bars_bounded(ticker_up, tf, got, date_tf=False)   # sliced in market hours
             except Exception as _we:       # noqa: BLE001
                 import logging as _log_tw
                 _log_tw.getLogger(__name__).warning(
@@ -6524,10 +6976,13 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             _to_d = datetime.strptime(_fetch_to_str, "%Y-%m-%d")
             from_ymd = (_to_d - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
             cold_key = f"replayto::{ticker_up}::{tf}::{_fetch_to_str}"
-            # A window with NOTHING stored waits the deep ceiling (there is nothing else
-            # to paint); a short one already has bars to serve, so it waits briefly and
-            # then answers `filling` instead of holding the request.
-            _win_wait = _DEEP_DEADLINE_SECONDS if _intraday_window_missing else _TO_SHORT_WAIT_SECONDS
+            # ⭐ (2026-12-14) A SHORT window answers from the store AT ONCE (`_TO_SHORT_WAIT_SECONDS`, 0): the stored
+            # part, flagged `filling`, while `_fill_to_window` runs in the background (it waited 2 s). A window with
+            # NOTHING stored has nothing to paint: it waits as briefly as a cold first ask does (`_TO_MISSING_WAIT_SECONDS`,
+            # 0.9 s, the `_cold_first_wait_s` measure: a small window lands in ~0.1 s), never the 6 s deep ceiling, then
+            # the warming 503 (re-poll).
+            _win_wait = (min(_TO_MISSING_WAIT_SECONDS, _DEEP_DEADLINE_SECONDS) if _intraday_window_missing
+                         else _TO_SHORT_WAIT_SECONDS)
             with _inflight_lock:
                 ev = _inflight.get(cold_key)
                 do_fetch = ev is None
@@ -6542,8 +6997,9 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 # ceiling, and a peer waited 30 s — every one past the edge's 8 s abort. The
                 # fetch now runs on a daemon thread (still persists when the request has
                 # stopped waiting) and the request waits at most the request budget.
-                got_slot = (_replay_cold_sem.acquire(blocking=False) if warm
-                            else _replay_cold_sem.acquire(timeout=_bounded_wait(1.0)))
+                # ⛔ (2026-12-14) never waits for a slot either (a chart waited up to 1 s): no slot = the store's answer
+                # now (`filling` / warming), and the re-ask 3 s later tries again.
+                got_slot = _replay_cold_sem.acquire(blocking=False)
                 if got_slot:
                     def _replay_job(_ev=ev, _key=cold_key):
                         try:
@@ -6587,7 +7043,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                     ev.set()
             else:
                 # another request is fetching this exact window — wait (bounded), then read
-                ev.wait(timeout=_bounded_wait(_win_wait + 0.5))
+                ev.wait(timeout=_bounded_wait(_win_wait + 0.5 if _win_wait > 0 else 0.0))
             rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
             # ⛔ RE-CHECK COVERAGE, not just emptiness (review F1): a store holding an
             # OLDER era (2012 rows for a 2015 cutoff) is non-empty but still does not
@@ -6662,7 +7118,12 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
 # How long a fetched `to=` window vouches that the store holds all the provider has for
 # it (see `_get_bars_to_response`). Long: history before a date does not change.
 _TO_WINDOW_TTL = int(_os.environ.get("BARS_TO_WINDOW_TTL_SECONDS", str(6 * 3600)))
-_TO_SHORT_WAIT_SECONDS = 2.0
+#: (2026-12-14) How long a `to=` window the store holds SHORT waits for its background fill before the stored part is
+#: answered `filling`: none (it was 2 s). See the `_win_wait` note in `_get_bars_to_response`.
+_TO_SHORT_WAIT_PROD = 0.0
+_TO_SHORT_WAIT_SECONDS = _TO_SHORT_WAIT_PROD
+#: ...and a window with NOTHING stored (capped by `_DEEP_DEADLINE_SECONDS`): the cold first ask's own brief wait.
+_TO_MISSING_WAIT_SECONDS = float(_os.environ.get("BARS_TO_MISSING_WAIT_S", "0.9"))
 
 
 # Timeframes the snapshot warm serves. Custom intraday tfs (2/45/240/…) are
@@ -7618,6 +8079,45 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
     return done
 
 
+#: (2026-12-14) The deep depth jobs a member's pan started (`_kick_deep_depth`): (TICKER, tf, depth tier) -> (done-Event,
+#: monotonic start). For _DEEP_JOB_REUSE_S after a start, an ask of the same key gets that job (running or done), never
+#: a new fetch: the client re-asks a `filling` answer every 3 s, and one pan must cost one provider fetch.
+_deep_jobs: dict = {}
+_deep_jobs_lock = _threading.Lock()
+_DEEP_JOB_REUSE_S = float(_os.environ.get("BARS_DEEP_JOB_REUSE_S", "60"))
+_DEEP_JOBS_MAX = 2000
+
+
+def _kick_deep_depth(ticker_up: str, tf: str, bars: int):
+    """Start (or join) the background deep fetch of a member's pan (`_start_bounded_fetch_intraday`: persists, proves
+    its span, marks the history complete); never waits for it. Returns its done-Event, or None when no slot was free
+    (nothing runs: the next ask tries again)."""
+    key = (ticker_up, tf, _depth_tier(bars))
+    now = _time.monotonic()
+    with _deep_jobs_lock:
+        job = _deep_jobs.get(key)
+        if job is not None and (not job[0].is_set() or now - job[1] < _DEEP_JOB_REUSE_S):
+            return job[0]
+        ev = _start_bounded_fetch_intraday(ticker_up, tf, bars)
+        if ev is not None:
+            _deep_jobs.pop(key, None)
+            _deep_jobs[key] = (ev, now)
+            while len(_deep_jobs) > _DEEP_JOBS_MAX:
+                _deep_jobs.pop(next(iter(_deep_jobs)))
+        return ev
+
+
+def _deep_filling_response(payload: dict) -> JSONResponse:
+    """A deep intraday answer from the store while its depth is still being fetched (`_kick_deep_depth`): the rows held,
+    `filling: true` (the client asks again and never commits it as the whole series), Retry-After 3, `no-store`, never
+    memory-cached. The same three facts a `to=` window still filling states (`_to_window_filling_response`)."""
+    _mark_serve("deep-filling")
+    payload["filling"] = True
+    r = JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+    r.headers["Retry-After"] = "3"
+    return r
+
+
 def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None:
     """Fire-and-forget cache warmer. Submits one task per ticker to a bounded
     thread pool and returns immediately. Errors are silenced (best-effort).
@@ -8125,16 +8625,19 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         # re-run the full yfinance/Massive pull on every poll forever.
         is_partial = _depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
 
-        # Deep INTRADAY pan-backfill is served SYNCHRONOUSLY (2026-07-02).
-        # A deep request (bars >= _DEEP_REQUEST_THRESHOLD) on an intraday TF
-        # only fires when the user pans into history they don't have — the
-        # old stale+bg path answered that explicit ask with the same shallow
-        # window (the client treats a non-delta response as authoritative and
-        # won't re-poll for up to 30s; a TF switch resets depth), so panning
-        # visibly loaded nothing: "intraday won't load more than 1 day."
-        # Mirrors the cold-stale synchronous precedent; the inflight dedup in
-        # Layer 4 prevents a stampede and _mark_history_complete prevents
-        # refetch loops, so each (ticker, tf) pays the ~3-8s fetch once.
+        # Deep INTRADAY pan-backfill (bars >= _DEEP_REQUEST_THRESHOLD on an intraday TF, more than the store holds).
+        # ⭐⭐ THE DEPTH IS FETCHED IN THE BACKGROUND AND NEVER AWAITED (2026-12-14). This branch used to hold the
+        # request up to _DEEP_DEADLINE_SECONDS (6 s) for the provider: bars-api production 2026-12-14, pre-market, 18-27
+        # `deep-deadline` answers took 2.3-5.0 s. It now answers from the store at once, stating what it holds: while
+        # the depth job runs (or found no slot: still owed) the answer is flagged `filling` with Retry-After 3 and is
+        # never memory-cached, so the client asks again (barStore network `_armFillRetry`, bounded rounds), never
+        # commits the short copy as whole (`held_from` is not taken from a filling answer; `series_from` is stamped
+        # only once `_history_complete` holds, which a partial read never does), and the edge never keeps it (a
+        # Retry-After answer is not cacheable, tail.js). The job persists the depth and marks the history complete,
+        # so the re-ask is the ordinary store answer. One job per (ticker, tf, depth tier) at a time
+        # (`_kick_deep_depth`), so a member's re-asks never start a second fetch.
+        # ⭐⭐ TAIL FIRST STAYS (2026-11-10: UPST 60m bars=2000 served a tail 4 h behind while bars=600 of the same key
+        # was current): a stale tail is still repaired, bounded by its own short ceiling, before the answer.
         # D/W/M deliberately KEEP the background path — their 2.5s dwell-warm
         # fires on every chart open and must never block a request thread.
         if is_partial and _is_deep_request(bars) and tf in ("1", "5", "15", "30", "60"):
@@ -8147,42 +8650,27 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                     i_fetch_deep = True
             if i_fetch_deep:
                 try:
-                    # ⭐⭐ TAIL FIRST (2026-11-10). The deep branch used to run ONLY the
-                    # full-depth fetch; when that was shed, slow, or came back without
-                    # today (validation fallback), the stale tail was served AND pinned
-                    # for the full TTL — measured 2026-11-10 RTH: UPST 60m bars=2000
-                    # served a tail 4h behind while bars=600 of the same key was current.
-                    # The bounded tail-only repair runs first so the answer reaches the
-                    # live bucket even when the depth has to wait for the re-poll.
-                    # ⭐ Both jobs start NOW and run IN PARALLEL (review F5): the tail
-                    # waits its own short ceiling, the depth fetch the rest of the
-                    # request budget — never their sum.
                     _tail_ev = (_start_bounded_delta(ticker_up, tf, last_ts, False)
                                 if _fresh_needed else None)
-                    # ⛔ BOUNDED (was a bare `_fetch_intraday` on the request thread).
-                    # A shed fetch still persists, so the next poll paints the deep
-                    # window; what it can no longer do is hold the request past the
-                    # edge's 8 s abort. See `_bounded_fetch_intraday`.
-                    _deep_ev = _start_bounded_fetch_intraday(ticker_up, tf, bars)
+                    _deep_ev = _kick_deep_depth(ticker_up, tf, bars)
                     _deep_tail_ok = (not _fresh_needed) or (
                         _tail_ev is not None
                         and _tail_ev.wait(timeout=_bounded_wait(_REQUEST_DEADLINE_SECONDS)))
-                    _deep_ok = _deep_ev is not None and _deep_ev.wait(
-                        timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS))
-                    if not _deep_ok:
-                        _mark_serve("deep-deadline")
                     if not _deep_tail_ok:
                         _mark_serve("delta-deadline")
-                    fresh_rows = read_newest(ticker_up, tf, bars)
+                    _filling = _deep_ev is None or not _deep_ev.is_set()
+                    fresh_rows = (read_newest(ticker_up, tf, bars)
+                                  if (_fresh_needed or not _filling) else None)
                     payload = {
                         "ticker": ticker_up, "tf": tf,
                         "bars": _fmt_sqlite_bars(fresh_rows or stored_rows, tf, ticker_up),
                     }
+                    if _filling:
+                        return _deep_filling_response(payload)
                     if payload["bars"]:
-                        # A shed tail or depth must not pin the partial answer for a
-                        # full TTL — same rule as the same-session branch below.
-                        _cset(cache_key, payload,
-                              _CACHE_TTL.get(tf, 300) if (_deep_ok and _deep_tail_ok) else 5)
+                        # A shed tail must not pin the answer for a full TTL — same rule as the
+                        # same-session branch below.
+                        _cset(cache_key, payload, _CACHE_TTL.get(tf, 300) if _deep_tail_ok else 5)
                     return JSONResponse(
                         content=payload,
                         headers={"Cache-Control": f"public, max-age={_mage(5)}"},
@@ -8190,7 +8678,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                 except Exception as _deep_e:
                     import logging as _log_deep
                     _log_deep.getLogger(__name__).error(
-                        f"[bars] deep intraday sync fetch failed {ticker_up} tf={tf}: "
+                        f"[bars] deep intraday serve failed {ticker_up} tf={tf}: "
                         f"{type(_deep_e).__name__}: {_deep_e}"
                     )
                     # Fall through to the stale-serve below — same UX as before.
@@ -8199,17 +8687,12 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                         _inflight.pop(cache_key, None)
                     deep_waiter.set()
             else:
-                # Another request is already deep-fetching this key — wait
-                # briefly, then serve whatever is freshest.
-                # ⛔ Was 12 s — past the edge's 8 s abort. Now the fetcher's own ceiling
-                # (+0.5 s so the waiter loses the race), capped by the request budget.
-                deep_waiter.wait(timeout=_bounded_wait(_DEEP_DEADLINE_SECONDS + 0.5))
-                hit = cache.get(cache_key)
-                if hit is not None:
-                    return JSONResponse(
-                        content=hit,
-                        headers={"Cache-Control": f"public, max-age={_mage(5)}"},
-                    )
+                # Another request of this key is repairing its tail right now: never wait for it (it was up to 6.5 s).
+                # The stored rows, flagged `filling` (the depth job is the same one, `_kick_deep_depth`): the re-ask
+                # reads the repaired tail and whatever depth has landed.
+                _kick_deep_depth(ticker_up, tf, bars)
+                return _deep_filling_response(
+                    {"ticker": ticker_up, "tf": tf, "bars": _fmt_sqlite_bars(stored_rows, tf, ticker_up)})
 
         # SAME-SESSION STALE intraday on the FIRST PAINT (no `since`): serve it
         # SYNCHRONOUSLY, not stale-while-revalidate. `_is_cold_stale_intraday` only
@@ -8349,7 +8832,7 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                             # data) since it'd be served as fresh next time.
                             if new and (_dtf or not _stale_fetch(new)):
                                 if _dtf:
-                                    _sqlite.put_bars(_sym, _tf, new, date_tf=_dtf)
+                                    _put_bars_bounded(_sym, _tf, new, date_tf=_dtf)   # sliced in market hours
                                 else:
                                     with _provider_write(_fetch_t0):
                                         _put_fetched_intraday(_sym, _tf, new)   # fallback = add-only

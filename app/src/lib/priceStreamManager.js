@@ -36,6 +36,7 @@ import {
 } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { whenInputQuiet } from '../components/chart/boardVisibility'
+import { liveUiGate } from './liveUiGate'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -97,11 +98,16 @@ function _publishConnection() {
   })
 }
 
+// ⚡ (2026-12-15, the low-end rig in a live session) EACH LISTENER GOES TO THE LIVE READOUTS' GATE FIRST (lib/liveUiGate): on a
+// measured slow device it holds a readout's re-render for one input-quiet task per LIVE_UI_CADENCE_MS (components/chart/
+// liveUiQueue.js); a data listener (the bar store's live feed, marked `liveData`) and every listener on a fast device: at once.
+function _tell(listener) {
+  if (liveUiGate && liveUiGate(listener)) return
+  try { listener() } catch { /* one bad listener never breaks fanout */ }
+}
 function _notifyListeners() {
   _told = _snapshot
-  for (const sub of _subscribers.values()) {
-    try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
-  }
+  for (const sub of _subscribers.values()) _tell(sub.listener)
 }
 
 function _publish() {
@@ -410,7 +416,7 @@ export function applyPushedQuotes(batch) {
   _refreshSnapshot()
   for (const sub of _subscribers.values()) {
     if (!sub.tickers.some((t) => changed.has(String(t).toUpperCase()))) continue
-    try { sub.listener() } catch { /* one bad listener never breaks fanout */ }
+    _tell(sub.listener)
   }
 }
 

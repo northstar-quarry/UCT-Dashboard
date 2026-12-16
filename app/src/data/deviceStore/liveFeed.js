@@ -94,6 +94,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
         overlay.sink.frameDone(info)
         if (onFrame) { try { onFrame(info) } catch { /* a listener never costs the overlay a frame */ } }
       },
+      // a minute's EARLY file was applied (consumer.js): its symbols may be handed out through that minute (live.js)
+      early: (info) => { if (live()) overlay.sink.early?.(info) },
       // the server's day rows after the close (codec FLAG_DAILY; live.js)
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
       // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it

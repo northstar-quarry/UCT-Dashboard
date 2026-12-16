@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (828)
+## Member session reads (847)
 
 ### Limits
 
@@ -187,18 +187,24 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/backtest/strategies` | paid | screener |  |
 | GET | `/api/bars-history/{ticker}` | member | market-data | {ticker}, tf=D, bars=60000, v, d |
 | GET | `/api/bars-today-pack` | member | market-data |  |
-| GET | `/api/bars/{ticker}` | member | market-data | {ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0 |
+| GET | `/api/bars/{ticker}` | member | market-data | {ticker}, tf=D, bars=200, since, to, warm=0, session, pit=0, rth_rows=0 |
 | GET | `/api/bars/{ticker}/adjustment-basis` | member | market-data | {ticker}, tf=D |
 | GET | `/api/barspack/manifest` | member | market-data |  |
 | GET | `/api/barspack/{date}/delta` | member | market-data | {date} |
 | GET | `/api/barspack/{date}/hot` | member | market-data | {date} |
+| GET | `/api/barspack/{date}/spark` | member | market-data | {date} |
 | GET | `/api/barspack/{date}/{idx}` | member | market-data | {date}, {idx} |
 | GET | `/api/breadth` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor` | paid | market-analytics | days=90, end, anchor=le, universe=uct |
 | GET | `/api/breadth-monitor/analogues` | paid | market-analytics | top_n=5, date |
 | GET | `/api/breadth-monitor/brief` | paid | market-analytics | date, cp |
 | GET | `/api/breadth-monitor/custom` | paid | market-analytics |  |
+| GET | `/api/breadth-monitor/custom/daily` | paid | market-analytics |  |
+| GET | `/api/breadth-monitor/custom/sources` | paid | market-analytics |  |
+| GET | `/api/breadth-monitor/custom/{mid}/breakdown` | paid | market-analytics | {mid} |
+| GET | `/api/breadth-monitor/custom/{mid}/drill/{date}` | paid | market-analytics | {mid}, {date} |
 | GET | `/api/breadth-monitor/custom/{mid}/path` | paid | market-analytics | {mid}, limit=400 |
+| GET | `/api/breadth-monitor/custom/{mid}/stocks` | paid | market-analytics | {mid}, name (required) |
 | GET | `/api/breadth-monitor/dates` | paid | market-analytics | universe=uct |
 | GET | `/api/breadth-monitor/event-studies` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor/latest` | paid | market-analytics |  |
@@ -244,9 +250,12 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/catalysts/history/{sym}` | paid | research | {sym} |
 | GET | `/api/catalysts/my-feedback` | member | research | market_date |
 | GET | `/api/catalysts/today` | member | research |  |
+| GET | `/api/chart-iq/daily/cells` | paid | screener | tickers (required) |
+| GET | `/api/chart-iq/daily/overnight` | paid | screener | lines=5, tickers |
+| GET | `/api/chart-iq/daily/setups` | paid | screener | risk=1.0, max_atr=0.5, kinds, mine=False, limit=60 |
 | GET | `/api/chart-iq/feedback/export` | paid | screener | since=0.0, limit=5000 |
 | GET | `/api/chart-iq/pack/status` | paid | screener |  |
-| GET | `/api/chart-iq/{sym}` | paid | screener | {sym}, date |
+| GET | `/api/chart-iq/{sym}` | paid | screener | {sym}, date, engine, style |
 | GET | `/api/chart/{ticker}` | paid | market-data | {ticker}, tf=D |
 | GET | `/api/charts/layouts` | member | member-workspace |  |
 | GET | `/api/charts/layouts/{layout_id}/share` | member | member-workspace | {layout_id} |
@@ -295,6 +304,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/darkpool/data` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/dates` | member | options-flow |  |
 | GET | `/api/darkpool/records` | member | options-flow | limit=300, sort=notional, enrich=False |
+| GET | `/api/darkpool/sector-flows` | member | options-flow | period=1M, topSectors=12, topSubsectors=6 |
 | GET | `/api/darkpool/stats` | member | options-flow |  |
 | GET | `/api/darkpool/ticker-detail` | member | options-flow | sym (required), days=30, limit=30, order=date |
 | GET | `/api/darkpool/today` | member | options-flow |  |
@@ -327,6 +337,9 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/earnings/transcript-search` | paid | research | q (required), limit=40, symbol, since |
 | GET | `/api/earnings/transcript-trend` | paid | research | q (required), months=12, symbol |
 | GET | `/api/earnings/transcript/{ticker}` | paid | research | {ticker}, quarter |
+| GET | `/api/earningspack/changed` | member | market-data | since=0 |
+| GET | `/api/earningspack/manifest` | member | market-data |  |
+| GET | `/api/earningspack/{version}/{idx}` | member | market-data | {version}, {idx} |
 | GET | `/api/econ/bars/{symbol}` | member | market-analytics | {symbol}, tf=D, bars=5000 |
 | GET | `/api/econ/catalog` | member | market-analytics |  |
 | GET | `/api/econ/latest` | member | market-analytics | symbols (required) |
@@ -447,6 +460,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/community/positions` | member | member-workspace |  |
 | GET | `/api/j2/community/traders` | member | member-workspace |  |
 | GET | `/api/j2/community/trades` | member | member-workspace | limit=500 |
+| GET | `/api/j2/data-version` | member | member-workspace |  |
 | GET | `/api/j2/earnings-prep/soon` | paid | member-workspace |  |
 | GET | `/api/j2/entry-context` | paid | member-workspace | symbol (required), entryDay (required) |
 | GET | `/api/j2/entry-context/list` | paid | member-workspace | since, until, symbol, limit=500 |
@@ -644,6 +658,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/nhnl/status` | paid | market-analytics |  |
 | GET | `/api/oi-snapshot/history` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), days=30 |
 | GET | `/api/oi-snapshot/lookup` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), snap_date |
+| GET | `/api/oi-snapshot/lookup-asof` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), on_or_before (required) |
 | GET | `/api/options-screener/iv-percentile` | paid | options-analytics |  |
 | GET | `/api/options-screener/iv-rank` | paid | options-analytics |  |
 | GET | `/api/options-screener/more-strategies` | paid | options-analytics |  |
@@ -693,6 +708,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/pine/libraries/{author}/{name}/{version}` | member | screener | {author}, {name}, {version} |
 | GET | `/api/pine/tv-verdict` | member | screener | sha (required), lane=production |
 | GET | `/api/portfolio/heat` | paid | member-workspace | account_id, account_size |
+| GET | `/api/positioning/overview` | paid | market-analytics |  |
+| GET | `/api/positioning/series` | paid | market-analytics | keys, range=5y |
 | GET | `/api/pre-trade-checklist` | paid | member-workspace | symbol (required), setup_type (required), entry_price (required), stop_price (required) |
 | GET | `/api/provenance/bar` | paid | market-data | ticker (required), tf (required), bar_time (required) |
 | GET | `/api/provenance/quote` | member | market-data | symbol (required), entity_id, entity_type, vendor |
@@ -907,6 +924,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/user-definitions/columns/catalog` | paid | screener |  |
 | GET | `/api/user-definitions/library` | paid | screener | limit=24, after |
 | GET | `/api/user-definitions/runtime-kill` | paid | screener |  |
+| GET | `/api/user-definitions/scans` | paid | screener |  |
+| GET | `/api/user-definitions/scans/run/{job_id}` | paid | screener | {job_id} |
 | GET | `/api/user-definitions/script-lane` | paid | screener |  |
 | GET | `/api/user-definitions/{def_id}` | paid | screener | {def_id}, version, graph=False, source=False |
 | GET | `/api/user-definitions/{def_id}/comments` | paid | screener | {def_id}, bar |

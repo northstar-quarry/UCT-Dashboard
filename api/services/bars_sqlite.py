@@ -2146,8 +2146,7 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
     or the new one, never a mix. Returns (rows deleted, rows written)."""
     tkr = ticker.upper()
     keep, _rej = _writable_bars(tkr, tf, _grained(bars))
-    rows = [(tkr, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-             int(b.get("v") or 0)) for b in keep]
+    rows = [(tkr, tf, int(b["t"]), *_row_values(b)) for b in keep]
     c = _conn()
     with _WRITE_LOCK:
         # ⛔ A rewrite that changes no value moves nothing (lead, 2026-11-29): the same rows -> no write, no rev, no
@@ -4133,6 +4132,25 @@ def _grained(bars: list[dict]) -> list[dict]:
     return out
 
 
+def _row_values(b: dict) -> tuple:
+    """(o, h, l, c, v) of a bar the doors have already grained (`_grained`): the values its row is written with."""
+    return (b.get("o"), b.get("h"), b.get("l"), b.get("c"), int(b.get("v") or 0))
+
+
+#: ⛔ AN UNDO LOG RECORDS THE ROW AS STORED, NOT AS ASKED (2026-12-15). Every undo here is compare-and-set: a row is put
+#: back only while it still holds EXACTLY the values the repair wrote (`x.o IS u.o2`, `delete_rows_if_unchanged`). Since
+#: #5214 the doors store every price at the grain, so a repair that logged its post-image as it handed it to a door
+#: (`bars_split_repair`'s 6-decimal rescales, `junction_repair.rederive` over a 5m held past the grain) logged values
+#: the store never held: its undo matched nothing, restored nothing and still said "reverted" (`daily_basis_rewrite`'s
+#: all-or-nothing rollback left a failed symbol's D rewritten). A writer that logs what it hands a door logs
+#: `stored_image(bar)`: the doors' own two steps (`_grained`, then `_row_values`), so the log cannot drift from them. A
+#: writer that UPDATEs the row itself logs the very tuple it binds, or reads the row back in the same transaction
+#: (`_UNDO_POST_SQL`). Rails: tests/test_undo_at_the_grain.py.
+def stored_image(b: dict) -> tuple:
+    """(o, h, l, c, v): `b` exactly as `put_bars` / `put_bars_many` / `replace_ticker_tf_rows` store it."""
+    return _row_values(_grained([b])[0])
+
+
 #: 🔴 THE GRID INVARIANT, AT THE SAME DOOR (2026-11-10). An intraday row is keyed on
 #: its BUCKET START. Prod held post-market rows stamped at a trade time (SPY 5m
 #: 16:35:50 beside 16:35:00), each drawn as an extra candle — the yfinance fallback's
@@ -4182,11 +4200,9 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             rejected_out.add(ticker.upper())
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
         for b in keep:
-            rows.append((ticker.upper(), tf, int(b.get("t", 0)), b.get("o"), b.get("h"),
-                         b.get("l"), b.get("c"), int(b.get("v") or 0)))
+            rows.append((ticker.upper(), tf, int(b.get("t", 0)), *_row_values(b)))
         for b in snapped:
-            snapped_rows.append((ticker.upper(), tf, int(b["t"]), b.get("o"), b.get("h"),
-                                 b.get("l"), b.get("c"), int(b.get("v") or 0)))
+            snapped_rows.append((ticker.upper(), tf, int(b["t"]), *_row_values(b)))
     if not rows and not snapped_rows:
         return 0
     last_lock_err: sqlite3.OperationalError | None = None
@@ -4510,6 +4526,20 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
 _DERIVE_BASE_TFS = ("5", "15")
 
 
+class RevConflict(Exception):
+    """`put_bars(expect_revs=...)`: a series it names was written after the caller read it (its `rev` moved). Nothing
+    was written; the caller plans again from the store as it now stands (the derived-bar rule's compare-and-set)."""
+
+
+def _series_revs(c, ticker: str, tfs) -> dict:
+    """{tf: series_meta.rev or None (no row)} of `ticker`'s series `tfs`, read on `c` (inside its transaction)."""
+    tfs = [str(tf) for tf in tfs]
+    got = {str(tf): rev for tf, rev in c.execute(
+        f"SELECT tf, rev FROM series_meta WHERE ticker=? AND tf IN ({','.join('?' * len(tfs))})",
+        (ticker.upper(), *tfs)).fetchall()}
+    return {tf: got.get(tf) for tf in tfs}
+
+
 def _rederive_above(ticker: str, tf: str, keys: list) -> None:
     """ONE RULE FOR A DERIVED BAR (`bars_fetch.rederive_above`): after a 5m / 15m write commits, the 15m buckets above
     it are rebuilt from the stored 5m and the 30m / 60m above those from the stored 15m. Off (the default): one
@@ -4523,7 +4553,8 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
-             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
+             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None,
+             expect_revs: dict | None = None, revs_out: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
 
     ``on_conflict``: "replace" (default — INSERT OR REPLACE, the authoritative
@@ -4548,6 +4579,11 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     its history bump WOULD have been into the dict; the caller makes ONE history bump for all its slices with
     ``bump_history_once``. Per-slice bumps would each move ``history_changed_since``, so a client one fill behind
     would lose its additive claim after the second slice and take a full re-read.
+
+    ``expect_revs`` / ``revs_out`` (2026-12-14, the derived-bar rule's compare-and-set, `bars_fetch._rederive`): the
+    write goes ahead only if every series named in ``expect_revs`` ({tf: rev}, this ticker) still has the ``rev`` the
+    caller planned from, checked inside the write transaction; otherwise nothing is written and ``RevConflict`` is
+    raised. ``revs_out`` receives this series' ``rev`` as the write committed it. Neither given: unchanged.
     """
     if not bars:
         return 0
@@ -4568,13 +4604,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     for b in bars:
         t = b.get("t", 0)
         ts = int(str(t).replace("-", "")) if date_tf else int(t)
-        rows.append((
-            ticker, tf, ts,
-            b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-            int(b.get("v") or 0),
-        ))
-    snapped_rows = [(ticker, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"),
-                     b.get("c"), int(b.get("v") or 0)) for b in snapped]
+        rows.append((ticker, tf, ts, *_row_values(b)))
+    snapped_rows = [(ticker, tf, int(b["t"]), *_row_values(b)) for b in snapped]
 
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None
@@ -4584,6 +4615,12 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             with _WRITE_LOCK:
                 c = _conn()
                 began = _begin_immediate(c)              # the judgements and the write: one transaction
+                if expect_revs is not None and _series_revs(c, ticker, expect_revs) != {
+                        str(k): v for k, v in expect_revs.items()}:
+                    if began:
+                        c.rollback()                     # planned from rows that have moved since: write nothing
+                        _rolled_back(c)
+                    raise RevConflict(f"{ticker} tf={tf}: {sorted(expect_revs)} moved since the plan")
                 _ck = checked_at if checked_at is not None else getattr(_check_ctx, "at", None)
                 if _ck is not None and not date_tf:
                     rows, snapped_rows = _drop_stale_sealed(c, ticker, tf, rows, snapped_rows, _ck)
@@ -4634,6 +4671,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     else:
                         bump_series_revs(c, [(ticker, tf)])        # rev only: the caller bumps history ONCE
                         _fold_history(history_acc, _hist, _kinds)
+                if revs_out is not None:
+                    revs_out.update(_series_revs(c, ticker, (tf,)))
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))

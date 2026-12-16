@@ -147,6 +147,7 @@ DAY = "2026-11-18"
 
 def _pub(r2, clock, live=lambda: True, **kw):
     kw.setdefault("with_av", False)          # these rails pin the layout without av (its own rails pass with_av=True)
+    kw.setdefault("early_s", 0)              # ...and the minute files alone (the early file's own rails pass early_s)
     return mfp.Publisher(put=r2.put, get=r2.get, live=live, grace_s=5, roll_every=5, epoch=42,
                          now_ms=lambda: clock["ms"], prefix="live1m/", **kw)
 
@@ -161,7 +162,7 @@ def _run_to(pub, clock, s, ms=False):
     if d is not None:
         pub.start_day(pub.load_day(d))
     built = pub.tick()
-    if built:
+    if built or pub._enc or pub._early:          # as _run
         pub.encode_pending()
     pub.flush_uploads()
     return built
@@ -318,6 +319,127 @@ def test_head_names_the_grace_the_browser_times_its_read_from():
     assert _run_to(pub, clock, (m0 + 1) * 60000 + 1400, ms=True) == []
     assert len(_run_to(pub, clock, (m0 + 1) * 60000 + 1500, ms=True)) == 1
     assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["grace_ms"] == 1500
+
+
+# ── THE EARLY FILE (minute_frame_publisher.py header, 2026-12-15) ──────────────────────────────────────────────
+
+def _warm(pub, clock, m0):
+    """The minute before m0 published: the day is open on the publisher (the day's FIRST minute has no early file: the
+    day is loaded with its first frame)."""
+    clock["ms"] = m0 * 60000
+    pub.on_am("SPY", _am(m0 - 1, 600.0))
+    _run_to(pub, clock, m0 * 60 + 5)
+    assert pub.day is not None and pub.last_minute == m0 - 1
+
+
+def _early_of(r2, hhmm):
+    raw = r2.objects.get(f"live1m/{DAY}/{hhmm}.early.bin")
+    return None if raw is None else mf.decode_frame(raw)
+
+
+def test_early_file_carries_what_arrived_by_early_ms_and_the_frame_carries_the_same_rows():
+    """(red first) The bars of a minute that arrived by `early_ms` go up as `<HHMM>.early.bin` then, before its frame:
+    flagged incomplete (it never says a symbol did not trade), unlinked, never in today.bin, never named by the head's
+    seq. The frame at the grace carries the same rows, field by field, and what came after."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock, early_s=2.5)
+    _warm(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    clock["ms"] = end + 900
+    pub.on_am("AAPL", _am(m0, 10.0))
+    pub.on_am("BRK.B", _am(m0, 400.123456))
+    _run_to(pub, clock, end + 2400, ms=True)
+    assert _early_of(r2, "1000") is None                          # not before early_ms
+    _run_to(pub, clock, end + 2500, ms=True)
+    e = _early_of(r2, "1000")
+    assert e is not None and e["seq"] == 360 and e["prev_seq"] == mf.NO_SEQ
+    assert e["flags"] & mf.FLAG_INCOMPLETE
+    assert [(b["minute"], b["kind"]) for b in e["blocks"]] == [(m0, mf.KIND_ONTIME)]
+    assert set(e["blocks"][0]["rows"]) == {"AAPL", "BRK-B"}
+    assert f"live1m/{DAY}/1000.bin" not in r2.objects
+    assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["hhmm"] == "0959"   # the head never names it
+    clock["ms"] = end + 3000
+    pub.on_am("MSFT", _am(m0, 300.0))                             # after the early file: the frame's alone
+    _run_to(pub, clock, end + 5000, ms=True)
+    f = mf.decode_frame(r2.objects[f"live1m/{DAY}/1000.bin"])
+    rows = f["blocks"][0]["rows"]
+    assert set(rows) == {"AAPL", "BRK-B", "MSFT"} and f["flags"] & mf.FLAG_INCOMPLETE == 0
+    for sym, row in e["blocks"][0]["rows"].items():
+        assert tuple(row) == tuple(rows[sym]), sym              # the same values, field by field
+    assert r2.order.index(f"live1m/{DAY}/1000.early.bin") < r2.order.index(f"live1m/{DAY}/1000.bin")
+    head = json.loads(r2.objects[f"live1m/{DAY}/head.json"])
+    assert head["early_ms"] == 2500 and head["hhmm"] == "1000"
+    assert pub.stats["early_files"] == 1 and pub.stats["early_rows"] == 2
+    assert len([k for k in r2.order if k.endswith(".early.bin")]) == 1   # once a minute
+
+
+def test_early_file_carries_the_late_and_replace_records_the_frame_will_carry():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock, early_s=2.5)
+    _warm(pub, clock, m0)
+    clock["ms"] = (m0 + 1) * 60000
+    pub.on_am("AAPL", _am(m0, 10.0))
+    _run_to(pub, clock, (m0 + 1) * 60 + 5)
+    pub.on_am("AAPL", _am(m0, 10.01))                  # a correction
+    pub.on_am("MSFT", _am(m0, 400.0))                  # late, never published
+    clock["ms"] = (m0 + 2) * 60000 + 1000
+    pub.on_am("AAPL", _am(m0 + 1, 10.02))
+    _run_to(pub, clock, (m0 + 2) * 60000 + 2500, ms=True)
+    _run_to(pub, clock, (m0 + 2) * 60000 + 5000, ms=True)
+    e, f = _early_of(r2, "1001"), mf.decode_frame(r2.objects[f"live1m/{DAY}/1001.bin"])
+    blocks = lambda fr: {(b["minute"], b["kind"]): {k: tuple(v) for k, v in b["rows"].items()} for b in fr["blocks"]}
+    assert blocks(e) == blocks(f)
+    assert set(blocks(e)) == {(m0 + 1, mf.KIND_ONTIME), (m0, mf.KIND_LATE), (m0, mf.KIND_REPLACE)}
+
+
+def test_early_file_off_at_zero_and_at_the_grace_and_none_when_nothing_arrived():
+    for early_s in (0, 5, 7):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, 10, 0) // 60
+        pub = _pub(r2, clock, early_s=early_s)
+        _warm(pub, clock, m0)
+        clock["ms"] = (m0 + 1) * 60000
+        pub.on_am("AAPL", _am(m0))
+        for ms in range(0, 6000, 250):
+            _run_to(pub, clock, (m0 + 1) * 60000 + ms, ms=True)
+        assert not [k for k in r2.order if k.endswith(".early.bin")], early_s
+        assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["early_ms"] == 0
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock, early_s=2.5)
+    _warm(pub, clock, m0)
+    clock["ms"] = (m0 + 1) * 60000
+    pub.on_am("AAPL", _am(m0))
+    _run_to(pub, clock, (m0 + 1) * 60 + 5)
+    _run_to(pub, clock, (m0 + 2) * 60000 + 2500, ms=True)          # 10:01: no bar arrived
+    assert _early_of(r2, "1001") is None and _early_of(r2, "1000") is None   # (10:00's frame came first)
+
+
+def test_the_loop_wakes_for_the_early_file_too():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock, early_s=2.5)
+    end = (m0 + 1) * 60000
+    assert pub.next_wait_s(end + 2300) == pytest.approx(0.205)
+    assert pub.next_wait_s(end + 4300) == pytest.approx(0.705)
+    assert _pub(r2, clock).next_wait_s(end + 2300) == 1.0
+
+
+def test_a_failed_early_upload_is_dropped_and_never_holds_the_frame_back():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock, early_s=2.5)
+    _warm(pub, clock, m0)
+    r2.order.clear()
+    r2.fail = 1
+    clock["ms"] = (m0 + 1) * 60000 + 500
+    pub.on_am("AAPL", _am(m0))
+    _run_to(pub, clock, (m0 + 1) * 60000 + 2500, ms=True)
+    assert r2.order == [] and pub.uploads == [] and pub.stats["early_dropped"] == 1
+    _run_to(pub, clock, (m0 + 1) * 60000 + 5000, ms=True)
+    assert r2.order == [f"live1m/{DAY}/1000.bin", f"live1m/{DAY}/head.json"]
 
 
 def test_status_counts_each_first_am_bar_by_how_late_it_arrived():

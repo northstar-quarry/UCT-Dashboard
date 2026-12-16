@@ -136,6 +136,9 @@ def current() -> dict:
     return {s: v for s, v in _map().items() if isinstance(v, dict) and (v.get("at") or 0) > cut}
 
 
+AHEAD_S = 3600      # a record rebuilt on the report this soon before the filing already shows it
+
+
 def waiting(rebuilt_at) -> dict:
     """{sym: {"at", "url"}} for the releases whose company's record has not been rebuilt since:
     what a page still has to say "results out" for. `rebuilt_at(sym)` is when the record was last
@@ -143,7 +146,7 @@ def waiting(rebuilt_at) -> dict:
     open page, so it carries no more than that."""
     keep = ("at", "url", "quarter", "revenue_actual", "eps_gaap", "revenue_estimate")
     return {s: {k: v[k] for k in keep if v.get(k) is not None}
-            for s, v in current().items() if rebuilt_at(s) < v["at"]}
+            for s, v in current().items() if rebuilt_at(s) < v["at"] - AHEAD_S}
 
 
 def _put(new: dict) -> None:

@@ -140,22 +140,39 @@ export function deriveFromDaily(cols, tf, { through = null, forming = false, who
  *  device held, bar for bar. From the open the copy must hold today's row (the server's own, live.js), as before. */
 export const SESSION_BEGUN_MIN = 570
 
+/** How old (s, against the page's server clock) the D copy's `through` may be when its `noDayRow` is what makes the period
+ *  known: a minute's frame lands ~7-10 s after the minute, the snapshot poll runs every 30 s. Older, the word may be stale
+ *  (the symbol may have printed since): refused, the server answers. */
+export const NO_DAY_ROW_FRESH_S = 180
+
 /**
  * Is the period in progress KNOWN from D columns `cols` at `nowMs`? Their last row is today's (forming, or the server's
  * own row after the close: live.js), or no session has begun since their last row: before the 09:30 ET open of a session
  * day (SESSION_BEGUN_MIN: pre-market included) the last row must be the previous session; on a day that is not a session,
  * the last session before it. Otherwise some
  * session's bar is missing from the copy and a W / M built from it would lack days the server's has.
+ * ⭐ (2026-12-14) FROM THE OPEN, A COPY THE SERVER'S OWN DAILY SET SAYS HAS NO ROW TODAY (`noDayRow` === today, live.js):
+ * the server's daily for the symbol then ends at the previous session too (bars_live_store.daily_rows_from_snapshot writes
+ * no row for a snapshot `day` still zero; massive.todays_daily_bar appends none), and its W / M are that daily resampled
+ * (bars_fetch._wm_overlay, `covered(t, "D")`: seen and CONTIGUOUS, its newest bar before today the previous session). So
+ * the copy's last row must be the previous session, and the word recent (NO_DAY_ROW_FRESH_S). Before the open this is
+ * the rule above. A copy with no such word (a symbol that printed, untrusted rows, a gap in the minutes) is refused, as
+ * before: the server's row for today is not built here (live.js header).
+ * ⭐ (2026-12-15) `quietThrough` ('YYYY-MM-DD'): the build's word that the copy has NO row after its last one through that
+ * session (a series that ENDED: composeExceptions, only after it checked the copy's last row is the stated end). The copy
+ * then reads as one whose last day is that session, every rule above unchanged.
  */
-export function periodKnown(cols, nowMs) {
+export function periodKnown(cols, nowMs, quietThrough = null) {
   const n = cols?.t?.length || 0
   if (!n) return false
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
-  const last = dayLabelOf(cols.t[n - 1])
+  let last = dayLabelOf(cols.t[n - 1])
+  if (typeof quietThrough === 'string' && quietThrough > last) last = quietThrough
   if (last === today) return true
   const begun = sessionISO(today) && etMinuteOfDay(nowSec) >= SESSION_BEGUN_MIN
-  return !begun && last === prevSessionISO(today)
+  if (last !== prevSessionISO(today)) return false
+  return !begun || (cols.noDayRow === today && Number.isFinite(cols.through) && nowSec - cols.through <= NO_DAY_ROW_FRESH_S)
 }
 
 /** The label time (unix s, 00:00 UTC) of the W / M period holding the day `iso` ('YYYY-MM-DD'): its ISO week's Friday,
@@ -170,7 +187,8 @@ export function periodKeyOf(iso, tf) {
 export const periodStartOf = (key, tf) => (tf === 'W' ? key - 4 * 86400 : key)
 
 /** Has a session begun since the session `asof` ('YYYY-MM-DD'), at `nowMs`? (periodKnown's own rule, read for a copy
- *  whose last day is `asof`: false exactly when such a copy would know the period in progress.) */
+ *  whose last day is `asof` and that carries no `noDayRow` word: false exactly when such a copy would know the period in
+ *  progress. True: the D copy decides, periodKnown with its word included.) */
 export function sessionBegunSince(asof, nowMs) {
   const nowSec = Math.floor(nowMs / 1000)
   const today = etDateLabel(nowSec)
@@ -192,6 +210,7 @@ export function sessionBegunSince(asof, nowMs) {
  * `forming` (the tf) when the newest period has not ended by `nowMs`.
  * ⭐ (2026-12-10) AN EXCEPTIONS PACK (api/services/ffseed_wm_exceptions.py: not `whole`, its `seriesFrom` the server's history_rev):
  * the D copy's own weeks / months, with the pack's bars laid over them (`composeExceptions`).
+ * ⭐ (2026-12-15) ...and for a series that ENDED (`w.endedOn`, codec.endedOf) the same, through its last session.
  */
 export function composeServed(w, d, tf, nowMs) {
   if (tf !== 'W' && tf !== 'M') return { cols: null, why: 'tf' }
@@ -263,14 +282,24 @@ function _everySessionSince(d, asof) {
  * is none, the newest completed one); its presence is the build's proof that daily + these bars IS the server's answer.
  * The proof was made on the D pack of the SAME build, so any other D copy answers null. `historyRev`: the server's
  * history_rev those bars were read at (barStore: an answer of another history replaces the copy).
+ * ⭐ (2026-12-15) A SERIES THAT ENDED (`w.endedOn`: halted, acquired, thin; the server's daily for it ends on that session,
+ * before the pack's as-of one, api/services/wm_served.py `ended_on`). The server's W / M for it are its STORED rows, and the
+ * build proved them against this daily for EVERY period through the one holding that session (ffseed_wm_exceptions). So
+ * the copy must END there (a row after it: the series trades again, 'wm-ended-moved', the server answers until the next
+ * build, which no longer marks it), and its period in progress is known as for a copy whose last day is the as-of session
+ * (periodKnown `quietThrough`: the build saw no row of it since; from the next session's open, live.js `noDayRow` says
+ * so, as for every symbol).
  */
 function composeExceptions(w, d, tf, nowMs) {
   if (!Number.isSafeInteger(w.seriesFrom)) return { cols: null, why: 'wm-shallow' }
   if (!d) return { cols: null, why: 'no-daily' }
   if (!w.build || w.build !== d.build) return { cols: null, why: 'wm-other-build' }
-  const base = deriveServed(d, tf, nowMs)
+  const ended = Number.isSafeInteger(w.endedOn) ? w.endedOn : null
+  if (ended != null && (!d.t?.length || unixOfLabel(dayLabelOf(d.t[d.t.length - 1])) !== ended
+    || !(ended < unixOfLabel(w.asof)))) return { cols: null, why: 'wm-ended-moved' }
+  const base = deriveServed(d, tf, nowMs, ended != null ? w.asof : null)
   if (!base.cols) return base
-  if (!_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
+  if (ended == null && !_everySessionSince(d, w.asof)) return { cols: null, why: 'wm-daily-hole' }
   const b = base.cols
   const n = b.t.length
   const m = w.t.length
@@ -302,12 +331,12 @@ function composeExceptions(w, d, tf, nowMs) {
  * `d`, or null cols and the rule that refused. Only from a WHOLE copy (engine `whole`) whose period in progress is known
  * (periodKnown). The result carries the copy's `through` and `whole`, and `forming` (the tf) when its newest bucket's
  * period has not ended by `nowMs`: the store files that row as the developing bar (source.js formingT), as the server's
- * W / M answer has it.
+ * W / M answer has it. `quietThrough`: periodKnown's (composeExceptions, a series that ended), else null.
  */
-export function deriveServed(d, tf, nowMs) {
+export function deriveServed(d, tf, nowMs, quietThrough = null) {
   if (!d || !d.t?.length) return { cols: null, why: 'no-daily' }
   if (d.whole !== true) return { cols: null, why: 'wm-shallow' }
-  if (!periodKnown(d, nowMs)) return { cols: null, why: 'wm-period' }
+  if (!periodKnown(d, nowMs, quietThrough)) return { cols: null, why: 'wm-period' }
   const w = deriveFromDaily(d, tf, { forming: true, whole: true })
   if (!w) return { cols: null, why: 'wm-empty' }
   w.through = d.through

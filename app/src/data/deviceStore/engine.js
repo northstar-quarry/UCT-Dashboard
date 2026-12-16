@@ -621,6 +621,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
+      // ENDED (codec.endedOf): the series' daily ended on this session, before the as-of one (resample.composeServed)
+      const endedOn = L.index.ended?.get(S)
+      if (Number.isSafeInteger(endedOn)) seed.endedOn = endedOn
       return { out: seed, why: 'seed-only:pack' }
     }
     if (!overlay) return { out: seed, why: 'seed-only:no-overlay' }
@@ -643,6 +646,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
+    // (2026-12-14) the server's daily set has no row dated today for it, as of `through` (live.js `noDayRow`): for W / M
+    if (typeof add.noDayRow === 'string' && !add.cols) out.noDayRow = add.noDayRow
     return { out, why: 'ok' }
   }
   /** The copy of `S` in an extended-hours pack `L`: the pack's rows of both sessions, complete through the extended close of

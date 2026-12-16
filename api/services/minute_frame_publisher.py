@@ -38,6 +38,21 @@ long after its minute's end it arrived, whatever the grace: the share above a ca
 bars that grace would publish late. (Massive's minute bars are also REBROADCAST for up to 15 minutes when a late
 trade changes them: those ride as REPLACE whatever the grace, and are not counted there.)
 
+⭐ THE EARLY FILE (2026-12-15, perf/closed-minute-at-boundary). The frame is the device's ONLY channel for a closed
+minute, and it waits the whole grace (5 s) for the LAST symbol's AM bar: every symbol's closed minute reached the
+device ~6-7 s after the boundary (rig 12-14/12-15, the device consumer's `lastAppliedAt` 5.9-6.8 s after each close),
+though bars-api serves an active name's closed bar 1.4-4.2 s after it (measured on production 12-11, app
+barStore/prefetch.js RECHECK_MS). So `MINUTE_FRAMES_EARLY_S` (default 2.5; 0, or not below the grace, = off) after a
+minute's end, before its frame, the publisher puts up `<HHMM>.early.bin`: the SAME encoder, the bars of that minute
+received SO FAR (the very row objects the frame will carry: `pending`, read on the reader's loop, encoded off it), and
+the late and replace blocks held so far exactly as the frame will carry them (a bar of an earlier minute that came
+after that minute's frame reaches the device with the early file, not ~4 s later with the frame). Nothing else: no
+daily section, not linked (`prev_seq` NO_SEQ), never in today.bin, never named by head.json except as `early_ms`, and
+FLAGGED INCOMPLETE: it says what arrived, never that a symbol did not trade. The frame at the grace stays the only word on a minute (absence, completeness, the chain). A device that
+holds every frame through the minute before applies an early file's rows (consumer.js) and may hand out THOSE
+symbols' copies through that minute (deviceStore/live.js): the same AM bar the server writes, so the same values.
+Best effort: an early upload that fails is dropped (never retried, never ahead of a frame in the queue).
+
 LATE AND CORRECTED BARS. An AM bar for a minute whose frame is already out rides in the NEXT
 frame: as a LATE block if that (symbol, minute) was never published, or a REPLACE block if it
 was and the values differ (an identical repeat is dropped). Published minutes are remembered
@@ -218,6 +233,11 @@ def frame_key(day: int, seq: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/{mf.hhmm_of_seq(seq)}.bin"
 
 
+def early_key(day: int, seq: int, prefix: Optional[str] = None) -> str:
+    """The EARLY file of a minute (see the header): what arrived for it by `early_ms`, before its frame."""
+    return f"{prefix or _prefix()}{_iso(day)}/{mf.hhmm_of_seq(seq)}.early.bin"
+
+
 def today_key(day: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/today.bin"
 
@@ -242,11 +262,17 @@ class Publisher:
                  prefix: Optional[str] = None, epoch: Optional[int] = None,
                  now_ms: Optional[Callable[[], int]] = None,
                  daily: Optional[Callable[[int], Optional[dict]]] = None,
-                 repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None):
+                 repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None,
+                 early_s: Optional[float] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
         self.grace_ms = int(1000 * (_env_float("MINUTE_FRAMES_GRACE_S", 5.0) if grace_s is None else grace_s))
+        # THE EARLY FILE (see the header): off at 0 and at or past the grace (the frame is then as early)
+        early_ms = int(1000 * (_env_float("MINUTE_FRAMES_EARLY_S", 2.5) if early_s is None else early_s))
+        self.early_ms = early_ms if 0 < early_ms < self.grace_ms else 0
+        self.early_minute: Optional[int] = None    # newest minute an early file was built for
+        self._early: list = []                     # early files built, not yet encoded
         self.roll_every = max(1, int(_env_float("MINUTE_FRAMES_ROLL_EVERY", 5) if roll_every is None else roll_every))
         self.late_keep = int(_env_float("MINUTE_FRAMES_LATE_KEEP_MIN", 10) if late_keep_min is None else late_keep_min)
         self.with_av = _with_av() if with_av is None else bool(with_av)
@@ -277,7 +303,8 @@ class Publisher:
                       "late": 0, "replaced": 0, "repeats": 0, "too_late": 0, "outside_session": 0,
                       "future": 0, "unmapped": 0, "upload_ok": 0, "upload_errors": 0,
                       "uploads_dropped": 0, "today_rolls": 0, "resumed_frames": 0,
-                      "last_frame_bytes": 0, "last_encode_ms": 0.0, "last_frame_at_ms": None}
+                      "last_frame_bytes": 0, "last_encode_ms": 0.0, "last_frame_at_ms": None,
+                      "early_files": 0, "early_rows": 0, "early_dropped": 0}
         # FIRST AM bar of each (symbol, minute), by its arrival after the minute's end (see the header)
         self.first_lag = [0] * (len(FIRST_LAG_EDGES_MS) + 1)
         # THE HOLE REPAIR (see the header). `repair(job, done)` starts one off the loop and calls done(result) once.
@@ -465,6 +492,8 @@ class Publisher:
         never more than a second (the beat also retries uploads and loads a new day), never less than 20 ms."""
         now = int(now_ms if now_ms is not None else self._now())
         due = ((now - self.grace_ms) // 60000 + 1) * 60000 + self.grace_ms
+        if self.early_ms:                                  # ...or the next EARLY file, when that comes first
+            due = min(due, ((now - self.early_ms) // 60000 + 1) * 60000 + self.early_ms)
         return min(1.0, max(0.02, (due - now) / 1000 + 0.005))
 
     def tick(self, now_ms: Optional[int] = None) -> list:
@@ -488,7 +517,30 @@ class Publisher:
             m += 1
         if built or m > start:
             self.last_minute = m - 1
+        self._build_early(now)
         return built
+
+    def _build_early(self, now: int) -> None:
+        """THE EARLY FILE (see the header) of the newest minute whose end + `early_ms` passed and whose frame is not
+        built yet: a COPY of the rows that arrived for it (the reader's loop; ~8.5k dict entries at most), encoded off
+        the loop with the frames. Once per minute; nothing when no bar arrived."""
+        if not self.early_ms:
+            return
+        em = (now - self.early_ms) // 60000 - 1
+        if self.last_minute is not None and em <= self.last_minute:
+            return                                         # its frame is built: the frame says it all
+        if self.early_minute is not None and em <= self.early_minute:
+            return
+        self.early_minute = em
+        day, seq = mf.seq_of_minute(em)
+        rows = self.pending.get(em)
+        if seq < 0 or not rows or day != self.day or seq <= self.floor_seq:
+            return
+        blocks = [(em, mf.KIND_ONTIME, dict(rows))]
+        repairing = self.repairing                         # (as _build: a minute a repair owns carries no late news)
+        blocks += [(lm, mf.KIND_LATE, dict(self.late[lm])) for lm in sorted(self.late) if lm not in repairing]
+        blocks += [(rm, mf.KIND_REPLACE, dict(self.replace[rm])) for rm in sorted(self.replace) if rm not in repairing]
+        self._early.append({"day": day, "seq": seq, "minute": em, "blocks": blocks})
 
     def _build(self, minute: int, now: int) -> Optional[dict]:
         day, seq = mf.seq_of_minute(minute)
@@ -570,6 +622,18 @@ class Publisher:
     def encode_pending(self) -> int:
         """Encode every built frame, add it to today, queue its uploads. Runs on a worker thread
         in production (the tests call it inline). Returns how many frames it encoded."""
+        early, self._early = self._early, []
+        for e in early:
+            if self.last_minute is not None and e["minute"] <= self.last_minute:
+                self.stats["early_dropped"] += 1           # its frame is already built: the frame goes, alone
+                continue
+            raw = mf.encode_frame(day=e["day"], seq=e["seq"], prev_seq=mf.NO_SEQ, epoch=self.epoch,
+                                  minute=e["minute"], blocks=e["blocks"],
+                                  with_av=self.with_av, complete=False)
+            self.uploads.append((early_key(e["day"], e["seq"], self.prefix), mf.gzip_bytes(raw),
+                                 "application/octet-stream"))
+            self.stats["early_files"] += 1
+            self.stats["early_rows"] += len(e["blocks"][0][2])
         frames, self._enc = self._enc, []
         if frames and self.repair_result is not None:
             self._apply_repair()                    # before the frame, which then rolls today.bin (a new today_seq)
@@ -603,7 +667,7 @@ class Publisher:
             head = {"day": fr["day"], "seq": fr["seq"], "hhmm": mf.hhmm_of_seq(fr["seq"]),
                     "today_seq": None if self.today_seq == mf.NO_SEQ else self.today_seq,
                     "epoch": self.epoch, "at_ms": self._now(), "complete": fr["complete"],
-                    "rolled": rolled, "grace_ms": self.grace_ms,
+                    "rolled": rolled, "grace_ms": self.grace_ms, "early_ms": self.early_ms,
                     # the repair, declared (see the header): what is still unproven today, and when it last repaired
                     "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms}
             self.uploads.append((head_key(fr["day"], self.prefix),
@@ -735,6 +799,10 @@ class Publisher:
                     _log.warning("[minute-frames] upload %s failed: %s", key, e)
             if not ok:
                 self.stats["upload_errors"] += 1
+                if key.endswith(".early.bin"):             # best effort (see the header): never holds a frame back
+                    self.uploads.pop(0)
+                    self.stats["early_dropped"] += 1
+                    continue
                 break
             self.uploads.pop(0)
             self.stats["upload_ok"] += 1
@@ -754,7 +822,7 @@ class Publisher:
                 "pending_minutes": len(self.pending), "uploads_queued": len(self.uploads),
                 "with_av": self.with_av, "with_daily": self.daily is not None,
                 "daily_feed": getattr(self.daily, "counts", None),
-                "grace_s": self.grace_ms / 1000,
+                "grace_s": self.grace_ms / 1000, "early_s": self.early_ms / 1000,
                 "unproven": _ranges(self.unproven), "repair_in_flight": self.repair_job is not None,
                 "repaired_at_ms": self.repaired_at_ms,
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
@@ -1345,7 +1413,7 @@ async def _run(p: Publisher) -> None:
             if day is not None:
                 p.start_day(await asyncio.to_thread(p.load_day, day))
             built = p.tick()
-            if built or p._enc:
+            if built or p._enc or p._early:
                 await asyncio.to_thread(p.encode_pending)
             if p.uploads:
                 await asyncio.to_thread(p.flush_uploads)

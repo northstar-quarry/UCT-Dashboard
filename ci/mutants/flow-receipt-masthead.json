@@ -102,16 +102,16 @@
       "id": "M13",
       "mutant": "stop telling the band which contract it is rendering",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": "    parts = [head, _render_band(sm, r.get(\"prior_oi\"), cp1)]",
-      "to": "    parts = [head, _render_band(sm, r.get(\"prior_oi\"))]",
+      "from": "    parts = [head, _render_context(s, d), _render_band(sm, r.get(\"prior_oi\"), cp1)]",
+      "to": "    parts = [head, _render_context(s, d), _render_band(sm, r.get(\"prior_oi\"))]",
       "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k HEADLINE_PREMIUM_is_GREEN"
     },
     {
       "id": "M14",
       "mutant": "the headline premium grows the chip's fill -- $3.37M inside a green box",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": ".hero .big.call{color:var(--call)}",
-      "to": ".hero .big.call{color:var(--call);background:#14251e}",
+      "from": ".ribbon .big.call{color:var(--call)}",
+      "to": ".ribbon .big.call{color:var(--call);background:#14251e}",
       "rail": "python -I -m pytest tests/test_flow_receipt_palette.py -q -p no:cacheprovider -k CHIP_and_the_HEADLINE_PREMIUM"
     },
     {

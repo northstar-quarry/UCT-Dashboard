@@ -611,7 +611,7 @@ def mend_no_output(source: Any) -> Optional[str]:
 #: the engine's refusal of an object returned for an output not declared to take one (`prelude.js`, script:output)
 _RETURNED_OBJECT = re.compile(r"outputs\.(\w+) returned an object")
 _OUTPUTS_AT = re.compile(r"\boutputs\s*:\s*\{")
-_BAR_COLOUR_TYPES = re.compile(r"""\btype\s*:\s*['"](?:line|step|histogram)['"]""")
+_BAR_COLOUR_TYPES = re.compile(r"""\btype\s*:\s*['"](?:line|step|histogram|marker)['"]""")   # (2026-12-15) a marker too
 
 
 def mend_bar_color(source: Any, problem: Any) -> Optional[str]:

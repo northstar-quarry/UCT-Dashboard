@@ -182,6 +182,20 @@ def _ensure_local_db_installed() -> None:
         _log.warning("[bars-api] boot install FAILED (non-fatal, cold cache): %s", e)
 
 
+def _wait_out_the_open(sleep=time.sleep) -> float:
+    """⛔ The pull's merge never runs at the open (data_sync.open_hold_s, its WHY: the 09:25-09:30 ET merge of 2026-12-14
+    held the write lock 125 s and the open's live pushes took 2.6-5.5 s). Sleeps out the hold; returns how long."""
+    from api.services import data_sync
+    try:
+        hold = data_sync.open_hold_s()
+    except Exception:  # noqa: BLE001 - never stops the pull
+        return 0.0
+    if hold > 0:
+        _log.info("[bars-api] periodic pull held %.0f s: the open (09:00-09:35 ET) is the members'", hold)
+        sleep(hold)
+    return hold
+
+
 def _start_periodic_pull() -> None:
     """Periodic R2 newer-wins pull (same as the web pod). Runs post-startup in a
     daemon thread; applies small deltas onto the already-installed db (low GIL)."""
@@ -191,6 +205,7 @@ def _start_periodic_pull() -> None:
         legacy = os.environ.get("R2_PERIODIC_PULL_LEGACY_REPLACE") == "1"
         while True:
             time.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
+            _wait_out_the_open()
             try:
                 # One-shot clustered adoption, retried here in a later quiet window
                 # if the boot attempt fell outside one (no-op once done / when off).
@@ -319,6 +334,9 @@ def _start_background_work() -> None:
     from api.services import bars_boot_warm
     bars_boot_warm.start(_install)
     bars_boot_warm.start_hotset_persist()
+    # ⭐ The intraday page warm (5m/15m at the depths members' charts read): once after the boot warm, then 08:00 ET on
+    # every trading day. Leader only: the page cache it fills is the volume's, shared by every process.
+    bars_boot_warm.start_page_warm_loop()
     # ⭐ The per-write contract stamp (api/services/contract_stamp.py): the leader's work only (the writers run here),
     # OFF unless CONTRACT_STAMP_ENABLED=1, after the install so its first full describes the installed store.
     def _stamp_after_install():

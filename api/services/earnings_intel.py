@@ -156,6 +156,24 @@ def _is_gaap(q) -> bool:
     return str((q or {}).get("eps_basis") or "").startswith("gaap")
 
 
+def _gaap_of(q) -> float | None:
+    return q.get("eps_gaap") if q.get("eps_gaap") is not None else (q.get("eps_actual") if _is_gaap(q) else None)
+
+
+def _eps_yoy(q: dict, prior: dict | None) -> tuple:
+    """EPS growth against the same quarter a year earlier, on one basis. Where the two quarters' EPS are
+    on different bases (adjusted against GAAP), GAAP against GAAP where both quarters carry it
+    (`gaap_basis`); else none (`basis_differs`). ARGX's FY2026 Q2 (2026-12-15) showed no growth against
+    a year-ago quarter with only its GAAP $3.74, while its own GAAP $7.32 was held: +96%."""
+    if prior and _is_gaap(q) != _is_gaap(prior):
+        now, then = _gaap_of(q), _gaap_of(prior)
+        if now is None or then is None:
+            return None, "basis_differs"
+        pct, note = _yoy(now, then)
+        return (pct, note or "gaap_basis") if pct is not None or note else (None, "basis_differs")
+    return _yoy(q.get("eps_actual"), prior.get("eps_actual") if prior else None)
+
+
 def _prev_fiscal(fy, fq):
     """The fiscal quarter immediately before (fy, fq)."""
     if not fy or not fq:
@@ -527,6 +545,8 @@ def _calendar_estimate(sym: str, cal: FiscalCalendar | None, reported: dict, est
         return estimates
     if not row:
         return estimates
+    if row.get("listing") and not _report_day_agrees(sym, row["date"]):
+        return estimates          # another exchange's listing: only on the day this company reports
     placed = cal.period_end_for_report(row["date"]) or {}
     key = (placed.get("fiscal_year"), placed.get("fiscal_quarter"))
     if not all(key) or key in reported or (reported and key < max(reported)):
@@ -557,6 +577,19 @@ def _calendar_estimate(sym: str, cal: FiscalCalendar | None, reported: dict, est
     }]
     out.sort(key=lambda r: (r["fiscal_year"], r["fiscal_quarter"]))
     return out
+
+
+def _report_day_agrees(sym: str, day: str, within: int = 3) -> bool:
+    """The company's own next report date (FMP's scheduled row, else Finnhub's own ask) is `day`, give or
+    take `within` days: what ties a home-exchange listing (ARGX.BR) to this company and not to another
+    that shares its letters."""
+    try:
+        from api.services import earnings_table as et
+        own = et._next_report_date(sym)
+        return bool(own) and abs((date.fromisoformat(str(own)[:10]) - date.fromisoformat(day[:10])).days) <= within
+    except Exception as e:  # noqa: BLE001 -- unproven: not used
+        _log.debug("report day %s: %s", sym, e)
+        return False
 
 
 def _forward_quarters(sym: str, cal: FiscalCalendar | None, reported: dict) -> list:
@@ -642,6 +675,23 @@ def _add_ranges(sym: str, estimates: list) -> None:
             v = src.get(theirs)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 e[ours] = v
+
+
+def _without_placeholders(estimates: list) -> list:
+    """No estimate where no analyst made one. FMP fills a quarter no analyst covers with $0.00 (no
+    analysts, low and high $0.00): PLAY showed $0.00 for three quarters of FY2029 (2026-12-15), and the
+    pack held 652 such, every one with no analyst. A row with no estimate left is dropped."""
+    out = []
+    for e in estimates:
+        for v, n, lo, hi in (("eps_estimate", "eps_analysts", "eps_low", "eps_high"),
+                             ("revenue_estimate", "revenue_analysts", "revenue_low", "revenue_high")):
+            if e.get(v) == 0 and e.get(n) == 0 and not e.get(lo) and not e.get(hi):
+                e[v] = None
+                e.pop(lo, None)
+                e.pop(hi, None)
+        if e.get("eps_estimate") is not None or e.get("revenue_estimate") is not None:
+            out.append(e)
+    return out
 
 
 #: How an estimate has moved: what it read on earlier builds, oldest first, per quarter ahead.
@@ -1212,9 +1262,7 @@ def _build(sym: str) -> dict:
     full = {(q["fiscal_year"], q["fiscal_quarter"]): q for q in ordered}
     for q in quarters:
         prior = full.get(_year_ago_fiscal(q["fiscal_year"], q["fiscal_quarter"]))
-        eps_yoy, eps_note = _yoy(q.get("eps_actual"), prior.get("eps_actual") if prior else None)
-        if prior and _is_gaap(q) != _is_gaap(prior):
-            eps_yoy, eps_note = None, "basis_differs"
+        eps_yoy, eps_note = _eps_yoy(q, prior)
         rev_yoy, rev_note = _yoy(q.get("revenue_actual"), prior.get("revenue_actual") if prior else None)
         q["eps_yoy_pct"], q["eps_yoy_note"] = eps_yoy, eps_note
         q["rev_yoy_pct"], q["rev_yoy_note"] = rev_yoy, rev_note
@@ -1259,6 +1307,7 @@ def _build(sym: str) -> dict:
     if not scale:                 # dollars only: a converted record's estimates are another currency
         estimates = _calendar_estimate(sym, cal, full, estimates, quarters)
     _add_ranges(sym, estimates)
+    estimates = _without_placeholders(estimates)
     estimates = _hold_estimates(estimates, held, full)
     converted = _rescale_estimates(estimates, scale, full)
     for e in estimates:

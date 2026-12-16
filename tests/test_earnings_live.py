@@ -379,5 +379,15 @@ def test_the_board_joins_the_newswire_the_vendor_and_the_table():
     assert [r["symbol"] for r in b["rows"]][:2] == ["BBB", "CCC"]          # latest vendor time first
 
 
+def test_the_board_keeps_the_newswire_time_of_a_print_the_vendor_has_answered():
+    from api.services import earnings_flash as ef
+    day = "2026-12-14"
+    t0 = datetime(2026, 12, 14, 16, 5, tzinfo=el._ET).timestamp()
+    snap.put(el._FRESH, day, {"ORCL": [t0, t0]}, 900)
+    snap.put(ef._LOG_KIND, ef._KEY, {"ORCL": {"at": t0 - 120, "label": "FY2027 Q2", "answered": t0}}, 900)
+    rows = {r["symbol"]: r for r in el.board(day)["rows"]}
+    assert rows["ORCL"]["newswire"] == "16:03:00"
+
+
 def test_an_empty_night_is_an_empty_board():
     assert el.board("2026-12-10") == {"day": "2026-12-10", "reports": 0, "late": [], "rows": []}

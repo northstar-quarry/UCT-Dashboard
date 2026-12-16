@@ -41,7 +41,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "derived-local":    ("warm",     "30m/60m tail rebuilt from the stored 15m base before any provider call (#1090)"),
     "delta-async-heal": ("deadline", "delta served now, tail heal running in background"),
     "delta-deadline":   ("deadline", "delta/date-delta heal hit its ceiling; served what is held"),
-    "deep-deadline":    ("deadline", "deep-history fetch hit its ceiling"),
+    "deep-filling":     ("deadline", "deep intraday pan: the stored rows served at once (filling), the depth landing in the background (2026-12-14)"),
     "sd-deadline":      ("deadline", "same-day tail fetch hit its ceiling (unverified tail)"),
     "sd-partial":       ("deadline", "same-day tail fetch returned partial coverage"),
     "stale-swr":        ("stale",    "stale-while-revalidate: cached rows served, refresh behind"),
@@ -64,6 +64,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "warm-shed":        ("shed",     "warm request shed under load (503)"),
     "history-read":     ("warm",     "/api/bars-history sealed read (Server-Timing literal)"),
     "history-fallback": ("deadline", "/api/bars-history answered by the web's own store as partial, no-store (Server-Timing literal, #3013)"),
+    "history-unvouched": ("deadline", "/api/bars-history served from rows this process cannot vouch for (rebuilt history not loaded here), no-store (Server-Timing literal, #3583)"),
     # ── api/index_bars.py  (_cached_series tier) ───────────────────────────────
     "index-mem":        ("warm",     "index series memory cache"),
     "index-mem-stale":  ("stale",    "index series memory cache, stale"),
@@ -76,6 +77,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "breadth-cache":       ("warm",  "breadth series cache"),
     "breadth-cache-stale": ("stale", "breadth series cache, stale"),
     "breadth-disk":        ("warm",  "breadth series disk"),
+    "breadth-intraday":    ("warm",  "breadth intraday candles from the local minute record / published minute history (#3903)"),
     # ── get_serve_layer() fallback ─────────────────────────────────────────────
     "unknown":          ("miss",     "get_serve_layer() before any _mark_serve on this thread"),
 }

@@ -547,7 +547,11 @@ def test_the_update_is_built_with_them(monkeypatch):
         {"t": t, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for t in series[tf]])
     monkeypatch.setattr(barspack, "MIN_TICKERS", 1)
     monkeypatch.setattr(barspack, "MIN_BARS", 1)
+    monkeypatch.setattr(barspack, "MAX_STALE_DAYS", 10**6)   # CAL ends 2026-12-09: the freshness floor read the wall clock
     monkeypatch.setattr(barspack, "_DELTA_TAIL", 2)
+    # the fixture's newest daily is a fixed past session: the freshness floor (a function of the wall clock) is not
+    # what this test is about (red from 2026-12-15 on: "pack too stale ... ~5d behind")
+    monkeypatch.setattr(barspack, "MAX_STALE_DAYS", 10 ** 6)
     monkeypatch.setattr(barspack, "_filled", lambda: {"XLP": iso(HOLE[3])})
     monkeypatch.setattr(barspack, "publish", lambda built: built)
     built = barspack.build_and_upload(num_shards=1, tickers=["XLP", "ZZZ"])

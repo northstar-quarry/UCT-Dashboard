@@ -28,6 +28,8 @@ QUARTERS = 4                          # the newest four reported quarters of eac
 _FILED_AFTER, _FILED_BEFORE = -2, 7   # days around the report date the 8-K may be dated
 _SIX_K_DAYS, _SIX_K_TRIES = 3, 2      # a foreign filer's 6-Ks read for a report: days after it, at most
 _UNDATED = (5, 100)                   # days after an undated quarter's end its results 8-K may be filed
+_MOVED = 3                            # a results 8-K this many days after the date held dates the report
+_REREAD = 30                          # a quarter read before filing dates were kept: read again this recent
 _NEAR = 220                           # characters a figure may stand from the words that name it
 
 _EPS_WORDS = re.compile(r"(?:earnings|income|loss) per (?:diluted |basic and diluted |common )?share"
@@ -185,7 +187,9 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
         done = held[0] if held and isinstance(held[0], dict) else {}
         for q in [q for q in rec.get("quarters") or [] if q.get("reported") and not q.get("preliminary")][:QUARTERS]:
             end, rd = str(q.get("period_end") or "")[:10], str(q.get("report_date") or "")[:10]
-            if len(end) == 10 and len(rd) == 10 and end not in done and _days(rd, today.isoformat()) >= 0:
+            stale = (end in done and "filed" not in (done[end] or {}) and len(rd) == 10
+                     and 0 <= _days(rd, today.isoformat()) <= _REREAD)
+            if len(end) == 10 and len(rd) == 10 and (end not in done or stale) and _days(rd, today.isoformat()) >= 0:
                 todo.append((rd, sym, cik, q))
             elif len(end) == 10 and len(rd) < 10 and end not in done and _days(end, today.isoformat()) >= _UNDATED[0]:
                 todo.append((end, sym, cik, q))   # no report date: its release, found by its quarter's end
@@ -209,8 +213,8 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
                 if first:
                     got = {**(_read(sc, cik, first[1], q) or got), "filed": first[0]}
                     found += got["url"] is not None
-            elif hit := next((acc for day, acc in results if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None):
-                got = _read(sc, cik, hit, q) or got
+            elif hit := next(((day, acc) for day, acc in results if _FILED_AFTER <= _days(rd, day) <= _FILED_BEFORE), None):
+                got = {**(_read(sc, cik, hit[1], q) or got), "filed": hit[0]}
                 found += got["url"] is not None
             else:
                 # A foreign filer: the 6-Ks of the report day and the few after it, nearest first;
@@ -245,9 +249,12 @@ def mark(sym: str, quarters: list) -> None:
         if not got or not got.get("url"):
             continue
         q["press_release_url"] = got["url"]
-        if (len(str(q.get("report_date") or "")) < 10 and got.get("filed")
-                and any(got.get(k) is not None for k in ("eps", "eps_gaap", "rev"))):
-            q["report_date"], q["report_date_source"] = got["filed"], "press_release"
+        rd, filed = str(q.get("report_date") or "")[:10], str(got.get("filed") or "")[:10]
+        printed = any(got.get(k) is not None for k in ("eps", "eps_gaap", "rev"))
+        if printed and len(filed) == 10 and (len(rd) < 10 or _days(rd, filed) >= _MOVED):
+            # Undated, or the vendor's expected day kept after the company reported later (PLAY's
+            # FY2027 Q3, 2026-12-14: shown as 12-08, released 12-14; ESOA's as 12-11).
+            q["report_date"], q["report_date_source"] = filed, "press_release"
         same = lambda k, f: got.get(k) is not None and q.get(f) is not None and abs(got[k] - q[f]) < 1e-9  # noqa: E731
         if same("eps", "eps_actual"):
             q["eps_checked"] = "press_release"

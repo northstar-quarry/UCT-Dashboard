@@ -401,13 +401,53 @@ def test_both_routes_are_SERVED_by_the_real_app(real_app):
     assert ("/flow/alert", "GET") in served
 
 
+def _top_level_index(tree, pred):
+    """Index of the first MODULE-LEVEL statement of `tree` for which `pred` holds
+    anywhere inside it (module-level statements run in source order at import)."""
+    import ast
+    hits = [i for i, stmt in enumerate(tree.body) if any(pred(n) for n in ast.walk(stmt))]
+    return hits[0] if hits else None
+
+
 def test_the_page_is_registered_AHEAD_of_the_spa_catch_all(real_app):
     """⛔ `spa_fallback` answers ANY unmatched GET with index.html. Registered
     after it, /flow/alert would hand the member an SPA shell that renders
-    nothing for that URL."""
+    nothing for that URL.
+
+    ⚰️ 2026-12-14: this read ONLY the real app's route table, and `api/main.py`
+    mounts the catch-all only when `app/dist` is built (`if os.path.exists(DIST):`).
+    A runner that builds no front-end has no catch-all to find, so the rail was
+    red there for a reason unrelated to the order it guards. It now holds the
+    order in BOTH shapes: the route table when the bundle is mounted, and in
+    every checkout the import order in `api/main.py` itself (the include is a
+    module-level statement ABOVE the module-level `if os.path.exists(DIST):`
+    that registers `spa_fallback`; module statements run in source order)."""
+    import ast
+    from pathlib import Path
+    import api.main as main_mod
+
+    # (1) build-independent: the source order that decides the route-table order
+    tree = ast.parse(Path(main_mod.__file__).read_text(encoding="utf-8"))
+    include_at = _top_level_index(tree, lambda n: (
+        isinstance(n, ast.Call) and ast.unparse(n.func) == "app.include_router"
+        and n.args and ast.unparse(n.args[0]) == "flow_alert_receipt_router.router"))
+    catch_all_at = _top_level_index(tree, lambda n: (
+        isinstance(n, ast.FunctionDef) and n.name == "spa_fallback"
+        and any(isinstance(d, ast.Call) and d.args
+                and isinstance(d.args[0], ast.Constant) and d.args[0].value == "/{full_path:path}"
+                for d in n.decorator_list)))
+    assert include_at is not None, "flow_alert_receipt's include_router moved; re-derive this rail"
+    assert catch_all_at is not None, "the SPA catch-all (spa_fallback) moved; re-derive this rail"
+    assert include_at < catch_all_at, (
+        "flow_alert_receipt is included AFTER the SPA catch-all: /flow/alert would be the SPA shell")
+
+    # (2) when the bundle is built, the catch-all is mounted: ask the real table too
     paths = [getattr(r, "path", "") for r in real_app.routes]
-    assert "/{full_path:path}" in paths, "the SPA catch-all moved; re-derive this rail"
-    assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
+    if "/{full_path:path}" in paths:
+        assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
+    else:
+        assert not os.path.exists(main_mod.DIST), (
+            "app/dist is built but the SPA catch-all is not mounted: re-derive this rail")
 
 
 def test_the_page_is_passed_through_by_the_FRONT_DOOR_not_answered_with_the_shell():
@@ -849,35 +889,99 @@ def _sided_spread(aa_at=(11, 22), bb_at=(14, 45)):
     return rows
 
 
-def test_a_bucket_LEANS_by_its_own_AA_versus_BB_premium():
-    """⛔ THE SAME PAIR THE LADDER WILL CALL A DIRECTION, AND NO OTHER.
+def test_a_bucket_LEANS_by_its_own_ASK_versus_BID_premium():
+    """⛔ THE WHOLE ASK SIDE AGAINST THE WHOLE BID SIDE.
 
     The fixture's two buckets lean opposite ways, so one rail catches both a
     missing colour and a colour applied to every bar regardless of side.
     """
     out = far._render_session_chart(fpc.bucket_premium(_sided_spread()))
     assert sorted(_bar_leans(out)) == ["down", "up"]
-    assert far._SIDE_INK["AA"] in far._CSS and far._SIDE_INK["BB"] in far._CSS
-    # the hover text names the direction in words, never colour alone
-    assert "above the ask" in out and "below the bid" in out
+    assert far._DIR_INK["up"] in far._CSS and far._DIR_INK["down"] in far._CSS
+    # the hover text names the direction in words, never colour alone, AND says
+    # which side of the quote produced it so the inversion stays legible
+    assert "ask side, bullish" in out and "bid side, bearish" in out
 
 
-def test_A_and_B_and_MID_premium_LEAN_NOTHING():
-    """⛔⛔ THE INFERENCE THIS CHART IS NOT ALLOWED TO MAKE.
+def test_AT_the_ask_LEANS_TOO_and_the_CRM_bar_is_not_grey():
+    """⛔⛔ THE DEFECT THIS RULE WAS CHANGED FOR, 2026-12-14.
 
-    A print at the ask is not a buy and one at the bid is not a sell -- the
-    ladder's own footnote refuses to count them, and folding them in here would
-    paint nearly every bar green while the page below says it cannot say that.
-    A session that is ENTIRELY at the ask must still draw grey.
+    ⚰️ The old rule counted AA and BB alone, and the measured CRM $165 PUT
+    session is what killed it: the day's one real order -- 61 fills, 3,669 lots,
+    $2.73M, 96% of the session's premium -- printed AT the ask, scored `A`, and
+    drew GREY on a page whose whole subject was that order. Lifting the offer
+    prints AT the ask; `AA` needs a stale or crossed quote. So a bucket that is
+    entirely at the ask MUST lean, and on a PUT it must lean BEARISH.
+
+    ⛔ Both halves are asserted, because either alone passes a broken rule: the
+    lean alone passes an implementation that ignores call/put, and the inversion
+    alone passes one that still refuses to count `A`.
     """
-    for a, b in (("A", "B"), ("A", "MID"), ("MID", "B")):
+    rows = _spread()
+    rows[0]["side"] = "A"          # at the ask, the CRM case exactly
+    rows[1]["side"] = "A"
+    buckets = fpc.bucket_premium(rows)
+
+    puts = _bar_leans(far._render_session_chart(buckets, "P"))
+    assert puts == ["down", "down"], f"at-the-ask premium on a PUT drew {puts}"
+
+    # ...and the CONTROL that makes it an inversion rather than a constant: the
+    # same tape on a CALL is bullish.
+    calls = _bar_leans(far._render_session_chart(buckets, "C"))
+    assert calls == ["up", "up"], f"at-the-ask premium on a CALL drew {calls}"
+
+
+def test_the_BID_side_inverts_on_a_put_as_well():
+    """⛔ THE OTHER HALF, or the rule is "puts are red" rather than an inversion.
+
+    A put sold into the bid is bullish, and a rail that only ever checks the ask
+    side cannot tell a real inversion from a hard-coded hue per contract type.
+    """
+    rows = _spread()
+    rows[0]["side"] = "B"
+    rows[1]["side"] = "BB"
+    buckets = fpc.bucket_premium(rows)
+    assert _bar_leans(far._render_session_chart(buckets, "P")) == ["up", "up"]
+    assert _bar_leans(far._render_session_chart(buckets, "C")) == ["down", "down"]
+
+
+def test_MID_and_UNPRICED_premium_LEAN_NOTHING():
+    """⛔⛔ THE INFERENCE THIS CHART IS STILL NOT ALLOWED TO MAKE.
+
+    ⚰️ `A` and `B` were on this list until 2026-12-14 and are not any more --
+    see the CRM rail above. What survives is the half that was never about
+    caution: a print that struck BETWEEN the quotes picked no side, and one that
+    was never priced has no side to read. Neither may be rounded to the nearer
+    rung, and a tie between the two halves is two-sided trade, not a coin flip.
+    """
+    for a, b in (("MID", "MID"), (None, "MID"), (None, None)):
         rows = _spread()
         rows[0]["side"] = a
         rows[1]["side"] = b
         leans = _bar_leans(far._render_session_chart(fpc.bucket_premium(rows)))
         assert leans == [], f"{a}/{b} premium leaned {leans}"
-    # ...and a TIE between the two directional rungs is grey too, not a coin flip
-    assert far._bucket_lean({"by_side": {"AA": 5.0, "BB": 5.0}}) == ""
+    # ...and a TIE between the two halves is grey too
+    assert far._bucket_lean({"by_side": {"AA": 3.0, "A": 2.0, "B": 5.0}}) == ""
+    assert far._bucket_lean({"by_side": {"MID": 9_999.0}}) == ""
+
+
+def test_the_GREY_SENTENCE_counts_what_the_CHART_actually_paints_grey():
+    """⛔⛔ THE PARAGRAPH AND THE PICTURE MUST SHARE ONE DEFINITION OF GREY.
+
+    ⚰️ Measured on the live CRM receipt, 2026-12-14: the footnote read "Grey is
+    premium with no side: 0% of this session" directly beneath a chart whose
+    biggest bar was grey. It summed all five rungs while `_bucket_lean` counted
+    two, so each was telling the truth about a different colour on one page.
+    """
+    rows = _spread()
+    rows[0]["side"] = "MID"        # half the premium leans nothing...
+    rows[1]["side"] = "A"          # ...and half of it leans
+    out = far._render_session_chart(fpc.bucket_premium(rows), "P")
+    mid_share = rows[0]["premium"] / (rows[0]["premium"] + rows[1]["premium"])
+    assert f"{mid_share * 100:.0f}% of this session" in out
+    # the control: the leaning half really did paint, so the number above is a
+    # measurement of grey and not a page that simply drew nothing
+    assert "down" in _bar_leans(out)
 
 
 def test_the_LEAN_RULES_OUTRANK_the_peak_ink_in_the_stylesheet():
@@ -1010,7 +1114,14 @@ def test_what_the_LADDER_CARRIED_still_reaches_the_page(client, tape, monkeypatc
         is what keeps colour from being the only cue anywhere on the page;
       * how much of the tape carries a side at all -- the coverage sentence in
         `_render_order_note`, so dashes never read as missing data;
-      * "only AA and BB mean a direction" -- the session chart's own footnote.
+      * and the ambiguity caveat -- the session chart's own footnote, which
+        names how much of the session's premium leans NEITHER way.
+        ⚰ This read "only AA and BB mean a direction" and checked for the
+        string "no side" until 2026-12-14. The caveat did not leave the page;
+        the RULE changed under it (at-the-ask now leans, MID and unpriced do
+        not), so the rail was re-pointed at the sentence that carries it today
+        rather than deleted -- what it guards is "the page still admits what it
+        cannot colour", never one particular wording.
     """
     rows = _spread()
     tape["prints"] = rows
@@ -1022,7 +1133,8 @@ def test_what_the_LADDER_CARRIED_still_reaches_the_page(client, tape, monkeypatc
     body = client.get("/flow/alert", params=_qs()).text
     assert "above the ask" in body and "below the bid" in body
     assert "Side is filled for the" in body
-    assert "no side" in body, "the ambiguity caveat left the page with the ladder"
+    assert "leans neither way" in body, \
+        "the ambiguity caveat left the page with the ladder"
 
 
 def test_NO_OI_SNAPSHOT_drops_the_cells_instead_of_printing_a_zero(
@@ -1469,3 +1581,199 @@ def test_the_OTHER_refusals_are_untouched_and_carry_no_number(client, tape):
         line = far._refusal_message(kind, None, "scope")
         assert line == far._MESSAGE[kind]
         assert "good for" not in line
+
+
+# ── 20. The ribbon, the sector line and the folded orders (2026-12-14) ─────
+
+def test_the_band_is_ONE_FRAME_and_the_premium_is_a_CELL_OF_IT():
+    """⭐ THE FRAME IS THE POINT (owner picked the ribbon, 2026-12-14).
+
+    What it replaced was a 38px headline sitting BESIDE a separate `.stats` row:
+    two containers, so the five measures a reader compares against each other
+    had nothing saying they belong to one reading. A rail on the markup rather
+    than on the CSS, because the two-container version could be restored with a
+    stylesheet that still contained every `.ribbon` rule.
+    """
+    band = far._render_band({"premium": 1_764_000.0, "size": 2_705}, cp="C")
+    assert band.count("<div class='ribbon'>") == 1
+    assert band.startswith("<div class='ribbon'>") and band.endswith("</div>")
+    assert "class='hero'" not in band and "class='stats'" not in band
+    # the premium is inside the frame, not a sibling of it
+    head, _, _ = band.partition("class='big")
+    assert "class='ribbon'" in head, "the premium escaped the ribbon"
+
+
+def test_EVERY_LABEL_PRECEDES_ITS_VALUE_in_the_ribbon():
+    """⚠️ In a framed cell the label is what tells a reader which measure they
+    are about to read. The loose row this replaced put the number first, which
+    in a grid of five cells means reading each number twice."""
+    import re as _re
+    band = far._render_band({"premium": 1_000.0, "size": 10}, cp="C")
+    for label in ("Premium", "Session volume", "Average fill"):
+        assert f"<div class='l'>{label}</div>" in band, label
+    labels = [m.start() for m in _re.finditer(r"class='l'", band)]
+    values = [m.start() for m in _re.finditer(r"class='(?:n|big[^']*)'", band)]
+    assert len(labels) == len(values) == 3, (labels, values)
+    assert all(a < b for a, b in zip(labels, values)), \
+        "a value is rendered before the label that names it"
+
+
+def test_NO_SECTOR_IS_EVER_GREEN_RED_OR_GOLD():
+    """⛔⛔ All three inks are already spent on this page -- green and red are
+    the instrument and the side, gold is "current or chosen" -- so a sector
+    wearing one states a second meaning with the same colour. A Health Care tag
+    in green above a PUT receipt reads as a bullish verdict to anyone skimming.
+
+    ⭐ Structural: it reads the page's OWN declarations rather than a list of
+    hexes typed here, so re-pointing `--call` cannot leave this rail passing."""
+    import re as _re
+    taken = set(_re.findall(r"--(?:call|put):(#[0-9a-fA-F]{6})", far._CSS))
+    taken |= set(_re.findall(r"#dcbb5e", far._CSS))          # the page's gold
+    taken |= set(far._DIR_INK.values()) | set(far._SIDE_INK.values())
+    assert taken, "nothing was read from the stylesheet -- the rail is blind"
+    clash = {k: v for k, v in far._SECTOR_INK.items() if v.lower() in
+             {t.lower() for t in taken}}
+    assert not clash, f"a sector borrowed a colour that already means something: {clash}"
+
+
+def test_BOTH_VENDOR_SPELLINGS_of_a_sector_resolve_to_ONE_ink():
+    """⚠️ `ticker_meta`'s chain is FMP first ("Technology", "Healthcare",
+    "Consumer Cyclical") and GICS spellings reach it too. Keying only one family
+    makes the colour depend on WHICH vendor answered for that ticker today."""
+    for a, b in (("Technology", "Information Technology"),
+                 ("Healthcare", "Health Care"),
+                 ("Financial Services", "Financials"),
+                 ("Consumer Cyclical", "Consumer Discretionary"),
+                 ("Consumer Defensive", "Consumer Staples"),
+                 ("Basic Materials", "Materials")):
+        assert far._sector_ink(a) is not None, f"{a} has no ink"
+        assert far._sector_ink(a) == far._sector_ink(b), f"{a} != {b}"
+    assert far._sector_ink("Fintech") is None       # unknown stays uncoloured
+    assert far._sector_ink(None) is None
+
+
+def test_the_CONTEXT_LINE_NEVER_FAILS_THE_PAGE_and_never_calls_a_provider(
+        monkeypatch):
+    """⛔⛔ TWO FAILURES, ONE RULE. This runs on a member's own request for a page
+    already making a worker hop, so (a) a raising reader drops the LINE, never
+    the receipt, and (b) it may only ever read the CACHE -- `get_ticker_meta`
+    runs the FMP → yfinance → Finnhub chain and would put a member's paint time
+    at the mercy of a vendor.
+    """
+    import api.services.ticker_meta as tm
+    called = []
+    monkeypatch.setattr(tm, "get_ticker_meta",
+                        lambda *a, **k: called.append("provider") or {})
+    monkeypatch.setattr(tm, "peek_ticker_meta",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("cache down")))
+    import api.services.discord_chart_context as dcc
+    monkeypatch.setattr(dcc, "_next_earnings",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("vendor down")))
+    assert far._render_context(SYM, DAY) == ""
+    assert not called, "the context line reached the PROVIDER chain"
+
+    # ...and with both answering, the line carries each fact exactly once.
+    monkeypatch.setattr(tm, "peek_ticker_meta", lambda *a, **k: {"sector": "Technology"})
+    monkeypatch.setattr(dcc, "_next_earnings", lambda *a, **k: {"report_date": "2027-01-28"})
+    line = far._render_context(SYM, DAY)
+    assert "Technology" in line and "Next earnings" in line
+    assert far._SECTOR_INK["technology"] in line
+    assert line.count("ctxline") == 1
+
+
+def test_the_ORDERS_TABLE_IS_FOLDED_SHUT_and_its_summary_says_what_is_inside():
+    """⭐ Owner's ask, 2026-12-14: "show them as collapsed and expand on click".
+
+    ⛔ SHUT, so no `open` attribute. ⚠️ And the closed state must still say
+    something -- a summary reading only "Orders" asks a member to tap to find
+    out whether tapping is worth it, so the premium and the count ride it.
+    ⛔ The heading moves INTO the summary rather than being repeated above it.
+    """
+    table = far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
+    out = far._render_orders_fold("The 10 biggest orders", 10, 427_000.0, table)
+    assert out.startswith("<details class='ord'>")
+    assert "<details class='ord' open" not in out and "<details open" not in out
+    summary = out[out.index("<summary>"):out.index("</summary>")]
+    assert "<h2>The 10 biggest orders</h2>" in summary
+    assert "$427.00K" in summary and "10 orders" in summary
+    assert table in out, "the fold dropped the table it wraps"
+    # the heading is not ALSO rendered outside the disclosure
+    assert out.count("The 10 biggest orders") == 1
+
+
+def test_THE_PAGE_CARRIES_NO_CLIENT_CODE_so_the_PAID_rows_cannot_need_any(
+        client, tape, monkeypatch):
+    """⛔⛔ THE DISCLOSURE IS `<details>`, AND THIS IS WHY IT HAS TO BE. The rows
+    behind the fold are the PAID half of this receipt. Built on a client-side
+    toggle they would be the one part of the page that fails to appear when the
+    runtime is blocked, slow or broken -- for the only readers who paid.
+    """
+    _paid(monkeypatch, True)
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "<details class='ord'>" in body
+    assert "<" + "script" not in body.lower()
+    assert " on" + "click" not in body.lower()
+
+
+# ── 21. The ask/between/bid split bar, back by owner's ask 2026-12-14 ──────
+
+def test_the_SPLIT_BAR_INVERTS_ON_A_PUT_exactly_as_the_chart_does():
+    """⛔⛔ Ask-side money is bullish on a CALL and bearish on a PUT, which is the
+    12-14 ruling the chart already runs on. The bar sits directly above that
+    chart, so a bar that did not invert would paint the same tape the opposite
+    colour to the picture under it, on one screen."""
+    b = [{"premium": 1_000.0, "by_side": {"A": 900.0, "MID": 70.0, "B": 30.0}}]
+    call, put = far._render_split(b, "C"), far._render_split(b, "P")
+    up, down = far._DIR_INK["up"], far._DIR_INK["down"]
+    assert call.index(up) < call.index(down), "ask side is not bullish on a call"
+    assert put.index(down) < put.index(up), "ask side is not bearish on a put"
+    # and the inks are the CHART's, never a second palette
+    for ink in (up, down):
+        assert f".b.up i{{background:{up}}}" in far._CSS or ink in far._CSS
+
+
+def test_the_SPLIT_BAR_IS_THE_CHART_TOTALLED_not_a_second_opinion():
+    """⛔⛔ The 12-11 objection to having both was that a second graphic restates
+    the chart in a second grammar. The answer is structural: this bar totals the
+    SAME buckets the chart leans, so the two cannot disagree. A bar fed from
+    `side_summary` would grade on AA and BB alone and could show a bid-side
+    majority under an all-green chart."""
+    b = [{"premium": 100.0, "by_side": {"AA": 60.0}},
+         {"premium": 100.0, "by_side": {"A": 40.0}}]
+    out = far._render_split(b, "C")
+    # AA and A are ONE side here, as _bucket_lean reads them
+    assert "Ask side <b>100%</b>" in out, out
+    assert "Bid side <b>0%</b>" in out
+    # ⛔ THE PERCENTAGE ALONE CANNOT SEE A DROPPED RUNG -- drop `A` and the ask
+    # side is still 100% of what is left. The CAPTION is what catches it: 100 of
+    # a 200 session is 50%, and without `A` the same bar would read 30%.
+    assert "50% of the session" in out, out
+    # free tier: no annotate ran, so no bar at all rather than an empty one
+    assert far._render_split([{"premium": 9.0, "by_side": {}}], "C") == ""
+    assert far._render_split([], "C") == "" and far._render_split(None, "C") == ""
+
+
+def test_UNPRICED_PREMIUM_IS_NOT_FOLDED_INTO_BETWEEN():
+    """⛔⛔ Premium nobody priced is not premium that traded between the quotes.
+    Folding the two would let three percentages summing to 100 be read as "we
+    saw all of it", on a page whose side coverage is capped at the biggest
+    prints. The caption names the share that carries a side, for that reason."""
+    b = [{"premium": 1_000.0, "by_side": {"A": 400.0, "MID": 100.0}}]
+    out = far._render_split(b, "C")
+    assert "Between <b>20%</b>" in out, out      # 100 of the 500 that is sided
+    assert "Ask side <b>80%</b>" in out
+    assert "50% of the session" in out, "the caption does not name the coverage"
+
+
+def test_the_CONTEXT_LINE_DOES_NOT_SHRINK_BACK_to_a_caption():
+    """⚠️ The owner raised it from 11.5px to 13.5px on 2026-12-14. At the smaller
+    size the sector and the earnings date read as a caption hanging off the
+    heading; they are facts about the underlying and a reader uses them.
+
+    ⭐ A FLOOR, NOT A PIN. Rounding this to an exact literal would make every
+    future nudge a red test for no reason; what the ruling actually forbids is
+    it going back to caption size."""
+    import re as _re
+    m = _re.search(r"\.ctxline\{[^}]*font-size:([0-9.]+)px", far._CSS)
+    assert m, "the context line has no font-size of its own"
+    assert float(m.group(1)) >= 13.0, f"it shrank back to {m.group(1)}px"

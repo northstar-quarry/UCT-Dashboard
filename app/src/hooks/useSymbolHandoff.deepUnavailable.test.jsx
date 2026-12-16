@@ -97,8 +97,16 @@ describe('an intraday symbol switch whose lake load failed', () => {
     await wait(50)
     expect(result.current, 'a saved copy and a delta painted short as the whole series').toBe('AAA')
   })
-  it('L2 CONTROL: the lake still pending (not failed): held', async () => {
+  // ⭐ (2026-12-14, the live-market sweep: 72 thin names held on the lake's join) ...AND THE PROOF NEEDS NO LAKE AT ALL: the rows
+  // reach the series' oldest row, so a load still pending can bring nothing older
+  it('L2 the lake still pending (not failed), the whole series proved: committed at once too', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: false })
+    const { result } = flip('5')
+    await wait(50)
+    expect(result.current, 'held for a lake that can bring nothing older').toBe('BBB')
+  })
+  it('L2b CONTROL: the lake still pending, NOT proved the whole series: held', async () => {
+    Object.assign(st, { rows: 300, lake: true, lakeGone: false, whole: false })
     const { result } = flip('5')
     await wait(50)
     expect(result.current).toBe('AAA')

@@ -92,6 +92,60 @@ def rest(now: Optional[datetime] = None) -> None:
         time.sleep(CHUNK_REST_S)
 
 
+# ── market hours: background writes in short transactions (2026-12-14) ─────────────────────────────────────────────
+# ⚰️ WHY. bars-api production 2026-12-14: outside `in_session` (so written in ONE transaction each) a pre-market
+# `_bg_delta` full re-fetch held the store write lock 9.4 s at 07:44 ET, `_put_fetched_intraday` 0.6-1.9 s through
+# 08:15-08:30 ET while members opened charts, and in session `_bg_delta` 4.9-6.1 s and `_local_tail_repair` 5.3 s (those
+# paths never went through this budget at all). The live store pushes from the pre-market on, and every member read
+# that repairs a tail waits behind the lock. So in MARKET HOURS (a trading day, 04:00 ET to 20:05 ET) those writers go in
+# slices sized to hold the lock about SLICE_TARGET_S each (`next_slice_rows`, adaptive: a slice's own measured hold sizes
+# the next), with `market_rest()` between them. Deferral is untouched: only `in_session` defers.
+MARKET_WINDOW_START = dtime(4, 0)
+MARKET_WINDOW_END = dtime(20, 5)
+#: The hold one slice aims for.
+SLICE_TARGET_S = float(os.environ.get("BARS_WRITE_SLICE_TARGET_S", "0.2"))
+#: The first slice's rows, and the bounds of every later one.
+SLICE_FIRST_ROWS = max(1, int(os.environ.get("BARS_WRITE_SLICE_FIRST_ROWS", "500")))
+SLICE_MIN_ROWS = 25
+SLICE_MAX_ROWS = max(SLICE_MIN_ROWS, ROW_CHUNK)
+#: Under pytest: market hours are what a test says (None = follow TEST_SESSION), never the wall clock.
+TEST_MARKET_HOURS: Optional[bool] = None
+
+
+def in_market_hours(now: Optional[datetime] = None) -> bool:
+    """04:00-20:05 ET on a trading day: the extended session, when members read and the live store pushes."""
+    if not ENABLED:
+        return False
+    if now is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return bool(TEST_SESSION if TEST_MARKET_HOURS is None else TEST_MARKET_HOURS)
+    now = (now or _now_et()).astimezone(_ET)
+    try:
+        from api.services import session_calendar
+        if not session_calendar.is_trading_day(now.date()):
+            return False
+    except Exception:  # noqa: BLE001 - a calendar failure: weekdays
+        if now.weekday() >= 5:
+            return False
+    return MARKET_WINDOW_START <= now.time() < MARKET_WINDOW_END
+
+
+def next_slice_rows(rows: int, held_s: float) -> int:
+    """The next slice's size after a slice of `rows` held the lock `held_s`: scaled toward SLICE_TARGET_S, at most
+    doubling, within [SLICE_MIN_ROWS, SLICE_MAX_ROWS]."""
+    rows = max(1, int(rows))
+    if held_s <= 0:
+        nxt = rows * 2
+    else:
+        nxt = min(rows * 2, int(rows * SLICE_TARGET_S / held_s))
+    return max(SLICE_MIN_ROWS, min(SLICE_MAX_ROWS, nxt))
+
+
+def market_rest(now: Optional[datetime] = None) -> None:
+    """The pause between two slices of a background write in market hours."""
+    if in_market_hours(now) and CHUNK_REST_S > 0:
+        time.sleep(CHUNK_REST_S)
+
+
 def merge_chunk_budget_s(default: float, now: Optional[datetime] = None) -> float:
     return min(default, MERGE_CHUNK_BUDGET_S) if in_session(now) else default
 

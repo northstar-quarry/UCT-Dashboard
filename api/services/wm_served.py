@@ -9,6 +9,15 @@ is over (`_splits_settling`: a split mended when a chart is served moves no hist
 `ffseed.WM_TAIL_READ` served rows of every ticker, COMPLETED periods only, as one W and one M pack to R2
 (`wm-served/<tf>.ffs`), each ticker with the `history_rev` /api/bars answers for it.
 
+⭐ (2026-12-15) A SERIES THAT ENDED (`ended_on`: halted, acquired, thin; its stored daily's last session is before the
+as-of one, and /api/bars answers it from this store, not the delisted branch). Its W / M are NOT the daily resampled:
+`bars_fetch._wm_overlay` derives only from a daily that runs into the present (`_wm_daily_source`), so the serve path
+answers the STORED W / M rows (`_wm_completed_only`'s corrections behind the daily's period included; the provider's
+revalidation then finds no new bar). So the stored rows are published as they are, EVERY period through the one holding
+its last session (that period is complete as of it), the ticker marked `ended` with that session. Only rows the serve
+path would answer unchanged: a pending `_wm_completed_only` correction (`ended-unsettled`) leaves the ticker out tonight
+(the first read writes it). The seed builder proves the daily + exceptions against them (ffseed_wm_exceptions).
+
 READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
 20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
@@ -29,12 +38,38 @@ RETRY_S = 30 * 60
 _MARK = ".wm_served.json"
 
 
+def _daily_ends() -> List[Tuple[str, Optional[int]]]:
+    """(ticker, its stored daily's newest session) of every stored daily."""
+    from api.services import bars_sqlite
+    return [(t, bars_sqlite.get_last_ts(t, "D")) for (t,) in bars_sqlite._conn().execute(
+        "SELECT DISTINCT ticker FROM series_meta WHERE tf='D' ORDER BY ticker").fetchall()]
+
+
 def symbols(asof_ymd: int) -> List[str]:
     """The tickers whose stored daily ends on `asof_ymd`."""
-    from api.services import bars_sqlite
-    return [t for (t,) in bars_sqlite._conn().execute(
-        "SELECT DISTINCT ticker FROM series_meta WHERE tf='D' ORDER BY ticker").fetchall()
-        if bars_sqlite.get_last_ts(t, "D") == asof_ymd]
+    return [t for t, last in _daily_ends() if last == asof_ymd]
+
+
+def _answered_from_store(sym: str) -> bool:
+    """Does /api/bars answer `sym` from the store's live-stock path (routers/bars.serve_family: the provider family,
+    under its own name), and not the delisted branch, an alias, an index or another local family? Any doubt: no."""
+    try:
+        from api.routers import bars as _r
+        return _r.serve_family(sym) == (_r.PROVIDER, sym)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ended_on(sym: str, asof_ymd: int, last: Optional[int] = None) -> Optional[int]:
+    """The last session (YYYYMMDD) of `sym`'s stored daily when it ENDED before `asof_ymd` and /api/bars answers it from
+    this store (`_answered_from_store`); else None. `last`: the daily's newest session, when already read. Asked after
+    this session's daily poll has settled (`due`): a ticker that printed on it holds a row dated `asof_ymd`."""
+    if last is None:
+        from api.services import bars_sqlite
+        last = bars_sqlite.get_last_ts(str(sym).upper(), "D")
+    if not last or int(last) >= int(asof_ymd) or not _answered_from_store(str(sym).upper()):
+        return None
+    return int(last)
 
 
 def history_rev(sym: str, tf: str, rows: list) -> Optional[int]:
@@ -63,6 +98,34 @@ def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: d
     return done, rev
 
 
+def served_ended(sym: str, tf: str, end_ymd: int, recent: Optional[frozenset], why: dict) -> Optional[Tuple[list, int]]:
+    """(the served rows of a series that ENDED on `end_ymd`, every period included, their history_rev), or None. The rows
+    the serve path answers: the stored ones, published only when `_wm_completed_only` would correct none of them."""
+    from api.services import bars_fetch as bf, bars_sanitize, ffseed
+    from api.services.massive import to_polygon_symbol
+    S = str(sym).upper()
+    before = history_rev(sym, tf, [])
+    with bars_sanitize.suppress_meta_warm():
+        # (wm_store_read's rule: cold corporate-action metadata is trusted only where the split list clears the ticker)
+        if ffseed.meta_is_cold(bars_sanitize._meta_cached(S)) and (recent is None or to_polygon_symbol(S).upper() in recent):
+            why["basis-unknown"] = why.get("basis-unknown", 0) + 1
+            return None
+        raw = bf.read_newest(sym, tf, ffseed.WM_TAIL_READ)
+        if not raw:
+            return None
+        if bf._wm_completed_only(S, tf, raw, int(end_ymd), write=False) is not None:
+            why["ended-unsettled"] = why.get("ended-unsettled", 0) + 1
+            return None
+        rows = bf._fmt_sqlite_bars(raw, tf, sym)
+    if not rows or rows[0]["t"] < "1970":
+        return None
+    rev = history_rev(sym, tf, rows)
+    if rev is None or rev != before:
+        why["moved"] = why.get("moved", 0) + 1
+        return None
+    return rows, rev
+
+
 def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, put=None,
            rest: Callable[[float], None] = lambda s: time.sleep(max(0.005, min(2.0, 2 * s)))) -> dict:
     """Publish both packs. `rest(seconds the last ticker took)`: between two tickers. Raises when an upload fails."""
@@ -72,13 +135,23 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
     recent = ffseed.wm_recent_splits(asof) if recent is None else recent
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=ffseed.build_id(), depth=ffseed.WM_TAIL_READ)
            for tf in ffseed.WM_TFS}
-    stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}}
-    for sym in (list(names) if names is not None else symbols(ymd)):
+    stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}, "ended": 0}
+    if names is not None:
+        roster = [(s, ended_on(s, ymd)) for s in names]
+    else:                                                   # every daily ending on the session, then every one that ENDED
+        ends = _daily_ends()
+        roster = [(t, None) for t, last in ends if last == ymd]
+        roster += [(t, e) for t, last in ends if last and (e := ended_on(t, ymd, last)) is not None]
+    for sym, end in roster:
         t0 = time.monotonic()
+        stats["ended"] += end is not None
         for tf, pb in pbs.items():
             try:
-                got = served(sym, tf, ymd, recent, stats["why"])
+                got = (served(sym, tf, ymd, recent, stats["why"]) if end is None
+                       else served_ended(sym, tf, end, recent, stats["why"]))
                 if got is not None:
+                    if end is not None:                     # (first: a mark on a ticker not added is never written)
+                        pb.mark_ended(sym, fmt._day_seconds(f"{str(end)[:4]}-{str(end)[4:6]}-{str(end)[6:]}"))
                     pb.add_served(sym, got[0])
                     pb.mark_series_from(sym, got[1])
             except Exception as e:  # noqa: BLE001 - one ticker never ends the night; it is left out

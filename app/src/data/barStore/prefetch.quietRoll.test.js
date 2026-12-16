@@ -23,7 +23,7 @@
 // Real store, network, persist and facade; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
-import { createPrefetch, RECHECK_MS, RECHECK_UNTIL_MS, PROOF_RECHECK_UNTIL_MS } from './prefetch'
+import { createPrefetch, RECHECK_MS, RULE_A_MARGIN_MS } from './prefetch'
 import { COVER_ROWS } from './coverRows'
 import { TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { ACTION } from './types'
@@ -205,34 +205,40 @@ describe('a held switch looks again when its newest bar is due', () => {
   const ROLL = NOW - 21
   const at = (sec) => vi.setSystemTime(Math.round(sec * 1000))
   const next = (w) => w.pf.recheckBehind('QUIET', '1', EXT)
-  it('K1 a second after the last answer, in the first seconds after the close, and none later', async () => {
+  // ⭐ (2026-12-15, the live sweep's hangs) WHILE THE HOLD STANDS, not only in the first seconds after the close (TSHA 1m, held
+  // `behind:active` 10.9 s after the close with its answer in 83 ms), and the look at the instant a rule of the clock turns
+  it("K1 a second after the last answer while the hold stands, sooner at the instants the clock's rules turn", async () => {
     const w = await prepared({ vt: ROLL - 60 })               // the market's minute has not landed
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity: held').toBe('proof-short')
-    // (2026-12-11) 'proof-short' asks on to PROOF_RECHECK_UNTIL_MS: the proof landed 5.3-5.6 s after the close on 12-11
-    expect(PROOF_RECHECK_UNTIL_MS).toBeGreaterThan(5600 + RECHECK_MS)
-    for (const age of [0.2, 2.4, 4.2, 4.35, 5.6, 7.9]) { at(ROLL + age); expect(next(w), `at ${age}`).toEqual({ inMs: RECHECK_MS, ask: true }) }
-    for (const age of [8, 21]) { at(ROLL + age); expect(next(w), `at ${age}`).toBe(null) }
+    for (const age of [0.2, 2.4, 4.2, 4.35, 5.6, 8, 21]) { at(ROLL + age); expect(next(w), `at ${age}`).toEqual({ inMs: RECHECK_MS, ask: true }) }
+    at(ROLL + 1.2); expect(next(w), 'rule a turns (RULE_A_MARGIN_MS)').toEqual({ inMs: RULE_A_MARGIN_MS - 1200, ask: true })
+    at(ROLL + 7.9); expect(next(w), "the server's lag window ends (TAIL_LAG_WINDOW_MS)").toEqual({ inMs: TAIL_LAG_WINDOW_MS - 7900, ask: true })
   })
-  it("K1b the other refusals ('active') keep RECHECK_UNTIL_MS", async () => {
+  it("K1b the other refusals ('active') too, at any age: TSHA's 10.9 s after the close", async () => {
     const w = await prepared({ last: ROLL - 120, vt: ROLL - 20 })   // the name prints every bar; the store lacks the newest
     at(ROLL + 2.4)
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe('active')
     expect(next(w), 'at 2.4').toEqual({ inMs: RECHECK_MS, ask: true })
-    at(ROLL + RECHECK_UNTIL_MS / 1000 + 0.05)
+    at(ROLL + 10.9)
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'still held').toBe('active')
-    expect(next(w), 'past RECHECK_UNTIL_MS').toBe(null)
+    expect(next(w), 'stranded to the hang guard').toEqual({ inMs: RECHECK_MS, ask: true })
   })
-  it("K2 'printing' (the store's 8 s lag) after them: a look when the lag is over, no ask", async () => {
+  it("K2 'printing' (the store's 8 s lag): asked, and looked at again the moment the lag is over; then null, asked on", async () => {
     at(ROLL + 5)
     const w = await prepared({ last: ROLL - 120, vt: ROLL - 20, drop: (t) => t === ROLL - 11 * 60 })
     expect(w.pf.newestBarWhy('QUIET', '1', EXT)).toBe('printing')
-    expect(next(w)).toEqual({ inMs: 1500, ask: false })
+    expect(next(w)).toEqual({ inMs: RECHECK_MS, ask: true })
+    at(ROLL + 7.6)
+    expect(next(w)).toEqual({ inMs: 400, ask: true })
     at(ROLL + 8.1)
-    expect(next(w)).toBe(null)
+    expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe(null)
+    expect(next(w)).toEqual({ inMs: RECHECK_MS, ask: true })
   })
-  it('K3 CONTROL nothing to wait for: released, no answer, no proof, or the session over', async () => {
+  it('K3 CONTROL nothing to wait for: no answer, no proof, or the session over; a null reason (only the newest bar unproved) is asked', async () => {
     at(ROLL + 1)
-    expect(next(await prepared({ vt: ROLL - 29 })), 'released').toBe(null)
+    const nul = await prepared({ vt: ROLL - 29 })
+    expect(nul.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe(null)
+    expect(next(nul), 'a null reason: its proof is due (AGYS `behind:unknown`)').toMatchObject({ ask: true })
     expect(next(page()), 'no answer').toBe(null)
     expect(next(await prepared({ vt: null })), 'no proof').toBe(null)
     at(et('2026-12-07', 20, 0) + 1)

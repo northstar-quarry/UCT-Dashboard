@@ -29,7 +29,7 @@ import os
 import threading
 import time
 import zlib
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from api.services import fundamentals_snapshot_store as snap_store
@@ -88,7 +88,59 @@ def universe(fetch=None) -> list[str]:
     """Every listed operating company, never a fund, a warrant or a preferred, by the app's symbol, plus
     the companies the app lists itself (`_named`): the vendor's listing has left out names members open
     (AES, AVB, EQR measured 2026-12-11). A fund named there costs one empty build, then backs off."""
-    return sorted(set(_listing(fetch)) | _named())
+    return sorted(_without_securities(set(_listing(fetch)) | _named()))
+
+
+# A Nasdaq fifth letter on a company's own symbol that names another security of it: G H I convertible
+# notes, M N O P preferreds, R rights, T with warrants, U units, V when issued, W warrants, Z other.
+# A share class (GOOGL's L, a K, an A or B) stays.
+_SECURITY_LETTERS = frozenset("GHIMNOPRTUVWZ")
+
+
+_SECURITY_KINDS = {**dict.fromkeys("GHI", "a note"), **dict.fromkeys("MNOP", "a preferred share"), "R": "a right",
+                   "T": "a security with warrants", "U": "a unit", "V": "a when-issued security", "W": "a warrant",
+                   "Z": "a security"}
+_ciks_held = {"at": 0.0, "map": None}
+
+
+def _ciks() -> dict:
+    """The SEC's ticker -> company map, read at most hourly in this process; {} when unread."""
+    if _ciks_held["map"] is None or time.time() - _ciks_held["at"] > 3600:
+        try:
+            from api.services.fundamentals_pit import sec_client
+            _ciks_held.update(at=time.time(), map=sec_client.company_tickers())
+        except Exception:  # noqa: BLE001
+            return _ciks_held["map"] or {}
+    return _ciks_held["map"] or {}
+
+
+def security_of(sym: str, ciks=None) -> tuple[str, str] | None:
+    """(the company's symbol, what `sym` is) where `sym` is a company's note, preferred, unit or warrant
+    (`_without_securities`'s test, alone); None otherwise. NEWTG -> ("NEWT", "a note")."""
+    s = (sym or "").strip().upper()
+    if len(s) != 5 or s[4] not in _SECURITY_LETTERS:
+        return None
+    ciks = _ciks() if ciks is None else ciks
+    base = s[:4]
+    if ciks.get(s) is not None and ciks.get(s) == ciks.get(base):
+        return base, _SECURITY_KINDS[s[4]]
+    return None
+
+
+def _without_securities(syms: set, ciks=None) -> set:
+    """`syms` less the notes, preferreds, units and warrants the vendor lists as common stock: a five-letter
+    symbol whose first four are a listed company's, with a security's fifth letter, filed by the same
+    company at the SEC. NewtekOne (2026-12-15) showed four tables beside its own, for NEWTG, NEWTH, NEWTI
+    (notes) and NEWTO (a preferred), their figures not even NEWT's; GOOGM and GOOGN are Alphabet's notes.
+    Measured over the universe: 53, every one the same company as its four letters."""
+    ciks = _ciks() if ciks is None else ciks       # {} unread: the letters alone do not decide
+    out = set(syms)
+    for s in syms:
+        base = s[:4]
+        if (len(s) == 5 and s[4] in _SECURITY_LETTERS and base in syms
+                and ciks.get(s) is not None and ciks.get(s) == ciks.get(base)):
+            out.discard(s)
+    return out
 
 
 def listed_company(sym: str) -> bool | None:
@@ -326,6 +378,8 @@ def _due(sym: str, today: date):
         return 1.2                # the filings, a release or a half moved since it was built: tonight, not in 6 days
     if days > 0.5 and _gaap_waiting(sym, payload):
         return 1.25               # the filing states the newest quarter's GAAP EPS the record lacks: tonight
+    if days > 0.5 and _fourth_waiting(sym, payload):
+        return 1.26               # a fourth quarter's EPS the year less its quarters shows is another figure
     if days > 0.5 and not (payload or {}).get("estimates") and _calendar_newer(sym, age):
         return 1.3                # no estimates shown, and the calendar now holds a consensus: tonight
     near = [(payload or {}).get("next_report_date")]
@@ -377,6 +431,22 @@ def _gaap_waiting(sym: str, payload) -> bool:
         trial = copy.deepcopy(reported)
         earnings_sec._fill_newest_gaap(ends, trial)
         return trial[0].get("eps_gaap") is not None
+    except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
+        return False
+
+
+def _fourth_waiting(sym: str, payload) -> bool:
+    """A build now would replace a fourth quarter's EPS (`earnings_sec.check_fourth`): GENC's FY2026 Q4,
+    2026-12-15, -$0.65 against about $0.32. Asked of a copy, by the check itself; a mark alone waits."""
+    import copy
+    try:
+        from api.services import earnings_sec
+        quarters = [q for q in (payload or {}).get("quarters") or [] if q.get("reported")]
+        if not quarters or not snap_store.get(earnings_sec._Q4_KIND, sym):
+            return False
+        trial = copy.deepcopy(quarters)
+        earnings_sec.check_fourth(sym, trial)
+        return any(a.get(k) != b.get(k) for a, b in zip(quarters, trial) for k in ("eps_gaap", "eps_actual"))
     except Exception:  # noqa: BLE001 -- an order, never a failure of the pass
         return False
 
@@ -593,6 +663,21 @@ def _unfiled():
             yield s
 
 
+def _night_of(now: datetime) -> str:
+    """The evening a moment belongs to: today from 18:00 ET, else yesterday. A night is marked by it.
+
+    It was marked by the day it finished: Monday's night, kept open past midnight by the foreign read
+    (#5255), was marked Tuesday, and Tuesday's 18:00 pass never ran (2026-12-15: no source read,
+    no record rebuilt, the day's fixes reaching no table)."""
+    d = now.date() if now.hour * 60 + now.minute >= _START_MIN else now.date() - timedelta(days=1)
+    return d.isoformat()
+
+
+def _overnight(now: datetime) -> bool:
+    """18:00 to 06:00 ET: when a night's passes start, and go on until they are done."""
+    return now.hour * 60 + now.minute >= _START_MIN or now.hour < 6
+
+
 def _marker() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), ".earnings_pack_day")
 
@@ -611,8 +696,10 @@ def _loop() -> None:
             except OSError:
                 last = ""
             # The first pack, and the first of a new kind of record, do not wait for the evening.
-            day, _, kind = last.partition(" ")
-            if (now.hour * 60 + now.minute >= _START_MIN and day != now.date().isoformat()) or kind != ei._KIND:
+            parts = last.split()
+            day, kind = (parts[0] if parts else ""), (parts[-1] if len(parts) > 1 else "")
+            night = _night_of(now)
+            if kind != ei._KIND or (_overnight(now) and (day != night or "night" not in parts[1:-1])):
                 _status["running"] = True
                 _check_sources()
                 _status["last"] = run_night()
@@ -621,7 +708,7 @@ def _loop() -> None:
                 # while the foreign read goes on, a pass every _POLL_S rebuilds what it has written.
                 if _status["left"] <= 0 and not foreign_reading():
                     with open(_marker(), "w", encoding="utf-8") as f:
-                        f.write(f"{now.date().isoformat()} {ei._KIND}")
+                        f.write(f"{night} night {ei._KIND}")
         except EarningsPackError as e:
             _status["error"] = str(e)
             _log.warning("[earnings_pack] not published: %s", e)

@@ -12,7 +12,7 @@ import { render } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { useRef } from 'react'
 
-const V = vi.hoisted(() => ({ calls: [], opts: [], offset: 0, live: null, height: 300, size: 30, n: 100 }))
+const V = vi.hoisted(() => ({ calls: [], opts: [], offset: 0, live: null, height: 300, size: 30, n: 100, reads: 0 }))
 
 vi.mock('@tanstack/react-virtual', async (importOriginal) => {
   const real = await importOriginal()
@@ -31,6 +31,14 @@ vi.mock('@tanstack/react-virtual', async (importOriginal) => {
         getTotalSize: () => n * V.size,
         measureElement: () => {},
         scrollToIndex: (index, o) => { V.calls.push({ index, align: o && o.align }) },
+        // the library's answer (virtual-core getOffsetForIndex): where a scroll to `index` with `align` is sent
+        getOffsetForIndex: (index, align) => {
+          const r = V.height == null ? null : rows[index]
+          if (!r) return undefined
+          if (align === 'center') return [Math.max(0, r.start - (V.height - V.size) / 2), 'center']
+          const below = r.end >= V.offset + V.height
+          return [below ? Math.max(0, r.end - V.height) : Math.max(0, r.start - (opts.scrollPaddingStart || 0)), below ? 'end' : 'start']
+        },
       }
     },
   }
@@ -60,7 +68,7 @@ function List({ sym, noScroll = null, head = false, measureOffset = false, seen 
   noScrollRef.current = noScroll
   const scroller = (el) => {
     scrollRef.current = el
-    if (el) Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => (V.live ?? V.offset) })
+    if (el) Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => { V.reads += 1; return V.live ?? V.offset } })
   }
   return (
     <div ref={scroller} data-scroller="" style={{ height: 300, overflowY: 'auto' }}>
@@ -92,7 +100,7 @@ function press(from, to, { offset = 0, height = 300, live = null, head = false, 
   return view
 }
 
-beforeEach(() => { V.calls.length = 0; V.opts.length = 0; V.offset = 0; V.live = null; V.height = 300 })
+beforeEach(() => { V.calls.length = 0; V.opts.length = 0; V.offset = 0; V.live = null; V.height = 300; V.reads = 0 })
 afterEach(() => { HTMLElement.prototype.getBoundingClientRect = realRect })
 
 describe('ScanRows: the selected row kept in view with the least scroll', () => {
@@ -160,10 +168,35 @@ describe('ScanRows: the selected row kept in view with the least scroll', () => 
     expect(V.opts.at(-1).scrollMargin, 'the scan path measured where its rows start').toBe(32)
   })
 
-  it('R9 a fast repeat reads the LIVE scroll position: a near row is never read as far (and centred) while the virtualizer lags', () => {
-    // the scroller is at 30 (the last press scrolled one row); the virtualizer's own offset has not caught up (0)
-    press('S10', 'S11', { offset: 0, live: 30 })
-    expect(V.calls).toEqual([{ index: 11, align: 'auto' }])
+  // ⚡ (2026-12-15, the low-end rig in a live session) the placement no longer reads the scroller's `scrollTop` (a forced
+  // layout of the board inside the key task): the virtualizer's own offset answers, and while the scroll this list last
+  // asked for has not reported back (its scroll event not landed yet), the offset that scroll was sent to.
+  // Mutation proof: `knownScrollOffset` returning the virtualizer's offset alone -> R9 red (S11 read far, centred).
+  it('R9 a fast repeat steps from where the LAST PRESS scrolled the list: a near row is never read far while the virtualizer lags', () => {
+    V.offset = 0; V.height = 300
+    const view = render(<List sym="S9" />)
+    V.calls.length = 0
+    view.rerender(<List sym="S10" />)                         // the edge press: scrolled one row (to 30)
+    expect(V.calls).toEqual([{ index: 10, align: 'auto' }])
+    V.calls.length = 0
+    view.rerender(<List sym="S11" />)                         // the next press, before the scroll event (offset still 0)
+    expect(V.calls, 'the row just past the view read far and was centred').toEqual([{ index: 11, align: 'auto' }])
+    V.calls.length = 0
+    V.offset = 60                                             // a scroll event landed (the member's wheel): it answers
+    view.rerender(<List sym="S12" />)                         // 60..360: S12 (360..390) is the row just below
+    expect(V.calls).toEqual([{ index: 12, align: 'auto' }])
+  })
+
+  // Mutation proof: the placement reading `scrollRef.current.scrollTop` again -> R12 red.
+  it('R12 (red first) a selection change reads no layout: the scroller scrollTop is never asked', () => {
+    for (const [from, to, offset] of [['S4', 'S5', 0], ['S9', 'S10', 0], ['S5', 'S60', 0], ['S11', 'S10', 330]]) {
+      V.offset = offset
+      const view = render(<List sym={from} />)
+      V.reads = 0
+      view.rerender(<List sym={to} />)
+      expect(V.reads, `${from} -> ${to} read the scroller's scrollTop (a forced layout in the key task)`).toBe(0)
+      view.unmount()
+    }
   })
 
   // ⚡ (2026-11-26, the board switch) the rows it mounts OFF screen (the overscan) are told so: their logos ask for their

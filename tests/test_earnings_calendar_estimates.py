@@ -73,6 +73,20 @@ def test_each_company_keeps_its_nearest_report_with_a_consensus():
     assert ece.next_report("NIL", TODAY) is None          # a report with no consensus is not kept
 
 
+def test_a_company_listed_only_on_its_home_exchange_is_kept_under_its_us_symbol():
+    """2026-12-15: Finnhub lists ARGX as ARGX.BR and NICE as NICE.TA, and the read kept them as
+    ARGX-BR and NICE-TA, so neither showed an estimate. A US row, where there is one, wins."""
+    fetch, _ = _weeks({"2027-02-20": [{**_row("ARGX.BR", "2027-02-25", eps=7.54)}, _row("NICE.TA", "2027-02-17"),
+                                      _row("NICE", "2027-02-18", eps=3.1), _row("BRK.B", "2027-02-21")]})
+    ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)
+    argx = ece.next_report("ARGX", TODAY)
+    assert argx["eps"] == 7.54 and argx["listing"] == "ARGX.BR"
+    nice = ece.next_report("NICE", TODAY)
+    assert nice["eps"] == 3.1 and "listing" not in nice
+    assert ece.next_report("BRK-B", TODAY) and "listing" not in ece.next_report("BRK-B", TODAY)
+    assert ece.next_report("ARGX-BR", TODAY) is None
+
+
 def test_it_reads_once_a_day_and_a_silent_finnhub_changes_nothing():
     fetch, _ = _weeks({"2026-12-12": [_row("ARGX", "2026-12-15")]})
     ece.refresh(TODAY, fetch=fetch, sleep=lambda s: None)
@@ -111,6 +125,21 @@ def test_the_quarter_fmp_left_empty_takes_the_calendars_consensus():
     assert [(e["fiscal_year"], e["fiscal_quarter"], e["eps_estimate"], e["revenue_estimate"]) for e in out] \
         == [(2026, 4, 7.46, 1.9e9)]
     assert out[0]["source"] == "finnhub-calendar" and out[0]["report_date"] == "2027-02-25"
+
+
+@pytest.mark.parametrize("own_day, used", [
+    ("2027-02-25", True),      # ARGX's own schedule agrees: ARGX.BR is ARGX
+    ("2027-02-27", True),
+    ("2027-04-30", False),     # another company that shares the letters reports another day
+    (None, False),             # nothing to tie it by
+])
+def test_a_home_listing_is_used_only_on_the_companys_own_report_day(monkeypatch, own_day, used):
+    from api.services import earnings_table as et
+    store.put(ece._KIND, "ARGX", {"date": "2027-02-25", "eps": 7.54, "rev": 1.9e9, "year": 2026, "quarter": 4,
+                                  "listing": "ARGX.BR"}, 9e6)
+    monkeypatch.setattr(et, "_next_report_date", lambda sym, now=None: own_day)
+    out = ei._calendar_estimate("ARGX", CAL, REPORTED, [], QUARTERS, today=TODAY)
+    assert [e["eps_estimate"] for e in out] == ([7.54] if used else [])
 
 
 def test_an_fmp_estimate_is_never_replaced_only_a_blank_half_filled():
@@ -168,3 +197,45 @@ def test_the_calendars_consensus_reaches_the_built_record(monkeypatch):
     monkeypatch.setattr(ei, "_calendar_estimate", ei._calendar_estimate)
     out = ei._build("ARGX")
     assert any(e.get("eps_estimate") == 7.46 and e.get("source") == "finnhub-calendar" for e in out["estimates"])
+
+
+def test_the_built_record_shows_no_placeholder_estimate(monkeypatch):
+    """The same build, its forward quarter a placeholder: no analyst, $0.00."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    q = [("2026-09-30", 1.7e9, 8.02), ("2026-06-30", 1.6e9, 7.44), ("2026-03-31", 1.5e9, 5.5),
+         ("2025-12-31", 1.4e9, 4.0), ("2025-09-30", 1.3e9, 3.0)]
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"meta": {"source": "FMP"}, "income": {
+        "quarterly": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in q],
+        "annual": [{"period": "2025-12-31", "values": {"revenue": 5e9, "eps_diluted": 15.0}},
+                   {"period": "2024-12-31", "values": {"revenue": 4e9, "eps_diluted": 10.0}}]}})
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [])
+    monkeypatch.setattr(et, "_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [])
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    row = {"fiscal_year": 2026, "fiscal_quarter": 4, "label": "FY2026 Q4", "period_end": "2026-12-31",
+           "reported": False, "eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0,
+           "revenue_estimate": 1.9e9, "revenue_analysts": 4, "eps_actual": None, "revenue_actual": None}
+    monkeypatch.setattr(ei, "_calendar_estimate", lambda *a, **kw: [dict(row)])
+    out = ei._build("ARGX")
+    got = [e for e in out["estimates"] if e.get("fiscal_quarter") == 4 and e.get("fiscal_year") == 2026]
+    assert got and got[0]["eps_estimate"] is None and got[0]["revenue_estimate"] == 1.9e9
+
+
+
+def test_an_estimate_no_analyst_made_is_not_shown():
+    """PLAY, 2026-12-15: $0.00 for three quarters of FY2029, no analyst behind any (652 in the pack)."""
+    rows = [{"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 5.2e8,
+             "revenue_analysts": 4},
+            {"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 0,
+             "revenue_analysts": 0},
+            {"eps_estimate": 0.0, "eps_analysts": 2, "eps_low": 0, "eps_high": 0, "revenue_estimate": 1e8},
+            {"eps_estimate": 0.27, "eps_analysts": 2, "revenue_estimate": 5.7e8}]
+    out = ei._without_placeholders(rows)
+    assert len(out) == 3                                          # the row with nothing left goes
+    assert out[0]["eps_estimate"] is None and out[0]["revenue_estimate"] == 5.2e8 and "eps_low" not in out[0]
+    assert out[1]["eps_estimate"] == 0.0                          # a real $0.00 consensus stays
+    assert out[2]["eps_estimate"] == 0.27

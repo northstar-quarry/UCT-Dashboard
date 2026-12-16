@@ -90,7 +90,8 @@ def test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves(env):
     assert got == {"flagged": 1, "replaced": 1}
     r = _row(sq, "RDDT", "15", spike["t"])
     assert round(r[3], 4) == round(min(spike["o"], spike["c"], spike["l"] + 2.55), 4), "the wick from [32] is gone"
-    assert (r[1], r[4], r[5]) == (spike["o"], spike["c"], spike["v"]), "open, close and volume stay the vendor's"
+    px = bars_fetch._px   # (#5214) the store keeps every price at its grain
+    assert (r[1], r[4], r[5]) == (px(spike["o"]), px(spike["c"]), spike["v"]), "open, close and volume stay the vendor's"
     assert {int(x[0]): tuple(x) for x in sq.get_bars_since("RDDT", "15", 0) if int(x[0]) != spike["t"]} == untouched
     assert sq.series_meta("RDDT", "15")["history_rev"] != before, "a past day's change is held history: one bump"
     assert sr.repair_day("RDDT", OLD, lambda: None, trade_pages=pages)["replaced"] == 0, "idempotent"
