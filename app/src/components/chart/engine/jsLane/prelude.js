@@ -2240,6 +2240,74 @@ function __run(IN) {
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
+  // ⭐⭐ (2026-12-16, capability K027 / K028: "a cloud shifted ahead is cut off at the last bar") THE PART OF A LINE DRAWN AHEAD
+  // THAT FALLS PAST THE NEWEST BAR. An output shifted N bars later puts its newest N values where the chart has no bar yet,
+  // and a series holds no point there. They are drawn by the drawing layer, which places a bar index past the last bar
+  // (drawingBounds.json maxFutureBars): each line as a path, and a fill between two lines as closed shapes in its own
+  // colours. The columns are untouched (read here before a literal offset moves them). Where the host hands no bound, no
+  // drawing may sit ahead and none is made. Ids start 'ahead:'; one the script already uses is left to the script.
+  var __aheadMax = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  function __aheadOf(key) {
+    var odA = __def.outputs[key]; if (!odA) return 0;
+    var offA = odA.offset, dA = 0;
+    if (typeof offA === "number") dA = offA;
+    else if (typeof offA === "string") { var negA = offA.charAt(0) === "-", ivA = inputs[negA ? offA.slice(1) : offA]; dA = typeof ivA === "number" ? (negA ? -ivA : ivA) : 0; }
+    return dA > 0 && Math.floor(dA) === dA ? Math.min(dA, __aheadMax, n - 1) : 0;
+  }
+  function __aheadPane(odP) { return odP.pane === undefined || odP.pane === "own" ? 1 : odP.pane === "price" ? 2 : 0; }
+  function __hex2(x) { var h = x.toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }
+  function __hex8(pk) { var tb = Math.floor(pk / 16777216) % 256; return "#" + __hex2(pk % 256) + __hex2(Math.floor(pk / 256) % 256) + __hex2(Math.floor(pk / 65536) % 256) + __hex2(255 - tb); }
+  function __fin(y) { return typeof y === "number" && isFinite(y); }
+  if (__aheadMax > 0 && n > 1) {
+    for (var ka = 0; ka < keys.length; ka++) {
+      var keyA = keys[ka], tA = typeOf[keyA], odL = __def.outputs[keyA] || {}, dL = __aheadOf(keyA), paneL = __aheadPane(odL);
+      if (tA !== "fill" && (dL < 1 || !paneL)) continue;
+      if (tA === "line" || tA === "step" || tA === "area") {
+        if (String(odL.style !== undefined ? odL.style : odL.lineStyle) === "circles") continue;
+        if (tA === "step" && dL > 249) dL = 249;
+        var colL = out[keyA], ptsL = [];
+        // from the value drawn ON the newest bar (computed dL bars ago) to the newest value, dL bars ahead
+        for (var jL = n - 1 - dL; jL <= n - 1; jL++) {
+          var yL = jL < 0 ? null : colL[jL];
+          if (!__fin(yL)) { ptsL = []; continue; }
+          if (tA === "step" && ptsL.length) ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y });
+          ptsL.push({ x: jL + dL, y: yL });
+        }
+        if (ptsL.length >= 2 && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA)) {
+          var lsL = String(odL.style !== undefined ? odL.style : odL.lineStyle);
+          __objs.set("ahead:" + keyA, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL,
+            line_color: odL.color !== undefined && odL.barColor !== true ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined,
+            line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
+            force_overlay: paneL === 2 ? true : undefined }) });
+        }
+      } else if (tA === "fill") {
+        // the band rides its FIRST edge's shift (both edges and the colour: scriptDrawings.js, the chart's hosted fill)
+        var btw = odL.between || [], dF = __aheadOf(btw[0]);
+        var eA = out[keyA], eB = out[keyA + "__with"] || out[btw[1]], eC = out[keyA + "__color"];
+        if (dF < 1 || !eA || !eB || !eC) continue;
+        var runs = 0, sF = -1;
+        // one closed shape per run of bars painted alike; a bar's colour paints from it to the next bar, as the band's does
+        for (var jF = Math.max(0, n - 1 - dF); jF <= n - 1 && runs < 60; jF++) {
+          var okF = __fin(eA[jF]) && __fin(eB[jF]) && eC[jF] !== null && eC[jF] !== undefined;
+          if (okF && sF < 0) sF = jF;
+          var endsF = sF >= 0 && (!okF || jF === n - 1 || eC[jF + 1] !== eC[sF] || !__fin(eA[jF + 1]) || !__fin(eB[jF + 1]));
+          if (!endsF) continue;
+          // the run sF..jF, reaching the next bar's edges where that bar has them (so runs of two colours meet)
+          var toF = okF && jF < n - 1 && __fin(eA[jF + 1]) && __fin(eB[jF + 1]) ? jF + 1 : okF ? jF : jF - 1;
+          if (toF > sF && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA + ":" + runs)) {
+            var ptsF = [];
+            for (var uF = sF; uF <= toF; uF++) ptsF.push({ x: uF + dF, y: eA[uF] });
+            for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
+            __objs.set("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
+              closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
+              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
+            runs++;
+          }
+          sF = -1;
+        }
+      }
+    }
+  }
   // (2026-12-13, M3) a POSITIVE literal offset is the tree's x[N]: each of the output's columns moves N bars later
   for (var ko = 0; ko < keys.length; ko++) {
     var off = (__def.outputs[keys[ko]] || {}).offset;
