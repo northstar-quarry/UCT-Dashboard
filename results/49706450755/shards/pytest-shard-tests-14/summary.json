@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2200,
+  "passed": 2192,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 749.16,
+  "failed_files": [
+    "tests/test_llm_clients_no_sdk_retries.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2192 passed, 7 skipped, 7 warnings in 749.16s (0:12:29)",
+  "ok": true
+}

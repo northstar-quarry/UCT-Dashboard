@@ -1,0 +1,14 @@
+src/components/screener/reachable.test.js :: 🔴 every module under app/src is REACHABLE from an entry point > and nothing committed is connected to nothing
+    these modules are BUILT and possibly GREEN, and no route a member can navigate to reaches them. Their own test files will stay green forever — component tests are structurally blind to a severed wire. Mount them, delete them, or record the decision in AWAITING_A_DECISION above with a reason; do not leave them looking shipped.: expected [ …(3) ] to deeply equal []
+src/pages/formulas/memberReason.test.js :: the member’s sentence > today every entry shown is a KNOWN kind: nothing falls through to the fallback
+    expected [ Array(6) ] to deeply equal []
+src/data/barStore/prefetch.firstFrameClosedBar.test.js :: B: a copy read before a minute roll is not the frontier > B3b ...and a re-ask that FAILED is not repeated in the bucket either
+    a next row was asked again twice in one bucket: expected 1 to be +0 // Object.is equality
+src/pages/terminal/themeColours.rail.test.js :: terminal theme rail — hardcoded colours > ⛔ no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)
+    hardcoded colours in terminal-mounted code: components/brand/Mark3D.jsx: 8 colour literal(s), ledger allows 0     components/brand/Mark3D.jsx:22  #9be98a     components/brand/Mark3D.jsx:22  #4fc25a     components/brand/Mark3D.jsx:22  #24813a     components/brand/Mark3D.jsx:23  #ff8a6a     components/brand/Mark3D.jsx:23  #e2492e     components/brand/Mark3D.jsx:23  #9d2716     components/brand/Mark3D.jsx:24  #1d5a27     components/brand/Mark3D.jsx:25  #6b1a10 Use a token (var(--…) / color-mix(…)) or, on a canvas, lib/theme useThemeInk.: expected [ Array(1) ] to deeply equal []
+src/lib/presentation/dataGrid/dataGridSeed.rail.test.js :: TERM-065 — a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline — each one named
+    expected [ …(2) ] to deeply equal []
+src/lib/presentation/dataGrid/dataGridSeed.rail.test.js :: the detector (controls) > NOT_A_GRID excuses its one expression, never the module: a real toggle beside it still fails
+    app/src/components/chart/engine/runtime/broker.js is clear with only its named expression: expected true to be false // Object.is equality
+src/pages/breadth/v2/chartsExpansion.test.jsx :: the range readout > reads the visible range, with no "one pane per series · points combined" jargon
+    expected 'Sep 16, 2026 → Sep 16, 20261 day · 1 …' to contain 'Sep 14, 2026 → Sep 16, 2026'

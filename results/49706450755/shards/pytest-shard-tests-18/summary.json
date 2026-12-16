@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1193,
+  "passed": 1178,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 14,
+  "wall_s": 413.94,
+  "failed_files": [
+    "tests/test_notebook_route_security_census.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1178 passed, 14 skipped, 3 warnings in 413.94s (0:06:53)",
+  "ok": true
+}

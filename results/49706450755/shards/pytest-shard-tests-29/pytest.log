@@ -1,0 +1,169 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 10%]
+.....................................F.................................. [ 20%]
+........................................................................ [ 30%]
+........................................................................ [ 40%]
+........................................................................ [ 51%]
+........................................................................ [ 61%]
+........................................................................ [ 71%]
+........................................................................ [ 81%]
+........................................................................ [ 91%]
+....................................E....................                [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale _
+
+    @pytest.fixture(scope="module")
+    def audited():
+        try:
+>           return A.audit(DATA["cases"], lambda src, c: _every_window_one_longer(src, SHORT_WINDOWS.get(c["id"])))
+
+tests/test_value_cases_blind_ratchet.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/value_cases/audit.py:104: in audit
+    unseen = sum(1 for f in flips if G.grade_case({**c, "answer": f}, f)["verdict"] == "right")
+tools/value_cases/audit.py:104: in <genexpr>
+    unseen = sum(1 for f in flips if G.grade_case({**c, "answer": f}, f)["verdict"] == "right")
+tools/value_cases/grade.py:309: in grade_case
+    edged = grade(case['id'], answer, case.get('chart', 'daily'))
+tools/value_cases/grade.py:142: in grade
+    cols = [(name, *evaluate(tree, inputs, chart, calc)) for name, tree in built]
+tools/value_cases/grade.py:103: in evaluate
+    return _interpret(tree, c['bars'], inputs, c['tf'], c['symbols'], _daily_frames(c)), None
+tools/value_cases/grade.py:81: in _interpret
+    return [_num(x) for x in ast_interpret.interpret(call_expansions.expand_calls(tree), bars, inputs, None, None, opts)]
+api/services/ast_interpret.py:5323: in interpret
+    column = _interpret_column(ast, bars, inputs, budget, scalars, opts)
+api/services/ast_interpret.py:10171: in _interpret_column
+    return _to_column(eval_node(ast), length)
+api/services/ast_interpret.py:9204: in eval_node
+    _value = _eval_raw(n)
+api/services/ast_interpret.py:9429: in _eval_raw
+    return apply_op(n, [eval_node(a) for a in n["args"]])
+api/services/ast_interpret.py:9204: in eval_node
+    _value = _eval_raw(n)
+api/services/ast_interpret.py:9442: in _eval_raw
+    return run_recurrence(n, spec)
+api/services/ast_interpret.py:9971: in run_recurrence
+    nxt = step(body, j, history)
+api/services/ast_interpret.py:9712: in step
+    values = [step(child, j, history) for child in x["args"]]
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+x = {'args': [{'name': 'self', 'type': 'series'}, {'args': [{'args': [{...}, {...}], 'name': '>', 'type': 'op'}, {'type': 'num', 'value': 1}, {'type': 'num', 'value': 0}], 'name': '?:', 'type': 'op'}], 'name': '+', 'type': 'op'}
+j = 1303, history = [1.0]
+
+    def step(x: Any, j: int, history: list) -> float:
+        got = columns.get(sk(x), _MISSING)
+        if got is not _MISSING:
+            return got[j] if _is_column(got) else got
+        if is_bind(x):
+            return history[0]
+        # ``self[k]`` -- resolved HERE, not by the generic offset arm, which
+        # walks whole columns and cannot see a value that lives in this loop.
+        if x.get("type") == "offset" and is_bind((x.get("args") or [None])[0]):
+            return history[int(x.get("value", 0))]
+        held = step_memo.get(sk(x), _MISSING)
+        if held is not _MISSING:
+            return held
+>       values = [step(child, j, history) for child in x["args"]]
+E       Failed: Timeout (>120.0s) from pytest-timeout.
+
+api/services/ast_interpret.py:9712: Failed
+=================================== FAILURES ===================================
+_ test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one _
+
+    def test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one():
+        """⛔ THE NON-MEASUREMENT ASSERTION, AS A DURABLE RAIL.
+    
+        `require_paid` is defined LOCALLY, once per router, each with its OWN 402
+        sentence — that is the shipped pattern (`api/routers/signature.py:174`), and
+        inventing a shared one for a Phase D task would change TWO OTHER ROUTERS'
+        behaviour as a side effect of tiering the builder. So:
+    
+          * every module that gates on it DEFINES it (a module that IMPORTS one from
+            a sibling is the shared gate wearing a different hat);
+          * the 402 sentences are DISTINCT, which is what makes a support question
+            answerable — "which surface refused me" is readable off the message;
+          * and `user_definitions.py` is among the definers, which is the half that
+            would go red if this task had taken the tidy route.
+        """
+        definers: dict[str, list[str]] = {}
+        importers: list[str] = []
+    
+        for path in _router_modules():
+            tree = pyast.parse(path.read_text(encoding="utf-8"))
+            defs = _require_paid_defs(tree)
+            if defs:
+                assert len(defs) == 1, f"{path.name} defines require_paid twice"
+                details = [
+                    kw.value.value
+                    for n in pyast.walk(defs[0])
+                    if isinstance(n, pyast.Call)
+                    and isinstance(n.func, pyast.Name) and n.func.id == "HTTPException"
+                    for kw in n.keywords
+                    if kw.arg == "detail" and isinstance(kw.value, pyast.Constant)
+                ]
+                definers[path.name] = details
+            for n in pyast.walk(tree):
+                if isinstance(n, pyast.ImportFrom) and any(
+                        a.name == "require_paid" for a in (n.names or [])):
+                    importers.append(path.name)
+    
+        assert "user_definitions.py" in definers, (
+            "this router no longer defines its own require_paid — the tidy refactor "
+            "this task was told not to make")
+        assert definers["user_definitions.py"] == [PAID_DETAIL], definers["user_definitions.py"]
+        # ⛔ ONE RECORDED IMPORTER, AND IT IS A DISAGREEMENT RATHER THAN AN
+        # OVERSIGHT. `indicator_vision.py` imports this router's `require_paid`
+        # deliberately, and says so in its own module docstring: "It is the same
+        # gate on the same product surface, and `tests/test_exposed_routes_gated`
+        # reads gates BY OBJECT IDENTITY — sharing the object is what makes this
+        # route's gate the very thing that file already measures, rather than a
+        # look-alike."
+        #
+        # ⭐ THE HARM THIS ASSERTION NAMES DOES NOT OCCUR HERE. The concern is a
+        # SHARED gate "which would change other routers' behaviour as a side
+        # effect" — importing an existing object changes nothing about the router
+        # that defines it. What IS lost is the other half: a member refused at the
+        # vision door reads the DEFINITIONS door's 402 sentence, so "which surface
+        # locked me out" is not answerable for that one route. That cost is real,
+        # it is small, and it belongs to the owner of that file rather than to this
+        # rail.
+        #
+        # ⚠️ AN ENTRY HERE IS A COUNTDOWN, NOT A PARKING SPACE. The assertion below
+        # deletes the excuse the moment it stops being true: if that module ever
+        # defines its own gate, this goes red and the entry must be removed.
+        ALLOWED_IMPORTERS = {"indicator_vision.py"}
+>       assert set(importers) <= ALLOWED_IMPORTERS, (
+            f"{sorted(set(importers) - ALLOWED_IMPORTERS)} import require_paid from "
+            "somewhere else — the shared gate this task was told not to invent, "
+            "which would change other routers' behaviour as a side effect")
+E       AssertionError: ['pine_translate.py'] import require_paid from somewhere else — the shared gate this task was told not to invent, which would change other routers' behaviour as a side effect
+E       assert {'indicator_v...translate.py'} <= {'indicator_vision.py'}
+E         
+E         Extra items in the left set:
+E         'pine_translate.py'
+
+tests/test_user_definitions_auth.py:353: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_user_definition_edit_forget.py::test_forget_has_a_PRODUCTION_call_site_and_it_is_the_write_path
+tests/test_user_definition_edit_forget.py::test_user_value_functions_docstring_claim_about_forget_is_TRUE_now
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+ERROR tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - Failed: Timeout (>120.0s) from pytest-timeout.
+FAILED tests/test_user_definitions_auth.py::test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one - AssertionError: ['pine_translate.py'] import require_paid from somewhere else — the shared gate this task was told not to invent, which would change other routers' behaviour as a side effect
+assert {'indicator_v...translate.py'} <= {'indicator_vision.py'}
+  
+  Extra items in the left set:
+  'pine_translate.py'
+1 failed, 703 passed, 3 warnings, 1 error in 612.64s (0:10:12)

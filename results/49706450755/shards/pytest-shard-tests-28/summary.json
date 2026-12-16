@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 10620,
+  "passed": 10618,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 1058.57,
+  "failed_files": [
+    "tests/test_trade_exchange_news_receiver.py",
+    "tests/test_two_engines_do_not_agree.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 10618 passed, 2 xfailed, 59 warnings in 1058.57s (0:17:38)",
+  "ok": true
+}

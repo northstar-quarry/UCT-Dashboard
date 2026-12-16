@@ -1,0 +1,749 @@
+{
+  "verdict": "COVERAGE_LOST",
+  "counts": {
+    "new": 8,
+    "fixed": 34,
+    "unchanged": 102,
+    "missing": 2,
+    "baseline": 138,
+    "current": 110,
+    "current_ran": 286624,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 2,
+    "new_ours": 0,
+    "new_others": 0,
+    "new_unattributed": 8
+  },
+  "arithmetic": "baseline 138 = unchanged 102 + fixed 34 + missing 2  |  current 110 = unchanged 102 + new 8 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "49458762709",
+  "current_run_id": "49706450755",
+  "baseline_sha": "b1ce4746845dc33fb52e83f26d3a172637067145",
+  "current_sha": "867ed06f9c8481b8b640178d970a4396790b9f01",
+  "commit_range": "b1ce4746845dc33fb52e83f26d3a172637067145..867ed06f9c8481b8b640178d970a4396790b9f01",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology",
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot",
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates",
+    "pytest|tests.test_trade_exchange_news_receiver|test_only_hashes_are_configured_and_two_may_be_live_for_rotation"
+  ],
+  "missing": [
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_marks_history_complete",
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_partial_request_returns_full_depth_synchronously"
+  ],
+  "fixed": [
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D",
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_timeframe_not_applied_in_full_also_rolls_back",
+    "pytest|tests.test_daily_basis_rewrite|test_a_raw_span_is_planned_proven_written_once_and_undone",
+    "pytest|tests.test_daily_basis_rewrite|test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor",
+    "pytest|tests.test_daily_basis_rewrite|test_the_regular_session_refuses",
+    "pytest|tests.test_daily_basis_rewrite|test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily",
+    "pytest|tests.test_ffseed_parallel|test_parallel_packs_are_byte_identical_to_the_serial_build",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0]",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17]",
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21]",
+    "pytest|tests.test_junction_repair|test_F1_one_undo_restores_exactly_this_runs_base_and_derived_rows_and_a_later_settle_change_survives",
+    "pytest|tests.test_junction_repair|test_N2_undo_run_restores_exactly_what_a_normal_run_wrote",
+    "pytest|tests.test_junction_repair|test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused",
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead",
+    "pytest|tests.test_reseal_backfill|test_recon_deletes_what_the_vendor_lacks_replaces_what_differs_and_seals_whole",
+    "pytest|tests.test_reseal_backfill|test_recon_replaces_an_UNRECORDED_narrowing_on_a_day_with_no_repair",
+    "pytest|tests.test_reseal_backfill|test_review3386_post_ex_date_genuine_diffs_still_reconcile",
+    "pytest|tests.test_reseal_cleanup|test_2_the_planned_deletes_are_recorded_before_any_write",
+    "pytest|tests.test_reseal_cleanup|test_LOW_a_resume_re_applies_the_replacements_too",
+    "pytest|tests.test_reseal_cleanup|test_a_replace_only_series_gets_its_5m_seal_back",
+    "pytest|tests.test_reseal_cleanup|test_a_series_read_twice_from_two_seals_is_cleaned_of_both",
+    "pytest|tests.test_reseal_cleanup|test_plan_is_read_only_and_finds_exactly_the_artifacts",
+    "pytest|tests.test_reseal_cleanup|test_run_restores_the_genuine_rows_exactly_and_never_touches_a_stream_row",
+    "pytest|tests.test_sample_notebook_trade_exclusion|test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data]",
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once",
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process",
+    "pytest|tests.test_spike_repair|test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves",
+    "pytest|tests.test_split_heal_rows|test_E3_three_eras_compounded_all_end_on_the_vendors_basis",
+    "pytest|tests.test_split_heal_rows|test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved",
+    "pytest|tests.test_split_heal_rows|test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest",
+    "pytest|tests.test_split_heal_rows|test_undo_never_touches_a_row_written_after_the_heal",
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R7 the scanner moved to a new day while an older replay is on: the next stock opens at the new day"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_marks_history_complete",
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_partial_request_returns_full_depth_synchronously"
+  ],
+  "missing_buckets": {
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_marks_history_complete": [
+      "DE-COLLECTED",
+      "tests/test_deep_backfill_sync.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ],
+    "pytest|tests.test_deep_backfill_sync|test_deep_intraday_partial_request_returns_full_depth_synchronously": [
+      "DE-COLLECTED",
+      "tests/test_deep_backfill_sync.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ]
+  },
+  "attribution": {
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_breadth_library_serve.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_skill_whitelist.py or anything it imports"
+    },
+    "pytest|tests.test_trade_exchange_news_receiver|test_only_hashes_are_configured_and_two_may_be_live_for_rotation": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_trade_exchange_news_receiver.py or anything it imports"
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_symbol_is_all_or_nothing_a_failed_W_restores_the_written_D": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_B1_a_timeframe_not_applied_in_full_also_rolls_back": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_a_raw_span_is_planned_proven_written_once_and_undone": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_a_rebuilt_ticker_takes_the_rebuilds_pre_vendor_rows_rescaled_to_the_vendor": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_the_regular_session_refuses": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_daily_basis_rewrite|test_wrong_basis_weekly_rows_are_rebuilt_from_the_rewritten_daily": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "b040e6cea",
+        "9d14aee66",
+        "c80343f3c",
+        "eb7e2f437"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "b040e6cea",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9d14aee66",
+          "workstream": "MUTANT",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c80343f3c",
+          "workstream": "fix/spike-repair-test-px",
+          "confidence": "nearest-merge",
+          "ours": false
+        },
+        {
+          "commit": "eb7e2f437",
+          "workstream": "author:unchartedterritory5995-cyber",
+          "confidence": "author",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_ffseed_parallel|test_parallel_packs_are_byte_identical_to_the_serial_build": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_ffseed_parallel.py or anything it imports"
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[0]": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[17]": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_intraday_split_heal_basis|test_H1_after_a_split_every_stored_row_is_on_the_new_basis[21]": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_junction_repair|test_F1_one_undo_restores_exactly_this_runs_base_and_derived_rows_and_a_later_settle_change_survives": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "41eae8a36"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "41eae8a36",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_junction_repair|test_N2_undo_run_restores_exactly_what_a_normal_run_wrote": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "41eae8a36"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "41eae8a36",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_junction_repair|test_fields_are_replaced_by_the_vendor_one_by_one_and_a_mismatch_refused": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d",
+        "41eae8a36"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "41eae8a36",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_prebuilt_registry_delisted.py or anything it imports"
+    },
+    "pytest|tests.test_reseal_backfill|test_recon_deletes_what_the_vendor_lacks_replaces_what_differs_and_seals_whole": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_backfill|test_recon_replaces_an_UNRECORDED_narrowing_on_a_day_with_no_repair": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_backfill|test_review3386_post_ex_date_genuine_diffs_still_reconcile": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_2_the_planned_deletes_are_recorded_before_any_write": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_LOW_a_resume_re_applies_the_replacements_too": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_a_replace_only_series_gets_its_5m_seal_back": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_a_series_read_twice_from_two_seals_is_cleaned_of_both": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_plan_is_read_only_and_finds_exactly_the_artifacts": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_reseal_cleanup|test_run_restores_the_genuine_rows_exactly_and_never_touches_a_stream_row": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_sample_notebook_trade_exclusion|test_CONTROL_a_real_trade_does_change_the_consumer[Compass weekly data]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_sample_notebook_trade_exclusion.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_spike_repair|test_a_wick_from_a_pinned_print_is_repaired_and_nothing_else_moves": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_split_heal_rows|test_E3_three_eras_compounded_all_end_on_the_vendors_basis": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_split_heal_rows|test_M1_a_correct_squeeze_bar_beside_a_2_to_1_candidate_is_refused_not_halved": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_split_heal_rows|test_W_the_write_is_the_heals_and_the_driver_writes_only_an_approved_digest": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_split_heal_rows|test_undo_never_touches_a_row_written_after_the_heal": {
+      "class": "test-file-change",
+      "commits": [
+        "ddbb2809d"
+      ],
+      "workstreams": [
+        {
+          "commit": "ddbb2809d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R7 the scanner moved to a new day while an older replay is on: the next stock opens at the new day": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in b1ce47468..867ed06f9 touched src/pages/charts/widgets/HistoryScanResults.replay.test.jsx or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

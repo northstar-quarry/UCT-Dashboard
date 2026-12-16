@@ -1,0 +1,138 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+...............................................s........................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+......................................s................................. [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+.......F................................................                 [100%]
+=================================== FAILURES ===================================
+________ test_thin_timing_coverage_warns_and_never_fails_the_self_check ________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0')
+capsys = <_pytest.capture.CaptureFixture object at 0x7f4eaed196a0>
+
+    def test_thin_timing_coverage_warns_and_never_fails_the_self_check(tmp_path, capsys):
+        """⚰️ 11-16 and 11-17: the coverage row was a REFUSAL, the plan job failed, and the whole
+        nightly (every pytest and vitest shard) was skipped. Thin timings must warn, not refuse."""
+        thin = _thin_copy(tmp_path, keep_every=3)
+        loose = ps.loose_root_files(ps.all_test_files())
+        cov = sum(1 for f in loose if f in ps.load_timings(thin)) / len(loose)
+        assert cov < ps.MIN_TIMING_COVERAGE, cov               # the control: it IS thin
+>       assert ps._self_check(str(thin)) == ps.OK
+E       AssertionError: assert 1 == 0
+E        +  where 1 = <function _self_check at 0x7f4eb058c540>('/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json')
+E        +    where <function _self_check at 0x7f4eb058c540> = ps._self_check
+E        +    and   '/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json' = str(PosixPath('/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json'))
+E        +  and   0 = ps.OK
+
+tests/test_pytest_shards_balance.py:87: AssertionError
+----------------------------- Captured stdout call -----------------------------
+  the tree is non-empty (non-vacuity)                      -> True       ok
+  every file lands in a shard                              -> 4677       ok
+  no file lands in two shards                              -> []         ok
+  no file is missing                                       -> []         ok
+  no shard invents a file                                  -> []         ok
+  sum of shard sizes == file count (no double count)       -> 4677       ok
+  IS A PARTITION                                           -> True       ok
+  more than one shard                                      -> True       ok
+  largest shard holds under 25%% of the tree               -> True       ok
+  testpaths root 'tests' contributes files to the plan     -> True       ok
+  testpaths root 'api' contributes files to the plan       -> True       ok
+  timing file loads and is non-empty                       -> True       ok
+  (warning only) timing covers >= 85% of loose root files  -> 33%        THIN (warning)
+::warning title=pytest shard timings are thin::33% of the loose root files have a recorded time (want >= 85%); the rest weigh the p90 fallback. The nightly refreshes the timings itself; nothing is refused.
+  (largest planned shard: tests-11 798 s recorded+estimated)
+  no planned shard exceeds the 720 s rail                  -> ['tests-01', 'tests-02', 'tests-03', 'tests-04', 'tests-05', 'tests-06', 'tests-07', 'tests-08', 'tests-09', 'tests-11', 'tests-12', 'tests-13', 'tests-14', 'tests-15', 'tests-16', 'tests-17', 'tests-18', 'tests-19', 'tests-20', 'tests-21', 'tests-22', 'tests-23', 'tests-24', 'tests-25', 'tests-26', 'tests-27', 'tests-28', 'tests-29', 'tests-30', 'tests-32', 'tests-33', 'tests-35', 'tests-36', 'tests-37', 'tests-39', 'tests-40'] WRONG (want [])
+  the plan is deterministic (two builds identical)         -> True       ok
+  a plan MISSING one file is refused                       -> False      ok
+  a plan DUPLICATING one file is refused                   -> False      ok
+  the rail REFUSES this plan with the rail set 1 s under its max -> True       ok
+  (old 12-bucket count-cut plan over the rail: ['tests-01', 'tests-02', 'tests-03', 'tests-04', 'tests-05', 'tests-06', 'tests-07', 'tests-08', 'tests-09', 'tests-10', 'tests-11', 'tests-12'])
+  the rail REFUSES the old count-cut plan                  -> True       ok
+SELF-CHECK: FAIL
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_pine_census_full.py::test_the_envelope_needs_the_private_key
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tools/pine_coverage/census_full.py:613: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tf.extractall(a.out)
+
+tests/test_pine_runtime_switch_on.py::test_D1_the_default_is_pinned_in_SOURCE_not_only_in_behaviour
+tests/test_pine_strategy_backtest.py::test_E3_walks_the_new_route_and_it_cannot_reach_the_sweep
+tests/test_placeholder_stop_is_one_definition.py::test_only_ONE_module_defines_a_placeholder_stop_test
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_pine_capability_admission.py:2068: the other 835 admitted captures were verified equal; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: supertrend-kivancozbilgic-rddt-1d-2026-10-02.json [licence NONE-IN-SOURCE; evidence ledger: supertrend-kivancozbilgic-rddt-1d-2026-10-02 production INCONCLUSIVE / runtime-on INCONCLUSIVE (engine 55, 2026-11-15)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_public_note_headers.py:206: app/dist not built here, so the real app registers no SPA catch-all; legs (1) and (2) above carry the proof (the gate builds dist and runs this leg)
+FAILED tests/test_pytest_shards_balance.py::test_thin_timing_coverage_warns_and_never_fails_the_self_check - AssertionError: assert 1 == 0
+ +  where 1 = <function _self_check at 0x7f4eb058c540>('/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json')
+ +    where <function _self_check at 0x7f4eb058c540> = ps._self_check
+ +    and   '/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json' = str(PosixPath('/tmp/pytest-of-runner/pytest-0/test_thin_timing_coverage_warn0/thin.json'))
+ +  and   0 = ps.OK
+1 failed, 4301 passed, 2 skipped, 6 warnings in 754.49s (0:12:34)
