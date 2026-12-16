@@ -1393,7 +1393,39 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
+  // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
+  // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
+  function eventStats(cond, horizon) {
+    needName(cond, "eventStats"); horizon = whole(horizon === undefined ? 5 : horizon, "eventStats", 1);
+    var r = walk("__evst|" + cond + "|" + horizon, __i, function () { return { done: [] }; }, function (st, t) {
+      var e = t - horizon;
+      if (e >= 0) {
+        var c = __at(cond, e), a = __at("close", e), b = __at("close", t);
+        if (c !== null && c !== 0 && a !== null && b !== null && a !== 0) st.done.push(100 * (b - a) / a);
+      }
+      return st.done.length;
+    });
+    var done = __memo["__evst|" + cond + "|" + horizon].s.done.slice(0, r);
+    var n = done.length;
+    if (!n) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null };
+    var sorted = done.slice().sort(function (x, y) { return x - y; }), sum = 0, wins = 0;
+    for (var q = 0; q < n; q++) { sum += done[q]; if (done[q] > 0) wins += 1; }
+    var m = Math.floor(n / 2);
+    return { count: n, avgPct: sum / n, medianPct: n % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2, winRate: 100 * wins / n,
+             bestPct: sorted[n - 1], worstPct: sorted[0] };
+  }
+  // ── how many (population) deviations this value sits from its window's average
+  function zscore(src, len) {
+    len = whole(len, "zscore", 2);
+    var w = __window(src, len, __i); if (!w) return null;
+    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
+    var sd = Math.sqrt(v / len);
+    return sd === 0 ? null : (w[len - 1] - mean) / sd;
+  }
   var TA = {
+    eventStats: eventStats, zscore: zscore,
     ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
