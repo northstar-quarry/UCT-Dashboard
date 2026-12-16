@@ -175,3 +175,13 @@ def test_the_bar_is_whatever_compute_names_it():
     assert door_lints.inert_settings("js", dead) == ["len"]
     other = short.replace("const I=b.input,n=I.len;", "const I=q.input,n=20;")         # CONTROL: another object's .input is no alias
     assert door_lints.inert_settings("js", other) == ["len"]
+
+
+def test_the_length_slot_of_a_helper_is_read_from_the_table_the_writer_is_shown():
+    """(2026-12-16) The check named 32 helpers by hand; the table is the one list. A helper whose row says `len` is
+    checked at that position, and one with no length is not."""
+    from api.services import door_lints as dl
+    assert dl._LEN_AT["sma"] == 1 and dl._LEN_AT["atr"] == 0 and dl._LEN_AT["correlation"] == 2
+    assert "vwap" not in dl._LEN_AT and "obv" not in dl._LEN_AT
+    src = "indicator({name:'x',inputs:{},outputs:{a:{type:'line'}},compute(bar){return {a: bar.ta.correlation('close','volume', 30)}}})"
+    assert dl.hardcoded_lengths("js", src) == ["`bar.ta.correlation('close','volume', 30)`"]

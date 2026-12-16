@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Mapping
 
 #: the words that ask for a DISTANCE from a window's high or low ("below the highest high", "how far from its 52-week
@@ -171,10 +172,24 @@ HARDCODED_REPAIR = (
     "WHAT A MEMBER WOULD TUNE IS A SETTING: each length written as a number inside compute (listed above) becomes an int "
     "input labelled as a trader says it ('RSI length'), read as bar.input.<key>, with that number as its default. Change "
     "nothing else.")
-#: the helpers whose second argument (after the source) is a length, and those whose first is
-_LEN_SECOND = ("sma", "ema", "rma", "wma", "hma", "vwma", "sum", "highest", "lowest", "stdev", "median", "rsi", "roc", "mom",
-               "dev", "variance", "cmo", "cog", "range", "zscore", "linreg", "percentrank", "alma", "bb", "kc", "bbw", "kcw")
-_LEN_FIRST = ("atr", "stoch", "wpr", "cci", "mfi")
+def _length_slots() -> Dict[str, int]:
+    """Where each `bar.ta` helper takes its LENGTH, counted from 0, read from the helper table the writer is shown
+    (`jsLane/helperTable.json`: `sma(src, len)` is 1, `atr(len)` is 0). Derived, so a helper added to the table is
+    checked from that day and this file names none."""
+    path = Path(__file__).resolve().parents[2] / "app/src/components/chart/engine/jsLane/helperTable.json"
+    slots: Dict[str, int] = {}
+    for row in json.loads(path.read_text(encoding="utf-8")).get("ta") or []:
+        sig = re.fullmatch(r"([A-Za-z]+)\((.*)\)", str(row[0]))
+        if not sig:
+            continue
+        params = [re.split(r"\s*=", part.strip())[0] for part in sig.group(2).split(",")]
+        if "len" in params:
+            slots[sig.group(1)] = params.index("len")
+    return slots
+
+
+#: helper -> the position of its length argument
+_LEN_AT = _length_slots()
 _HARD_CALL = re.compile(r"\bbar\.ta\.(?P<fn>[a-z]+)\(\s*(?P<args>[^()]*)\)")
 
 
@@ -190,7 +205,7 @@ def hardcoded_lengths(lane: str, source: Any) -> List[str]:
         out: List[str] = []
         for c in _HARD_CALL.finditer(body):
             fn, args = c.group("fn"), [a.strip() for a in c.group("args").split(",")]
-            at = 1 if fn in _LEN_SECOND else 0 if fn in _LEN_FIRST else None
+            at = _LEN_AT.get(fn)
             if at is None or len(args) <= at:
                 continue
             if re.fullmatch(r"\d+", args[at]) and int(args[at]) > 2:
