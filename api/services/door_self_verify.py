@@ -1599,17 +1599,23 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             name = f"`{e['label']}`" if e in named else "it"
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
-        # ⭐⭐ (2026-12-16) the results table's own numbers, first: they are what a backtest or a study was asked for
+        # ⭐⭐ (2026-12-16) the results table: what a backtest or a study was asked for. Its NUMBERS are said only where this
+        # run read the whole history (a listing shorter than `CONFIRM_CAP`): the chart runs a script over every bar it has
+        # loaded, so on a longer history its table counts more than this run did (J004: the reply said 14 signals and
+        # 28.57% under a table reading 163 and 52.15%). There the reply says where the numbers are and what they count.
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
-            reads = [f"{a} {b}" for a, b in results]
-            # ⛔ the chart's table counts every bar the chart has loaded (up to 12,500 daily bars), this run the newest
-            # `CONFIRM_CAP`: where the history may be longer than the run, the reply says the two can differ
             longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
-            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads "
-                       + (", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0])
-                       + (RESULTS_LONGER_NOTE if longer else "")
-                       + ("; " + "; ".join(parts) if parts else "") + ".")
+            names = [a for a, _ in results]
+            reads = names if longer else [f"{a} {b}" for a, b in results]
+            listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
+            if longer:
+                out.append(RESULTS_ON_CHART.format(rows=listed))
+                if parts:
+                    out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+            else:
+                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads " + listed
+                           + ("; " + "; ".join(parts) if parts else "") + ".")
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
@@ -1646,7 +1652,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "hardcoded-length", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "pane-empty",
+        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
 }
@@ -2047,7 +2053,8 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"expectancy|return|avg|average|median|mean|signals?|samples?|occurrences|count|"
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
-RESULTS_LONGER_NOTE = " (the table on the chart counts all the history the chart has loaded, so its numbers can be larger)"
+#: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
 
 
 def result_rows(drawings: Any) -> List[List[str]]:

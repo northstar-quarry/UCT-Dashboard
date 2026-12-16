@@ -226,6 +226,17 @@ def test_a_part_about_a_look_or_named_in_the_program_is_never_called_missing():
     assert parts == ["keltner channel"]
 
 
+def test_a_part_that_says_an_order_is_never_called_missing():
+    """(2026-12-16, capability J017) "Not added yet: strongest first" sat under a table the build ranks strongest first:
+    an order is how rows are arranged, and no program names it. A thing the program lacks is still listed."""
+    ask = ("Table ranking XLK, XLF, XLE, XLV, XLI and XLY by their 20-day return, strongest first, green for positive and "
+           "red for negative")
+    src = ("indicator({ name: 'Sector rank', outputs: { v: {} }, compute(bar) { const rows = ['XLK','XLF','XLE','XLV','XLI','XLY']"
+           ".map(s => [s, 0]).sort((a, b) => b[1] - a[1]); bar.table('t', rows); return { v: 0 } } })")
+    assert output_budget.unbuilt_parts(ask, src) == []
+    assert output_budget.unbuilt_parts(ask + ", sorted descending, highest at the top, and keltner channel", src) == ["keltner channel"]
+
+
 BAR_LINE_ONLY = """indicator({ name: 'Weekly levels', pane: 'price', inputs: {}, timeframes: ['W'], outputs: {},
   compute(bar) { if (bar.isLast) bar.line('w', bar.index - 5, bar.high, bar.index, bar.high); return {} } })"""
 
