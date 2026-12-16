@@ -80,8 +80,6 @@
     ["size({account, riskPct, stop, entry = close, side = 'long'})", "number", "whole shares that lose riskPct% of account at the stop"],
     ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
     ["inSession(spec, tz)", "true | false", "inside a session window: '0930-1600', '1800-0200' (past midnight), '0930-1600:23456' (days, 1 is Sunday); tz New York unless 'UTC' / 'UTC+1'"],
-    ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"],
-    ["gradient(value, lo, hi, fromColour, toColour)", "'#RRGGBB(AA)'", "Pine's color.from_gradient: fromColour at lo, toColour at hi, clamped; null when value is"],
-    ["alpha(colour, opacity)", "'#RRGGBBAA'", "the colour at opacity percent (0 clear, 100 solid)"]
+    ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"]
   ]
 }

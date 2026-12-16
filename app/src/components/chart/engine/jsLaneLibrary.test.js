@@ -222,7 +222,7 @@ describe('⭐⭐ (2026-12-15) JS capability wave 1: the rest of Pine\'s ta.* a m
   })
 })
 
-describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku and colours from values', () => {
+describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku', () => {
   it('ichimoku: the conversion, base and span B lines are the middle of their high-low ranges (engine highest / lowest)', () => {
     const o = ours({ c: 'bar.ta.ichimoku(9, 26, 52).conversion', b: 'bar.ta.ichimoku(9, 26, 52).base', a: 'bar.ta.ichimoku(9, 26, 52).spanA',
       s: 'bar.ta.ichimoku(9, 26, 52).spanB', l: 'bar.ta.ichimoku(9, 26, 52).lagging' }, DAILY)
@@ -243,21 +243,10 @@ describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku and colours from va
       same(o.d, ref.map((p) => (Number.isFinite(p.value) ? (p.isUptrend ? 1 : -1) : null)), `sar dir ${st}/${mx}`)
     }
   })
-  it('gradient: Pine\'s color.from_gradient, clamped at both ends, opacity blended; alpha sets an opacity', () => {
-    const CASES = [
-      ["bar.gradient(0, 0, 100, '#000000', '#FFFFFF')", '#000000'], ["bar.gradient(100, 0, 100, '#000000', '#FFFFFF')", '#FFFFFF'],
-      ["bar.gradient(50, 0, 100, '#000000', '#FF0000')", '#800000'], ["bar.gradient(-5, 0, 100, '#102030', '#FFFFFF')", '#102030'],
-      ["bar.gradient(500, 0, 100, '#000000', '#2962ff')", '#2962FF'], ["bar.gradient(50, 0, 100, '#00000000', '#000000FF')", '#00000080'],
-      ["bar.alpha('#26a69a', 20)", '#26A69A33'], ["bar.alpha('#26A69A80', 100)", '#26A69AFF'],
-    ]
-    const src = `indicator({ pane: 'price', outputs: { g: { type: 'background', color: '#000000' } }, compute(bar) {
-      const c = [${CASES.map(([e]) => e).join(', ')}]; return { g: bar.index < c.length ? c[bar.index] : null } } })`
-    const r = runScript(Q, src, { bars: DAILY.slice(0, CASES.length), inputs: {} })
-    // the engine's packed word 0xTTBBGGRR, TT = 255 - opacity (prelude __pack)
-    const pack = (hex) => { const h = hex.slice(1); const op = h.length === 8 ? parseInt(h.slice(6), 16) : 255
-      return (((255 - op) << 24) | (parseInt(h.slice(4, 6), 16) << 16) | (parseInt(h.slice(2, 4), 16) << 8) | parseInt(h.slice(0, 2), 16)) >>> 0 }
-    expect(Array.from(r.columns.g).map((v) => v >>> 0)).toEqual(CASES.map(([, hex]) => pack(hex)))
-    expect(() => runScript(Q, src.replace("bar.alpha('#26a69a', 20)", "bar.alpha('#26a69a', 140)"), { bars: DAILY.slice(0, 8), inputs: {} })).toThrow()
+  it('(2026-12-15) bar.gradient and bar.alpha are not offered: bisect H measured them washing colours out', () => {
+    const r = runScript(Q, `indicator({ outputs: { g: { type: 'value' }, a: { type: 'value' } }, compute(bar) { return { g: typeof bar.gradient === 'function' ? 1 : 0, a: typeof bar.alpha === 'function' ? 1 : 0 } } })`, { bars: DAILY.slice(0, 3), inputs: {} })
+    expect(Array.from(r.columns.g)).toEqual([0, 0, 0])
+    expect(Array.from(r.columns.a)).toEqual([0, 0, 0])
   })
 })
 
