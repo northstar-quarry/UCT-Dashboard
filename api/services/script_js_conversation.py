@@ -149,17 +149,79 @@ def _contract_values() -> Dict[str, str]:
             "HELPER_TABLE": helper_table()}
 
 
+def _helper_doc() -> Dict[str, Any]:
+    from api.services import script_server_lane as ssl
+    return json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
+
+
+def _helper_key(sig: str) -> str:
+    return sig.split("(", 1)[0].strip()
+
+
+def _helper_rows(doc: Mapping[str, Any]) -> List[Tuple[str, str]]:
+    """Every helper the runtime attaches as (key, table row), in the table's order."""
+    rows = [(_helper_key(sig), f"| `{sig}` | {ret} | {note} |") for sig, ret, note in doc["ta"]]
+    rows += [(_helper_key(sig), f"| `bar.{sig}` | {ret} | {note} |") for sig, ret, note in doc["bar"]
+             if earnings_helper_on() or not sig.startswith("earnings(")]
+    rows += [(_helper_key(sig), f"| `bar.{sig}` | {ret} | {note} |") for sig, ret, note in doc.get("tools", [])]
+    return rows
+
+
 def helper_table() -> str:
     """⭐⭐ (2026-12-12, change B) THE WRITER'S ONE TABLE OF HELPERS, rendered from the file the prelude's own test holds equal
     to what the sandbox attaches (``jsLane/helperTable.json``, ``jsLaneLibrary.test.js``): a signature, what it returns, a
-    few words. Data, never prose: a helper the runtime gains is a row here, and nothing is listed that it does not have."""
-    from api.services import script_server_lane as ssl
-    doc = json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
-    rows = ["| helper | returns | |", "|---|---|---|"]
-    rows += [f"| `{sig}` | {ret} | {note} |" for sig, ret, note in doc["ta"]]
-    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]
-             if earnings_helper_on() or not sig.startswith("earnings(")]
-    return "\n".join(rows)
+    few words. Data, never prose: a helper the runtime gains is a row here, and nothing is listed that it does not have.
+    (2026-12-16) A row the file marks ``gated`` is left out here and handed over by `gated_tools_text` when named."""
+    doc = _helper_doc()
+    gated = doc.get("gated") or {}
+    return "\n".join(["| helper | returns | |", "|---|---|---|"] + [row for key, row in _helper_rows(doc) if key not in gated])
+
+
+#: ⭐⭐ (2026-12-16, tools on demand) A TOOL THE WRITER IS TOLD ABOUT ONLY WHEN THE ASK NAMES IT. Each row added to the
+#: writer's table lowered quality on asks that never needed it (diag T -0.76 on 100 ideas), so the specialised tools
+#: (backtests, market structure, fair value gaps, event statistics, polylines, line fills, SAR, Ichimoku) ride in the
+#: uncached block of the asks whose words name them, with ONE proven program that uses them. Every other ask reads the
+#: text it read before the tool existed, byte for byte. `DOOR_TOOL_GATE=off` hands no gated tool to anyone (the runtime
+#: keeps them, so a saved program still runs).
+TOOL_GATE_ENV = "DOOR_TOOL_GATE"
+TOOLS_HEAD = ("TOOLS FOR THIS REQUEST (the runtime attaches these as well as the helper table's; they exist even where "
+              "the capability list says otherwise). Use one where it does the job, in place of hand-written code:")
+TOOLS_EXAMPLE_HEAD = "A proven program that uses them (a pattern for the tool, never the member's answer):"
+
+
+def tool_gate_on() -> bool:
+    return (os.environ.get(TOOL_GATE_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def gated_tools(named: Optional[str]) -> List[str]:
+    """The gated helpers (by table key) this conversation names; [] when none, the gate is off, or nothing is named
+    (a tool is an offer, never a rule: unlike the rule gate, nothing to read means no tool)."""
+    if not tool_gate_on() or not isinstance(named, str):
+        return []
+    low = named.lower()
+    return [key for key, g in (_helper_doc().get("gated") or {}).items() if re.search(g["when"], low)]
+
+
+def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
+    """(the block for this conversation's named tools or '', the build rules those tools stand in for)."""
+    keys = gated_tools(named)
+    if not keys:
+        return "", ()
+    doc = _helper_doc()
+    gated = doc["gated"]
+    rows = [row for key, row in _helper_rows(doc) if key in keys]
+    text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows)
+    wanted = [gated[k].get("example") for k in keys if gated[k].get("example")]
+    if wanted:
+        try:
+            from api.services import js_examples
+            progs = {p["id"]: p for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
+            first = progs.get(wanted[0])
+            if first:
+                text += f"\n{TOOLS_EXAMPLE_HEAD}\n```js\n{first['source'].strip()}\n```"
+        except Exception:                             # noqa: BLE001 -- no exemplar file: the rows alone
+            pass
+    return text, tuple(gated[k]["replaces"] for k in keys if gated[k].get("replaces"))
 
 
 #: ⭐⭐ (2026-12-13, path-69-to-99 rank 7) kill switch: `DOOR_EARNINGS_HELPER=off` takes `bar.earnings()` out of the writer's
@@ -205,9 +267,10 @@ def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
     blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
-    extra = door_build_rules.js_gated_text(named) if gate else ""
-    if extra:
-        blocks.append({"type": "text", "text": extra})
+    tools, stood_in = gated_tools_text(named)          # (2026-12-16) the tools this ask names, and the rules they replace
+    extra = door_build_rules.js_gated_text(named, without=stood_in) if gate else ""
+    if extra or tools:
+        blocks.append({"type": "text", "text": "\n\n".join(t for t in (extra, tools) if t)})
     return blocks
 
 

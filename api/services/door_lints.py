@@ -166,6 +166,44 @@ def setting_name(lane: str, built: Any, key: str) -> str:
     return f"`{key}`"
 
 
+#: ⭐⭐ (2026-12-15, failure map class 18 HARDCODED: 102 shortfalls in 36 ideas) a helper's LENGTH written as a number in compute
+HARDCODED_REPAIR = (
+    "WHAT A MEMBER WOULD TUNE IS A SETTING: each length written as a number inside compute (listed above) becomes an int "
+    "input labelled as a trader says it ('RSI length'), read as bar.input.<key>, with that number as its default. Change "
+    "nothing else.")
+#: the helpers whose second argument (after the source) is a length, and those whose first is
+_LEN_SECOND = ("sma", "ema", "rma", "wma", "hma", "vwma", "sum", "highest", "lowest", "stdev", "median", "rsi", "roc", "mom",
+               "dev", "variance", "cmo", "cog", "range", "zscore", "linreg", "percentrank", "alma", "bb", "kc", "bbw", "kcw")
+_LEN_FIRST = ("atr", "stoch", "wpr", "cci", "mfi")
+_HARD_CALL = re.compile(r"\bbar\.ta\.(?P<fn>[a-z]+)\(\s*(?P<args>[^()]*)\)")
+
+
+def hardcoded_lengths(lane: str, source: Any) -> List[str]:
+    """The `bar.ta.<helper>(...)` calls inside a JavaScript program's compute whose LENGTH is a bare number (never a
+    setting), as "`bar.ta.rsi('close', 14)`", at most 3; a length of 1 or 2 (a bar or two back, structural) is not one.
+    [] on any failure, and for any lane but JavaScript."""
+    try:
+        if lane != "js" or not isinstance(source, str):
+            return []
+        m = re.search(r"\bcompute\s*\(", source)
+        body = re.sub(r"//[^\n]*", "", source[m.start():] if m else "")
+        out: List[str] = []
+        for c in _HARD_CALL.finditer(body):
+            fn, args = c.group("fn"), [a.strip() for a in c.group("args").split(",")]
+            at = 1 if fn in _LEN_SECOND else 0 if fn in _LEN_FIRST else None
+            if at is None or len(args) <= at:
+                continue
+            if re.fullmatch(r"\d+", args[at]) and int(args[at]) > 2:
+                call = f"`{c.group(0)}`"
+                if call not in out:
+                    out.append(call)
+            if len(out) >= 3:
+                break
+        return out
+    except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
+        return []
+
+
 def inert_settings(lane: str, source: Any) -> List[str]:
     """The settings a script declares and never reads (JavaScript `inputs: {name: {type...}}` without `input.name`;
     Pine `name = input...(` with no other use of `name`), comments not read. [] on any failure."""
@@ -275,6 +313,7 @@ REPAIRS: Dict[str, str] = {
     "fallback-early": ANCHOR_LATEST_REPAIR,
     "each-reads-latest": EACH_EVENT_REPAIR,
     "inert-setting": INERT_SETTING_REPAIR,
+    "hardcoded-length": HARDCODED_REPAIR,
     "day-from-one-bar": DAY_EXTREME_REPAIR,
 }
 
@@ -389,6 +428,10 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
         if day_from_one_bar(lane, built, said, tf):
             out.append(Lint("day-from-one-bar", "it takes the day's low or high from one bar, so on an intraday chart it shows that "
                                                 "bar's and not the day's", DAY_EXTREME_REPAIR))
+        hard = hardcoded_lengths(lane, built)
+        if hard:
+            out.append(Lint("hardcoded-length", "its length" + ("s " if len(hard) > 1 else " ") + ", ".join(hard)
+                            + (" are" if len(hard) > 1 else " is") + " fixed in the code, not a setting", HARDCODED_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             # ⭐ (2026-12-14, set d picture-D003) the setting as the member sees it ("Bandwidth"), never its code key (`h`)

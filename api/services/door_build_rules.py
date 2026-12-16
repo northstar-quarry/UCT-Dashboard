@@ -741,9 +741,11 @@ def js_core_text() -> str:
         f"- {r}" for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated)
 
 
-def js_gated_text(named: "str | None") -> str:
+def js_gated_text(named: "str | None", without: "tuple[str, ...]" = ()) -> str:
     """The gated rules this conversation names, one block ('' when none does); every gated rule when `named` is None
-    (nothing to read the triggers over: the gate stays open)."""
+    (nothing to read the triggers over: the gate stays open). `without` names rules (by constant) a tool handed to this
+    ask stands in for: the hand-written recipe is not sent beside the helper that does it."""
     low = named.lower() if isinstance(named, str) else None
-    hits = [r for r, rx in JS_GATES if low is None or re.search(rx, low)]
+    skip = {globals()[n] for n in without if isinstance(globals().get(n), str)}
+    hits = [r for r, rx in JS_GATES if r not in skip and (low is None or re.search(rx, low))]
     return ("RULES FOR THIS REQUEST\n" + "\n".join(f"- {r}" for r in hits)) if hits else ""

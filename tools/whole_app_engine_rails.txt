@@ -73,6 +73,7 @@
 # tests/fixtures/js_drawings_parity.json (a shifted output and a marker at a value, run in the sandbox).
 # 2026-12-15: + jsLaneHistogramBase.test.js, which reads tests/fixtures/js_drawings_parity.json and
 #   api/data/script_lane_contract.md (the histogram base rule); found by the equivalence rail on #5290.
+# 2026-12-15: + jsLaneLinefillPolyline.test.js, which reads tests/fixtures/js_drawings_parity.json (linefill, polyline).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -146,6 +147,7 @@ src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
 src/components/chart/engine/jsLaneLevelSetting.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
+src/components/chart/engine/jsLaneLinefillPolyline.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js
 src/components/chart/engine/jsLaneParts.test.js

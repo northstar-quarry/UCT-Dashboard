@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 PATH = Path(__file__).resolve().parents[1] / "data" / "js_example_bank.json"
+#: ⭐⭐ (2026-12-16) AUTHORED capability exemplars, one program per gated JavaScript-lane tool (bar.trade, linefill,
+#: polyline, sar, ichimoku, structure). NEVER retrieved by likeness (that arm lowered quality, diag X): handed over only
+#: with the tool they show, when the ask names it (`script_js_conversation.gated_tools_text`).
+EXEMPLARS = Path(__file__).resolve().parents[1] / "data" / "js_capability_examples.json"
 MAX_PROGRAMS = 3
 MAX_CHARS = 7000
 MIN_SCORE = 7.5

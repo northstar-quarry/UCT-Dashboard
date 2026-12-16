@@ -149,3 +149,16 @@ def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane
         raise aus.AdmissionRefused("withheld", "no such read")
     monkeypatch.setattr(aus, "_script_read_fns", refuse)
     assert dsv.js_supply(JS_READS, "AAPL", "D") is None                                         # CONTROL: unsuppliable
+
+
+# ⭐⭐ (2026-12-15, failure map class 18) a helper's length written as a number in compute is a setting the member cannot change
+def test_THE_LINT_a_hardcoded_length_is_found_and_said_with_its_call():
+    src = ("indicator({ inputs: { len: { type: 'int', default: 20, label: 'Average length' } }, compute(bar) {\n"
+           "  const r = bar.ta.rsi('close', 14); const a = bar.ta.sma('close', bar.input.len); const t = bar.ta.atr(10)\n"
+           "  const c = bar.ta.change('close', 1); return { r, a, t, c } } })")
+    assert door_lints.hardcoded_lengths("js", src) == ["`bar.ta.rsi('close', 14)`", "`bar.ta.atr(10)`"]
+    found = [x for x in door_lints.lints("js", src, "rsi and atr") if x.code == "hardcoded-length"]
+    assert found and "fixed in the code" in found[0].sentence
+    settled = src.replace("bar.ta.rsi('close', 14)", "bar.ta.rsi('close', bar.input.len)").replace("bar.ta.atr(10)", "bar.ta.atr(bar.input.len)")
+    assert door_lints.hardcoded_lengths("js", settled) == []                   # CONTROL: lengths that are settings
+    assert door_lints.hardcoded_lengths("pine", src) == []                     # CONTROL: the JavaScript lane only

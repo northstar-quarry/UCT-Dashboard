@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "note": "AUTHORED capability exemplars: one complete program per JavaScript-lane capability (bar.trade, bar.linefill, bar.polyline, bar.ta.sar, marker barColor, bar.ta.ichimoku, bar.ta.structure, bar.ta.fvg), so the writer is shown each new tool in use. Written by the door's engineers, never from a sealed or member ask; each runs on today's prelude and passes the bank's contamination check (tests/test_js_examples.py). Retrieved beside js_example_bank.json by api/services/js_examples.py.",
+ "programs": [
+  {
+   "id": "capability-backtest",
+   "category": "backtest",
+   "grade": "AUTHORED",
+   "asks": [
+    "backtest buying RSI dips with a stop and a target and show the win rate",
+    "how often does this setup work, show trades win rate and total return",
+    "test an entry rule with a percent stop loss and profit target in a results table"
+   ],
+   "source": "indicator({\n  name: 'RSI dip backtest',\n  pane: 'price',\n  inputs: {\n    len: { type: 'int', default: 14, min: 2, max: 100, label: 'RSI length' },\n    buyBelow: { type: 'float', default: 30, min: 1, max: 50, label: 'Buy when RSI below' },\n    stopPct: { type: 'float', default: 5, min: 0.5, max: 50, label: 'Stop %' },\n    targetPct: { type: 'float', default: 10, min: 0.5, max: 100, label: 'Target %' },\n    winCol: { type: 'color', default: '#26a69a', label: 'Win colour' },\n    lossCol: { type: 'color', default: '#ef5350', label: 'Loss colour' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    buy: { type: 'marker', label: 'Entry', position: 'below', shape: 'arrowUp', color: '#2962ff' },\n    out: { type: 'marker', label: 'Exit', position: 'above', shape: 'xcross', color: '#787b86', barColor: true },\n  },\n  compute(bar) {\n    const r = bar.ta.rsi('close', bar.input.len)\n    let entered = false\n    if (r !== null && r < bar.input.buyBelow && !bar.trade.open) {\n      entered = bar.trade.enter('long', { stop: bar.close * (1 - bar.input.stopPct / 100), target: bar.close * (1 + bar.input.targetPct / 100) })\n    }\n    const last = bar.trade.last\n    if (bar.index === bar.count - 1) {\n      const s = bar.trade.stats()\n      bar.rows('results', null, [\n        ['Trades', s.trades, 'shares'], ['Win rate', s.winRate, 'pct'], ['Average trade', s.avgPct, 'signedPct'],\n        ['Total return', s.totalPct, 'signedPct'], ['Max drawdown', s.maxDrawdownPct, 'pct'],\n      ], { header: ['Backtest', 'Value'] })\n    }\n    return { buy: entered, out: last ? { value: true, color: last.pct > 0 ? bar.input.winCol : bar.input.lossCol } : false }\n  },\n})"
+  },
+  {
+   "id": "capability-channel",
+   "category": "drawing_set",
+   "grade": "AUTHORED",
+   "asks": [
+    "linear regression channel with the space between the bands shaded",
+    "draw a trend channel over the last 100 bars and fill it",
+    "shade between two channel lines"
+   ],
+   "source": "indicator({\n  name: 'Regression channel',\n  pane: 'price',\n  inputs: {\n    len: { type: 'int', default: 100, min: 10, max: 500, label: 'Channel length' },\n    width: { type: 'float', default: 2, min: 0.5, max: 5, label: 'Width (deviations)' },\n    lineCol: { type: 'color', default: '#2962ff', label: 'Line colour' },\n    fillCol: { type: 'color', default: '#2962ff22', label: 'Channel fill' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: { mid: { type: 'value', label: 'Channel middle' } },\n  compute(bar) {\n    const n = bar.input.len\n    const mid = bar.ta.linreg('close', n, 0), start = bar.ta.linreg('close', n, n - 1), dev = bar.ta.stdev('close', n)\n    if (bar.index === bar.count - 1 && mid !== null && start !== null && dev !== null) {\n      const a = bar.index - n + 1, w = bar.input.width * dev\n      bar.line('top', a, start + w, bar.index, mid + w, { color: bar.input.lineCol })\n      bar.line('mid', a, start, bar.index, mid, { color: bar.input.lineCol, style: 'dashed' })\n      bar.line('bot', a, start - w, bar.index, mid - w, { color: bar.input.lineCol })\n      bar.linefill('band', 'top', 'bot', { color: bar.input.fillCol })\n    }\n    return { mid }\n  },\n})"
+  },
+  {
+   "id": "capability-zigzag",
+   "category": "drawing_set",
+   "grade": "AUTHORED",
+   "asks": [
+    "zigzag line connecting swing highs and lows",
+    "connect the swing points with one line",
+    "draw a zigzag of 5 percent reversals"
+   ],
+   "source": "indicator({\n  name: 'Zigzag swings',\n  pane: 'price',\n  inputs: {\n    pct: { type: 'float', default: 5, min: 0.5, max: 50, label: 'Reversal %' },\n    keep: { type: 'int', default: 30, min: 2, max: 400, label: 'Swings drawn' },\n    col: { type: 'color', default: '#ff9800', label: 'Zigzag colour' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: { swing: { type: 'value', label: 'Last swing price' } },\n  compute(bar) {\n    const z = bar.ta.zigzag(bar.input.pct)\n    const st = bar.state\n    if (!st.pts) st.pts = []\n    if (z && z.index !== null && (st.pts.length === 0 || st.pts[st.pts.length - 1][0] !== z.index)) {\n      st.pts.push([z.index, z.price])\n      if (st.pts.length > bar.input.keep) st.pts.shift()\n    }\n    if (bar.index === bar.count - 1 && st.pts.length >= 2) bar.polyline('zz', st.pts, { color: bar.input.col, width: 2 })\n    return { swing: z ? z.price : null }\n  },\n})"
+  },
+  {
+   "id": "capability-sar",
+   "category": "drawing_set",
+   "grade": "AUTHORED",
+   "asks": [
+    "parabolic SAR dots coloured by trend with a marker when it flips",
+    "show SAR and mark each trend change",
+    "parabolic stop and reverse"
+   ],
+   "source": "indicator({\n  name: 'Parabolic SAR with flips',\n  pane: 'price',\n  inputs: {\n    step: { type: 'float', default: 0.02, min: 0.001, max: 0.2, label: 'Step' },\n    maxStep: { type: 'float', default: 0.2, min: 0.01, max: 1, label: 'Maximum step' },\n    upCol: { type: 'color', default: '#26a69a', label: 'Uptrend colour' },\n    dnCol: { type: 'color', default: '#ef5350', label: 'Downtrend colour' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    sar: { type: 'line', label: 'SAR', style: 'circles', width: 2, color: '#26a69a', barColor: true },\n    flip: { type: 'marker', label: 'Trend flip', position: 'below', shape: 'diamond', color: '#2962ff', barColor: true },\n  },\n  compute(bar) {\n    const s = bar.ta.sar(bar.input.step, bar.input.maxStep)\n    bar.set('dir', s.dir)\n    const prev = bar.past('dir', 1)\n    const col = s.dir === 1 ? bar.input.upCol : bar.input.dnCol\n    const flipped = prev !== null && s.dir !== null && prev !== s.dir\n    return { sar: s.value === null ? null : { value: s.value, color: col }, flip: flipped ? { value: true, color: col } : false }\n  },\n})"
+  },
+  {
+   "id": "capability-spikes",
+   "category": "volume",
+   "grade": "AUTHORED",
+   "asks": [
+    "mark volume spikes green on up bars and red on down bars",
+    "volume spike dots coloured by the bar's direction",
+    "highlight big volume bars by colour"
+   ],
+   "source": "indicator({\n  name: 'Volume spikes by direction',\n  pane: 'price',\n  inputs: {\n    len: { type: 'int', default: 20, min: 2, max: 200, label: 'Average length' },\n    mult: { type: 'float', default: 2.5, min: 1, max: 20, label: 'Volume multiple' },\n    upCol: { type: 'color', default: '#26a69a', label: 'Up bar colour' },\n    dnCol: { type: 'color', default: '#ef5350', label: 'Down bar colour' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: { spike: { type: 'marker', label: 'Volume spike', position: 'above', shape: 'circle', color: '#787b86', barColor: true } },\n  compute(bar) {\n    bar.set('va', bar.ta.sma('volume', bar.input.len))\n    const avg = bar.past('va', 1)\n    const big = avg !== null && bar.volume > bar.input.mult * avg\n    return { spike: big ? { value: true, color: bar.close >= bar.open ? bar.input.upCol : bar.input.dnCol } : false }\n  },\n})"
+  },
+  {
+   "id": "capability-ichimoku",
+   "category": "multi_part",
+   "grade": "AUTHORED",
+   "asks": [
+    "ichimoku cloud with conversion base and lagging lines",
+    "ichimoku with the cloud shaded between span A and span B",
+    "draw the ichimoku kinko hyo"
+   ],
+   "source": "indicator({\n  name: 'Ichimoku cloud',\n  pane: 'price',\n  inputs: {\n    conv: { type: 'int', default: 9, min: 1, max: 100, label: 'Conversion length' },\n    base: { type: 'int', default: 26, min: 1, max: 200, label: 'Base length' },\n    spanB: { type: 'int', default: 52, min: 1, max: 400, label: 'Span B length' },\n    ahead: { type: 'int', default: 25, min: 1, max: 100, label: 'Cloud displacement' },\n    behind: { type: 'int', default: -25, min: -100, max: -1, label: 'Lagging displacement' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    conversion: { type: 'line', label: 'Conversion', color: '#2962ff', width: 1 },\n    baseLine: { type: 'line', label: 'Base', color: '#b71c1c', width: 1 },\n    a: { type: 'line', label: 'Span A', color: '#26a69a', width: 1, offset: 'ahead' },\n    b: { type: 'line', label: 'Span B', color: '#ef5350', width: 1, offset: 'ahead' },\n    cloud: { type: 'fill', between: ['a', 'b'], label: 'Cloud', color: '#26a69a22' },\n    lag: { type: 'line', label: 'Lagging', color: '#43a047', width: 1, offset: 'behind' },\n  },\n  compute(bar) {\n    const k = bar.ta.ichimoku(bar.input.conv, bar.input.base, bar.input.spanB)\n    return { conversion: k.conversion, baseLine: k.base, a: k.spanA, b: k.spanB, lag: k.lagging }\n  },\n})"
+  },
+  {
+   "id": "capability-structure",
+   "category": "drawing_set",
+   "grade": "AUTHORED",
+   "asks": [
+    "mark breaks of structure and changes of character",
+    "smart money concepts with fair value gaps drawn as boxes",
+    "show BOS and CHoCH and the open imbalances"
+   ],
+   "source": "indicator({\n  name: 'Market structure and fair value gaps',\n  pane: 'price',\n  inputs: {\n    swing: { type: 'int', default: 5, min: 1, max: 50, label: 'Swing length' },\n    minGap: { type: 'float', default: 0.2, min: 0, max: 10, label: 'Minimum gap %' },\n    gaps: { type: 'int', default: 5, min: 1, max: 50, label: 'Open gaps drawn' },\n    bullCol: { type: 'color', default: '#26a69a', label: 'Bullish colour' },\n    bearCol: { type: 'color', default: '#ef5350', label: 'Bearish colour' },\n    bullFill: { type: 'color', default: '#26a69a33', label: 'Bullish gap fill' },\n    bearFill: { type: 'color', default: '#ef535033', label: 'Bearish gap fill' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    bos: { type: 'marker', label: 'Break of structure', position: 'above', shape: 'circle', color: '#787b86', barColor: true, text: 'BOS' },\n    choch: { type: 'marker', label: 'Change of character', position: 'above', shape: 'diamond', color: '#787b86', barColor: true, text: 'CHoCH' },\n  },\n  compute(bar) {\n    const s = bar.ta.structure(bar.input.swing, bar.input.swing)\n    const col = s.trend === 1 ? bar.input.bullCol : bar.input.bearCol\n    if (bar.index === bar.count - 1) {\n      const open = bar.ta.fvg(bar.input.minGap, bar.input.gaps).open\n      open.forEach((g, k) => bar.box('gap' + k, g.bar, g.top, bar.index, g.bottom,\n        { bg: g.side === 'bull' ? bar.input.bullFill : bar.input.bearFill, border: g.side === 'bull' ? bar.input.bullCol : bar.input.bearCol, extend: 'right' }))\n    }\n    return { bos: s.bos ? { value: true, color: col } : false, choch: s.choch ? { value: true, color: col } : false }\n  },\n})"
+  }
+ ]
+}

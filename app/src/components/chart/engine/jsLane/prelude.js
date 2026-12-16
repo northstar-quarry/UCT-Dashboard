@@ -598,11 +598,40 @@ var __draw = {
     return __oput(id, "table", __drop({ position: pos, bgcolor: __colour(o.bg, who + ".bg") || undefined,
       border_color: __colour(o.border, who + ".border") || undefined, border_width: o.border === undefined ? undefined : 1 }), who, cells);
   },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's linefill: the space between two lines this script drew, shaded; it follows them as
+  // they move, and goes when either line is removed
+  linefill: function (id, line1, line2, opts) {
+    var who = "bar.linefill(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var a = line1 === undefined || line1 === null ? null : __oid(line1, who + "'s line1");
+    var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
+    var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
+    if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
+    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined }), who);
+  },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's polyline: one shape through many points, in order ([x, y] pairs or { x, y } with x a
+  // bar index), straight or curved, open or closed, its inside filled if asked: a zigzag, a channel, a projected path
+  polyline: function (id, points, opts) {
+    var who = "bar.polyline(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    if (!Array.isArray(points) || points.length < 2 || points.length > 500) __refuse("script:object", who + "'s points are a list of 2 to 500 points, each [x, y] or { x, y }");
+    var pts = [];
+    for (var q = 0; q < points.length; q++) {
+      var pt = points[q], pw = who + " point " + q;
+      var px = Array.isArray(pt) ? pt[0] : pt && typeof pt === "object" ? pt.x : undefined;
+      var py = Array.isArray(pt) ? pt[1] : pt && typeof pt === "object" ? pt.y : undefined;
+      pts.push({ x: __ox(px, pw), y: __oy(py) });
+    }
+    return __oput(id, "polyline", __drop({ points: pts, line_color: __colour(o.color, who + ".color") || undefined,
+      fill_color: __colour(o.fill, who + ".fill") || undefined, line_width: __owidth(o.width, who + "'s width"),
+      line_style: __oone(o.style, __LINE_STYLES, who + "'s style"), closed: o.closed === true ? true : undefined,
+      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who) }), who);
+  },
   remove: function (id) {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
     if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
     if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
+    // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
+    if (was && was.kind === "line") __objs.forEach(function (f, fid) { if (f.kind === "linefill" && (f.props.line1 === id || f.props.line2 === id)) __objs.delete(fid); });
     return !!was;
   }
 };
@@ -827,6 +856,8 @@ var __parts = (function () {
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
+    // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
+    // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -1221,7 +1252,165 @@ var __lib = (function () {
     var v = 0; for (var q = 0; q < len; q++) v += (w[q] - b) * (w[q] - b);
     return 100 * 2 * mult * Math.sqrt(v / len) / b;      // in percent, as TradingView's ta.bbw (ta.kcw is a ratio)
   }
+  // ── ta-style Ichimoku: the conversion and base lines (the middle of the high-low range of conv / base bars), span A
+  // (their average), span B (the middle of spanB bars) and the lagging close. The chart's displacement is the OUTPUTS'
+  // own: span A and B declared 'offset: base - 1' (drawn ahead), the lagging line 'offset: -(base - 1)' (drawn back)
+  function ichimoku(conv, base, spanBLen) {
+    conv = whole(conv === undefined ? 9 : conv, "ichimoku", 1); base = whole(base === undefined ? 26 : base, "ichimoku", 1);
+    spanBLen = whole(spanBLen === undefined ? 52 : spanBLen, "ichimoku", 1);
+    function mid(n) { var h = __window("high", n, __i), l = __window("low", n, __i); return !h || !l ? null : (Math.max.apply(null, h) + Math.min.apply(null, l)) / 2; }
+    var c = mid(conv), b = mid(base);
+    return { conversion: c, base: b, spanA: c === null || b === null ? null : (c + b) / 2, spanB: mid(spanBLen), lagging: __at("close", __i) };
+  }
+  // ── Parabolic SAR, the chart's own rule ('indicators.js::computeParabolicSAR', the indicator a member can add): seeded at
+  // bar 1 (up if the close rose), the stop clamped to the two prior lows (highs), a flip resetting af to step. Walked over
+  // the WHOLE history, so any step is exact (the formula lane's windowed sar refuses one below 0.02). dir 1 up, -1 down
+  function sar(step, maxStep) {
+    step = step === undefined ? 0.02 : step; maxStep = maxStep === undefined ? 0.2 : maxStep;
+    if (typeof step !== "number" || !(step > 0) || typeof maxStep !== "number" || !(maxStep >= step)) throw new Error("bar.ta.sar(step, maxStep): step above 0 and maxStep at least step, e.g. (0.02, 0.2)");
+    var r = walk("__sar|" + step + "|" + maxStep, __i, function () { return { up: null, sar: null, ep: null, af: step }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h0, l0;
+      if (t === 0 || h === null || l === null) return null;
+      if (st.up === null) {
+        var c1 = __at("close", t), c0 = __at("close", t - 1);
+        h0 = __at("high", t - 1); l0 = __at("low", t - 1);
+        if (c1 === null || c0 === null || h0 === null || l0 === null) return null;
+        st.up = c1 > c0; st.sar = st.up ? l0 : h0; st.ep = st.up ? h0 : l0; st.af = step;
+      }
+      var next = st.sar + st.af * (st.ep - st.sar), l1 = __at("low", t - 1), l2 = __at("low", t - 2), h1 = __at("high", t - 1), h2 = __at("high", t - 2);
+      if (st.up) {
+        next = t >= 2 && l2 !== null ? Math.min(next, l1, l2) : Math.min(next, l1);
+        if (l < next) { st.up = false; next = st.ep; st.ep = l; st.af = step; }
+        else if (h > st.ep) { st.ep = h; st.af = Math.min(st.af + step, maxStep); }
+      } else {
+        next = t >= 2 && h2 !== null ? Math.max(next, h1, h2) : Math.max(next, h1);
+        if (h > next) { st.up = true; next = st.ep; st.ep = h; st.af = step; }
+        else if (l < st.ep) { st.ep = l; st.af = Math.min(st.af + step, maxStep); }
+      }
+      st.sar = next;
+      return { value: next, dir: st.up ? 1 : -1 };
+    });
+    return r ? copy(r) : { value: null, dir: null };
+  }
+  // ⭐⭐ (2026-12-15, JS capability: market structure) FAIR VALUE GAPS: a bullish gap where this bar's low is above the high two
+  // bars back (the middle bar's range left unfilled), a bearish one where this bar's high is under the low two bars back. Each
+  // gap is open until price trades back through it (a bullish gap's bottom touched by a low, a bearish gap's top by a high).
+  // Returns { created: the gap made on THIS bar or null, open: [the open gaps, newest first] }; a gap is
+  // { side: 'bull' | 'bear', top, bottom, bar (the middle bar), sizePct }.
+  function fvg(minPct, keep) {
+    minPct = minPct === undefined ? 0 : minPct; keep = whole(keep === undefined ? 10 : keep, "fvg", 1);
+    if (typeof minPct !== "number" || !(minPct >= 0)) throw new Error("bar.ta.fvg(minPct, keep): minPct is a percent from 0");
+    var r = walk("__fvg|" + minPct + "|" + keep, __i, function () { return { open: [] }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h2 = __at("high", t - 2), l2 = __at("low", t - 2), created = null;
+      if (h === null || l === null) return { created: null, open: st.open.slice() };
+      st.open = st.open.filter(function (g) { return g.side === "bull" ? l > g.bottom : h < g.top; });
+      if (h2 !== null && l2 !== null) {
+        if (l > h2 && 100 * (l - h2) / h2 >= minPct) created = { side: "bull", top: l, bottom: h2, bar: t - 1, sizePct: 100 * (l - h2) / h2 };
+        else if (h < l2 && 100 * (l2 - h) / l2 >= minPct) created = { side: "bear", top: l2, bottom: h, bar: t - 1, sizePct: 100 * (l2 - h) / l2 };
+      }
+      if (created) { st.open.unshift(created); if (st.open.length > keep) st.open.length = keep; }
+      return { created: created, open: st.open.slice() };
+    });
+    if (!r) return { created: null, open: [] };
+    return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // the pivot rule both helpers read: the bar j whose high (low) is above (below) the 'left' bars before it and the 'right'
+  // bars after it, an equal earlier bar allowed; null when it is not one or its window is not all there
+  function swingAt(j, up, left, right) {
+    var src = up ? "high" : "low", own = __at(src, j);
+    if (own === null || j - left < 0) return null;
+    for (var q = j - left; q <= j + right; q++) {
+      if (q === j) continue;
+      var x = __at(src, q);
+      if (x === null) { if (q < j) continue; return null; }
+      var beyond = up ? own > x : own < x;
+      if (!(beyond || (q < j && own === x))) return null;
+    }
+    return own;
+  }
+  // ── MARKET STRUCTURE: the latest confirmed swing high and low (each known 'right' bars after it); a CLOSE beyond one breaks
+  // it, once: in the trend's direction a break of structure (bos), against it a change of character (choch, the trend
+  // flips). The first break sets the trend. Returns { trend: 1 | -1 | 0, bos, choch, broke: the level broken or null,
+  // swingHigh, swingLow }.
+  function structure(left, right) {
+    left = whole(left === undefined ? 5 : left, "structure", 1); right = whole(right === undefined ? left : right, "structure", 1);
+    var r = walk("__structure|" + left + "|" + right, __i, function () { return { trend: 0, hi: null, lo: null }; }, function (st, t) {
+      var j = t - right, out = { trend: st.trend, bos: false, choch: false, broke: null };
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        if (ph !== null) st.hi = { price: ph, used: false };
+        if (pl !== null) st.lo = { price: pl, used: false };
+      }
+      var c = __at("close", t);
+      if (c !== null) {
+        if (st.hi && !st.hi.used && c > st.hi.price) {
+          st.hi.used = true; out.broke = st.hi.price;
+          if (st.trend === -1) out.choch = true; else out.bos = st.trend === 1;
+          st.trend = 1;
+        } else if (st.lo && !st.lo.used && c < st.lo.price) {
+          st.lo.used = true; out.broke = st.lo.price;
+          if (st.trend === 1) out.choch = true; else out.bos = st.trend === -1;
+          st.trend = -1;
+        }
+      }
+      out.trend = st.trend; out.swingHigh = st.hi ? st.hi.price : null; out.swingLow = st.lo ? st.lo.price : null;
+      return out;
+    });
+    return r ? copy(r) : { trend: 0, bos: false, choch: false, broke: null, swingHigh: null, swingLow: null };
+  }
+  // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
+  // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
+  // [{ index, price, isHigh }], at most 'keep'
+  function swings(left, right, keep) {
+    left = whole(left === undefined ? 5 : left, "swings", 1); right = whole(right === undefined ? left : right, "swings", 1);
+    keep = whole(keep === undefined ? 20 : keep, "swings", 1);
+    function pivotAt(j, up) { return swingAt(j, up, left, right); }
+    var r = walk("__swings|" + left + "|" + right + "|" + keep, __i, function () { return { list: [] }; }, function (st, t) {
+      var j = t - right;
+      if (j >= 0) {
+        var ph = pivotAt(j, true), pl = pivotAt(j, false);
+        if (ph !== null) st.list.unshift({ index: j, price: ph, isHigh: true });
+        if (pl !== null) st.list.unshift({ index: j, price: pl, isHigh: false });
+        if (st.list.length > keep) st.list.length = keep;
+      }
+      return st.list.slice();
+    });
+    return r ? r.map(copy) : [];
+  }
+  // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
+  // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
+  // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
+  function eventStats(cond, horizon) {
+    needName(cond, "eventStats"); horizon = whole(horizon === undefined ? 5 : horizon, "eventStats", 1);
+    var r = walk("__evst|" + cond + "|" + horizon, __i, function () { return { done: [] }; }, function (st, t) {
+      var e = t - horizon;
+      if (e >= 0) {
+        var c = __at(cond, e), a = __at("close", e), b = __at("close", t);
+        if (c !== null && c !== 0 && a !== null && b !== null && a !== 0) st.done.push(100 * (b - a) / a);
+      }
+      return st.done.length;
+    });
+    var done = __memo["__evst|" + cond + "|" + horizon].s.done.slice(0, r);
+    var n = done.length;
+    if (!n) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null };
+    var sorted = done.slice().sort(function (x, y) { return x - y; }), sum = 0, wins = 0;
+    for (var q = 0; q < n; q++) { sum += done[q]; if (done[q] > 0) wins += 1; }
+    var m = Math.floor(n / 2);
+    return { count: n, avgPct: sum / n, medianPct: n % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2, winRate: 100 * wins / n,
+             bestPct: sorted[n - 1], worstPct: sorted[0] };
+  }
+  // ── how many (population) deviations this value sits from its window's average
+  function zscore(src, len) {
+    len = whole(len, "zscore", 2);
+    var w = __window(src, len, __i); if (!w) return null;
+    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
+    var sd = Math.sqrt(v / len);
+    return sd === 0 ? null : (w[len - 1] - mean) / sd;
+  }
   var TA = {
+    eventStats: eventStats, zscore: zscore,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -1241,6 +1430,72 @@ var __lib = (function () {
     for (var k in TA) if (!(k in bar.ta)) Object.defineProperty(bar.ta, k, { value: TA[k], writable: true, configurable: true, enumerable: false });
   }
   return { add: add, names: function () { return Object.keys(TA); } };
+})();
+// ⭐⭐⭐ (2026-12-15, JS capability: backtests) bar.trade, ONE position tracked correctly by construction. A member's "how often
+// does this work" was hand-written bookkeeping, and the stop was tested on the close (set d strategy-D001). Here an entry fills at
+// this bar's close; on every LATER bar the stop and target are tested against that bar's own prices before compute runs: a gap
+// through either fills at the open, else a touch of the low (long stop) or high (long target) fills at the level; when one bar
+// touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
+var __trades = (function () {
+  var st = null;
+  function reset() { st = { open: null, closed: [], last: null }; }
+  function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
+  function close(px, reason) {
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = pctOf(t, px);
+    st.closed.push(t); st.last = t; st.open = null;
+  }
+  function step() {
+    st.last = null;
+    var t = st.open; if (!t || t.bar >= __i) return;
+    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
+    var long = t.side === "long";
+    var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
+    if (stopGap) return close(o, "stop");
+    if (tgtGap) return close(o, "target");
+    if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) return close(t.stop, "stop");
+    if (t.target !== null && (long ? h >= t.target : l <= t.target)) return close(t.target, "target");
+  }
+  function level(v, who) {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a price above 0, or null");
+    return v;
+  }
+  function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  var api = {
+    enter: function (side, opts) {
+      var who = "bar.trade.enter(" + JSON.stringify(side) + ")";
+      if (side !== "long" && side !== "short") __refuse("script:object", who + ": side is 'long' or 'short'");
+      if (st.open) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target");
+      if (stop !== null && (side === "long" ? stop >= c : stop <= c)) __refuse("script:object", who + "'s stop is on the losing side of the entry (" + c + "): below it for a long, above it for a short");
+      if (target !== null && (side === "long" ? target <= c : target >= c)) __refuse("script:object", who + "'s target is on the winning side of the entry (" + c + "): above it for a long, below it for a short");
+      st.open = { side: side, entry: c, bar: __i, stop: stop, target: target };
+      return true;
+    },
+    exit: function () { if (!st.open) return false; var c = __at("close", __i); if (c === null) return false; close(c, "exit"); return true; },
+    move: function (opts) {
+      if (!st.open) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      if (o.stop !== undefined) st.open.stop = level(o.stop, "bar.trade.move's stop");
+      if (o.target !== undefined) st.open.target = level(o.target, "bar.trade.move's target");
+      return true;
+    },
+    stats: function () {
+      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0;
+      for (var q = 0; q < n; q++) {
+        var x = st.closed[q].pct; sum += x;
+        if (x > 0) { wins += 1; gain += x; } else loss += -x;
+        eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
+      }
+      return { trades: n, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
+               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null };
+    }
+  };
+  Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
+  Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  return { reset: reset, step: step, api: api };
 })();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
@@ -1308,13 +1563,14 @@ function __run(IN) {
   __sessionAt = __session;
   var __alerts = Object.create(null);
   var bar = {
+    trade: __trades.api,
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
-    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
+    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
     // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
     // bar's values (Pine's alert()). The alert lane fires once per closed bar that calls it, carrying the text.
     alert: function (message) {
@@ -1368,7 +1624,9 @@ function __run(IN) {
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
   __running = true;
+  __trades.reset();
   for (__i = 0; __i < n; __i++) {
+    __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");

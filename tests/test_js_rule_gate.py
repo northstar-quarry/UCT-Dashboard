@@ -28,7 +28,7 @@ def test_every_rule_is_core_gated_or_retired(monkeypatch):
 
 def test_the_gate_off_is_the_text_as_it_was(monkeypatch):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "off")
-    blocks = js.system_blocks("a parabolic sar with a trailing stop")
+    blocks = js.system_blocks("a klinger oscillator with a trailing stop")
     assert len(blocks) == 1 and rules.text("js") in blocks[0]["text"]
 
 
@@ -41,12 +41,12 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
 
 
 @pytest.mark.parametrize("named, rule", [
-    ("Parabolic SAR that flips colour", "PARABOLIC_SAR_RULE"),
+    ("Klinger volume oscillator with its signal", "KLINGER_RULE"),
     ("mark the low of day on a 5 minute chart", "SESSION_SETTING_RULE"),
     ("first an oversold reading, then a reclaim of the 21 ema", "SEQUENCE_RULE"),
     ("a table of the win rate after each signal", "MARKS_AND_STATS_RULE"),
     ("draw supply and demand zones", "ZONE_BASE_RULE"),
-    ("const k = bar.ta.sar(0.02, 0.02, 0.2)", "PARABOLIC_SAR_RULE"),          # an edit: the program names it
+    ("// standard error bands\nconst k = 2", "STANDARD_ERROR_RULE"),          # an edit: the program names it
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
@@ -71,3 +71,62 @@ def test_the_gates_read_the_conversation_and_not_ucts_own_notes():
     js._messages("plot a 20 ema", None, None)
     assert js._NAMED.get() == js.named_text("plot a 20 ema")
     assert len(js.system_blocks(js._NAMED.get())) == 1                           # the examples' words open no gate
+
+
+# ── (2026-12-16) tools on demand: a specialised helper is told only to the ask that names it ─────────────────────────
+PLAIN = "plot a 20 ema"
+
+
+def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    doc = js._helper_doc()
+    table = js.helper_table()
+    assert len(doc["gated"]) >= 10
+    for key in doc["gated"]:
+        assert f"`{key}(" not in table and f"`bar.{key}(" not in table, key
+    assert js.gated_tools(PLAIN) == [] and len(js.system_blocks(PLAIN)) == 1
+    assert js.gated_tools(None) == []                                           # a tool is an offer: nothing named, none
+
+
+@pytest.mark.parametrize("ask, key, shown", [
+    ("backtest buying rsi dips with a stop and a target", "trade.enter", "bar.trade.enter("),
+    ("mark breaks of structure and fair value gaps", "structure", "bar.ta.structure("),
+    ("mark breaks of structure and fair value gaps", "fvg", "fvg("),
+    ("what happens 5 days later, show the hit rate", "eventStats", "eventStats("),
+    ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
+    ("a polyline through the swing points", "polyline", "bar.polyline("),
+    ("z-score of the close over 50 bars", "zscore", "zscore("),
+])
+def test_a_named_tool_is_handed_over_with_its_row_and_one_program(monkeypatch, ask, key, shown):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert key in js.gated_tools(ask)
+    blocks = js.system_blocks(ask)
+    assert blocks[0]["text"] == js.system_blocks(PLAIN)[0]["text"]              # the cached text is the plain ask's
+    assert js.TOOLS_HEAD in blocks[1]["text"] and shown in blocks[1]["text"]
+    assert blocks[1]["text"].count("```js") <= 1                                 # one program at most
+
+
+def test_a_helper_stands_in_for_its_hand_written_recipe(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    for ask, rule in (("parabolic sar dots", rules.PARABOLIC_SAR_RULE), ("an ichimoku cloud", rules.ICHIMOKU_RULE)):
+        extra = js.system_blocks(ask)[1]["text"]
+        assert rule not in extra and "bar.ta" not in rule[:0] and ("sar(" in extra or "ichimoku(" in extra)
+        monkeypatch.setenv(js.TOOL_GATE_ENV, "off")                              # the tool withheld: the recipe is back
+        assert rule in js.system_blocks(ask)[1]["text"] and js.TOOLS_HEAD not in js.system_blocks(ask)[1]["text"]
+        monkeypatch.delenv(js.TOOL_GATE_ENV)
+
+
+def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
+    import json
+    import re
+    from api.services import js_examples
+    doc = js._helper_doc()
+    keys = {k for k, _ in js._helper_rows(doc)}
+    progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
+    for key, gate in doc["gated"].items():
+        assert key in keys, key
+        re.compile(gate["when"])
+        if gate.get("replaces"):
+            assert isinstance(getattr(rules, gate["replaces"]), str)
+        if gate.get("example"):
+            assert gate["example"] in progs, key
