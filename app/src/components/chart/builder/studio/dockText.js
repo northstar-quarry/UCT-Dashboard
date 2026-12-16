@@ -66,7 +66,7 @@ export function dockText(t, { current = false, words = '' } = {}) {
     // "not run on a chart yet" is untrue of a script UCT's own check ran
     const head = (t.lines || [])[0] || ''
     const line = head === NOT_RUN_HEADLINE && uctRanIt(t) ? '' : plainText(head)
-    const f = foldReply(lead)
+    const f = foldReply(lead, 0, words)
     return { ...out, text: f.text ? [f.text] : [], more: f.more, notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {
@@ -77,7 +77,7 @@ export function dockText(t, { current = false, words = '' } = {}) {
     const said = typeof t.said === 'string' ? t.said : ''
     const { lead, doesNot } = splitDoesNot(said)
     const { meaning, rest } = saidParts(said)
-    const f = current ? foldReply(rest, meaning.length) : foldReply(lead)
+    const f = current ? foldReply(rest, meaning.length, words) : foldReply(lead, 0, words)
     const shown = f.text
     const own = lead || plainText((t.lines || [])[0] || 'Updated your indicator.')
     return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: f.more, notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
