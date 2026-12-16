@@ -15,7 +15,7 @@ import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scrip
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
-export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars })
+export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars, maxFutureBars: BOUNDS.maxFutureBars })
 /** A refusal the prelude raised by name: `UCT-REFUSED[<guard>] <sentence>` (`prelude.js::__refuse`). */
 export function preludeRefusalOf(msg) {
   const s = String(msg || '')

@@ -511,7 +511,10 @@ function __oid(id, who) {
 }
 function __ox(x, who) {
   if (typeof x !== "number" || !isFinite(x) || Math.floor(x) !== x || x < 0) __refuse("script:object", who + ": x must be a bar index, a whole number from 0 (bar.index is this bar's), got " + JSON.stringify(x));
-  if (x > __i) __refuse("script:object-future", who + " is placed on bar " + x + ", after the bar being computed (" + __i + "): a drawing may only be placed on this bar or an earlier one (no look-ahead)");
+  // (2026-12-16) a drawing may be PLACED ahead (a projection, a target, a profile right of the last bar): no bar is read
+  // there, so it is not look-ahead. How far is the host's bound (drawingBounds.json maxFutureBars; none handed: none).
+  var ahead = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  if (x > __i + ahead) __refuse("script:object-future", who + " is placed on bar " + x + ", " + (ahead ? "more than " + ahead + " bars " : "") + "after the bar being computed (" + __i + "): a drawing may be placed on this bar, an earlier one" + (ahead ? ", or up to " + ahead + " bars ahead" : "") + "");
   return x;
 }
 function __oy(y) { return typeof y === "number" && isFinite(y) ? y : null; }

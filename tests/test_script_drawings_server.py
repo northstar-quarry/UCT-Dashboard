@@ -39,7 +39,7 @@ def _doc(name):
 
 
 def test_the_caps_are_the_charts_file_and_a_prelude_refusal_is_read_by_name():
-    assert ssl.drawing_caps() == {k: BOUNDS[k] for k in ("maxDrawings", "maxTableCells", "maxTextChars")}
+    assert ssl.drawing_caps() == {k: BOUNDS[k] for k in ("maxDrawings", "maxTableCells", "maxTextChars", "maxFutureBars")}
     assert ssl.prelude_refusal("Error: UCT-REFUSED[script:object-future] it is late") == ("script:object-future", "it is late")
     assert ssl.prelude_refusal("Error: nope") is None
 
@@ -85,9 +85,9 @@ def test_a_drawing_is_never_a_column_and_an_alert_on_a_drawing_script_says_so(qj
 
 
 @pytest.mark.parametrize("source, guard", [
-    ("indicator({ outputs: { c: {} }, compute(bar) { bar.line('p', bar.index, 1, bar.index + 1, 1); return { c: 1 } } })",
+    ("indicator({ outputs: { c: {} }, compute(bar) { bar.line('p', bar.index, 1, bar.index + 501, 1); return { c: 1 } } })",
      "script:object-future"),
-    ("indicator({ outputs: { c: {} }, compute(bar) { try { bar.box('b', 0, 1, bar.index + 2, 2) } catch (e) {} return { c: 1 } } })",
+    ("indicator({ outputs: { c: {} }, compute(bar) { try { bar.box('b', 0, 1, bar.index + 600, 2) } catch (e) {} return { c: 1 } } })",
      "script:object-future"),
     ("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) for (let i = 0; i <= %d; i++) bar.label('l' + i, bar.index, 1, ''); return { c: 1 } } })"
      % BOUNDS["maxDrawings"], "script:object-cap"),
@@ -98,3 +98,12 @@ def test_every_drawing_refusal_is_raised_by_its_name_on_the_server(qjs, source, 
     with pytest.raises(ssl.ScriptRefused) as e:
         ssl.run(source, FX["bars"])
     assert e.value.guard == guard
+
+
+def test_a_drawing_placed_ahead_of_the_bar_is_kept_on_the_server_as_on_the_chart():
+    """(2026-12-16) a projection, a target, a profile right of the last bar: placed up to `maxFutureBars` ahead, nothing read there."""
+    src = ("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) bar.box('b', bar.index + 2, 3, bar.index + 40, 1); "
+           "return { c: 1 } } })")
+    bars = [{"t": 1700000000 + i * 86400, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10} for i in range(30)]
+    out = ssl.run(src, bars, {}, {}, {})
+    assert out.get("drawings", {}).get("count") == 1

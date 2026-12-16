@@ -76,7 +76,7 @@ More output types, each drawn by the chart:
   A level the member can set is an input, and the `hline` names it: `price: 'ob'` with `inputs: { ob: { type: 'float', default: 70 } }`
   draws the line at that setting and moves it when the setting changes.
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
-- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
+- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR; with `barColor: true` each dot takes its own colour, so squeeze dots on the zero line are `{ value: 0, color }` on every bar, never labels) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
 - A line on the price pane takes a colour the chart's own averages do not already use (they are drawn green, pink, blue and
   orange): purple `#7e57c2`, cyan `#00bcd4`, yellow `#fdd835` or white `#d1d4dc`. A colour the member names is theirs, and
@@ -130,7 +130,9 @@ draws, and never says a drawing is "on the price chart" when its pane is an own 
 Inside `compute`, draw objects with an **id you choose**. Calling again with the same id UPDATES that drawing (it is
 one drawing, on every bar and every run), so draw a moving level or a growing box by calling it each bar with the same
 id; a new id is a new drawing. `x` is always a **bar index** (`bar.index` is this bar's; `bar.index - 5` is five bars
-back), on or before the bar being computed: a drawing placed on a later bar is refused (no look-ahead). `y` is a price.
+back). It may also be AHEAD, up to {{MAX_FUTURE_BARS}} bars after the bar being computed, the empty space right of the last bar
+included: `bar.index + 10` is ten bars to the right (a projected line, a target, a volume profile drawn on the right of the
+chart, a box over the next session). Only the drawing is placed there; no bar is ever read ahead. `y` is a price.
 
 - `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip })`: a callout
   (`'down'`, the default, sits above the point and points down to it).
@@ -331,7 +333,7 @@ many sessions may `bar.remove` the oldest.
    chart's current symbol (a fund or an index has no earnings); build it and say in `reply` that on this symbol
    it draws nothing until it is opened on one that has the data.
 3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
-   drawing is placed only on that bar or earlier ones.
+   drawing placed ahead of the bar (above) is built only from that bar and earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.

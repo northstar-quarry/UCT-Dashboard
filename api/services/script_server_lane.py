@@ -101,9 +101,9 @@ def prelude() -> str:
 
 @functools.lru_cache(maxsize=1)
 def drawing_caps() -> Dict[str, int]:
-    """``{maxDrawings, maxTableCells, maxTextChars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
+    """``{maxDrawings, maxTableCells, maxTextChars, maxFutureBars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
     bounds = json.loads(DRAWING_BOUNDS_PATH.read_text(encoding="utf-8"))
-    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars")}
+    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars", "maxFutureBars")}
 
 
 def prelude_refusal(message: str) -> Optional[tuple]:

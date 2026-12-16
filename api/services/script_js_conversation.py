@@ -145,7 +145,7 @@ def _contract_values() -> Dict[str, str]:
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
-            "MAX_TEXT_CHARS": str(caps["maxTextChars"]),
+            "MAX_TEXT_CHARS": str(caps["maxTextChars"]), "MAX_FUTURE_BARS": str(caps["maxFutureBars"]),
             "HELPER_TABLE": helper_table()}
 
 
@@ -571,8 +571,10 @@ def _input_label(code: str, setting: str) -> Optional[str]:
 # UCT_NEXT_*) and draws gets the door's sentence after its reply. The sentence is true whatever the program draws
 # (re-review of #3870: a trigger that needed the read inside a drawing's own arguments missed T164's own line).
 FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled report stands on the chart's newest "
-                    "bar, not on the report date itself (a drawing here is only ever placed on a bar the chart "
-                    "already has).")
+                    "bar, not on the report date itself.")
+#: (2026-12-16) a drawing may now be placed ahead of the bar (`drawingBounds.json` maxFutureBars): a program that does is
+#: not described by the note
+_DRAWS_AHEAD_RX = re.compile(r"\bbar\s*\.\s*(?:index|count)\s*\+")
 _DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
 
 
@@ -589,7 +591,8 @@ def with_placement_note(reply: str, source: Any) -> str:
     comment or a string)."""
     if FUTURE_DATE_NOTE in (reply or "") or not future_schedule_reads(source):
         return reply
-    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
+    code = _code_views(source)[1]
+    if not _DRAWING_CALL_RX.search(code) or _DRAWS_AHEAD_RX.search(code):
         return reply
     if not next_schedule_value_used(source):          # (gallery bo5) a read only tested for being there draws nothing
         return reply                                   # for the next report: the note would describe another build
