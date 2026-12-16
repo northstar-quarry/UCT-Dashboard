@@ -81,7 +81,8 @@ def test_the_exemplars_are_authored_named_and_clean():
         assert re.fullmatch(r"capability-[a-z]+", p["id"]) and p["grade"] == "AUTHORED", p["id"]
         assert p["asks"] and "indicator({" in p["source"] and "MY:" not in p["source"]
     tools = " ".join(p["source"] for p in EXEMPLARS)
-    for tool in ("bar.trade.enter", "bar.linefill", "bar.polyline", "bar.gradient", "bar.ta.sar", "barColor: true", "bar.ta.ichimoku"):
+    for tool in ("bar.trade.enter", "bar.linefill", "bar.polyline", "bar.gradient", "bar.ta.sar", "barColor: true", "bar.ta.ichimoku",
+                 "bar.ta.structure", "bar.ta.fvg"):
         assert tool in tools, tool                                              # each capability has its exemplar
 
 
@@ -97,6 +98,7 @@ def test_every_exemplar_runs_on_todays_prelude():
     ("backtest buying the dip with a stop and target and show the win rate", "capability-backtest"),
     ("shade a channel between two trend lines", "capability-channel"),
     ("zigzag connecting the swing highs and lows", "capability-zigzag"),
+    ("mark breaks of structure and fair value gaps", "capability-structure"),
 ])
 def test_a_capability_ask_retrieves_its_exemplar(ask, want):
     je._index.cache_clear()
