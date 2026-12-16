@@ -280,8 +280,8 @@
     "detail": "no polyline"
    },
    "js": {
-    "status": "limited",
-    "detail": "no polyline primitive: chained bar.line segments draw one"
+    "status": "yes",
+    "detail": "bar.polyline(id, [[x, y], ...], { color, fill, width, closed, curved })"
    },
    "pine": {
     "status": "no",

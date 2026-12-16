@@ -148,7 +148,10 @@ def test_CONTROL_a_sentence_that_claims_no_registry_limit_is_not_judged(sentence
 def test_a_limit_said_of_another_lane_is_judged_for_that_lane():
     said = "A formula can only colour candles in four states, so this is written as a JavaScript indicator."
     assert cr.judge(said, "js")["verdict"] == cr.LANE_LIMIT and cr.false_limits(said, "js") == []
-    assert cr.judge("Polylines can't be drawn here.", "js")["verdict"] == cr.TRUE_LIMIT      # no lane draws one
+    # (2026-12-16) the JavaScript lane draws polylines (`bar.polyline`), and the registry reads that off the contract since
+    # the contract names it: said in a JavaScript reply the limit is FALSE, said of a formula it is that lane's own
+    assert cr.judge("Polylines can't be drawn here.", "js")["verdict"] == cr.FALSE_LIMIT
+    assert cr.judge("Polylines can't be drawn here.", "formula")["verdict"] == cr.LANE_LIMIT
 
 
 # ── the formula lane: the hand-off, and the gate ──────────────────────────────────────────────────────────────────
