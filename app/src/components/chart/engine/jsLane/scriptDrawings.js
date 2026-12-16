@@ -28,6 +28,9 @@ export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arro
  *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
 export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
 
+/** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
+const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -65,6 +68,14 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     : typeof o.offset === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.offset.replace(/^-/, ''))
       // (2026-12-14) '-right': that setting's value back (a pivot drawn on its own bar), 'right': that many later
       ? { displaceInput: { key: o.offset.replace(/^-/, ''), scale: o.offset.startsWith('-') ? -1 : 1, add: 0 } } : {})
+  // (2026-12-16) how an output's number is shown (`prelude.js` meta `decimals` / `format`): the chip's decimals and the
+  // axis's (`precision`), a volume (`legend.compact`, 1.2M) or a percent. A member's own choice in the settings still wins
+  // (`presentation.plotPrecisionOverride`). Absent: the chart's own two decimals, as before.
+  const shownOf = (o) => {
+    const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
+      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
+    return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}) } : {}
+  }
   for (const [key, o] of outputs) {
     const from = [plots.length, paints.length]
     addOutput(key, o)
@@ -105,7 +116,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   }
   function addOutput(key, o) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
-    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o) }
+    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
