@@ -80,6 +80,8 @@
 # draws a wedge on).
 # 2026-12-16 (wave 9): + jsLaneRankedTable.test.js, which reads api/data/js_capability_examples.json (the worked
 # example it ranks eight symbols with).
+# 2026-12-16 (wave 9): + jsLaneChartPatterns.test.js, which now reads the same file (the pattern example must name
+# every kind the helper returns).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -149,6 +151,7 @@ src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
 src/components/chart/engine/jsLaneBarcolorChar.test.js
+src/components/chart/engine/jsLaneChartPatterns.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
 src/components/chart/engine/jsLaneLevelSetting.test.js
