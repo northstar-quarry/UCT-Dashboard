@@ -107,8 +107,10 @@ def test_THE_LANE_is_decided_before_a_formula_is_worked_out():
 
 # ── a need only Pine holds ───────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("on_bench", [False, True])
-@pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sc.TOOL_NAME),
-                                       ("Needs a script: shifted_back: the lagging span", sc.TOOL_NAME),
+# (2026-12-15) named choices and a line shifted back are the JavaScript lane's now (`choice` settings, `offset`): they go
+# there, the lane most builds are written in; only the market's schedule is still Pine's alone
+@pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sjs.TOOL_NAME),
+                                       ("Needs a script: shifted_back: the lagging span", sjs.TOOL_NAME),
                                        ("Needs a script: scheduled_sessions: shade them", sc.TOOL_NAME),
                                        ("Needs a script: kept_list: a median", sjs.TOOL_NAME)])       # CONTROL
 def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, model, lane, note, want, on_bench):
@@ -132,8 +134,7 @@ def test_THE_RAIL_the_saved_browser_turn_about_the_markets_schedule_reaches_pine
 
 
 def test_the_pine_only_needs_are_the_registrys():
-    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {
-        "named_choices", "shifted_back", "scheduled_sessions"}
+    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {"scheduled_sessions"}
 
 
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────

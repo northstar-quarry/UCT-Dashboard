@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 PATH = Path(__file__).resolve().parents[1] / "data" / "js_example_bank.json"
+#: ⭐⭐ (2026-12-15) AUTHORED capability exemplars, one program per JavaScript-lane tool (bar.trade, linefill, polyline,
+#: gradient, sar, marker barColor, ichimoku), retrieved beside the bank so the writer sees each tool in use. Kept apart from
+#: the bank (whose rail is "dev set A passes only") and held to its own rails in tests/test_js_examples.py
+EXEMPLARS = Path(__file__).resolve().parents[1] / "data" / "js_capability_examples.json"
 MAX_PROGRAMS = 3
 MAX_CHARS = 7000
 MIN_SCORE = 7.5
@@ -50,11 +54,15 @@ def _words(text: Any) -> List[str]:
 
 @lru_cache(maxsize=1)
 def _index() -> Tuple[Tuple[Dict[str, Any], ...], Tuple[Dict[str, int], ...], Dict[str, float], float]:
-    try:
-        doc = json.loads(PATH.read_text(encoding="utf-8"))
-    except Exception:                                 # noqa: BLE001 -- no bank, no examples (the turn still runs)
+    found: List[Any] = []
+    for path in (PATH, EXEMPLARS):
+        try:
+            found.extend(json.loads(path.read_text(encoding="utf-8")).get("programs") or [])
+        except Exception:                             # noqa: BLE001 -- a missing file adds nothing (the turn still runs)
+            continue
+    if not found:
         return (), (), {}, 0.0
-    progs = tuple(p for p in (doc.get("programs") or []) if isinstance(p, Mapping) and p.get("source") and p.get("asks"))
+    progs = tuple(p for p in found if isinstance(p, Mapping) and p.get("source") and p.get("asks"))
     tfs = []
     for p in progs:
         tf: Dict[str, int] = {}

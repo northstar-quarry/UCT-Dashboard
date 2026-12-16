@@ -89,7 +89,7 @@ def _js_facts() -> Dict[str, Any]:
     bounds = _json(DRAWING_BOUNDS)
     has = {k: (k in text) for k in ("`barcolor`", "`background`", "`fill`", "barColor: true", "GRADIENT FILL",
                                      "bar.label(", "bar.box(", "bar.line(", "bar.table(", "`candles`", "`arrow`",
-                                     "`hline`", "bar.remove(", "polyline")}
+                                     "`hline`", "bar.remove(", "polyline", "bar.polyline(", "bar.linefill(", "type: 'choice'", "`offset: -26`")}
     return {"has": has, "max_drawings": int(bounds["maxDrawings"]), "max_table_cells": int(bounds["maxTableCells"]),
             "max_text_chars": int(bounds["maxTextChars"])}
 
@@ -150,7 +150,7 @@ def drawing_topics() -> List[Dict[str, Any]]:
          "words": r"\b(?:histograms?|lines?|columns?|bars)\b[^.;:]{0,60}\bcolou?r|\bcolou?r[^.;:]{0,60}\b(?:histograms?|lines?|columns?)\b",
          "formula": _cell(LIMITED, f"set_color_states on an output: at most {n} colours by state; or a ramp by the "
                                    "output's OWN value"),
-         "js": yn(h["barColor: true"], "`barColor: true` on a line or histogram returns ANY colour per bar"),
+         "js": yn(h["barColor: true"], "`barColor: true` on a line, step, histogram or marker returns ANY colour per bar"),
          "pine": yn("core" in adm, "plot(color=...) takes any colour per bar")},
         {"id": "colour_count", "feature": "more colours than a few states",
          "words": (r"\b(?:at\s+most|up\s+to|only|no\s+more\s+than|limited\s+to|max(?:imum)?(?:\s+of)?)\s+(?:\d+|two|"
@@ -196,7 +196,8 @@ def drawing_topics() -> List[Dict[str, Any]]:
         {"id": "polylines", "feature": "a polyline (one drawing through many points)",
          "words": r"\bpolylines?\b",
          "formula": _cell(NO, "no polyline"),
-         "js": _cell(YES if h["polyline"] else LIMITED, "no polyline primitive: chained bar.line segments draw one"),
+         "js": (yn(h["bar.polyline("], "bar.polyline(id, points, ...): one shape through 2 to 500 points, open or closed, filled")
+                if h["bar.polyline("] else _cell(LIMITED, "no polyline primitive: chained bar.line segments draw one")),
          "pine": _cell(YES if "obj:polyline" in adm else NO, "polyline.new is not admitted on this runtime")},
         # ⭐ (2026-12-11, flip study house_gallery-011: "a flat zero line can't be plotted") a fixed guide line
         {"id": "guide_lines", "feature": "a fixed guide line (zero, 70 and 30, a threshold)",
@@ -214,7 +215,8 @@ def drawing_topics() -> List[Dict[str, Any]]:
                           "set_fill between two outputs" + (", two colours by which side is above"
                                                             if f["conditional_fill"] else "")
                           + ("" if grad_fill["formula"] == "Y" else "; no gradient fill")),
-         "js": yn(h["`fill`"], "a `fill` output returns any colour per bar (a gradient fill included)"),
+         "js": yn(h["`fill`"], "a `fill` output returns any colour per bar (a gradient fill included)"
+                                + ("; bar.linefill shades between two drawn lines" if h["bar.linefill("] else "")),
          "pine": yn(pine["fill"], "fill(...) with any colour per bar")},
     ]
     return topics
@@ -388,10 +390,13 @@ def lane_needs() -> List[Dict[str, Any]]:
          "pine": yes("arrays and for loops")},
         # held by the Pine lane alone (`door_build_rules.JS_HANDOFF_RULE` states the same two as the JavaScript lane's own)
         {"id": "named_choices", "what": "a setting that is a list of named choices (a dropdown)", "gates": [],
-         "formula": _cell(NO, "number settings only"), "js": _cell(NO, "int, float and bool inputs only"),
+         "formula": _cell(NO, "number settings only"), "js": (yes("a `choice` setting: { type: 'choice', options: [...] }") if js["has"]["type: 'choice'"]
+                else _cell(NO, "int, float and bool inputs only")),
          "pine": yes("input.string(options=...)")},
         {"id": "shifted_back", "what": "a line drawn shifted back in time (the Ichimoku lagging span)", "gates": [],
-         "formula": _cell(NO, "an output draws on its own bar"), "js": _cell(NO, "an output draws on its own bar"),
+         "formula": _cell(NO, "an output draws on its own bar"),
+         "js": (yes("an output's `offset: -26` (or a setting's) draws each value bars back") if js["has"]["`offset: -26`"]
+                else _cell(NO, "an output draws on its own bar")),
          "pine": yes("plot(offset = -N)")},
         # (2026-12-12, canary session_seasonal-023; the reads agreed with lane G) no lane reads a holiday LIST: the session
         # after a holiday is seen by the weekday missing before it; a half day by the day's scheduled close, which Pine
