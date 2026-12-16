@@ -35,6 +35,17 @@ const DRAWN_THING = /\b(?:lines?|markers?|arrows?|triangles?|diamonds?|dots?|cir
 const DRAWN_VERB = /\b(?:draws?|drawn|plots?|plotted|marks?|marked|shades?|shaded|paints?|painted|colou?rs?|colou?red|highlights?|labels?|labelled|lists?|fires?|appears?|sits?|adds?|shows?|puts?|places?)\b/i
 const DRAWN = { test: (s) => DRAWN_SAYS.test(s) || (DRAWN_THING.test(s) && DRAWN_VERB.test(s)) }
 
+/** ⭐⭐ (2026-12-15, failure map class 4: "what is left out (crosses, TP text) only appears in the folded text") a part of the
+ *  ask the build does NOT carry, said anywhere in a sentence: always in view, as "Not included" at a sentence's start already is. */
+const LEFT_OUT = /\b(?:left out|leaves? out|leaving out|(?:is|are|was|were) not (?:drawn|built|included|shown)|not (?:drawn|built) (?:here|yet)|skipp(?:ed|s)|without the)\b/i
+
+/** ⭐ (2026-12-15, failure map class 4: "the 5-bar failure window, an assumption not in the ask, is only in the folded text") ONE
+ *  short sentence saying what was assumed is always in view; a long list of chosen numbers still may fold. */
+const ASSUMED = /\bI (?:assumed|took it that|treated)\b|\bassuming\b|\b(?:the ask|you) (?:gave|did not give|didn['’]t give|named) none\b/i
+const ASSUMED_MAX = 220
+/** A list of the numbers chosen ("I assumed these, all changeable in the settings: ..."): a settings list, which may fold. */
+const SETTINGS_LIST = /\bin the settings\b|\bchangeable\b|\bthese\b[^.]*:/i
+
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
 const sentencesOf = (text) => (text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
@@ -80,9 +91,9 @@ export function foldReply(reply, above = 0) {
   const keep = new Set([0])
   let size = parts[0].length + above
   const take = (i) => { if (!keep.has(i)) { keep.add(i); size += parts[i].length } }
-  parts.forEach((s, i) => { if (ALWAYS.test(s.trim())) take(i) })
+  parts.forEach((s, i) => { if (ALWAYS.test(s.trim()) || LEFT_OUT.test(s) || (ASSUMED.test(s) && s.length <= ASSUMED_MAX && !SETTINGS_LIST.test(s))) take(i) })
   // what is drawn comes before what was assumed: a mark nobody explains is worse than a setting named one press later
-  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
+  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), WITH_MEANING], [() => true, SHOWN]]) {
     parts.forEach((s, i) => { if (!keep.has(i) && fits(s) && size + s.length <= room) take(i) })
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')
