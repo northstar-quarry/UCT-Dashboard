@@ -1331,6 +1331,72 @@ var __lib = (function () {
   }
   return { add: add, names: function () { return Object.keys(TA); } };
 })();
+// ⭐⭐⭐ (2026-12-15, JS capability: backtests) bar.trade, ONE position tracked correctly by construction. A member's "how often
+// does this work" was hand-written bookkeeping, and the stop was tested on the close (set d strategy-D001). Here an entry fills at
+// this bar's close; on every LATER bar the stop and target are tested against that bar's own prices before compute runs: a gap
+// through either fills at the open, else a touch of the low (long stop) or high (long target) fills at the level; when one bar
+// touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
+var __trades = (function () {
+  var st = null;
+  function reset() { st = { open: null, closed: [], last: null }; }
+  function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
+  function close(px, reason) {
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = pctOf(t, px);
+    st.closed.push(t); st.last = t; st.open = null;
+  }
+  function step() {
+    st.last = null;
+    var t = st.open; if (!t || t.bar >= __i) return;
+    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
+    var long = t.side === "long";
+    var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
+    if (stopGap) return close(o, "stop");
+    if (tgtGap) return close(o, "target");
+    if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) return close(t.stop, "stop");
+    if (t.target !== null && (long ? h >= t.target : l <= t.target)) return close(t.target, "target");
+  }
+  function level(v, who) {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a price above 0, or null");
+    return v;
+  }
+  function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  var api = {
+    enter: function (side, opts) {
+      var who = "bar.trade.enter(" + JSON.stringify(side) + ")";
+      if (side !== "long" && side !== "short") __refuse("script:object", who + ": side is 'long' or 'short'");
+      if (st.open) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target");
+      if (stop !== null && (side === "long" ? stop >= c : stop <= c)) __refuse("script:object", who + "'s stop is on the losing side of the entry (" + c + "): below it for a long, above it for a short");
+      if (target !== null && (side === "long" ? target <= c : target >= c)) __refuse("script:object", who + "'s target is on the winning side of the entry (" + c + "): above it for a long, below it for a short");
+      st.open = { side: side, entry: c, bar: __i, stop: stop, target: target };
+      return true;
+    },
+    exit: function () { if (!st.open) return false; var c = __at("close", __i); if (c === null) return false; close(c, "exit"); return true; },
+    move: function (opts) {
+      if (!st.open) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      if (o.stop !== undefined) st.open.stop = level(o.stop, "bar.trade.move's stop");
+      if (o.target !== undefined) st.open.target = level(o.target, "bar.trade.move's target");
+      return true;
+    },
+    stats: function () {
+      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0;
+      for (var q = 0; q < n; q++) {
+        var x = st.closed[q].pct; sum += x;
+        if (x > 0) { wins += 1; gain += x; } else loss += -x;
+        eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
+      }
+      return { trades: n, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
+               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null };
+    }
+  };
+  Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
+  Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  return { reset: reset, step: step, api: api };
+})();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
@@ -1397,6 +1463,7 @@ function __run(IN) {
   __sessionAt = __session;
   var __alerts = Object.create(null);
   var bar = {
+    trade: __trades.api,
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
@@ -1457,7 +1524,9 @@ function __run(IN) {
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
   __running = true;
+  __trades.reset();
   for (__i = 0; __i < n; __i++) {
+    __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");

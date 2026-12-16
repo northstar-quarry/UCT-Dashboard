@@ -224,6 +224,21 @@ gave `bar.set`.
 Each returns `null` until it has enough history. A helper's answer depends only on the series' history, never on which
 bars you called it on, so it is safe inside an `if`.
 
+## Trades and backtests (`bar.trade`)
+
+One position at a time, filled by fixed rules:
+- **Entry.** `bar.trade.enter('long' | 'short', { stop, target })` enters at THIS bar's close. It returns false while a trade is
+  already open, so nothing stacks. `stop` / `target` are prices, or omitted.
+- **Exit.** From the NEXT bar, the stop and the target are tested on that bar's own prices before `compute` runs:
+  - a gap through either level fills at the bar's open;
+  - otherwise a touch of the low (a long's stop, a short's target) or the high fills at the level;
+  - a bar that touches both levels takes the STOP (the bar's order inside is unknown).
+- **Manual exit and trailing.** `bar.trade.exit()` closes at this bar's close. `bar.trade.move({ stop, target })` moves the levels.
+- **Reading it.**
+  - `bar.trade.open` is the open trade `{ side, entry, bar, stop, target }`, or null.
+  - `bar.trade.last` is the trade closed on THIS bar `{ ..., exit, exitBar, reason: 'stop' | 'target' | 'exit', pct }`, or null; use it for exit markers.
+  - `bar.trade.stats()` returns `{ trades, wins, losses, winRate, avgPct, totalPct, profitFactor, maxDrawdownPct }`, the numbers for a results table.
+
 ## Other symbols and timeframes: a worked example
 
 Relative strength against a benchmark the member can change (SPY by default), and the chart's weekly trend, on a daily chart:
@@ -360,3 +375,4 @@ many sessions may `bar.remove` the oldest.
 24. A MARK CONFIRMED LATER IS DRAWN WHERE IT HAPPENED. A pivot, swing or fractal is known `right` bars after its bar: return the mark on the confirming bar and declare the output `offset: -right` (or `offset: '-right'` when `right` is a setting), so the arrow sits on the pivot bar itself, not `right` bars later. Only when the member asks for the moment it is confirmed is it drawn on the confirming bar, and the reply says so.
 25. A HIGHER TIMEFRAME IS A SETTING TOO. A timeframe the build reads with `bar.tf` / `bar.tfTa` ("the weekly", "the upper timeframe") is a `choice` setting of codes, `htf: { type: 'choice', options: ['W', 'M'], default: 'W', label: 'Upper timeframe' }`, read as `bar.tf(bar.input.htf, 'close')`, with EVERY option listed in `timeframes`; never a code written into `compute`. A follow-up that changes the timeframe changes that setting's default, so every part reading it moves together.
 26. "MARK WHEN" MEANS EVERY BAR IT HOLDS. "Mark when OBV makes a 60-day high", "flag every day breadth is below 40", "a dot when RSI is over 70" marks EVERY bar the condition is true, runs included; never only the first bar of a run (a cross, a change of state) unless the member says "first", "when it starts", "crosses" or "turns". If many marks in a row may look busy, build every bar anyway and offer the first-of-run version in `reply`.
+27. A BACKTEST USES `bar.trade`. "How often does this work", a win rate, a hit-rate table, entries with a stop and a target, an equity or drawdown figure: enter and exit with `bar.trade` and read `bar.trade.stats()`; never track positions by hand, and never test a stop on the close (the low or high touches it).
