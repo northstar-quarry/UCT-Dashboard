@@ -75,6 +75,7 @@ def _chart(monkeypatch):
 
 def test_the_finding_reaches_the_verdict_of_a_build_that_runs(monkeypatch):
     _chart(monkeypatch)
+    monkeypatch.setenv(dsv.WORK_ESTIMATE_ENV, "on")
     seen = {}
 
     def found(run, n1, t1, longer, t3):
@@ -84,6 +85,20 @@ def test_the_finding_reaches_the_verdict_of_a_build_that_runs(monkeypatch):
     v = dsv.verify_js(PLAIN, "a 10 day average", {"sym": "AAPL", "tf": "D"})
     assert v.ran and seen["n1"] == 260 and seen["n3"] == 1500 and seen["half"] > 0   # the half really ran, and was timed
     assert [f.code for f in v.findings if f.code == "work-grows"] == ["work-grows"]
+
+
+def test_the_estimate_is_off_unless_asked_for(monkeypatch):
+    """(2026-12-16) Its one firing in 264 evaluated builds told a member a working backtest would not draw. Off, the
+    three-clock estimate is never made (no extra run either); the sandbox's own stop below is no estimate and stays."""
+    _chart(monkeypatch)
+    monkeypatch.delenv(dsv.WORK_ESTIMATE_ENV, raising=False)
+    called = []
+    monkeypatch.setattr(dsv, "work_finding", lambda *a: called.append(1) or dsv.Finding("work-grows", "", "said"))
+    v = dsv.verify_js(PLAIN, "a 10 day average", {"sym": "AAPL", "tf": "D"})
+    assert v.ran and not called and not [f for f in v.findings if f.code == "work-grows"]
+    assert not dsv.work_estimate_on()
+    monkeypatch.setenv(dsv.WORK_ESTIMATE_ENV, "off")
+    assert not dsv.work_estimate_on()
 
 
 def test_CONTROL_a_plain_build_has_no_such_finding(monkeypatch):

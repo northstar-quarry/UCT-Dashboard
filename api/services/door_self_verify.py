@@ -449,6 +449,19 @@ WORK_GROWS_REPAIR = ("TO FIX: do not walk all the earlier bars again on every ba
                      "out of it.")
 
 
+#: ⭐⭐ (2026-12-16, wave 8's own evaluation) THE ESTIMATE FROM THREE CLOCKS IS OFF UNLESS ASKED FOR. In 264 evaluated
+#: builds it fired once, and that once was false: a backtest built only from library helpers was told "the chart stops it
+#: before it draws" (1,499 bars took 8x the time of 749, measured on a busy machine) and the chart drew all of it, 134
+#: trades over AAPL's whole history. A clock is not the chart's measure (its limit is counted steps, `scriptLimits.js`),
+#: and a sentence said to a member as fact must not rest on one. `DOOR_WORK_ESTIMATE=on` turns the estimate back on.
+#: What stays, always: a longer run the sandbox itself had to STOP (`WORK_STOPPED_SAID`), which is no estimate.
+WORK_ESTIMATE_ENV = "DOOR_WORK_ESTIMATE"
+
+
+def work_estimate_on() -> bool:
+    return (os.environ.get(WORK_ESTIMATE_ENV) or "off").strip().lower() in ("1", "on", "true", "yes")
+
+
 def grows_faster_than_bars(n1: int, t1: float, n2: int, t2: float, n3: int, t3: float) -> Optional[float]:
     """Do three runs' times (``n1 < n2 < n3`` bars) say the work grows nearer the SQUARE of the bars than the bars?
     The measured ratio when so, else None. The short run's time is taken off both, so what every run costs whatever its
@@ -2395,7 +2408,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     given_longer = supply(longer)
                     long_started = time.perf_counter()
                     ssl.run(source, longer, **given_longer)
-                    work = work_finding(timed, len(rows), run_s, longer, time.perf_counter() - long_started)
+                    long_s = time.perf_counter() - long_started
+                    work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
                 except der.NotSupplied:
                     pass                               # the longer reads are not in hand: the short run stands
                 except ssl.ScriptRefused as refused:
