@@ -1,0 +1,22 @@
+// ⭐ (2026-12-15, failure map class 8: settings rows 'Fu1', 'Fl2', 'F1' a member cannot read) an output the script did not
+// name is named for a member: a fill by the two edges it shades, a coded key (letters run into digits) by its kind
+import { describe, it, expect } from 'vitest'
+import { plotsFromScriptMeta } from './jsLane/scriptDrawings.js'
+
+const labels = (outputs) => plotsFromScriptMeta({ outputs, inputs: {} }).plots.filter((p) => !p.hidden || p.fill).map((p) => [p.key, p.label])
+
+describe('an unnamed output gets a name a member reads', () => {
+  it('a fill is named by its edges', () => {
+    const got = labels({ up: { type: 'line', label: 'Upper band' }, Fu1: { type: 'fill', between: ['up', 'close'] } })
+    expect(got).toContainEqual(['Fu1', 'Upper band to close fill'])
+  })
+  it('a fill between two unnamed coded edges is named by their kinds', () => {
+    const got = labels({ l0: { type: 'line' }, l1: { type: 'line' }, F1: { type: 'fill', between: ['l0', 'l1'] } })
+    expect(got).toContainEqual(['F1', 'Line to line fill'])
+    expect(got).toContainEqual(['l0', 'Line'])
+  })
+  it('CONTROL: a named output keeps its name, and a short word stays a word', () => {
+    const got = labels({ rsi: { type: 'line' }, obv: { type: 'line', label: 'On balance volume' }, upLine: { type: 'line' } })
+    expect(got).toEqual([['rsi', 'Rsi'], ['obv', 'On balance volume'], ['upLine', 'Up line']])
+  })
+})
