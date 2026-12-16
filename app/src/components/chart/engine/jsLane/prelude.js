@@ -1901,7 +1901,9 @@ var __lib = (function () {
     return cdPlain(x);
   }
   function cdMean(arr, from, to) { var s = 0; for (var i = from; i < to; i++) s += arr[i]; return to > from ? s / (to - from) : 0.0; }
-  var CDL_NONE = { type: null, label: null, bias: null, kind: null, bars: null, trend: null, matches: [] };
+  // (2026-12-16) pattern: a reversal or a continuation completes here (every bar has a type: a plain or an indecision
+  // candle is not a pattern to mark; "label every pattern" drew "Black Candle" on every bar)
+  var CDL_NONE = { type: null, label: null, bias: null, kind: null, bars: null, trend: null, pattern: false, matches: [] };
   function candles() {
     var r = walk("__candles", __i, function () { return { bs: [], ema: [], tr: [], body: [], range: [] }; }, function (st, t) {
       var o = __at("open", t), h = __at("high", t), l = __at("low", t), c = __at("close", t);
@@ -1941,7 +1943,8 @@ var __lib = (function () {
       if (matched.length > 1) label += " (" + matched[1][1] + ")" + (matched.length > 2 ? " +" + (matched.length - 2) : "");
       for (var m = 0; m < matched.length; m++) keys.push(matched[m][0]);
       if ((keys.indexOf("white-marubozu") >= 0 || keys.indexOf("black-marubozu") >= 0) && keys.indexOf("marubozu") < 0) keys.push("marubozu");
-      return { type: first[0], label: label, bias: first[3], kind: first[4], bars: first[2], trend: trends[first[2]], matches: keys };
+      return { type: first[0], label: label, bias: first[3], kind: first[4], bars: first[2], trend: trends[first[2]],
+               pattern: first[4] === "reversal" || first[4] === "continuation", matches: keys };
     });
     if (!r) return copy(CDL_NONE);
     var out = copy(r); out.matches = r.matches.slice();

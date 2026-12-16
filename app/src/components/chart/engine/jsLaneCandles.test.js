@@ -56,6 +56,18 @@ describe("bar.ta.candles() against UCT's candle catalogue", () => {
     expect([1, 0, -1]).toContain(r.columns.bias[at])
   })
 
+  // (2026-12-16, capability J003: "label every candlestick pattern" drew "Black Candle" / "White Candle" on every bar)
+  it('⭐ pattern is true only where a reversal or a continuation completes: an ordinary candle is not one', () => {
+    const s = fixture.series[0]
+    const r = run(`indicator({ outputs: { p: { type: 'value' }, k: { type: 'value' } },
+      compute(bar) { const c = bar.ta.candles()
+        return { p: c.pattern ? 1 : 0, k: ['reversal', 'continuation', 'indecision', 'plain'].indexOf(c.kind) } } })`, asBars(s.bars))
+    const p = Array.from(r.columns.p), k = Array.from(r.columns.k)
+    p.forEach((v, i) => expect(v).toBe(k[i] === 0 || k[i] === 1 ? 1 : 0))
+    expect(p.filter(Boolean).length).toBeGreaterThan(0)
+    expect(p.filter(Boolean).length).toBeLessThan(p.length / 2)             // most bars are plain or indecision candles
+  })
+
   it('a bar with no range names nothing, and the bars after it are still read', () => {
     const flat = Array.from({ length: 3 }, (_, i) => ({ t: DAY0 + i * 86400, o: 5, h: 5, l: 5, c: 5, v: 10 }))
     const r = run(SRC, [...flat, { t: DAY0 + 3 * 86400, o: 5, h: 6, l: 4.9, c: 5.9, v: 10 }])
