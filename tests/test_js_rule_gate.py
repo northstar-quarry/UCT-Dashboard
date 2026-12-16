@@ -1,0 +1,143 @@
+"""(2026-12-16, prompt diet) The JavaScript lane's niche build rules reach only the asks that name them.
+
+Every rule added to the writer's text cost quality on every idea, so the rules about one indicator or one kind of build
+are gated by the conversation's own words (`door_build_rules.JS_GATES`). What these tests hold:
+  * nothing is lost: every rule the lane read before is core, gated or (by name) retired;
+  * a missed trigger cannot happen silently for a caller that names nothing: None opens every gate;
+  * the gates read the member's words and the program, never UCT's own notes or the retrieved programs;
+  * `DOOR_RULE_GATE=off` is the text as it was.
+"""
+import pytest
+
+from api.services import door_build_rules as rules
+from api.services import script_js_conversation as js
+
+
+def _lines(text):
+    return {ln[2:] for ln in text.split("\n") if ln.startswith("- ")}
+
+
+def test_every_rule_is_core_gated_or_retired(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    before = _lines(rules.text("js"))
+    core, gated = _lines(rules.js_core_text()), _lines(rules.js_gated_text(None))
+    assert core | gated | set(rules.JS_RETIRED) == before
+    assert not core & gated and not (core | gated) & set(rules.JS_RETIRED)
+    assert len(gated) == len(rules.JS_GATES) >= 20
+
+
+def test_the_gate_off_is_the_text_as_it_was(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "off")
+    blocks = js.system_blocks("a klinger oscillator with a trailing stop")
+    assert len(blocks) == 1 and rules.text("js") in blocks[0]["text"]
+
+
+def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks("plot a 20 ema")
+    assert len(blocks) == 1 and blocks[0].get("cache_control")
+    assert rules.PARABOLIC_SAR_RULE not in blocks[0]["text"] and rules.SEQUENCE_RULE not in blocks[0]["text"]
+    assert rules.EDIT_SCOPE_RULE in blocks[0]["text"]
+
+
+@pytest.mark.parametrize("named, rule", [
+    ("Klinger volume oscillator with its signal", "KLINGER_RULE"),
+    ("mark the low of day on a 5 minute chart", "SESSION_SETTING_RULE"),
+    ("first an oversold reading, then a reclaim of the 21 ema", "SEQUENCE_RULE"),
+    ("a table of the win rate after each signal", "MARKS_AND_STATS_RULE"),
+    ("draw supply and demand zones", "ZONE_BASE_RULE"),
+    ("// standard error bands\nconst k = 2", "STANDARD_ERROR_RULE"),          # an edit: the program names it
+])
+def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks(named)
+    assert len(blocks) == 2 and "cache_control" not in blocks[1]
+    assert getattr(rules, rule) in blocks[1]["text"] and getattr(rules, rule) not in blocks[0]["text"]
+    assert blocks[0]["text"] == js.system_blocks("plot a 20 ema")[0]["text"]      # the cached block never moves
+
+
+def test_nothing_named_opens_every_gate(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks(None)
+    assert len(blocks) == 2 and all(r in blocks[1]["text"] for r, _ in rules.JS_GATES)
+
+
+def test_the_gates_read_the_conversation_and_not_ucts_own_notes():
+    named = js.named_text("plot a 20 ema", turns=[{"role": "member", "text": "make it an ichimoku cloud"}],
+                          prior={"name": "Trail", "source": "bar.ta.sar(0.02, 0.02, 0.2)"},
+                          refused={"errors": ["klinger is not defined"], "source": "x"})
+    assert all(w in named for w in ("20 ema", "ichimoku", "bar.ta.sar", "klinger"))
+    assert js.named_text("recreate this", picture={"data": "..."}) is None       # a picture can show anything
+    js._messages("plot a 20 ema", None, None)
+    assert js._NAMED.get() == js.named_text("plot a 20 ema")
+    assert len(js.system_blocks(js._NAMED.get())) == 1                           # the examples' words open no gate
+
+
+# ── (2026-12-16) tools on demand: a specialised helper is told only to the ask that names it ─────────────────────────
+PLAIN = "plot a 20 ema"
+
+
+def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    doc = js._helper_doc()
+    table = js.helper_table()
+    assert len(doc["gated"]) >= 10
+    for key in doc["gated"]:
+        assert f"`{key}(" not in table and f"`bar.{key}(" not in table, key
+    assert js.gated_tools(PLAIN) == [] and len(js.system_blocks(PLAIN)) == 1
+    assert js.gated_tools(None) == []                                           # a tool is an offer: nothing named, none
+
+
+@pytest.mark.parametrize("ask, key, shown", [
+    ("backtest buying rsi dips with a stop and a target", "trade.enter", "bar.trade.enter("),
+    ("mark breaks of structure and fair value gaps", "structure", "bar.ta.structure("),
+    ("mark breaks of structure and fair value gaps", "fvg", "fvg("),
+    ("what happens 5 days later, show the hit rate", "eventStats", "eventStats("),
+    ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
+    ("a polyline through the swing points", "polyline", "bar.polyline("),
+    ("z-score of the close over 50 bars", "zscore", "zscore("),
+    ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
+    ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
+])
+def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert key in js.gated_tools(ask)
+    said = js._messages(ask, None, None)[0]["content"]
+    assert js.TOOLS_HEAD in said and shown in said and said.count("```js") <= 1  # one program at most
+    assert js.system_blocks(js._NAMED.get())[0]["text"] == js.system_blocks(PLAIN)[0]["text"]   # the cached text is the plain ask's
+    assert all(js.TOOLS_HEAD not in b["text"] for b in js.system_blocks(js._NAMED.get()))
+    from api.services import js_examples
+    assert js_examples.facts(ask) == "" or js_examples.facts(ask) not in said    # never beside the hand-written programs
+
+
+def test_a_plain_ask_is_told_what_it_was_told_before():
+    from api.services import js_examples
+    said = js._messages(PLAIN, None, None)[0]["content"]
+    assert js.TOOLS_HEAD not in said and js_examples.facts(PLAIN) in said
+
+
+def test_a_helper_stands_in_for_its_hand_written_recipe(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    for ask, rule, helper in (("parabolic sar dots", rules.PARABOLIC_SAR_RULE, "sar("), ("an ichimoku cloud", rules.ICHIMOKU_RULE, "ichimoku(")):
+        said = js._messages(ask, None, None)[0]["content"]
+        assert helper in said and all(rule not in b["text"] for b in js.system_blocks(js._NAMED.get()))
+        monkeypatch.setenv(js.TOOL_GATE_ENV, "off")                              # the tool withheld: the recipe is back
+        said = js._messages(ask, None, None)[0]["content"]
+        assert js.TOOLS_HEAD not in said and rule in js.system_blocks(js._NAMED.get())[1]["text"]
+        monkeypatch.delenv(js.TOOL_GATE_ENV)
+
+
+def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
+    import json
+    import re
+    from api.services import js_examples
+    doc = js._helper_doc()
+    keys = {k for k, _ in js._helper_rows(doc)}
+    progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
+    for key, gate in doc["gated"].items():
+        assert key in keys, key
+        re.compile(gate["when"])
+        if gate.get("replaces"):
+            assert isinstance(getattr(rules, gate["replaces"]), str)
+        if gate.get("example"):
+            assert gate["example"] in progs, key

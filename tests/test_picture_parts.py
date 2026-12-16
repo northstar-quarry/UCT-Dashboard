@@ -116,7 +116,7 @@ def test_both_script_lanes_read_the_shape_rule_and_the_formula_lane_does_not():
     assert door_build_rules.SHAPE_RULE in door_build_rules.text("js")
     assert door_build_rules.SHAPE_RULE in door_build_rules.text()
     assert door_build_rules.SHAPE_RULE not in door_build_rules.text("formula")
-    assert door_build_rules.SHAPE_RULE in sjs.system_blocks()[0]["text"]
+    assert door_build_rules.SHAPE_RULE in sjs.system_text()
 
 
 def test_the_picture_note_says_core_first():

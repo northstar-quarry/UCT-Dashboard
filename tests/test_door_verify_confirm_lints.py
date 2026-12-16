@@ -149,3 +149,39 @@ def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane
         raise aus.AdmissionRefused("withheld", "no such read")
     monkeypatch.setattr(aus, "_script_read_fns", refuse)
     assert dsv.js_supply(JS_READS, "AAPL", "D") is None                                         # CONTROL: unsuppliable
+
+
+# ⭐⭐ (2026-12-15, failure map class 18) a helper's length written as a number in compute is a setting the member cannot change
+def test_THE_LINT_a_hardcoded_length_is_found_and_said_with_its_call():
+    src = ("indicator({ inputs: { len: { type: 'int', default: 20, label: 'Average length' } }, compute(bar) {\n"
+           "  const r = bar.ta.rsi('close', 14); const a = bar.ta.sma('close', bar.input.len); const t = bar.ta.atr(10)\n"
+           "  const c = bar.ta.change('close', 1); return { r, a, t, c } } })")
+    assert door_lints.hardcoded_lengths("js", src) == ["`bar.ta.rsi('close', 14)`", "`bar.ta.atr(10)`"]
+    found = [x for x in door_lints.lints("js", src, "rsi and atr") if x.code == "hardcoded-length"]
+    assert found and "fixed in the code" in found[0].sentence
+    settled = src.replace("bar.ta.rsi('close', 14)", "bar.ta.rsi('close', bar.input.len)").replace("bar.ta.atr(10)", "bar.ta.atr(bar.input.len)")
+    assert door_lints.hardcoded_lengths("js", settled) == []                   # CONTROL: lengths that are settings
+    assert door_lints.hardcoded_lengths("pine", src) == []                     # CONTROL: the JavaScript lane only
+
+
+def test_the_bar_is_whatever_compute_names_it():
+    """(2026-12-16, set d picture-D002 / D003) `compute(b){const I=b.input ... I.len}`: the alias reads the setting."""
+    short = ("indicator({name:'x',inputs:{len:{type:'int',default:50}},outputs:{e:{type:'line'}},"
+             "compute(b){const I=b.input,n=I.len;return{e:b.ta.sma('close',n)}}})")
+    assert door_lints.inert_settings("js", short) == []
+    unpacked = short.replace("const I=b.input,n=I.len;", "const {len:n}=b.input;")
+    assert door_lints.inert_settings("js", unpacked) == []
+    dead = short.replace("const I=b.input,n=I.len;", "const n=20;")                    # CONTROL: still found
+    assert door_lints.inert_settings("js", dead) == ["len"]
+    other = short.replace("const I=b.input,n=I.len;", "const I=q.input,n=20;")         # CONTROL: another object's .input is no alias
+    assert door_lints.inert_settings("js", other) == ["len"]
+
+
+def test_the_length_slot_of_a_helper_is_read_from_the_table_the_writer_is_shown():
+    """(2026-12-16) The check named 32 helpers by hand; the table is the one list. A helper whose row says `len` is
+    checked at that position, and one with no length is not."""
+    from api.services import door_lints as dl
+    assert dl._LEN_AT["sma"] == 1 and dl._LEN_AT["atr"] == 0 and dl._LEN_AT["correlation"] == 2
+    assert "vwap" not in dl._LEN_AT and "obv" not in dl._LEN_AT
+    src = "indicator({name:'x',inputs:{},outputs:{a:{type:'line'}},compute(bar){return {a: bar.ta.correlation('close','volume', 30)}}})"
+    assert dl.hardcoded_lengths("js", src) == ["`bar.ta.correlation('close','volume', 30)`"]
