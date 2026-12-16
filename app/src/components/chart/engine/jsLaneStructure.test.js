@@ -47,3 +47,18 @@ describe('swing points', () => {
     expect([ph[lastT], pl[lastT]]).toContain(col(r, 'p0').at(-1))
   })
 })
+
+describe('market structure: breaks of structure and changes of character', () => {
+  // [high, low, close]; swings with left = right = 1
+  const B = [[10, 9, 9.5], [12, 10, 11], [11, 9, 10], [13, 11, 12.5], [12, 8, 8.5], [9, 7, 8], [8.5, 7.5, 8], [8, 6, 6.5]]
+  const BARS = B.map(([h, l, c], i) => ({ t: 1700000000 + i * 86400, o: c, h, l, c, v: 1000 }))
+  const SRC = `indicator({ pane: 'price', outputs: { tr: { type: 'value' }, bos: { type: 'value' }, ch: { type: 'value' }, br: { type: 'value' } },
+    compute(bar) { const s = bar.ta.structure(1, 1); return { tr: s.trend, bos: s.bos, ch: s.choch, br: s.broke } } })`
+  it('⭐ the first break sets the trend, a break against it is a change of character, one with it a break of structure', () => {
+    const r = runScript(Q, SRC, { bars: BARS })
+    expect(col(r, 'tr')).toEqual([0, 0, 0, 1, -1, -1, -1, -1])
+    expect(col(r, 'ch')).toEqual([0, 0, 0, 0, 1, 0, 0, 0])
+    expect(col(r, 'bos')).toEqual([0, 0, 0, 0, 0, 0, 0, 1])
+    expect(col(r, 'br')).toEqual([null, null, null, 12, 9, null, null, 7])
+  })
+})

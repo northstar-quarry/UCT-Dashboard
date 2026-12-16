@@ -1331,23 +1331,56 @@ var __lib = (function () {
     if (!r) return { created: null, open: [] };
     return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
   }
+  // the pivot rule both helpers read: the bar j whose high (low) is above (below) the 'left' bars before it and the 'right'
+  // bars after it, an equal earlier bar allowed; null when it is not one or its window is not all there
+  function swingAt(j, up, left, right) {
+    var src = up ? "high" : "low", v = __at(src, j);
+    if (v === null || j - left < 0) return null;
+    for (var k = j - left; k <= j + right; k++) {
+      if (k === j) continue;
+      var w = __at(src, k);
+      if (w === null) { if (k < j) continue; return null; }
+      if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
+    }
+    return v;
+  }
+  // ── MARKET STRUCTURE: the latest confirmed swing high and low (each known 'right' bars after it); a CLOSE beyond one breaks
+  // it, once: in the trend's direction a break of structure (bos), against it a change of character (choch, the trend
+  // flips). The first break sets the trend. Returns { trend: 1 | -1 | 0, bos, choch, broke: the level broken or null,
+  // swingHigh, swingLow }.
+  function structure(left, right) {
+    left = whole(left === undefined ? 5 : left, "structure", 1); right = whole(right === undefined ? left : right, "structure", 1);
+    var r = walk("__structure|" + left + "|" + right, __i, function () { return { trend: 0, hi: null, lo: null }; }, function (st, t) {
+      var j = t - right, out = { trend: st.trend, bos: false, choch: false, broke: null };
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        if (ph !== null) st.hi = { price: ph, used: false };
+        if (pl !== null) st.lo = { price: pl, used: false };
+      }
+      var c = __at("close", t);
+      if (c !== null) {
+        if (st.hi && !st.hi.used && c > st.hi.price) {
+          st.hi.used = true; out.broke = st.hi.price;
+          if (st.trend === -1) out.choch = true; else out.bos = st.trend === 1;
+          st.trend = 1;
+        } else if (st.lo && !st.lo.used && c < st.lo.price) {
+          st.lo.used = true; out.broke = st.lo.price;
+          if (st.trend === 1) out.choch = true; else out.bos = st.trend === -1;
+          st.trend = -1;
+        }
+      }
+      out.trend = st.trend; out.swingHigh = st.hi ? st.hi.price : null; out.swingLow = st.lo ? st.lo.price : null;
+      return out;
+    });
+    return r ? copy(r) : { trend: 0, bos: false, choch: false, broke: null, swingHigh: null, swingLow: null };
+  }
   // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
   // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
   // [{ index, price, isHigh }], at most 'keep'
   function swings(left, right, keep) {
     left = whole(left === undefined ? 5 : left, "swings", 1); right = whole(right === undefined ? left : right, "swings", 1);
     keep = whole(keep === undefined ? 20 : keep, "swings", 1);
-    function pivotAt(j, up) {
-      var src = up ? "high" : "low", v = __at(src, j);
-      if (v === null || j - left < 0) return null;
-      for (var k = j - left; k <= j + right; k++) {
-        if (k === j) continue;
-        var w = __at(src, k);
-        if (w === null) { if (k < j) continue; return null; }
-        if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
-      }
-      return v;
-    }
+    function pivotAt(j, up) { return swingAt(j, up, left, right); }
     var r = walk("__swings|" + left + "|" + right + "|" + keep, __i, function () { return { list: [] }; }, function (st, t) {
       var j = t - right;
       if (j >= 0) {
@@ -1361,7 +1394,7 @@ var __lib = (function () {
     return r ? r.map(copy) : [];
   }
   var TA = {
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
