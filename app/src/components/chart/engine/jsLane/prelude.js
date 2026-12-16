@@ -1993,7 +1993,7 @@ var __trades = (function () {
   // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
   // both sides
   function close(px, reason) {
-    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost;
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost * t.size;
     t.left = 0; t.bars = __i - t.bar;
     st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
   }
@@ -2026,6 +2026,13 @@ var __trades = (function () {
     return v;
   }
   function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  // a share of a full position, as a percent: 100 when not given
+  var MAX_SIZE = 10;
+  function share(v, who) {
+    if (v === undefined || v === null) return 1;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0 || v > 100 * MAX_SIZE) __refuse("script:object", who + " is a percent of a full position, above 0 and up to " + 100 * MAX_SIZE);
+    return v / 100;
+  }
   var api = {
     enter: function (side, opts) {
       var who = "bar.trade.enter(" + JSON.stringify(side) + ")";
@@ -2045,12 +2052,35 @@ var __trades = (function () {
       if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
+      // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
+      var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: 1, banked: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       return true;
     },
-    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of the ORIGINAL position, the rest stays open
+    // ⭐⭐ (2026-12-16, scaling in / pyramiding) add({ pct: 50 }): that share of a FULL position more, at this bar's close (or at
+    // 'price' when this bar traded there). The trade's entry becomes the average price of what is held, weighted by the money in
+    // each part, so its return is every part's; stop and target, when given, replace the trade's. Nothing is added past
+    // MAX_SIZE full positions, or with no room to the stop or target: such an add is not taken and is counted (skipped).
+    add: function (opts) {
+      var who = "bar.trade.add", t = st.open; if (!t) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {}, px = c;
+      var f = share(o.pct, who + "'s pct");
+      if (o.price !== undefined && o.price !== null) {
+        px = level(o.price, who + "'s price");
+        var hi = __at("high", __i), lo = __at("low", __i);
+        if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+      }
+      var stop = o.stop !== undefined ? level(o.stop, who + "'s stop") : t.stop, target = o.target !== undefined ? level(o.target, who + "'s target") : t.target;
+      var long = t.side === "long";
+      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop >= px : stop <= px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      t.entry = (t.left + f) / (t.left / t.entry + f / px);
+      t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
+      return true;
+    },
+    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
     exit: function (opts) {
       if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
