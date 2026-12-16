@@ -95,6 +95,18 @@ def test_every_exemplar_runs_on_todays_prelude():
         ssl.run(p["source"], bars)
 
 
+def test_every_exemplar_declares_an_output_the_chart_can_add():
+    """(2026-12-16) The volume profile and seasonality exemplars declared `outputs: {}`: the server lane runs that, and
+    the member's chart refuses it (`door_self_verify.NO_OUTPUT_GUARD`), so each build copied from them needed a repair
+    round. Read off the run's own meta, and off the banked programs too."""
+    from api.services import script_server_lane as ssl
+    from tools.js_example_bank import _bars
+    bars = _bars()
+    for p in list(EXEMPLARS) + list(je.bank()["programs"] if hasattr(je, "bank") else []):
+        meta = ssl.run(p["source"], bars).get("meta") or {}
+        assert meta.get("outputs"), p.get("id")
+
+
 def test_an_exemplar_is_never_retrieved_by_likeness():
     """(2026-12-16) likeness retrieval of the exemplars lowered quality (diag X): they ride only with their gated tool."""
     je._index.cache_clear()
