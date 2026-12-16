@@ -483,3 +483,14 @@ def test_a_dashboard_of_readings_is_not_a_results_table_and_other_shapes_are_lef
     assert dsv.verified_line({"sym": "A", "tf": "D", "bars": 260, "events": [], "results": [["Trades", "11"], ["Win rate", "54.5%"]]}) \
         == "On the last 260 daily bars, the table reads Trades 11 and Win rate 54.5%."
     assert dsv.result_rows(None) == [] and ssl.table_reads("x") == []
+
+
+def test_a_results_sentence_over_a_capped_run_says_the_charts_table_counts_more():
+    """(2026-12-16) The chart runs a script over every bar it has loaded (AAPL: 241 trades); the check runs the newest
+    1,500. "the table reads Trades 29" beside a table showing 241 read as a mistake."""
+    rows = [["Trades", "29"], ["Win rate", "34.8%"]]
+    capped = dsv.verified_line({"sym": "A", "tf": "D", "bars": dsv.CONFIRM_CAP["D"] - 1, "events": [], "results": rows})
+    assert capped == ("On the last 1499 daily bars, the table reads Trades 29 and Win rate 34.8% (the table on the chart counts all "
+                      "the history the chart has loaded, so its numbers can be larger).")
+    whole = dsv.verified_line({"sym": "A", "tf": "D", "bars": 700, "events": [], "results": rows})
+    assert "can be larger" not in whole                                     # a listing the run covers whole: the same table

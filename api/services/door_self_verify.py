@@ -1603,8 +1603,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
             reads = [f"{a} {b}" for a, b in results]
+            # ⛔ the chart's table counts every bar the chart has loaded (up to 12,500 daily bars), this run the newest
+            # `CONFIRM_CAP`: where the history may be longer than the run, the reply says the two can differ
+            longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
             out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads "
                        + (", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0])
+                       + (RESULTS_LONGER_NOTE if longer else "")
                        + ("; " + "; ".join(parts) if parts else "") + ".")
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
@@ -2043,6 +2047,7 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"expectancy|return|avg|average|median|mean|signals?|samples?|occurrences|count|"
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
+RESULTS_LONGER_NOTE = " (the table on the chart counts all the history the chart has loaded, so its numbers can be larger)"
 
 
 def result_rows(drawings: Any) -> List[List[str]]:
@@ -2307,7 +2312,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings"))}
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
-                             or counted_short(v.facts, meta, cols)):
+                             or counted_short(v.facts, meta, cols) or v.facts.get("results")):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
