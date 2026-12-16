@@ -610,7 +610,11 @@ var __draw = {
     var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
     var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
     if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
-    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined }), who);
+    // (2026-12-16, capability K021: "fill between them like a wedge" shaded on past the point where the two extended lines
+    // cross, a crossed shape) 'wedge: true' shades from the lines' starts to where they meet, and no further
+    if (o.wedge !== undefined && typeof o.wedge !== "boolean") __refuse("script:object", who + "'s wedge is true or false");
+    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined,
+      wedge: o.wedge === true ? true : undefined }), who);
   },
   // ⭐⭐ (2026-12-15, JS capability) Pine's polyline: one shape through many points, in order ([x, y] pairs or { x, y } with x a
   // bar index), straight or curved, open or closed, its inside filled if asked: a zigzag, a channel, a projected path

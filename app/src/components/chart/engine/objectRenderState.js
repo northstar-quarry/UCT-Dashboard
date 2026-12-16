@@ -587,7 +587,8 @@ export function toRenderState(live, opts = {}) {
         if (refs.some((id) => id !== null && unplacedIds.has(id))) unplaced.linefill += 1
         continue
       }
-      fills.push({ id: o.id, a: a.id, b: b.id, color: p.color })
+      // (2026-12-16) `wedge` (the JavaScript lane's own, never a Pine script's): shaded only as far as the two lines' crossing
+      fills.push({ id: o.id, a: a.id, b: b.id, color: p.color, ...(p.wedge === true ? { wedge: true } : {}) })
     } else if (o.family === 'polyline') {
       // ⭐⭐ ENGINE 102 — a polyline is its points, in the order the script gave them. ⛔ ONE POINT
       // THIS CHART CANNOT PLACE DROPS THE WHOLE SHAPE: a path that skips a vertex (or a fill that

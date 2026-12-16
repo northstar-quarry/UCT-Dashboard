@@ -104,7 +104,7 @@
   ],
   "tools": [
     ["trade.enter(side, {stop, target, price, trail, trailPct, bars}) / exit({pct}) / move({stop}) / costs({commissionPct, slippagePct}) / stats() / trades(n = 20)", "true | false / {trades, skipped, winRate, avgPct, totalPct, profitFactor, maxDrawdownPct, avgWinPct, avgLossPct, bestPct, worstPct, avgBars, equity} / [{side, entry, exit, bar, exitBar, bars, pct, reason}]", "one position, filled at this bar's close or at `price` when the bar traded there (price: bar.open buys the open); stop/target tested on each later bar's low/high (a gap fills at the open); trail (a price distance, e.g. 2 * ATR) or trailPct makes the stop follow the best price and never loosen; bars: N exits at the close N bars after the entry; exit({pct: 50}) scales out that share of the original position, the trade counted once at its weighted return; costs are a percent per side, off every trade; an entry whose stop or target is the wrong side of the fill is skipped and counted; open, last (reason 'stop' | 'target' | 'exit' | 'time'); trades(n) = the closed ones, newest first; equity = the curve, 100 at the start, the open trade marked at the close"],
-    ["linefill(id, line1, line2, {color})", "id", "shades between two lines drawn with bar.line"],
+    ["linefill(id, line1, line2, {color, wedge})", "id", "shades between two lines drawn with bar.line; wedge: true stops the shading where the two lines meet (a wedge or triangle that closes to a point), where without it the shading carries on past the crossing as a crossed shape"],
     ["polyline(id, [[x, y], ...], {color, fill, width, closed, curved})", "id", "one shape through 2 to 500 points"]
   ]
 }
