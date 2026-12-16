@@ -68,3 +68,12 @@ def test_THE_STORE_takes_every_name_the_door_writes_and_nothing_else():
     assert ok("bench_to_js,handed_off,need:event_table")
     for bad in ("", "a member's words", "need:my secret", "bench_to_js,x", ",".join(dc.ROUTE_FLAGS)):
         assert not ok(bad), bad
+
+
+def test_the_js_lane_steps_that_fired_are_named_never_their_contents():
+    """(2026-12-15, eval infrastructure) which door step changed an answer, by its closed key name only"""
+    trace = {"js": {"stops_first": True, "edit_lost": ["the setting `Private label`"], "verify_ms": 40, "chars": 900,
+                    "vague_new_build": False}}
+    got = dc.routes_of(trace)
+    assert got == "js:edit_lost,js:stops_first"
+    assert "Private" not in got and "verify_ms" not in got and "chars" not in got
