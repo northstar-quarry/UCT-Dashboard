@@ -692,7 +692,12 @@ ONLY_IN.update({k: ONLY_IN.get(k, ()) + (MARKS_AND_STATS_RULE,) for k in ("scrip
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
-    return "BUILD RULES (every lane)\n- " + EDIT_SCOPE_RULE + "\n" + "\n".join(f"- {r}" for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
+    return _block(r for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
+
+
+def _block(rows) -> str:
+    """The one opening every lane's rules wear: the edit-scope rule first, then the rows."""
+    return "BUILD RULES (every lane)\n- " + EDIT_SCOPE_RULE + "\n" + "\n".join(f"- {r}" for r in rows)
 
 
 #: ⭐⭐ (2026-12-16, prompt diet) THE JAVASCRIPT LANE'S NICHE RULES GO ONLY TO THE ASKS THEY ARE FOR. Every rule added to
@@ -737,8 +742,7 @@ def js_core_text() -> str:
     """The JavaScript lane's rules every ask reads: `text('js')` less the gated and the retired ones."""
     gated = {r for r, _ in JS_GATES} | set(JS_RETIRED)
     own = OWN_IN.get("js", ())
-    return "BUILD RULES (every lane)\n- " + EDIT_SCOPE_RULE + "\n" + "\n".join(
-        f"- {r}" for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated)
+    return _block(r for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated)
 
 
 def js_gated_text(named: "str | None", without: "tuple[str, ...]" = ()) -> str:
