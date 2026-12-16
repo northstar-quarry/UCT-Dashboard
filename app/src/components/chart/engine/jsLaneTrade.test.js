@@ -63,9 +63,32 @@ describe('bar.trade fills by rules a member can trust', () => {
     const src = SRC.replace("if (i === 4) t.enter('long', { stop: 95, target: 105 })", "if (i === 2) t.enter('long'); if (i === 4) t.enter('long', { stop: 95, target: 105 })")
     expect(col(runScript(Q, src, { bars: BARS }), 'n').at(-1)).toBe(5)
   })
-  it('⛔ a stop on the wrong side of the entry, or a side that is not long / short, is refused by name', () => {
-    expect(refusal(SRC.replace("t.enter('long', { stop: 95, target: 110 })", "t.enter('long', { stop: 105 })"))).toBe('script:object')
+  it('⛔ a side that is not long / short is refused by name', () => {
     expect(refusal(SRC.replace("t.enter('long', { stop: 95, target: 110 })", "t.enter('buy')"))).toBe('script:object')
+  })
+  // ⭐⭐ (2026-12-16, capability set K006: "stop at the gap day low" on a day that closed on its low put the stop AT the entry, the
+  // tester refused the whole script, and the chart drew nothing) AN ENTRY THAT CANNOT BE TAKEN IS SKIPPED AND COUNTED, never a crash:
+  // one bad bar in ten years of history must not cost the member every other trade.
+  it('⭐ a stop at or through the fill, or a target the wrong side of it, skips that entry and counts it; the rest of the test runs', () => {
+    const src = SRC.replace("t.enter('long', { stop: 95, target: 110 })", "sk = [t.enter('long', { stop: 100 }), t.enter('long', { stop: 105 }), t.enter('long', { target: 99 })]")
+      .replace("const i = bar.index, t = bar.trade", "const i = bar.index, t = bar.trade; let sk = null")
+      .replace("outputs: { pct:", "outputs: { took: { type: 'value' }, skipped: { type: 'value' }, pct:")
+      .replace("return { pct:", "return { took: sk ? sk.filter(Boolean).length : null, skipped: s.skipped, pct:")
+    const r = runScript(Q, src, { bars: BARS })
+    expect(col(r, 'took')[1]).toBe(0)
+    expect(col(r, 'skipped').at(-1)).toBe(3)
+    expect(col(r, 'n').at(-1)).toBe(4)                                     // the four later trades are all there
+  })
+  it('⭐ fills at the open when the script says so (price: bar.open), and never at a price the bar did not trade', () => {
+    const src = `indicator({ pane: 'own', outputs: { entry: { type: 'value' }, took: { type: 'value' }, pct: { type: 'value' }, skipped: { type: 'value' } },
+      compute(bar) { const t = bar.trade; let took = null
+        if (bar.index === 2) took = t.enter('long', { price: bar.open, stop: 96.5 })       // open 101; the entry bar's own low (96) is not tested
+        if (bar.index === 8) took = t.enter('long', { price: 150 })                          // bar 8 traded 99-101
+        return { entry: t.open ? t.open.entry : null, took: took === null ? null : took ? 1 : 0, pct: t.last ? t.last.pct : null, skipped: t.stats().skipped } } })`
+    const r = runScript(Q, src, { bars: BARS })
+    expect(col(r, 'entry')[2]).toBe(101); expect(col(r, 'took')[2]).toBe(1)
+    expect(col(r, 'pct')[3]).toBeCloseTo(100 * (96.5 - 101) / 101, 6)      // bar 3: low 94 touches the stop
+    expect(col(r, 'took')[8]).toBe(0); expect(col(r, 'skipped').at(-1)).toBe(1)
   })
 })
 

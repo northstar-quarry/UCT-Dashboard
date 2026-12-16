@@ -101,7 +101,7 @@
     ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"]
   ],
   "tools": [
-    ["trade.enter(side, {stop, target}) / exit() / move({stop}) / stats()", "true | false / {trades, winRate, avgPct, totalPct, profitFactor, maxDrawdownPct}", "one position; stop/target tested on each later bar's low/high (a gap fills at the open); open, last; equity = the curve, 100 at the start, the open trade marked at the close"],
+    ["trade.enter(side, {stop, target, price}) / exit() / move({stop}) / stats()", "true | false / {trades, skipped, winRate, avgPct, totalPct, profitFactor, maxDrawdownPct}", "one position, filled at this bar's close or at `price` when the bar traded there (price: bar.open buys the open); stop/target tested on each later bar's low/high (a gap fills at the open); an entry whose stop or target is the wrong side of the fill is skipped and counted; open, last; equity = the curve, 100 at the start, the open trade marked at the close"],
     ["linefill(id, line1, line2, {color})", "id", "shades between two lines drawn with bar.line"],
     ["polyline(id, [[x, y], ...], {color, fill, width, closed, curved})", "id", "one shape through 2 to 500 points"]
   ]

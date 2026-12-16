@@ -1934,7 +1934,7 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null, eq: 1 }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, skipped: 0 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
   function close(px, reason) {
     var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = pctOf(t, px);
@@ -1964,10 +1964,17 @@ var __trades = (function () {
       if (st.open) return false;
       var c = __at("close", __i); if (c === null) return false;
       var o = opts && typeof opts === "object" ? opts : {};
-      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target");
-      if (stop !== null && (side === "long" ? stop >= c : stop <= c)) __refuse("script:object", who + "'s stop is on the losing side of the entry (" + c + "): below it for a long, above it for a short");
-      if (target !== null && (side === "long" ? target <= c : target >= c)) __refuse("script:object", who + "'s target is on the winning side of the entry (" + c + "): above it for a long, below it for a short");
-      st.open = { side: side, entry: c, bar: __i, stop: stop, target: target };
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c;
+      // (2026-12-16) the fill: this bar's close, or the price the script names when this bar traded there (the open of a gap day)
+      if (o.price !== undefined && o.price !== null) {
+        px = level(o.price, who + "'s price");
+        var hi = __at("high", __i), lo = __at("low", __i);
+        if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+      }
+      // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
+      // used to refuse the whole script, and the chart drew nothing of ten years of other trades
+      if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      st.open = { side: side, entry: px, bar: __i, stop: stop, target: target };
       return true;
     },
     exit: function () { if (!st.open) return false; var c = __at("close", __i); if (c === null) return false; close(c, "exit"); return true; },
@@ -1985,7 +1992,7 @@ var __trades = (function () {
         if (x > 0) { wins += 1; gain += x; } else loss += -x;
         eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
       }
-      return { trades: n, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
+      return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
                totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null };
     }
   };
