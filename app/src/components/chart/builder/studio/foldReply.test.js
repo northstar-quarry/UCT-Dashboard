@@ -113,3 +113,41 @@ describe('what was built is never folded away', () => {
     expect(more).toContain('wick alone never counts')
   })
 })
+
+describe('a long reply is shown in paragraphs', () => {
+  // (2026-12-16) "one dense block": the second complaint about replies. Breaks only; no word moves.
+  const draws = 'This backtests a breakout of the 20-day high on the candles. A blue arrow under the bar marks each entry and a cross above the bar marks each exit. '
+  const reads = 'Read a wide gap between the two as a move with room, and a narrow one as a move that is nearly spent already. '.repeat(3)
+  const chose = 'You gave no profit target, so I used 2 times the risk. It is a simulation with no commissions or slippage. '
+  const own = 'On the last 1499 daily bars, `Entry` fired 30 times, most recently 10 Jul. '
+  const ask = 'Want me to add trading costs?'
+  const { text, more } = foldReply(draws + reads + chose + own + ask)
+  const paras = text.split('\n\n')
+  it('⭐ what it draws, then what was chosen for the member, then each of UCT\'s own lines and the question alone', () => {
+    expect(paras).toHaveLength(4)
+    expect(paras[0]).toMatch(/^This backtests/)
+    expect(paras[1]).toBe(chose.trim())                              // the second deciding sentence stays with the first
+    expect(paras[2]).toBe(own.trim())
+    expect(paras[3]).toBe(ask)
+  })
+  it('⛔ nothing is reworded or moved: without the breaks, each shown sentence is the reply\'s own, in the reply\'s order', () => {
+    const whole = draws + reads + chose + own + ask
+    let at = 0
+    for (const sentence of text.replace(/\n\n/g, ' ').match(/[^.?]+[.?]/g)) {
+      const found = whole.indexOf(sentence.trim(), at)
+      expect(found, sentence).toBeGreaterThanOrEqual(at)
+      at = found + 1
+    }
+    expect(squeeze(text + more)).toHaveLength(squeeze(whole).length)
+  })
+  it('⛔ CONTROL: a reply of ordinary length has no break put into it', () => {
+    const short = `${draws}${chose}${ask}`
+    expect(short.length).toBeLessThan(WHOLE)
+    expect(foldReply(short).text).toBe(short)
+  })
+  it('a break the writer made is kept as one, never doubled', () => {
+    const r = foldReply(`${draws}${reads}\n\n${chose}${own}${ask}`)
+    expect(r.text).not.toMatch(/\n{3,}/)
+    expect(r.text.split('\n\n')[1]).toBe(chose.trim())
+  })
+})
