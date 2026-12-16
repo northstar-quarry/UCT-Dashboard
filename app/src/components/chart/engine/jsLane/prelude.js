@@ -1977,11 +1977,19 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null, eq: 1, skipped: 0 }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, skipped: 0, cost: 0 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
+  // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
+  // both sides
   function close(px, reason) {
-    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = pctOf(t, px);
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost;
+    t.left = 0; t.bars = __i - t.bar;
     st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
+  }
+  // the trailing stop after this bar: the best price since the entry, less the distance; it never loosens
+  function trailTo(t, best) {
+    var d = t.trail !== null ? t.trail : best * t.trailPct / 100, next = t.side === "long" ? best - d : best + d;
+    if (t.stop === null || (t.side === "long" ? next > t.stop : next < t.stop)) t.stop = next;
   }
   function step() {
     st.last = null;
@@ -1993,6 +2001,13 @@ var __trades = (function () {
     if (tgtGap) return close(o, "target");
     if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) return close(t.stop, "stop");
     if (t.target !== null && (long ? h >= t.target : l <= t.target)) return close(t.target, "target");
+    if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
+    if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
+  }
+  function amount(v, who) {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a number above 0");
+    return v;
   }
   function level(v, who) {
     if (v === undefined || v === null) return null;
@@ -2017,10 +2032,37 @@ var __trades = (function () {
       // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
       // used to refuse the whole script, and the chart drew nothing of ten years of other trades
       if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
-      st.open = { side: side, entry: px, bar: __i, stop: stop, target: target };
+      var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
+      if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
+      st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
+                  maxBars: maxBars, best: px, left: 1, banked: 0 };
+      if (trail !== null || trailPct !== null) trailTo(st.open, px);
       return true;
     },
-    exit: function () { if (!st.open) return false; var c = __at("close", __i); if (c === null) return false; close(c, "exit"); return true; },
+    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of the ORIGINAL position, the rest stays open
+    exit: function (opts) {
+      if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
+      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
+      var t = st.open;
+      if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; return true; }
+      close(c, "exit"); return true;
+    },
+    // a commission and a slippage, each a percent of the trade PER SIDE: both sides come off every trade closed from here on
+    costs: function (opts) {
+      var o = opts && typeof opts === "object" ? opts : {}, sum = 0, ks = ["commissionPct", "slippagePct"];
+      for (var q = 0; q < ks.length; q++) {
+        var x = o[ks[q]]; if (x === undefined || x === null) continue;
+        if (typeof x !== "number" || !isFinite(x) || x < 0) __refuse("script:object", "bar.trade.costs' " + ks[q] + " is a percent from 0");
+        sum += x;
+      }
+      st.cost = 2 * sum; return true;
+    },
+    // the closed trades, newest first: [{ side, entry, exit, bar, exitBar, bars, pct, reason }]
+    trades: function (n) {
+      n = n === undefined ? 20 : n;
+      if (typeof n !== "number" || !(n >= 1) || Math.floor(n) !== n) __refuse("script:object", "bar.trade.trades(n): n is a whole number from 1");
+      return st.closed.slice(-Math.min(n, 500)).reverse().map(view);
+    },
     move: function (opts) {
       if (!st.open) return false;
       var o = opts && typeof opts === "object" ? opts : {};
@@ -2029,14 +2071,17 @@ var __trades = (function () {
       return true;
     },
     stats: function () {
-      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0;
+      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0, held = 0, best = null, worst = null;
       for (var q = 0; q < n; q++) {
-        var x = st.closed[q].pct; sum += x;
+        var x = st.closed[q].pct; sum += x; held += st.closed[q].bars;
+        if (best === null || x > best) best = x; if (worst === null || x < worst) worst = x;
         if (x > 0) { wins += 1; gain += x; } else loss += -x;
         eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
       }
       return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
-               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null };
+               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
+               avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
+               avgBars: n ? held / n : null };
     }
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
@@ -2044,7 +2089,7 @@ var __trades = (function () {
   // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
   Object.defineProperty(api, "equity", { get: function () {
     var eq = st.eq, c = st.open ? __at("close", __i) : null;
-    if (c !== null) eq *= 1 + pctOf(st.open, c) / 100;
+    if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
     return 100 * eq;
   }, enumerable: true });
   return { reset: reset, step: step, api: api };

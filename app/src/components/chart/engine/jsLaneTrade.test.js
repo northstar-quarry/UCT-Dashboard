@@ -104,3 +104,72 @@ describe('the equity curve', () => {
     expect(eq.at(-1)).toBe(Math.round(95 * 1.07 * 0.95 * 1.03 * 0.99 * 1e6) / 1e6)
   })
 })
+
+// ⭐⭐ (2026-12-16, JS capability: strategies) a trailing stop, an exit after N bars, scaling out, costs, and the list of trades
+describe('bar.trade: trailing stops, timed exits, partial exits and costs', () => {
+  const O2 = [
+    [100, 101, 99, 100],                        // 0: long 100, trail 5 -> stop 95
+    [101, 106, 100, 105],                       // 1: high 106 -> stop 101
+    [105, 110, 104, 109],                       // 2: low 104 is above 101; high 110 -> stop 105
+    [108, 109, 104, 106],                       // 3: low 104 touches 105 -> +5%
+    [100, 101, 99, 100],                        // 4: long 100, out after 2 bars
+    [101, 102, 100, 101], [102, 104, 101, 103], // 6: the second bar after: out at its close, 103 -> +3%
+    [100, 101, 99, 100],                        // 7: long 100
+    [109, 111, 108, 110],                       // 8: half out at 110
+    [119, 121, 118, 120],                       // 9: the rest at 120 -> (10 + 20) / 2 = +15%, ONE trade
+    [100, 101, 99, 100],                        // 10: short 100, trailing 10% -> stop 110
+    [95, 96, 90, 91],                           // 11: low 90 -> stop 99
+    [92, 99.5, 91, 98],                         // 12: high 99.5 touches 99 -> +1%
+  ]
+  const B2 = O2.map(([o, h, l, c], i) => ({ t: 1700000000 + i * 86400, o, h, l, c, v: 1000 }))
+  const S = (costs) => `indicator({ pane: 'own', outputs: { pct: { type: 'value' }, why: { type: 'value' }, n: { type: 'value' }, stop: { type: 'value' },
+    aw: { type: 'value' }, al: { type: 'value' }, ab: { type: 'value' }, best: { type: 'value' }, worst: { type: 'value' }, eq: { type: 'value' },
+    l0: { type: 'value' }, l0bar: { type: 'value' }, ln: { type: 'value' }, half: { type: 'value' } },
+    compute(bar) {
+      const i = bar.index, t = bar.trade
+      ${costs}
+      if (i === 0) t.enter('long', { trail: 5 })
+      if (i === 4) t.enter('long', { bars: 2 })
+      if (i === 7) t.enter('long')
+      const half = i === 8 ? t.exit({ pct: 50 }) : null
+      if (i === 9) t.exit()
+      if (i === 10) t.enter('short', { trailPct: 10 })
+      const s = t.stats(), last = t.last, list = t.trades(2)
+      return { pct: last ? last.pct : null, why: last ? ['stop', 'target', 'exit', 'time'].indexOf(last.reason) : null, n: s.trades,
+        stop: t.open ? t.open.stop : null, aw: s.avgWinPct, al: s.avgLossPct, ab: s.avgBars, best: s.bestPct, worst: s.worstPct, eq: t.equity,
+        l0: list.length ? list[0].pct : null, l0bar: list.length ? list[0].bar : null, ln: list.length, half: half === null ? null : (half ? 1 : 0) } } })`
+  const run = (costs = '') => runScript(Q, S(costs), { bars: B2 })
+  it('⭐ the stop trails the best price by a distance or a percent and only ever tightens', () => {
+    const r = run()
+    expect(col(r, 'stop').slice(0, 4)).toEqual([95, 101, 105, null])
+    expect(col(r, 'stop').slice(10)).toEqual([110, 99, null])
+    expect(col(r, 'pct')[3]).toBe(5); expect(col(r, 'why')[3]).toBe(0)
+    expect(col(r, 'pct')[12]).toBe(1); expect(col(r, 'why')[12]).toBe(0)
+  })
+  it('⭐ out at the close of the Nth bar after the entry', () => {
+    const r = run()
+    expect(col(r, 'pct').slice(4, 7)).toEqual([null, null, 3]); expect(col(r, 'why')[6]).toBe(3)
+  })
+  it('⭐ scaling out: part at one price, the rest at another, one trade at their weighted return', () => {
+    const r = run()
+    expect(col(r, 'half')[8]).toBe(1)
+    expect(col(r, 'pct').slice(7, 10)).toEqual([null, null, 15])
+    expect(col(r, 'n').slice(7, 10)).toEqual([2, 2, 3])
+    expect(col(r, 'eq')[8]).toBeCloseTo(100 * 1.05 * 1.03 * 1.10, 6)      // half banked at +10, half marked at +10
+  })
+  it('⭐ the stats a table needs and the newest trades, newest first', () => {
+    const r = run(), last = B2.length - 1
+    expect([col(r, 'n')[last], col(r, 'aw')[last], col(r, 'al')[last], col(r, 'ab')[last], col(r, 'best')[last], col(r, 'worst')[last]])
+      .toEqual([4, 6, null, 2.25, 15, 1])
+    expect([col(r, 'ln')[last], col(r, 'l0')[last], col(r, 'l0bar')[last]]).toEqual([2, 1, 10])
+  })
+  it('⭐ costs: a commission and slippage per side come off every trade', () => {
+    const r = run(`t.costs({ commissionPct: 0.1, slippagePct: 0.05 })`)
+    expect(col(r, 'pct')[3]).toBe(4.7); expect(col(r, 'pct')[9]).toBe(14.7)
+  })
+  it('CONTROL: a trade with none of these is as before, and a wrong option is refused by name', () => {
+    expect(refusal(S('').replace('trail: 5', 'trail: -1'))).toBe('script:object')
+    expect(refusal(S('').replace('bars: 2', 'bars: 0'))).toBe('script:object')
+    expect(refusal(S('').replace('pct: 50', 'pct: 0'))).toBe('script:object')
+  })
+})
