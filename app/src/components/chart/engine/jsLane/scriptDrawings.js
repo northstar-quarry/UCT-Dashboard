@@ -109,7 +109,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
-      const circles = o.type !== 'histogram' && o.lineStyle === 'circles' && o.barColor !== true
+      // (2026-12-16, K025) coloured bar by bar too: each dot is a point of the series and carries its own colour
+      const circles = o.type !== 'histogram' && o.lineStyle === 'circles'
       const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}),
         ...(Number.isFinite(o.base) ? { base: o.base } : {}) }
         : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
@@ -151,9 +152,12 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'fill') {
       // the band rides a HIDDEN plot holding its first edge (the hosted-fill path), to the second edge's column
-      const [, b] = Array.isArray(o.between) ? o.between : []
+      const [first, b] = Array.isArray(o.between) ? o.between : []
       const withKey = Object.prototype.hasOwnProperty.call(meta.outputs, b) ? b : `${key}__with`
-      plots.push({ ...hidden(key, label), fill: { with: withKey, ...packed(`${key}__color`) } })
+      // ⭐⭐ (2026-12-16, K027) the band is drawn shifted as its first edge is (a lagging pair, a cloud ahead by a setting): its
+      // own edge and its colours ride that shift (`binder` displaces a hosted fill by its hidden plot's own)
+      const rides = Object.prototype.hasOwnProperty.call(meta.outputs, first) ? shiftOf(meta.outputs[first]) : {}
+      plots.push({ ...hidden(key, label), ...rides, fill: { with: withKey, ...packed(`${key}__color`) } })
       if (withKey !== b) plots.push(hidden(withKey, `${label} edge`))
       plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'background') {

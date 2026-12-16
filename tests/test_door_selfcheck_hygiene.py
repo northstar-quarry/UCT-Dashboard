@@ -275,3 +275,12 @@ def test_an_edit_that_drops_settings_says_so():
     assert reply_claims.dropped_settings_line(before, before) == ""
     pine_before = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'
     assert "`Length`" in reply_claims.dropped_settings_line(pine_before, "plot(ta.rsi(close, 14))")
+
+
+def test_a_rectangle_drawn_as_a_closed_polyline_is_a_box_the_reply_may_name():
+    """(2026-12-16, capability K023) the opening sentence was cut and the reply began "Read it as ..."."""
+    from api.services import reply_claims as rc
+    drawn = rc.run_drawn({"drawings": {"count": 1, "kinds": ["polyline"]}})
+    said = "A pale blue rectangle is drawn around the last 30 bars' high and low."
+    assert rc.drawn_claims(said, frozenset({"polyline"}), drawn) == []
+    assert [c["kind"] for c in rc.drawn_claims(said, frozenset({"line"}), {"box": 0})] == ["box"]     # control: no shape, still cut

@@ -155,3 +155,36 @@ describe('2. a marker at a value, with a size', () => {
     expect(CONTRACT).toMatch(/bar\.tf\(code, src = 'close', k = 0\)/)
   })
 })
+
+// ⭐⭐ (2026-12-16, capability set K027: an Ichimoku cloud whose green / red ran 25 bars out of step with the spans it shades)
+// A FILL BETWEEN TWO SHIFTED LINES IS SHIFTED WITH THEM. The band's first edge and its colour were written on the bar that
+// computed them while the lines themselves were drawn 25 bars later.
+describe('3. a fill between shifted lines moves with them', () => {
+  const CLOUD = (off) => `indicator({ pane: 'price', inputs: { ahead: { type: 'int', default: 3, min: 0, max: 50 } },
+    outputs: { a: { type: 'line', offset: ${off} }, b: { type: 'line', offset: ${off} },
+      cloud: { type: 'fill', between: ['a', 'b'], color: '#26a69a33' } },
+    compute(bar) { const a = bar.close, b = bar.open
+      return { a, b, cloud: a >= b ? '#26a69a33' : '#ef535033' } } })`
+  it('⭐ a literal offset ahead: the band edge and its colour sit on the bar the lines are drawn on', () => {
+    const { r } = run(CLOUD(3))
+    const plain = runScript(Q, CLOUD(0), { bars: BARS })
+    for (const i of [3, 10, BARS.length - 1]) {
+      expect(r.columns.a[i]).toBe(BARS[i - 3].c)                            // the line: moved 3 bars later
+      expect(r.columns.cloud[i]).toBe(r.columns.a[i])                       // the band's edge: the line it rides, where it is drawn
+      expect(r.columns.cloud__color[i]).toBe(plain.columns.cloud__color[i - 3])   // and the colour computed for that value
+    }
+    expect(r.columns.cloud[0] === null || Number.isNaN(r.columns.cloud[0])).toBe(true)
+  })
+  it('⭐ an offset the member sets, or one drawn back: the band is drawn shifted as its first edge is', () => {
+    const set = run(CLOUD("'ahead'"))
+    expect(set.plot('cloud').displaceInput).toEqual(set.plot('a').displaceInput)
+    expect(drawShiftOf(set.plot('cloud'), set.def, { ahead: 7 })).toBe(7)
+    const back = run(CLOUD(-4))
+    expect(back.plot('cloud').displace).toBe(-4)
+  })
+  it('a fill between lines that are not shifted is untouched', () => {
+    const { r, plot } = run(CLOUD(0))
+    expect(r.columns.cloud[5]).toBe(BARS[5].c)
+    expect(plot('cloud').displace).toBeUndefined(); expect(plot('cloud').displaceInput).toBeUndefined()
+  })
+})

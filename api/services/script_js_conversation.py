@@ -199,7 +199,10 @@ def gated_tools(named: Optional[str]) -> List[str]:
     if not tool_gate_on() or not isinstance(named, str):
         return []
     low = named.lower()
-    return [key for key, g in (_helper_doc().get("gated") or {}).items() if re.search(g["when"], low)]
+    # (`unless`: words taken out before the trigger is read, "keltner channel" is no line fill; a lookbehind in this
+    # JSON would ship in the app bundle, where `agentNoLookbehindStrings.test.js` pins every one)
+    return [key for key, g in (_helper_doc().get("gated") or {}).items()
+            if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
 
 
 def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
@@ -503,7 +506,9 @@ def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]
     try:
         code = _code_views(source)[1] if isinstance(source, str) else ""
         for m in _CAP_TEST.finditer(code):
-            if _REMOVAL.search(code[m.end():m.end() + 160]):
+            # (2026-12-16, capability K022: "It keeps only the newest 0 drawings") `length > 0` asks whether anything is
+            # held, never how many are kept
+            if int(m.group(2)) and _REMOVAL.search(code[m.end():m.end() + 160]):
                 return int(m.group(2)), _cap_noun(m.group(1) or ""), None
         for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
@@ -2009,6 +2014,25 @@ VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or in
                 "say go, and say so in `reply`. Only if one standard reading exists, return the build again unchanged.")
 
 
+def fit_choice(text: str, limit: "int | None" = None) -> str:
+    """One choice of a question, inside the envelope's own limit and ending where a reader would stop.
+
+    (2026-12-16, ambiguous_clarify-D001 / -D005, every grading) The writer is told the limit and overruns it, and the
+    choice was cut at the limit's character: the button read "... change of character (5-bar sw", and those cut words
+    were what a press sent back. A choice too long ends at its last whole clause when that keeps most of it, else at
+    its last whole word."""
+    limit = dconv.CHOICE_MAX_CHARS if limit is None else limit
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit + 1]
+    clause = max(head.rfind(mark) for mark in (", ", "; ", " (", " - ", ". "))
+    if clause >= limit // 2:
+        return head[:clause].rstrip(" ,;:(-")
+    word = head.rfind(" ")
+    return (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
+
+
 def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
     """A NEW ask (no program, no picture) of a few words naming no rule, number, ticker or known indicator, answered with a
     build. Deterministic; never raises."""
@@ -2046,7 +2070,7 @@ def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revi
     text = q.get("text") if q else None
     if not isinstance(text, str) or not text.strip():
         return None
-    choices = [c.strip()[:80] for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
+    choices = [fit_choice(c) for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
     if len(choices) < 2 or offers_yes_no(text):
         return None             # (2026-12-13, ambiguous_clarify-D006) the formula lane's shape: concrete choices, never yes/no
     qid = q.get("id") if isinstance(q.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", q.get("id")) else "kind"

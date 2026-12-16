@@ -436,3 +436,61 @@ def test_the_run_says_how_far_back_the_last_one_is():
     bars = [{"t": 20260105 + i, "c": 1.0} for i in range(5)]
     event = dsv._facts("AAPL", "D", bars, {"outputs": {"hit": {"type": "marker", "label": "Hit"}}}, {"hit": [0, 1, 0, 0, 0]}, False)["events"][0]
     assert event["back"] == 3
+
+
+# ⭐⭐ (2026-12-16, capability set: 12 backtest and study replies never gave the numbers the member asked for)
+def _bars_for_results(n=400):
+    import random
+    rnd, rows, p = random.Random(3), [], 100.0
+    for i in range(n):
+        o = p; c = max(1.0, o + rnd.gauss(0.05, 1.2))
+        rows.append({"t": 1600000000 + i * 86400, "o": o, "h": max(o, c) + abs(rnd.gauss(0, .5)),
+                     "l": min(o, c) - abs(rnd.gauss(0, .5)), "c": c, "v": 1000})
+        p = c
+    return rows
+
+
+def test_a_results_tables_numbers_are_read_off_the_run_and_said():
+    import json
+    from pathlib import Path
+    from api.services import script_server_lane as ssl
+    examples = json.loads((Path(ssl.__file__).resolve().parents[1] / "data" / "js_capability_examples.json").read_text("utf-8"))
+    src = next(e['source'] for e in examples['programs'] if "bar.trade" in e['source'])
+    full = ssl.run(src, _bars_for_results())
+    tables = full["drawings"]["tables"]
+    assert tables and all(len(pair) == 2 for pair in tables[0])
+    rows = dsv.result_rows(full["drawings"])
+    assert len(rows) >= 2 and all(any(ch.isdigit() for ch in v) for _, v in rows)
+    said = dsv.verified_line({"sym": "AAPL", "tf": "D", "bars": 400, "results": rows,
+                              "events": [{"label": "Entry", "count": 9, "last": "3 Dec"}]})
+    assert said.startswith("On the last 400 daily bars, the table reads ")
+    assert f"{rows[0][0]} {rows[0][1]}" in said and said.endswith("; `Entry` fired 9 times, most recently 3 Dec.")
+    from api.services import reply_claims
+    assert reply_claims.DOOR_LINE.search(said)                              # UCT's own words: never judged as the assistant's
+
+
+def test_a_dashboard_of_readings_is_not_a_results_table_and_other_shapes_are_left_out():
+    from api.services import script_server_lane as ssl
+    cell = lambda r, c, t: {"row": r, "col": c, "props": {"text": t}}
+    dash = [{"kind": "table", "cells": [cell(0, 0, "RSI"), cell(0, 1, "55.2"), cell(1, 0, "ADX"), cell(1, 1, "21")]}]
+    assert ssl.table_reads(dash) == [[["RSI", "55.2"], ["ADX", "21"]]]
+    assert dsv.result_rows({"tables": ssl.table_reads(dash)}) == []
+    wide = [{"kind": "table", "cells": [cell(0, 0, "Trades"), cell(0, 1, "5"), cell(0, 2, "x")]}]
+    assert ssl.table_reads(wide) == []
+    head = [{"kind": "table", "cells": [cell(0, 0, "Backtest"), cell(0, 1, "Value"), cell(1, 0, "Trades"), cell(1, 1, "11"),
+                                        cell(2, 0, "Win rate:"), cell(2, 1, "54.5%")]}]
+    assert dsv.result_rows({"tables": ssl.table_reads(head)}) == [["Trades", "11"], ["Win rate", "54.5%"]]
+    assert dsv.verified_line({"sym": "A", "tf": "D", "bars": 260, "events": [], "results": [["Trades", "11"], ["Win rate", "54.5%"]]}) \
+        == "On the last 260 daily bars, the table reads Trades 11 and Win rate 54.5%."
+    assert dsv.result_rows(None) == [] and ssl.table_reads("x") == []
+
+
+def test_a_results_sentence_over_a_capped_run_says_the_charts_table_counts_more():
+    """(2026-12-16) The chart runs a script over every bar it has loaded (AAPL: 241 trades); the check runs the newest
+    1,500. "the table reads Trades 29" beside a table showing 241 read as a mistake."""
+    rows = [["Trades", "29"], ["Win rate", "34.8%"]]
+    capped = dsv.verified_line({"sym": "A", "tf": "D", "bars": dsv.CONFIRM_CAP["D"] - 1, "events": [], "results": rows})
+    assert capped == ("On the last 1499 daily bars, the table reads Trades 29 and Win rate 34.8% (the table on the chart counts all "
+                      "the history the chart has loaded, so its numbers can be larger).")
+    whole = dsv.verified_line({"sym": "A", "tf": "D", "bars": 700, "events": [], "results": rows})
+    assert "can be larger" not in whole                                     # a listing the run covers whole: the same table

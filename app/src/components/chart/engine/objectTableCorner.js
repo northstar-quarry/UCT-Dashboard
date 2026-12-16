@@ -47,5 +47,8 @@ export function cornerFor({ size, area, marks = [], avoid = [], beside = null, c
   const scored = places.map(([p, extra]) => [p, cost(p, extra)])
   const best = scored.reduce((a, b) => (b[1] < a[1] ? b : a))
   const now = scored.find(([p]) => p === current)
-  return now && now[1] - best[1] < WORTH_MOVING ? current : best[0]
+  // (2026-12-16) a table sitting on bars moves to a place that hides nothing at all, however small the gain: it was
+  // placed before the view settled (the bars loaded, the scale fitted), and it stayed over the candles beside an empty corner
+  const clear = best[1] === 0 && now && now[1] > 0
+  return now && !clear && now[1] - best[1] < WORTH_MOVING ? current : best[0]
 }

@@ -1599,7 +1599,18 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             name = f"`{e['label']}`" if e in named else "it"
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
-        if parts and bars and facts.get("tf"):
+        # ⭐⭐ (2026-12-16) the results table's own numbers, first: they are what a backtest or a study was asked for
+        results = facts.get("results") or []
+        if results and bars and facts.get("tf"):
+            reads = [f"{a} {b}" for a, b in results]
+            # ⛔ the chart's table counts every bar the chart has loaded (up to 12,500 daily bars), this run the newest
+            # `CONFIRM_CAP`: where the history may be longer than the run, the reply says the two can differ
+            longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
+            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads "
+                       + (", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0])
+                       + (RESULTS_LONGER_NOTE if longer else "")
+                       + ("; " + "; ".join(parts) if parts else "") + ".")
+        elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
@@ -2029,6 +2040,29 @@ def with_long_states(findings: List[Finding], again: Optional[List[Finding]]) ->
 _LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
 
 
+#: ⭐⭐ (2026-12-16, capability set K001-K007 / K017 / K032: "the reply never gives the win rate and profit factor the member
+#: asked for") A RESULTS TABLE'S NUMBERS ARE SAID. A row is a result when its label names a count or a measure over the
+#: history (a dashboard of the newest bar's readings is the chart's to show) and its value holds a digit.
+_RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:es)?|hit\s*rate|profit\s*factor|draw\s*down|"
+                         r"expectancy|return|avg|average|median|mean|signals?|samples?|occurrences|count|"
+                         r"best|worst|pay\s*off|sharpe|net)\b", re.I)
+RESULT_ROWS_SAID = 6
+RESULTS_LONGER_NOTE = " (the table on the chart counts all the history the chart has loaded, so its numbers can be larger)"
+
+
+def result_rows(drawings: Any) -> List[List[str]]:
+    """The rows of the run's first results table, ``[[label, value], ...]`` (`script_server_lane.table_reads`): [] unless
+    at least two of its rows are results. Never raises."""
+    try:
+        for pairs in (drawings or {}).get("tables") or []:
+            rows = [[str(a).rstrip(" :"), str(b)] for a, b in pairs if _RESULT_ROW.search(str(a)) and re.search(r"\d", str(b))]
+            if len(rows) >= 2:
+                return rows[:RESULT_ROWS_SAID]
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        pass
+    return []
+
+
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
            columns: Mapping[str, Any], lookahead_checked: bool) -> Dict[str, Any]:
     outs = _outputs(meta)
@@ -2275,10 +2309,10 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 prefix = None
         v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
-        v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings"))}
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
-                             or counted_short(v.facts, meta, cols)):
+                             or counted_short(v.facts, meta, cols) or v.facts.get("results")):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -2288,7 +2322,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
-                               "lookahead_checked": v.facts.get("lookahead_checked", False)}
+                               "lookahead_checked": v.facts.get("lookahead_checked", False),
+                               "results": result_rows(full2.get("drawings"))}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                 except ssl.ScriptRefused:
                     again = None

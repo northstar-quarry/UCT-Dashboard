@@ -336,6 +336,30 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 _DEFAULT_LABEL_BODY, _DEFAULT_BOX_BODY = "#2962FF", "#2962FF33"
 
 
+def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[List[str]]]:
+    """⭐ (2026-12-16, capability set: 12 backtest and study replies never gave the numbers the member asked for) what each
+    two-column table says at the end of the run: ``[[label, value], ...]`` per table, in row order, a row kept when both
+    cells hold text. A table of any other shape is left out (its reading needs its own header). Never raises."""
+    out: List[List[List[str]]] = []
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            if not isinstance(d, Mapping) or d.get("kind") != "table" or len(out) >= tables:
+                continue
+            grid: Dict[int, Dict[int, str]] = {}
+            for c in d.get("cells") or []:
+                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+                if isinstance(c.get("row"), int) and isinstance(c.get("col"), int) and isinstance(q.get("text"), str):
+                    grid.setdefault(c["row"], {})[c["col"]] = q["text"].strip()
+            if not grid or any(col > 1 for cells in grid.values() for col in cells):
+                continue
+            pairs = [[cells[0][:60], cells[1][:40]] for _, cells in sorted(grid.items()) if cells.get(0) and cells.get(1)]
+            if pairs:
+                out.append(pairs[:rows])
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return []
+    return out
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -463,6 +487,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
+                         "tables": table_reads(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

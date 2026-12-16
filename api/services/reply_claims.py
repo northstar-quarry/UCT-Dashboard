@@ -876,7 +876,9 @@ DRAWN_CLAIMS: Tuple[Tuple[str, "re.Pattern[str]", frozenset, str], ...] = (
     ("table", re.compile(r"\b(?:corner\s+|small\s+|stats?\s+|summary\s+|heat\s*map\s+)?tables?" + _TAIL, re.I),
      frozenset({"table"}), "draws no table"),
     ("box", re.compile(r"(?<!tick\s)(?<!ticker\s)(?<!check\s)(?<!text\s)(?<!input\s)\b(?:boxes|box|rectangles?)" + _TAIL, re.I),
-     frozenset({"box", "label", "marker_text"}), "draws no box"),
+     # (2026-12-16, capability K023) a closed polyline around a range IS a rectangle: "A pale blue rectangle frames the
+     # last 30 bars" was cut, and the reply opened "Read it as ..." with nothing for "it" to mean
+     frozenset({"box", "label", "marker_text", "polyline"}), "draws no box"),
     ("label", re.compile(r"\b(?:a|an|small|tiny|text|price|volume|percent(?:age)?|value|count|number|date|ticker|change|gap|"
                          r"return|(?:" + "|".join(_COLOURS) + r")|\"[^\"]{1,30}\"|'[^']{1,30}')\s+"
                          r"(?:text\s+)?labels?" + _TAIL

@@ -92,6 +92,8 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("backtest buying rsi dips with a stop and a target", "trade.enter", "bar.trade.enter("),
     ("mark breaks of structure and fair value gaps", "structure", "bar.ta.structure("),
     ("mark breaks of structure and fair value gaps", "fvg", "fvg("),
+    ("draw supply and demand zones as boxes", "orderBlocks", "orderBlocks("),
+    ("bullish and bearish order blocks", "orderBlocks", "orderBlocks("),
     ("what happens 5 days later, show the hit rate", "eventStats", "eventStats("),
     ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
     ("a polyline through the swing points", "polyline", "bar.polyline("),
@@ -141,3 +143,64 @@ def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
             assert isinstance(getattr(rules, gate["replaces"]), str)
         if gate.get("example"):
             assert gate["example"] in progs, key
+
+
+@pytest.mark.parametrize("ask", [
+    "plot how far the close is below its highest close ever, the drawdown, in a pane",       # no backtest in it
+    "mark days that make a higher high and a lower low than the day before",                 # a bar pattern, no swing
+    "colour the bar when today's low is a lower low than yesterday's",
+])
+def test_a_word_shared_with_a_tool_does_not_name_it(ask):
+    """(2026-12-16, first 100-idea run of the gate) 'drawdown' offered the backtest tool and 'higher high' the swing
+    helper, in place of the retrieved programs, to asks that were neither."""
+    assert js.gated_tools(ask) == []
+
+
+@pytest.mark.parametrize("long, kept", [
+    ("Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+     "Smart money concepts: bullish break of structure / change of character"),
+    ("Up day vs down day: teal when the close is above the previous close, red when below it",
+     "Up day vs down day: teal when the close is above the previous close"),
+    ("Institutional ownership as a share of the float with its quarter-over-quarter change drawn underneath it",
+     "Institutional ownership as a share of the float with its quarter-over-quarter"),
+])
+def test_a_choice_too_long_ends_on_a_whole_clause_or_word(long, kept):
+    out = js.fit_choice(long)
+    assert out == kept and len(out) <= js.dconv.CHOICE_MAX_CHARS
+
+
+def test_a_choice_that_fits_is_left_alone_and_one_word_is_still_bounded():
+    assert js.fit_choice("  Anchored VWAP from the 52-week low,  plus a 21-day EMA ") == "Anchored VWAP from the 52-week low, plus a 21-day EMA"
+    assert len(js.fit_choice("x" * 200)) == js.dconv.CHOICE_MAX_CHARS
+
+
+def test_the_question_a_member_sees_carries_no_cut_word():
+    answer = {"questions": [{"id": "which", "text": "Which reading should I draw?", "choices": [
+        "Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]}]}
+    out = js.clarify_answer(answer, "Which one?", "c", 0)
+    assert out is not None
+    assert out["envelope"]["questions"][0]["choices"] == [
+        "Smart money concepts: bullish break of structure / change of character",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]
+
+
+def test_an_emptiness_guard_beside_a_removal_is_not_a_cap_of_zero_drawings():
+    """(2026-12-16, capability K022) `while (lb.length > keep - 1 && lb.length > 0) bar.remove(lb.shift())`: the reply was
+    given "It keeps only the newest 0 drawings on the chart"."""
+    src = ("indicator({ inputs: { keep: { type: 'int', default: 50 } }, outputs: {}, compute(bar) { const I = bar.input, st = bar.state\n"
+           "  while (st.lb.length > I.keep - 1 && st.lb.length > 0) bar.remove(st.lb.shift())\n  return {} } })")
+    assert js.drawing_cap_of(src) is None
+    assert js.with_drawing_cap_note("Fifty swings.", src) == "Fifty swings."
+    capped = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.labels.length > 30) bar.remove(s.labels.shift()); return {} } })"
+    assert js.drawing_cap_of(capped) == (30, "labels")                    # control: a real cap is still read
+
+
+@pytest.mark.parametrize("ask,told", [
+    ("Keltner channel with ATR bands", False), ("donchian channels 20", False),
+    ("a regression channel with a fill", True), ("keltner channel and a trend line", True)])
+def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told):
+    """(2026-12-16) "keltner channel" is no line fill. Said with an `unless` field, never a lookbehind: this JSON ships in
+    the app bundle, where a string-built lookbehind is pinned (`agentNoLookbehindStrings.test.js`)."""
+    assert ("linefill" in js.gated_tools(ask)) is told
+    assert not any("(?<" in str(g.get("when")) + str(g.get("unless") or "") for g in js._helper_doc()["gated"].values())
