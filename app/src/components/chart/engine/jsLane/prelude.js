@@ -1334,15 +1334,16 @@ var __lib = (function () {
   // the pivot rule both helpers read: the bar j whose high (low) is above (below) the 'left' bars before it and the 'right'
   // bars after it, an equal earlier bar allowed; null when it is not one or its window is not all there
   function swingAt(j, up, left, right) {
-    var src = up ? "high" : "low", v = __at(src, j);
-    if (v === null || j - left < 0) return null;
-    for (var k = j - left; k <= j + right; k++) {
-      if (k === j) continue;
-      var w = __at(src, k);
-      if (w === null) { if (k < j) continue; return null; }
-      if (!((up ? v > w : v < w) || (k < j && v === w))) return null;
+    var src = up ? "high" : "low", own = __at(src, j);
+    if (own === null || j - left < 0) return null;
+    for (var q = j - left; q <= j + right; q++) {
+      if (q === j) continue;
+      var x = __at(src, q);
+      if (x === null) { if (q < j) continue; return null; }
+      var beyond = up ? own > x : own < x;
+      if (!(beyond || (q < j && own === x))) return null;
     }
-    return v;
+    return own;
   }
   // ── MARKET STRUCTURE: the latest confirmed swing high and low (each known 'right' bars after it); a CLOSE beyond one breaks
   // it, once: in the trend's direction a break of structure (bos), against it a change of character (choch, the trend
