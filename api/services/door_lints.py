@@ -219,15 +219,20 @@ def inert_settings(lane: str, source: Any) -> List[str]:
             # (`const { x, y } = bar.input`) all read it. ⭐⭐ (2026-12-12, canary A2m: 3 of 8 runs of two ideas) the alias is
             # any name in the declaration, not only its first: `const s = bar.state, i = bar.input` was read as no alias,
             # and members were told settings their build uses "change nothing on the chart"
-            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(\w+)\s*=\s*bar\s*\.\s*input\b(?!\s*[.\[])", rest)
+            # ⭐⭐ (2026-12-16, set d picture-D002 / D003 / D006: 4 of 416 live builds) THE BAR IS WHATEVER compute NAMES IT. A
+            # short program written `compute(b){const I=b.input ... I.len` was read as no alias, its repair turn was spent
+            # on a setting that works, and the member was told it "does nothing when changed".
+            named = re.search(r"\bcompute\s*(?::\s*(?:function\s*)?)?\(\s*([A-Za-z_$][\w$]*)", rest)
+            bar = r"(?:bar|" + re.escape(named.group(1)) + ")" if named else "bar"
+            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(\w+)\s*=\s*" + bar + r"\s*\.\s*input\b(?!\s*[.\[])", rest)
             unpacked = set()
-            for m in re.finditer(r"\{([^{}]*)\}\s*=\s*bar\s*\.\s*input\b", rest):
+            for m in re.finditer(r"\{([^{}]*)\}\s*=\s*" + bar + r"\s*\.\s*input\b", rest):
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
             # (2026-12-11, lane U) a guide line drawn AT a setting (`price: 'hi'` on an hline) reads it: the chart moves it
             unpacked |= set(re.findall(r"\bprice\s*:\s*['\"](\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
             if (re.search(rf"\b(?:{own})\s*\[\s*[^'\"\s]", rest)
-                    or re.search(rf"[(,]\s*(?:bar\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:bar\s*\.\s*)?(?:{own})\b",
+                    or re.search(rf"[(,]\s*(?:{bar}\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:{bar}\s*\.\s*)?(?:{own})\b",
                                  re.sub(r"\bcompute\s*\([^)]*\)", "", rest))):
                 return []                              # read by a computed key, or handed on whole: cannot tell, nothing said
             return [n for n in names if n not in unpacked and not re.search(

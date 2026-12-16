@@ -162,3 +162,16 @@ def test_THE_LINT_a_hardcoded_length_is_found_and_said_with_its_call():
     settled = src.replace("bar.ta.rsi('close', 14)", "bar.ta.rsi('close', bar.input.len)").replace("bar.ta.atr(10)", "bar.ta.atr(bar.input.len)")
     assert door_lints.hardcoded_lengths("js", settled) == []                   # CONTROL: lengths that are settings
     assert door_lints.hardcoded_lengths("pine", src) == []                     # CONTROL: the JavaScript lane only
+
+
+def test_the_bar_is_whatever_compute_names_it():
+    """(2026-12-16, set d picture-D002 / D003) `compute(b){const I=b.input ... I.len}`: the alias reads the setting."""
+    short = ("indicator({name:'x',inputs:{len:{type:'int',default:50}},outputs:{e:{type:'line'}},"
+             "compute(b){const I=b.input,n=I.len;return{e:b.ta.sma('close',n)}}})")
+    assert door_lints.inert_settings("js", short) == []
+    unpacked = short.replace("const I=b.input,n=I.len;", "const {len:n}=b.input;")
+    assert door_lints.inert_settings("js", unpacked) == []
+    dead = short.replace("const I=b.input,n=I.len;", "const n=20;")                    # CONTROL: still found
+    assert door_lints.inert_settings("js", dead) == ["len"]
+    other = short.replace("const I=b.input,n=I.len;", "const I=q.input,n=20;")         # CONTROL: another object's .input is no alias
+    assert door_lints.inert_settings("js", other) == ["len"]
