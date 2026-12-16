@@ -199,7 +199,10 @@ def gated_tools(named: Optional[str]) -> List[str]:
     if not tool_gate_on() or not isinstance(named, str):
         return []
     low = named.lower()
-    return [key for key, g in (_helper_doc().get("gated") or {}).items() if re.search(g["when"], low)]
+    # (`unless`: words taken out before the trigger is read, "keltner channel" is no line fill; a lookbehind in this
+    # JSON would ship in the app bundle, where `agentNoLookbehindStrings.test.js` pins every one)
+    return [key for key, g in (_helper_doc().get("gated") or {}).items()
+            if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
 
 
 def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:

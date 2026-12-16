@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import conftest  # noqa: E402,F401 -- the census and the tripwire, before any api.* import (every *_DB_PATH -> a sandbox)
 from api.services.chart_iq.engine.uct_candles import candle_catalog as cat  # noqa: E402
 from api.services.chart_iq.engine.uct_candles import candles  # noqa: E402
 

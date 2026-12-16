@@ -194,3 +194,13 @@ def test_an_emptiness_guard_beside_a_removal_is_not_a_cap_of_zero_drawings():
     assert js.with_drawing_cap_note("Fifty swings.", src) == "Fifty swings."
     capped = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.labels.length > 30) bar.remove(s.labels.shift()); return {} } })"
     assert js.drawing_cap_of(capped) == (30, "labels")                    # control: a real cap is still read
+
+
+@pytest.mark.parametrize("ask,told", [
+    ("Keltner channel with ATR bands", False), ("donchian channels 20", False),
+    ("a regression channel with a fill", True), ("keltner channel and a trend line", True)])
+def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told):
+    """(2026-12-16) "keltner channel" is no line fill. Said with an `unless` field, never a lookbehind: this JSON ships in
+    the app bundle, where a string-built lookbehind is pinned (`agentNoLookbehindStrings.test.js`)."""
+    assert ("linefill" in js.gated_tools(ask)) is told
+    assert not any("(?<" in str(g.get("when")) + str(g.get("unless") or "") for g in js._helper_doc()["gated"].values())
