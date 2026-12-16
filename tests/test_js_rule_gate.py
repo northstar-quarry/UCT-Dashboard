@@ -181,3 +181,14 @@ def test_the_question_a_member_sees_carries_no_cut_word():
     assert out["envelope"]["questions"][0]["choices"] == [
         "Smart money concepts: bullish break of structure / change of character",
         "Accumulation days: an up close on volume at least 1.5x its 50-day average"]
+
+
+def test_an_emptiness_guard_beside_a_removal_is_not_a_cap_of_zero_drawings():
+    """(2026-12-16, capability K022) `while (lb.length > keep - 1 && lb.length > 0) bar.remove(lb.shift())`: the reply was
+    given "It keeps only the newest 0 drawings on the chart"."""
+    src = ("indicator({ inputs: { keep: { type: 'int', default: 50 } }, outputs: {}, compute(bar) { const I = bar.input, st = bar.state\n"
+           "  while (st.lb.length > I.keep - 1 && st.lb.length > 0) bar.remove(st.lb.shift())\n  return {} } })")
+    assert js.drawing_cap_of(src) is None
+    assert js.with_drawing_cap_note("Fifty swings.", src) == "Fifty swings."
+    capped = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.labels.length > 30) bar.remove(s.labels.shift()); return {} } })"
+    assert js.drawing_cap_of(capped) == (30, "labels")                    # control: a real cap is still read

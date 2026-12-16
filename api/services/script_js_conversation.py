@@ -503,7 +503,9 @@ def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]
     try:
         code = _code_views(source)[1] if isinstance(source, str) else ""
         for m in _CAP_TEST.finditer(code):
-            if _REMOVAL.search(code[m.end():m.end() + 160]):
+            # (2026-12-16, capability K022: "It keeps only the newest 0 drawings") `length > 0` asks whether anything is
+            # held, never how many are kept
+            if int(m.group(2)) and _REMOVAL.search(code[m.end():m.end() + 160]):
                 return int(m.group(2)), _cap_noun(m.group(1) or ""), None
         for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
