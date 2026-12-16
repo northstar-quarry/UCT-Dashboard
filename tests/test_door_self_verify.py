@@ -499,3 +499,24 @@ def test_a_results_table_over_a_capped_run_is_pointed_to_and_its_numbers_are_not
     assert all(reply_claims.DOOR_LINE.search(x.strip()) for x in reply_voice.sentences(capped))
     whole = dsv.verified_line({"sym": "A", "tf": "D", "bars": 700, "events": [], "results": rows})
     assert whole == "On the last 700 daily bars, the table reads Trades 29, Win rate 34.8% and Profit factor 1.76."
+
+
+def test_a_drawing_only_build_whose_newest_drawing_is_off_the_first_view_says_where_it_is():
+    """(2026-12-16, capability J001) labels by a rule that rarely fires: none in the months first shown, and no word of it."""
+    from api.services import reply_claims, script_server_lane as ssl
+    assert ssl.newest_placed([{"kind": "label", "props": {"x": 40, "y": 1}}, {"kind": "box", "props": {"left": 10, "right": 90}},
+                              {"kind": "table", "props": {}}]) == {"kind": "box", "x": 90}
+    assert ssl.newest_placed([{"kind": "line", "props": {"x1": 3, "x2": 9, "extend": "right"}}]) == {"kind": "line", "x": None}
+    assert ssl.newest_placed([{"kind": "table", "props": {}}]) is None
+    import datetime as dt
+    bars = [{"t": int((dt.date(2024, 1, 1) + dt.timedelta(days=i)).strftime("%Y%m%d"))} for i in range(400)]
+    far = dsv.drawn_fact({"newest": {"kind": "label", "x": 100}}, bars)
+    assert far == {"word": "label", "last": "10 Apr 2024", "back": 299}
+    said = dsv.verified_line({"sym": "A", "tf": "D", "bars": 400, "events": [], "drawn": far})
+    assert said == "On the last 400 daily bars, the newest label it drew is on 10 Apr 2024; scroll back on the chart to see it."
+    assert reply_claims.DOOR_LINE.search(said)
+    near = dsv.drawn_fact({"newest": {"kind": "label", "x": 390}}, bars)
+    assert dsv.verified_line({"sym": "A", "tf": "D", "bars": 400, "events": [], "drawn": near}) is None      # on screen: nothing to say
+    assert dsv.drawn_fact({"newest": {"kind": "line", "x": None}}, bars) is None
+    # a drawing placed ahead of the last bar is on the newest bar for this purpose
+    assert dsv.drawn_fact({"newest": {"kind": "box", "x": 430}}, bars)["back"] == 0

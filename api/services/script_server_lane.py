@@ -389,6 +389,27 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     return list(out.values())
 
 
+def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
+    """⭐ (2026-12-16) Where the run's drawings reach furthest right: ``{"kind", "x"}``, the label, box or line whose own
+    right-most point is the newest (a table has no bar). ``x`` None when one of them is carried on to the right
+    (``extend``), which is then on screen whatever its bar. None when nothing is placed on a bar. Never raises."""
+    try:
+        best: Optional[Dict[str, Any]] = None
+        for d in drawings or []:
+            props = d.get("props") if isinstance(d, dict) else None
+            if not isinstance(props, dict) or d.get("kind") not in ("label", "box", "line"):
+                continue
+            if props.get("extend") in ("right", "both"):
+                return {"kind": str(d.get("kind")), "x": None}
+            xs = [props.get(k) for k in ("x", "left", "right", "x1", "x2")]
+            xs = [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool)]
+            if xs and (best is None or max(xs) > best["x"]):
+                best = {"kind": str(d.get("kind")), "x": int(max(xs))}
+        return best
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
         raw_drawings: bool = False) -> Dict[str, Any]:
@@ -488,6 +509,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
+                         "newest": newest_placed(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

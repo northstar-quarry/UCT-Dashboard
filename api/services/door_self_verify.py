@@ -1622,6 +1622,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
             out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + see + ".")
+        elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
+            # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
+            drawn, first = facts["drawn"], FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
+            if first and drawn.get("back", 0) >= first:
+                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the newest {drawn['word']} it drew is on "
+                           f"{drawn['last']}; scroll back on the chart to see it.")
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
@@ -2057,6 +2063,25 @@ RESULT_ROWS_SAID = 6
 RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
 
 
+def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-16, capability J001: hammers labelled by the catalogue's trend rule, none in the months first shown, and
+    the reply said nothing of where they are, so the chart read as empty) WHERE THE NEWEST DRAWING IS: ``{"word", "last",
+    "back"}`` for the label, box or line placed furthest right (`script_server_lane.newest_placed`). None when the run
+    placed none on a bar, or one is carried on to the right. Never raises."""
+    try:
+        at = drawings.get("newest") if isinstance(drawings, Mapping) else None
+        if not isinstance(at, Mapping) or not isinstance(at.get("x"), int) or not bars:
+            return None
+        x = min(at["x"], len(bars) - 1)
+        on, newest = bar_date(bars[x].get("t")), bar_date(bars[-1].get("t"))
+        if not on:
+            return None
+        last = _day(on) + (f" {on.year}" if newest and on.year != newest.year else "")
+        return {"word": str(at.get("kind") or "drawing"), "last": last, "back": len(bars) - 1 - x}
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
 def result_rows(drawings: Any) -> List[List[str]]:
     """The rows of the run's first results table, ``[[label, value], ...]`` (`script_server_lane.table_reads`): [] unless
     at least two of its rows are results. Never raises."""
@@ -2316,7 +2341,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 prefix = None
         v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
-        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings"))}
+        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
+                   "drawn": drawn_fact(full.get("drawings"), rows)}
         v.record = run_record(meta, cols, full.get("drawings"))
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")):
@@ -2330,7 +2356,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
-                               "results": result_rows(full2.get("drawings"))}
+                               "results": result_rows(full2.get("drawings")),
+                               "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                 except ssl.ScriptRefused:
                     again = None
