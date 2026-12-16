@@ -1,6 +1,7 @@
 {
   "gated": {
-    "fvg": {"when": "fair.?value|\\bfvg|imbalance|order.?block|smart.?money|\\bsmc\\b|\\bict\\b", "example": "capability-structure", "say": "Fair value gaps (imbalances) come from bar.ta.fvg, which also keeps the open ones until price trades through them: never a hand-written three-bar test."},
+    "orderBlocks": {"when": "order.?blocks?|supply (and|&|/|or) ?demand|(supply|demand) (zones?|areas?|levels?)|breaker blocks?|smart.?money|\\bsmc\\b|\\bict\\b", "example": "capability-orderblocks", "say": "Order blocks and supply / demand zones come from bar.ta.orderBlocks, which finds the base bar before each break of a swing and keeps the open zones until a close goes through them: never hand-kept swing levels or a hand-picked candle."},
+    "fvg": {"when": "fair.?value|\\bfvg|imbalance|smart.?money|\\bsmc\\b|\\bict\\b", "example": "capability-structure", "say": "Fair value gaps (imbalances) come from bar.ta.fvg, which also keeps the open ones until price trades through them: never a hand-written three-bar test."},
     "structure": {"when": "structure|\\bbos\\b|choch|change of character|smart.?money|\\bsmc\\b|\\bict\\b", "example": "capability-structure", "say": "Breaks of structure and changes of character come from bar.ta.structure: never hand-kept swing levels."},
     "swings": {"when": "swing|zig.?zag|market structure|break of structure|\\bbos\\b|choch", "say": "Swing highs and lows come from bar.ta.swings (each known `right` bars after it forms): never a hand-written pivot scan."},
     "eventStats": {"when": "hit.?rate|forward returns?|how often|what happens|days? later|bars? later|expectancy|\\bedge\\b", "say": "What happens after an event (forward return, hit rate, how often) comes from bar.ta.eventStats(name, horizon): set the event with bar.set(name, condition) first, call it once per horizon. Never hand-kept sums of future returns."},
@@ -81,6 +82,7 @@
     ["kc(src, len = 20, mult = 2, useTR = true)", "{basis, upper, lower}", "Keltner channels (EMA basis, EMA of the true range)"],
     ["kcw(src, len = 20, mult = 2, useTR = true)", "number", "Keltner width over the basis, a ratio"],
     ["bbw(src, len = 20, mult = 2)", "number", "Bollinger width over the basis, in percent"],
+    ["orderBlocks(left = 5, right = left, keep = 10)", "{created, open: [{side, top, bottom, bar, touched}]}", "order blocks (demand / supply zones): the base bar before a close breaks a swing; created on this bar, and the open ones (no close through the far side), newest first"],
     ["fvg(minPct = 0, keep = 10)", "{created, open: [{side, top, bottom, bar, sizePct}]}", "fair value gaps: created on this bar, and the open ones (not yet traded through), newest first"],
     ["eventStats(event, horizon = 5)", "{count, avgPct, medianPct, winRate, bestPct, worstPct}", "what happens after an event: the return horizon bars later, over every past firing whose horizon has passed"],
     ["zscore(src, len)", "number", "deviations from the window's average (population)"],

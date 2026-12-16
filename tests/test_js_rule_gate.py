@@ -92,6 +92,8 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("backtest buying rsi dips with a stop and a target", "trade.enter", "bar.trade.enter("),
     ("mark breaks of structure and fair value gaps", "structure", "bar.ta.structure("),
     ("mark breaks of structure and fair value gaps", "fvg", "fvg("),
+    ("draw supply and demand zones as boxes", "orderBlocks", "orderBlocks("),
+    ("bullish and bearish order blocks", "orderBlocks", "orderBlocks("),
     ("what happens 5 days later, show the hit rate", "eventStats", "eventStats("),
     ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
     ("a polyline through the swing points", "polyline", "bar.polyline("),

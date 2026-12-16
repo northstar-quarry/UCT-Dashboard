@@ -69,6 +69,17 @@
    "source": "indicator({\n  name: 'Ichimoku cloud',\n  pane: 'price',\n  inputs: {\n    conv: { type: 'int', default: 9, min: 1, max: 100, label: 'Conversion length' },\n    base: { type: 'int', default: 26, min: 1, max: 200, label: 'Base length' },\n    spanB: { type: 'int', default: 52, min: 1, max: 400, label: 'Span B length' },\n    ahead: { type: 'int', default: 25, min: 1, max: 100, label: 'Cloud displacement' },\n    behind: { type: 'int', default: -25, min: -100, max: -1, label: 'Lagging displacement' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    conversion: { type: 'line', label: 'Conversion', color: '#2962ff', width: 1 },\n    baseLine: { type: 'line', label: 'Base', color: '#b71c1c', width: 1 },\n    a: { type: 'line', label: 'Span A', color: '#26a69a', width: 1, offset: 'ahead' },\n    b: { type: 'line', label: 'Span B', color: '#ef5350', width: 1, offset: 'ahead' },\n    cloud: { type: 'fill', between: ['a', 'b'], label: 'Cloud', color: '#26a69a22' },\n    lag: { type: 'line', label: 'Lagging', color: '#43a047', width: 1, offset: 'behind' },\n  },\n  compute(bar) {\n    const k = bar.ta.ichimoku(bar.input.conv, bar.input.base, bar.input.spanB)\n    return { conversion: k.conversion, baseLine: k.base, a: k.spanA, b: k.spanB, lag: k.lagging }\n  },\n})"
   },
   {
+   "id": "capability-orderblocks",
+   "category": "drawing_set",
+   "grade": "AUTHORED",
+   "asks": [
+    "draw order blocks as boxes",
+    "supply and demand zones that stay until price closes through them",
+    "show bullish and bearish order blocks and mark the tested ones"
+   ],
+   "source": "indicator({\n  name: 'Order blocks',\n  pane: 'price',\n  inputs: {\n    swing: { type: 'int', default: 5, min: 1, max: 50, label: 'Swing length' },\n    zones: { type: 'int', default: 6, min: 1, max: 50, label: 'Open zones drawn' },\n    bullCol: { type: 'color', default: '#26a69a', label: 'Demand colour' },\n    bearCol: { type: 'color', default: '#ef5350', label: 'Supply colour' },\n    bullFill: { type: 'color', default: '#26a69a33', label: 'Demand fill' },\n    bearFill: { type: 'color', default: '#ef535033', label: 'Supply fill' },\n  },\n  data: [],\n  symbols: [],\n  timeframes: [],\n  outputs: {\n    demand: { type: 'marker', label: 'New demand zone', position: 'below', shape: 'triangleUp', color: '#26a69a' },\n    supply: { type: 'marker', label: 'New supply zone', position: 'above', shape: 'triangleDown', color: '#ef5350' },\n  },\n  compute(bar) {\n    const ob = bar.ta.orderBlocks(bar.input.swing, bar.input.swing, bar.input.zones)\n    if (bar.index === bar.count - 1) {\n      ob.open.forEach((z, k) => bar.box('zone' + k, z.bar, z.top, bar.index, z.bottom,\n        { bg: z.side === 'bull' ? bar.input.bullFill : bar.input.bearFill, border: z.side === 'bull' ? bar.input.bullCol : bar.input.bearCol,\n          extend: 'right', text: z.touched ? 'tested' : '', textColor: '#d1d4dc' }))\n    }\n    const c = ob.created\n    return { demand: !!c && c.side === 'bull', supply: !!c && c.side === 'bear' }\n  },\n})\n"
+  },
+  {
    "id": "capability-structure",
    "category": "drawing_set",
    "grade": "AUTHORED",

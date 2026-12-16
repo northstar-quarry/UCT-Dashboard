@@ -62,3 +62,44 @@ describe('market structure: breaks of structure and changes of character', () =>
     expect(col(r, 'br')).toEqual([null, null, null, 12, 9, null, null, 7])
   })
 })
+
+// ⭐⭐ (2026-12-16, JS capability: market structure) bar.ta.orderBlocks: exact on hand-built bars
+describe('order blocks (supply and demand zones)', () => {
+  const ohlc = (rows) => rows.map(([o, h, l, c], i) => ({ t: 1700000000 + i * 86400, o, h, l, c, v: 1000 }))
+  // 1: a swing high at 13. 4: a close of 14 breaks it; the lowest low between them is bar 3 (7 to 10): a bullish block.
+  // 6: a low of 9.5 trades back into it (tested). 7: a close of 6.5 goes through its bottom (gone) and breaks the swing
+  // low of bar 3; the highest high between them is bar 5 (12 to 15): a bearish block.
+  const BARS = ohlc([[10, 11, 9, 10], [10, 13, 10, 12], [12, 12, 8, 9], [9, 10, 7, 8], [8, 14.5, 8, 14],
+    [14, 15, 12, 13], [13, 13.5, 9.5, 11], [11, 11, 6, 6.5]])
+  const SRC = `indicator({ pane: 'price', outputs: { side: { type: 'value' }, top: { type: 'value' }, bot: { type: 'value' }, at: { type: 'value' }, open: { type: 'value' }, tested: { type: 'value' } },
+    compute(bar) { const g = bar.ta.orderBlocks(1, 1, 10), c = g.created
+      return { side: c ? (c.side === 'bull' ? 1 : -1) : 0, top: c ? c.top : null, bot: c ? c.bottom : null, at: c ? c.bar : null,
+        open: g.open.length, tested: g.open.length && g.open[0].touched ? 1 : 0 } } })`
+  it('⭐ each block on the bar its swing breaks, its zone, tested when traded into, gone on a close through', () => {
+    const r = runScript(Q, SRC, { bars: BARS })
+    expect(col(r, 'side')).toEqual([0, 0, 0, 0, 1, 0, 0, -1])
+    expect([col(r, 'top')[4], col(r, 'bot')[4], col(r, 'at')[4]]).toEqual([10, 7, 3])
+    expect([col(r, 'top')[7], col(r, 'bot')[7], col(r, 'at')[7]]).toEqual([15, 12, 5])
+    expect(col(r, 'open')).toEqual([0, 0, 0, 0, 1, 1, 1, 1])
+    expect(col(r, 'tested')).toEqual([0, 0, 0, 0, 0, 0, 1, 0])
+  })
+  it('never looks ahead: every bar\'s answer is the same on a history cut at that bar', () => {
+    const full = runScript(Q, SRC, { bars: BARS })
+    for (const n of [5, 6, 7]) {
+      const cut = runScript(Q, SRC, { bars: BARS.slice(0, n) })
+      for (const k of ['side', 'open', 'tested']) expect(col(cut, k)).toEqual(col(full, k).slice(0, n))
+    }
+  })
+  it('CONTROL: keep caps the open list, and a break is of a swing that the same rule as bar.ta.structure reads', () => {
+    function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 } }
+    const r0 = rng(7); let c = 100
+    const LONG = Array.from({ length: 400 }, (_, i) => { const o = c; c = o * (1 + (r0() - 0.5) * 0.04); return { t: 1700000000 + i * 86400, o, h: Math.max(o, c) * (1 + r0() * 0.01), l: Math.min(o, c) * (1 - r0() * 0.01), c, v: 1000 } })
+    const S2 = `indicator({ pane: 'price', outputs: { made: { type: 'value' }, broke: { type: 'value' }, open: { type: 'value' } },
+      compute(bar) { const g = bar.ta.orderBlocks(4, 3, 2), s = bar.ta.structure(4, 3)
+        return { made: g.created ? 1 : 0, broke: s.broke !== null ? 1 : 0, open: g.open.length } } })`
+    const r = runScript(Q, S2, { bars: LONG })
+    expect(col(r, 'made')).toEqual(col(r, 'broke'))
+    expect(col(r, 'made').filter(Boolean).length).toBeGreaterThan(5)
+    expect(Math.max(...col(r, 'open'))).toBe(2)
+  })
+})
