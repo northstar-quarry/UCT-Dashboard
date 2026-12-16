@@ -145,3 +145,16 @@ def test_A_TABLES_FIGURES_ARE_NO_PEER_LINES_AND_A_TITLE_GROWS_BY_TWO_PARTS_AT_MO
     assert rc.synced_title_js(prior, "Daily move buckets", lines3, "Daily move buckets")[1] == "Daily move buckets"
     one = head + ", e: { type: 'line', label: '50 SMA' }" + tail            # CONTROL: one drawn peer is still appended
     assert rc.synced_title_js(prior, "Daily move buckets", one, "Daily move buckets")[1] == "Daily move buckets + 50 SMA"
+
+
+# ⭐ (2026-12-15, failure map class 13: "% days beating + midLine") a guide, or an output with no label, never grows the title
+def test_a_guide_or_an_unlabelled_output_never_grows_the_title():
+    base = ("indicator({ name: '% days beating', pane: 'own', inputs: {}, outputs: {\n"
+            "  pct: { type: 'line', label: '% days beating' } }, compute(bar) { return { pct: 50 } } })")
+    guide = base.replace("label: '% days beating' }", "label: '% days beating' },\n  midLine: { type: 'hline', price: 50 }")
+    src, name = rc.synced_title_js(base, "% days beating", guide, "% days beating")
+    assert name == "% days beating" and "name: '% days beating'" in src
+    bare = base.replace("label: '% days beating' }", "label: '% days beating' },\n  avg: { type: 'line' }")
+    assert rc.synced_title_js(base, "% days beating", bare, "% days beating")[1] == "% days beating"
+    peer = base.replace("label: '% days beating' }", "label: '% days beating' },\n  avg: { type: 'line', label: '20-day average' }")
+    assert rc.synced_title_js(base, "% days beating", peer, "% days beating")[1] == "% days beating + 20-day average"  # CONTROL

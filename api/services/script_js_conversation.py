@@ -919,6 +919,63 @@ def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
         return []
 
 
+def _number_defaults(source: Any) -> Dict[str, float]:
+    """``{input key: its numeric default}`` read off the program's ``inputs`` (an int or float setting)."""
+    out: Dict[str, float] = {}
+    if not isinstance(source, str):
+        return out
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return out
+    body = _block(source, m.end() - 1)
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        if re.search(r"""\btype\s*:\s*['"](?:int|float)['"]""", inner):
+            d = re.search(r"\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\b", inner)
+            if d:
+                out[e.group(1)] = float(d.group(1))
+    return out
+
+
+def _names_in(source: str) -> List[str]:
+    """The names a member reads: the indicator's name and every label (an output's, a setting's)."""
+    return [m.group(2) for m in re.finditer(r"""\b(?:name|label)\s*:\s*(['"`])((?:(?!\1).){1,80})\1""", source)]
+
+
+def stale_names(prior_source: Any, source: Any) -> List[str]:
+    """⭐⭐ (2026-12-15, failure map class 17 STALE_OR_MISLEADING_NAME: "the indicator name stays 'RSI-2' after the switch to RSI
+    3", "'7% gap-up'") A NAME THAT STILL SAYS THE NUMBER AN EDIT CHANGED: a setting whose default moved from a to b while a
+    name or label still holds a as a whole number (and not b), as ``"`RSI-2` (now 3)"``. [] when nothing changed. Never
+    raises."""
+    try:
+        if not isinstance(prior_source, str) or not isinstance(source, str):
+            return []
+        before, now = _number_defaults(prior_source), _number_defaults(source)
+        moved = {(a, now[k]) for k, a in before.items() if k in now and now[k] != a}
+        out: List[str] = []
+        for name in _names_in(source):
+            for a, b in moved:
+                fa, fb = f"{a:g}", f"{b:g}"
+                held = re.search(r"(?<![\d.])" + re.escape(fa) + r"(?![\d.])", name)
+                if held and not re.search(r"(?<![\d.])" + re.escape(fb) + r"(?![\d.])", name):
+                    item = f"`{name}` (now {fb})"
+                    if item not in out:
+                        out.append(item)
+        return out
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def stale_names_note(stale: List[str]) -> str:
+    """The repair note for names that still say a number the edit changed."""
+    return (f"[js:edit-names] This edit changed a setting, but {', '.join(stale)} still name the old number. Rename them "
+            "without the number (the setting carries it) or with the new one, and change nothing else.")
+
+
 def lost_in_edit_note(lost: List[str]) -> str:
     """The repair note for an edit that took away parts the member never asked to lose."""
     return (f"[js:edit-kept] The member's words take nothing away, but this edit removed {', '.join(lost)}. Keep every "
@@ -1044,6 +1101,22 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
         if why:
             out.append({"start": start, "end": end, "sentence": sentence, "why": why})
     return out
+
+
+def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
+    """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
+    the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
+    word for word, it is taken out of this reply. Never raises."""
+    try:
+        if not advice or advice not in said:
+            return said
+        earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
+                   and isinstance(t.get("text"), str)]
+        if not any(advice in e for e in earlier):
+            return said
+        return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
+    except Exception:                                   # noqa: BLE001
+        return said
 
 
 def drawn_line(source: Any) -> str:
@@ -2040,6 +2113,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -2288,6 +2362,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if lost:
                     note = lost_in_edit_note(lost)
                     trace["js"]["edit_lost"] = lost
+                # ⭐⭐ (2026-12-15, failure map class 17) a name still saying the number the edit just changed
+                stale = [] if note else stale_names(prior.get("source"), source)
+                if stale:
+                    note = stale_names_note(stale)
+                    trace["js"]["stale_names"] = stale
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
