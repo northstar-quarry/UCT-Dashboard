@@ -93,7 +93,7 @@
 // no React, no LWC, no DOM, and crucially NO SOURCE GRAMMAR, which is the thing
 // `sourceStemOf` below refuses to import and says why. See its header for why one
 // naming rule is shared and the other is deliberately spelled twice.
-import { nameAtNumbers, withNumbers } from './numberSettings.js'
+import { nameAtNumbers, nameAtSettings, withNumbers } from './numberSettings.js'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
@@ -272,7 +272,7 @@ const legendName = (inst) => {
     : ((typeof d.name === 'string' && d.name) ? d.name : null)
 }
 
-function chipLabel(def, plot, inputs, displayName) {
+export function chipLabel(def, plot, inputs, displayName) {
   if (plot.legend && typeof plot.legend.label === 'string') return plot.legend.label
   // ⭐⭐ `meta.labelFrom: 'source'` — THE ONE DEFINITION WHOSE NAME IS NOT ITS OWN.
   // `dataSeries` plots whatever it is pointed at, so every instance of it would
@@ -311,7 +311,7 @@ function chipLabel(def, plot, inputs, displayName) {
   // ⭐ SLICE 2 — a user definition's `shortName` is the builder's 12-character
   // chip CUT of its name; the strip shows the whole name (CSS ellipsis + the full
   // name in the chip's title do any truncating, visually). Natives are untouched.
-  const name = nameAtNumbers(shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)), inputs)
+  const name = nameAtSettings(nameAtNumbers(shownIndicatorName(def, untruncatedLabel(def, (def.meta && def.meta.shortName) || def.id)), inputs), def, inputs)
   const params = (def.meta && def.meta.legendParams) || []
   if (!params.length) return name
   const declared = new Map((def.inputs || []).map(i => [i.key, i.default]))
