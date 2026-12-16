@@ -9,6 +9,7 @@ import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
 import { validateDefinition } from './defSchema'
 import { PLOT_PRECISION_CHOICES } from './presentation'
 import { chipValueText } from './readout'
+import { seriesOptionsForPlot } from './pool'
 import './jsLane/install.js'
 
 const ROOT = path.resolve(globalThis.process.cwd(), '..')
@@ -36,6 +37,8 @@ describe('a JavaScript output says how its number is shown', () => {
   it('a volume and a percent ride the chip', () => {
     const v = plotOf(", format: 'volume'")
     expect(v.plot.legend).toEqual({ compact: true })
+    expect(v.plot.valueFormat).toBe('volume')
+    expect(seriesOptionsForPlot(v.plot, {}).priceFormat.type).not.toBe(seriesOptionsForPlot(plotOf('').plot, {}).priceFormat?.type ?? 'price')
     expect(validateDefinition(v.def).errors || []).toEqual([])
     expect(chipValueText({ value: 41330000, decimals: 2, compact: true })).toBe('41.3M')
     const p = plotOf(", format: 'percent', decimals: 1")

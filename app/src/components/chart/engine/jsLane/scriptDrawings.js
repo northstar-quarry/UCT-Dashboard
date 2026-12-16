@@ -74,7 +74,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   const shownOf = (o) => {
     const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
       ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
-    return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}) } : {}
+    // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
+    return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}),
+      ...(o.format === 'volume' || o.format === 'percent' ? { valueFormat: o.format } : {}) } : {}
   }
   for (const [key, o] of outputs) {
     const from = [plots.length, paints.length]
