@@ -1428,6 +1428,135 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
+  // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
+  //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
+  //     -> double-top / double-bottom (confirmed by a close through the dip's price; gone on a close beyond the tops)
+  //   three highs, the middle 'tol' percent over both others, the others within 'tol' of each other
+  //     -> head-shoulders / inverse-head-shoulders (the neckline runs through the two swings between)
+  //   the last five swings, three on one line and two on the other, the two lines closing in on each other: a line is
+  //   flat when it moves less than tol / 2 percent over the pattern
+  //     -> ascending- / descending- / symmetrical-triangle, rising- / falling-wedge (confirmed by a close outside either
+  //        line; gone when the lines meet, or when a newer swing no longer fits)
+  // { confirmed: [the ones completing on this bar], forming: [at most one reversal and one triangle or wedge], last }
+  // a pattern: { kind, bias, status, dir, start, end, bar, target, neckline, upper, lower, points, lines }
+  function chartPatterns(left, right, tol) {
+    left = whole(left === undefined ? 5 : left, "chartPatterns", 1); right = whole(right === undefined ? left : right, "chartPatterns", 1);
+    tol = tol === undefined ? 3 : tol;
+    if (typeof tol !== "number" || !(tol > 0) || tol > 20) throw new Error("bar.ta.chartPatterns(left, right, tol): tol is a percent above 0 and up to 20, got " + JSON.stringify(tol));
+    function lineAt(a, b, x) { return a.price + (b.price - a.price) * (x - a.index) / (b.index - a.index); }
+    function pt(q) { return { index: q.index, price: q.price, isHigh: q.isHigh }; }
+    // the pattern as bar t reads it: its lines run to this bar
+    function snap(p, t) {
+      var o = { kind: p.kind, bias: p.bias, status: p.status, dir: p.dir, start: p.pts[0].index, end: p.pts[p.pts.length - 1].index,
+                bar: p.bar, target: p.target, neckline: null, upper: null, lower: null, points: p.pts.map(pt), lines: [] };
+      if (p.neck) {
+        o.neckline = lineAt(p.neck[0], p.neck[1], t);
+        o.lines.push({ x1: p.neck[0].index, y1: p.neck[0].price, x2: t, y2: o.neckline });
+      } else {
+        o.upper = lineAt(p.up[0], p.up[1], t); o.lower = lineAt(p.lo[0], p.lo[1], t);
+        o.lines.push({ x1: p.up[0].index, y1: p.up[0].price, x2: t, y2: o.upper }, { x1: p.lo[0].index, y1: p.lo[0].price, x2: t, y2: o.lower });
+      }
+      return o;
+    }
+    function clone(o) {
+      var c = {}; for (var k in o) c[k] = o[k];
+      c.points = o.points.map(pt); c.lines = o.lines.map(copy);
+      return c;
+    }
+    function reversal(sw) {
+      var n = sw.length, a, b, c, d, e;
+      if (n >= 5) {
+        a = sw[n - 5]; b = sw[n - 4]; c = sw[n - 3]; d = sw[n - 2]; e = sw[n - 1];
+        var hi = e.isHigh, sg = hi ? 1 : -1;
+        if (sg * (c.price - a.price) / c.price * 100 >= tol && sg * (c.price - e.price) / c.price * 100 >= tol
+            && Math.abs(a.price - e.price) / c.price * 100 <= tol) {
+          return { kind: hi ? "head-shoulders" : "inverse-head-shoulders", bias: hi ? "bearish" : "bullish", down: hi, pts: [a, b, c, d, e],
+                   neck: [b, d], inval: c.price, height: Math.abs(c.price - lineAt(b, d, c.index)) };
+        }
+      }
+      if (n >= 4) {
+        a = sw[n - 4]; b = sw[n - 3]; c = sw[n - 2]; d = sw[n - 1];
+        var top = d.isHigh, s2 = top ? 1 : -1, near = top ? Math.min(b.price, d.price) : Math.max(b.price, d.price);
+        var far = top ? Math.max(b.price, d.price) : Math.min(b.price, d.price);
+        if (Math.abs(d.price - b.price) / b.price * 100 <= tol && s2 * (near - c.price) / near * 100 >= tol && s2 * (c.price - a.price) > 0) {
+          return { kind: top ? "double-top" : "double-bottom", bias: top ? "bearish" : "bullish", down: top, pts: [b, c, d],
+                   neck: [c, { index: c.index + 1, price: c.price }], inval: far, height: Math.abs(far - c.price) };
+        }
+      }
+      return null;
+    }
+    // five swings in a row: three on one line (the middle one within tol / 2 percent of the line through the outer two) and
+    // two on the other. Four swings fit two lines always, and nearly any pullback then reads as a triangle.
+    function consolidation(sw) {
+      var n = sw.length; if (n < 5) return null;
+      var q = sw.slice(n - 5), three = [q[0], q[4]], two = [q[1], q[3]], flat = tol / 2;
+      if (Math.abs(q[2].price - lineAt(q[0], q[4], q[2].index)) / q[2].price * 100 > flat) return null;
+      var hs = q[0].isHigh ? three : two, ls = q[0].isHigh ? two : three;
+      var first = q[0].index, end = q[4].index, span = end - first, mid = (lineAt(hs[0], hs[1], end) + lineAt(ls[0], ls[1], end)) / 2;
+      if (span < 1 || !(mid > 0)) return null;
+      var w0 = lineAt(hs[0], hs[1], first) - lineAt(ls[0], ls[1], first), w1 = lineAt(hs[0], hs[1], end) - lineAt(ls[0], ls[1], end);
+      if (!(w1 > 0) || !(w1 < w0)) return null;                       // the two lines must be closing in, and not yet met
+      var du = (hs[1].price - hs[0].price) / (hs[1].index - hs[0].index) * span / mid * 100;
+      var dl = (ls[1].price - ls[0].price) / (ls[1].index - ls[0].index) * span / mid * 100;
+      var kind = null, bias = "neutral";
+      if (Math.abs(du) < flat && dl >= flat) { kind = "ascending-triangle"; bias = "bullish"; }
+      else if (Math.abs(dl) < flat && du <= -flat) { kind = "descending-triangle"; bias = "bearish"; }
+      else if (du <= -flat && dl >= flat) kind = "symmetrical-triangle";
+      else if (du >= flat && dl >= flat) { kind = "rising-wedge"; bias = "bearish"; }
+      else if (du <= -flat && dl <= -flat) { kind = "falling-wedge"; bias = "bullish"; }
+      if (kind === null) return null;
+      return { kind: kind, bias: bias, pts: q, up: hs, lo: ls, height: w0 };
+    }
+    function fresh(p) { p.status = "forming"; p.dir = null; p.bar = null; p.target = null; p.key = p.kind + "|" + p.pts[0].index; return p; }
+    var r = walk("__cpat|" + left + "|" + right + "|" + tol, __i, function () { return { sw: [], rev: null, con: null, last: null, doneRev: "", doneCon: "" }; }, function (st, t) {
+      var j = t - right, changed = false, done = [];
+      function add(isHigh, price) {
+        var s = st.sw, z = s.length ? s[s.length - 1] : null;
+        if (z && z.isHigh === isHigh) {                                // two highs running: the higher one is the swing
+          if (isHigh ? price > z.price : price < z.price) { s[s.length - 1] = { index: j, price: price, isHigh: isHigh }; return true; }
+          return false;
+        }
+        s.push({ index: j, price: price, isHigh: isHigh }); if (s.length > 8) s.shift();
+        return true;
+      }
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        var lastHigh = st.sw.length ? st.sw[st.sw.length - 1].isHigh : false;
+        // a bar that is both a swing high and a swing low: the one that alternates is taken first
+        if (lastHigh) { if (pl !== null && add(false, pl)) changed = true; if (ph !== null && add(true, ph)) changed = true; }
+        else { if (ph !== null && add(true, ph)) changed = true; if (pl !== null && add(false, pl)) changed = true; }
+      }
+      if (changed) {
+        var rv = reversal(st.sw);
+        if (rv && rv.kind + "|" + rv.pts[0].index !== st.doneRev) st.rev = fresh(rv);
+        var cn = consolidation(st.sw);
+        st.con = cn && cn.kind + "|" + cn.pts[0].index !== st.doneCon ? fresh(cn) : null;
+      }
+      var c = __at("close", t), p, nk;
+      if (c !== null && st.rev) {
+        p = st.rev; nk = lineAt(p.neck[0], p.neck[1], t);
+        var endR = p.pts[p.pts.length - 1].index;
+        if (p.down ? c < nk : c > nk) {
+          p.status = "confirmed"; p.dir = p.down ? "down" : "up"; p.bar = t; p.target = p.down ? nk - p.height : nk + p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneRev = p.key; st.rev = null;
+        } else if ((p.down ? c > p.inval : c < p.inval) || t - endR > Math.max(20, 2 * (endR - p.pts[0].index))) st.rev = null;
+      }
+      if (c !== null && st.con) {
+        p = st.con;
+        var u = lineAt(p.up[0], p.up[1], t), l = lineAt(p.lo[0], p.lo[1], t);
+        if (!(u > l)) st.con = null;                                   // the lines have met: nothing left to break out of
+        else if (c > u || c < l) {
+          p.status = "confirmed"; p.dir = c > u ? "up" : "down"; p.bar = t; p.target = c > u ? u + p.height : l - p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneCon = p.key; st.con = null;
+        }
+      }
+      var forming = []; if (st.rev) forming.push(snap(st.rev, t)); if (st.con) forming.push(snap(st.con, t));
+      return { confirmed: done, forming: forming, last: st.last };
+    });
+    if (!r) return { confirmed: [], forming: [], last: null };
+    return { confirmed: r.confirmed.map(clone), forming: r.forming.map(clone), last: r.last ? clone(r.last) : null };
+  }
   // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
   // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
   // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
@@ -1960,7 +2089,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },

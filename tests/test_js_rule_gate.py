@@ -100,6 +100,8 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("z-score of the close over 50 bars", "zscore", "zscore("),
     ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
     ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
+    ("mark double tops and head and shoulders when they confirm", "chartPatterns", "chartPatterns("),
+    ("show ascending triangles and falling wedges with the breakout marked", "chartPatterns", "chartPatterns("),
 ])
 def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
@@ -204,3 +206,13 @@ def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told
     the app bundle, where a string-built lookbehind is pinned (`agentNoLookbehindStrings.test.js`)."""
     assert ("linefill" in js.gated_tools(ask)) is told
     assert not any("(?<" in str(g.get("when")) + str(g.get("unless") or "") for g in js._helper_doc()["gated"].values())
+
+
+@pytest.mark.parametrize("ask", [
+    "connect the last two pivot highs and lows with trend lines and fill between them like a wedge",   # a drawing, no detection
+    "a triangle marker under every bar that closes above its 20-day high",
+    "candlestick patterns: mark hammers and engulfing candles",
+])
+def test_a_shape_word_alone_does_not_name_the_chart_pattern_helper(ask):
+    """(2026-12-16) 'wedge' and 'triangle' are also a way to draw and a marker's shape, and 'pattern' is a candle's."""
+    assert "chartPatterns" not in js.gated_tools(ask)
