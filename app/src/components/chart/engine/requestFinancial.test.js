@@ -299,6 +299,19 @@ describe('F1b — refused by name at the bind (both lanes ask `financialDecision
     expect(decide({ ...CTX, secondary: new Map([[FINANCIAL_KEY, none]]) })).toMatchObject({ code: R.FINANCIAL_NONE })
   })
 
+  // (2026-12-16) a fund has no filings, and its answer still holds the figures that come from elsewhere (yields, CPI,
+  // options series): "no company filings" refused every one of them
+  it('⭐ a symbol with no filings still reads a figure its answer holds; one it does not hold is the missing filing', () => {
+    const fund = { ...ENTRY, financial: { ...DOC, familyState: 'none', fields: { 'TOTAL_REVENUE:FQ': DOC.fields['TOTAL_REVENUE:FQ'] } } }
+    const ctx = { ...CTX, secondary: new Map([[FINANCIAL_KEY, fund]]) }
+    const held = decide(ctx)
+    expect(held.code).not.toBe(R.FINANCIAL_NONE)
+    expect(held.code).toBe(decide(CTX).code)                                   // as a company's own answer is read
+    expect(decide(ctx, 'plot(request.financial(syminfo.tickerid, "FREE_CASH_FLOW", "TTM"))')).toMatchObject({ code: R.FINANCIAL_NONE })
+    const stale = { ...ENTRY, financial: { ...DOC, familyState: 'none', fields: { 'TOTAL_REVENUE:FQ': { state: 'missing' } } } }
+    expect(decide({ ...CTX, secondary: new Map([[FINANCIAL_KEY, stale]]) })).toMatchObject({ code: R.FINANCIAL_NONE })
+  })
+
   it('runtime lane: a refreshed financial answer recomputes the run (its memo names the entry)', () => {
     const doc = { id: 'u_finmemo', meta: { runtimeHistory: 'listing' }, compute: { kind: 'runtime', fn: 'runtime:u_finmemo',
       outputs: { a: 0 }, source: pine(['plot(request.financial(syminfo.tickerid, "TOTAL_REVENUE", "TTM"))']) } }
