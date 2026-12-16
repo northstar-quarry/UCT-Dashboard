@@ -10,6 +10,7 @@ NEVER raises out of ``js_turn``.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -170,16 +171,49 @@ def earnings_helper_on() -> bool:
     return (os.environ.get(EARNINGS_HELPER_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
-def system_blocks() -> List[Dict[str, Any]]:
-    """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
+#: (2026-12-16, prompt diet) what THIS conversation names, for the gated build rules: the member's words, the turns so
+#: far, the working program and a refusal's words, and never UCT's own notes or the retrieved programs (their words
+#: would open every gate). Set by `_messages`; None (a caller that built no messages, a picture turn) opens every gate.
+_NAMED: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("js_rule_gate_named", default=None)
+
+
+def named_text(message: str, turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+               refused: Optional[Mapping[str, Any]] = None, picture: Any = None) -> Optional[str]:
+    """The conversation's own words the rule gates read; None for a picture turn (a picture can show anything)."""
+    if picture:
+        return None
+    parts: List[str] = [str(message or "")]
+    parts += [str(t.get("text") or "") for t in (turns or []) if isinstance(t, Mapping)]
+    if prior:
+        parts += [str(prior.get(k) or "") for k in ("name", "source", "problem")]
+    parts.append(str(kept or ""))
+    if refused:
+        parts += [str(refused.get("source") or "")] + [str(e) for e in (refused.get("errors") or [])]
+    return "\n".join(parts)
+
+
+def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block;
+    (2026-12-16, prompt diet) then, uncached, the niche build rules the conversation names (`door_build_rules.JS_GATES`;
+    every one of them when `named` is None)."""
     from api.services import capability_registry, data_catalogue, door_build_rules
+    gate = door_build_rules.rule_gate_on()
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + (door_build_rules.js_core_text() if gate else door_build_rules.text("js"))
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
-    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    extra = door_build_rules.js_gated_text(named) if gate else ""
+    if extra:
+        blocks.append({"type": "text", "text": extra})
+    return blocks
+
+
+def system_text() -> str:
+    """Everything the lane can be told, every gate open: what a test of "the lane holds this rule" reads."""
+    return "\n\n".join(b["text"] for b in system_blocks(None))
 
 
 _DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
@@ -1697,6 +1731,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
               picture: Optional[Mapping[str, str]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
+    _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
@@ -1730,7 +1765,7 @@ def _call_model(messages: List[dict]):
     from api.services.script_conversation import first_draft_noted
     messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
-    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
+    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(_NAMED.get()),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
                       **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
@@ -2143,7 +2178,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             extra_state["attempts"] += 1
             door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
             from api.services import definition_conversation as _dcn
-            request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
+            request = {"system": system_blocks(_NAMED.get()), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
                 call_started = time.monotonic()
                 try:

@@ -102,7 +102,7 @@ def test_THE_RECIPE_T042_the_newest_is_the_same_as_vwapanchor():
 
 def test_THE_RULE_T042_the_formula_lane_reads_its_own_recipe_and_the_script_lanes_do_not():
     assert rules.ANCHORED_SUM_FORMULA in dc.system_prompt()
-    for text in (sjs.system_blocks()[0]["text"], pine_lane.system_blocks()[0]["text"]):
+    for text in (sjs.system_text(), pine_lane.system_blocks()[0]["text"]):
         assert rules.ANCHORED_SUM_FORMULA not in text
     for words in ("valuewhenOccurrence(c, offset 1 of cum(p * volume), k)", "Build ONE output per anchor",
                   "never a condition that cannot be true (barssince(x, n) < 0)", "once it is known, R bars after it prints"):
@@ -152,7 +152,7 @@ def test_THE_RULE_T257_a_new_named_build_with_a_default_is_built_not_asked():
 
 @pytest.mark.parametrize("lane", ["formula", "js", "pine"])
 def test_THE_RULE_T242_every_lane_is_told_what_a_max_keeps_and_that_a_restart_re_seeds(lane):
-    text = {"formula": dc.system_prompt, "js": lambda: sjs.system_blocks()[0]["text"],
+    text = {"formula": dc.system_prompt, "js": lambda: sjs.system_text(),
             "pine": lambda: pine_lane.system_blocks()[0]["text"]}[lane]()
     assert rules.STOP_RESTART_RULE in text
 
@@ -169,7 +169,7 @@ def test_AGREES_T242_the_restart_rule_is_the_formula_gates_own_reading():
 
 @pytest.mark.parametrize("lane", ["formula", "js", "pine"])
 def test_THE_RULE_UNCOLOURED_every_lane_reads_it_once(lane):
-    text = {"formula": dc.system_prompt, "js": lambda: sjs.system_blocks()[0]["text"],
+    text = {"formula": dc.system_prompt, "js": lambda: sjs.system_text(),
             "pine": lambda: pine_lane.system_blocks()[0]["text"]}[lane]()
     assert text.count(rules.UNCOLOURED_STATE_RULE) == 1
 

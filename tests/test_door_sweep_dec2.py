@@ -279,7 +279,7 @@ def test_THE_RULE_ORB_every_lane_starts_the_session_at_0930_unless_premarket_is_
     assert "09:30" in said and "premarket" in said and spelled in said and never in said
     assert said in rules.text(lane)
     prompt = {"formula": lambda: dc.system_prompt(), "script": lambda: sc.system_blocks()[0]["text"],
-              "js": lambda: sjs.system_blocks()[0]["text"]}[lane]()
+              "js": lambda: sjs.system_text()}[lane]()
     assert said in prompt
 
 
