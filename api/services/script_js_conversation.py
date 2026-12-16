@@ -1103,6 +1103,22 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
+    """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
+    the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
+    word for word, it is taken out of this reply. Never raises."""
+    try:
+        if not advice or advice not in said:
+            return said
+        earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
+                   and isinstance(t.get("text"), str)]
+        if not any(advice in e for e in earlier):
+            return said
+        return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
+    except Exception:                                   # noqa: BLE001
+        return said
+
+
 def drawn_line(source: Any) -> str:
     """The door's one sentence of what a program draws, from its declared pane, outputs and drawing calls."""
     outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
@@ -2097,6 +2113,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
