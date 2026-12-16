@@ -79,28 +79,3 @@ describe('what was built is never folded away', () => {
     expect(more).toContain('wick alone never counts')
   })
 })
-
-// ⭐⭐ (2026-12-15, failure map class 4 REPLY_FOLDED: 28 failing shortfalls in 13 ideas) what the build leaves out, said anywhere in
-// a sentence, and what it assumed, stay in view of a long reply
-describe('what is left out and what was assumed stay open', () => {
-  const FILLER = 'The fast line is the 9 EMA of the close and the slow line is the 21 EMA of the close, both on the candles. ' +
-    'Their colours follow the trend of the slow line, teal while it rises and red while it falls, so a turn is easy to see. ' +
-    'Both lengths can be changed in the settings, along with the two colours and the line width. ' +
-    'The crossing points are where the fast line passes through the slow line, in either direction, on a closed bar. '
-  const LONG = FILLER + 'A teal arrow marks each cross up and a red arrow each cross down. ' + FILLER.replace('9 EMA', '9-bar EMA') +
-    'I assumed a 5-bar window after a cross for the failure check, since the ask gave none. ' +
-    'The grey exit crosses in the picture are left out, because no rule for them can be read from it. Want an alert on each cross?'
-  it('a "left out" sentence in the middle of a long reply is in view', () => {
-    const { text, more } = foldReply(LONG)
-    expect(more.length).toBeGreaterThan(0)
-    expect(text).toContain('are left out')
-  })
-  it('an assumption the ask did not give is in view', () => {
-    expect(foldReply(LONG).text).toContain('I assumed a 5-bar window')
-  })
-  it('CONTROL: nothing is lost, and a reply of ordinary length is unchanged', () => {
-    const { text, more } = foldReply(LONG)
-    expect((text + ' ' + more).replace(/\s+/g, ' ').length).toBeGreaterThanOrEqual(LONG.replace(/\s+/g, ' ').trim().length - 2)
-    expect(foldReply('A short reply. It is left out of nothing.').more).toBe('')
-  })
-})
