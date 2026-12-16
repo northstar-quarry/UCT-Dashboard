@@ -184,8 +184,8 @@ def helper_table() -> str:
 #: text it read before the tool existed, byte for byte. `DOOR_TOOL_GATE=off` hands no gated tool to anyone (the runtime
 #: keeps them, so a saved program still runs).
 TOOL_GATE_ENV = "DOOR_TOOL_GATE"
-TOOLS_HEAD = ("TOOLS FOR THIS REQUEST (the runtime attaches these as well as the helper table's; they exist even where "
-              "the capability list says otherwise). Use one where it does the job, in place of hand-written code:")
+TOOLS_HEAD = ("\n\nTOOLS FOR THIS REQUEST. The runtime attaches these as well as the helper table's (they exist even where "
+              "the capability list says otherwise), and this request is what they are for:")
 TOOLS_EXAMPLE_HEAD = "A proven program that uses them (a pattern for the tool, never the member's answer):"
 
 
@@ -210,7 +210,8 @@ def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
     doc = _helper_doc()
     gated = doc["gated"]
     rows = [row for key, row in _helper_rows(doc) if key in keys]
-    text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows)
+    said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
     wanted = [gated[k].get("example") for k in keys if gated[k].get("example")]
     if wanted:
         try:
@@ -267,10 +268,10 @@ def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
     blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
-    tools, stood_in = gated_tools_text(named)          # (2026-12-16) the tools this ask names, and the rules they replace
-    extra = door_build_rules.js_gated_text(named, without=stood_in) if gate else ""
-    if extra or tools:
-        blocks.append({"type": "text", "text": "\n\n".join(t for t in (extra, tools) if t)})
+    # (2026-12-16) the tools this ask names ride beside the request itself (`_messages`); here, the rules they replace
+    extra = door_build_rules.js_gated_text(named, without=gated_tools_text(named)[1]) if gate else ""
+    if extra:
+        blocks.append({"type": "text", "text": extra})
     return blocks
 
 
@@ -1799,8 +1800,13 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
-    if not prior and code_paste.kind_of(message) != code_paste.PINE:
+    # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
+    # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
+    # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
+    tools = gated_tools_text(_NAMED.get())[0]
+    if not prior and code_paste.kind_of(message) != code_paste.PINE and not tools:
         out[0]["content"] += js_examples.facts(message)
+    out[0]["content"] += tools
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                    picture=bool(picture))   # (diag fc76b4b A, 262168a)
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed

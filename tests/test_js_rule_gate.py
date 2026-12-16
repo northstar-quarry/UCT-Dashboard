@@ -99,22 +99,31 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
     ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
 ])
-def test_a_named_tool_is_handed_over_with_its_row_and_one_program(monkeypatch, ask, key, shown):
+def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
     assert key in js.gated_tools(ask)
-    blocks = js.system_blocks(ask)
-    assert blocks[0]["text"] == js.system_blocks(PLAIN)[0]["text"]              # the cached text is the plain ask's
-    assert js.TOOLS_HEAD in blocks[1]["text"] and shown in blocks[1]["text"]
-    assert blocks[1]["text"].count("```js") <= 1                                 # one program at most
+    said = js._messages(ask, None, None)[0]["content"]
+    assert js.TOOLS_HEAD in said and shown in said and said.count("```js") <= 1  # one program at most
+    assert js.system_blocks(js._NAMED.get())[0]["text"] == js.system_blocks(PLAIN)[0]["text"]   # the cached text is the plain ask's
+    assert all(js.TOOLS_HEAD not in b["text"] for b in js.system_blocks(js._NAMED.get()))
+    from api.services import js_examples
+    assert js_examples.facts(ask) == "" or js_examples.facts(ask) not in said    # never beside the hand-written programs
+
+
+def test_a_plain_ask_is_told_what_it_was_told_before():
+    from api.services import js_examples
+    said = js._messages(PLAIN, None, None)[0]["content"]
+    assert js.TOOLS_HEAD not in said and js_examples.facts(PLAIN) in said
 
 
 def test_a_helper_stands_in_for_its_hand_written_recipe(monkeypatch):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
-    for ask, rule in (("parabolic sar dots", rules.PARABOLIC_SAR_RULE), ("an ichimoku cloud", rules.ICHIMOKU_RULE)):
-        extra = js.system_blocks(ask)[1]["text"]
-        assert rule not in extra and "bar.ta" not in rule[:0] and ("sar(" in extra or "ichimoku(" in extra)
+    for ask, rule, helper in (("parabolic sar dots", rules.PARABOLIC_SAR_RULE, "sar("), ("an ichimoku cloud", rules.ICHIMOKU_RULE, "ichimoku(")):
+        said = js._messages(ask, None, None)[0]["content"]
+        assert helper in said and all(rule not in b["text"] for b in js.system_blocks(js._NAMED.get()))
         monkeypatch.setenv(js.TOOL_GATE_ENV, "off")                              # the tool withheld: the recipe is back
-        assert rule in js.system_blocks(ask)[1]["text"] and js.TOOLS_HEAD not in js.system_blocks(ask)[1]["text"]
+        said = js._messages(ask, None, None)[0]["content"]
+        assert js.TOOLS_HEAD not in said and rule in js.system_blocks(js._NAMED.get())[1]["text"]
         monkeypatch.delenv(js.TOOL_GATE_ENV)
 
 
