@@ -61,7 +61,8 @@ function __levelInput(price, inputs) {
 // ⭐⭐ (2026-12-13, path 69-99 M3) AN OUTPUT DRAWN SHIFTED (Pine's 'plot(x, offset = -26)', Ichimoku's lagging span):
 // 'offset: -26' draws each bar's value 26 bars back, 'offset: 'shift'' at a declared int setting's value. Where it is DRAWN,
 // never what it is: the column keeps each value on the bar that computed it ('plots[].displace' / 'displaceInput'). A
-// positive literal is the tree's 'x[N]': the column itself moves N bars later (nothing past the newest bar is drawn).
+// positive literal is the tree's 'x[N]': the column itself moves N bars later. (2026-12-16) What falls past the newest bar
+// is drawn by the drawing layer ('ahead:' paths, '__run').
 var __OFFSET_MAX = 500;
 var __OFFSET_TYPES = ["line", "step", "area", "histogram", "marker"];
 // (2026-12-14, set d drawing_set-D001) '-right' is that setting's value BACK: a pivot confirmed 'right' bars later is
