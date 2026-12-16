@@ -158,6 +158,8 @@ def helper_table() -> str:
     rows += [f"| `{sig}` | {ret} | {note} |" for sig, ret, note in doc["ta"]]
     rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]
              if earnings_helper_on() or not sig.startswith("earnings(")]
+    # (2026-12-15) the core drawing and trade tools, one compact row each (their docs are in the contract or nowhere)
+    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc.get("tools", [])]
     return "\n".join(rows)
 
 

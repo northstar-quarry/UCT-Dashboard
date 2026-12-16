@@ -85,7 +85,10 @@ def _formula_facts() -> Dict[str, Any]:
 
 
 def _js_facts() -> Dict[str, Any]:
-    text = JS_CONTRACT.read_text(encoding="utf-8")
+    # (2026-12-15) the writer reads the contract AND the helper table: a tool listed in either is one it has
+    table = _json(DRAWING_BOUNDS.parent / "helperTable.json")
+    text = JS_CONTRACT.read_text(encoding="utf-8") + "\n" + "\n".join(
+        f"bar.{row[0]}" for key in ("bar", "tools") for row in table.get(key, []))
     bounds = _json(DRAWING_BOUNDS)
     has = {k: (k in text) for k in ("`barcolor`", "`background`", "`fill`", "barColor: true", "GRADIENT FILL",
                                      "bar.label(", "bar.box(", "bar.line(", "bar.table(", "`candles`", "`arrow`",

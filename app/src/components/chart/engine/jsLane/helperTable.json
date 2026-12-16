@@ -81,5 +81,10 @@
     ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
     ["inSession(spec, tz)", "true | false", "inside a session window: '0930-1600', '1800-0200' (past midnight), '0930-1600:23456' (days, 1 is Sunday); tz New York unless 'UTC' / 'UTC+1'"],
     ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"]
+  ],
+  "tools": [
+    ["trade.enter(side, {stop, target}) / exit() / move({stop}) / stats()", "true | false / {trades, winRate, avgPct, totalPct, profitFactor, maxDrawdownPct}", "one position; stop/target tested on each later bar's low/high (a gap fills at the open); open, last"],
+    ["linefill(id, line1, line2, {color})", "id", "shades between two lines drawn with bar.line"],
+    ["polyline(id, [[x, y], ...], {color, fill, width, closed, curved})", "id", "one shape through 2 to 500 points"]
   ]
 }
