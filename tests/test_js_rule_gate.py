@@ -96,6 +96,8 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
     ("a polyline through the swing points", "polyline", "bar.polyline("),
     ("z-score of the close over 50 bars", "zscore", "zscore("),
+    ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
+    ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
 ])
 def test_a_named_tool_is_handed_over_with_its_row_and_one_program(monkeypatch, ask, key, shown):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")

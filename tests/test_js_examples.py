@@ -83,7 +83,7 @@ def test_the_exemplars_are_authored_named_and_clean():
         assert p["asks"] and "indicator({" in p["source"] and "MY:" not in p["source"]
     tools = " ".join(p["source"] for p in EXEMPLARS)
     for tool in ("bar.trade.enter", "bar.linefill", "bar.polyline", "bar.ta.sar", "barColor: true", "bar.ta.ichimoku",
-                 "bar.ta.structure", "bar.ta.fvg"):
+                 "bar.ta.structure", "bar.ta.fvg", "bar.ta.volumeProfile", "bar.ta.seasonality"):
         assert tool in tools, tool                                              # each capability has its exemplar
 
 

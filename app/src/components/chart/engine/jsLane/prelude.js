@@ -1408,8 +1408,85 @@ var __lib = (function () {
     var sd = Math.sqrt(v / len);
     return sd === 0 ? null : (w[len - 1] - mean) / sd;
   }
+  // ⭐⭐ (2026-12-16, tools on demand) VOLUME PROFILE over the last 'len' bars: the range from their lowest low to their
+  // highest high cut into 'rows' equal price rows, each bar's volume shared equally over the rows its own range reaches into (a high resting on a row's floor is not in it).
+  // poc = the middle of the row with the most volume; the value area grows from that row, taking the larger neighbour
+  // each time, until it holds 'valueArea' percent of the volume (vah its top, val its bottom). null until two bars with
+  // a range and some volume. { poc, vah, val, top, bottom, start: the first bar's index, rows: [{ low, high, volume, pct }] }
+  function volumeProfile(len, rows, valueArea) {
+    len = whole(len === undefined ? 100 : len, "volumeProfile", 2); rows = whole(rows === undefined ? 24 : rows, "volumeProfile", 2);
+    valueArea = valueArea === undefined ? 70 : valueArea;
+    if (rows > 200) throw new Error("bar.ta.volumeProfile(len, rows, valueArea): at most 200 rows");
+    if (typeof valueArea !== "number" || !(valueArea > 0 && valueArea <= 100)) throw new Error("bar.ta.volumeProfile(len, rows, valueArea): valueArea is a percent from 1 to 100");
+    var from = Math.max(0, __i - len + 1), top = -Infinity, bottom = Infinity, t, hi, lo, vv, k;
+    for (t = from; t <= __i; t++) {
+      hi = __at("high", t); lo = __at("low", t);
+      if (hi === null || lo === null) continue;
+      if (hi > top) top = hi; if (lo < bottom) bottom = lo;
+    }
+    if (!(top > bottom)) return null;
+    var step = (top - bottom) / rows, vol = [], total = 0;
+    for (k = 0; k < rows; k++) vol.push(0);
+    for (t = from; t <= __i; t++) {
+      hi = __at("high", t); lo = __at("low", t); vv = __at("volume", t);
+      if (hi === null || lo === null || vv === null || !(vv > 0)) continue;
+      var a = Math.min(rows - 1, Math.floor((lo - bottom) / step)), b = Math.max(a, Math.min(rows - 1, Math.ceil((hi - bottom) / step) - 1));
+      var share = vv / (b - a + 1);
+      for (k = a; k <= b; k++) vol[k] += share;
+      total += vv;
+    }
+    if (!(total > 0)) return null;
+    var poc = 0; for (k = 1; k < rows; k++) if (vol[k] > vol[poc]) poc = k;
+    var low = poc, high = poc, got = vol[poc], need = total * valueArea / 100;
+    while (got < need && (low > 0 || high < rows - 1)) {
+      var up = high < rows - 1 ? vol[high + 1] : -1, down = low > 0 ? vol[low - 1] : -1;
+      if (up >= down) { high += 1; got += up; } else { low -= 1; got += down; }
+    }
+    var out = [];
+    for (k = 0; k < rows; k++) out.push({ low: bottom + k * step, high: bottom + (k + 1) * step, volume: vol[k], pct: 100 * vol[k] / total });
+    return { poc: bottom + (poc + 0.5) * step, vah: bottom + (high + 1) * step, val: bottom + low * step, top: top, bottom: bottom, start: from, rows: out };
+  }
+  // ⭐⭐ (2026-12-16, tools on demand) SEASONALITY: the return of every FINISHED calendar period on the chart (its last
+  // close over the last close of the period before it), grouped by 'month' (Jan..Dec), 'quarter' (Q1..Q4) or 'weekday'
+  // (Mon..Sun, each session against the one before). The period still forming is never counted (no look ahead).
+  // { current: this bar's group, rows: [{ label, count, avgPct, winRate }] } (avgPct and winRate null while count is 0)
+  var __SEASON = {
+    month: { unit: "M", labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], at: function (key) { return +key.slice(5, 7) - 1; } },
+    quarter: { unit: "Q", labels: ["Q1", "Q2", "Q3", "Q4"], at: function (key) { return +key.slice(5); } },
+    weekday: { unit: "D", labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], at: function (key) { return (new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10))).getUTCDay() + 6) % 7; } }
+  };
+  function seasonality(by) {
+    by = by === undefined ? "month" : by;
+    var kind = typeof by === "string" ? __SEASON[by] : null;
+    if (!kind) throw new Error("bar.ta.seasonality(by): by is 'month', 'quarter' or 'weekday'");
+    var n = kind.labels.length;
+    var r = walk("__season|" + by, __i, function () {
+      var z = []; for (var k = 0; k < 3 * n; k++) z.push(0);
+      return { cur: null, last: null, prev: null, acc: z };
+    }, function (st, t) {
+      var key = periodOf(kind.unit, t), c = __at("close", t);
+      if (key !== null && key !== undefined) {
+        if (st.cur !== null && key !== st.cur) {
+          if (st.prev !== null && st.last !== null && st.prev !== 0) {
+            var g = kind.at(st.cur), ret = 100 * (st.last - st.prev) / st.prev;
+            st.acc[3 * g] += 1; st.acc[3 * g + 1] += ret; if (ret > 0) st.acc[3 * g + 2] += 1;
+          }
+          if (st.last !== null) st.prev = st.last;
+        }
+        st.cur = key;
+        if (c !== null) st.last = c;
+      }
+      return { cur: st.cur === null ? null : kind.at(st.cur), acc: st.acc.slice() };
+    });
+    var rows = [];
+    for (var k = 0; k < n; k++) {
+      var cnt = r ? r.acc[3 * k] : 0;
+      rows.push({ label: kind.labels[k], count: cnt, avgPct: cnt ? r.acc[3 * k + 1] / cnt : null, winRate: cnt ? 100 * r.acc[3 * k + 2] / cnt : null });
+    }
+    return { current: r && r.cur !== null ? kind.labels[r.cur] : null, rows: rows };
+  }
   var TA = {
-    eventStats: eventStats, zscore: zscore,
+    eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
     ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
