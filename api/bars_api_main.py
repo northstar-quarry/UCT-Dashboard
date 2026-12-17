@@ -348,6 +348,19 @@ def _start_background_work() -> None:
             _log.warning(f"contract stamp did not start (non-fatal): {e}")
     bars_cpu_pin.background_thread(_stamp_after_install, "bars-api-contract-stamp").start()
 
+    def _clock_after_install():
+        # ⭐ The store clock's one-time seed (two scans of series_meta) read HERE, once the install is done (the seed
+        # must read the installed store), not inside the first writer's hold of the store write lock (2026-12-17: the
+        # first push after a restart held it 5,451 ms, `bump=2513ms`). bars_sqlite.prime_clock.
+        _install.join()
+        try:
+            from api.services import bars_sqlite
+            bars_sqlite.prime_clock()
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[bars-api] store clock prime failed (the first write primes it): %s", e)
+
+    bars_cpu_pin.background_thread(_clock_after_install, "bars-api-clock-prime").start()
+
     def _offgrid_sweep_after_install():
         # Off-grid intraday rows (intraday_grid): repair the installed store once the
         # install is done. Background, paced, idempotent; reads are guarded meanwhile.

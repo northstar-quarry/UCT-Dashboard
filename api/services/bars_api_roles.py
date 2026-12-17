@@ -189,21 +189,92 @@ def leader_only(what: str) -> None:
 
 #: Frames in these files are the lock's own plumbing: a holder tag names the first frame OUTSIDE them.
 _LOCK_PLUMBING = ("/bars_api_roles.py", "/bars_sqlite.py")
+#: Frames in these files only START a thread (`bars_cpu_pin.bg`'s `_run`, `threading.Thread.run`): a tag that lands on
+#: one names nothing. ⚰️ 2026-12-17: a 14.2 s hold logged `by bars_cpu_pin._run` was a thread whose job is plumbing all
+#: the way down (on bars-api, in steady state, bars_sqlite's own meta flusher: `_loop` -> `flush_meta`).
+_SPAWN_FRAMES = ("/bars_cpu_pin.py", "/threading.py")
+
+
+def _tag_of(f) -> str:
+    mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
 
 
 def _lock_caller_tag() -> str:
     """module.func:line of the nearest frame outside the lock's plumbing (sys._getframe; no stack extraction).
+    When that frame only started the thread (`_SPAWN_FRAMES`), the tag is the plumbing function that took the lock and
+    the thread's name instead: `bars_sqlite.flush_meta:1381 [bars-meta-flush]`.
     Never raises: an observation must not break an acquisition ("?" on any failure)."""
     try:
         f = sys._getframe(2)
+        taker = None
         while f is not None and f.f_code.co_filename.replace("\\", "/").endswith(_LOCK_PLUMBING):
+            if taker is None and not f.f_code.co_filename.replace("\\", "/").endswith("/bars_api_roles.py"):
+                taker = f
             f = f.f_back
-        if f is None:
-            return "?"
-        mod = f.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
-        return f"{mod[:-3] if mod.endswith('.py') else mod}.{f.f_code.co_name}:{f.f_lineno}"
+        if f is None or f.f_code.co_filename.replace("\\", "/").endswith(_SPAWN_FRAMES):
+            if taker is None:
+                return "?" if f is None else _tag_of(f)
+            return f"{_tag_of(taker)} [{threading.current_thread().name}]"
+        return _tag_of(f)
     except Exception:  # noqa: BLE001 - observation only
         return "?"
+
+
+def thread_usage() -> tuple:
+    """(on-CPU s, run-queue wait s or None, bytes read from storage or None) of THE CALLING THREAD so far. Two readings
+    around a span split its wall time into: CPU work; waiting for a CPU (`runq`: the CPUs oversubscribed, or the thread
+    confined to a busy one by `bars_cpu_pin`); and the rest, OFF the CPU (blocked: storage I/O, the GIL, a sleep), where
+    `read` (bytes this thread pulled from storage, i.e. page-cache misses) tells storage I/O from the GIL.
+    Linux: /proc/thread-self/schedstat and /proc/thread-self/io; elsewhere CPU only (`time.thread_time`). Never raises.
+    Two small /proc reads (tens of microseconds)."""
+    cpu = runq = rd = None
+    try:
+        fd = os.open("/proc/thread-self/schedstat", os.O_RDONLY)
+        try:
+            parts = os.read(fd, 128).split()
+        finally:
+            os.close(fd)
+        cpu, runq = int(parts[0]) / 1e9, int(parts[1]) / 1e9
+    except (OSError, ValueError, IndexError):
+        cpu = runq = None
+    if cpu is None:
+        try:
+            cpu = time.thread_time()
+        except Exception:  # noqa: BLE001
+            cpu = 0.0
+    try:
+        fd = os.open("/proc/thread-self/io", os.O_RDONLY)
+        try:
+            for line in os.read(fd, 512).split(b"\n"):
+                if line.startswith(b"read_bytes:"):
+                    rd = int(line.split(b":", 1)[1])
+                    break
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        rd = None
+    return cpu, runq, rd
+
+
+def usage_split(start, wall_s: float, end=None) -> str:
+    """`cpu=Nms runq=Nms off=Nms read=NKB`: what the calling thread did with a span of `wall_s` that began at the
+    `thread_usage()` reading `start` and ends at `end` (default: now). `off` = wall - cpu - runq. A part the platform
+    cannot read is left out. Never raises ("" on any failure)."""
+    try:
+        end = thread_usage() if end is None else end
+        cpu = max(0.0, end[0] - start[0])
+        out = [f"cpu={cpu * 1000.0:.0f}ms"]
+        runq = 0.0
+        if start[1] is not None and end[1] is not None:
+            runq = max(0.0, end[1] - start[1])
+            out.append(f"runq={runq * 1000.0:.0f}ms")
+        out.append(f"off={max(0.0, wall_s - cpu - runq) * 1000.0:.0f}ms")
+        if start[2] is not None and end[2] is not None:
+            out.append(f"read={max(0, end[2] - start[2]) // 1024}KB")
+        return " ".join(out)
+    except Exception:  # noqa: BLE001 - observation only
+        return ""
 
 
 #: The clock the lock's log rate limit reads (a module attribute so a rail can drive it).
@@ -218,7 +289,8 @@ class LeaderOnlyLock:
     `watch_ms` (OBSERVATION ONLY, 2026-11-30 open stall): when set, the lock remembers who holds it (the caller tag
     of the first frame outside bars_api_roles/bars_sqlite) and logs
         `[bars-write-lock] waited Nms for X (held by Y)`   an acquisition that waited longer than watch_ms
-        `[bars-write-lock] held Nms by X`                  a hold longer than watch_ms
+        `[bars-write-lock] held Nms by X (cpu=.. runq=.. off=.. read=..)`   a hold longer than watch_ms, with what the
+                                                     holder did with it (`usage_split`, read at its acquisition)
     and keeps each thread's cumulative wait (`thread_wait_s`) so a caller can report the wait inside its own span.
     ⛔ NOTHING IS LOGGED WHILE THE LOCK IS HELD (review of #3453, L1): a log emit can block (a full stdout pipe), and
     blocking every writer exactly when the lock is already slow would make the instrument the outage. A wait is
@@ -240,6 +312,7 @@ class LeaderOnlyLock:
         self._watch_s = (float(watch_ms) / 1000.0) if watch_ms else None
         self._holder: Optional[str] = None
         self._held_at: Optional[float] = None
+        self._held_usage = None               # the holder's `thread_usage()` at its acquisition (the held line's split)
         self._tl = threading.local()
         self._last_line: dict = {}            # kind -> [last emit (clock), suppressed since]
 
@@ -275,7 +348,7 @@ class LeaderOnlyLock:
             waited = now - t0
             self._tl.wait_s = getattr(self._tl, "wait_s", 0.0) + waited
             if ok:
-                self._holder, self._held_at = tag, now
+                self._holder, self._held_at, self._held_usage = tag, now, thread_usage()
                 if waited > self._watch_s:
                     self._tl.pending_wait = (waited, tag, prior)      # emitted after this thread releases
             elif waited > self._watch_s:
@@ -289,8 +362,9 @@ class LeaderOnlyLock:
         """(held seconds, holder tag, this thread's stashed wait) and clear both records. Called while held."""
         if self._watch_s is None:
             return None
-        held = None if self._held_at is None else (time.perf_counter() - self._held_at, self._holder)
-        self._holder = self._held_at = None
+        held = (None if self._held_at is None
+                else (time.perf_counter() - self._held_at, self._holder, self._held_usage))
+        self._holder = self._held_at = self._held_usage = None
         pending = getattr(self._tl, "pending_wait", None)
         self._tl.pending_wait = None
         return held, pending
@@ -320,7 +394,10 @@ class LeaderOnlyLock:
             return
         held, pending = rec
         if held is not None and held[0] > self._watch_s:
-            self._emit("held", "[bars-write-lock] held %dms by %s", held[0] * 1000.0, held[1])
+            # (2026-12-17) what the holder did with the hold: cpu / runq (waiting for a CPU) / off (storage or the GIL)
+            split = usage_split(held[2], held[0]) if held[2] is not None else ""
+            self._emit("held", "[bars-write-lock] held %dms by %s%s", held[0] * 1000.0, held[1],
+                       " (%s)" % split if split else "")
         if pending is not None:
             self._emit("waited", "[bars-write-lock] waited %dms for %s (held by %s)",
                        pending[0] * 1000.0, pending[1], pending[2] or "?")
