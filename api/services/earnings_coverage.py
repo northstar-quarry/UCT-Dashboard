@@ -39,11 +39,36 @@ def _days(a: str, b: date) -> int | None:
         return None
 
 
-def judge(payload: dict | None, held_out: list[str] | None, today: date) -> tuple[str, list[str]]:
+def _bare(bare: dict | None) -> tuple[str, list[str]]:
+    """A company with no record, by what it files (`earnings_bare`): a SPAC or a fund has nothing to
+    tabulate; a company listed recently that has reported nothing yet is as current as it can be;
+    a foreign filer or one whose filings hold no figure is a gap, named."""
+    from api.services import earnings_bare as eb
+    kind_ = (bare or {}).get("kind")
+    if kind_ in eb.NOT_A_GAP:
+        return "not_applicable", [f"no table: {_BARE_WORDS[kind_]}"]
+    if kind_ == eb.NEW:
+        return "noted", [f"no table: {_BARE_WORDS[kind_]}"]
+    if kind_ in _BARE_WORDS:
+        return "missing", [f"no table: {_BARE_WORDS[kind_]}"]
+    return "missing", ["no record built yet"]
+
+
+_BARE_WORDS = {"blank_check": "a blank-check company (SPAC)", "fund": "a fund or trust",
+               "new_listing": "listed recently, nothing reported yet",
+               "foreign_filer": "a foreign filer, results only in its releases",
+               "no_figures": "its filings hold no EPS or sales"}
+
+
+def judge(payload: dict | None, held_out: list[str] | None, today: date,
+          bare: dict | None = None) -> tuple[str, list[str]]:
     """(state, reasons) for one company. `payload` is the record shown (None: nothing is);
-    `held_out` is what was wrong with tonight's record, when it failed the pack's checks."""
+    `held_out` is what was wrong with tonight's record, when it failed the pack's checks;
+    `bare`, for a company with no record, is why (`earnings_bare.held`)."""
     if payload is None:
-        return "missing", [f"held out: {held_out[0]}" if held_out else "no record built yet"]
+        if held_out:
+            return "missing", [f"held out: {held_out[0]}"]
+        return _bare(bare)
     reasons: list[str] = []
     if held_out:
         reasons.append(f"last good record shown: {held_out[0]}")
@@ -231,8 +256,10 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
     reasons: Counter = Counter()
     listed: dict = {}
     checked = 0
+    from api.services import earnings_bare
     for sym in syms:
-        state, why = judge(shown.get(sym), bad.get(sym), today)
+        nothing = shown.get(sym) is None and not bad.get(sym)
+        state, why = judge(shown.get(sym), bad.get(sym), today, earnings_bare.held(sym) if nothing else None)
         if why:
             listed[sym] = {"state": state, "why": why}
         checked += _checked(shown.get(sym))
@@ -251,7 +278,11 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
     total = sum(states.values())
     totals = {"day": today.isoformat(), "companies": total,
               "complete": states["complete"], "noted": states["noted"], "missing": states["missing"],
-              "shown_pct": round(100 * (total - states["missing"]) / total, 2) if total else 0.0,
+              # a SPAC or a fund: listed as a company, nothing to tabulate. Counted, and out of the share.
+              "not_applicable": states["not_applicable"],
+              "shown_pct": (round(100 * (total - states["not_applicable"] - states["missing"])
+                                  / (total - states["not_applicable"]), 2)
+                            if total > states["not_applicable"] else 0.0),
               "latest_checked": checked,
               "fresh": _fresh(today),
               "reasons": dict(reasons.most_common(12))}
