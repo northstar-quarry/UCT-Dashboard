@@ -261,7 +261,8 @@ _ABANDONED: List[tuple] = []                           # (thread, what it checks
 #: crash, the engine's process timed out or died (`door_verify_engine.run` answered nothing). The member is told; every
 #: other skip is a build this check does not apply to, and nothing is said.
 UNFINISHED = ("ceiling", "error", "engine:no-answer")
-SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that the signals look right."
+# (2026-12-16, dev ask L029) "check that the signals look right" was said of a breadth line with no signal at all
+SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that it looks right."
 
 
 def unfinished(verdict: Any) -> bool:
