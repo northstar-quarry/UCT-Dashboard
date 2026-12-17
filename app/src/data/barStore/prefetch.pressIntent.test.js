@@ -56,7 +56,7 @@ describe('a row pressed: its warm runs at the press', () => {
     expect(syms(w.server.calls, '60'), 'the request leaves at the press, not 120 ms after the pointer entered').toEqual(['PRSA'])
   })
 
-  it('I2 ...and never twice: the hover's timer is taken over (its warm runs once)', async () => {
+  it('I2 ...and never twice: the hover timer is taken over (its warm runs once)', async () => {
     const w = await boot()
     // a 5m row: its page is short of the view, so each run of the warm primes the lake's frame once (counted here)
     const primed = []
@@ -68,7 +68,7 @@ describe('a row pressed: its warm runs at the press', () => {
     expect(primed.length, 'NON-VACUITY: the press ran the warm').toBe(1)
     await run(w, 200)                                      // past the hover's own time
     await w.server.drain()
-    expect(primed.length, 'the hover's warm did not run again').toBe(1)
+    expect(primed.length, 'the hover warm did not run again').toBe(1)
     expect(syms(w.server.calls, '5'), 'one request for the row').toEqual(['PRSB'])
   })
 
