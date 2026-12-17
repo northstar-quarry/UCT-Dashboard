@@ -64,6 +64,33 @@
       "to": "if (false) return",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
       "expectRed": "reads the output drawn there"
+    },
+    {
+      "id": "PN-8",
+      "mutant": "a value that asks for the legend is hidden like any other value",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "if (o.legend === true) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "each reading has a row under its own name"
+    },
+    {
+      "id": "PN-9",
+      "mutant": "a reading's series draws its line and frames the scale",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "const readingOnly = plot.readingOnly === true",
+      "to": "const readingOnly = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "its series draws no line, tags no axis and takes no part in the scale"
+    },
+    {
+      "id": "PN-10",
+      "mutant": "a reading takes the indicator's name, so two of them are two unnamed numbers in one row",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "const own = o.label && o.label !== key ? { label: String(o.label) } : {}",
+      "to": "const own = {}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "each reading has a row under its own name"
     }
   ]
 }
