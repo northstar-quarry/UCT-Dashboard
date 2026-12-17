@@ -7,7 +7,9 @@
 // its forwardRef `openWith()` surface is load-bearing for ChartWidget's
 // type-to-search (see CLAUDE.md "Critical invariants"), and refactoring it to
 // consume a hook is risk with no user-visible payoff. This hook is additive.
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { buildingRatio, ratioRows, COMMON_LEGS } from '../components/chart/ratioSearch'
+import { parseRatio } from '../lib/ratioSymbol'
 
 // Shown when the query is empty. Names are baked in so the dropdown is never
 // bare on a cold ticker_meta cache (same rationale as SymbolSearch's list).
@@ -33,13 +35,15 @@ const DEBOUNCE_MS = 150
  * @param {object} opts
  * @param {boolean} opts.enabled  skip fetching entirely when false (menu closed)
  * @param {number}  opts.limit    max server results
+ * @param {boolean} opts.ratios   a ratio typed (`QQQ/SP`) searches its last symbol and lists whole formulas
  * @returns {{results: Array<{ticker, name, _typed?}>, loading: boolean}}
  */
-export default function useTickerSuggest(query, { enabled = true, limit = 12 } = {}) {
+export default function useTickerSuggest(query, { enabled = true, limit = 12, ratios = false } = {}) {
   // Only SERVER results are state. The empty-query case is derived below rather
   // than written into state — a synchronous setState in an effect body causes a
   // cascading render (and trips react-hooks/set-state-in-effect).
   const [fetched, setFetched] = useState([])
+  const [fetchedFor, setFetchedFor] = useState('')   // the query `fetched` answers: until the next answer lands it is an older one
   const [loading, setLoading] = useState(false)
   const abortRef = useRef(null)
   // Belt-and-suspenders alongside AbortController (mirrors CommandPalette.jsx/
@@ -47,7 +51,9 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12 } =
   // signal, but this guard means correctness never depends on that -- a stale
   // response can never land even if something in the chain ignores the signal.
   const reqIdRef = useRef(0)
-  const q = (query || '').trim().toUpperCase()
+  const typed = (query || '').trim().toUpperCase()
+  const building = useMemo(() => (ratios ? buildingRatio(typed) : null), [ratios, typed])
+  const q = building ? building.leg : typed
 
   useEffect(() => {
     if (!enabled || !q) return
@@ -68,6 +74,7 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12 } =
           // $300M cap universe (or a brand-new listing) can still be added.
           const hasExact = arr.some(r => r.ticker === q)
           setFetched(hasExact ? arr : [...arr, { ticker: q, name: null, _typed: true }])
+          setFetchedFor(q)
           setLoading(false)
         })
         .catch(err => {
@@ -75,6 +82,7 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12 } =
           if (err?.name === 'AbortError') return
           // Network/4xx — degrade to the typed value so Enter still works.
           setFetched([{ ticker: q, name: null, _typed: true }])
+          setFetchedFor(q)
           setLoading(false)
         })
     }, DEBOUNCE_MS)
@@ -85,8 +93,18 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12 } =
   // Drop any in-flight request when the consumer unmounts.
   useEffect(() => () => { if (abortRef.current) abortRef.current.abort() }, [])
 
+  const ratioResults = useMemo(() => {
+    if (!building) return null
+    const whole = parseRatio(typed)?.symbol
+    const rows = ratioRows(q ? (fetchedFor === q ? fetched : []) : COMMON_LEGS, building)
+    // what was typed, when it is a whole formula (`(XLK+XLC)/SPY`), is always on offer
+    return whole && !rows.some((r) => parseRatio(r.ticker)?.symbol === whole) ? [...rows, { ticker: whole, name: null, _typed: true }] : rows
+  }, [building, typed, q, fetched, fetchedFor])
+
   return {
-    results: q ? fetched : POPULAR_TICKERS,
+    results: ratioResults ?? (q ? fetched : POPULAR_TICKERS),
     loading: q ? loading : false,
+    // the rows answer an OLDER query than the text: Enter must take the text, never their first row
+    stale: !!q && fetchedFor !== q,
   }
 }

@@ -553,7 +553,8 @@ def _actives_watchlists(failures=None) -> set:
         from api.services import auth_db
         with contextlib.closing(auth_db.get_connection()) as conn:
             rows = conn.execute("SELECT DISTINCT UPPER(sym) AS sym FROM watchlist_items")
-            return {r["sym"] for r in rows if r["sym"]}
+            from api.services import ratio_symbol
+            return set(ratio_symbol.expand(r["sym"] for r in rows if r["sym"]))   # (a ratio: its symbols)
     except Exception as e:  # noqa: BLE001
         _note(failures, "watchlists", e)
         return set()

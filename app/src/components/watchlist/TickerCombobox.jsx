@@ -7,6 +7,8 @@
 // Implements the ARIA 1.2 combobox-with-listbox pattern: the input owns
 // aria-activedescendant, the popup is a listbox, the rows are options.
 import { forwardRef, useId, useImperativeHandle, useRef, useState, useCallback, useEffect } from 'react'
+import { unfinishedRatio } from '../chart/ratioSearch'
+import { parseRatio, RATIO_MAX_LENGTH } from '../../lib/ratioSymbol'
 import useTickerSuggest from '../../hooks/useTickerSuggest'
 import UIcon from '../ui/UIcon'
 import styles from './TickerCombobox.module.css'
@@ -29,7 +31,7 @@ const TickerCombobox = forwardRef(function TickerCombobox({
   const blurTimer = useRef(null)
   const listboxId = useId()
 
-  const { results, loading } = useTickerSuggest(query, { enabled: open })
+  const { results, loading, stale } = useTickerSuggest(query, { enabled: open, ratios: true })
 
   useImperativeHandle(ref, () => ({
     focus: () => { inputRef.current?.focus(); setOpen(true) },
@@ -54,14 +56,24 @@ const TickerCombobox = forwardRef(function TickerCombobox({
   )
 
   const pick = useCallback((ticker) => {
-    const clean = String(ticker || '').trim().toUpperCase()
-    if (!clean) return
+    const text = String(ticker || '').trim().toUpperCase()
+    if (!text || unfinishedRatio(text)) return        // `QQQ/`: still being typed
+    const clean = parseRatio(text)?.symbol ?? text
     onPick(clean)
     // Clear but STAY focused + open so several tickers can be banked in a row.
     setQuery('')
     setActiveIdx(0)
     inputRef.current?.focus()
   }, [onPick])
+
+  // ⛔ Only a mouse that MOVES picks a row. Rows that open or re-list under a resting pointer fire enter (and, in Chrome,
+  // move) events too: the box opened from the "+" with the pointer still there, and Enter then added the row below it.
+  const pointerRef = useRef(null)
+  const hoverRow = (i, e) => {
+    const was = pointerRef.current
+    pointerRef.current = [e.clientX, e.clientY]
+    if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) setActiveIdx(i)
+  }
 
   const handleKeyDown = useCallback((e) => {
     if (e.key === 'ArrowDown') {
@@ -73,7 +85,8 @@ const TickerCombobox = forwardRef(function TickerCombobox({
       setActiveIdx(i => Math.max(i - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      const hit = results[activeIdx]
+      if (stale && /\s/.test(query.trim()) && !parseRatio(query)) return       // a company name: wait for its answer
+      const hit = stale && activeIdx === 0 ? null : results[activeIdx]   // (typed ahead of the search: the text is meant)
       if (hit?.ticker) pick(hit.ticker)
       else if (query.trim()) pick(query)
     } else if (e.key === 'Escape') {
@@ -82,7 +95,7 @@ const TickerCombobox = forwardRef(function TickerCombobox({
       if (query) { setQuery('') }
       else { setOpen(false); onEscape?.() }
     }
-  }, [open, results, activeIdx, query, pick, onEscape])
+  }, [open, results, stale, activeIdx, query, pick, onEscape])
 
   return (
     <div className={`${styles.wrap} ${compact ? styles.compact : ''}`}>
@@ -101,7 +114,7 @@ const TickerCombobox = forwardRef(function TickerCombobox({
         value={query}
         spellCheck={false}
         autoComplete="off"
-        maxLength={10}
+        maxLength={RATIO_MAX_LENGTH}
         autoFocus={autoFocus}
         onFocus={() => setOpen(true)}
         onChange={e => { setQuery(e.target.value.toUpperCase()); setOpen(true) }}
@@ -139,7 +152,7 @@ const TickerCombobox = forwardRef(function TickerCombobox({
                   i === activeIdx ? styles.optActive : '',
                   already ? styles.optAlready : '',
                 ].filter(Boolean).join(' ')}
-                onMouseEnter={() => setActiveIdx(i)}
+                onMouseMove={(e) => hoverRow(i, e)}
                 onMouseDown={e => e.preventDefault()}  // keep focus in the input
                 onClick={() => pick(r.ticker)}
               >

@@ -33,6 +33,7 @@ def read_auth_db() -> set:
     runtime condition (quiet)."""
     out: set = set()
     try:
+        from api.services import ratio_symbol
         from api.services.auth_db import get_connection
         db = get_connection()
     except (ImportError, AttributeError, NameError, TypeError):
@@ -46,7 +47,7 @@ def read_auth_db() -> set:
             try:
                 for (sym,) in db.execute(f"SELECT DISTINCT {col} FROM {tbl}"):
                     if sym and not sym.strip().upper().startswith("ECON:"):
-                        out.add(sym.upper().strip())
+                        out.update(ratio_symbol.expand([sym.upper().strip()]))   # (a ratio: its symbols)
             except Exception as exc:                               # noqa: BLE001
                 _log.debug("[member-list] %s unreadable: %s", tbl, exc)
     finally:

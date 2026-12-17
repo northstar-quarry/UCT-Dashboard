@@ -70,6 +70,7 @@ import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } 
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
 import { isEconomicId } from '../engine/econMark'
 import useEconomicCatalog from '../engine/useEconomicCatalog'
+import { prefetchBars } from '../../../utils/barsWarm'
 import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetchBars'
 import { warmOvernight } from '../useOvernightBars'
 import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
@@ -77,6 +78,7 @@ import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
+import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
@@ -93,6 +95,8 @@ import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
 import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
+import { flipRatio, parseRatio } from '../../../lib/ratioSymbol'
+import { ratioRoundTheClock } from '../../../lib/cryptoPairs'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
@@ -422,7 +426,12 @@ function ChartPane({
   const { isEtf } = useEtfSymbols()
   // Funds/indexes/breadth have no meaningful "market cap" — the info row shows a
   // dash for them (like Next Earnings), only real stocks get a value.
-  const isFundLike = isEtf(sym) || themeIdx.isIndex || isBreadthLike || isEcon || String(sym || '').startsWith('^')
+  // ⭐ A RATIO (`QQQ/SPY`): two or more symbols as one series. StockChart owns its candles (`useRatioPrimary`), every
+  // timeframe, live; it has no company, so every company-only part of this pane is off. A price, a day change and a
+  // session it does have (lib/ratioQuote).
+  const ratio = parseRatio(sym)
+  const isRatio = !!ratio
+  const isFundLike = isRatio || isEtf(sym) || themeIdx.isIndex || isBreadthLike || isEcon || String(sym || '').startsWith('^')
   // ⭐ (2026-12-04, owner) A BREADTH SERIES TAKES EVERY TIMEFRAME: 1-60 minute candles from the live minute record
   // (server: breadth_minute_bars, going forward only) beside its D/W/M history. A market-indicator series and an
   // economic series stay daily-only (no intraday record exists for them).
@@ -447,13 +456,13 @@ function ChartPane({
   // the theme name + the Uncharted Territory brand mark (it has no company ticker,
   // so no logo.dev logo). meta.name comes from the shared ticker-meta cache.
   const exhibit = identityLabel != null   // the host names the chart; `sym` is not a ticker to look up
-  const meta = useTickerMeta((synthDailyOnly || exhibit || isPair) ? null : sym)
+  const meta = useTickerMeta((synthDailyOnly || exhibit || isPair || isRatio) ? null : sym)
   // DELISTED (dead company — Yahoo, Twitter, Lehman): freeze every live path. Its bars
   // still flow through /api/bars (Massive retains delisted history to ~2003), but there is
   // no live quote/stream to chase — so liveUpdates goes false, the header quote/change is
   // suppressed, the watermark uses the curated name/sector (a reused symbol's live meta is
   // the WRONG company), and the identity row shows a "Delisted <date>" badge. null = live.
-  const delistedInfo = useDelisted((synthDailyOnly || exhibit || isPair) ? null : sym)
+  const delistedInfo = useDelisted((synthDailyOnly || exhibit || isPair || isRatio) ? null : sym)
   const isDelisted = !!delistedInfo
   const companyName = (isPair && pair.name) || (isDelisted && delistedInfo.name) || meta?.name || sym
   const indexLabel = themeIdx.isIndex
@@ -711,7 +720,7 @@ function ChartPane({
   // reserves its room then (not only at the next symbol)
   const nameReserveRef = useRef({ key: null, on: false })
   const nameReserveKey = `${sym}|${hdr.titleMode}`
-  if (nameReserveRef.current.key !== nameReserveKey) nameReserveRef.current = { key: nameReserveKey, on: nameShownMode && !meta?.name && !isPair && !isDelisted }
+  if (nameReserveRef.current.key !== nameReserveKey) nameReserveRef.current = { key: nameReserveKey, on: nameShownMode && !meta?.name && !isPair && !isRatio && !isDelisted }
   const nameReserved = nameReserveRef.current.on && nameShownMode && !isBreadthLike && !isEcon && !themeIdx.isIndex && !_themeViewLabel
   const headerLabel = _themeViewLabel
     ? _themeViewLabel
@@ -808,7 +817,7 @@ function ChartPane({
   // (useHeaderStatItems.js). Each extra data source is fetched for THIS one symbol only when a field that needs it shows.
   const infoGate = !compact && !mini && showTfBar
   const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, customValues, statLabels } = useHeaderStatItems({
-    sym, cs: chartCs, enabled: infoGate, isEcon, isFundLike, isDelisted, companyName,
+    sym, cs: chartCs, enabled: infoGate, isEcon: isEcon || isRatio, isFundLike, isDelisted, companyName,
     warmDelisted: infoGate && !(synthDailyOnly || exhibit),
   })
 
@@ -1596,6 +1605,24 @@ function ChartPane({
   }, [effectiveTf, handleTypedIntent, withdrawTyped])
   useEffect(() => { lastTopRef.current = null }, [chartSym, effectiveTf])
 
+  // a ratio being typed: its symbols' bars on this chart's timeframe, and the linked charts', before Enter
+  // ...and, once the text IS a ratio, every symbol's own switch prepare: when the last one is in, the hidden chart is told
+  // to draw the ratio (publishTypedNext), so Enter flips to it exactly as it does for a typed ticker
+  const typedRatioRef = useRef(null)   // { sym, ctl }
+  const handleTypedLegs = useCallback((legs, whole = null) => {
+    const tfs = new Set([effectiveTf, ...(Array.isArray(typedTfsRef.current) ? typedTfsRef.current : [])])
+    if (legs.length) for (const t of tfs) prefetchBars(legs, t, { urgent: t === effectiveTf })
+    typedRatioRef.current?.ctl.abort()
+    typedRatioRef.current = null
+    if (!whole || !BARSTORE || _typedViewWindow(paintMemberRef.current, effectiveTf)) return
+    const mine = { sym: whole, ctl: new AbortController() }
+    const center = symRef.current
+    typedRatioRef.current = mine
+    prepareRatioLegs(legs, effectiveTf, { signal: mine.ctl.signal, showExtended: extOnRef.current, need: viewNeed(paintMemberRef.current, effectiveTf) })
+      .then(() => { if (typedRatioRef.current === mine && symRef.current === center) publishTypedNext(center, whole) }, () => {})
+  }, [effectiveTf])
+  useEffect(() => () => typedRatioRef.current?.ctl.abort(), [])
+
   const handleChartClick = useCallback((e) => {
     // ⛔ A PORTAL CLICK IS NOT A CHART CLICK (a11y gate §12.2, 2026-11-08). React
     // bubbles a click inside a portalled popover (the chip menu, its cards, the
@@ -1751,6 +1778,16 @@ function ChartPane({
   const symbolMenuEl = (integratedHeader && (slots?.symbolActions || slots?.symbolActionsSlot) && !rowHideSymMenu) ? (
     <SymbolActionsMenu styles={styles} themeVars={menuVars} inert={!slots?.symbolActions}>{slots?.symbolActions || null}</SymbolActionsMenu>
   ) : null
+  // QQQ/SPY → SPY/QQQ
+  const flipped = isRatio && onSymbolChange ? flipRatio(sym) : null
+  const ratioFlipEl = flipped ? (
+    <button type="button" className={`${styles.chartSettingsBtn} charts-no-drag`} onClick={() => onSymbolChange(flipped)}
+      title={`Flip to ${flipped}`} aria-label={`Flip to ${flipped}`} data-testid="ratio-flip">
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2.5 5.5h10M9.8 2.8l2.7 2.7-2.7 2.7M13.5 10.5h-10M6.2 7.8l-2.7 2.7 2.7 2.7" />
+      </svg>
+    </button>
+  ) : null
   const tfBarEl = showTfBar ? (
     <ChartTfBar
       rootRef={tfBarRef}
@@ -1869,6 +1906,7 @@ function ChartPane({
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
           onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
+          onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}
@@ -1886,7 +1924,7 @@ function ChartPane({
           }}
           session={rowHideSession ? null : sessionCfg}
           middleSlot={oneRowHeader ? tfBarEl : null}
-          afterNameSlot={symbolMenuEl}
+          afterNameSlot={ratioFlipEl ? <>{ratioFlipEl}{symbolMenuEl}</> : symbolMenuEl}
           showClock={!compact && !rowHideClock && !isPair}
           rightSlot={integratedHeader
             ? (
@@ -1985,6 +2023,12 @@ function ChartPane({
             forceExtendedHours: true,
             roundTheClock: true,
             watermarkName: pair.name,
+          } : {})}
+          {...(isRatio ? {
+            // its legs' feeds draw the live candle; the "first symbol's volume" is named as such
+            watermark: ratio.symbol,
+            watermarkName: undefined,
+            ...(ratioRoundTheClock(ratio) ? { forceExtendedHours: true, roundTheClock: true } : {}),
           } : {})}
           {...(isEcon ? {
             // ECONOMIC SERIES: StockChart owns the data path (`useEconomicPrimary`

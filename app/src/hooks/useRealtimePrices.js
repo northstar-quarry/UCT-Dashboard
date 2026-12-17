@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { mergeLiveQuote } from '../lib/liveQuoteMerge'
 import useLivePrices from './useLivePrices'
+import { expandRatioTickers, parseRatio } from '../lib/ratioSymbol'
+import { ratioQuote } from '../lib/ratioQuote'
 import { boardHiddenNow, forwardWhileShown, keptCurrentNow, useLayerBoard, whileBoardShown } from '../components/chart/boardVisibility'
 import * as realtimeCandle from '../lib/realtimeCandle'
 import * as priceStreamManager from '../lib/priceStreamManager'
@@ -34,9 +36,19 @@ const getEmptySnapshot = () => EMPTY_SNAPSHOT
 // `lib/liveQuoteMerge.js` (shared with the chart's per-symbol read, `lib/liveQuote.js`); re-exported here.
 export { _streamSafe, _applyLiveExtPrice, mergeLiveQuote } from '../lib/liveQuoteMerge'
 
+const _legMemo = new Map()   // leg -> { rest, streamed, quote }: the same entries give the same quote (ratioQuote's memo reads it)
+function readLeg(sym, rest, streamed) {
+  const m = _legMemo.get(sym)
+  if (m && m.rest === rest && m.streamed === streamed) return m.quote
+  const quote = mergeLiveQuote(rest, streamed)
+  _legMemo.set(sym, { rest, streamed, quote })
+  return quote
+}
+
 function usePooledRealtimePrices(tickers = []) {
   // Massive REST polling always runs (2s) — provides session OHLC + volume
-  const { prices: polledPrices, isLoading } = useLivePrices(tickers)
+  // a ratio is read from its legs: they are what both feeds carry
+  const { prices: polledPrices, isLoading } = useLivePrices(expandRatioTickers(tickers))
 
   const sorted = [...new Set(tickers)].sort().join(',')
 
@@ -73,8 +85,10 @@ function usePooledRealtimePrices(tickers = []) {
   const tickerSet = useMemo(() => new Set(tickers.filter(Boolean)), [sorted]) // eslint-disable-line react-hooks/exhaustive-deps
   const mergedPrices = useMemo(() => {
     const result = {}
+    const legQuote = (leg) => readLeg(leg, polledPrices[leg], snap.prices[leg])
     for (const sym of tickerSet) {
-      const merged = mergeLiveQuote(polledPrices[sym], snap.prices[sym])
+      const ratio = ratioQuote(sym, legQuote)
+      const merged = ratio === undefined ? mergeLiveQuote(polledPrices[sym], snap.prices[sym]) : ratio
       if (merged) result[sym] = merged
     }
     return result
@@ -83,7 +97,7 @@ function usePooledRealtimePrices(tickers = []) {
   const staleSymbols = useMemo(() => {
     const filtered = new Set()
     for (const sym of tickerSet) {
-      if (snap.staleSymbols.has(sym)) filtered.add(sym)
+      if ((parseRatio(sym)?.legs ?? [sym]).some((t) => snap.staleSymbols.has(t))) filtered.add(sym)
     }
     return filtered
   }, [snap.staleSymbols, tickerSet])
@@ -111,6 +125,8 @@ function useLegacyRealtimePrices(tickers = []) {
   const watchdogRef = useRef(null)         // setInterval id for the silent-death watchdog
 
   // Massive REST polling always runs (2s) — provides session OHLC + volume
+  const asked = tickers
+  tickers = expandRatioTickers(asked)
   const { prices: polledPrices, isLoading } = useLivePrices(tickers)
 
   const sorted = [...new Set(tickers)].sort().join(',')
@@ -268,8 +284,9 @@ function useLegacyRealtimePrices(tickers = []) {
       const merged = mergeLiveQuote(polledPrices[sym], streamPrices[sym])
       if (merged) result[sym] = merged
     }
+    for (const sym of asked) { const q = ratioQuote(sym, (leg) => result[leg]); if (q) result[sym] = q }
     return result
-  }, [polledPrices, streamPrices, tickerSet])
+  }, [polledPrices, streamPrices, tickerSet]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { prices: mergedPrices, isLoading: !connected && isLoading, isStreaming: connected, staleSymbols }
 }

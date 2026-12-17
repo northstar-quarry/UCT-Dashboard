@@ -18,6 +18,7 @@ import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
 import { getQuotePush, whenQuotePush } from '../lib/quotePushGate'
 import { liveUiGate } from '../lib/liveUiGate'
+import { expandRatioTickers } from '../lib/ratioSymbol'
 // lib/quotePush.js PUSH_HEALTHY_POLL_MS, restated here because the module is lazy (one number, railed by
 // lib/quotePush.lazy.test.js against the module's own export).
 export const PUSH_HEALTHY_POLL_MS = 15000
@@ -286,7 +287,8 @@ if (typeof document !== 'undefined') {
 }
 
 /** Register interest in a list of tickers. Returns an unregister fn. */
-export function registerTickers(tickers) {
+export function registerTickers(list) {
+  const tickers = expandRatioTickers(list)   // a ratio is priced from its legs (lib/ratioQuote)
   let grew = false
   for (const t of tickers) {
     if (!_refcounts.has(t)) grew = true

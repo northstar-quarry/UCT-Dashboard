@@ -32,6 +32,7 @@
 import { registerCapability, registerTargetKind, registerContextProvider, isRef, SYMBOLS } from '../capabilities'
 import { WORKSPACE_MENU_TYPES, labelMap } from '../../widgets/registry'
 import { mark } from '../trace'
+import { isRatioSymbol } from '../../lib/ratioSymbol'
 import { afterRender } from '../frames'
 import { CHART_TIMEFRAMES, CHART_TYPE_IDS } from './chart'
 import { isPronounToken, isReservedWord } from '../nl/tickers'
@@ -378,7 +379,7 @@ export function registerWorkspaceCapabilities() {
       if (!Array.isArray(args.symbols)) return { error: '“symbols” has the wrong kind of value' }
       const syms = [...new Set(args.symbols.map(s => String(s || '').trim().toUpperCase()).filter(Boolean))]
       if (!syms.length) return { error: 'there were no tickers to chart' }
-      const odd = syms.find(s => !TICKER.test(s))
+      const odd = syms.find(s => !TICKER.test(s) && !isRatioSymbol(s))
       if (odd) return { error: `“${odd}” doesn't look like a ticker` }
       if (syms.length > MAX_CHARTS_PER_REQUEST) return { error: `that's more than ${MAX_CHARTS_PER_REQUEST} charts at once — ask for fewer` }
       const want = asked?.symbols

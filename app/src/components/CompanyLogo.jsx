@@ -1,6 +1,7 @@
 // app/src/components/CompanyLogo.jsx
 import { useEffect, useRef, useState } from 'react'
 import styles from './CompanyLogo.module.css'
+import { parseRatio } from '../lib/ratioSymbol'
 import brandMarkAsset from './intro/assets/compass-mark.webp'
 
 export const LOGO_ASSET_VERSION = 2   // bump to force browsers past the ~1yr immutable cache (e.g. after a resolution upgrade). Exported so prefetchLogos builds the SAME url — one authority for the version.
@@ -32,7 +33,23 @@ function bgFor(sym) {
 // ⚡ `holdSrc` (2026-12-11, typed-switch requests on live production: ~71 logo requests per typed ticker, the search
 // dropdown's rows re-listed at every keystroke): while true the logo asks for NO image (the monogram shows); released, it
 // asks as `deferSrc` says. Once a logo has asked for its image the ask is never taken back (held again, it keeps it).
-export default function CompanyLogo({ sym, size = 38, round = false, tile = false, name = null, alt = null, brandMark = false, loading = 'eager', deferSrc = false, holdSrc = false }) {
+/** A ratio (`QQQ/SPY`) wears its first two symbols' logos, overlapped, in one logo's box. */
+export default function CompanyLogo(props) {
+  const ratio = props.brandMark ? null : parseRatio(props.sym)
+  if (!ratio) return <OneLogo {...props} />
+  const size = props.size ?? 38
+  const [a, b] = ratio.legs
+  if (!b) return <OneLogo {...props} sym={a} name={null} />
+  const small = Math.round(size * 0.68)
+  return (
+    <span style={{ position: 'relative', display: 'inline-block', flex: '0 0 auto', width: size, height: size }} data-company-logo="">
+      <span style={{ position: 'absolute', right: 0, bottom: 0, lineHeight: 0 }}><OneLogo {...props} round size={small} sym={b} name={null} /></span>
+      <span style={{ position: 'absolute', left: 0, top: 0, lineHeight: 0 }}><OneLogo {...props} round size={small} sym={a} name={null} /></span>
+    </span>
+  )
+}
+
+function OneLogo({ sym, size = 38, round = false, tile = false, name = null, alt = null, brandMark = false, loading = 'eager', deferSrc = false, holdSrc = false }) {
   const s = (sym || '').toUpperCase()
   const [retry, setRetry] = useState(0)
   const [loaded, setLoaded] = useState(false)   // a REAL logo (naturalWidth > 2) has loaded

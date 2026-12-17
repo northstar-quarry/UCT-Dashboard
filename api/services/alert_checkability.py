@@ -85,6 +85,11 @@ def _upper(sym) -> str:
     return str(sym or "").strip().upper()
 
 
+def _ratio(sym: str):
+    from api.services import ratio_symbol
+    return ratio_symbol.parse(sym)
+
+
 def _family(sym: str) -> tuple:
     from api.routers.bars import serve_family
     fam, name = serve_family(sym)
@@ -113,6 +118,12 @@ def _known_verdict(sym: str, lane: str, tf: Optional[str] = None) -> tuple:
     """`(verdict or None, family)` from what this server knows by itself: no price request. None: it is a listed symbol or
     a name nobody here knows, and only the price service (or the bar store) can say which."""
     from api.routers.bars import PROVIDER
+    ratio = _ratio(sym)
+    if ratio:
+        if lane == BARS:
+            return Verdict(UNSUPPORTED, f"This alert can't be checked: UCT keeps no bars for alerts on a ratio ({sym}). You can "
+                                        "set a price alert on it."), "ratio"
+        return next((v for v in (_known_verdict(x, lane, tf)[0] for x in ratio.legs) if v is not None and not v.ok), None), "ratio"
     fam, name = _family(sym)
     if fam in (PROVIDER, "yf_override"):
         return None, fam
@@ -149,6 +160,13 @@ def check(sym, lane: str, tf: Optional[str] = None) -> Verdict:
     s = _upper(sym)
     if not s:
         return Verdict(UNSUPPORTED, "This alert has no symbol.")
+    ratio = _ratio(s)
+    if ratio and lane == PRICE:
+        from api.services import price_alert_evaluator
+        if not price_alert_evaluator.enabled():       # the only check that composes a ratio's price
+            return Verdict(UNKNOWN, f"Alerts on ratios aren't being checked right now, so the alert on {s} was not saved. Try again later.")
+        # checkable exactly when each of its symbols is
+        return next((v for v in (check(x, lane, tf) for x in ratio.legs) if not v.ok), Verdict(OK))
     try:
         known, _fam = _known_verdict(s, lane, tf)
         if known is not None:

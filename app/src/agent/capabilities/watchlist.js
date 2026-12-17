@@ -42,6 +42,7 @@ import { registerCapability, registerTargetKind, registerContextProvider, isRef,
 import { unknownSymbols } from '../agentClient'
 import { isPronounToken, isReservedWord, groundSymbols, groundingOf, resolvedTicker, candidatesText } from '../nl/tickers'
 import { matchName } from '../nl/match'
+import { isRatioSymbol } from '../../lib/ratioSymbol'
 import { afterRender } from '../frames'
 import { MAX_TOP } from '../compose'
 import { headlineTickers } from './newsLibrary'
@@ -409,7 +410,7 @@ export async function lookupTickers(ops) {
 export function tickerProblem(syms, env, verb) {
   const vague = syms.find(s => env?.ambiguousSymbols?.has(s))
   if (vague) return `“${vague}” could be ${candidatesText(vague)} — which one? Say the ticker. Nothing was ${verb}.`
-  const odd = syms.find(s => !TICKER.test(s) && !env?.namedSymbols?.has(s))
+  const odd = syms.find(s => !TICKER.test(s) && !isRatioSymbol(s) && !env?.namedSymbols?.has(s))
   if (odd) return `“${odd}” doesn't look like a ticker.`
   const unknown = syms.filter(s => env?.unknownSymbols?.has(s))
   if (unknown.length) return `UCT has no symbol ${andList(unknown.map(s => `“${s}”`))} — nothing was ${verb}.`

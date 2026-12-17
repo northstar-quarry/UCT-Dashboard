@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { registerTickers, subscribe, getSnapshot, pollNow } from './livePriceStore'
+import { expandRatioTickers } from '../lib/ratioSymbol'
+import { ratioQuote } from '../lib/ratioQuote'
 import { boardHiddenNow, useLayerBoard, whileBoardShown } from '../components/chart/boardVisibility'
 
 /** True when every ticker in `key` maps to the same entry object in both snapshots. */
@@ -22,7 +24,9 @@ export function sameSlice(prev, next, key) {
  */
 export default function useLivePrices(tickers = []) {
   // Stable, sorted, deduped key for this caller's ticker set.
-  const key = tickers.length ? [...new Set(tickers)].filter(Boolean).sort().join(',') : ''
+  const asked = tickers.length ? [...new Set(tickers)].filter(Boolean).sort().join(',') : ''
+  // the store's own symbols: a ratio's legs stand for it
+  const key = useMemo(() => (asked ? [...expandRatioTickers(asked.split(','))].sort().join(',') : ''), [asked])
 
   // Subscribe to store updates -- re-render only when THIS caller's tickers changed (lane w9-10:
   // the store reuses an unmoved ticker's entry object, so a slice whose entries are all the same
@@ -74,9 +78,13 @@ export default function useLivePrices(tickers = []) {
   const prices = useMemo(() => {
     if (!key) return {}
     const out = {}
-    for (const t of key.split(',')) if (all[t]) out[t] = all[t]
+    for (const t of asked.split(',')) {
+      const ratio = ratioQuote(t, (leg) => all[leg])
+      const q = ratio === undefined ? all[t] : ratio
+      if (q) out[t] = q
+    }
     return out
-  }, [all, key])
+  }, [all, key, asked])
 
   return {
     prices,

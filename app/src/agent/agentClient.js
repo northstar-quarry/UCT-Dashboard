@@ -1,5 +1,6 @@
 // The only module that knows the /api/agent/* wire shapes.
 import { ledgerMode } from './ledger/flag'
+import { parseRatio, expandRatioTickers } from '../lib/ratioSymbol'
 
 const FAILED = "UCT Agent couldn't complete that request. No changes were made."
 
@@ -323,6 +324,12 @@ const knownAt = new Map()
 export const _resetKnownTickers = () => knownAt.clear()
 
 export async function unknownSymbols(symbols) {
+  // a ratio (QQQ/SPY) is known when each of its symbols is
+  const ratios = [...new Set(symbols)].map((s) => [s, parseRatio(s)]).filter(([, r]) => r)
+  if (ratios.length) {
+    const unknown = await unknownSymbols(expandRatioTickers([...symbols]))
+    return new Set([...symbols].filter((s) => unknown.has(s) || parseRatio(s)?.legs.some((l) => unknown.has(l))))
+  }
   const out = new Set()
   const now = Date.now()
   await Promise.all([...new Set(symbols)].map(async (s) => {

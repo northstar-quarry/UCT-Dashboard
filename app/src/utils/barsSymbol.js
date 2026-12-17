@@ -7,8 +7,11 @@
 // client took as "ask again". The server now answers them `not_a_bars_symbol` (PR #1397); this is
 // the client half, so the request is never made. One rule for every warmer: a shape test, like
 // the server's `is_theme_index_symbol`, case-insensitive on the prefix.
+import { isRatioSymbol } from '../lib/ratioSymbol'
+
+// A RATIO (`QQQ/SPY`) is not one either: its legs are (utils/barsWarm expands it before a warmer sees it).
 export function isBarsSymbol(sym) {
   if (typeof sym !== 'string') return false
   const s = sym.trim()
-  return s.length > 0 && s[0] !== '$'
+  return s.length > 0 && s[0] !== '$' && !isRatioSymbol(s)
 }

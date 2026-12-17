@@ -33,7 +33,7 @@ export default function useTickerTags() {
 
   async function removeTag(sym) {
     try {
-      await fetch(`/api/ticker-tags/${sym}`, { method: 'DELETE' })
+      await fetch(`/api/ticker-tags/${encodeURIComponent(sym)}`, { method: 'DELETE' })
       mutate()
     } catch {}
   }

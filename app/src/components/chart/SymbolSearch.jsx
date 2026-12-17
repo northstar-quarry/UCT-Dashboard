@@ -10,7 +10,11 @@ import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, un
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
+import { buildingRatio, ratioRows, typedLegs, typedRatio, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS, RATIO_PRESETS } from './ratioSearch'
+import { isRatioSymbol, parseRatio } from '../../lib/ratioSymbol'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
+/** How long a typed ratio with a symbol this page does not know rests before it is prepared. */
+const TYPED_RATIO_REST_MS = 120
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
 
@@ -161,10 +165,10 @@ export function resultKeys(rows) {
   })
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null, onTypedLegs = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState(POPULAR_RESULTS)
+  const [results, showResults] = useState(POPULAR_RESULTS)
   const [activeIdx, setActiveIdx] = useState(0)
   // the highlighted row, for a server answer that lands after the arrow keys moved it (localSuggestions: kept in place)
   const activeIdxRef = useRef(0)
@@ -329,9 +333,23 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   useEffect(() => {
     if (!open) return undefined
     navByKbdRef.current = false   // a fresh query/chip resets keyboard selection
-    const q = query.trim()
-    const typeParam = chips.find(c => c.key === chip)?.type || ''
+    // ⭐ A RATIO BEING TYPED (`QQQ/SP`): everything below searches its LAST symbol and lists whole formulas (./ratioSearch)
+    const b = buildingRatio(query)
+    let rawRows = []
+    const setResults = b ? (next) => { rawRows = typeof next === 'function' ? next(rawRows) : next; showResults(ratioRows(rawRows, b)) } : showResults
+    const q = b ? b.leg : query.trim()
+    const typeParam = chip === 'ratio' ? '' : (chips.find(c => c.key === chip)?.type || '')
 
+    if (b && !q) {
+      setResults(COMMON_LEGS)
+      setActiveIdx(0)
+      return undefined
+    }
+    if (chip === 'ratio' && !b) {
+      setResults(RATIO_PRESETS.filter(r => matchQ(r, q)))
+      setActiveIdx(0)
+      return undefined
+    }
     if (chip === 'index') {
       setResults(INDICES_PRESET.filter(r => matchQ(r, q)))
       setActiveIdx(0)
@@ -449,7 +467,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const q = query.trim()
     if (!q) return undefined
     const clean = canonicalTicker(q, breadthAll)
-    if (!clean || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean) || clean.toUpperCase() === String(sym || '').toUpperCase()) return undefined
+    if (!clean || isRatioSymbol(clean) || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean) || clean.toUpperCase() === String(sym || '').toUpperCase()) return undefined
     const text = clean.toUpperCase()
     // ⭐ (2026-11-27, "close to 30MS for everything always") THE FIRST UNAMBIGUOUS MATCH, told NOW, not after the pause:
     // text that IS a ticker (the universe this browser holds, lib/tickerUniverse, or a ticker this search was answered
@@ -533,8 +551,11 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   useEffect(() => {
     if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
     const q = query.trim()
+    // ⛔ a ratio's text completes no ticker, yet it names one: told `[]` here, the host took back the ratio it had just given
+    // the hidden chart (onTypedLegs), and Enter redrew instead of flipping
+    if (buildingRatio(q)) return undefined
     const clean = q ? canonicalTicker(q, breadthAll) : ''
-    const shaped = !!clean && /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)
+    const shaped = !!clean && !isRatioSymbol(clean) && /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean)
     // ⛔ (2026-11-28) NEVER A ONE-LETTER PREFIX'S COMPLETIONS: "A" is no intent (it would fetch AAPL, AMZN ... for a
     // member typing ACGL). Only the letter itself when it IS a ticker (F, T, X).
     const up = shaped ? clean.toUpperCase() : ''
@@ -597,6 +618,39 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef: typedSelectedRef })
   useTypedExactReport({ open, query, chip, sym, breadthAll, onTypedExact, openRef })
 
+  // ⭐ A RATIO'S SYMBOLS, told as each one is a ticker (QQQ at the `/`, SPY at its Y): the host warms them, so Enter finds
+  // both sides held and the ratio opens as fast as a symbol
+  const legsTold = useRef('')
+  useEffect(() => {
+    if (!open) { legsTold.current = ''; return undefined }
+    if (!onTypedLegs) return undefined
+    const tell = (legs, whole) => {
+      const sig = `${legs.join(',')}|${whole ?? ''}`
+      if (sig === legsTold.current || (!legs.length && !legsTold.current)) return
+      legsTold.current = sig
+      try { onTypedLegs(legs, whole) } catch { /* a warm never breaks search */ }
+    }
+    const spell = (l) => canonicalTicker(l, breadthAllRef.current)
+    const whole = typedRatio(query)
+    tell(typedLegs(query).map(spell), whole)
+    // a symbol the page's own list does not hold (an ETF, a new listing): once the text has rested, what Enter would open
+    const r = !whole && buildingRatio(query) ? parseRatio(query) : null
+    if (!r) return undefined
+    const t = setTimeout(() => { if (openRef.current) tell(r.legs.map(spell), r.symbol) }, TYPED_RATIO_REST_MS)
+    return () => clearTimeout(t)
+  }, [query, open, onTypedLegs])
+
+  /** An operator button: into the text at the caret (over a selection), the caret after it. */
+  const putOperator = (op) => {
+    const el = inputRef.current
+    const a = el?.selectionStart ?? query.length, z = el?.selectionEnd ?? a
+    const t = query.trim()
+    const next = op.wrap ? (buildingRatio(t) ? `1/(${t})` : `1/${t}`) : query.slice(0, a) + op.put + query.slice(z)
+    const at = op.wrap ? next.length : a + op.put.length
+    setQuery(next)
+    requestAnimationFrame(() => { el?.focus(); try { el?.setSelectionRange(at, at) } catch { /* */ } })
+  }
+
   // Auto-scroll active item into view during keyboard navigation
   useEffect(() => {
     const el = listRef.current?.children?.[activeIdx]
@@ -604,6 +658,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   }, [activeIdx])
 
   const submit = useCallback((ticker) => {
+    // a formula still missing a part (`QQQ/`, an open parenthesis) is completed here, never opened
+    if (unfinishedRatio(ticker)) { setQuery(String(ticker).toUpperCase()); inputRef.current?.focus(); return }
     // ⭐ A typed member-facing `UCT:A50` opens the canonical `UCTA50`.
     const clean = canonicalTicker(ticker, breadthAll)
     // hidden and closed to every reader FIRST (see closingRef), then the symbol, then the teardown after the paint
@@ -762,7 +818,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                 placeholder="Search symbol or company…"
                 aria-label="Search symbol or company"
                 spellCheck={false}
-                maxLength={48}
+                maxLength={120}
               />
               {query && (
                 <button type="button" className={styles.searchClear} onClick={() => { setQuery(''); inputRef.current?.focus() }} aria-label="Clear">
@@ -771,6 +827,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                   </svg>
                 </button>
               )}
+            </div>
+
+            <div className={styles.opRow} role="group" aria-label="Build a ratio">
+              <span className={styles.opLabel}>Ratio</span>
+              {RATIO_OPERATORS.map(op => (
+                <button key={op.key} type="button" className={styles.opBtn} title={op.title} aria-label={op.title}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => putOperator(op)}>{op.label}</button>
+              ))}
             </div>
 
             <div className={styles.chipRow}>
@@ -817,7 +881,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                           // keystroke mounted) each new row asks for its logo a frame after it mounts, out of the keystroke's
                           // commit (CompanyLogo deferSrc): the monogram shows until the image loads, as before
                           // ...and (2026-12-11) none until the text has held and the row is on screen (`logoAt`)
-                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round deferSrc holdSrc={!(logoAt.q === query && i < logoAt.rows)} />}
+                          : <CompanyLogo sym={r.leg || r.ticker} name={r.name || r.ticker} size={26} round deferSrc holdSrc={!(logoAt.q === query && i < logoAt.rows)} />}
                       </span>
                       <span className={styles.resultMain}>
                         <span className={styles.resultSym}>{highlighted(shownTicker(r), query, styles)}</span>

@@ -34,6 +34,7 @@ import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
 import { isEconomicId } from '../../../components/chart/engine/econMark'
 import useTickerMeta from '../../../hooks/useTickerMeta'
+import { isRatioSymbol } from '../../../lib/ratioSymbol'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -218,7 +219,7 @@ function GridChartCell({
   // Fund-like as the main chart reads it (ETF, breadth series, economic series, ^index): Market Cap shows "—".
   const { isEtf } = useEtfSymbols()
   const breadthSyms = useBreadthSymbols()
-  const isEcon = isEconomicId(sym)
+  const isEcon = isEconomicId(sym) || isRatioSymbol(sym)   // (neither has a market cap, earnings or a theme)
   const miRec = useMarketIndicators().get(sym)
   const isIndicatorSeries = !!miRec && miRec.source_type !== 'volatility' && miRec.kind !== 'product'
   const isFundLike = !!sym && (isEtf(sym) || !!breadthSyms.get(sym) || isIndicatorSeries || isEcon || String(sym).startsWith('^'))

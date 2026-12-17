@@ -37,6 +37,7 @@
 
 import { monoNow } from './serverClock'
 import { prefsUser, onPrefsUserChange } from './prefsSession'
+import { expandRatioTickers } from './ratioSymbol'
 import { barsCountOf, barsUrlOf } from '../data/barStore/barsUrl'
 import { startBootLakeIndex } from '../data/historyLake/lakeIndex'
 
@@ -68,8 +69,9 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
   const groups = parse(prefs?.charts_workspace_groups) || {}
   const account = parse(prefs?.chart_settings) || {}
   const seen = new Set()
+  let charts = 0
   for (const w of widgets) {
-    if (out.length >= max) break
+    if (charts >= max) break
     if (!w || w.type !== 'chart' || !GROUP_RE.test(String(w.color || ''))) continue
     const opts = w.opts && typeof w.opts === 'object' ? w.opts : {}
     // the main tab only (chartTabs.sanitizeChartTabs: activeChartTab 0, or a pointer it clamps to 0)
@@ -84,10 +86,15 @@ export function firstBoardAsks(prefs, max = BOOT_CHART_BARS_MAX) {
     const stored = parse(opts.settings)
     const raw = stored && stored.extendedHoursShading !== undefined ? stored.extendedHoursShading : account.extendedHoursShading
     const ext = !!(raw ?? true)
-    const id = `${sym}|${tf}|${ext ? 1 : 0}`
-    if (seen.has(id)) continue
-    seen.add(id)
-    out.push({ sym, tf, ext })
+    const had = out.length
+    // a ratio (QQQ/SPY) is drawn from its symbols' own bars: each one's tail is what the chart will ask
+    for (const leg of expandRatioTickers([sym])) {
+      const id = `${leg}|${tf}|${ext ? 1 : 0}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      out.push({ sym: leg, tf, ext })
+    }
+    if (out.length > had) charts += 1
   }
   return out
 }

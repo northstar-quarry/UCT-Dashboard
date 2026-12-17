@@ -18,6 +18,7 @@ import logging
 import os
 from datetime import date, timedelta
 
+from api.services import ratio_symbol
 from api.services.awareness import regime_snapshots, rules
 from api.services.awareness.rules import InsightCandidate
 
@@ -108,7 +109,7 @@ def _bulk_load_user_contexts() -> dict[str, dict]:
             sym = (r["sym"] or "").upper()
             if not sym:
                 continue
-            watch_by_user.setdefault(r["user_id"], set()).add(sym)
+            watch_by_user.setdefault(r["user_id"], set()).update(ratio_symbol.expand([sym]))   # (a ratio: its symbols)
 
         # ⛔ A THIRD BULK QUERY, GATED BEHIND R6'S OWN FLAG -- when
         # AWARENESS_THESIS_REVIEW_ENABLED is off (the default), this scan
