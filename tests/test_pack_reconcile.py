@@ -1150,3 +1150,63 @@ def test_missing_a_pack_lacking_too_many_bars_flags_none_of_them(sq, r2, monkeyp
         st, _obj = _run_on(sq, r2, monkeypatch, {"GAP": full}, {"GAP": half}, _vendor({"GAP": {MON: fives}}))
     assert st["flagged_missing"] == 0 and "main:5" in st["missing_breakers"]
     assert any("MISSING BREAKER main 5m" in r.getMessage() for r in caplog.records)
+
+
+# ── ONE PRICE RULE: THE STORE'S GRAIN (2026-12-17) ────────────────────────────────────────────────────────────────────
+#: The 2026-12-16 16:31Z market-hours sweep (wider list): 25 device-painted charts redrawn because the pack and bars-api
+#: held a bar ONE grain tick apart (PROP 60m 0.2607 -> 0.2606, SBIO 59.2646 -> 59.2645; 38 of the 106 prices opens).
+#: The floor was "the close beyond one tick" (0.01 from $1) and the open was never compared: none of them was flagged.
+SUB_T, CENT_T = _ts(MON, 11, 5), _ts(MON, 14, 35)
+
+
+def _sub(fives):
+    """The same session as a sub-dollar name (every price / 100: 0.40xx, at the grain)."""
+    return [dict(b, **{k: round(b[k] / 100, 4) for k in ("o", "h", "l", "c")}) for b in fives]
+
+
+def _one_tick(old, new):
+    """SUB ($0.40): bars-api's OPEN of SUB_T one grain tick above the worker's, nothing else; CENT ($40): its CLOSE of
+    CENT_T one grain tick below the worker's (inside the old cent), nothing else. Neither moves a 15m / 30m / 60m."""
+    old["SUB"] = {MON: _sub(_fives(MON, 21))}
+    new["SUB"] = {MON: [dict(b, o=round(b["o"] + 0.0001, 4)) if b["t"] == SUB_T else b for b in _sub(_fives(MON, 21))]}
+    old["CENT"] = {MON: _fives(MON, 25)}
+    new["CENT"] = {MON: [dict(b, c=round(b["c"] - 0.0001, 4)) if b["t"] == CENT_T else b for b in _fives(MON, 25)]}
+
+
+def test_grain_a_price_one_grain_tick_apart_is_flagged_arbitrated_and_reaches_the_worker(sq, r2, monkeypatch, tmp_path):
+    st, obj, old, new = _published(sq, r2, monkeypatch, tweak=_one_tick)
+    mine = {(f["sym"], f["pack"], f["tf"], f["t"]) for f in _file()["flags"] if f["sym"] in ("SUB", "CENT")}
+    assert mine == {("SUB", "main", "5", SUB_T), ("CENT", "main", "5", CENT_T)}, "one tick at the grain IS a difference"
+    sub5 = {r[0]: r for r in obj["tickers"]["SUB"]["rows"]["5"]}
+    cent5 = {r[0]: r for r in obj["tickers"]["CENT"]["rows"]["5"]}
+    want_o = next(b["o"] for b in new["SUB"][MON] if b["t"] == SUB_T)
+    want_c = next(b["c"] for b in new["CENT"][MON] if b["t"] == CENT_T)
+    assert sub5[SUB_T][1] == want_o and cent5[CENT_T][4] == want_c, "the vendor (bars-api's prices) is published"
+    assert st["arbitration"]["vendor_worker"] == 0, "the vendor's open / close is not the worker's at the grain"
+    _worker_db(sq, tmp_path, monkeypatch)
+    _load(sq, old)
+    for sym in ("SUB", "CENT"):
+        for tf in ("5", "15", "30", "60"):
+            _seal(sq, sym, tf, WORKER_SEAL)
+    settle_share.apply_day(obj, write=True)
+    assert _row(sq, "SUB", "5", SUB_T)[1] == want_o and _row(sq, "CENT", "5", CENT_T)[4] == want_c, "the packs follow"
+
+
+def test_grain_float_noise_is_no_difference_and_the_grain_is_bars_fetch_px(monkeypatch):
+    """One price at the grain is never a flag: a stored 5th decimal beside its own rounding (0.13515 / 0.1351), a raw
+    0.270001 beside 0.27. A vendor's raw half tick is the price `bars_fetch._px` makes of it, and only that one."""
+    def bar(o, c, h=None, lo=None, v=1000):
+        return {"o": o, "h": max(o, c) if h is None else h, "l": min(o, c) if lo is None else lo, "c": c, "v": v}
+    assert pr._verdict(bar(0.1351, 0.1351), (0, 0.13515, 0.13515, 0.13515, 0.13515, 1000), hl=True) is None
+    assert pr._verdict(bar(0.27, 0.27), (0, 0.270001, 0.270001, 0.270001, 0.270001, 1000), hl=True) is None
+    assert pr._verdict(bar(0.2607, 0.25), (0, 0.2606, 0.2607, 0.25, 0.25, 1000)) == "flag", "the open alone"
+    assert pr._verdict(bar(59.31, 59.2646), (0, 59.31, 59.31, 59.2645, 59.2645, 1000)) == "flag", "inside the cent"
+    assert pr._verdict(bar(1.0, 1.0, h=1.0002), (0, 1.0, 1.0001, 1.0, 1.0, 1000)) is None, "high: off by default"
+    assert pr._verdict(bar(1.0, 1.0, h=1.0002), (0, 1.0, 1.0001, 1.0, 1.0, 1000), hl=True) == "flag"
+    raw = bar(0.26065, 0.26065)
+    assert bars_fetch._px(0.26065) == 0.2606
+    assert not pr._bar_differs(raw, bar(0.2606, 0.2606), False) and pr._bar_differs(raw, bar(0.2607, 0.2607), False)
+    seen = []
+    monkeypatch.setattr(pr, "_PX", [lambda x: seen.append(x) or bars_fetch._px(x)])
+    pr._same_px(0.1, 0.2)
+    assert seen == [0.1, 0.2], "the one rounding is the store's own (bound once, never restated here)"

@@ -12,7 +12,8 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
     trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
     and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs and, since 2026-12-13, their `ext` packs; the sha256 of each checked), and for every
     symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
-    FLAGGED when its volume differs by even one share, or its close at 4 decimals, while its open and close are within
+    FLAGGED when its volume differs (past the noise floor, below), or its open or close at the store's grain, while
+    its open and close are within
     `spike_share.BASIS_TOL` (0.5%) of ours: another split basis is counted (`basis`), never flagged. High and low are
     not compared (the serve's wick clamp). The extended 60m is the hourly resample of the 15m (`/api/bars` derives it
     so), so it is compared with bars-api's 15m resampled the same way (`bars_fetch._session_resample_hourly`, eth grid).
@@ -46,9 +47,11 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
       * The worker (`settle_share.apply_day`) writes a row ONLY when both instants are known and the row's is the
         newer: ours = max(our ledger read of the session, our seal's check instant when the seal covers the bar). A
         row with no instant, or ours the newer, is ours (`newer_read` / `unproven`). Written at the row's own instant.
-      * FLAGGED at all, and counted toward the breaker, only past the noise floor: |dv| >= max(100 shares, 0.1%) or a
-        close beyond one tick (`_differs`); each pack logs a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker
-        (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm: the pack's flags above the floor still go to arbitration.
+      * FLAGGED at all, and counted toward the breaker, only past the noise floor: |dv| >= max(100 shares, 0.1%), or an
+        open or close not the same price at the store's grain (`_differs`, `_same_px`; 2026-12-17: it was "the close
+        beyond one tick", which left every bar the stores hold a tick apart repainting on the device); each pack logs
+        a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm:
+        the pack's flags above the floor still go to arbitration.
     Refused keys, mode: review L2 / L3 (`build_object`, `run_due`).
 THE DRY LOG. bars-api: stats (packs, symbols, bars compared, absent, basis, flagged, count-only flags, rows, raw and
 gzipped bytes, ms, capped) and the largest changes (`pack_reconcile_publish.json` in DATA_DIR holds every flag); the
@@ -66,7 +69,8 @@ are dropped; `step` drops this one's once its done file is written. No partial o
 flag not yet arbitrated goes with bars-api's recorded row, which the vendor's answer later in the run may overrule.
 HIGH AND LOW (2026-12-13, `PACK_RECONCILE_HL=1`, default off). AZO 2026-12-10 19:00 ET: bars-api's 15m held a high of
 3162.05 (the 16:00 close) over 5m / 1m highs of 3154.99, and nothing compared a high. With the switch a bar whose high
-or low differs by more than one tick (open and close within BASIS_TOL, as before) is flagged too (`hl` on the flag). Such
+or low is not the same price at the store's grain (open and close within BASIS_TOL, as before) is flagged too (`hl` on
+the flag). Such
 a bar is arbitrated against the vendor's 15m MADE OF ITS OWN 5m (and the 30m / 60m / extended hour from that), never its
 native 15m: a native 15m can carry a late print its own 5m never had (`bars_own_wicks` WHY), so it would side with a
 worker holding the same wick. Its rows go in that form. D is never compared on high / low (the daily serve clamp).
@@ -124,8 +128,8 @@ PUBLISH_FILE_FLAGS = 1000
 #: (review HIGH) vendor arbitration: the flagged symbols read a run, and the vendor reads at most
 ARBITRATE_N_DEFAULT = 300
 ARBITRATE_CALLS_DEFAULT = 1000
-#: (review HIGH, 4) the noise floor: a difference is flagged only from max(FLOOR_SHARES, FLOOR_REL x volume) or a close
-#: beyond one tick
+#: (review HIGH, 4) the noise floor: a difference is flagged only from max(FLOOR_SHARES, FLOOR_REL x volume), or an open
+#: or close that is not the same price at the store's grain (`_same_px`)
 FLOOR_SHARES = 100
 FLOOR_REL = 0.001
 #: the undo log's reason for a correction of bars-api's own store (reseal_backfill's log)
@@ -264,27 +268,44 @@ def _eth_hours(c, sym: str, lo: int, hi: int) -> Dict[int, tuple]:
             for b in out}
 
 
-def _tick(c: float) -> float:
-    return 0.01 if abs(float(c)) >= 1.0 else 0.0001
+#: ⛔ ONE PRICE RULE: THE STORE'S GRAIN (2026-12-17). Two prices are the same bar's price when they are equal at the
+#: store's grain (`bars_fetch._px`, the write door's own rounding; the device mirrors it bit for bit,
+#: app/src/data/deviceStore/price.js `serverPrice`), and only then. The floor used to be "the close beyond ONE TICK"
+#: (0.0001 under $1, 0.01 from $1) and the open was never compared, so a bar the two stores hold a tick apart was
+#: noise here and never reached the worker, while the device paints the pack's price and /api/bars answers the
+#: other: the 2026-12-16 16:31Z market-hours sweep (wider list) redrew 25 device-painted charts for exactly that (PROP
+#: 60m 0.2607 -> 0.2606, PETS 0.7805 -> 0.7804, SBIO 59.2646 -> 59.2645; 106 prices, 38 of them opens, every one on
+#: a session before 12-12). Float noise is still no difference: 0.270001 and 0.27, a stored 0.13515 and a packed 0.1351
+#: are one price at the grain. Volume keeps its floor (a volume under 1% is no redraw, the sweep's own rule).
+_PX: list = [None]
 
 
-def _differs(c1, v1, c2, v2) -> bool:
-    """(review HIGH, 4) A difference worth a write: volume by max(FLOOR_SHARES, FLOOR_REL of the larger), or the close
-    by more than one tick. Below it: noise, never flagged."""
+def _same_px(a, b) -> bool:
+    """Two prices equal at the store's grain (`bars_fetch._px`)."""
+    px = _PX[0]
+    if px is None:
+        from api.services.bars_fetch import _px as px            # (bars_fetch is heavy: bound on first use)
+        _PX[0] = px
+    return px(a) == px(b)
+
+
+def _differs(o1, c1, v1, o2, c2, v2) -> bool:
+    """(review HIGH, 4) A difference worth a write: volume by max(FLOOR_SHARES, FLOOR_REL of the larger), or the open
+    or the close not the same price at the store's grain (`_same_px`). Below it: noise, never flagged."""
     a, b = float(v1 or 0), float(v2 or 0)
     if abs(a - b) >= max(FLOOR_SHARES, FLOOR_REL * max(a, b)):
         return True
-    return abs(float(c1) - float(c2)) > _tick(c2) + 1e-9
+    return not (_same_px(o1, o2) and _same_px(c1, c2))
 
 
 def _hl_differs(h1, l1, h2, l2) -> bool:
-    """(HIGH AND LOW) The high or the low differs by more than one tick (of the second bar's price)."""
-    return any(abs(float(a) - float(b)) > _tick(b) + 1e-9 for a, b in ((h1, h2), (l1, l2)))
+    """(HIGH AND LOW) The high or the low not the same price at the store's grain (`_same_px`)."""
+    return not (_same_px(h1, h2) and _same_px(l1, l2))
 
 
 def _bar_differs(a: dict, b: dict, hl: bool) -> bool:
     """`_differs` of two bars ({o, h, l, c, v}), and with `hl` their high / low too."""
-    if _differs(a["c"], a.get("v"), b["c"], b.get("v")):
+    if _differs(a["o"], a["c"], a.get("v"), b["o"], b["c"], b.get("v")):
         return True
     return bool(hl) and _hl_differs(a["h"], a["l"], b["h"], b["l"])
 
@@ -301,11 +322,12 @@ def _hist_bucket(dv: int, v: float) -> str:
 
 def _verdict(pack: dict, mine: tuple, hl: bool = False) -> Optional[str]:
     """None (equal, or a difference under the noise floor), "basis" (open or close beyond BASIS_TOL: another basis or
-    source, never flagged) or "flag". `hl` (PACK_RECONCILE_HL): a high or low more than one tick apart flags too."""
+    source, never flagged) or "flag". `hl` (PACK_RECONCILE_HL): a high or low not the same price at the grain flags
+    too."""
     from api.services import spike_share
     if not (spike_share._near(pack["o"], mine[1]) and spike_share._near(pack["c"], mine[4])):
         return "basis"
-    if _differs(pack["c"], pack.get("v"), mine[4], mine[5]):
+    if _differs(pack["o"], pack["c"], pack.get("v"), mine[1], mine[4], mine[5]):
         return "flag"
     if hl and _hl_differs(pack["h"], pack["l"], mine[2], mine[3]):
         return "flag"
