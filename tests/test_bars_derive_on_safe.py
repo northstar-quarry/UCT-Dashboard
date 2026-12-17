@@ -12,7 +12,7 @@ import pytest
 
 from api.services import bars_fetch, bars_live_store as bls, bars_sqlite as bs
 from tests.test_bars_derive_from_base import ENV, X, as_row, assert_the_rule, late_print, made_of_5m, raw_set, sq  # noqa: F401
-from tests.test_bars_night_fill import D1, env, five, stored, ts  # noqa: F401 -- fixture
+from tests.test_bars_night_fill import D0, D1, env, five, stored, ts  # noqa: F401 -- fixture
 
 
 @pytest.fixture
@@ -119,34 +119,39 @@ def test_the_rule_writes_in_slices_with_one_history_bump_a_timeframe(sq, monkeyp
 
 
 def test_the_compare_and_set_holds_across_the_slices_and_their_bump(sq, monkeypatch):
-    """The history bump after the 15m slices moves the 15m rev: the 30m / 60m writes expect the bumped rev (no false
-    conflict), and a base written by another writer between the last slice and the bump is caught (re-planned)."""
+    """The history bump after the 15m slices moves the 15m rev (D0: held history, past the mutable window): the 30m /
+    60m writes expect the bumped rev (no false conflict), and a base written by another writer between the last slice
+    and the bump is caught (re-planned)."""
     monkeypatch.setattr(bars_fetch, "DERIVE_WRITE_ROWS", 2)
-    real_bump, foreign = bs.bump_history_once, {"n": 0}
+    real_bump, foreign, moved = bs.bump_history_once, {"on": False, "n": 0}, []
 
     def late(i):
-        t = ts(10, 0) + 900 * i
+        t = ts(10, 0, D0) + 900 * i
         raw_set("AZO", "15", t, h=round(stored(sq, "AZO", "15")[t][1] + 3, 4))
         for tf in ("30", "60"):
             b = bars_fetch._derived_bucket_start(tf, t)
             raw_set("AZO", tf, b, h=round(stored(sq, "AZO", tf)[b][1] + 3, 4))
-    for i in range(3):
-        late(i)
-    monkeypatch.setenv(ENV, "1")
-    got = bars_fetch.rederive_span("AZO", ts(10, 0), ts(11, 0))
-    assert got["written"]["15"] == 3 and got["written"]["30"] >= 1 and got["written"]["60"] >= 1, got
-    assert bars_fetch.derive_tally()["conflicts"] == 0, "the bumped rev is the one the next write expects"
-    for i in range(3):
-        late(i)
 
     def bump(acc, revs_out=None):
-        if acc.get("marker", ("", ""))[1] == "15" and not foreign["n"]:
+        if foreign["on"] and acc.get("marker", ("", ""))[1] == "15" and not foreign["n"]:
             foreign["n"] = 1                                # another writer's 15m lands before the bump
             with bars_fetch.derive_deferred():
                 bs.put_bars("AZO", "15", [{**made_of_5m()["15"][0], "v": made_of_5m()["15"][0]["v"] + 1}])
-        return real_bump(acc, revs_out=revs_out)
+        out = real_bump(acc, revs_out=revs_out)
+        moved.extend((k, v) for k, v in (revs_out or {}).items() if v[0] != v[1])
+        return out
     monkeypatch.setattr(bs, "bump_history_once", bump)
-    bars_fetch.rederive_span("AZO", ts(10, 0), ts(11, 0))
+    for i in range(3):
+        late(i)
+    monkeypatch.setenv(ENV, "1")
+    got = bars_fetch.rederive_span("AZO", ts(10, 0, D0), ts(11, 0, D0))
+    assert got["written"]["15"] == 3 and got["written"]["30"] >= 1 and got["written"]["60"] >= 1, got
+    assert any(k == ("AZO", "15") for k, _v in moved), ("the bump moved the 15m rev (not vacuous)", moved)
+    assert bars_fetch.derive_tally()["conflicts"] == 0, "the bumped rev is the one the next write expects"
+    for i in range(3):
+        late(i)
+    foreign["on"] = True
+    bars_fetch.rederive_span("AZO", ts(10, 0, D0), ts(11, 0, D0))
     assert foreign["n"] == 1 and bars_fetch.derive_tally()["conflicts"] == 1, bars_fetch.derive_tally()
     assert_the_rule(floor=True)
 
