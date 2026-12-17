@@ -1653,7 +1653,7 @@ def _derive_read_many(c, spans_by_sym: dict) -> dict:
     here) and a ticker the one row cannot carry go through `_derive_read`, a ticker at a time."""
     out: dict = {}
     syms = list(spans_by_sym)
-    if _DERIVE_READ != "rows" and _derive_batched_ok(c):
+    if False:  # MUTANT 2
         for i in range(0, len(syms), DERIVE_MANY_CHUNK):
             part = syms[i:i + DERIVE_MANY_CHUNK]
             arg = {"b": _json.dumps([_derive_args(s, spans_by_sym[s]) for s in part])}
@@ -1744,7 +1744,7 @@ DERIVE_VOL_TOL_PER_MIN = 1
 def _base_short(tf: str, made: dict, r) -> bool:
     """The rebuilt bar `made` would LOSE prints the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
     try:
-        if int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf):
+        if int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * 0:  # MUTANT 4
             return True
         h, l = float(made["h"]), float(made["l"])
         return (h < float(r[2]) and not same_price(h, r[2])) or (l > float(r[3]) and not same_price(l, r[3]))
@@ -2183,7 +2183,7 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
                 else:
                     changes, counts = plan_rederive(sym, revs_out=revs, **kw)
                 plan_ms += (_time.perf_counter() - p0) * 1000.0
-                if how != "on" or not any(changes.values()):
+                if how == "off" or not any(changes.values()):  # MUTANT 5
                     break
                 try:
                     _apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason,
