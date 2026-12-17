@@ -552,6 +552,19 @@ def _fired(col: Any) -> List[int]:
     return [i for i, v in enumerate(col or []) if isinstance(v, (int, float)) and math.isfinite(v) and v != 0]
 
 
+def _state_row(colours: Any, fired: Sequence[int]) -> bool:
+    """Does this marker carry more than one colour over the bars it fired on (its per-bar colour column)?"""
+    if not isinstance(colours, (list, tuple)):
+        return False
+    seen = {colours[i] for i in fired if i < len(colours) and colours[i] is not None}
+    return len(seen) > 1
+
+
+def _stretches(fired: Sequence[int]) -> int:
+    """How many unbroken stretches of bars these indexes make."""
+    return sum(1 for n, i in enumerate(fired) if n == 0 or i != fired[n - 1] + 1)
+
+
 def _outputs(meta: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
     outs = meta.get("outputs") if isinstance(meta, Mapping) else None
     return {str(k): v for k, v in (outs or {}).items() if isinstance(v, Mapping)}
@@ -742,8 +755,11 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         if fired and len(fired) == defined:
             defined = len(col) - fired[0]
         # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
+        # ⭐⭐ (2026-12-16, dev ask J027: squeeze dots on a zero line, "fires on 241 of 241 bars, nearly every bar" appended to
+        # a correct build) a marker COLOURED BAR BY BAR in more than one colour is a state shown as a row of dots, on every
+        # bar by design, as a background is
         if (spec.get("type") not in ("background", "arrow") and defined >= EVERY_BAR_MIN
-                and len(fired) >= EVERY_BAR_SHARE * defined):
+                and len(fired) >= EVERY_BAR_SHARE * defined and not _state_row(columns.get(f"{key}__color"), fired)):
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
@@ -1677,7 +1693,7 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     if facts.get("quiet"):
         out.append(f"UCT's check: {facts['quiet']}.")
     else:
-        events = [e for e in facts.get("events") or [] if not (bars and e["count"] > STATE_SHARE * bars)]
+        events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
         said = named[:2] or (events[:1] if len(events) == 1 else [])
         parts = []
@@ -2213,7 +2229,10 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             last = _day(on) if on else None
             if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
                 last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
-            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last,
+            # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
+            # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
+            count = _stretches(fired) if spec.get("type") == "background" else len(fired)
+            events.append({"key": key, "label": _label(key, spec), "count": count, "on": len(fired), "last": last,
                            **({"back": len(bars) - 1 - fired[-1]} if last else {})})
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
