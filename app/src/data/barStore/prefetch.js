@@ -2337,7 +2337,8 @@ export function createPrefetch(o = {}) {
    * background read and one cached copy (the client's LRU, SYNC_CACHE_TTL_MS). Resolves true when a copy is held.
    * (Never a key the device does not serve, a window at a date, or with the store off or killed.) `o.deviceSource`: tests.
    */
-  function deviceAhead(sym, tf, { showExtended } = {}) {
+  // (2026-12-17) `urgent`: on the device client's URGENT lane (the typed text's own reads: the member's typing), else background
+  function deviceAhead(sym, tf, { showExtended, urgent = false } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     const p = key ? parseKey(key) : null
     const dtf = p && !p.window ? deviceTfOf(p.cacheTf, key) : null
@@ -2345,7 +2346,7 @@ export function createPrefetch(o = {}) {
     let src = null
     try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
     if (!src) return Promise.resolve(false)
-    try { return Promise.resolve(src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
+    try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
   }
 
   /**

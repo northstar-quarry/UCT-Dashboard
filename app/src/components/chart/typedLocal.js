@@ -43,6 +43,9 @@ export const TYPED_LOCAL_K = 3
 export const TYPED_LOCAL_DELAY_MS = 0
 /** How long the text must hold before its top name is published and its other names are read. */
 export const TYPED_LOCAL_SETTLE_MS = 80
+/** (2026-12-17) How long, once its own read landed, a decided name waits for its linked charts' reads (createTypedLocal
+ *  `linkedRead`) before it is told without them. */
+export const TYPED_LINKED_WAIT_MS = 100
 const _TICKER_RE = /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i
 
 /** The completions told for `query` (same rules as the candidate pool: nothing for a one-letter prefix unless the
@@ -267,11 +270,14 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @param {boolean} [ctx.decided]   the text's top name is decided (typedDecided): no hold, named once its read landed
      * @param {string} [ctx.ahead]      the name the member is most likely still typing (typedPredicted): read into the device's
      *                                   cache only, one read at a time, at `tf` and every `alsoTfs`
-     * @param {string[]} [ctx.alsoTfs]  the linked charts' timeframes (their reads at Enter find the guess there too)
+     * @param {string[]} [ctx.alsoTfs]  the linked charts' timeframes (their reads at Enter find the guess there too; an
+     *                                   undecided top is read there too, into the device's cache only)
+     * @param {Promise} [ctx.linkedRead] a decided top's linked charts' reads (the host's): its name waits for them,
+     *                                   TYPED_LINKED_WAIT_MS at most once its own read landed
      * @returns {string[]} the names of this text (the top one is read now)
      */
     report(list, ctx) {
-      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false, ahead: guess = null, alsoTfs = null } = ctx || {}
+      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false, ahead: guess = null, alsoTfs = null, linkedRead = null } = ctx || {}
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
@@ -318,18 +324,44 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
       const readAt = _perfNow()
       let landAt = null
+      // (2026-12-17) the device-cache reads of this lane go on the device's URGENT lane: they are the member's typing, and the
+      // background lane holds two reads at a time behind a list's warms
+      const aheadOpts = { ...opts, urgent: true }
       // ⚡ (2026-12-17, typedNameable) A ONE-LETTER TOP IS NEVER NAMED, so it is read like a guess: into the device's cache only (a
       // store entry built from a device copy cost ~15-20 ms of rows at ~4x, in front of the next key). Enter on the letter finds
       // the copy there. Anything else: the top one, read now on the urgent lane (one read per text).
       // (its hold below still runs: what an older text named is taken back once this one held)
-      if (!typedNameable(top, decided) && typeof deviceAhead === 'function') ahead(top, tfsAll, opts)
+      if (!typedNameable(top, decided) && typeof deviceAhead === 'function') ahead(top, tfsAll, aheadOpts)
       else {
+        // ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of the decided name joined the store 250-450 ms
+        // after the name, its read having left only at the key that decided it) AN UNDECIDED TOP IS READ AT THE LINKED CHARTS'
+        // TIMEFRAMES TOO, into the device's cache only, BEFORE its own read (one worker message each, answered in the order
+        // sent): the key that decides the name then finds every linked copy held, and the host's reads of it (ChartPane
+        // tellHost) land in that key's own task. A decided top's linked reads are the host's own (`linkedRead`).
+        if (!decided && typeof deviceAhead === 'function') {
+          for (const t of tfsAll) {
+            if (t === String(tf)) continue
+            try { Promise.resolve(deviceAhead(top, t, aheadOpts)).catch(() => {}) } catch { /* a warm only */ }
+          }
+        }
         let read
         try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
-        read.then(() => {}, () => {}).then(() => { landed = true; landAt = _perfNow(); maybeName() })
-        // (typedPredicted) ...and the guess after it, on the background lane, into the device's cache only (or the slot emptied)
+        // ⭐ (2026-12-17) A DECIDED NAME WAITS FOR ITS LINKED CHARTS' READS (`linkedRead`, the host's: every chart's copy of it),
+        // TYPED_LINKED_WAIT_MS at most once its own landed: told before them, it re-targeted every layer in the task of its own
+        // read, and a linked layer whose copy came a task later drew it only after Enter (the group then took the normal switch:
+        // one layer that has not reported is a switch that does not flip). Told after them, every layer draws it in one task.
+        const waitLinked = decided && linkedRead != null && typeof linkedRead.then === 'function'
+        read.then(() => {}, () => {}).then(() => {
+          landAt = _perfNow()
+          if (!waitLinked) { landed = true; maybeName(); return }
+          let gone = false
+          const go = () => { if (gone) return; gone = true; landed = true; maybeName() }
+          linkedRead.then(go, go)
+          timers.set(go, TYPED_LINKED_WAIT_MS)
+        })
+        // (typedPredicted) ...and the guess after it, into the device's cache only (or the slot emptied)
         const g = _up(guess)
-        ahead(g && g !== c && g !== top ? g : null, tfsAll, opts)
+        ahead(g && g !== c && g !== top ? g : null, tfsAll, aheadOpts)
       }
       // ⭐ (2026-12-17, typedDecided) A DECIDED TOP IS HELD AT ONCE: named the moment its read lands, and its other names are not
       // read (the member is not typing them)
@@ -374,13 +406,23 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
  * call would add nothing, and publishTypedNext with one name clears a second name the candidate pool put beside it (the
  * typed top-2: the pool lane names the pair, this lane only ever brings the top one forward). Holds for either order
  * of merge with that work: it reads only `typedNextFor`, which names the top one before and after it.
- * @param {{publish: Function, topOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor
+ * ⭐ (2026-12-17) ...EXCEPT TO SAY IT IS DECIDED: a name standing undecided (named once a prefix's text held) that a decided
+ * text names again is published again as decided (`decidedOf`: neighborFrames.typedNextDecided), so its layers take the
+ * decided name's rules (useDoubleBuffer `typedAimUntil`: they draw a store change at once on a busy page). The layer already
+ * holds the name: nothing is drawn again. Still the other lane's name (answers false: end() never takes it back).
+ * @param {{publish: Function, topOf?: Function, decidedOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor /
+ *   typedNextDecided
  */
-export function publishTypedLocal(center, typed, { publish, topOf = null, decided = false } = {}) {
+export function publishTypedLocal(center, typed, { publish, topOf = null, decided = false, decidedOf = null } = {}) {
   if (typed != null && typeof topOf === 'function') {
     let same = false
     try { same = topOf(center) === typed } catch { same = false }
-    if (same) return false
+    if (same) {
+      let upgrade = false
+      if (decided && typeof decidedOf === 'function') { try { upgrade = decidedOf(center) !== true } catch { upgrade = false } }
+      if (upgrade) publish(center, typed, { decided: true })
+      return false
+    }
   }
   if (decided && typed != null) publish(center, typed, { decided: true })
   else publish(center, typed)

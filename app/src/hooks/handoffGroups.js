@@ -68,6 +68,25 @@ export function primeGroup(scope, group, sym) {
 }
 
 /**
+ * ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of a typed name joined the store 250-450 ms after the
+ * name) A TYPED NAME'S DEVICE READS, NOW AND ALL OF THEM: every member's read of `sym` leaves in this call
+ * (`member.primeNow(sym)`, else its latest-only `prime`), never behind a read the member still has in flight for an older
+ * text, and the returned promise settles when every one of them has (nothing rejects). A typed text changes at most once a
+ * keystroke, so nothing queues the way a held arrow's rows would (that is `primeGroup`'s latest-only rule, unchanged).
+ * Undefined when there is no group to read for.
+ */
+export function primeGroupNow(scope, group, sym) {
+  if (!scope || !group || !sym) return undefined
+  const members = _groupsOf(scope).get(group)
+  if (!members) return undefined
+  const reads = []
+  for (const m of members.values()) {
+    try { reads.push(typeof m.primeNow === 'function' ? m.primeNow(sym) : m.prime?.(sym)) } catch { /* optional */ }
+  }
+  return Promise.allSettled(reads)
+}
+
+/**
  * ⭐ (2026-12-14, the live pre-market sweep: the typed switch raced its own `since=` tail on every linked chart) ASK EVERY
  * MEMBER'S SWITCH TAIL NOW, for a typed text that IS a ticker (`member.tailAhead(sym)`, optional; a throw is ignored):
  * each chart on the key its own switch reads, a copy behind the clock only, in a running session (prefetch.tailAhead).

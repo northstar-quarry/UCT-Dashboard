@@ -842,7 +842,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   })
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)
-  const handleTypedIntent = useCallback((s) => { primeTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
+  // (2026-12-17) ...and hands back when every one of them has landed (typedIntentPrime.js: the pane's decided name waits for it)
+  const handleTypedIntent = useCallback((s) => primeTypedIntent(groupScope, activeColor, s), [groupScope, activeColor])
   // ⭐ (2026-12-14) ...and a typed text that IS a ticker asks the linked group's switch tails now (typedIntentPrime.js
   // tailTypedIntent: a copy behind the clock only, in a running session), so Enter does not race them
   const handleTypedTail = useCallback((s) => { tailTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])

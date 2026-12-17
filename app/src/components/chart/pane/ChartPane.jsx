@@ -77,8 +77,8 @@ import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
-import { publishTypedNext, typedNextFor } from '../neighborFrames'
-import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS } from '../typedLocal'
+import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
+import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
@@ -1333,7 +1333,7 @@ function ChartPane({
       deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
       // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
       // (2026-12-17, ../typedLocal typedDecided) a decided name says so (useDoubleBuffer: its layers draw on a busy page too)
-      publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true }),
+      publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true, decidedOf: (x) => typedNextDecided(x) }),
       // (2026-12-17, ../typedLocal typedPredicted) the name the member is most likely still typing: the device client's cache only
       deviceAhead: storeDeviceAhead,
     })
@@ -1363,11 +1363,18 @@ function ChartPane({
     // ⭐ (2026-12-17, ../typedLocal typedDecided) A DECIDED TOP's linked charts read their own keys NOW (the host's device reads,
     // tellHost: told once per name), so every layer the name re-targets holds its rows when it is named, not after Enter
     const decided = opts?.decided === true && !!topU
-    if (decided) { try { tellHostRef.current?.(topU) } catch { /* a warm never breaks search */ } }
+    // ⭐ (2026-12-17, the slow-PC typed sweeps: the decided name was told when ITS chart's copy landed, its layers re-targeted in
+    // that task, and the linked 60m chart's copy, read a keystroke later, landed 250-450 ms after it, past Enter) ...AND THE NAME
+    // WAITS FOR THOSE READS (`linkedRead`, bounded: ../typedLocal TYPED_LINKED_WAIT_MS), so every layer it re-targets draws
+    // the name in that one task
+    let linkedRead
+    if (decided) { try { linkedRead = tellHostRef.current?.(topU) } catch { linkedRead = undefined } }
     // (../typedLocal typedPredicted) the guess is read at this chart's timeframe and the linked charts' (their reads at Enter)
     const ahead = !decided && typeof opts?.ahead === 'string' ? opts.ahead : null
+    // (2026-12-17) the linked charts' timeframes go with every text: an undecided top is read there too, into the device's
+    // cache only, so the name decided at a later key finds the linked copies held (../typedLocal report)
     typedLocalRef.current.report(list, {
-      center, tf, showExtended: ext, decided, ahead, alsoTfs: ahead ? typedTfsRef.current : null,
+      center, tf, showExtended: ext, decided, ahead, alsoTfs: typedTfsRef.current, linkedRead,
       covers: (s) => {
         const need = viewNeed(paintMemberRef.current, tf)
         return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
@@ -1382,13 +1389,17 @@ function ChartPane({
   // ⭐ (2026-12-10, linked charts) THE HOST'S READS START WHEN THE TEXT IS A TICKER (SymbolSearch onTypedExact, 40 ms), not at
   // the fetch lane's pause (70 ms): the host reads the DEVICE only (primeTypedIntent), one read per linked chart. Whichever
   // lane tells it first, a name is told ONCE: the same reads are not asked again.
-  const hostToldRef = useRef(null)   // { s, center, at }
+  // (2026-12-17) ...and hands back the host's reads (a promise settled once every linked chart's read has: typedIntentPrime),
+  // the same one for a name told again: the device lane's decided name waits for them (../typedLocal `linkedRead`)
+  const hostToldRef = useRef(null)   // { s, center, at, reads }
   const tellHost = useCallback((s) => {
     const u = String(s || '').toUpperCase()
     const p = hostToldRef.current
-    if (p && p.s === u && p.center === symRef.current && Date.now() - p.at < TYPED_INTENT_SAME_MS) return
-    hostToldRef.current = { s: u, center: symRef.current, at: Date.now() }
-    try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
+    if (p && p.s === u && p.center === symRef.current && Date.now() - p.at < TYPED_INTENT_SAME_MS) return p.reads
+    const told = { s: u, center: symRef.current, at: Date.now(), reads: undefined }
+    hostToldRef.current = told
+    try { told.reads = hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
+    return told.reads
   }, [])
   tellHostRef.current = tellHost
   // ⭐⭐ (2026-12-14, the live pre-market sweep 08:05-08:30 ET: 81 of 89 typed switches over 60 ms, each racing its own
@@ -1436,7 +1447,7 @@ function ChartPane({
       ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current, originGate })
       : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
     if (BARSTORE && overnightOnRef.current) warmOvernight(s, effectiveTf)
-    tellHost(s)
+    const hostReads = tellHost(s)
     // (after the chart's own warm and the host's device reads: their reads of the keys are the ones the tails wait for)
     if (exact) tailExact(s)
     if (!BARSTORE) return
@@ -1462,8 +1473,22 @@ function ChartPane({
     const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
     // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
     // (../typedLocal typedNameable: never an undecided one-letter name; its reads above still go)
+    // ⭐ (2026-12-17, ../typedLocal TYPED_LINKED_WAIT_MS) a decided name waits for its linked charts' reads (the host's), that
+    // long at most: told before them, a linked layer whose copy lands a task later draws the name only after Enter
+    let linkedWait = decided && hostReads != null && typeof hostReads.then === 'function' ? 'wait' : 'done'
+    if (linkedWait === 'wait') { const fin = () => { if (linkedWait === 'wait') linkedWait = 'done' }; hostReads.then(fin, fin) }
     const nameNow = () => {
       if (!typedNameable(typedU, decided)) return
+      if (linkedWait !== 'done') {
+        if (linkedWait === 'wait') {
+          linkedWait = 'held'
+          let gone = false
+          const go = () => { if (gone) return; gone = true; linkedWait = 'done'; if (live()) nameNow() }
+          hostReads.then(go, go)
+          setTimeout(go, TYPED_LINKED_WAIT_MS)
+        }
+        return
+      }
       // (the rig, doubleBuffer noteTypedRead) the lane that names it, on the re-targets it issues
       try { if (typeof window !== 'undefined') window.__uctDoubleBuffer?.noteTypedRead?.({ sym: typedU, lane: decided ? 'intent-decided' : 'intent' }) } catch { /* a measurement only */ }
       if (decided) publishTypedNext(center, s, { decided: true }); else publishTypedNext(center, s)

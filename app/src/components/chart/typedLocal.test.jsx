@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -594,19 +594,21 @@ describe('TP the predicted name', () => {
     const X = (o = {}) => CTX({ center: 'SPY', ...o })
     r.tl.report(['AAP', 'AAPL'], X({ ahead: 'AAPL', alsoTfs: ['60', 'D'] }))
     expect(r.urgent.map((u) => u[0]), 'the top one first, on the urgent lane').toEqual(['AAP'])
-    expect(ahead, 'the guess, at this timeframe and the linked ones').toEqual([['AAPL', 'D', { showExtended: false }], ['AAPL', '60', { showExtended: false }]])
+    // (2026-12-17) the top at the linked timeframe first (TLK1), then the guess; every such read on the device's urgent lane
+    const U = { showExtended: false, urgent: true }
+    expect(ahead, 'the guess, at this timeframe and the linked ones').toEqual([['AAP', '60', U], ['AAPL', 'D', U], ['AAPL', '60', U]])
     r.tl.report(['GOO', 'GOOG'], X({ ahead: 'GOOG' }))
     r.tl.report(['GOOG', 'GOOGL'], X({ ahead: 'GOOGL' }))
-    expect(ahead.length, 'a second guess read while one is in the worker').toBe(2)
+    expect(ahead.length, 'a second guess read while one is in the worker').toBe(3)
     for (const g of gates.splice(0)) g(true)
     await flush()
-    expect(ahead.slice(2), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', { showExtended: false }]])
+    expect(ahead.slice(3), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', U]])
     r.tl.report(['MSFT'], X())                                     // a text with no guess empties the slot
     r.tl.report(['MS', 'MSTR'], X({ ahead: 'MSTR' }))
     r.tl.report(['MSF', 'MSFT'], X())
     for (const g of gates.splice(0)) g(true)
     await flush()
-    expect(ahead.length, 'a guess the next text did not keep was read').toBe(3)
+    expect(ahead.length, 'a guess the next text did not keep was read').toBe(4)
     expect(r.publish, 'a guess is never named').not.toHaveBeenCalled()
   })
   it('TP3 SymbolSearch tells the guess with the list for an exact ticker longer ones extend', async () => {
@@ -680,5 +682,60 @@ describe('TDm a dominant ticker is decided', () => {
     fireEvent.change(input, { target: { value: 'gld' } })
     await wait(10)
     expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GLD', 'GLDM'], { decided: true }])
+  })
+})
+// ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of the decided name joined the store 250-450 ms after the
+// name, its read having left only at the deciding key; the name re-targeted every layer in the task of its own read, and the
+// linked layer drew it only after Enter) THE LINKED CHARTS' READS GO EARLIER AND THE DECIDED NAME WAITS FOR THEM.
+describe('TLK the linked charts of a typed name', () => {
+  it('TLK1 an undecided top is read at the linked timeframes, into the cache only, BEFORE its own read; a decided top is not (its host reads it)', async () => {
+    const order = []
+    const r = rig({ deviceAhead: vi.fn((s, tf, o) => { order.push(['cache', s, tf, o?.urgent === true]); return Promise.resolve(true) }) })
+    const X = (o = {}) => CTX({ center: 'SPY', alsoTfs: ['D', '60', '5'], ...o })
+    // the store's own read is logged by the rig (`urgent`); interleave both logs by wrapping deviceWarm's push
+    const urgentPush = r.urgent.push.bind(r.urgent)
+    r.urgent.push = (x) => { order.push(['store', x[0], x[1]]); return urgentPush(x) }
+    r.tl.report(['CRM', 'CRWD'], X())
+    expect(order, 'the linked copies first, cache only, urgent lane; then the top at this timeframe').toEqual([
+      ['cache', 'CRM', '60', true], ['cache', 'CRM', '5', true], ['store', 'CRM', 'D']])
+    order.length = 0
+    r.tl.report(['CRWD'], X({ decided: true }))
+    expect(order, 'CONTROL: a decided top reads only its own key here').toEqual([['store', 'CRWD', 'D']])
+  })
+
+  it('TLK2 a decided name waits for its linked reads once its own landed, TYPED_LINKED_WAIT_MS at most; CONTROL: none to wait for', async () => {
+    let done
+    const linkedRead = new Promise((res) => { done = res })
+    const r = rig()
+    r.tl.report(['GLD'], CTX({ decided: true, linkedRead }))
+    await r.land('GLD')
+    expect(r.publish, 'told before the linked copies landed').not.toHaveBeenCalled()
+    expect(r.timers.map((t) => t.ms), 'the bound').toEqual([TYPED_LINKED_WAIT_MS])
+    done([]); await flush()
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'GLD', { decided: true }]])
+    await r.settle()
+    expect(r.publish, 'told once').toHaveBeenCalledTimes(1)
+    const b = rig()
+    b.tl.report(['GLD'], CTX({ decided: true, linkedRead: new Promise(() => {}) }))
+    await b.land('GLD')
+    expect(b.publish, 'BOUND: nothing before it').not.toHaveBeenCalled()
+    await b.settle()
+    expect(b.publish.mock.calls, 'BOUND: told once it ran out').toEqual([['AAPL', 'GLD', { decided: true }]])
+    const c = rig()
+    c.tl.report(['GLD'], CTX({ decided: true }))
+    await c.land('GLD')
+    expect(c.publish.mock.calls, 'CONTROL: no linked reads, told when its own landed').toEqual([['AAPL', 'GLD', { decided: true }]])
+  })
+
+  it('TLK3 a name standing undecided is told again as decided (no new draw: the same name); CONTROL: already decided, or undecided again', () => {
+    const publish = vi.fn()
+    const topOf = () => 'GLD'
+    expect(publishTypedLocal('AAPL', 'GLD', { publish, topOf, decided: true, decidedOf: () => false }), 'still the other lane\u2019s').toBe(false)
+    expect(publish.mock.calls).toEqual([['AAPL', 'GLD', { decided: true }]])
+    publish.mockClear()
+    publishTypedLocal('AAPL', 'GLD', { publish, topOf, decided: true, decidedOf: () => true })
+    publishTypedLocal('AAPL', 'GLD', { publish, topOf, decidedOf: () => false })
+    publishTypedLocal('AAPL', 'GLD', { publish, topOf, decided: true })
+    expect(publish, 'CONTROL').not.toHaveBeenCalled()
   })
 })
