@@ -3697,12 +3697,26 @@ export function createPrefetch(o = {}) {
   function prefetchBarOnIntent(sym, tf = 'D', { delay = 120 } = {}) {
     if (!sym || !tf) return
     const key = keyFor(sym, tf)
-    if (!key || intentTimers.has(key)) return
+    if (!key) return
+    const ms = Math.max(0, Number(delay) || 0)
+    // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks were the normal switch, their row's request
+    // leaving at the click; the row's hover warm is due 120 ms after the pointer entered, the press came 60 ms after it and
+    // the click 70 ms later) A SOONER CALL TAKES OVER A WAIT STILL PENDING: a row PRESSED (Watchlists onRowPress, `delay`
+    // 0) runs the warm now, not when the hover's debounce ends. Never twice: the hover's timer is cleared. An equal or
+    // later call while one waits changes nothing, as before.
+    const pending = intentTimers.get(key)
+    if (pending) {
+      if (ms >= pending.ms) return
+      clearTimer(pending.t)
+      intentTimers.delete(key)
+    }
     // Held bars need nothing; the companion warmers are still told, after the same debounce
     // (legacy `prefetchBarOnIntent`).
     const held = DISPLAYABLE.includes(S().peek(key)?.status)
-    intentTimers.set(key, setTimer(() => {
-      intentTimers.delete(key)
+    const mine = { ms, t: null }
+    intentTimers.set(key, mine)
+    mine.t = setTimer(() => {
+      if (intentTimers.get(key) === mine) intentTimers.delete(key)
       tellSymbolWarmers([sym], tf, { priority: true })
       // the pointer rests on the row: its deep history from now too (a no-op off the lake), and its
       // whole depth joins the answer, so the click paints the whole chart at once
@@ -3724,7 +3738,7 @@ export function createPrefetch(o = {}) {
       const warm = Promise.resolve(held ? null : prefetch([key], { priority: 'urgent' })).catch(() => {})
       warm.then(() => _joinLake(key, null, frame))
       tailAfter(warm)
-    }, delay))
+    }, ms)
     if (!held) tickerMeta(sym)
   }
   // ⭐ TYPED INTRADAY (2026-11-17). The typed warm was D/W/M only, so a member who typed a ticker on a
