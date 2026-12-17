@@ -42,6 +42,8 @@ describe("UCT's line about the table says the numbers the chart reads", () => {
   it('⛔ CONTROL: every row or none (a row the chart does not show leaves the line as it was), and no rows changes nothing', () => {
     const line = 'On the chart: the table gives Trades, Win rate and Profit factor, counted over all the history the chart has loaded.'
     expect(withTableRead(line, rows)).toBe(line)
+    const first = 'On the chart: the table gives Profit factor, Trades and Win rate, counted over all the history the chart has loaded.'
+    expect(withTableRead(first, rows)).toBe(first)
     expect(withTableRead(LINE, null)).toBe(LINE)
     expect(withTableRead(LINE, [['Trades', '316']])).toBe(LINE)
   })
