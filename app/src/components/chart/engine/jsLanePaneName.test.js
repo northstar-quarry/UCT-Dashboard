@@ -48,3 +48,66 @@ describe('a JavaScript indicator in its own pane', () => {
     expect(withScriptReadings(d)).toBe(withScriptReadings(d))   // the installer's same-object check stays free
   })
 })
+
+// ⭐⭐ (2026-12-17, dev asks K002, K005, K007, J009, K025)
+describe('a pane the indicator added, and a line drawn as dots', () => {
+  const two = { ...META, pane: 'price', outputs: {
+    ma: { type: 'line', label: 'Trend average' }, buy: { type: 'marker', label: 'Entry' },
+    eq: { type: 'line', label: 'Equity', pane: 'own' }, dd: { type: 'line', label: 'Drawdown', pane: 'own' } } }
+  const install = (meta, name = 'RSI pullback') =>
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name }, meta, { id: ID })])
+  it('⭐⭐ THE CASE: the added pane is named for its first line, the home pane for the indicator', () => {
+    expect(install(two).errors).toEqual([])
+    const chips = legendChips([], null, reg.getDefinition, [inst])
+    expect(chips.map((c) => [c.plotKey, c.label])).toEqual([['ma', 'RSI pullback'], ['eq', 'Equity'], ['dd', 'Equity']])
+    // each pane is still one row
+    expect(legendRows(chips).map((r) => [r.chip.label, r.more.length])).toEqual([['RSI pullback', 0], ['Equity', 1]])
+  })
+  it('an indicator all in one pane keeps its own name on every line (control)', () => {
+    install({ ...META, outputs: { a: { type: 'line', label: 'Fast', pane: 'own' }, b: { type: 'line', label: 'Slow', pane: 'own' } } })
+    const rows = legendRows(legendChips([], null, reg.getDefinition, [inst]))
+    expect(rows.map((r) => [r.chip.label, r.more.length])).toEqual([['RSI pullback', 1]])
+  })
+  it('an added pane whose first line the script did not label reads that output in words, as the settings do', () => {
+    install({ ...META, pane: 'price', outputs: { ma: { type: 'line', label: 'Average' }, eq: { type: 'line', pane: 'own' } } })
+    const chips = legendChips([], null, reg.getDefinition, [inst])
+    expect(chips.map((c) => c.label)).toEqual(['RSI pullback', 'Eq'])
+  })
+  it('⭐⭐ a line drawn as a dot per bar has a row and a value; an event marker still has none', () => {
+    install({ ...META, pane: 'price', outputs: { sar: { type: 'line', label: 'SAR', lineStyle: 'circles' }, flip: { type: 'marker', label: 'Flip' } } }, 'Parabolic SAR')
+    const def = reg.getDefinition(ID)
+    expect(def.plots.find((p) => p.key === 'sar')).toMatchObject({ style: 'markers', legend: { decimals: 2 } })
+    expect(legendChips([], null, reg.getDefinition, [inst]).map((c) => [c.plotKey, c.label])).toEqual([['sar', 'Parabolic SAR']])
+  })
+  it('the same list still installs as unchanged', () => {
+    const d = definitionFromScript({ source: 'indicator({})', name: 'RSI pullback' }, two, { id: ID })
+    expect(withScriptReadings(d)).toBe(withScriptReadings(d))
+    reg.installUserDefinitions([d]); const first = reg.getDefinition(ID); const gen = reg.registryGeneration()
+    reg.installUserDefinitions([d])
+    expect(reg.getDefinition(ID)).toBe(first)
+    expect(reg.registryGeneration()).toBe(gen)
+  })
+})
+
+// ⭐⭐ (2026-12-17) the pane's own title is a second naming surface (`readout.paneReadoutLabel`): measured on the real chart,
+// naming the chip alone left the added pane reading the indicator's full name.
+describe('the title over a pane the indicator added', () => {
+  it('⭐⭐ THE CASE: reads the output drawn there, and the home pane still reads the indicator', async () => {
+    const { paneReadoutLabel } = await import('./readout.js')
+    const { partDefinitionsOf } = await import('./paneParts.js')
+    const meta = { ...META, pane: 'price', outputs: { ma: { type: 'line', label: 'Trend average' }, eq: { type: 'line', label: 'Equity', pane: 'own' } } }
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'RSI pullback' }, meta, { id: ID })])
+    const parts = partDefinitionsOf(reg.getDefinition(ID))
+    const titles = parts.map((d) => {
+      const chips = legendChips([], null, () => d, [{ instanceId: 'i1', defId: d.id, inputs: {} }])
+      return paneReadoutLabel(chips[0], d, null)
+    })
+    expect(titles).toEqual(['RSI pullback', 'Equity'])
+  })
+  it('a pane named in the script as the indicator\'s own is the home pane, not an added one (control)', () => {
+    // home is 'own' here: a line that says pane 'own' and one that says nothing are in the SAME pane
+    const meta = { ...META, pane: 'own', outputs: { a: { type: 'line', label: 'Fast' }, b: { type: 'line', label: 'Slow', pane: 'own' } } }
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'RSI pullback' }, meta, { id: ID })])
+    expect(legendChips([], null, reg.getDefinition, [inst]).map((c) => c.label)).toEqual(['RSI pullback', 'RSI pullback'])
+  })
+})

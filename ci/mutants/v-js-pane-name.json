@@ -15,8 +15,8 @@
       "id": "PN-2",
       "mutant": "a plot that declares its own legend loses it",
       "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
-      "from": "p.legend === undefined && ",
-      "to": "",
+      "from": "const needs = (p) => reads(p) && p.legend === undefined",
+      "to": "const needs = (p) => reads(p)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
       "expectRed": "asked to stay out"
     },
@@ -33,10 +33,37 @@
       "id": "PN-4",
       "mutant": "a new object each time, so an unchanged list reinstalls",
       "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
-      "from": "if (!made.has(def)) made.set",
-      "to": "made.set",
+      "from": "if (made.has(def)) return made.get(def)",
+      "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
       "expectRed": "installs as unchanged"
+    },
+    {
+      "id": "PN-5",
+      "mutant": "an added pane's lines keep the indicator's name",
+      "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
+      "from": "panes.names.get(panes.paneOf(p)) : undefined",
+      "to": "undefined : undefined",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "the added pane is named for its first line"
+    },
+    {
+      "id": "PN-6",
+      "mutant": "a line drawn as a dot per bar has no row",
+      "file": "app/src/components/chart/engine/jsLane/scriptReadings.js",
+      "from": "(READ_AS_VALUES.has(p.style) || dots(p))",
+      "to": "(READ_AS_VALUES.has(p.style))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "a line drawn as a dot per bar"
+    },
+    {
+      "id": "PN-7",
+      "mutant": "the title over an added pane is the indicator's full name",
+      "file": "app/src/components/chart/engine/readout.js",
+      "from": "if (def.partOf && typeof primary.legend.label === 'string' && primary.legend.label) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePaneName.test.js",
+      "expectRed": "reads the output drawn there"
     }
   ]
 }

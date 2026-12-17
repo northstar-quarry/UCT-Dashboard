@@ -1421,6 +1421,11 @@ export function paneReadoutLabel(chip, def, sourceName) {
   }
   const primary = (def.plots || []).find((p) => p && p.legend && p.legend.hide !== true)
   if (!primary || primary.key !== chip.plotKey) return chip.label
+  // ⭐⭐ (2026-12-17, dev asks K002, K005, K007, J009) A PANE THE INDICATOR ADDED SAYS WHAT IS DRAWN THERE. One pane of a
+  // many-pane indicator (`paneParts.partDefinition`) whose first line carries its own name (`jsLane/scriptReadings.js`
+  // gives it the output's label, "Equity") prints that name: the indicator's full name over it read the same as the
+  // indicator's own row, with a different number.
+  if (def.partOf && typeof primary.legend.label === 'string' && primary.legend.label) return `${chip.label}${suffix}`
   // ⭐⭐ A DEFINITION THAT NAMES ITSELF SEMANTICALLY HAS NO LONGER NAME TO GIVE.
   // `meta.name` is the CATALOGUE noun — right for "Relative Strength Index" over
   // an RSI pane, and wrong for a Moving Average, whose chip already reads `EMA 9`.
