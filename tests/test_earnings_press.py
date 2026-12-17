@@ -143,6 +143,16 @@ def test_once_a_day_and_once_a_quarter():
     assert len(c.read) == n
 
 
+def test_a_read_cut_off_by_a_restart_is_read_again_that_day():
+    """2026-12-15: the day was marked when a read began, so a deploy mid-read lost the rest of the night."""
+    class Dies(Client):
+        def get_bytes(self, url):
+            raise SystemExit                                 # the process goes, mid-read
+    with pytest.raises(SystemExit):
+        ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=Dies())
+    assert ep.refresh([("AAPL", rec())], today=date(2026, 12, 11), client=Client())["read"] == 1
+
+
 def test_newest_reports_first_and_one_failure_stops_nothing():
     c = Client(fail=("CIK0000789019",))
     r = ep.refresh([("MSFT", rec(rd="2026-10-29")), ("AAPL", rec(rd="2026-10-30"))],
