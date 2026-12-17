@@ -4226,7 +4226,6 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
                 _ph.mark("hist")
-                _changes0 = c.total_changes
                 c.executemany(
                     "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                     rows,
@@ -4236,7 +4235,6 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                         "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                         snapped_rows,
                     )
-                _wrote = c.total_changes != _changes0
                 _ph.mark("insert")
                 bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
                                  history=_hist, changed_from=_hist, change_kind=_kinds)
@@ -4246,7 +4244,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 _ph.mark("commit")
             _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
-            if _wrote and tf in _DERIVE_BASE_TFS:
+            if tf in _DERIVE_BASE_TFS:
                 _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:

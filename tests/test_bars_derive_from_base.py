@@ -115,7 +115,8 @@ def test_a_5m_write_rebuilds_the_15m_and_the_30m_60m_above_it(sq, monkeypatch):
     sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])          # the 11:05 5m, a late-reported volume
     assert_the_rule()
     for tf in TFS:
-        assert stored(sq, "AZO", tf)[bucket(tf)][1] == max(b["h"] for b in made_of_5m()[tf] if b["t"] == bucket(tf)),             "the stored bar is its base's again (it moved: not vacuous)"
+        want = next(b for b in made_of_5m()[tf] if b["t"] == bucket(tf))
+        assert stored(sq, "AZO", tf)[bucket(tf)][1] == want["h"], "its base's again (it moved: not vacuous)"
         assert sq.series_meta("AZO", tf)["rev"] > revs[tf], "a held copy is told"
 
 
@@ -151,7 +152,7 @@ def test_a_15m_with_no_5m_under_it_stays_and_the_30m_60m_follow_it(sq, monkeypat
     deep = bars_fetch._resample_derived("15", five(old))                # a deep 15m: no 5m stored for that day
     sq.put_bars("DEEP", "15", deep)
     for tf in ("30", "60"):
-        sq.put_bars("DEEP", tf, [{**b, "h": round(b["h"] + 2, 4)} for b in bars_fetch._resample_derived(tf, deep)])
+        sq.put_bars("DEEP", tf, [{**b, "h": round(b["h"] - 0.05, 4)} for b in bars_fetch._resample_derived(tf, deep)])
     lone = ts(17, 0, old)
     sq.put_bars("DEEP", "30", [{"t": lone, "o": 80.0, "h": 80.5, "l": 79.5, "c": 80.0, "v": 10}])  # nothing under it
     monkeypatch.setenv(ENV, "1")
@@ -402,7 +403,9 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
     """A constant number of reads per write (never a SELECT a row) and the hook's own time, on a large series: 120
     extended sessions (23,040 5m rows, 7,680 15m, 3,840 30m, 2,040 60m) rewritten at once, beside a one-row write."""
     rows = [b for k, d in enumerate(_sessions(120)) for b in _extended(d, k)]
-    seed(sq, "BIG", rows)
+    seed(sq, "BIG", rows, derived=False)
+    for tf, bars in made_of_5m("BIG").items():          # the derived tiers as the STORED 5m make them (the door may
+        sq.put_bars("BIG", tf, bars)                     # have refused a 5m row: a 15m with more is `base_short`)
     monkeypatch.setenv(ENV, "1")
     c = bs._conn()
     phase, sel = {"at": None}, {"plan": 0, "hook": 0}
