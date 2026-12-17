@@ -18,7 +18,7 @@ the next morning, so its filings say "morning" and its row gets no time. Each ro
 
 Kept per company in the snapshot store for a week, so a calendar build reads
 it for free; a company not yet known is read from the SEC inside a small time
-budget and stored. Never raises. Kill switch: `CALENDAR_RELEASE_TIMES=0` (unset = ON).
+budget and stored. Never raises. Kill switch: `CALENDAR_RELEASE_TIMES=0` (unset = ON; OFF under pytest).
 """
 from __future__ import annotations
 
@@ -44,8 +44,12 @@ _OPEN, _CLOSE = 9 * 60 + 30, 16 * 60
 
 
 def is_enabled() -> bool:
-    """Read PER CALL. Unset means ON."""
-    return os.environ.get("CALENDAR_RELEASE_TIMES", "1").strip().lower() not in ("0", "false", "no", "off")
+    """Read PER CALL. Unset means ON, except under pytest (PYTEST_CURRENT_TEST), where unset means OFF so no
+    calendar fixture reaches the SEC; this module's own tests turn it on with fakes in place."""
+    v = os.environ.get("CALENDAR_RELEASE_TIMES")
+    if v is None:
+        return not os.environ.get("PYTEST_CURRENT_TEST")
+    return v.strip().lower() not in ("0", "false", "no", "off")
 
 
 def _session(m: int) -> str:

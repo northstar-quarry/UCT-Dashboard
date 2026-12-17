@@ -175,6 +175,13 @@ def test_a_failed_read_leaves_the_row_and_is_tried_again(monkeypatch):
     assert et.known("NEW") is None
 
 
+def test_unset_is_on_in_production_and_off_under_pytest(monkeypatch):
+    monkeypatch.delenv("CALENDAR_RELEASE_TIMES")
+    assert et.is_enabled() is False                      # pytest sets PYTEST_CURRENT_TEST
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    assert et.is_enabled() is True
+
+
 def test_the_switch_turns_it_off(monkeypatch):
     monkeypatch.setenv("CALENDAR_RELEASE_TIMES", "0")
     put("NKE", 975, "amc")

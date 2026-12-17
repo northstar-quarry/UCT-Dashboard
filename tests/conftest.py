@@ -395,13 +395,6 @@ def _no_live_tbd_session_resolver(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_live_release_times(monkeypatch):
-    """The calendar's usual-release-time pass reads SEC EDGAR over HTTP. Off for
-    every test; its own rails turn it back on with fakes in place."""
-    monkeypatch.setenv("CALENDAR_RELEASE_TIMES", "0")
-
-
-@pytest.fixture(autouse=True)
 def _no_live_econ_schedule_backfill(monkeypatch):
     """The econ merge's last step reads the official release schedule (FRED, BEA,
     Census) over HTTP. Off for every test so a calendar fixture never reaches a live
