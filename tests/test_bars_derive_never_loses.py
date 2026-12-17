@@ -3,7 +3,8 @@
 04:00 ET bucket, whose stored 5m lacks prints the vendor's native bar has) beside regular-hours ones short by a few
 shares of volume rounding. Each case below is shaped on those lines: the losses stay whole (`base_short`) on every path
 (the write's own hook, the batch hook, the backfill's planner) and in every mode; the rounding cases and a bar the base
-explains are rebuilt. A real bars.db; prices from the dry lines."""
+explains are rebuilt. VOLUME ONLY (owner's ruling, 2026-12-17): a stored high / low no base row reaches, with the
+base's shares, is a bad print the rule removes, as it did before. A real bars.db; prices from the dry lines."""
 from datetime import datetime
 
 import pytest
@@ -148,3 +149,18 @@ def test_a_bar_the_base_explains_is_still_rebuilt(sq):
     changes, counts = plan("GOOGL", q)
     assert counts["15"]["base_short"] == 0
     assert [as_row(n) for _t, _o, n in changes["15"]] == [(263.42, 263.715, 262.92, 263.16, 826_829)]
+
+
+@pytest.mark.parametrize("side", ["h", "l"])
+def test_a_spike_its_base_lacks_with_the_base_s_shares_is_removed(sq, monkeypatch, side):
+    """The rule's point stands: a stored 15m whose high (low) no 5m reaches, its volume the 5m's own, is rebuilt from
+    them (the spike removed), on the hook as in the plan; never `base_short`."""
+    q, five = goog(0)
+    spike = {"h": 271.0, "l": 255.0}[side]
+    bs.put_bars("GOOGL", "15", [{**bar(q, 263.42, 263.715, 262.92, 263.16, 826_829), side: spike}])
+    changes, counts = plan("GOOGL", q)
+    assert counts["15"]["base_short"] == 0, counts
+    assert [as_row(n) for _t, _o, n in changes["15"]] == [(263.42, 263.715, 262.92, 263.16, 826_829)]
+    monkeypatch.setenv(ENV, "1")
+    bs.put_bars("GOOGL", "5", [{**five[1], "v": five[1]["v"] + 1}])
+    assert stored(sq, "GOOGL", "15")[q] == (263.42, 263.715, 262.92, 263.16, 826_830), "the spike is gone"

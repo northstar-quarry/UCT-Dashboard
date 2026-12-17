@@ -206,21 +206,19 @@ def test_aaoi_a_burst_no_one_row_isolates_is_refused_by_the_thin_rule(sq, monkey
     assert was["60"][h][0][1] == 46.9 and was["60"][h][1][1] == 53.12, "not vacuous"
 
 
-# ---- removals: since 2026-12-17 a derive never LOSES prints, so the native print STAYS (`base_short`) -----------------
-
-REMOVED = {"ABM": ("60", 1, 46.07, 40.52), "AAOZ": ("15", 1, 39.735, 35.17), "AAOG": ("15", 2, 0.36, 0.3914)}
-
+# ---- removals: kept ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sym", sorted(REMOVALS))
-def test_a_native_print_its_base_never_had_now_stays(sq, monkeypatch, sym):
+def test_a_native_print_its_base_never_had_is_still_removed(sq, monkeypatch, sym):
     t = REMOVALS[sym]()
-    tf, i, old, new = REMOVED[sym]
     got, counts = planned(sym)
-    assert t not in got[tf] and counts[tf]["base_short"] == 1, (got, counts)
-    assert all(counts[tf][k] == 0 for k in bars_fetch.DERIVE_GUARD_COUNTS), counts
-    monkeypatch.setattr(bars_fetch, "_base_short", lambda *a: False)       # the rule as it was: the removal
+    unguarded(monkeypatch)
     was, _c = planned(sym)
-    assert was[tf][t][0][i] == old and was[tf][t][1][i] == new, "not vacuous"
+    assert got == was, "the guard leaves every removal as the rule plans it"
+    want = {"ABM": ("60", 1, 46.07, 40.52), "AAOZ": ("15", 1, 39.735, 35.17), "AAOG": ("15", 2, 0.36, 0.3914)}[sym]
+    tf, i, old, new = want
+    assert got[tf][t][0][i] == old and got[tf][t][1][i] == new
+    assert all(counts[x][k] == 0 for x in TFS for k in bars_fetch.DERIVE_GUARD_COUNTS), counts
 
 
 # ---- as before: the regular session, ordinary rows -----------------------------------------------------------------
@@ -284,9 +282,6 @@ def test_a_thin_extended_bucket_keeps_a_stored_extreme_that_is_no_outlier(sq, mo
     put("LATE", "15", [{**b, "h": 3162.05, "v": b["v"] + 7} if b["t"] == q else b for b in f15])
     natives("LATE", f15)
     got, counts = planned("LATE")
-    assert q not in got["15"] and counts["15"]["base_short"] == 1, "(2026-12-17) a stored bar is never narrowed"
-    monkeypatch.setattr(bars_fetch, "_base_short", lambda *a: False)       # (b) as it was, under `base_short`
-    got, counts = planned("LATE")
     assert got["15"] == {q: ((3154.0, 3162.05, 3153.0, 3154.0, 127), (3154.0, 3162.05, 3153.0, 3154.0, 120))}
     assert counts["15"]["thin_narrow"] == 1
     unguarded(monkeypatch)
@@ -324,15 +319,11 @@ def test_the_backfill_s_dry_line_shows_the_imports_it_refuses(sq, monkeypatch, c
     monkeypatch.setenv(ENV, "dry")
     with caplog.at_level(logging.WARNING, logger="api.services.bars_derive_backfill"):
         out = bf.run(NIGHT, clock=lambda: AT, now_ts=NOW, symbols=sorted(set(IMPORTS) | set(REMOVALS)))
+    assert out["per_tf"] == {"15": 2, "30": 0, "60": 1}, "the three removals only"
+    assert {(x["sym"], x["tf"]) for x in out["top"]} == {("AAOZ", "15"), ("AAOG", "15"), ("ABM", "60")}
     sk = out["skipped"]
-    assert (sk["15"]["base_short"], sk["60"]["base_short"]) == (2, 1), "(2026-12-17) the three removals stay"
-    assert not {(x["sym"], x["tf"], x["ts"]) for x in out["top"]} & {
-        (s, REMOVED[s][0], at(*{"ABM": (ABM_D, 6, 0), "AAOZ": (AAOZ_D, 10, 0), "AAOG": (AAOG_D, 7, 45)}[s]))
-        for s in REMOVED}
-    assert sk["15"]["spike_base"] == 2, sk
-    # (2026-12-17) at least the imports' own; the 30m / 60m over a kept 15m print (AAOZ, AAOG) may add theirs
-    assert sk["30"]["spike_base"] >= 1 and sk["60"]["spike_base"] >= 1, sk
-    assert sk["30"]["thin_widen"] >= 2 and sk["60"]["thin_widen"] >= 1, sk
+    assert (sk["15"]["spike_base"], sk["30"]["spike_base"], sk["60"]["spike_base"]) == (2, 1, 1), sk
+    assert (sk["30"]["thin_widen"], sk["60"]["thin_widen"]) == (2, 1), sk
     named = {(x["sym"], x["tf"], x["et"], x["why"]) for x in out["refused_top"]}
     assert {("AAON", "15", "2026-05-07 07:15", "spike_base"), ("AAON", "60", "2026-09-22 08:00", "spike_base"),
             ("ABG", "15", "2026-07-29 16:00", "spike_base"), ("AAOI", "60", "2026-02-20 06:00", "thin_widen")} <= named
