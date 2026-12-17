@@ -434,19 +434,22 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         if _rth.should_defer(len(missing)):
             _rth.defer("deepfill", ticker_up, tf, int(bars))
             return 0
-        _parts = _rth.chunks(missing)
+        # (2026-12-17) In MARKET hours, the pre-market's included, slices too (`market_chunks`: the rows are add-only),
+        # and every slice gives way to a live push first (`bulk_writes`): the pre-market's pushes waited behind it.
+        _parts = _rth.market_chunks(missing)
         # Slices bump `rev` only; ONE history bump for the whole fill (review of #3461, F2), even when a slice fails.
         _acc = {} if len(_parts) > 1 else None
         if _acc is not None:      # before the first slice: a hard kill mid-fill still owes (and gets) its bump (N1)
             _rth.mark_pending_bump(_acc, ticker_up, tf, min(int(b["t"]) for b in missing))
         try:
             for _part in _parts:
-                with _provider_write(_t0):
+                with _provider_write(_t0), _rth.bulk_writes("deepfill"):
                     _sqlite.put_bars(ticker_up, tf, _part, date_tf=False, history_acc=_acc)
-                _rth.rest()
+                _rth.market_rest()
         finally:
             if _acc:
-                _sqlite.bump_history_once(_acc)
+                with _rth.bulk_writes("deepfill"):
+                    _sqlite.bump_history_once(_acc)
         _record_full_cover(ticker_up, tf, fetched, _t0)
         cache.delete_prefix(f"bars_{ticker_up}_{tf}_")  # bust stale gappy payloads
     else:
@@ -2167,21 +2170,11 @@ _plan_rate = _Rate("BARS_DERIVE_PLAN_RATE", DERIVE_PLAN_RATE)
 _write_rate = _Rate("BARS_DERIVE_WRITE_RATE", DERIVE_WRITE_RATE)
 
 
-def _push_in_flight() -> bool:
-    try:
-        from api.services import bars_live_store
-        return bars_live_store.push_in_flight()
-    except Exception:                     # noqa: BLE001 — no live store here: nothing to give way to
-        return False
-
-
 def _derive_yield(rows: int) -> None:
     """Before a derive write of `rows` rows on the hook queue's thread: give way to a live push in flight (up to
-    DERIVE_YIELD_MAX_S), then wait for the write rate. Counted in the queue's line (`yielded_ms`, `throttled_ms`)."""
-    t0 = _time.monotonic()
-    while _push_in_flight() and _time.monotonic() - t0 < DERIVE_YIELD_MAX_S:
-        _time.sleep(0.01)
-    yielded = _time.monotonic() - t0
+    DERIVE_YIELD_MAX_S; THE one give-way of every bulk writer, `rth_write_budget.give_way_to_push`), then wait for the
+    write rate. Counted in the queue's line (`yielded_ms`, `throttled_ms`)."""
+    yielded = _rth.give_way_to_push("derive", DERIVE_YIELD_MAX_S)
     waited = _write_rate.take(rows)
     with _dq_lock:
         _dq_state["yielded_ms"] = _dq_state.get("yielded_ms", 0.0) + yielded * 1000.0
@@ -2430,8 +2423,14 @@ def _derive_enqueue(buckets_by_ticker: dict) -> int:
 
 def _derive_worker(gen: int) -> None:
     """The queue's one thread: takes everything pending, plans it (`_derive_run`), until the queue is empty. Its writes
-    are paced (`_apply_rederive(paced=)`); a writer's own thread never is."""
+    are paced (`_apply_rederive(paced=)`); a writer's own thread never is. Every store write of this thread gives way
+    to a live push first (`rth_write_budget.bulk_writes`: its undo log and history bumps too)."""
     _derive_ctx.queue = True
+    with _rth.bulk_writes("derive"):
+        _derive_loop(gen)
+
+
+def _derive_loop(gen: int) -> None:
     while True:
         with _dq_lock:
             if gen != _dq_state["gen"] or not _dq:
@@ -5264,7 +5263,16 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
         an island).
     Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
     `market_rest()` between two. Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
-    before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars."""
+    before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars.
+    (2026-12-17) A BACKGROUND caller's write (the warm loops and the pre-warm: `set_background_caller`) gives way to a
+    live push before each of its transactions (`rth_write_budget.bulk_writes`); a member's request never does."""
+    if _is_background_caller() and _rth.bulk_writer() is None:
+        with _rth.bulk_writes("put_bars_bounded"):
+            return _put_bars_bounded_now(ticker, tf, rows, date_tf=date_tf, on_conflict=on_conflict)
+    return _put_bars_bounded_now(ticker, tf, rows, date_tf=date_tf, on_conflict=on_conflict)
+
+
+def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on_conflict: str) -> int:
     kw = {"date_tf": date_tf}
     if on_conflict != "replace":
         kw["on_conflict"] = on_conflict

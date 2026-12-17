@@ -1214,3 +1214,16 @@ def test_NT_a_window_holding_only_v0_carries_is_no_trades_too(rbenv):
     sq.put_bars("CRY", "5", [{"t": k, "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}])   # a carry inside the window
     out = rb.run(NOW)
     assert out.get("no_trades") == 1 and out["failed"] == 0, out
+
+
+def test_a_runs_store_writes_give_way_to_a_live_push(rbenv, monkeypatch):
+    """A LIVE PUSH FIRST (2026-12-17; rth_write_budget): every store write of a reseal worker is a bulk write, so it
+    gives way at the store write lock to a live push being applied (tests/test_bars_push_first.py measures that)."""
+    from api.services import rth_write_budget as rth
+    sq, vendor = rbenv
+    _two_days(sq, vendor)
+    _seal(sq, "SPY", "5", STALE)
+    seen = []
+    monkeypatch.setattr(rth, "_push_in_flight", lambda: seen.append(rth.bulk_writer()) or False)
+    assert rb.run(NOW)["sealed"] == 1
+    assert seen and set(seen) == {"reseal"}
