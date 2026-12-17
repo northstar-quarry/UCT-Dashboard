@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-17, dev asks K006, K015, K016, K017, K018, K032) UCT's line about a results table says the numbers the chart's own table reads.",
+  "mutants": [
+    {
+      "id": "TR-1",
+      "mutant": "a line with a row the chart does not show is filled in part",
+      "file": "app/src/components/chart/builder/studio/dockText.js",
+      "from": "if (!names || !names.every((n) => value.has(n.toLowerCase()) && value.get(n.toLowerCase()))) return whole",
+      "to": "if (!names) return whole",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "every row or none"
+    },
+    {
+      "id": "TR-2",
+      "mutant": "the dock never passes the chart's rows to the reply",
+      "file": "app/src/components/chart/builder/studio/dockText.js",
+      "from": "text: f.text ? [withTableRead(f.text, tableRows)] : []",
+      "to": "text: f.text ? [f.text] : []",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "the dock shows it for the build the rows belong to"
+    },
+    {
+      "id": "TR-3",
+      "mutant": "a three-cell grid row is read as a result",
+      "file": "app/src/components/chart/engine/tableReads.js",
+      "from": "if (said.length === 2) rows.push(",
+      "to": "if (said.length >= 2) rows.push(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "a blank row and a three-cell row are not results"
+    },
+    {
+      "id": "TR-4",
+      "mutant": "a table that went away still has a read",
+      "file": "app/src/components/chart/engine/tableReads.js",
+      "from": "else reads.delete(defId)",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "goes when the table does"
+    }
+  ]
+}

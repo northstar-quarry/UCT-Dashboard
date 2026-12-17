@@ -1,0 +1,53 @@
+// ⭐⭐ (2026-12-17, dev asks K006, K015, K016, K017, K018, K032) the reply says what the results table reads on the chart
+import { describe, it, expect, afterEach } from 'vitest'
+import { tableRowsOf, publishTableRead, tableReadOf, subscribeTableReads, clearTableReads } from './tableReads.js'
+import { withTableRead, dockText } from '../builder/studio/dockText.js'
+
+const cell = (text) => ({ text })
+const TABLE = { grid: [[cell('Strategy test'), cell('Value')], [cell('Trades'), cell('316')], [cell('Win rate:'), cell('69.30%')],
+  [cell('Average trade'), cell('+0.93%')], [cell(''), cell('')], [cell('Wins and losses'), cell('219 / 97')]] }
+const LINE = 'On the chart: the table gives Trades, Win rate and Average trade, counted over all the history the chart has loaded.'
+afterEach(() => clearTableReads())
+
+describe('what a results table reads on the chart', () => {
+  it('is its label and value rows; a blank row and a three-cell row are not results', () => {
+    expect(tableRowsOf([TABLE])).toEqual([['Strategy test', 'Value'], ['Trades', '316'], ['Win rate', '69.30%'], ['Average trade', '+0.93%'], ['Wins and losses', '219 / 97']])
+    expect(tableRowsOf([{ grid: [[cell('a'), cell('b'), cell('c')], [cell('x'), cell('1')]] }])).toEqual([])
+    expect(tableRowsOf(null)).toEqual([])
+  })
+  it('is published per definition, tells its readers once per change, and goes when the table does', () => {
+    let told = 0
+    const off = subscribeTableReads(() => { told += 1 })
+    publishTableRead('u_a', [TABLE]); publishTableRead('u_a', [TABLE])
+    expect(told).toBe(1)
+    expect(tableReadOf('u_a')).toBe(tableReadOf('u_a'))
+    expect(tableReadOf('u_a')[1]).toEqual(['Trades', '316'])
+    publishTableRead('u_a', [])
+    expect([told, tableReadOf('u_a')]).toEqual([2, null])
+    publishTableRead(undefined, [TABLE]); expect(told).toBe(2)
+    off()
+  })
+})
+
+describe("UCT's line about the table says the numbers the chart reads", () => {
+  const rows = tableRowsOf([TABLE])
+  it('⭐⭐ THE CASE: every named row gets its value', () => {
+    expect(withTableRead(`Blue arrows mark buys. ${LINE} Want a stop?`, rows)).toBe(
+      'Blue arrows mark buys. On the chart: the table reads Trades 316, Win rate 69.30% and Average trade +0.93%, counted over all the history the chart has loaded. Want a stop?')
+  })
+  it('a row name with an "and" of its own is still one row', () => {
+    const line = 'On the chart: the table gives Trades and Wins and losses, counted over all the history the chart has loaded.'
+    expect(withTableRead(line, rows)).toContain('the table reads Trades 316 and Wins and losses 219 / 97,')
+  })
+  it('⛔ CONTROL: every row or none (a row the chart does not show leaves the line as it was), and no rows changes nothing', () => {
+    const line = 'On the chart: the table gives Trades, Win rate and Profit factor, counted over all the history the chart has loaded.'
+    expect(withTableRead(line, rows)).toBe(line)
+    expect(withTableRead(LINE, null)).toBe(LINE)
+    expect(withTableRead(LINE, [['Trades', '316']])).toBe(LINE)
+  })
+  it('the dock shows it for the build the rows belong to, and not without them', () => {
+    const t = { role: 'uct', kind: 'script-js', said: `Blue arrows mark buys. ${LINE}`, lines: [], jsScript: { runs: true } }
+    expect(dockText(t, { tableRows: rows }).text.join(' ')).toContain('the table reads Trades 316')
+    expect(dockText(t, {}).text.join(' ')).toContain('the table gives Trades, Win rate')
+  })
+})

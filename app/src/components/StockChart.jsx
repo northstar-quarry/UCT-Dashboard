@@ -15157,6 +15157,7 @@ function StockChartBody({
           layer = createObjectLayer({
           onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
+          defId: inst && inst.defId,          // (2026-12-17) `engine/tableReads.js`: what its results table reads, for the reply
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
           // anchored to a TOP corner lands where a member can see it. The
