@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -3892,6 +3892,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
     held = next
     attempt(() => syncDrawingAnchors(ctx, instances, bars, adjustTime, guidesLeft))
+    attempt(() => syncPriceFits(ctx, instances, bars, adjustTime))
 
     // ── PASS THREE (FLIP C ONLY): the panes get their heights ──
     //
@@ -4105,6 +4106,65 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     for (const id of [...drawingAnchors.keys()]) if (!keep.has(id)) dropAnchor(id)
   }
 
+  /** ⭐⭐ (2026-12-17, dev asks K019, K020) instanceId → the invisible series through which THE PRICE CHART'S SCALE FITS
+   *  WHAT A SCRIPT DRAWS NEAR PRICE (`drawingAnchor.drawingsRangeNearPrice`): `{series, times, shown, range, bars}`.
+   *  ⚰️ A channel's upper line ran off the top of the price chart: there the scale was the candles' alone.
+   *  Apart from `drawingAnchors`, on purpose: an indicator WITH plotted lines has one too, it carries no guides, and
+   *  nothing asks it which pane an indicator is in (`paneBindings`, `drawingAnchorOf` never see it).
+   *  ⛔ Its range is null (the series then says nothing to the scale) unless a drawing in view lies near the candles. */
+  const priceFits = new Map()
+  const dropPriceFit = (id) => {
+    const a = priceFits.get(id)
+    if (a) attempt(() => chart.removeSeries(a.series))
+    priceFits.delete(id)
+  }
+  function syncPriceFits(ctx, instances, bars, adjustTime) {
+    const keep = new Set()
+    const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
+    for (const inst of instances) {
+      const id = inst && inst.instanceId
+      const layer0 = objectLayers.get(id)
+      if (!id || inst.hidden === true || !layer0 || typeof layer0.state !== 'function') continue
+      const had = priceFits.get(id)
+      // a run in the worker, or a symbol switch: the picture is on its way, and the scale stays as it is meanwhile
+      if (!needsScale(layer0.state()) && !had) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
+      if (!placed || placed.paneIndex !== price) continue
+      let a = had
+      if (!a) {
+        a = { series: null, times: '', shown: true, range: '', bars: [] }
+        const ts = chart.timeScale()
+        a.rangeOf = () => {
+          const L = objectLayers.get(id)
+          const view = attempt(() => ts.getVisibleLogicalRange()).value
+          if (!L || typeof L.state !== 'function' || !view) return null
+          return drawingsRangeNearPrice(L.state(), view.from, view.to, candlesInView(a.bars, view.from, view.to))
+        }
+        const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
+        if (!made.ok || !made.value) continue
+        a.series = made.value
+        priceFits.set(id, a)
+      }
+      keep.add(id)
+      a.bars = bars
+      const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
+      if (times !== a.times) {
+        a.times = times
+        applySeriesData(a.series, bars.map((b) => ({ time: adjustTime(b.t), value: 0 })), bars)
+      }
+      const shown = ctx.indicatorsHidden !== true
+      if (shown !== a.shown) { a.shown = shown; attempt(() => a.series.applyOptions({ visible: shown })) }
+      // new drawings: the scale is fitted again, unless the member holds it
+      const range = JSON.stringify(a.rangeOf())
+      if (range !== a.range) {
+        a.range = range
+        attempt(() => { const sc = a.series.priceScale(); if (sc.options().autoScale) sc.applyOptions({ autoScale: true }) })
+      }
+    }
+    for (const id of [...priceFits.keys()]) if (!keep.has(id)) dropPriceFit(id)
+  }
+
   /** The last sync's `columnErrors` for one instance: `{plotKey: {guard, message}}`,
    *  `null` when its compute failed outright, `undefined` when it was not computed. */
   function columnErrorsOf(instanceId) { return lastColumnErrors.get(instanceId) }
@@ -4255,6 +4315,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   /** ⭐ P1 HARDENING — teardown also lets go of the chart's visible-range listener. */
   function teardown() {
     for (const id of [...drawingAnchors.keys()]) dropAnchor(id)
+    for (const id of [...priceFits.keys()]) dropPriceFit(id)
     releaseAll()
     if (unsubscribeObjectRange) { unsubscribeObjectRange(); unsubscribeObjectRange = null }
   }
@@ -4279,6 +4340,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  data a reused run series is compared against), so that pass sets every series again, never `same`-skips one. */
   function blankSeries() {
     for (const a of drawingAnchors.values()) { a.times = ''; applySeriesData(a.series, []) }
+    for (const a of priceFits.values()) { a.times = ''; a.bars = []; applySeriesData(a.series, []) }
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)
