@@ -20,8 +20,10 @@ from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the s
 
 import logging
 import os
+import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, time as dtime, timedelta
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
@@ -144,6 +146,152 @@ def market_rest(now: Optional[datetime] = None) -> None:
     """The pause between two slices of a background write in market hours."""
     if in_market_hours(now) and CHUNK_REST_S > 0:
         time.sleep(CHUNK_REST_S)
+
+
+def market_chunks(rows: list, now: Optional[datetime] = None) -> list:
+    """`rows` as one slice outside market hours, ROW_CHUNK slices inside them (`in_market_hours`, which holds the
+    session: in session exactly `chunks`). For an ADD-ONLY background write (a reader may see part of it; no row it
+    holds is replaced), so the pre-market's live pushes wait at most one slice too (2026-12-17, the deep fill)."""
+    if not rows:
+        return []
+    if not in_market_hours(now) or len(rows) <= ROW_CHUNK:
+        return [rows]
+    return [rows[i:i + ROW_CHUNK] for i in range(0, len(rows), ROW_CHUNK)]
+
+
+# ── A LIVE PUSH FIRST: bulk writers give way at the store write lock (2026-12-17) ─────────────────────────────────────
+# ⚰️ WHY. bars-api 2026-12-17 10:40-11:04Z (pre-market): the nightly one-writer install (575 s, 2,452 rows over 680
+# symbols), the pre-market re-heal's undo log and background `_put_bars_bounded` writes took the store write lock back
+# to back (each hold 520-1,800 ms on that disk), and a live push waited behind SEVERAL of them: `slow push: 1469ms
+# (write-lock wait 1342ms)`, `waited 921ms for _put_bars_bounded (held by one_writer._write:710)`. A `threading.Lock` is
+# not fair: a writer that releases it and takes it again at once (the next symbol's undo log, then its rows) wins it
+# back before the waiting push thread even wakes (measured: a loop of 50 ms holds kept a waiter 633 ms on average and
+# 2.3 s at worst; giving way, 18 ms and 25 ms).
+# NOW: a thread inside `bulk_writes(what)` gives way to a live push being applied (`bars_live_store.push_in_flight`,
+# #5321's signal) at EVERY store write-lock acquisition (`bars_sqlite._WRITE_LOCK`'s gate, `PUSH_FIRST`): before it, it
+# waits while a push is in flight; and once it has the lock, a push that arrived while it waited for it (several bulk
+# writers queue at once) gets it first: the bulk writer releases it at once and waits again. At most PUSH_YIELD_MAX_S
+# an acquisition (then it writes anyway: never starved). So a push waits at most the ONE bulk hold already in progress
+# when it arrived, never a chain of them. ONE authority: the derive queue's own wait
+# (`bars_fetch._derive_yield`) is this same `give_way_to_push`. Only the bulk writers enter it (the one-writer install
+# and re-read, the pack reconcile, the reseal backfill, the pre-market re-heal, the deep fill, the derive queue, the
+# basis re-read, `_put_bars_bounded` for a background caller); a member's request never does, so it is never slowed.
+# `bulk_writes(None)` pauses it, for a writer holding a lock a push also takes (the re-heal's 1m judgement under
+# `_m1_write_lock`: it gives way BEFORE taking that lock instead). Counted per writer: `push_yield_stats()` (bars-api
+# /api/health "push_yield"; the one-writer install's line `push_yield_ms`). Kill switch: BARS_PUSH_YIELD_MAX_S=0.
+PUSH_YIELD_MAX_S = float(os.environ.get("BARS_PUSH_YIELD_MAX_S", "2.0"))
+PUSH_YIELD_POLL_S = 0.01
+_bulk = threading.local()
+_yield_lock = threading.Lock()
+_yield_stats: dict = {}
+#: At most one "gave way to its cap" line per this many seconds (the next one counts what it stood for).
+_CAP_LOG_MIN_S = 10.0
+_cap_log = [-_CAP_LOG_MIN_S, 0]
+
+
+@contextmanager
+def bulk_writes(what: Optional[str]):
+    """Inside it, every store write-lock acquisition on THIS thread gives way to a live push first (block above). The
+    outermost name counts; `None` pauses it. Also a decorator (`@bulk_writes("one-writer")`)."""
+    prev = getattr(_bulk, "what", None)
+    _bulk.what = (prev or what) if what is not None else None
+    try:
+        yield
+    finally:
+        _bulk.what = prev
+
+
+def bulk_writer() -> Optional[str]:
+    """The bulk writer this thread writes for (`bulk_writes`), or None."""
+    return getattr(_bulk, "what", None)
+
+
+def _push_in_flight() -> bool:
+    """`bars_live_store.push_in_flight()` where the live store is loaded (bars-api); elsewhere nothing to give way to.
+    Never imports it (this runs before every bulk write-lock acquisition), never raises."""
+    m = sys.modules.get("api.services.bars_live_store")
+    if m is None:
+        return False
+    try:
+        return bool(m.push_in_flight())
+    except Exception:  # noqa: BLE001 - the write goes ahead
+        return False
+
+
+def give_way_to_push(what: Optional[str] = None, max_s: Optional[float] = None) -> float:
+    """Wait while a live push is being applied, at most `max_s` (default PUSH_YIELD_MAX_S), for `what` (default: this
+    thread's `bulk_writer()`; neither: no wait at all). Returns the seconds waited, counted in `push_yield_stats()`."""
+    what = what or bulk_writer()
+    if what is None or not _push_in_flight():
+        return 0.0
+    cap = PUSH_YIELD_MAX_S if max_s is None else float(max_s)
+    if cap <= 0:
+        return 0.0
+    t0 = time.monotonic()
+    while _push_in_flight():
+        if time.monotonic() - t0 >= cap:
+            break
+        time.sleep(PUSH_YIELD_POLL_S)
+    waited = time.monotonic() - t0
+    capped = waited >= cap
+    line = None
+    with _yield_lock:
+        s = _yield_stats.setdefault(what, {"yields": 0, "ms": 0.0, "max_ms": 0.0, "capped": 0, "handed": 0})
+        s["yields"] += 1
+        s["ms"] += waited * 1000.0
+        s["max_ms"] = max(s["max_ms"], waited * 1000.0)
+        s["capped"] += int(capped)
+        if capped:
+            now = time.monotonic()
+            if now - _cap_log[0] >= _CAP_LOG_MIN_S:
+                line, _cap_log[0], _cap_log[1] = _cap_log[1], now, 0
+            else:
+                _cap_log[1] += 1
+    if line is not None:
+        _log.warning("[bars-push-first] %s gave way %dms to a live push, its cap: wrote anyway%s", what,
+                     waited * 1000.0, f" (+{line} suppressed)" if line else "")
+    return waited
+
+
+class _PushFirst:
+    """The store write lock's gate (`bars_api_roles.LeaderOnlyLock(gate=)`, block above). `spent`: what the acquisition
+    has given way so far; all of it gives way PUSH_YIELD_MAX_S at most (its own wait for the lock does not count). A
+    thread outside `bulk_writes`: nothing, ever."""
+
+    @staticmethod
+    def wait(spent: float) -> float:
+        what = bulk_writer()
+        if what is None:
+            return 0.0
+        left = PUSH_YIELD_MAX_S - spent
+        return give_way_to_push(what, left) if left > 0 else 0.0
+
+    @staticmethod
+    def pending(spent: float) -> bool:
+        what = bulk_writer()
+        if what is None or spent >= PUSH_YIELD_MAX_S or not _push_in_flight():
+            return False
+        with _yield_lock:
+            s = _yield_stats.setdefault(what, {"yields": 0, "ms": 0.0, "max_ms": 0.0, "capped": 0, "handed": 0})
+            s["handed"] = s.get("handed", 0) + 1
+        return True
+
+
+PUSH_FIRST = _PushFirst()
+
+
+def push_yield_stats() -> dict:
+    """{writer: {yields, ms, max_ms, capped, handed}} since the process started: how often and how long each bulk writer
+    gave way (`handed`: the lock it had just taken, released to a push that arrived while it waited for it)."""
+    with _yield_lock:
+        return {k: {"yields": v["yields"], "ms": round(v["ms"], 1), "max_ms": round(v["max_ms"], 1),
+                    "capped": v["capped"], "handed": v.get("handed", 0)} for k, v in _yield_stats.items()}
+
+
+def push_yield_ms(what: str) -> float:
+    """The milliseconds `what` has given way so far (a run reports the difference across itself)."""
+    with _yield_lock:
+        return float((_yield_stats.get(what) or {}).get("ms", 0.0))
 
 
 def merge_chunk_budget_s(default: float, now: Optional[datetime] = None) -> float:

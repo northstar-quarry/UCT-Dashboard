@@ -53,6 +53,8 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from api.services import rth_write_budget as _rth   # A LIVE PUSH FIRST: the install's writes give way to a live push
+
 log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
@@ -899,6 +901,7 @@ def _total(per_tf: Dict[str, dict]) -> dict:
     return {k: sum(int(st.get(k) or 0) for st in per_tf.values()) for k in keys if any(k in st for st in per_tf.values())}
 
 
+@_rth.bulk_writes("one-writer")
 def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = None,
                 now: Optional[float] = None) -> Optional[dict]:
     """One index. Every object sha-checked (an unreadable one marks nothing: the next pass tries again). Then:
@@ -908,8 +911,11 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
         REFUSED whole (`refused`, an ERROR line); bars-api's extra rows go to `PROPOSALS_KEY`; then `after`: the same
         measurement again (the proof: differs + missing = 0 on every installed timeframe);
     the result in `_INSTALL_FILE[mode]`, one log line, the largest differences logged; the build marked done for the
-    mode, and (`1`) the install recorded for `undo`. Never raises."""
+    mode, and (`1`) the install recorded for `undo`. Never raises.
+    (2026-12-17, A LIVE PUSH FIRST) Every store write it makes gives way to a live push being applied
+    (`rth_write_budget.bulk_writes`); `push_yield_ms` in its line: how long this run gave way."""
     m = mode or install_mode()
+    y0 = _rth.push_yield_ms("one-writer")
     eth = is_eth_index(idx)
     try:
         out = {"mode": m, "build": idx["build"], "asof": idx.get("asof"), "unreadable": []}
@@ -984,6 +990,7 @@ def run_install(idx: dict, *, get, put=None, conn=None, mode: Optional[str] = No
             if stopped:
                 log.error("[one-writer] install 1 build %s stopped: %s", idx["build"], stopped)
         out["ms"] = int((time.monotonic() - t0) * 1000)
+        out["push_yield_ms"] = round(_rth.push_yield_ms("one-writer") - y0, 1)
         top = diffs.largest()
         _write_json((_ETH_INSTALL_FILE if eth else _INSTALL_FILE)[m], {"stats": out, "diffs": top,
                                                                          "diffs_total": diffs.seq})
@@ -1358,6 +1365,7 @@ def apply_vendor_day(sym: str, ymd: int, five: list, fifteen: list, at: float, *
     return out
 
 
+@_rth.bulk_writes("one-writer-reread")
 def reread_due(now: Optional[datetime] = None, *, get=None, read=None, sleep=time.sleep,
                clock=time.monotonic) -> Optional[dict]:
     """The worker (module block above): once per installed build whose proposals bars-api published. Off (the

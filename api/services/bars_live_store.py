@@ -651,10 +651,11 @@ _applying: set = set()
 
 
 def push_in_flight() -> bool:
-    """A push is being applied right now (`_applying`): background store writers that can wait give way to it (the
-    derived-bar rule's writes, `bars_fetch._derive_yield`; the checkpoint already does, `_ckpt_due_in`)."""
-    with _lock:
-        return bool(_applying)
+    """A push is being applied right now (`_applying`): background store writers that can wait give way to it (every
+    bulk writer, `rth_write_budget.give_way_to_push`; the checkpoint already does, `_ckpt_due_in`).
+    ⛔ LOCK-FREE (2026-12-17): it runs before a bulk writer's store write-lock acquisition, and a writer that holds
+    `_lock` there would deadlock on itself; a set's truth is one atomic read (written only under `_lock`)."""
+    return bool(_applying)
 
 
 def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
@@ -3776,10 +3777,13 @@ def _reheal_write(sym: str, tf: str, got: list, lo: int, closed_by: int, checked
     """Judge and write `got` for `sym`/`tf`, undo-logged first. 1m: the whole judgement under `_m1_write_lock`, so a
     stream or repair write of the same minute lands entirely before or after it. 5m: the judged rows re-read just
     before the write; any that moved since are dropped (the newer writer stands)."""
-    from api.services import bars_sqlite
+    from api.services import bars_sqlite, rth_write_budget
     from api.services import reseal_backfill as rb
     if tf == "1":
-        with _m1_write_lock:
+        # (2026-12-17, A LIVE PUSH FIRST) a push takes `_m1_write_lock` too: a bulk re-heal gives way BEFORE taking it
+        # and never inside it (`bulk_writes(None)`), or the push would wait on the lock this thread holds while it waits
+        rth_write_budget.give_way_to_push()
+        with _m1_write_lock, rth_write_budget.bulk_writes(None):
             stored, diff = _reheal_diff(sym, tf, got, lo, closed_by, out)
             if not diff:
                 return 0
@@ -3887,6 +3891,7 @@ def _reheal_pass_gated(slot: int, now: Optional[datetime]) -> dict:
     _reheal.update(running=True, day=ymd, slot=slot, started_at=time.time(), finished_at=None, ended=None)
     pos, guard, ended, since_save = [0], threading.Lock(), ["done"], [0]
 
+    @rth_write_budget.bulk_writes("pm-reheal")   # (2026-12-17) its store writes give way to a live push first
     def _worker() -> None:
         while True:
             if ended[0] != "done":

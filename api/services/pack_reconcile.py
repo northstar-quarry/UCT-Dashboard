@@ -120,6 +120,8 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from api.services import rth_write_budget as _rth   # A LIVE PUSH FIRST: the apply's writes give way to a live push
+
 log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
@@ -1261,6 +1263,7 @@ def _rss_peak_kb() -> Optional[int]:
         return None
 
 
+@_rth.bulk_writes("pack-reconcile")      # (2026-12-17) every store write of the run gives way to a live push first
 def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional[Callable[[str, bytes, str], bool]] = None,
         now: Optional[float] = None, window: Optional[Callable[[], bool]] = None,
         marker: Optional[str] = None) -> Optional[dict]:

@@ -225,11 +225,18 @@ class LeaderOnlyLock:
     stashed on the acquiring thread and emitted after that thread's release; the hold is measured, the record cleared
     and the lock released (in `finally`) BEFORE either line is written. Each kind is rate-limited to one line per
     LOCK_LOG_MIN_INTERVAL_S, with the count of lines it stands for. Acquisition, release and blocking semantics are
-    unchanged; unset (the default), nothing is recorded."""
+    unchanged; unset (the default), nothing is recorded.
 
-    def __init__(self, what: str, watch_ms: Optional[float] = None):
+    `gate` (2026-12-17, A LIVE PUSH FIRST: `rth_write_budget.PUSH_FIRST`): on a blocking acquisition without a
+    timeout, `gate.wait(spent)` first (outside the lock and the measured wait: a bulk writer gives way to a live push
+    being applied; it returns the seconds it waited), and once acquired, `gate.pending(spent)`: True = a push arrived
+    while this thread waited for the lock, so it releases it at once (the push, already waiting, takes it) and gives way
+    again. `spent`: what this acquisition has given way so far (the gate bounds it). A gate that raises is ignored."""
+
+    def __init__(self, what: str, watch_ms: Optional[float] = None, gate=None):
         self._lk = threading.Lock()
         self._what = what
+        self._gate = gate
         self._watch_s = (float(watch_ms) / 1000.0) if watch_ms else None
         self._holder: Optional[str] = None
         self._held_at: Optional[float] = None
@@ -238,6 +245,25 @@ class LeaderOnlyLock:
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
         leader_only(self._what)
+        gate = self._gate if blocking and timeout < 0 else None
+        if gate is None:
+            return self._acquire_once(blocking, timeout)
+        spent = 0.0
+        while True:
+            try:
+                spent += float(gate.wait(spent) or 0.0)
+            except Exception:  # noqa: BLE001 - a give-way never stops the acquisition
+                pass
+            ok = self._acquire_once(True, -1)
+            try:
+                again = bool(gate.pending(spent))
+            except Exception:  # noqa: BLE001
+                again = False
+            if not again:
+                return ok
+            self.release()                    # a live push arrived meanwhile: it goes first
+
+    def _acquire_once(self, blocking: bool, timeout: float) -> bool:
         if self._watch_s is None:
             return self._lk.acquire(blocking, timeout)
         tag = _lock_caller_tag()

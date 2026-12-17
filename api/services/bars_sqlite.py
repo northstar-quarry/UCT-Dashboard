@@ -83,7 +83,11 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # "malformed" class), so in a follower acquiring it raises `bars_api_roles.LeaderOnly` and the request is answered
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
-_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")))
+from api.services import rth_write_budget as _rth  # noqa: E402 - imports only bars_cpu_pin, no import cycle
+#: A bulk writer (`rth_write_budget.bulk_writes`) gives way to a live push at every acquisition (A LIVE PUSH FIRST,
+#: 2026-12-17, `rth_write_budget.PUSH_FIRST`); any other thread, a member's request included, acquires as before.
+_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")),
+                                    gate=_rth.PUSH_FIRST)
 #: Bytes a WAL file is truncated back to after a checkpoint resets it (PRAGMA journal_size_limit).
 _JOURNAL_SIZE_LIMIT = int(os.environ.get("BARS_JOURNAL_SIZE_LIMIT", str(64 << 20)))
 

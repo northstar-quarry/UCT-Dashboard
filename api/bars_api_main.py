@@ -535,7 +535,13 @@ def _build_app() -> FastAPI:
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
-                "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source()}
+                "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source(),
+                "push_yield": _push_yield()}
+
+    def _push_yield():
+        # (2026-12-17, A LIVE PUSH FIRST) how long each bulk writer gave way to a live push since the process started
+        from api.services import rth_write_budget
+        return rth_write_budget.push_yield_stats()
 
     def _trade_rules_source():
         from api.services import trade_conditions

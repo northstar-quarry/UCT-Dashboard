@@ -436,3 +436,22 @@ def test_the_loop_thread_leaves_the_serving_cpu():
     src = inspect.getsource(bls.start)
     assert "_cpu_pin.bg(_reheal_loop)" in src
     assert "_cpu_pin.bg(_worker)" in inspect.getsource(bls._reheal_pass_gated)
+
+
+def test_a_pass_gives_way_to_a_live_push_but_never_inside_the_1m_lock(env, monkeypatch):
+    """A LIVE PUSH FIRST (2026-12-17; rth_write_budget): the re-heal's store writes give way to a live push being
+    applied; a 1m write gives way BEFORE `_m1_write_lock` and never inside it (a push takes that lock too: waiting for
+    the push while holding it would hold the push back)."""
+    from api.services import rth_write_budget as rth
+    sq, vendor = env
+    thin = _ts(4, 1)
+    sq.put_bars("KORU", "1", [_bar(thin, 7.0, 40409)])
+    _cover("KORU")
+    vendor["rows"][("KORU", "1")] = [{"t": thin, "o": 7.0, "h": 7.05, "l": 6.73, "c": 7.01, "v": 1900088}]
+    seen = []
+    monkeypatch.setattr(rth, "_push_in_flight",
+                        lambda: seen.append((rth.bulk_writer(), bls._m1_write_lock.locked())) or False)
+    out = bls.reheal_pass(270, _at(4, 31))
+    assert out["rows_replaced"] == 1
+    assert ("pm-reheal", False) in seen
+    assert not [s for s in seen if s[1]], seen

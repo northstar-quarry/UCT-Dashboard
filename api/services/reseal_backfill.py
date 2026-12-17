@@ -864,7 +864,9 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
+        from api.services import rth_write_budget as _rth
 
+        @_rth.bulk_writes("reseal")      # (2026-12-17) every store write of a worker gives way to a live push first
         def _worker():
             while not _stop.is_set():
                 with guard:
