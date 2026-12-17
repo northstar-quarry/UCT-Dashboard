@@ -1788,8 +1788,10 @@ def _undrawn_in_legend(reply: str, built: Any, seen: "set[str]") -> List[Dict[st
     from api.services import script_js_conversation as sjc       # noqa: PLC0415
     from api.services import reply_voice                          # noqa: PLC0415
     outs = sjc.declared_outputs(built)
-    drawn = set().union(*[_label_words(o["label"] or o["key"]) for o in outs if o["type"] not in ("value", "hline")] or [set()])
-    own = {w for o in outs if o["type"] == "value" for w in _label_words(o["label"] or o["key"])} - drawn
+    # (2026-12-17) a value declared `legend: true` IS in the legend, so naming it there is true
+    shown = lambda o: o["type"] not in ("value", "hline") or (o["type"] == "value" and o.get("legend"))  # noqa: E731
+    drawn = set().union(*[_label_words(o["label"] or o["key"]) for o in outs if shown(o)] or [set()])
+    own = {w for o in outs if o["type"] == "value" and not o.get("legend") for w in _label_words(o["label"] or o["key"])} - drawn
     found: List[Dict[str, Any]] = []
     if not own:
         return found

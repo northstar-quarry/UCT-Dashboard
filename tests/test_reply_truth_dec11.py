@@ -340,3 +340,16 @@ def test_A_VALUE_IS_NEVER_SAID_TO_BE_IN_THE_LEGEND():
     assert rc.legend_claims("The net money flow reads in the legend.", "js", FLOW_JS) == []
     assert rc.legend_claims("Up-day flow feeds the column colour.", "js", FLOW_JS) == []
     assert rc.legend_claims("You could show the up-day totals in the legend if you want.", "js", FLOW_JS) == []
+
+
+
+# (2026-12-17) a `value` that declares `legend: true` IS read in the legend, so saying so is true
+def test_a_value_the_legend_reads_may_be_named_there():
+    src = FLOW_JS.replace("upFlow: { type: 'value',", "upFlow: { type: 'value', legend: true,")
+    assert src != FLOW_JS
+    outs = {o["key"]: o["legend"] for o in __import__("api.services.script_js_conversation", fromlist=["x"]).declared_outputs(src)}
+    assert outs["upFlow"] is True and outs["dnFlow"] is False
+    said = "The up-day totals are shown as values in the legend."
+    assert rc.legend_claims(said, "js", src) == []
+    # CONTROL: the value that did not ask for the legend is still cut
+    assert len(rc.legend_claims("The down-day totals are shown as values in the legend.", "js", src)) == 1

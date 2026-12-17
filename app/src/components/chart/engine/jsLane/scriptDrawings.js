@@ -161,7 +161,14 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
-      plots.push({ ...base, style: 'line', hidden: true })
+      // ⭐⭐ (2026-12-17, dev asks K011, K016, K017, K021, K023, K026: "the legend shows only the indicator's name") ...unless
+      // it is one the member READS (`legend: true`): an indicator that only draws (levels, zones, a table) had no number
+      // beside its name. It rides a series that draws nothing and frames nothing (`pool.seriesOptionsForPlot`,
+      // `readingOnly`), and reads under its own name, so two of them are never two unnamed numbers in one row.
+      if (o.legend === true) {
+        const own = o.label && o.label !== key ? { label: String(o.label) } : {}
+        plots.push({ ...base, style: 'line', readingOnly: true, lastValueVisible: false, legend: { decimals: 2, ...(base.legend || {}), ...own } })
+      } else plots.push({ ...base, style: 'line', hidden: true })
     } else if (o.type === 'candles') {
       plots.push({ key, label, style: 'candles',
         ohlc: { open: `${key}__open`, high: `${key}__high`, low: `${key}__low` },

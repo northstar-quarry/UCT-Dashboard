@@ -111,3 +111,32 @@ describe('the title over a pane the indicator added', () => {
     expect(legendChips([], null, reg.getDefinition, [inst]).map((c) => c.label)).toEqual(['RSI pullback', 'RSI pullback'])
   })
 })
+
+
+// ⭐⭐ (2026-12-17, dev asks K011, K016, K017, K021, K023, K026: "the legend shows only the indicator's name")
+describe('a value the member reads in the legend and the chart does not draw', () => {
+  const READS = { name: 'Gap fill odds', pane: 'price', inputs: {}, outputs: {
+    lvl: { type: 'hline', price: 0, label: 'Zero' },
+    rate: { type: 'value', legend: true, label: 'Fill rate', format: 'percent', decimals: 1 },
+    cases: { type: 'value', legend: true, label: 'Cases', decimals: 0 },
+    scratch: { type: 'value', label: 'Scratch' } } }
+  const install = () => reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'Gap fill odds' }, READS, { id: ID })])
+  it('⭐⭐ THE CASE: each reading has a row under its own name; a plain value still has none', () => {
+    expect(install().errors).toEqual([])
+    const chips = legendChips([], null, reg.getDefinition, [inst])
+    expect(chips.map((c) => [c.plotKey, c.label, c.decimals])).toEqual([['rate', 'Fill rate', 1], ['cases', 'Cases', 0]])
+    expect(legendRows(chips).map((r) => [r.chip.label, r.more.length])).toEqual([['Fill rate', 0], ['Cases', 0]])
+  })
+  it('its series draws no line, tags no axis and takes no part in the scale', () => {
+    install()
+    const plot = reg.getDefinition(ID).plots.find((p) => p.key === 'rate')
+    const o = seriesOptionsForPlot(plot, { lastValue: true })
+    expect([o.lineVisible, o.lastValueVisible, o.priceLineVisible]).toEqual([false, false, false])
+    expect(o.autoscaleInfoProvider()).toBeNull()
+  })
+  it('CONTROL: a drawn line beside it keeps its line and its part in the scale', () => {
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'x' }, { ...READS, outputs: { ...READS.outputs, ma: { type: 'line', label: 'Average' } } }, { id: ID })])
+    const o = seriesOptionsForPlot(reg.getDefinition(ID).plots.find((p) => p.key === 'ma'), { lastValue: true })
+    expect(o.lineVisible).toBe(true)
+  })
+})
