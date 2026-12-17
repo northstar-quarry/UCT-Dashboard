@@ -49,6 +49,8 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
+AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
 #: mistake (it was `script:runtime`, so the self-check told the member a build the chart draws "stops with an error")
 GUARD_READ_ROUNDS = "script:read-rounds"
@@ -500,6 +502,11 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
     drawings = parsed.get("drawings") if isinstance(parsed.get("drawings"), list) else []
+    # (2026-12-16) the part of a line shifted ahead that the sandbox hands the drawing layer (`prelude.js`, ids 'ahead:')
+    # is the LINE, not a drawing of the script's: it is not counted, noted or checked as one
+    ahead = [d for d in drawings if isinstance(d, dict) and str(d.get("id") or "").startswith(AHEAD_ID)
+             and d.get("kind") == "polyline" and d.get("at") == -1]
+    drawings = [d for d in drawings if not any(d is x for x in ahead)]
     # (coverage item 2, 2026-12-06) bar.alert(message): {bar index in this run: [message, ...]}
     said_by_bar = parsed.get("alerts") if isinstance(parsed.get("alerts"), dict) else {}
     alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()

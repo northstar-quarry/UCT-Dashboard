@@ -1,5 +1,6 @@
 // (2026-12-12, lane V) A table of UCT's own lanes sits on a panel when it names none, and a Pine script's never does.
 import { describe, it, expect } from 'vitest'
+import { textSizePx } from '../objectCanvas.js'
 import { toRenderState } from '../objectRenderState.js'
 import { contrastRatio } from '../oklab.js'
 import { backdrop, READABLE } from '../objectTextContrast.js'
@@ -32,9 +33,12 @@ describe('a table that names no background', () => {
     const t = draw([cell(0, {}, 0), cell(0, {}, 1), cell(1, { text_halign: 'center' }, 1)])
     expect(t.cells.map((c) => c.text_halign)).toEqual(['left', 'right', 'center'])
   })
-  it('a long table writes small, a short one does not', () => {
+  it('a long table writes a step smaller (12 px), a very long one small (10 px), a short one as it is', () => {
     const rows = (n) => Array.from({ length: n }, (_, i) => cell(i, i === 0 ? { text_size: 'normal' } : {}))
-    expect(draw(rows(9)).cells.map((c) => c.text_size).slice(0, 2)).toEqual(['normal', 'small'])
+    expect(draw(rows(9)).cells.map((c) => c.text_size).slice(0, 2)).toEqual(['normal', 'auto'])
+    expect(draw(rows(15)).cells[1].text_size).toBe('auto')
+    expect(draw(rows(16)).cells.map((c) => c.text_size).slice(0, 2)).toEqual(['normal', 'small'])
+    expect(textSizePx('auto', 'boxTable')).toBe(12)                            // the size word the step writes in
     expect(draw(rows(4)).cells[1].text_size).toBeUndefined()
   })
   it('turned off, it is drawn exactly as before', () => {

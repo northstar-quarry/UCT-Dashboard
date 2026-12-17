@@ -83,7 +83,7 @@ More output types, each drawn by the chart:
   up / down colours keep their meaning.
 - How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
-- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back).
+- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
   Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare

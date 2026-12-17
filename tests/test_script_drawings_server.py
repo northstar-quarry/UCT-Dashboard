@@ -107,3 +107,28 @@ def test_a_drawing_placed_ahead_of_the_bar_is_kept_on_the_server_as_on_the_chart
     bars = [{"t": 1700000000 + i * 86400, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10} for i in range(30)]
     out = ssl.run(src, bars, {}, {}, {})
     assert out.get("drawings", {}).get("count") == 1
+
+
+def test_a_line_shifted_ahead_is_projected_by_the_sandbox_and_is_not_one_of_the_scripts_drawings(qjs):
+    """(2026-12-16, capability K027 / K028) the newest values of a line drawn ahead are handed to the drawing layer as
+    'ahead:' paths by the sandbox itself. The self-check runs the same sandbox: it must not count them as the script's
+    drawings (a build that draws nothing would be told its drawings are chart-only, and counted against the cap)."""
+    rows = [{"t": 1700000000 + 86400 * i, "o": 100 + i, "h": 101 + i, "l": 99 + i, "c": 100 + i, "v": 1000} for i in range(40)]
+    src = ("indicator({ name: 'x', inputs: { s: { type: 'int', default: 5 } }, outputs: { a: { type: 'line', "
+           "color: '#26a69a', offset: 's' } }, compute(bar) { %s return { a: bar.close } } })")
+    plain = ssl.run(src % "", rows)
+    assert not (plain.get("drawings") or {}).get("count")
+    # the sandbox did make the path (the chart draws it): read off the raw run
+    import json as _json
+    import quickjs
+    ctx = quickjs.Context()
+    ctx.eval(ssl.prelude())
+    ctx.eval(src % "")
+    raw = _json.loads(ctx.eval("__run(%s)" % _json.dumps({
+        "bars": [[b["o"], b["h"], b["l"], b["c"], b["v"], b["t"] * 1000] for b in rows], "inputs": {},
+        "caps": ssl.drawing_caps(), "data": {}})))
+    path = [d for d in raw["drawings"] if d["id"] == ssl.AHEAD_ID + "a"]
+    assert len(path) == 1 and [p["x"] for p in path[0]["props"]["points"]] == [39, 40, 41, 42, 43, 44]
+    # a drawing of the script's own is still counted, alone
+    own = ssl.run(src % "if (bar.isLast) bar.label('top', bar.index, bar.high, 'High');", rows)
+    assert own["drawings"]["count"] == 1 and own["drawings"]["kinds"] == ["label"]

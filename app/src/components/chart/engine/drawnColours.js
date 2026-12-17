@@ -143,14 +143,66 @@ export const guidesStyled = (guides, inst) => guides.filter((g) => !drawnHidden(
   return width === null && lineStyle === null ? out : { ...out, ...(width !== null ? { width } : {}), ...(lineStyle !== null ? { lineStyle } : {}) }
 })
 
+/** ⭐⭐ (2026-12-16) THE PART OF A LINE DRAWN PAST THE NEWEST BAR IS THE LINE. The JavaScript sandbox hands a line shifted
+ *  ahead, and the fill between two such lines, to the drawing layer as paths (`jsLane/prelude.js`, ids 'ahead:<output>' and
+ *  'ahead:<fill>:<n>'). The output key such a path continues, or null for a drawing of the script's own. */
+export const AHEAD_ID = 'js:ahead:'
+export function aheadKeyOf(id) {
+  if (typeof id !== 'string' || !id.startsWith(AHEAD_ID)) return null
+  const rest = id.slice(AHEAD_ID.length)
+  const cut = rest.indexOf(':')
+  return (cut < 0 ? rest : rest.slice(0, cut)) || null
+}
+/** The part of a drawings layer's signature a member's per-output choices own: a change repaints the continuation. */
+export const aheadSig = (inst) => {
+  const p = inst && inst.presentation
+  return p && isObj(p.plots) ? `|p:${JSON.stringify(p.plots)}` : ''
+}
+const ownShapes = (rows) => rows.filter((r) => aheadKeyOf(r && r.id) === null)
+
+/**
+ * The picture with each such path drawn as its output is on this chart: the member's colour for the line, its width and
+ * stroke, a fill's recoloured shades, and gone when the output is hidden. The same object when there is no such path.
+ * @param styleOf `(key) => ({ hidden?, color?, width?, style? } | null)`: the binder's answer for one output
+ */
+export function withAheadStyled(state, inst, styleOf) {
+  const rows = state && state.polylines
+  if (!Array.isArray(rows) || !rows.some((r) => aheadKeyOf(r && r.id) !== null)) return state
+  const next = []
+  let changed = false
+  for (const r of rows) {
+    const key = aheadKeyOf(r && r.id)
+    if (key === null) { next.push(r); continue }
+    const st = (typeof styleOf === 'function' && styleOf(key)) || {}
+    if (st.hidden === true) { changed = true; continue }
+    const map = mapFor(inst, key)
+    const out = { ...r }
+    const isFill = r.closed === true
+    if (isFill) { if (map && typeof out.fill_color === 'string') out.fill_color = recolour(out.fill_color, map) } else {
+      if (typeof st.color === 'string') out.line_color = st.color
+      else if (map && typeof out.line_color === 'string') out.line_color = recolour(out.line_color, map)
+      if (st.width !== null && st.width !== undefined) out.line_width = st.width
+      if (typeof st.style === 'string') out.line_style = st.style
+    }
+    const differs = ['line_color', 'fill_color', 'line_width', 'line_style'].some((k) => out[k] !== r[k])
+    if (differs) changed = true
+    next.push(differs ? out : r)
+  }
+  return changed ? { ...state, polylines: next } : state
+}
+
 /** The drawn objects' picture as this chart shows it; the same object when the member changed nothing. */
 export function withObjectsStyled(state, inst) {
   const p = inst && inst.presentation
   if (!state || !p || (!isObj(p.colors) && !isObj(p.drawn))) return state
   let out = state
   for (const [family, f] of Object.entries(FAMILIES)) {
-    const rows = state[f.rows]
-    if (!Array.isArray(rows) || !rows.length) continue
+    const all = state[f.rows]
+    if (!Array.isArray(all) || !all.length) continue
+    // a line's continuation past the newest bar is styled as its line (`withAheadStyled`), never as a drawn shape
+    const kept = family === 'polyline' ? all.filter((r) => aheadKeyOf(r && r.id) !== null) : []
+    const rows = kept.length ? ownShapes(all) : all
+    if (!rows.length) continue
     const map = mapFor(inst, family)
     const width = f.width ? drawnWidth(inst, family) : null
     const off = family !== 'table' && drawnHidden(inst, family)
@@ -166,6 +218,7 @@ export function withObjectsStyled(state, inst) {
       }
       return next
     })
+    if (kept.length) out[f.rows] = [...out[f.rows], ...kept]
   }
   return out
 }
@@ -230,7 +283,8 @@ export function paintsOf(def, met = {}) {
 export function familiesIn(state) {
   const out = {}
   for (const [family, f] of Object.entries(FAMILIES)) {
-    const rows = state && Array.isArray(state[f.rows]) ? state[f.rows] : []
+    const rows0 = state && Array.isArray(state[f.rows]) ? state[f.rows] : []
+    const rows = family === 'polyline' ? ownShapes(rows0) : rows0   // (a line's continuation ahead is its line, not a shape)
     if (!rows.length) continue
     const count = new Map()
     const see = (c) => { const at = nameOfColour(c); if (at) count.set(at.name, (count.get(at.name) || 0) + 1) }

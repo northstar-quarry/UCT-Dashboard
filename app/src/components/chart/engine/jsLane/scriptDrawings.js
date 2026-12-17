@@ -148,7 +148,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-13, M3) a marker AT A VALUE (`position: 'value'`): it rides the bar as an event (the column is 1 where it
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
-      const size = Number.isFinite(o.size) ? { size: o.size } : {}
+      // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
+      const size = Number.isFinite(o.size) ? { size: o.size }
+        : Number.isFinite(marker.size) && !at.at && !char.text && !from.textFrom ? { size: marker.size } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
       plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })

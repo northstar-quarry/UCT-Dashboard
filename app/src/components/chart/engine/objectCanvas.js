@@ -89,6 +89,17 @@ export function autoLabelTextColor(body) {
   return white !== null && white < 3 && contrastRatio(hex, LABEL_DARK_INK) > white ? LABEL_DARK_INK : '#FFFFFF'
 }
 
+/** Where two drawn segments `{x1, y1, x2, y2}` cross strictly between their ends, or null (parallel, or meeting only
+ *  beyond an end, or at one). Pixels in, a pixel point out. */
+export function crossingOf(a, b) {
+  const ax = a.x2 - a.x1, ay = a.y2 - a.y1, bx = b.x2 - b.x1, by = b.y2 - b.y1
+  const den = ax * by - ay * bx
+  if (![ax, ay, bx, by].every(Number.isFinite) || Math.abs(den) < 1e-9) return null
+  const t = ((b.x1 - a.x1) * by - (b.y1 - a.y1) * bx) / den
+  const u = ((b.x1 - a.x1) * ay - (b.y1 - a.y1) * ax) / den
+  return t > 0 && t < 1 && u > 0 && u < 1 ? { x: a.x1 + t * ax, y: a.y1 + t * ay } : null
+}
+
 /** ⭐⭐ A BOX's TEXT and a TABLE cell, MEASURED ON TRADINGVIEW (queue row Q-LB3, 2026-11-17): probe
  *  `tools/visual_conformance/probes/vw-lb3-box-table-sizes.pine` on NYSE:RDDT 1D, TradingView's own
  *  `fillText` traced read-only: tiny 8, small 10, normal 14, large 20, huge 36 px, the same for a box and a
@@ -605,8 +616,15 @@ export function paintObjects(ctx, state, m) {
     ctx.fillStyle = f.color
     ctx.beginPath()
     ctx.moveTo(a.x1, a.y1)
-    ctx.lineTo(a.x2, a.y2)
-    ctx.lineTo(b.x2, b.y2)
+    // ⭐⭐ (2026-12-16, capability K021) A WEDGE ENDS AT ITS POINT. Two lines that cross between their ends bound a crossed
+    // shape, and the plain quadrilateral shades both halves of it; a fill marked `wedge` is the half on the lines' starts.
+    const meet = f.wedge === true ? crossingOf(a, b) : null
+    if (meet) {
+      ctx.lineTo(meet.x, meet.y)
+    } else {
+      ctx.lineTo(a.x2, a.y2)
+      ctx.lineTo(b.x2, b.y2)
+    }
     ctx.lineTo(b.x1, b.y1)
     ctx.closePath()
     ctx.fill()

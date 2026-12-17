@@ -429,6 +429,77 @@ def runtime_error_said(findings: Sequence[Finding]) -> str:
     return " ".join(f.sentence for f in findings if f.code == "runtime-error")
 
 
+#: ⭐⭐ (2026-12-16, set d: 1 build of 100 was drawn by this check and STOPPED BY THE CHART, "did far more work than a
+#: script may") WORK THAT GROWS FASTER THAN THE BARS. The chart allows a run 5 ticks of work a bar (`scriptLimits.js`), so a
+#: script that walks all its earlier bars again on every bar is fine on this check's 260 and 1,500 bars and is stopped on a
+#: member's 10,000. The work is read from the three runs' own clocks: the part of the longer run's time that the short
+#: run did not take, against the same part of a run on HALF the longer history. Work in step with the bars gives the
+#: ratio of the bar counts; work in step with their square gives the ratio of the squares. Nothing is measured, and no
+#: extra run is made, unless the longer run took `WORK_GROWS_MIN_S` more than the short one.
+WORK_GROWS_MIN_S = 0.15
+#: how far from "in step with the bars" (0) towards "in step with their square" (1) the measured ratio must sit
+WORK_GROWS_SHARE = 0.6
+WORK_GROWS_SAID = ("the work it does on each bar grows with the history before it ({n} bars took {x:.1f}x the time of "
+                   "{h} bars), so on a chart with many years of bars the chart stops it before it draws")
+WORK_STOPPED_SAID = ("it does far more work than a script may: it could not finish {n} bars in the time a run is "
+                     "given, so on a chart with that much history or more the chart stops it before it draws")
+WORK_GROWS_REPAIR = ("TO FIX: do not walk all the earlier bars again on every bar. Keep a running value in `bar.state` "
+                     "(a sum, a count, a highest or lowest so far, the last event) and update it once a bar, or bound "
+                     "every loop and every list kept in `bar.state` to a fixed window (a setting), dropping what falls "
+                     "out of it.")
+
+
+#: ⭐⭐ (2026-12-16, wave 8's own evaluation) THE ESTIMATE FROM THREE CLOCKS IS OFF UNLESS ASKED FOR. In 264 evaluated
+#: builds it fired once, and that once was false: a backtest built only from library helpers was told "the chart stops it
+#: before it draws" (1,499 bars took 8x the time of 749, measured on a busy machine) and the chart drew all of it, 134
+#: trades over AAPL's whole history. A clock is not the chart's measure (its limit is counted steps, `scriptLimits.js`),
+#: and a sentence said to a member as fact must not rest on one. `DOOR_WORK_ESTIMATE=on` turns the estimate back on.
+#: What stays, always: a longer run the sandbox itself had to STOP (`WORK_STOPPED_SAID`), which is no estimate.
+WORK_ESTIMATE_ENV = "DOOR_WORK_ESTIMATE"
+
+
+def work_estimate_on() -> bool:
+    return (os.environ.get(WORK_ESTIMATE_ENV) or "off").strip().lower() in ("1", "on", "true", "yes")
+
+
+def grows_faster_than_bars(n1: int, t1: float, n2: int, t2: float, n3: int, t3: float) -> Optional[float]:
+    """Do three runs' times (``n1 < n2 < n3`` bars) say the work grows nearer the SQUARE of the bars than the bars?
+    The measured ratio when so, else None. The short run's time is taken off both, so what every run costs whatever its
+    length (loading the helpers) is not counted as work."""
+    if not (0 < n1 < n2 < n3) or t3 - t1 < WORK_GROWS_MIN_S or t2 - t1 <= 0:
+        return None
+    measured = (t3 - t1) / (t2 - t1)
+    linear = (n3 - n1) / (n2 - n1)
+    square = (n3 * n3 - n1 * n1) / (n2 * n2 - n1 * n1)
+    return measured if measured >= linear + WORK_GROWS_SHARE * (square - linear) else None
+
+
+def work_finding(run: Any, n1: int, t1: float, longer: Sequence[Any], t3: float) -> Optional[Finding]:
+    """The finding `work-grows`, or None. ``run(rows)`` runs the build on those rows and answers its seconds (None when it
+    could not run). One run on half of ``longer`` is made only when the longer run took `WORK_GROWS_MIN_S` more than
+    the short one; a slow answer has both runs measured a second time (the quicker of each stands: a busy server is
+    not a finding)."""
+    n3 = len(longer)
+    n2 = n3 // 2
+    if n2 <= n1 or t3 - t1 < WORK_GROWS_MIN_S:
+        return None
+    half = longer[-n2:]
+    t2 = run(half)
+    if t2 is None or grows_faster_than_bars(n1, t1, n2, t2, n3, t3) is None:
+        return None
+    for some in (half, longer):                        # each measured once more; the quicker time is the work
+        again = run(some)
+        if again is not None and some is half:
+            t2 = min(t2, again)
+        elif again is not None:
+            t3 = min(t3, again)
+    ratio = grows_faster_than_bars(n1, t1, n2, t2, n3, t3)
+    if ratio is None:
+        return None
+    return Finding("work-grows", "", WORK_GROWS_SAID.format(n=f"{n3:,}", x=t3 / max(t2, 1e-6), h=f"{n2:,}"),
+                   detail=WORK_GROWS_REPAIR)
+
+
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
     why = whole_sentences(why, 200)
@@ -1657,7 +1728,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
-        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "inert-setting", "hardcoded-length", "from-high-lagged",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
@@ -2301,7 +2372,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 given = supply(rows)
             except der.NotSupplied as why:             # the figures are not in hand yet: not run, nothing said
                 return _skip(v, "supply-missing", str(why)[:120])
+            run_started = time.perf_counter()      # (`time.monotonic` steps 16 ms at a time on Windows)
             full = ssl.run(source, rows, **given)
+            run_s = time.perf_counter() - run_started
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN:         # the program THROWS on the chart's bars: a finding, repaired once
                 return _threw(v, refused.sentence, started)
@@ -2309,6 +2382,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        work: Optional[Finding] = None
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
         may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
         # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK THROWS ON THE CHART:
@@ -2321,13 +2395,31 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             # history, would pass the cap: the build is run on that history, and a cap refusal there is the finding
             longer = history()
             if len(longer) > len(rows):
+
+                def timed(some: Sequence[Any]) -> Optional[float]:   # the run alone: its reads are fetched first
+                    try:
+                        given_ = supply(list(some))
+                        t0 = time.perf_counter()
+                        ssl.run(source, list(some), **given_)
+                        return time.perf_counter() - t0
+                    except (der.NotSupplied, ssl.ScriptRefused):
+                        return None
                 try:
-                    ssl.run(source, longer, **supply(longer))
+                    given_longer = supply(longer)
+                    long_started = time.perf_counter()
+                    ssl.run(source, longer, **given_longer)
+                    long_s = time.perf_counter() - long_started
+                    work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
                 except der.NotSupplied:
                     pass                               # the longer reads are not in hand: the short run stands
                 except ssl.ScriptRefused as refused:
                     if refused.guard in PROGRAM_GUARDS or refused.guard == ssl.GUARD_RUN:
                         return _threw(v, f"on the chart's {len(longer)} bars: {refused.sentence}", started)
+                    if refused.guard == ssl.GUARD_DEADLINE:
+                        # the short run finished and this one could not in the sandbox's whole allowance: far past
+                        # what the chart gives a run of this length
+                        work = Finding("work-grows", "", WORK_STOPPED_SAID.format(n=f"{len(longer):,}"),
+                                       detail=WORK_GROWS_REPAIR)
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         prefix = None
         # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
@@ -2340,6 +2432,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             except ssl.ScriptRefused:
                 prefix = None
         v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
+        if work is not None:
+            v.findings.append(work)
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}

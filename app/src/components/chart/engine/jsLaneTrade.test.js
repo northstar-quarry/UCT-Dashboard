@@ -179,3 +179,81 @@ describe('bar.trade: trailing stops, timed exits, partial exits and costs', () =
     expect(refusal(S('').replace('pct: 50', 'pct: 0'))).toBe('script:object')
   })
 })
+
+// ⭐⭐ (2026-12-16) SCALING IN. enter({ size }) takes a share of a full position and add({ pct }) adds to it: the entry is the
+// average price of what is held weighted by the money in each part, so the trade's return is every part's.
+describe('bar.trade: scaling in (size and add)', () => {
+  // bar: [open, high, low, close]
+  const O = [
+    [100, 101, 99, 100],     // 0: enter long, half a position, at 100
+    [110, 111, 109, 110],    // 1: add the other half at 110
+    [121, 122, 120, 121],    // 2: exit all at 121: 0.5 * 21% + 0.5 * 10% = 15.5%
+    [100, 101, 99, 100],     // 3: enter long, a full position at 100, stop 90
+    [105, 106, 104, 105],    // 4: add a full position at 105 with the stop raised to 100
+    [103, 104, 99, 100],     // 5: low 99 touches the 100 stop: 1 * 0% + 1 * (100 - 105) / 105
+    [100, 101, 99, 100],     // 6: enter, then an add with no room to its stop is skipped
+    [100, 101, 99, 100],     // 7
+  ]
+  const B = O.map(([o, h, l, c], i) => ({ t: 1700000000 + i * 86400, o, h, l, c, v: 1000 }))
+  const S = (body) => `indicator({ pane: 'own', outputs: { pct: { type: 'value' }, entry: { type: 'value' }, size: { type: 'value' },
+    adds: { type: 'value' }, eq: { type: 'value' }, sk: { type: 'value' }, ok: { type: 'value' } },
+    compute(bar) { const i = bar.index, t = bar.trade; let ok = null
+      ${body}
+      const last = t.last, open = t.open
+      return { pct: last ? last.pct : null, entry: open ? open.entry : null, size: last ? last.size : (open ? open.size : null),
+        adds: last ? last.adds : null, eq: t.equity, sk: t.stats().skipped, ok: ok === null ? null : (ok ? 1 : 0) } } })`
+  const r6 = (v) => (Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null)
+  const run = (body) => { const r = runScript(Q, S(body), { bars: B }); return (k) => Array.from(r.columns[k], r6) }
+
+  it('⭐ THE CASE: half at 100, half at 110, out at 121 is +15.5% on a full position, with the entry averaged by money', () => {
+    const c = run(`if (i === 0) t.enter('long', { size: 50 })
+      if (i === 1) ok = t.add({ pct: 50 })
+      if (i === 2) t.exit()`)
+    expect(c('ok')[1]).toBe(1)
+    expect(c('entry')[0]).toBe(100)
+    expect(c('entry')[1]).toBe(r6(1 / (0.5 / 100 + 0.5 / 110)))     // 104.761905: the same money in each part
+    expect(c('pct')[2]).toBe(15.5)
+    expect(c('size')[2]).toBe(1)
+    expect(c('adds')[2]).toBe(1)
+    expect(c('eq')[1]).toBe(105)        // marked on bar 1: only the first half has moved (10% on half)
+    expect(c('eq')[2]).toBe(115.5)
+  })
+  it('an add may carry the stop: both parts leave at it, and the return is each part\'s own', () => {
+    const c = run(`if (i === 3) t.enter('long', { stop: 90 })
+      if (i === 4) t.add({ stop: 100 })`)
+    expect(c('pct')[5]).toBe(r6(100 * (100 - 105) / 105))            // -4.761905 on two full positions' money: 0% + -4.76%
+    expect(c('size')[5]).toBe(2)
+  })
+  it('⛔ CONTROL: with no size and no add a trade is what it always was (size 1, no adds)', () => {
+    const c = run(`if (i === 0) t.enter('long')
+      if (i === 2) t.exit()`)
+    expect(c('pct')[2]).toBe(21)
+    expect(c('size')[2]).toBe(1)
+    expect(c('adds')[2]).toBe(0)
+  })
+  it('an add with no position is false; one with no room to the stop, or past ten positions, is skipped and counted', () => {
+    const c = run(`if (i === 5) ok = t.add({ pct: 50 })
+      if (i === 6) { t.enter('long', { stop: 95 }); ok = t.add({ stop: 100 }) }
+      if (i === 7) ok = t.add({ pct: 1000 })`)
+    expect(c('ok')[5]).toBe(0)
+    expect(c('sk')[5]).toBe(0)
+    expect(c('ok')[6]).toBe(0)
+    expect(c('sk')[6]).toBe(1)
+    expect(c('ok')[7]).toBe(0)
+    expect(c('sk')[7]).toBe(2)
+  })
+  it('costs come off every part bought and sold; a partial exit is a share of a full position', () => {
+    const c = run(`if (i === 0) { t.costs({ commissionPct: 0.1 }); t.enter('long', { size: 50 }) }
+      if (i === 1) { t.add({ pct: 50 }); t.exit({ pct: 50 }) }
+      if (i === 2) t.exit()`)
+    // bar 1: avg entry 104.761905, half out at 110 (+5% of that half = 2.5), then half at 121 (0.5 * 15.5%); costs 0.2 * 1
+    const avg = 1 / (0.5 / 100 + 0.5 / 110)
+    expect(c('pct')[2]).toBe(r6(0.5 * 100 * (110 - avg) / avg + 0.5 * 100 * (121 - avg) / avg - 0.2))
+  })
+  it('a size or a pct that is not a percent above 0 is refused by name', () => {
+    const code = (body) => { try { runScript(Q, S(body), { bars: B }); return null } catch (e) { return e instanceof ScriptLaneError ? e.code : String(e) } }
+    expect(code(`t.enter('long', { size: 0 })`)).toBe('script:object')
+    expect(code(`t.enter('long'); t.add({ pct: -5 })`)).toBe('script:object')
+    expect(code(`t.enter('long', { size: 'half' })`)).toBe('script:object')
+  })
+})

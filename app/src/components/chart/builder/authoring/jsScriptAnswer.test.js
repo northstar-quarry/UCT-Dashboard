@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { settleJs, definitionFromScript, checkJs, MAX_JS_ROUNDS } from './jsScriptAnswer'
+import { settleJs, definitionFromScript, checkJs, MAX_JS_ROUNDS, MARKER_SIZE } from './jsScriptAnswer'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 
 const closes = [10, 11, 12, 13, 14, 15, 14, 13, 16, 17]
@@ -18,7 +18,9 @@ describe('the JavaScript answer in the builder', () => {
     expect(d.compute).toMatchObject({ kind: 'script', source: GOOD })
     expect(d.placement).toEqual({ target: 'price' })
     expect(d.plots.map((p) => [p.key, p.style])).toEqual([['f', 'line'], ['x', 'markers']])
-    expect(d.plots[1].marker).toEqual({ position: 'belowBar', shape: 'arrowUp' })
+    // (2026-12-16) a signal that names no size is drawn to be seen: 1.5, not the chart's 8 px arrow
+    expect(d.plots[1].marker).toEqual({ position: 'belowBar', shape: 'arrowUp', size: MARKER_SIZE })
+    expect(MARKER_SIZE).toBe(1.5)
     expect(d.inputs).toEqual([{ key: 'fast', label: 'Fast', type: 'int', default: 3 }])
     const { defs, errors } = validateUserDefinitions([d])
     expect(errors).toEqual([])

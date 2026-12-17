@@ -129,10 +129,13 @@ describe('2. a marker at a value, with a size', () => {
     expect(ys).toEqual([0])
   })
 
-  it('CONTROL: an above / below marker is unchanged (no price, no size unless asked)', () => {
-    const { plot } = run(`indicator({ outputs: { d: { type: 'marker', position: 'below' } }, compute(bar) { return { d: bar.close > bar.open } } })`)
+  it('CONTROL: an above / below marker has no price, and the size of a signal that names none (2026-12-16: 1.5)', () => {
+    const { plot } = run(`indicator({ outputs: { d: { type: 'marker', position: 'below' }, s: { type: 'marker', position: 'above', size: 'small' },
+      t: { type: 'marker', position: 'below', char: 'B' } }, compute(bar) { return { d: bar.close > bar.open, s: bar.close < bar.open, t: bar.close > bar.open } } })`)
     expect(plot('d').marker.at).toBe(undefined)
-    expect(plot('d').marker.size).toBe(undefined)
+    expect(plot('d').marker.size).toBe(1.5)
+    expect(plot('s').marker.size).not.toBe(1.5)                                 // a size the script names is drawn as named
+    expect(plot('t').marker.size).toBe(undefined)                               // a marker with text keeps the chart's own
   })
 
   it('a numeric size is the chart\'s multiplier', () => {

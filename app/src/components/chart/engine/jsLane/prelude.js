@@ -61,7 +61,8 @@ function __levelInput(price, inputs) {
 // ⭐⭐ (2026-12-13, path 69-99 M3) AN OUTPUT DRAWN SHIFTED (Pine's 'plot(x, offset = -26)', Ichimoku's lagging span):
 // 'offset: -26' draws each bar's value 26 bars back, 'offset: 'shift'' at a declared int setting's value. Where it is DRAWN,
 // never what it is: the column keeps each value on the bar that computed it ('plots[].displace' / 'displaceInput'). A
-// positive literal is the tree's 'x[N]': the column itself moves N bars later (nothing past the newest bar is drawn).
+// positive literal is the tree's 'x[N]': the column itself moves N bars later. (2026-12-16) What falls past the newest bar
+// is drawn by the drawing layer ('ahead:' paths, '__run').
 var __OFFSET_MAX = 500;
 var __OFFSET_TYPES = ["line", "step", "area", "histogram", "marker"];
 // (2026-12-14, set d drawing_set-D001) '-right' is that setting's value BACK: a pivot confirmed 'right' bars later is
@@ -609,7 +610,11 @@ var __draw = {
     var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
     var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
     if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
-    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined }), who);
+    // (2026-12-16, capability K021: "fill between them like a wedge" shaded on past the point where the two extended lines
+    // cross, a crossed shape) 'wedge: true' shades from the lines' starts to where they meet, and no further
+    if (o.wedge !== undefined && typeof o.wedge !== "boolean") __refuse("script:object", who + "'s wedge is true or false");
+    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined,
+      wedge: o.wedge === true ? true : undefined }), who);
   },
   // ⭐⭐ (2026-12-15, JS capability) Pine's polyline: one shape through many points, in order ([x, y] pairs or { x, y } with x a
   // bar index), straight or curved, open or closed, its inside filled if asked: a zigzag, a channel, a projected path
@@ -1423,6 +1428,135 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
+  // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
+  //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
+  //     -> double-top / double-bottom (confirmed by a close through the dip's price; gone on a close beyond the tops)
+  //   three highs, the middle 'tol' percent over both others, the others within 'tol' of each other
+  //     -> head-shoulders / inverse-head-shoulders (the neckline runs through the two swings between)
+  //   the last five swings, three on one line and two on the other, the two lines closing in on each other: a line is
+  //   flat when it moves less than tol / 2 percent over the pattern
+  //     -> ascending- / descending- / symmetrical-triangle, rising- / falling-wedge (confirmed by a close outside either
+  //        line; gone when the lines meet, or when a newer swing no longer fits)
+  // { confirmed: [the ones completing on this bar], forming: [at most one reversal and one triangle or wedge], last }
+  // a pattern: { kind, bias, status, dir, start, end, bar, target, neckline, upper, lower, points, lines }
+  function chartPatterns(left, right, tol) {
+    left = whole(left === undefined ? 5 : left, "chartPatterns", 1); right = whole(right === undefined ? left : right, "chartPatterns", 1);
+    tol = tol === undefined ? 3 : tol;
+    if (typeof tol !== "number" || !(tol > 0) || tol > 20) throw new Error("bar.ta.chartPatterns(left, right, tol): tol is a percent above 0 and up to 20, got " + JSON.stringify(tol));
+    function lineAt(a, b, x) { return a.price + (b.price - a.price) * (x - a.index) / (b.index - a.index); }
+    function pt(q) { return { index: q.index, price: q.price, isHigh: q.isHigh }; }
+    // the pattern as bar t reads it: its lines run to this bar
+    function snap(p, t) {
+      var o = { kind: p.kind, bias: p.bias, status: p.status, dir: p.dir, start: p.pts[0].index, end: p.pts[p.pts.length - 1].index,
+                bar: p.bar, target: p.target, neckline: null, upper: null, lower: null, points: p.pts.map(pt), lines: [] };
+      if (p.neck) {
+        o.neckline = lineAt(p.neck[0], p.neck[1], t);
+        o.lines.push({ x1: p.neck[0].index, y1: p.neck[0].price, x2: t, y2: o.neckline });
+      } else {
+        o.upper = lineAt(p.up[0], p.up[1], t); o.lower = lineAt(p.lo[0], p.lo[1], t);
+        o.lines.push({ x1: p.up[0].index, y1: p.up[0].price, x2: t, y2: o.upper }, { x1: p.lo[0].index, y1: p.lo[0].price, x2: t, y2: o.lower });
+      }
+      return o;
+    }
+    function clone(o) {
+      var c = {}; for (var k in o) c[k] = o[k];
+      c.points = o.points.map(pt); c.lines = o.lines.map(copy);
+      return c;
+    }
+    function reversal(sw) {
+      var n = sw.length, a, b, c, d, e;
+      if (n >= 5) {
+        a = sw[n - 5]; b = sw[n - 4]; c = sw[n - 3]; d = sw[n - 2]; e = sw[n - 1];
+        var hi = e.isHigh, sg = hi ? 1 : -1;
+        if (sg * (c.price - a.price) / c.price * 100 >= tol && sg * (c.price - e.price) / c.price * 100 >= tol
+            && Math.abs(a.price - e.price) / c.price * 100 <= tol) {
+          return { kind: hi ? "head-shoulders" : "inverse-head-shoulders", bias: hi ? "bearish" : "bullish", down: hi, pts: [a, b, c, d, e],
+                   neck: [b, d], inval: c.price, height: Math.abs(c.price - lineAt(b, d, c.index)) };
+        }
+      }
+      if (n >= 4) {
+        a = sw[n - 4]; b = sw[n - 3]; c = sw[n - 2]; d = sw[n - 1];
+        var top = d.isHigh, s2 = top ? 1 : -1, near = top ? Math.min(b.price, d.price) : Math.max(b.price, d.price);
+        var far = top ? Math.max(b.price, d.price) : Math.min(b.price, d.price);
+        if (Math.abs(d.price - b.price) / b.price * 100 <= tol && s2 * (near - c.price) / near * 100 >= tol && s2 * (c.price - a.price) > 0) {
+          return { kind: top ? "double-top" : "double-bottom", bias: top ? "bearish" : "bullish", down: top, pts: [b, c, d],
+                   neck: [c, { index: c.index + 1, price: c.price }], inval: far, height: Math.abs(far - c.price) };
+        }
+      }
+      return null;
+    }
+    // five swings in a row: three on one line (the middle one within tol / 2 percent of the line through the outer two) and
+    // two on the other. Four swings fit two lines always, and nearly any pullback then reads as a triangle.
+    function consolidation(sw) {
+      var n = sw.length; if (n < 5) return null;
+      var q = sw.slice(n - 5), three = [q[0], q[4]], two = [q[1], q[3]], flat = tol / 2;
+      if (Math.abs(q[2].price - lineAt(q[0], q[4], q[2].index)) / q[2].price * 100 > flat) return null;
+      var hs = q[0].isHigh ? three : two, ls = q[0].isHigh ? two : three;
+      var first = q[0].index, end = q[4].index, span = end - first, mid = (lineAt(hs[0], hs[1], end) + lineAt(ls[0], ls[1], end)) / 2;
+      if (span < 1 || !(mid > 0)) return null;
+      var w0 = lineAt(hs[0], hs[1], first) - lineAt(ls[0], ls[1], first), w1 = lineAt(hs[0], hs[1], end) - lineAt(ls[0], ls[1], end);
+      if (!(w1 > 0) || !(w1 < w0)) return null;                       // the two lines must be closing in, and not yet met
+      var du = (hs[1].price - hs[0].price) / (hs[1].index - hs[0].index) * span / mid * 100;
+      var dl = (ls[1].price - ls[0].price) / (ls[1].index - ls[0].index) * span / mid * 100;
+      var kind = null, bias = "neutral";
+      if (Math.abs(du) < flat && dl >= flat) { kind = "ascending-triangle"; bias = "bullish"; }
+      else if (Math.abs(dl) < flat && du <= -flat) { kind = "descending-triangle"; bias = "bearish"; }
+      else if (du <= -flat && dl >= flat) kind = "symmetrical-triangle";
+      else if (du >= flat && dl >= flat) { kind = "rising-wedge"; bias = "bearish"; }
+      else if (du <= -flat && dl <= -flat) { kind = "falling-wedge"; bias = "bullish"; }
+      if (kind === null) return null;
+      return { kind: kind, bias: bias, pts: q, up: hs, lo: ls, height: w0 };
+    }
+    function fresh(p) { p.status = "forming"; p.dir = null; p.bar = null; p.target = null; p.key = p.kind + "|" + p.pts[0].index; return p; }
+    var r = walk("__cpat|" + left + "|" + right + "|" + tol, __i, function () { return { sw: [], rev: null, con: null, last: null, doneRev: "", doneCon: "" }; }, function (st, t) {
+      var j = t - right, changed = false, done = [];
+      function add(isHigh, price) {
+        var s = st.sw, z = s.length ? s[s.length - 1] : null;
+        if (z && z.isHigh === isHigh) {                                // two highs running: the higher one is the swing
+          if (isHigh ? price > z.price : price < z.price) { s[s.length - 1] = { index: j, price: price, isHigh: isHigh }; return true; }
+          return false;
+        }
+        s.push({ index: j, price: price, isHigh: isHigh }); if (s.length > 8) s.shift();
+        return true;
+      }
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        var lastHigh = st.sw.length ? st.sw[st.sw.length - 1].isHigh : false;
+        // a bar that is both a swing high and a swing low: the one that alternates is taken first
+        if (lastHigh) { if (pl !== null && add(false, pl)) changed = true; if (ph !== null && add(true, ph)) changed = true; }
+        else { if (ph !== null && add(true, ph)) changed = true; if (pl !== null && add(false, pl)) changed = true; }
+      }
+      if (changed) {
+        var rv = reversal(st.sw);
+        if (rv && rv.kind + "|" + rv.pts[0].index !== st.doneRev) st.rev = fresh(rv);
+        var cn = consolidation(st.sw);
+        st.con = cn && cn.kind + "|" + cn.pts[0].index !== st.doneCon ? fresh(cn) : null;
+      }
+      var c = __at("close", t), p, nk;
+      if (c !== null && st.rev) {
+        p = st.rev; nk = lineAt(p.neck[0], p.neck[1], t);
+        var endR = p.pts[p.pts.length - 1].index;
+        if (p.down ? c < nk : c > nk) {
+          p.status = "confirmed"; p.dir = p.down ? "down" : "up"; p.bar = t; p.target = p.down ? nk - p.height : nk + p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneRev = p.key; st.rev = null;
+        } else if ((p.down ? c > p.inval : c < p.inval) || t - endR > Math.max(20, 2 * (endR - p.pts[0].index))) st.rev = null;
+      }
+      if (c !== null && st.con) {
+        p = st.con;
+        var u = lineAt(p.up[0], p.up[1], t), l = lineAt(p.lo[0], p.lo[1], t);
+        if (!(u > l)) st.con = null;                                   // the lines have met: nothing left to break out of
+        else if (c > u || c < l) {
+          p.status = "confirmed"; p.dir = c > u ? "up" : "down"; p.bar = t; p.target = c > u ? u + p.height : l - p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneCon = p.key; st.con = null;
+        }
+      }
+      var forming = []; if (st.rev) forming.push(snap(st.rev, t)); if (st.con) forming.push(snap(st.con, t));
+      return { confirmed: done, forming: forming, last: st.last };
+    });
+    if (!r) return { confirmed: [], forming: [], last: null };
+    return { confirmed: r.confirmed.map(clone), forming: r.forming.map(clone), last: r.last ? clone(r.last) : null };
+  }
   // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
   // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
   // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
@@ -1955,7 +2089,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -1988,7 +2122,7 @@ var __trades = (function () {
   // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
   // both sides
   function close(px, reason) {
-    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost;
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost * t.size;
     t.left = 0; t.bars = __i - t.bar;
     st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
   }
@@ -2021,6 +2155,13 @@ var __trades = (function () {
     return v;
   }
   function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  // a share of a full position, as a percent: 100 when not given
+  var MAX_SIZE = 10;
+  function share(v, who) {
+    if (v === undefined || v === null) return 1;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0 || v > 100 * MAX_SIZE) __refuse("script:object", who + " is a percent of a full position, above 0 and up to " + 100 * MAX_SIZE);
+    return v / 100;
+  }
   var api = {
     enter: function (side, opts) {
       var who = "bar.trade.enter(" + JSON.stringify(side) + ")";
@@ -2040,12 +2181,35 @@ var __trades = (function () {
       if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
+      // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
+      var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: 1, banked: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       return true;
     },
-    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of the ORIGINAL position, the rest stays open
+    // ⭐⭐ (2026-12-16, scaling in / pyramiding) add({ pct: 50 }): that share of a FULL position more, at this bar's close (or at
+    // 'price' when this bar traded there). The trade's entry becomes the average price of what is held, weighted by the money in
+    // each part, so its return is every part's; stop and target, when given, replace the trade's. Nothing is added past
+    // MAX_SIZE full positions, or with no room to the stop or target: such an add is not taken and is counted (skipped).
+    add: function (opts) {
+      var who = "bar.trade.add", t = st.open; if (!t) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {}, px = c;
+      var f = share(o.pct, who + "'s pct");
+      if (o.price !== undefined && o.price !== null) {
+        px = level(o.price, who + "'s price");
+        var hi = __at("high", __i), lo = __at("low", __i);
+        if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+      }
+      var stop = o.stop !== undefined ? level(o.stop, who + "'s stop") : t.stop, target = o.target !== undefined ? level(o.target, who + "'s target") : t.target;
+      var long = t.side === "long";
+      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop >= px : stop <= px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      t.entry = (t.left + f) / (t.left / t.entry + f / px);
+      t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
+      return true;
+    },
+    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
     exit: function (opts) {
       if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
@@ -2240,6 +2404,74 @@ function __run(IN) {
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
+  // ⭐⭐ (2026-12-16, capability K027 / K028: "a cloud shifted ahead is cut off at the last bar") THE PART OF A LINE DRAWN AHEAD
+  // THAT FALLS PAST THE NEWEST BAR. An output shifted N bars later puts its newest N values where the chart has no bar yet,
+  // and a series holds no point there. They are drawn by the drawing layer, which places a bar index past the last bar
+  // (drawingBounds.json maxFutureBars): each line as a path, and a fill between two lines as closed shapes in its own
+  // colours. The columns are untouched (read here before a literal offset moves them). Where the host hands no bound, no
+  // drawing may sit ahead and none is made. Ids start 'ahead:'; one the script already uses is left to the script.
+  var __aheadMax = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  function __aheadOf(key) {
+    var odA = __def.outputs[key]; if (!odA) return 0;
+    var offA = odA.offset, dA = 0;
+    if (typeof offA === "number") dA = offA;
+    else if (typeof offA === "string") { var negA = offA.charAt(0) === "-", ivA = inputs[negA ? offA.slice(1) : offA]; dA = typeof ivA === "number" ? (negA ? -ivA : ivA) : 0; }
+    return dA > 0 && Math.floor(dA) === dA ? Math.min(dA, __aheadMax, n - 1) : 0;
+  }
+  function __aheadPane(odP) { return odP.pane === undefined || odP.pane === "own" ? 1 : odP.pane === "price" ? 2 : 0; }
+  function __hex2(x) { var h = x.toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }
+  function __hex8(pk) { var tb = Math.floor(pk / 16777216) % 256; return "#" + __hex2(pk % 256) + __hex2(Math.floor(pk / 256) % 256) + __hex2(Math.floor(pk / 65536) % 256) + __hex2(255 - tb); }
+  function __fin(y) { return typeof y === "number" && isFinite(y); }
+  if (__aheadMax > 0 && n > 1) {
+    for (var ka = 0; ka < keys.length; ka++) {
+      var keyA = keys[ka], tA = typeOf[keyA], odL = __def.outputs[keyA] || {}, dL = __aheadOf(keyA), paneL = __aheadPane(odL);
+      if (tA !== "fill" && (dL < 1 || !paneL)) continue;
+      if (tA === "line" || tA === "step" || tA === "area") {
+        if (String(odL.style !== undefined ? odL.style : odL.lineStyle) === "circles") continue;
+        if (tA === "step" && dL > 249) dL = 249;
+        var colL = out[keyA], ptsL = [];
+        // from the value drawn ON the newest bar (computed dL bars ago) to the newest value, dL bars ahead
+        for (var jL = n - 1 - dL; jL <= n - 1; jL++) {
+          var yL = jL < 0 ? null : colL[jL];
+          if (!__fin(yL)) { ptsL = []; continue; }
+          if (tA === "step" && ptsL.length) ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y });
+          ptsL.push({ x: jL + dL, y: yL });
+        }
+        if (ptsL.length >= 2 && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA)) {
+          var lsL = String(odL.style !== undefined ? odL.style : odL.lineStyle);
+          __objs.set("ahead:" + keyA, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL,
+            line_color: odL.color !== undefined && odL.barColor !== true ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined,
+            line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
+            force_overlay: paneL === 2 ? true : undefined }) });
+        }
+      } else if (tA === "fill") {
+        // the band rides its FIRST edge's shift (both edges and the colour: scriptDrawings.js, the chart's hosted fill)
+        var btw = odL.between || [], dF = __aheadOf(btw[0]);
+        var eA = out[keyA], eB = out[keyA + "__with"] || out[btw[1]], eC = out[keyA + "__color"];
+        if (dF < 1 || !eA || !eB || !eC) continue;
+        var runs = 0, sF = -1;
+        // one closed shape per run of bars painted alike; a bar's colour paints from it to the next bar, as the band's does
+        for (var jF = Math.max(0, n - 1 - dF); jF <= n - 1 && runs < 60; jF++) {
+          var okF = __fin(eA[jF]) && __fin(eB[jF]) && eC[jF] !== null && eC[jF] !== undefined;
+          if (okF && sF < 0) sF = jF;
+          var endsF = sF >= 0 && (!okF || jF === n - 1 || eC[jF + 1] !== eC[sF] || !__fin(eA[jF + 1]) || !__fin(eB[jF + 1]));
+          if (!endsF) continue;
+          // the run sF..jF, reaching the next bar's edges where that bar has them (so runs of two colours meet)
+          var toF = okF && jF < n - 1 && __fin(eA[jF + 1]) && __fin(eB[jF + 1]) ? jF + 1 : okF ? jF : jF - 1;
+          if (toF > sF && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA + ":" + runs)) {
+            var ptsF = [];
+            for (var uF = sF; uF <= toF; uF++) ptsF.push({ x: uF + dF, y: eA[uF] });
+            for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
+            __objs.set("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
+              closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
+              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
+            runs++;
+          }
+          sF = -1;
+        }
+      }
+    }
+  }
   // (2026-12-13, M3) a POSITIVE literal offset is the tree's x[N]: each of the output's columns moves N bars later
   for (var ko = 0; ko < keys.length; ko++) {
     var off = (__def.outputs[keys[ko]] || {}).offset;
