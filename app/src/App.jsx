@@ -25,7 +25,7 @@ import RouteErrorBoundary from './components/RouteErrorBoundary'
 import IntroAnimation from './components/intro/IntroAnimation'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
-import GlobalVideoLayer from './components/video/GlobalVideoLayer'
+import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
 // can read the flag without a reload. Mirrors StockChart's uct.barsPush gate.
@@ -469,7 +469,7 @@ export default function App() {
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
         {/* Persistent Desk video player — one instance, survives all routing. */}
-        <GlobalVideoLayer />
+        <VideoLayerGate />
         <AgentProvider>
         <RouteErrorBoundary>
           <Suspense fallback={

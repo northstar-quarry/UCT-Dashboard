@@ -23668,8 +23668,9 @@ function StockChartBody({
                            Indicators list, and its value wears the volume series' color
                            (clamped like every indicator value), so the row reads as an
                            indicator row. */
-                        label={volumeName}
-                        controlLabel={volumeName}
+                        label="Volume"
+                        controlLabel="Volume"
+                        {...(_ratioId ? { label: volumeName, controlLabel: volumeName } : null)}   // (a ratio says whose volume)
                         note={VOLUME_SOURCE_NOTE}
                         color={opaqueColor(cs.volume?.upColor)}
                         value={volHidden ? '' : formatVolume(crosshairData.volume)}
