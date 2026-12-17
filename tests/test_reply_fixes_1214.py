@@ -36,3 +36,28 @@ def test_a_reply_that_says_the_cap_is_not_told_it_again():
 def test_the_note_names_the_settings_label_not_its_code_name():
     out = sjs.with_drawing_cap_note("It draws a box per base.", CAP_SRC)
     assert "(setting: Boxes kept)" in out and "maxLive" not in out
+
+
+# ⭐⭐ (2026-12-16, dev asks J012, J026 and J025) a number given in words, or inside a range the member gave, is the member's
+WORDS_SRC = """indicator({ name: 'x', pane: 'price',
+  inputs: {
+    mult: { type: 'float', default: 2, label: 'Volume multiple' },
+    weeks: { type: 'int', default: 3, label: 'Tight weeks in a row' },
+    e3: { type: 'int', default: 30, label: 'EMA 3 length' },
+    look: { type: 'int', default: 55, label: 'Lookback' },
+  },
+  outputs: { a: { type: 'line' } }, compute(bar) { return { a: bar.close } } })"""
+
+
+def test_a_number_given_as_a_word_is_not_one_i_chose():
+    got = reply_voice.unstated_settings(WORDS_SRC, "entries on volume twice its average, three weeks in a row", "", "js")
+    assert got == ["EMA 3 length 30", "Lookback 55"]
+
+
+def test_a_number_inside_a_range_the_member_gave_is_not_one_i_chose():
+    got = reply_voice.unstated_settings(WORDS_SRC, "a ribbon of 8 EMAs from 10 to 80", "", "js")
+    assert got == ["Volume multiple 2", "Tight weeks in a row 3"]
+
+
+def test_a_number_with_a_unit_letter_is_read_as_given():
+    assert "Volume multiple 2" not in reply_voice.unstated_settings(WORDS_SRC, "volume at 2x average", "", "js")
