@@ -188,7 +188,21 @@ export function pineLevelsRange(guides, every = false) {
  *  pane) `every`: a JavaScript indicator's levels in a pane of its own are the same promise a Pine `hline` is, under
  *  keys of the script's choosing, so all of them are held. Never on the price pane: a level at 0 there would flatten
  *  the candles. */
+/** ⭐⭐ (2026-12-17, dev asks K002, K003, K007, K031: "the fixed 100 line in the equity pane stretches its scale to 0-1233,
+ *  so the visible equity curve looks flat") ...AND ONLY WHILE THE LEVEL IS NEAR THE LINE. A backtest's "starting equity"
+ *  level at 100 under a curve that has grown to 1,233 pulled the pane's scale down to it and the curve drew as a flat
+ *  line. A JavaScript indicator's level is held in view while it lies within `LEVEL_REACH` times the line's own range in
+ *  view above or below it (a z-score's plus and minus 2, an RSI's 70 and 30); further off it is a line the member
+ *  scrolls or zooms to, as on any chart. `autoscaleNear: {levels, reach}`, read by `pool.nearLevelsProvider`.
+ *  ⛔ Pine levels keep TradingView's rule (every drawn hline is in the scale): `autoscaleInclude`, unchanged. */
+export const LEVEL_REACH = 2
+
 export function withLevelsInAutoscale(plot, guides, every = false) {
+  if (every && plot) {
+    const levels = []
+    for (const g of Array.isArray(guides) ? guides : []) for (const v of (g && Array.isArray(g.levels)) ? g.levels : []) if (Number.isFinite(v)) levels.push(v)
+    return levels.length ? { ...plot, autoscaleNear: { levels, reach: LEVEL_REACH } } : plot
+  }
   const r = pineLevelsRange(guides, every)
   if (!r || !plot) return plot
   const own = plot.autoscaleInclude

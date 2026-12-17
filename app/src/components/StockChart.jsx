@@ -149,6 +149,7 @@ import { createObjectLayer } from './chart/engine/objectLayer'
 import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
+import { tablePaneBinding } from './chart/engine/objectTablePane.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -15245,7 +15246,8 @@ function StockChartBody({
               mineShown = mine.map((b) => b.series).filter((s) => s.options?.()?.visible !== false)
               const anchor = mine.length ? null : engineRef.current?.binder?.drawingAnchorOf?.(inst && inst.instanceId)
               if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })
-              const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
+              // ⭐⭐ (2026-12-17) an indicator in several panes puts its tables on the price chart (`objectTablePane.js`)
+              const shown = tablePaneBinding(mine, series.getPane?.())
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
               maps = drawingMaps(mine, series, rectOf)

@@ -598,12 +598,38 @@ export function includeRangeProvider(min, max) {
   return fn
 }
 
+/**
+ * ⭐⭐ (2026-12-17) THE NEAR-LEVELS PROVIDER: `plots[].autoscaleNear: {levels, reach}` (`hlineLevels.withLevelsInAutoscale`).
+ * The series' own range in view, widened to each level that lies within `reach` times that range of it; a level
+ * further off widens nothing. A flat line's range is taken as a tenth of its value (never under 1).
+ */
+export function nearLevelsProvider(levels, reach) {
+  return (baseImplementation) => {
+    const base = baseImplementation()
+    const pr = base && base.priceRange
+    if (!pr || !Number.isFinite(pr.minValue) || !Number.isFinite(pr.maxValue)) return base
+    const span = pr.maxValue > pr.minValue ? pr.maxValue - pr.minValue : Math.max(1, Math.abs(pr.maxValue) * 0.1)
+    let lo = pr.minValue
+    let hi = pr.maxValue
+    for (const v of levels) {
+      if (!Number.isFinite(v) || v < pr.minValue - reach * span || v > pr.maxValue + reach * span) continue
+      if (v < lo) lo = v
+      if (v > hi) hi = v
+    }
+    if (lo === pr.minValue && hi === pr.maxValue) return base
+    return { priceRange: { minValue: lo, maxValue: hi }, ...(base.margins ? { margins: base.margins } : {}) }
+  }
+}
+
 /** The provider a series gets: the declared fixed range when placement passed
  *  one on a self-owned scale; else the plot's own include range (rev 5); else the
  *  mode's singleton. A guest on another axis (`exclude`) is never widened. */
-function providerFor(mode, range, include) {
+function providerFor(mode, range, include, near) {
   if (range && Number.isFinite(range.min) && Number.isFinite(range.max) && mode !== 'exclude') {
     return fixedRangeProvider(range.min, range.max)
+  }
+  if (near && Array.isArray(near.levels) && near.levels.length && Number.isFinite(near.reach) && mode !== 'exclude') {
+    return nearLevelsProvider(near.levels, near.reach)
   }
   if (include && Number.isFinite(include.min) && Number.isFinite(include.max) && mode !== 'exclude') {
     return includeRangeProvider(include.min, include.max)
@@ -812,7 +838,7 @@ export function seriesOptionsForPlot(plot, ctx) {
     // only thing that frames the pane.
     autoscaleInfoProvider: c.markerOnHost === true ? AUTOSCALE_EXCLUDE
       : providerFor((plot && plot.autoscale) || c.autoscale, c.autoscaleRange,
-        plot && plot.autoscaleInclude),
+        plot && plot.autoscaleInclude, plot && plot.autoscaleNear),
   }
 
   // ── A CANDLESTICK, WHICH SHARES ONLY THE BASE ─────────────────────────
