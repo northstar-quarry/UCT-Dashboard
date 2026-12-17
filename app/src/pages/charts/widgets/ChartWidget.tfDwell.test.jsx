@@ -4,6 +4,8 @@
 // bar records the habit. On the REAL ChartWidget + ChartPane; StockChart is a stub.
 // (P2) after the dwell the two habitual timeframes' INTRADAY keys are KEPT (store.keepKey: pinned, no stream) and
 // lake-seeded (not awaited); released on the next press and when the page hides; never at a date or in replay.
+// (2026-12-14) at the stay (TF_DEPTH_DWELL_MS) the intraday timeframes' TAILS are kept current too (prefetch keepTails),
+// released when the timeframe changes.
 import { render, cleanup, act } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -12,7 +14,7 @@ import { WorkspaceContext } from '../WorkspaceContext'
 import { WidgetDoorContext } from '../widgetDoors'
 import { BoardVisibilityContext } from '../../../components/chart/boardVisibility'
 
-const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [] }))
+const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [], tails: [] }))
 vi.mock('../../../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
 vi.mock('../../../data/barStore/index', async (orig) => {
   const m = await orig()
@@ -41,6 +43,7 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false
 vi.mock('../../../utils/barsWarm', async (orig) => ({
   ...(await orig()),
   prefetchAllTimeframes: (sym, o) => { captured.warms.push({ sym, tfs: o && o.tfs, edge: o && o.edge, signal: o && o.signal, ownSignal: o && o.ownSignal }) },
+  keepTails: (sym, tfs, o) => { captured.tails.push({ sym, tfs, signal: o && o.signal }); return () => {} },
 }))
 vi.mock('../../../lib/firstChartPaint', async (orig) => ({
   ...(await orig()),
@@ -77,7 +80,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   __resetTfHabitForTests()
   __resetTailWarmForTests()
-  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0
+  captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0; captured.tails.length = 0
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
@@ -99,6 +102,21 @@ test('after the dwell: every other timeframe on the bar, as native bases, the ha
   // no history: D's bar neighbours first (4h -> its base 60), then the rest; 45m -> 15; D itself left out
   expect(deep()[1].tfs[0]).toBe('60')
   expect([...deep()[1].tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
+})
+
+test("(2026-12-14, red first) at the stay the intraday timeframes' tails are kept current; a timeframe press releases them", () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS - 5) })
+  expect(captured.tails, 'not before the member stays').toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(10) })
+  expect(captured.tails.map((t) => [t.sym, [...t.tfs].sort()])).toEqual([['NVDA', ['1', '15', '5', '60']]])
+  const first = captured.tails[0].signal
+  expect(first.aborted).toBe(false)
+  act(() => { ctl.setOpts(optsFor('5')) })
+  act(() => { vi.advanceTimersByTime(MAX_WAIT_MS + 5) })
+  expect(first.aborted, 'the press released them').toBe(true)
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS + 5) })
+  expect(captured.tails.at(-1).tfs, 'the timeframe now on screen is not kept').not.toContain('5')
 })
 
 test('(2026-12-05) left between the dwell and the stay: the intraday histories of what was left are never asked', () => {

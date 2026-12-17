@@ -28,7 +28,7 @@ import { normalizeDock } from './chartDock'
 import { chartFeaturesOf, addFeature, removeFeature, setFeatureOpen } from './chartFeatures'
 import styles from '../ChartsWorkspace.module.css'
 import ChartTabStrip from './ChartTabStrip'
-import { prefetchReplayTimeframes, prefetchAllTimeframes } from '../../../utils/barsWarm'
+import { prefetchReplayTimeframes, prefetchAllTimeframes, keepTails } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
@@ -564,7 +564,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           warm(bases.filter(isDwm))
           // the intraday histories (their whole depth) only for a member who stays: TF_DEPTH_DWELL_MS
           const deep = bases.filter((b) => !isDwm(b))
-          if (deep.length) depthTimer = setTimeout(() => { depthTimer = null; if (alive && !ctl?.signal?.aborted && !boardHiddenNow(layerBoard)) { try { warm(deep) } catch { /* a warm only */ } } }, Math.max(0, TF_DEPTH_DWELL_MS - TF_DWELL_MS))
+          // ⭐ (2026-12-14) ...and, for the same member who stays, in a running session, those intraday timeframes' `since=`
+          // TAILS, asked then and once per bucket roll (prefetch keepTails): a timeframe press finds its copy current
+          // instead of holding the frame for its own read. Released when the symbol or timeframe changes (`ctl`).
+          const stay = () => {
+            warm(deep)
+            keepTails(sym, deep, { showExtended: !!paneExtRef.current, signal: ctl?.signal })
+          }
+          if (deep.length) depthTimer = setTimeout(() => { depthTimer = null; if (alive && !ctl?.signal?.aborted && !boardHiddenNow(layerBoard)) { try { stay() } catch { /* a warm only */ } } }, Math.max(0, TF_DEPTH_DWELL_MS - TF_DWELL_MS))
         } catch { /* a warm never breaks the chart */ }
         // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
         // not today's rows): a first press of 1m from D finds its rows on the device. Never at a date; each symbol once a

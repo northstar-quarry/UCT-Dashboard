@@ -11,9 +11,13 @@
 //   * at most 7 asks a visit; asked again only after the store's own cooldown (its `cooldownMs`)
 //   * the pointer leaving the cell, or its ticker changing, drops what has not been answered; a timeframe press drops nothing
 //   * a hidden page asks nothing
+//   * (2026-12-14) ...and, in a running session, those intraday timeframes' `since=` tails, once per bucket roll
+//     (data/barStore/prefetch `keepTails`): a copy on this computer behind the forming bucket held the press for its own
+//     read (the live sweep's grid presses, 107-901 ms, `empty+behind+unanswered`). Released when the cell, its ticker or its
+//     timeframe changes.
 // It is a warm: nothing on screen reads it until a press, and then through the store, as any press does.
 import { useEffect, useRef } from 'react'
-import { prefetchAllTimeframes } from '../../../utils/barsWarm'
+import { prefetchAllTimeframes, keepTails } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { isAppVisible, onDeskHiddenChange } from '../../../lib/deskVisibility'
 import { BARSTORE } from '../../../components/chart/barStoreSwitch'
@@ -48,6 +52,8 @@ export default function useWorkedCellWarm({ cell, shownRef, extRef, enabled }) {
     let alive = true
     let timer = null
     let offPaint = null
+    // the tails kept for this cell, symbol and timeframe (keepTails): released with this effect
+    const keepCtl = typeof AbortController === 'function' ? new AbortController() : null
     const go = (left) => {
       timer = null
       if (!isAppVisible()) return                        // (asked when it is shown again, below)
@@ -58,6 +64,8 @@ export default function useWorkedCellWarm({ cell, shownRef, extRef, enabled }) {
         const first = habitualTfs(tf, { k: 2, available: TF_ORDER })
         const tfs = [...new Set([...first, ...TF_ORDER].map((c) => String(fetchTf(c))))].filter((c) => c !== String(fetchTf(tf)))
         try { prefetchAllTimeframes(sym, { tfs, showExtended: !!extRef.current, edge: 'tail', signal }) } catch { /* a warm never breaks the grid */ }
+        const intra = tfs.filter((c) => !['D', 'W', 'M'].includes(c))
+        if (intra.length && keepCtl && !keepCtl.signal.aborted) keepTails(sym, intra, { showExtended: !!extRef.current, signal: keepCtl.signal })
       })
     }
     const arm = () => {
@@ -71,6 +79,7 @@ export default function useWorkedCellWarm({ cell, shownRef, extRef, enabled }) {
     document.addEventListener('visibilitychange', onShown)
     return () => {
       alive = false
+      keepCtl?.abort()
       if (timer != null) clearTimeout(timer)
       offPaint?.()
       offDesk()
