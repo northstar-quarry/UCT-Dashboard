@@ -5,6 +5,7 @@ import { useTickerActions } from '../../components/TickerActions'
 import TickerActionsMenu from '../../components/TickerActions'
 import { BeatDots, ReactionSpark, ExpectedMovePair, DateMovedChip } from './cardBits'
 import { isReportingNow } from './calendarTime'
+import { releaseTime } from '../../lib/releaseTime'
 import { formatCompactTerminal, formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './Calendar.module.css'
 // NOTE: FwdPeChip (useFundamentals per card) removed — firing ~60 requests on
@@ -67,6 +68,7 @@ export default function EarningsCard({ entry, timing, livePrice, liveSnap, react
 
   // A5: Countdown
   const countdown = fmtCountdown(entry.time_et)
+  const rt = reported ? null : releaseTime(entry.time_et, entry.time_src)
 
   const { menu, openMenu, closeMenu, longPressProps } = useTickerActions()
 
@@ -105,11 +107,13 @@ export default function EarningsCard({ entry, timing, livePrice, liveSnap, react
                 timing === 'bmo' ? styles.sessionBmo
                 : timing === 'amc' ? styles.sessionAmc
                 : styles.sessionTbd}`}
-              title={timing === 'bmo' ? 'Before market open'
+              title={rt ? rt.title
+                   : timing === 'bmo' ? 'Before market open'
                    : timing === 'amc' ? 'After market close'
                    : 'Report session not yet confirmed'}
             >
-              {timing === 'tbd' ? 'TBD' : (timing || '').toUpperCase()}
+              {timing === 'tbd' ? (rt ? rt.text : 'TBD') : (timing || '').toUpperCase()}
+              {rt && timing !== 'tbd' && <span data-testid="release-time"> · {rt.text}</span>}
               {entry.date_est && <span className={styles.dateEst}> · est.</span>}
             </span>
           )}

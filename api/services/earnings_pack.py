@@ -629,6 +629,14 @@ def _check_sources() -> None:
             print(f"[earnings_bare] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_bare] %s", e)
+    try:                      # the usual time of day each company puts results out, for the calendar
+        from api.services import earnings_time
+        if earnings_time.is_enabled():
+            n = earnings_time.learn(universe(), budget_s=600)
+            if n:
+                print(f"[earnings_time] learned {n}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_time] %s", e)
 
 
 _foreign_lock = threading.Lock()

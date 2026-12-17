@@ -10,6 +10,7 @@ import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import TickerActionsMenu, { useTickerActions } from '../../components/TickerActions'
 import { BeatDots, DateMovedChip, MoveUnavailableMark, moveIsUnavailable } from './cardBits'
+import { releaseTime } from '../../lib/releaseTime'
 import { formatCompactTerminal, formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './Calendar.module.css'
 import { ASC, DESC, ariaSortFor, nextSort, sortCaretFor } from '../../lib/presentation/dataGrid'
@@ -74,6 +75,7 @@ function Row({ e, gap, enrichReady, onSelect, longPressProps }) {
     ? ((e.eps_act - e.eps_est) / Math.abs(e.eps_est)) * 100
     : null
   const spine = styles[SPINE_CLASS[e._timing] || 'dtRowTbd']
+  const rt = reported ? null : releaseTime(e.time_et, e.time_src)
   return (
     <div className={`${styles.dtRow} ${spine} ${e.mine ? styles.dtRowMine : ''}`}
          onClick={() => onSelect?.(e, e._timing)}>
@@ -87,6 +89,7 @@ function Row({ e, gap, enrichReady, onSelect, longPressProps }) {
           {e.sym}
           {e.mine && <UIcon name="star-fill" size={10} style={{ marginLeft: 4, verticalAlign: '-1px' }} />}
         </span>
+        {rt && <span className={styles.dtTime} title={rt.title} data-testid="release-time">{rt.text}</span>}
         {e.name && <span className={styles.dtName}>{e.name}</span>}
         {e.date_moved ? <DateMovedChip moved={e.date_moved} /> : (e.date_est && <span className={styles.dateEst}>est.</span>)}
       </span>

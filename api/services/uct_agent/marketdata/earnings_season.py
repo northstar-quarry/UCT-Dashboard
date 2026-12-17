@@ -68,8 +68,9 @@ SESSION_WORDS = {"bmo": "before the open", "amc": "after the close"}
 HELD = ("fresh", "last_good")
 DAY_KINDS = ("today", "past", "future")
 #: a company's fields, by the service's own names (`priced` and `past` are cut to the two lists below)
-ROW_FIELDS = ("sym", "name", "session", "mc_b", "eps_est", "eps_act", "rev_est", "rev_act", "reported", "verdict", "priced",
-              "past", "past_state", "move", "move_state")
+#: `time_et` / `time_src`: the usual time of day it puts results out ("usual": read from its own 8-Ks, an estimate)
+ROW_FIELDS = ("sym", "name", "session", "mc_b", "eps_est", "eps_act", "rev_est", "rev_act", "reported", "time_et",
+              "time_src", "verdict", "priced", "past", "past_state", "move", "move_state")
 PRICED_FIELDS = ("pct", "dollar", "captured_at", "expiry")
 PAST_FIELDS = ("moves", "avg_abs", "n")
 COUNT_FIELDS = ("scheduled", "reported", "priced", "priced_withheld", "with_past", "past_not_held", "moved")

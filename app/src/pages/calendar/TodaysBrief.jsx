@@ -11,6 +11,7 @@ import { useReactions } from './useCalendarData'
 import useSeen from '../../hooks/useSeen'
 import { formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './Calendar.module.css'
+import { releaseTime } from '../../lib/releaseTime'
 
 // _sources → the single most meaningful badge (a broker POSITION outranks a
 // watch). Positions get the gold treatment; everything else is a dim tag.
@@ -22,11 +23,13 @@ function sourceBadge(sources) {
   return null
 }
 
-function sessionPhrase(timing, isToday) {
+function sessionPhrase(timing, isToday, e) {
   const when = isToday ? 'today' : 'tomorrow'
-  if (timing === 'bmo') return `${when} · before open`
-  if (timing === 'amc') return `${when} · after close`
-  return `${when} · time TBD`
+  const rt = e && e.eps_act == null ? releaseTime(e.time_et, e.time_src) : null
+  const at = rt ? ` · ${rt.text}` : ''
+  if (timing === 'bmo') return `${when} · before open${at}`
+  if (timing === 'amc') return `${when} · after close${at}`
+  return rt ? `${when}${at}` : `${when} · time TBD`
 }
 
 export default function TodaysBrief({ days, weekDates, todayIso, onSelect }) {
@@ -114,7 +117,7 @@ export default function TodaysBrief({ days, weekDates, todayIso, onSelect }) {
                   {unseen && <span className={styles.briefUnseen} title="New — not yet opened" />}
                   <CompanyLogo sym={e.sym} size={24} tile />
                   <span className={styles.briefSym}>{e.sym}</span>
-                  <span className={styles.briefWhen}>{sessionPhrase(e._timing, e._isToday)}</span>
+                  <span className={styles.briefWhen}>{sessionPhrase(e._timing, e._isToday, e)}</span>
                   {badge && (
                     <span className={badge.gold ? styles.briefBadgeGold : styles.briefBadge}>
                       {badge.label}
