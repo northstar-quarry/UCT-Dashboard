@@ -65,3 +65,11 @@ export function serverPrice(x) {
   }
   return x < 0 ? -v : v
 }
+
+/** A volume exactly as the server stores one: whole shares, `int(float(v))` (api/services/bars_fetch.py::_safe_volume,
+ *  every provider boundary's volume): a fractional vendor volume truncated; null, NaN, a negative or an infinite one 0.
+ *  (pinned against the Python rule by tests/test_device_store_server_price.py and price.test.js) */
+export function serverVolume(v) {
+  const f = Number(v)
+  return Number.isFinite(f) && f > 0 ? Math.trunc(f) : 0
+}
