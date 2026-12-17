@@ -4244,6 +4244,8 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 _ph.mark("commit")
             _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
+            if tf in _DERIVE_BASE_TFS:
+                _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
             if began:
@@ -4550,6 +4552,22 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
             bars_fetch.rederive_above(ticker, tf, keys)
     except Exception as e:  # noqa: BLE001
         _logger.warning(f"[sqlite] {ticker} tf={tf}: the derived bars above the write were not rebuilt: {type(e).__name__}")
+
+
+def _rederive_above_many(tf: str, rows: list) -> None:
+    """`_rederive_above` for a `put_bars_many` batch (rows (ticker, tf, ts, ...) as written): every ticker's derived
+    buckets above its rows, by the same rule, read in ONE statement for the batch (`bars_fetch.rederive_above_many`).
+    (2026-12-15) Before, a batch write skipped the hook, so a 15m / 30m / 60m above a 5m the live tier rewrote stayed
+    what it was. Off (the default): one environment read. Never raises into the write, which stands as written."""
+    try:
+        from api.services import bars_fetch
+        if bars_fetch.derive_mode() != "off":
+            keys: dict = {}
+            for r in rows:
+                keys.setdefault(r[0], []).append(r[2])
+            bars_fetch.rederive_above_many(tf, keys)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning(f"[sqlite] a batch tf={tf}: the derived bars above it were not rebuilt: {type(e).__name__}")
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,

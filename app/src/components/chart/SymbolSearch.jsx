@@ -80,6 +80,12 @@ export function makeOriginGate(text) {
  *  every result row of every text typed through) The result rows' logos are asked only once the text has held this long,
  *  and only for the rows on screen (`logoRowsOnScreen`); a scroll releases the rows it brings in. */
 export const LOGO_HOLD_MS = 150
+/** ⚡ (2026-12-16, the slow-PC rig at ~4x CPU: a typed key cost ~110 ms of main thread, 60-130 ms of it style and layout,
+ *  and the keys and Enter queued behind it) HOW MANY RESULT ROWS A TYPED TEXT RENDERS AT ITS KEYSTROKE. Each key replaced
+ *  the whole list (up to LOCAL_SUGGESTIONS_K = 40 new rows: G*, then GL*) while the list's box shows about nine. The rows
+ *  past these are rendered when the member goes looking for them: a scroll of the list, or the highlight (arrow keys, the
+ *  mouse) reaching the last row shown. An empty search's list is whole as before. */
+export const TYPED_ROWS_FIRST = 12
 /** How many leading rows of `list` are on screen or above it (the list's box plus `pad` px below it). Read in a timer or a
  *  scroll, never in a keystroke's commit. */
 export function logoRowsOnScreen(list, pad = 60) {
@@ -188,6 +194,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const listRef = useRef(null)
   // (2026-12-11) the text the result rows' logos were released for, and how many leading rows (LOGO_HOLD_MS above)
   const [logoAt, setLogoAt] = useState({ q: null, rows: 0 })
+  // (TYPED_ROWS_FIRST) the chip and text whose whole list a scroll released
+  const [rowsAllFor, setRowsAllFor] = useState(null)
   const abortRef = useRef(null)
   const dialogRef = useRef(null)
   // Was the highlighted row chosen by KEYBOARD (arrows)? Enter only honors a row when
@@ -645,6 +653,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     }
   }, [results, activeIdx, submit, query, chip, chips])
 
+  // (TYPED_ROWS_FIRST) a typed text's list renders its first rows only, until a scroll asks for the rest or the highlight
+  // reaches the last row shown (the next arrow key's row is then on the page). Keys are taken over the whole list, so a row
+  // keeps its key when the rest arrive.
+  const rowsKey = `${chip}|${query}`
+  const capRows = open && !!query.trim() && rowsAllFor !== rowsKey && activeIdx < TYPED_ROWS_FIRST - 1
+  const keyedRows = resultKeys(results)
+  const shownRows = capRows ? keyedRows.slice(0, TYPED_ROWS_FIRST) : keyedRows
+
   if (!onSymbolChange) {
     // Read-only mode — just show symbol, not clickable
     return <div className={styles.badge}>{sym}</div>
@@ -750,8 +766,11 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             </div>
 
             <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1}
-              onScroll={() => { if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) } }}>
-              {resultKeys(results).map(([r, k], i) => (
+              onScroll={() => {
+                if (capRows) setRowsAllFor(rowsKey)
+                if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) }
+              }}>
+              {shownRows.map(([r, k], i) => (
                 <button
                   // ⚡ (2026-12-03, the owner's board: search keystrokes 32% <= 40 ms, 2.1 s of `set src` in 152 of them) KEYED BY
                   // THE ROW, NOT ITS POSITION: an index key remounted every row a keystroke moved, and each remount set its

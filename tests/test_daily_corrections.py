@@ -291,3 +291,23 @@ def test_verify_counts_ledger_rows_that_did_not_apply(tmp_path):
             (tmp_path / sub / f"SPY_{tf}.json").write_text(json.dumps({"bars": bars if tf == "D" else []}))
     rep = DC.cmd_verify(types.SimpleNamespace(out=str(tmp_path), symbols="SPY", before=str(tmp_path / "b"), after=str(tmp_path / "a")))
     assert rep["SPY_D"]["ledger_rows_not_applied"] == 1 and rep["SPY_D"]["missed_sample"] == [DAYS[2]]
+
+
+def test_minute_stats_reads_only_the_files_own_et_date():
+    """From 2026-12-07 the vendor's day file opens with the previous evening's overnight session, which the
+    lake leaves out (build.read_day): its prints are not the day's extremes."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+
+    def line(day, hh, mm, o, h, low, c):
+        y, m, d = (int(x) for x in day.split("-"))
+        ns = int(dt.datetime(y, m, d, hh, mm, tzinfo=et).timestamp()) * 10**9
+        return f"SPY,100,{o},{c},{h},{low},{ns},5"
+
+    lines = [line("2026-12-06", 21, 0, 50.0, 999.0, 1.0, 50.0),      # Sunday evening overnight
+             line("2026-12-07", 4, 0, 100.0, 101.0, 99.0, 100.5),
+             line("2026-12-07", 9, 30, 100.5, 102.0, 100.0, 101.0),
+             line("2026-12-07", 15, 59, 101.0, 101.5, 100.5, 101.2)]
+    got = DC.minute_stats(lines, {"SPY"}, day="2026-12-07")["SPY"]
+    assert got["n"] == 3 and got["high"] == 102.0 and got["low"] == 99.0 and got["rth_close"] == 101.2
+    assert DC.minute_stats(lines, {"SPY"})["SPY"]["high"] == 999.0   # without the day: every row, as before
