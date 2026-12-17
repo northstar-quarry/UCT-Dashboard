@@ -1012,11 +1012,13 @@ def _fold_history(acc: dict, hist: dict, kinds: dict) -> None:
         k[key] = "rewrite" if "rewrite" in (k.get(key), kind) else kind
 
 
-def bump_history_once(acc: dict) -> int:
+def bump_history_once(acc: dict, revs_out: dict | None = None) -> int:
     """The ONE history bump for a write that went in slices (put_bars' `history_acc`): every series whose slices
     changed held history gets `history_rev` moved once, `history_changed_from` = the oldest key over all slices,
     `history_changed_since` = what this store served before the FIRST slice's bump (none of the slices moved it),
-    and the slices' combined kind. Its own write transaction. Returns how many series it bumped."""
+    and the slices' combined kind. Its own write transaction. Returns how many series it bumped.
+    `revs_out` (2026-12-17, the derived-bar rule's compare-and-set across slices, `bars_fetch._apply_rederive`):
+    {(TICKER, tf): (rev before the bump, rev after it)} for every series bumped, read inside the bump's transaction."""
     hist = acc.get("hist") or {}
     if not hist:
         _clear_bump_marker(acc)
@@ -1029,7 +1031,11 @@ def bump_history_once(acc: dict) -> int:
             _committed(c)
         c.execute("BEGIN IMMEDIATE")
         try:
+            before = {k: _series_revs(c, k[0], (k[1],))[str(k[1])] for k in keys} if revs_out is not None else None
             bump_series_revs(c, keys, history=True, changed_from=hist, change_kind=acc.get("kinds") or {})
+            if revs_out is not None:
+                for k in keys:
+                    revs_out[(str(k[0]).upper(), str(k[1]))] = (before[k], _series_revs(c, k[0], (k[1],))[str(k[1])])
             _stamp_txn(c, keys)
             c.commit()
             _committed(c)

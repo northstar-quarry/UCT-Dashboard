@@ -99,7 +99,7 @@ def test_the_rule_writes_in_slices_with_one_history_bump_a_timeframe(sq, monkeyp
     real_put, real_bump = bs.put_bars, bs.bump_history_once
 
     def put(sym, tf, rows, *a, **k):
-        puts.append((tf, len(rows), id(k.get("history_acc"))))
+        puts.append((tf, len(rows), k.get("history_acc")))
         return real_put(sym, tf, rows, *a, **k)
 
     def bump(acc):
@@ -112,9 +112,43 @@ def test_the_rule_writes_in_slices_with_one_history_bump_a_timeframe(sq, monkeyp
     assert got["written"]["15"] == 7
     fifteen = [p for p in puts if p[0] == "15"]
     assert len(fifteen) == 4 and all(n <= 2 for _tf, n, _a in fifteen), puts
-    assert len({a for _tf, _n, a in fifteen}) == 1, "every slice folds into one history bump"
+    acc = fifteen[0][2]
+    assert acc is not None and all(a is acc for _tf, _n, a in fifteen), "every slice folds into one history bump"
     assert ("AZO", "15") in bumps and bumps.count(("AZO", "15")) == 1, bumps
     assert_the_rule()
+
+
+def test_the_compare_and_set_holds_across_the_slices_and_their_bump(sq, monkeypatch):
+    """The history bump after the 15m slices moves the 15m rev: the 30m / 60m writes expect the bumped rev (no false
+    conflict), and a base written by another writer between the last slice and the bump is caught (re-planned)."""
+    monkeypatch.setattr(bars_fetch, "DERIVE_WRITE_ROWS", 2)
+    real_bump, foreign = bs.bump_history_once, {"n": 0}
+
+    def late(i):
+        t = ts(10, 0) + 900 * i
+        raw_set("AZO", "15", t, h=round(stored(sq, "AZO", "15")[t][1] + 3, 4))
+        for tf in ("30", "60"):
+            b = bars_fetch._derived_bucket_start(tf, t)
+            raw_set("AZO", tf, b, h=round(stored(sq, "AZO", tf)[b][1] + 3, 4))
+    for i in range(3):
+        late(i)
+    monkeypatch.setenv(ENV, "1")
+    got = bars_fetch.rederive_span("AZO", ts(10, 0), ts(11, 0))
+    assert got["written"]["15"] == 3 and got["written"]["30"] >= 1 and got["written"]["60"] >= 1, got
+    assert bars_fetch.derive_tally()["conflicts"] == 0, "the bumped rev is the one the next write expects"
+    for i in range(3):
+        late(i)
+
+    def bump(acc, revs_out=None):
+        if acc.get("marker", ("", ""))[1] == "15" and not foreign["n"]:
+            foreign["n"] = 1                                # another writer's 15m lands before the bump
+            with bars_fetch.derive_deferred():
+                bs.put_bars("AZO", "15", [{**made_of_5m()["15"][0], "v": made_of_5m()["15"][0]["v"] + 1}])
+        return real_bump(acc, revs_out=revs_out)
+    monkeypatch.setattr(bs, "bump_history_once", bump)
+    bars_fetch.rederive_span("AZO", ts(10, 0), ts(11, 0))
+    assert foreign["n"] == 1 and bars_fetch.derive_tally()["conflicts"] == 1, bars_fetch.derive_tally()
+    assert_the_rule(floor=True)
 
 
 def test_a_write_of_one_slice_is_one_put_bars_as_before(sq, monkeypatch):

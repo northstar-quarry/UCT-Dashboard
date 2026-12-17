@@ -2077,6 +2077,7 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
             acc: dict = {}
             if len(rows) > DERIVE_WRITE_ROWS:        # slices: one history bump for all of them (owed if killed)
                 _rth.mark_pending_bump(acc, sym.upper(), tf, int(rows[0]["t"]))
+            done = False
             try:
                 for i in range(0, len(rows), DERIVE_WRITE_ROWS):
                     part = rows[i:i + DERIVE_WRITE_ROWS]
@@ -2091,9 +2092,18 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                         if tf in exp and tf in out:
                             exp[tf] = out[tf]
                     written[tf] = written.get(tf, 0) + int(n or 0)
+                done = True
             finally:
                 if acc:
-                    _sqlite.bump_history_once(acc)
+                    bumped: dict = {}
+                    _sqlite.bump_history_once(acc, revs_out=bumped)
+                    # the bump moves the series' rev: the next timeframe's compare-and-set expects it, unless another
+                    # writer moved the base between the last slice and the bump (then the plan is stale: re-planned)
+                    ba = bumped.get((sym.upper(), tf))
+                    if done and exp is not None and tf in exp and ba is not None:
+                        if ba[0] != exp[tf]:
+                            raise _sqlite.RevConflict(f"{sym} tf={tf}: moved between the rule's slices and its bump")
+                        exp[tf] = ba[1]
     return written
 
 
@@ -2114,7 +2124,7 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
 # BARS_DERIVE_PLAN_RATE 15m buckets planned a minute (default DERIVE_PLAN_RATE) and BARS_DERIVE_WRITE_RATE rows written
 # a minute (default DERIVE_WRITE_RATE); 0 = no cap. Past them the thread waits (`queue.throttled_ms`), the queue fills
 # to DERIVE_QUEUE_MAX and drops (counted). The whole history's first convergence is the backfill's (quiet hours).
-DERIVE_WRITE_ROWS = 200
+DERIVE_WRITE_ROWS = 500
 DERIVE_YIELD_MAX_S = 2.0
 DERIVE_PLAN_RATE = 30_000
 DERIVE_WRITE_RATE = 3_000
