@@ -197,3 +197,86 @@ def test_the_calendars_consensus_reaches_the_built_record(monkeypatch):
     monkeypatch.setattr(ei, "_calendar_estimate", ei._calendar_estimate)
     out = ei._build("ARGX")
     assert any(e.get("eps_estimate") == 7.46 and e.get("source") == "finnhub-calendar" for e in out["estimates"])
+
+
+def test_the_built_record_shows_no_placeholder_estimate(monkeypatch):
+    """The same build, its forward quarter a placeholder: no analyst, $0.00."""
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    from api.services import financial_statements as fs
+    q = [("2026-09-30", 1.7e9, 8.02), ("2026-06-30", 1.6e9, 7.44), ("2026-03-31", 1.5e9, 5.5),
+         ("2025-12-31", 1.4e9, 4.0), ("2025-09-30", 1.3e9, 3.0)]
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"meta": {"source": "FMP"}, "income": {
+        "quarterly": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in q],
+        "annual": [{"period": "2025-12-31", "values": {"revenue": 5e9, "eps_diluted": 15.0}},
+                   {"period": "2024-12-31", "values": {"revenue": 4e9, "eps_diluted": 10.0}}]}})
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [])
+    monkeypatch.setattr(et, "_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [])
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    row = {"fiscal_year": 2026, "fiscal_quarter": 4, "label": "FY2026 Q4", "period_end": "2026-12-31",
+           "reported": False, "eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0,
+           "revenue_estimate": 1.9e9, "revenue_analysts": 4, "eps_actual": None, "revenue_actual": None}
+    monkeypatch.setattr(ei, "_calendar_estimate", lambda *a, **kw: [dict(row)])
+    out = ei._build("ARGX")
+    got = [e for e in out["estimates"] if e.get("fiscal_quarter") == 4 and e.get("fiscal_year") == 2026]
+    assert got and got[0]["eps_estimate"] is None and got[0]["revenue_estimate"] == 1.9e9
+
+
+
+def test_an_estimate_no_analyst_made_is_not_shown():
+    """PLAY, 2026-12-15: $0.00 for three quarters of FY2029, no analyst behind any (652 in the pack)."""
+    rows = [{"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 5.2e8,
+             "revenue_analysts": 4},
+            {"eps_estimate": 0.0, "eps_analysts": 0, "eps_low": 0, "eps_high": 0, "revenue_estimate": 0,
+             "revenue_analysts": 0},
+            {"eps_estimate": 0.0, "eps_analysts": 2, "eps_low": 0, "eps_high": 0, "revenue_estimate": 1e8},
+            {"eps_estimate": 0.27, "eps_analysts": 2, "revenue_estimate": 5.7e8}]
+    out = ei._without_placeholders(rows)
+    assert len(out) == 3                                          # the row with nothing left goes
+    assert out[0]["eps_estimate"] is None and out[0]["revenue_estimate"] == 5.2e8 and "eps_low" not in out[0]
+    assert out[1]["eps_estimate"] == 0.0                          # a real $0.00 consensus stays
+    assert out[2]["eps_estimate"] == 0.27
+
+
+
+def test_a_company_the_weeks_left_out_is_asked_on_its_own():
+    """ARGX, 2026-12-16: no week's answer held it; asked alone it is ARGX.BR, $7.54 on 2027-02-25."""
+    asked = []
+
+    def ask(sym, today):
+        asked.append(sym)
+        return {"earningsCalendar": [_row("ARGX.BR", "2027-02-25", eps=7.54), _row("ARGXX", "2027-01-10")]} \
+            if sym == "ARGX" else {"earningsCalendar": []}
+    store.put(ece._KIND, "HELD", {"date": "2027-02-01", "eps": 1.0}, 9e6)
+    r = ece.ask_each(["HELD", "ARGX", "NONE"], TODAY, ask=ask, sleep=lambda s: None)
+    assert asked == ["ARGX", "NONE"] and r == {"asked": 2, "kept": 1}       # a company held is not asked
+    got = ece.next_report("ARGX", TODAY)
+    assert got["eps"] == 7.54 and got["listing"] == "ARGX.BR"
+    assert ece.ask_each(["NONE"], TODAY + _td(days=3), ask=ask, sleep=lambda s: None)["asked"] == 0   # a week on
+    assert ece.ask_each(["NONE"], TODAY + _td(days=8), ask=ask, sleep=lambda s: None)["asked"] == 1
+
+
+def test_at_most_so_many_are_asked_a_night(monkeypatch):
+    monkeypatch.setattr(ece, "ASK_MAX", 2)
+    r = ece.ask_each(["A", "B", "C"], TODAY, ask=lambda s, t: {"earningsCalendar": []}, sleep=lambda s: None)
+    assert r["asked"] == 2
+
+
+
+def test_the_night_asks_each_company_showing_no_estimate(monkeypatch):
+    from api.services import earnings_press, earnings_sec, earnings_half
+    monkeypatch.setattr(earnings_sec, "refresh", lambda: {"skipped": True})
+    monkeypatch.setattr(earnings_press, "refresh", lambda *a, **k: {})
+    monkeypatch.setattr(earnings_half, "refresh", lambda *a, **k: {})
+    monkeypatch.setattr(ece, "refresh", lambda: {"skipped": True})
+    monkeypatch.setattr(ep, "_foreign_in_background", lambda: False)
+    monkeypatch.setattr(ep, "universe", lambda: ["BARE", "FULL"])
+    store.put(ei._KIND, "BARE", {"quarters": [1], "estimates": []}, 9e6)
+    store.put(ei._KIND, "FULL", {"quarters": [1], "estimates": [{"eps_estimate": 1.0}]}, 9e6)
+    seen = []
+    monkeypatch.setattr(ece, "ask_each", lambda syms: seen.extend(syms) or {"asked": 0})
+    ep._check_sources()
+    assert seen == ["BARE"]

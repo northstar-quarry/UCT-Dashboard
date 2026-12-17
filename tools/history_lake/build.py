@@ -15,8 +15,13 @@ What it does per day file: parse with pyarrow, order rows by (ticker, time),
 turn prices/volume into exact integers at 1e-6 (refusing to round), and for each
 series ``1 5 15 30 60 60e`` bucket the minutes with ``bucketing.py`` and
 aggregate O = first, H = max, L = min, C = last, V = sum, N = sum, in time
-order. Every series keeps every bar the raw file has (pre-market and
-after-hours included). No split adjustment: pieces are raw by design.
+order. Every series keeps every bar the raw file has ON ITS OWN ET DATE (pre-market
+and after-hours included). Bars of another ET date are never folded in: outside
+that date's 04:00-20:00 ET they are the overnight session the vendor files with
+the next day (from 2026-12-07: the previous evening), left out and counted
+(``overnight_rows``); inside it they are a misfiled day and stop the build
+(``--foreign-rows drop`` leaves them out). No split adjustment: pieces are raw
+by design.
 
 Memory: nothing but ONE day is held in RAM. Each day's aggregated bars go to a
 spill file under ``<out>/_spill`` (one per series per day); when the date
@@ -177,6 +182,32 @@ class DayData:
         self.stats = stats
 
 
+#: The session the lake keeps of an ET date, in minutes after its ET midnight: 04:00 <= minute < 20:00.
+SESSION_FIRST_MIN, SESSION_END_MIN = 4 * 60, 20 * 60
+
+
+def _overnight_of_other_dates(t: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """True where ``mask`` holds and the bar at ``t`` (epoch s, on a minute) lies outside 04:00-20:00 ET of
+    ITS OWN ET date. Every ET date a row can fall on is the ET date of its UTC day's first or last second
+    (ET is a few hours behind UTC), so those are the only dates looked at."""
+    out = np.zeros(t.size, dtype=bool)
+    idx = np.flatnonzero(mask)
+    if idx.size == 0:
+        return out
+    ts = t[idx]
+    dates = set()
+    for u in np.unique(ts // 86400).tolist():
+        dates.add(bucketing.et_date_of(u * 86400))
+        dates.add(bucketing.et_date_of(u * 86400 + 86399))
+    for ymd in sorted(dates):
+        c = bucketing.day_context(ymd)
+        on = (ts >= c.mid0) & (ts < c.mid1)
+        if on.any():
+            mod = bucketing.et_minute_of_day(ts[on], ymd)
+            out[idx[on]] = (mod < SESSION_FIRST_MIN) | (mod >= SESSION_END_MIN)
+    return out
+
+
 def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
              foreign_rows: str = "error") -> DayData:
     import pyarrow as pa
@@ -194,7 +225,8 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     if nulls:
         raise BuildError(f"{path}: null values {nulls}")
     stats = {"rows_in_file": tb.num_rows, "rows": 0, "symbols": 0, "out_of_order_rows": 0,
-             "duplicate_rows": 0, "foreign_rows": 0, "outside_0400_2000": 0, "unnamed_rows": 0}
+             "duplicate_rows": 0, "foreign_rows": 0, "overnight_rows": 0, "outside_0400_2000": 0,
+             "unnamed_rows": 0}
     # The vendor file occasionally carries rows with NO ticker (2006-08-31: nine, all zero price and
     # volume). A bar nobody can ask for is not data: left out and counted, never a reason to stop.
     import pyarrow.compute as pcmp
@@ -231,14 +263,22 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     foreign = (t < ctx.mid0) | (t >= ctx.mid1)
     if keep is not None:
         foreign &= keep
-    n_foreign = int(foreign.sum())
-    if n_foreign:
-        stats["foreign_rows"] = n_foreign
-        if foreign_rows != "drop":
-            i = int(np.flatnonzero(foreign)[0])
-            raise BuildError(
-                f"{path}: {n_foreign} rows are not on ET date {day} (first: {names_seen[codes[i]]} at "
-                f"{int(t[i])}). Rerun with --foreign-rows drop to leave them out.")
+    if foreign.any():
+        # From the 2026-12-07 file on, the vendor's day file starts with the OVERNIGHT session that leads
+        # into the day (the previous ET evening, 20:00 on). A bar of ANOTHER ET date that lies OUTSIDE that
+        # date's 04:00-20:00 is that session: not the file's day, left out and counted (`overnight_rows`),
+        # never a reason to stop. A bar of another date INSIDE its 04:00-20:00 is a misfiled day: stop, or
+        # leave it out with --foreign-rows drop (`foreign_rows`). Both are left out either way.
+        misfiled = foreign & ~_overnight_of_other_dates(t, foreign)
+        n_misfiled = int(misfiled.sum())
+        stats["overnight_rows"] = int(foreign.sum()) - n_misfiled
+        if n_misfiled:
+            stats["foreign_rows"] = n_misfiled
+            if foreign_rows != "drop":
+                i = int(np.flatnonzero(misfiled)[0])
+                raise BuildError(
+                    f"{path}: {n_misfiled} rows are not on ET date {day} (first: {names_seen[codes[i]]} at "
+                    f"{int(t[i])}). Rerun with --foreign-rows drop to leave them out.")
         keep = ~foreign if keep is None else (keep & ~foreign)
     if keep is not None:
         codes, t, ncol = codes[keep], t[keep], ncol[keep]
@@ -279,7 +319,7 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     dense = np.repeat(np.arange(len(names), dtype=np.int64), np.diff(offs))
     mod = bucketing.et_minute_of_day(t, day)
     stats.update(rows=int(sym.size), symbols=len(names),
-                 outside_0400_2000=int(((mod < 240) | (mod >= 1200)).sum()))
+                 outside_0400_2000=int(((mod < SESSION_FIRST_MIN) | (mod >= SESSION_END_MIN)).sum()))
     return DayData(day, names, offs, dense, cols, stats)
 
 
@@ -365,7 +405,8 @@ class Builder:
             "pieces_unchanged": 0,
             "bytes_written": 0, "series": {s: {"pieces": 0, "bars": 0, "bytes": 0} for s in SERIES},
             "flush_seconds": 0.0, "anomalies": {"out_of_order_rows": 0, "duplicate_rows": 0,
-                                                "foreign_rows": 0, "outside_0400_2000": 0,
+                                                "foreign_rows": 0, "overnight_rows": 0,
+                                                "outside_0400_2000": 0,
                                                 "unnamed_rows": 0},
             "uncovered_calendar_days": [],
         }
@@ -718,7 +759,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--rebuild", action="store_true", help="ignore the ledger and fold the days in again")
     ap.add_argument("--quality", type=int, default=piece.DEFAULT_QUALITY, help="Brotli quality (default 10)")
     ap.add_argument("--foreign-rows", choices=("error", "drop"), default="error",
-                    help="rows whose bar is not on the file's ET date: stop (default) or leave out")
+                    help="rows whose bar is on another ET date INSIDE that date's 04:00-20:00 (a misfiled "
+                         "day): stop (default) or leave out. Another date's overnight bars (outside its "
+                         "04:00-20:00) are always left out and counted as overnight_rows")
     ap.add_argument("--chunk-rows", type=int, default=1_000_000, help="rows gathered per flush chunk")
     ap.add_argument("--jobs", type=int, default=1, help="processes that encode pieces (default 1)")
     ap.add_argument("--spill-dir", type=Path, default=None,

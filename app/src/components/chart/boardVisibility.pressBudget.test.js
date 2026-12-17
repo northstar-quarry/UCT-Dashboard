@@ -176,6 +176,36 @@ describe('the press pre-render budget', () => {
     f.stop()
   })
 
+  // ⭐ (2026-12-17, the slow-PC typed sweeps: a named typed layer reported 700-1300 ms after its re-target, past Enter) a DECIDED
+  // typed name's layer (useDoubleBuffer `typedAimUntil`) draws its change after the frame on a busy page too: the only press
+  // left is Enter, and it flips onto this draw. Over the budget it still takes the input-quiet rules (CONTROL).
+  // Mutation proof (remote runs): the `!typedAim` exemption removed -> B13 red.
+  it("B13 a decided typed name's layer draws on a busy page after the frame; CONTROL: over budget it waits", async () => {
+    fast()
+    const v = aimed(1500)
+    v.typedAimUntil = performance.now() + 1500
+    const notify = vi.fn()
+    const f = forwardWhileCurrent(v, notify, undefined, { smallFromShown: () => false, idleNotify: vi.fn() })
+    noteBoardInput()
+    noteLongFrame(performance.now())
+    f.cb()
+    await vi.advanceTimersByTimeAsync(FRAME)
+    expect(notify, 'the decided typed layer waited for input quiet on a busy page').toHaveBeenCalledTimes(1)
+    expect(pressRenderStats().dropped).toBe(0)
+    f.stop()
+    __resetPressRenderForTests()
+    slow()
+    const o = aimed(1500)
+    o.typedAimUntil = performance.now() + 1500
+    const n2 = vi.fn()
+    const f2 = forwardWhileCurrent(o, n2, undefined, { smallFromShown: () => false, idleNotify: vi.fn() })
+    noteBoardInput()
+    f2.cb()
+    await vi.advanceTimersByTimeAsync(FRAME)
+    expect(n2, 'CONTROL: over the budget it is not drawn after the frame').toHaveBeenCalledTimes(0)
+    f2.stop()
+  })
+
   it('B9 pressChartsFor counts the registered charts showing a symbol, and a chart unregisters', () => {
     let third = 'nvda'
     const offs = [registerPressChart(() => 'NVDA'), registerPressChart(() => 'NVDA'), registerPressChart(() => third), registerPressChart(() => 'AAPL'), registerPressChart(() => null)]

@@ -237,6 +237,42 @@ def test_trailers_read_by_range_give_the_publish_index_entries(tmp_path):
         CD.trailer_entries({"v": 1, "series": "1", "period": "2026-12", "pieces": {}}, "1", "2026-11")
 
 
+def test_a_publish_from_a_tree_without_the_old_years_keeps_them_in_every_index(tmp_path, monkeypatch):
+    """2026-12-17: the PC that took the daily job over holds the packs of 2025 on; the bucket holds 1m from 2003. A
+    publish from such a tree must neither drop the old years from any index nor send them: with --bucket-trailers
+    every index is byte-identical to a publish from the whole lake, and only the tree's own packs are uploaded."""
+    raw = _raw(tmp_path)
+    full = tmp_path / "full"
+    BLD.Builder(raw, full, quality=5, packs=True, **QUIET).run(",".join(DAYS_A + DAYS_B))
+    packs = PUB.collect_packs([full])
+    want = PUB.build_indexes(packs, log=lambda *_: None)
+    r2 = FakeS3({f"{PREFIX}{CD.pack.pack_relpath(s, p)}": path.read_bytes() for (s, p), path in packs.items()})
+    for sym, doc in want.items():
+        r2.objects[f"{PREFIX}{CD.piece.index_relpath(sym)}"] = PUB._json_bytes(doc)
+    pc = tmp_path / "pc"                                   # this PC: only the 2027 periods
+    mine = set()
+    for (s, p), path in packs.items():
+        if p.startswith("2027"):
+            dst = pc / "packs" / s / f"{p}.pack"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(path.read_bytes())
+            mine.add(f"{PREFIX}{CD.pack.pack_relpath(s, p)}")
+    old = {k: v for k, v in r2.objects.items() if "/packs/" in k and k not in mine}
+    assert old and mine, "the fixture must split the lake into years this PC has and years it lacks"
+    monkeypatch.setattr(PUB, "s3_client_from_env", lambda: r2)
+    argv = ["--from", str(pc), "--no-check", "--upload", "--bucket", "b", "--prefix", PREFIX]
+
+    assert PUB.main(argv) == 2, "a publish that did not read the old years must be refused"
+    assert r2.puts == []
+    assert PUB.main(argv + ["--bucket-trailers"]) == 0
+    for sym, doc in want.items():
+        assert r2.objects[f"{PREFIX}{CD.piece.index_relpath(sym)}"] == PUB._json_bytes(doc), sym
+    assert {k for k in r2.puts if "/packs/" in k} <= mine, "a pack read by its trailer was uploaded"
+    assert all(r2.objects[k] == v for k, v in old.items())
+    with pytest.raises(PUB.BuildError):                    # a pack both here and read from the bucket
+        PUB.build_indexes(packs, log=lambda *_: None, extra=[(*next(iter(packs)), [])])
+
+
 def test_the_lag_check_is_loud_past_one_session_and_quiet_across_a_holiday():
     v = CD.lag_verdict
     nov = ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25"]     # Thu 11-26 is Thanksgiving: no file

@@ -655,12 +655,42 @@ export function noteRetarget() { _stats.retargets += 1 }
 _stats.retargetLog = []
 _stats.starvedRetargets = 0
 /** A re-target was issued: its log record (the caller stamps `toSet` / `toReport` / `starved` on it). */
+// (2026-12-17) ...and `at` (performance.now() of the issue, the page's event clock: the rig reads it against Enter's keydown),
+// `toPass` (issued -> the layer's chart ran its first pass of the row, reported or not) and `hostHeld` (passes whose report
+// waited for the host worker's member documents): StockChart stamps both through `notePass` below.
+const _perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
 export function noteRetargetIssued({ sym = null, tf = null, mode = 'transition', sinceSched = null } = {}) {
-  const rec = { sym, tf: tf == null ? null : String(tf), mode, sinceSched, toSet: null, toReport: null, starved: false }
+  const rec = { sym, tf: tf == null ? null : String(tf), mode, sinceSched, toSet: null, toReport: null, starved: false, at: Math.round(_perfNow()) }
+  // (the rig, 2026-12-17) the typed lane that named this row, and when its device read left and landed (noteTypedRead)
+  const tr = _typedRead
+  if (tr && sym != null && tr.sym === String(sym).toUpperCase() && rec.at - tr.named < 50) rec.read = { lane: tr.lane, readAt: tr.readAt, landAt: tr.landAt }
   _stats.retargetLog.push(rec)
   if (_stats.retargetLog.length > 64) _stats.retargetLog.splice(0, _stats.retargetLog.length - 64)
   return rec
 }
+/** (the rig) A hidden layer's chart ran a pass of `sym` at `tf` (`held`: its report waits for the host worker): stamped on the
+ *  newest re-target of that row still unreported. Reached through `window.__uctDoubleBuffer.notePass` (StockChart imports
+ *  nothing of this module). Rows and clocks only. */
+export function notePass(sym, tf, held = false) {
+  const u = String(sym || '').toUpperCase()
+  const log = _stats.retargetLog
+  for (let i = log.length - 1; i >= 0; i--) {
+    const r = log[i]
+    if (r.toReport != null || String(r.sym || '').toUpperCase() !== u || r.tf !== String(tf)) continue
+    if (r.toPass == null) r.toPass = Math.round(_perfNow() - r.at)
+    if (held) r.hostHeld = (r.hostHeld || 0) + 1
+    return
+  }
+}
+_stats.notePass = notePass
+/** (the rig, 2026-12-17) A typed lane is naming `sym` now: its device read left at `readAt` and landed at `landAt` (performance.now,
+ *  rounded; null where the lane has no read of its own). The re-targets this name issues carry it (`read`). Reached through
+ *  `window.__uctDoubleBuffer.noteTypedRead` (the typed lanes import nothing of this module). Clocks only. */
+let _typedRead = null
+export function noteTypedRead({ sym = null, lane = null, readAt = null, landAt = null } = {}) {
+  _typedRead = sym ? { sym: String(sym).toUpperCase(), lane, readAt: Number.isFinite(readAt) ? Math.round(readAt) : null, landAt: Number.isFinite(landAt) ? Math.round(landAt) : null, named: Math.round(_perfNow()) } : null
+}
+_stats.noteTypedRead = noteTypedRead
 /** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted here, and counted in the page's ONE
  *  signal (boardVisibility `noteTransitionStarved`: a rolling-window rate shared with the hidden catch-ups). That starved
  *  re-target is rescued by its own plain commit (useDoubleBuffer); the later ones commit plainly only while the page

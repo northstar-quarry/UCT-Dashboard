@@ -664,6 +664,12 @@ EDIT_TASK = ("The member is CHANGING the script in <current_script> above: it is
              "only the member's request is. " + reply_voice.EDIT_SHORT_RULE)
 #: Said, in UCT's words, when an edit came back with every line as it was: nothing is offered as a new script.
 UNCHANGED_LINE = "Nothing in the script changed."
+#: the assistant's own words already say nothing changed: UCT's line is not said again after them
+_SAYS_UNCHANGED = re.compile(r"\b(?:(?:script|indicator|code|it|everything|anything)\s+(?:is\s+|was\s+|stays?\s+)?unchanged|"
+                             r"left\s+(?:the\s+script|the\s+indicator|it|everything)\s+(?:unchanged|as\s+it\s+(?:is|was)|alone)|"
+                             r"(?:did\s+not|didn't|have\s+not|haven't)\s+change[d]?\s+(?:the\s+script|the\s+indicator|anything|it)|"
+                             r"(?:nothing|no\s+lines?)\s+(?:in\s+the\s+script\s+)?(?:was\s+|has\s+|have\s+)?changed|"
+                             r"no\s+changes?\s+(?:was|were|is|are)\s+(?:made|needed))\b", re.I)
 UNCHANGED_ASK = "Say what to change in it (a setting, a colour, a rule) and only that is changed."
 #: an answer with no script behind it and no words of the assistant's
 NO_SCRIPT_ASK = "Tell me what you'd like the indicator to show and I'll build it."
@@ -792,7 +798,9 @@ def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping
     (``prior`` with a source): an answer with no script behind it is the assistant's words alone."""
     said = str(reply or "").strip()
     has_script = isinstance(prior, Mapping) and bool(str(prior.get("source") or "").strip())
-    if has_script:
+    if has_script and said and _SAYS_UNCHANGED.search(said):
+        pass                                      # (2026-12-16, K010: "I left the script unchanged. Nothing in the script changed.")
+    elif has_script:
         said = said_with_line(said, UNCHANGED_LINE, cap) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
     elif not said:
         said = NO_SCRIPT_ASK

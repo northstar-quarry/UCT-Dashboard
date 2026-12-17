@@ -420,7 +420,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // below (input quiet), and the click is the normal switch, never one that waits for this draw first
     // ...nor on a BUSY page (a long frame just ended: pressBoard.pageBusyNow): the draw would land on a late main thread, in
     // front of the click
-    if (pressNow && (pressRenderOverBudget() || (_pressBusy !== null && _pressBusy() === true))) { pressNow = false; _pressRender.dropped += 1 }
+    // (the probe is asked for THIS layer: pressBoard's answers no for a decided typed name's, useDoubleBuffer `typedAimUntil`)
+    if (pressNow && (pressRenderOverBudget() || (_pressBusy !== null && _pressBusy(vis) === true))) { pressNow = false; _pressRender.dropped += 1 }
     // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
     if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)

@@ -53,7 +53,6 @@ import argparse
 import datetime as _dt
 import json
 import os
-import struct
 import subprocess
 import sys
 import time
@@ -77,7 +76,6 @@ VENDOR_ENDPOINT = "https://files.massive.com"
 SPLITS_URL = "https://api.massive.com/v3/reference/splits"
 STATE = "state/"
 EXIT_OK, EXIT_FAILED, EXIT_BEHIND = daily.EXIT_OK, daily.EXIT_FAILED, daily.EXIT_BEHIND
-_TAIL = struct.Struct("<Q")
 
 
 def log(msg: str) -> None:
@@ -100,30 +98,11 @@ def years_for(today: _dt.date) -> List[int]:
     return sorted({today.year, today.year - 1} if today.month == 1 else {today.year})
 
 
-def parse_trailer(tail: bytes, size: int) -> Tuple[int, int]:
-    """(trailer offset, trailer length) from the last 16 bytes of a pack of `size` bytes."""
-    if len(tail) != _TAIL.size + len(pack.MAGIC) or tail[_TAIL.size:] != pack.MAGIC:
-        raise publish.BuildError("not a pack (no end marker)")
-    (n,) = _TAIL.unpack(tail[:_TAIL.size])
-    start = size - len(pack.MAGIC) - _TAIL.size - n
-    if n <= 0 or start < 0:
-        raise publish.BuildError(f"trailer length {n} does not fit a {size}-byte pack")
-    return start, n
-
-
-def trailer_entries(doc: dict, series: str, period: str) -> list:
-    """A pack trailer's index entries, exactly as publish._read_pack makes them (unchecked)."""
-    if not isinstance(doc, dict) or doc.get("v") != pack.PACK_VERSION or not isinstance(doc.get("pieces"), dict):
-        raise publish.BuildError(f"{series}/{period}: not a version {pack.PACK_VERSION} pack trailer")
-    if doc.get("series") != series or doc.get("period") != period:
-        raise publish.BuildError(f"pack {series}/{period} holds {doc.get('series')}/{doc.get('period')}")
-    out = []
-    for sym, e in doc["pieces"].items():
-        if not (isinstance(e, list) and len(e) == 6 and all(isinstance(x, int) and x >= 0 for x in e)):
-            raise publish.BuildError(f"{series}/{period}: bad entry for {sym!r}")
-        off, length, bars, first, last, crc = e
-        out.append((sym, {"bars": bars, "bytes": length, "crc": crc, "first": first, "last": last, "off": off}))
-    return out
+#: One copy of the trailer readers: publish.py's (daily.py's publish reads the packs it lacks the same way).
+parse_trailer = publish.parse_trailer
+trailer_entries = publish.trailer_entries
+remote_trailer = publish.remote_trailer
+pack_key_of = publish.pack_key_of
 
 
 def merge_indexes(per_pack: Iterable[Tuple[str, str, list]]) -> Dict[str, dict]:
@@ -135,16 +114,6 @@ def merge_indexes(per_pack: Iterable[Tuple[str, str, list]]) -> Dict[str, dict]:
             doc = out.setdefault(sym, {"v": piece.FORMAT_VERSION, "symbol": sym, "series": {}})
             doc["series"].setdefault(series, {})[period] = entry
     return dict(sorted(out.items()))
-
-
-def pack_key_of(key: str, prefix: str) -> Optional[Tuple[str, str]]:
-    """(series, period) of a bucket key `<prefix>packs/<series>/<period>.pack`, or None."""
-    if not key.startswith(prefix + "packs/") or not key.endswith(".pack"):
-        return None
-    rest = key[len(prefix) + len("packs/"):-len(".pack")].split("/")
-    if len(rest) != 2 or rest[0] not in piece.SERIES_IDS:
-        return None
-    return rest[0], rest[1]
 
 
 def lag_sessions(lake_last_day: Optional[str], vendor_days: Iterable[str]) -> int:
@@ -224,15 +193,6 @@ def get_json(client, bucket: str, key: str) -> Optional[dict]:
         return json.loads(client.get_object(Bucket=bucket, Key=key)["Body"].read())
     except client.exceptions.NoSuchKey:
         return None
-
-
-def remote_trailer(client, bucket: str, key: str, size: int, series: str, period: str) -> list:
-    tail = client.get_object(Bucket=bucket, Key=key, Range=f"bytes={size - 16}-{size - 1}")["Body"].read()
-    start, n = parse_trailer(tail, size)
-    raw = client.get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{start + n - 1}")["Body"].read()
-    if len(raw) != n:
-        raise publish.BuildError(f"{key}: trailer read short ({len(raw)} of {n})")
-    return trailer_entries(json.loads(raw.decode("ascii")), series, period)
 
 
 def fetch_splits(api_key: str) -> list:

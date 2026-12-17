@@ -196,6 +196,8 @@ export default function BreadthDrillList({ color, settingsOverride = null, onSet
 
   // What is ON SCREEN (and the rows just past it) is what a scan reaches next. `prefetchListDeep`
   // dedupes over a 5-minute window and is bounded, so firing this per scroll is cheap.
+  // ⛔ (2026-12-15) On an intraday chart it asks each row's FIRST FRAME, never the 20,000-30,000-bar depth: a click on a row
+  // whose warm was still queued rode that warm, so the chart's first read was the deep one (barStore/prefetch _listWarmDepth).
   const warmVisible = useCallback((syms) => {
     if (syms?.length) prefetchListDeep(syms, { tfs: [chartTf], cap: 60, priority: true })
   }, [chartTf])

@@ -2124,11 +2124,17 @@ export function financialDecision(ticker, ctx = {}) {
     const said = doc.refusal && typeof doc.refusal.sentence === 'string' ? ` (${doc.refusal.sentence})` : ''
     return { code: R.FINANCIAL_NOT_AVAILABLE, reason: `financial figures are not available on this chart${said}, ${notComputed}` }
   }
-  if (state === 'none') {
+  const field = doc.fields && typeof doc.fields === 'object' ? doc.fields[`${read.field}:${read.period}`] : null
+  // ⭐⭐ (2026-12-16) "NO COMPANY FILINGS" IS A FACT ABOUT FILINGS, NOT ABOUT EVERY FIGURE. A fund (XLF, SPY, QQQ) has no
+  // filings, and its answer still carries the figures that come from elsewhere: Treasury yields, the yield spread, CPI,
+  // options and short-interest series. Every one of them was refused here as "no figures from company filings for XLF"
+  // (a script reading the 10-year less 2-year spread on a sector fund drew nothing). The server's own rule refuses only
+  // a FILINGS read (`ast_data_supply.py`: `read["store"] == FILINGS_STORE`); here the figure itself says it: one the
+  // answer holds is read, one it does not hold is the fund's missing filing.
+  if (state === 'none' && !(field && typeof field === 'object' && field.state === 'ok')) {
     return { code: R.FINANCIAL_NONE, reason: `UCT holds no figures from company filings for ${who} (it reads US company filings; `
       + `a fund or a company filing in another format has none there), ${notComputed}` }
   }
-  const field = doc.fields && typeof doc.fields === 'object' ? doc.fields[`${read.field}:${read.period}`] : null
   if (!field || typeof field !== 'object') {
     return { code: R.FINANCIAL_UNAVAILABLE, reason: `UCT could not read ${who}'s \`${read.field}\` (\`${read.period}\`) just now, ${notComputed}` }
   }

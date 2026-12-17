@@ -180,7 +180,9 @@ function Row({ row, open, onToggle, sym, annual, onGoToDate, extras = [] }) {
           <span className={styles.etPeriodShort}>{shortLabel(row.label)}</span>
           {row.estimate && <span className={styles.etEst}>EST</span>}
           {row.preliminary && <span className={styles.etNew}
-            title="From the newswire, moments after the release. The verified figures replace it as they arrive.">NEW</span>}
+            title={row.preliminarySource === 'sec'
+              ? 'From the company\'s release filed with the SEC. The verified figures replace it as they arrive.'
+              : 'From the newswire, moments after the release. The verified figures replace it as they arrive.'}>NEW</span>}
           {row.reportedOn && !row.preliminary && <span className={styles.etOn}>{row.reportedOn}</span>}
         </span>
         <span className={`${styles.etVal}${row.epsNegative ? ' ' + styles.neg : ''}`}>
@@ -206,7 +208,10 @@ function Detail({ q, ccy, sym, onGoToDate }) {
   // Filings are fetched only when a row is actually opened, so the vast majority
   // of Earnings views cost nothing extra.
   // ...and only for a result: no document exists yet for an estimate, and a whole year is several.
-  const { data: docs } = useSWR(sym && q?.reported === true ? `/api/filings/${encodeURIComponent(sym)}/primary` : null,
+  // With the quarter's end, the 10-Q or annual report is THIS quarter's (the route matches its period).
+  const period = String(q?.period_end || '').slice(0, 10)
+  const { data: docs } = useSWR(sym && q?.reported === true
+    ? `/api/filings/${encodeURIComponent(sym)}/primary${period.length === 10 ? `?period=${period}` : ''}` : null,
     jsonFetcher, { revalidateOnFocus: false, dedupingInterval: 6 * 3600000 })
   if (!model) return null
   const filings = (docs?.filings || []).filter(f => f.direct !== false)
@@ -295,13 +300,9 @@ function Detail({ q, ccy, sym, onGoToDate }) {
               </a>
             ))}
           </div>
-          {/* Honest about what these links are: we resolve a company's most
-              recent filing of each type, not the document for THIS quarter.
-              Mapping accession → fiscal period is a real piece of work and
-              claiming it before it exists would be the wrong kind of trust. */}
-          <p className={styles.etNote}>
-            The company&apos;s most recent filing of each type — not yet mapped to this specific quarter.
-          </p>
+          {/* Honest about what each link is: a 10-Q or annual report the route matched to this
+              quarter's period says so; anything else is the company's latest of its kind. */}
+          <p className={styles.etNote}>{filingsNote(others)}</p>
         </>
       )}
     </div>
@@ -337,6 +338,15 @@ function SectionHead({ row }) {
 
 /* Earnings Quality — a label/value list, not a card grid. Two columns where
    there is room, one where there is not; the container query does the switch. */
+/** What the filings under an opened quarter are, in words. */
+export function filingsNote(list) {
+  const mine = list.filter(f => f.matched)
+  const latest = list.filter(f => !f.matched)
+  if (!mine.length) return 'No quarterly or annual report filed for this quarter was found: these are the company\'s latest of each type.'
+  if (!latest.length) return 'Filed for this quarter.'
+  return `${mine.map(f => f.form).join(' and ')} filed for this quarter; the ${latest.map(f => f.label.toLowerCase()).join(' and ')} is the company's latest.`
+}
+
 /** What the release proves, in words: sales against the estimate, and GAAP EPS (the release's
  *  income statement prints GAAP; the table's EPS column is the adjusted figure analysts forecast). */
 export function filedFigures(filed) {

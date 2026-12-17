@@ -20,6 +20,7 @@ import { etMidnightEpoch } from '../historyLake/adjust'
 import { rng } from './__fixtures__/seededSeries'
 import { inExtendedSession } from './extendedSession'
 import { keepRthBars } from '../../components/chart/barTime'
+import { serverPrice } from '../deviceStore/price'
 
 // ── a synthetic market: bars, lake pieces, the origin's `to=` rule ─────────────────────────────────────────────────────
 const isoAdd = (iso, days) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10) }
@@ -36,7 +37,9 @@ function makeSeries(seed, tf, from, to, { holidays = [], startPx = 50 } = {}) {
       if (!inExtendedSession(t)) continue   // a half day's 17:00-20:00 (the origin and the store refuse it: extendedSession.js)
       const o = px
       px = Math.max(1, Math.round((px + r.float(-0.3, 0.3)) * 100) / 100)
-      out.push({ t, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: r.int(1, 5000) })
+      // (at the server's grain, as the origin stores every row: `+ 0.05` alone leaves 50.169999999999995, which no
+      // /api/bars answer holds and the lake's rows no longer carry: historyFeed.lakeBar)
+      out.push({ t, o, h: serverPrice(Math.max(o, px) + 0.05), l: serverPrice(Math.min(o, px) - 0.05), c: px, v: r.int(1, 5000) })
     }
   }
   return out
@@ -225,11 +228,11 @@ describe('W2 — the origin answers what the lake cannot', () => {
 describe('W7 — a window the page already holds asks nobody', () => {
   const NOON = Date.UTC(2026, 10, 24, 17)   // Tue 12:00 ET
   /** The present chart answered `held` (the server's newest rows), then the date is gone to `later` ms after. */
-  const goTo = async ({ held = M.ABC[5], iso = '2006-03-10', session = 'rth', at = NOON, later = 0, daily = null } = {}) => {
+  const goTo = async ({ held = M.ABC[5], iso = '2006-03-10', session = 'rth', at = NOON, later = 0, daily = null, seriesFrom = null, lake = M } = {}) => {
     const clock = { ms: at }
     const origin = originOf({ ABC: { 5: M.ABC[5] } })
-    const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '5', bars: held }))
-    const source = fakeSource(M, { through: LAKE_THROUGH })
+    const request = vi.fn(async (url) => (url.includes('to=') ? origin.request(url) : { ticker: 'ABC', tf: '5', bars: held, ...(seriesFrom != null ? { series_from: seriesFrom } : {}) }))
+    const source = fakeSource(lake, { through: LAKE_THROUGH })
     const n = net({ request, history: createHistoryFeed({ source }), now: () => clock.ms })
     await n.network.fetchOnce(keyOf({ sym: 'ABC', tf: '5' }), { priority: 'visible', depth: 12000 })
     if (daily) n.registry.dispatch('ABC_D', { type: 'rest-full', key: 'ABC_D', gen: n.registry.getSnapshot('ABC_D').gen, payload: { ticker: 'ABC', tf: 'D', bars: daily } })
@@ -279,6 +282,33 @@ describe('W7 — a window the page already holds asks nobody', () => {
   it('⛔ rows on other prices than the daily bars held (a split between): read as before', async () => {
     expect((await goTo({ daily: dailyAt(1) })).from, 'CONTROL the same prices').toBe('held')
     expect((await goTo({ daily: dailyAt(0.5) })).from, 'a 2-for-1 split').not.toBe('held')
+  })
+
+  // ⭐ (2026-12-15) A YOUNG LISTING'S WHOLE SERIES IS SHORT BY RIGHT: the server stated where its rows start (`series_from`)
+  // and the present key holds them from there, so the window is every row from that start to the date, as the origin's is
+  // (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the origin for rows the page held)
+  it('a whole series (series_from stated and held) shorter than the rows asked: the held rows, every one to the date', async () => {
+    const LIST = etMidnightEpoch('2006-03-01')
+    const young = M.ABC[5].filter((b) => b.t >= LIST)
+    const lake = { ABC: { 5: young } }   // (the lake holds nothing older than the listing either)
+    const g = await goTo({ held: young, seriesFrom: young[0].t, lake })
+    expect(g.from).toBe('held')
+    expect(g.asks).toBe(0)
+    const cut = windowEndOf(viewWindowOfDate('2006-03-10', '5').to)
+    const want = keepRthBars(young).filter((b) => b.t <= cut)
+    expect(want.length, 'NON-VACUITY: fewer than the 813 a 2,000-row answer draws').toBeLessThan(813)
+    expect(g.bars).toEqual(ohlcv(want))
+    // the copy short of everything (fewer rows held than a view draws): the same
+    const tiny = M.ABC[5].filter((b) => b.t >= etMidnightEpoch('2006-03-28'))
+    expect(tiny.length, 'NON-VACUITY: plain-short').toBeLessThan(813)
+    expect((await goTo({ held: tiny, seriesFrom: tiny[0].t, iso: '2006-03-29', lake: { ABC: { 5: tiny } } })).from).toBe('held')
+  })
+  it('⛔ CONTROL short without the whole-series proof: read as before', async () => {
+    const young = M.ABC[5].filter((b) => b.t >= etMidnightEpoch('2006-03-01'))
+    const lake = { ABC: { 5: young } }
+    expect((await goTo({ held: young, lake })).from, 'no series_from stated').not.toBe('held')
+    expect((await goTo({ held: young, seriesFrom: young[0].t - 86400, lake })).from, 'the held rows do not reach the stated start').not.toBe('held')
+    expect((await goTo({ held: young, seriesFrom: young[0].t, iso: '2006-02-20', lake })).from, 'a date before the listing: no row held, the origin says').toBe('origin')
   })
 
   // ⭐ (2026-12-13, FIX F step 2) BIIB 60m at a date: the read of a key that carries its session is in THAT session
@@ -901,6 +931,70 @@ describe('W13 — review of #2986 round 3: a ceiling on the lake wait (F-A), a w
     fresh.network.start(K)
     await fresh.run()
     expect(fresh.network.windowSource(K), 'published yesterday: the lake').toBe('lake')
+  })
+})
+
+// ⭐ (2026-12-15) The cloud lake refresh failed on R2 403 from 12-09, so its newest bar and its split stamp stayed at 12-04 and
+// F-C's wall-clock rule refused every date window from 12-12 on (the 12-14/12-15 sweeps: 243 of 243 lake reads refused, every
+// 5m jump to an old date then waited on the origin, 500-1,100 ms). A stopped publish can only miss a split AFTER the lake's
+// newest bar, and that split re-bases the present key's bars of the lake's newest session: a window is the lake's when that
+// comparison was MADE (a server answer of the present key sharing those bars) and agreed; otherwise the origin's, as before.
+describe('W15 — a stopped publish: the lake answers where its newest session was proven against the present key', () => {
+  const P = keyOf({ sym: 'ABC', tf: '5' })
+  const K = winKey('ABC', '5', '2006-02-15')   // shares no bar with the present key: only the newest session can tell
+  const hold = (h, rows, scale = 1) => h.registry.dispatch(P, { type: 'rest-full', key: P, gen: h.registry.getSnapshot(P).gen,
+    payload: { ticker: 'ABC', tf: '5', bars: rows.map((b) => ({ ...b, o: b.o * scale, h: b.h * scale, l: b.l * scale, c: b.c * scale })) } })
+  const mk = (asOf, nowIso) => {
+    const src = fakeSource(M, { through: LAKE_THROUGH })
+    const inner = src.loadIndex
+    src.loadIndex = vi.fn(async (sym) => ({ ...(await inner(sym)), splits_as_of: asOf }))
+    const o = originOf(M)
+    return { o, h: net({ request: o.request, history: createHistoryFeed({ source: src, now: () => Date.parse(nowIso) }) }) }
+  }
+  const STOPPED = ['2006-03-30', '2006-05-01T15:00:00Z']   // the stamp current for the lake's newest bar, the clock weeks past it
+  it('the present key\'s server answer shares the lake\'s newest session and agrees: the lake, no /api/bars', async () => {
+    const { o, h } = mk(...STOPPED)
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('lake')
+    expect(o.urls).toEqual([])
+    expect(ohlcv(h.registry.peek(K).bars)).toEqual(originTo(M.ABC[5], '2006-02-15', h.registry.peek(K).bars.length))
+  })
+  it('a 2-for-1 after the lake\'s newest bar (the present key\'s shared bars at half): the origin', async () => {
+    const { h } = mk(...STOPPED)
+    hold(h, M.ABC[5].slice(-300), 0.5)
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('the present key shares NO bar with the lake\'s newest session (the check passed vacuously): the origin', async () => {
+    const { h } = mk(...STOPPED)
+    hold(h, M.ABC[5].filter((b) => b.t > LAKE_THROUGH))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('no present key held: the origin (F-C stands)', async () => {
+    const { o, h } = mk(...STOPPED)
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+    expect(o.urls.length).toBe(1)
+  })
+  it('a split table lagging the lake\'s OWN newest bar stays the origin\'s, even with the newest session proven', async () => {
+    const { h } = mk('2006-03-01', '2006-03-31T20:00:00Z')
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('origin')
+  })
+  it('CONTROL: a fresh publish with the same present key: the lake', async () => {
+    const { h } = mk('2006-03-30', '2006-03-31T20:00:00Z')
+    hold(h, M.ABC[5].slice(-300))
+    h.network.start(K)
+    await h.run()
+    expect(h.network.windowSource(K)).toBe('lake')
   })
 })
 

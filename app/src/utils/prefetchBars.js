@@ -290,6 +290,12 @@ const ALL_TFS = ['D', '5', '60', '30', '15', 'W', 'M', '1']
 const _queue = []
 let _active = 0
 const _MAX_CONCURRENT = 2 // keep the server's pool free for the active chart
+// ⛔⛔ (2026-12-15, the breadth sweep: SSL 1m, no request left the page for 4 s while the two slots held a list's deep reads,
+// KOD 5.8 s and REPL 4.1 s) A BACKGROUND REQUEST NEVER HOLDS A SLOT AN URGENT OR GRID ONE WAITS FOR. Of `_active`, the
+// slots held by background work (a lane request at the `background` rank, a warm-queue job that is not urgent). An urgent /
+// grid lane waiter counts only the OTHER slots (`_drainLane`), so a press's prepare goes out beside a slow deep warm instead
+// of behind it; background work itself still takes a slot only while fewer than _MAX_CONCURRENT are out in all.
+let _activeBg = 0
 const _seen = new Set() // short-window dedupe so re-hover/re-select doesn't pile up
 let _kick = null
 
@@ -308,11 +314,13 @@ function _startFetch(url) {
   _active++
   const meta = _urgent.get(url)
   _urgent.delete(url)
+  if (!meta) _activeBg++
   const running = meta ? `${meta.sym}_${meta.tf}` : null
   if (running) _urgentRunning.add(running)
   const job = meta ? _fillUrgent(url, meta.sym, meta.tf) : _warmLoad(url).then(_noteWarmResult)
   job.catch(() => { /* best-effort */ }).finally(() => {
     if (running) _urgentRunning.delete(running)
+    if (!meta) _activeBg--
     _active--
     _pump()
   })
@@ -662,8 +670,9 @@ function _laneAttach(j, signal) {
     )
   })
 }
-function _laneFetch(url, slot) {
+function _laneFetch(url, slot, bg = false) {
   if (slot) _active++
+  if (slot && bg) _activeBg++
   const ic = typeof AbortController !== 'undefined' ? new AbortController() : null
   if (slot) _giveUp(ic)
   const req = _chartLaneFetch(url, ic?.signal)
@@ -671,6 +680,7 @@ function _laneFetch(url, slot) {
   _laneInflight.set(url, entry)
   const done = () => {
     if (_laneInflight.get(url) === entry) _laneInflight.delete(url)
+    if (slot && bg) _activeBg--
     if (slot) { _active--; _pump() }
   }
   req.then(done, done)
@@ -685,11 +695,13 @@ function _drainLane(maxRank) {
     const w = _laneWaiters[i]
     if (w.rank > maxRank || _laneHeld(w.rank)) { i++; continue }
     const joined = _laneJoin(w.url, w.rank)
-    if (!joined && _active >= _MAX_CONCURRENT) break
+    // (2026-12-15) background work yields: an urgent / grid waiter counts only the slots NOT held by background (`_activeBg`)
+    const bg = w.rank >= LANE_RANK.background
+    if (!joined && (bg ? _active : _active - _activeBg) >= _MAX_CONCURRENT) break
     _laneWaiters.splice(i, 1)
     w.signal?.removeEventListener?.('abort', w.onAbort)
     if (w.traced) scanTrace({ ev: 'lane-start', url: w.url, joined: !!joined })
-    _laneAttach(joined || _laneFetch(w.url, true), w.signal).then(w.resolve, w.reject)
+    _laneAttach(joined || _laneFetch(w.url, true, bg), w.signal).then(w.resolve, w.reject)
   }
   if (_laneWaiters.length && !_laneTimer) {
     // Held waiters re-check when the backoff lifts (or the pack stamps), never spin.

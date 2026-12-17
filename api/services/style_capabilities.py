@@ -69,6 +69,9 @@ def _js(source: str) -> List[str]:
         kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
         style = _OUTPUT_STYLE.search(body)
         if (kind in ("line", "step", "histogram", "area") and style and style.group(1).lower() != "solid"
+                # (2026-12-16, K025) a `line` drawn as circles IS drawn (a dot per bar, since 2026-12-13): the reply said
+                # "drawn solid, not circles" of every SAR whose dots were on the chart
+                and not (kind == "line" and style.group(1) in table().get("jsLineOnlyStyles", ()))
                 and (kind in ("histogram", "area") or not drawn("line.dash", "js")
                      or style.group(1) not in table()["lineStyles"])):
             out.append(_say("line.dash", name=key, value=style.group(1)))

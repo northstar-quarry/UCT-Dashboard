@@ -70,3 +70,16 @@ def test_THE_CASE_a_long_explain_keeps_its_repaint_sentence(conv, clean_env, mod
     assert len(client.calls) == 1
     assert "does not repaint" in r["reply"] and sc.REPAINT_UNANSWERED_LINE not in r["reply"]
     assert r["envelope"]["reply"] == r["reply"]
+
+
+def test_ucts_unchanged_line_is_not_said_after_a_reply_that_already_says_it():
+    """(2026-12-16, capability K010) "I left the script unchanged. Nothing in the script changed." """
+    from api.services import script_conversation as sc
+    prior = {"source": "indicator({})"}
+    kw = dict(contract="c", revision=1, extra={}, prior=prior)
+    for said in ("It is already a setting. I left the script unchanged. Want more?", "The script is unchanged.",
+                 "I didn't change the script: say which colour.", "Nothing changed, it already does that."):
+        assert sc.unchanged_answer(said, **kw)["reply"] == said, said
+    plain = sc.unchanged_answer("It is already a setting, at 5.", **kw)["reply"]
+    assert sc.UNCHANGED_LINE in plain                                        # control: still said where the reply does not
+    assert sc.unchanged_answer("", **kw)["reply"].startswith(sc.UNCHANGED_LINE)

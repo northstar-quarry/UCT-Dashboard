@@ -176,7 +176,6 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
     ran = snap_store.get(_DONE, "*")
     if ran and isinstance(ran[0], dict) and ran[0].get("day") == today.isoformat():
         return {"skipped": True}      # the night pass runs again while records are due; this does not
-    snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
     tickers = sc.company_tickers()
     todo = []
     for sym, rec in records:
@@ -235,6 +234,9 @@ def refresh(records, budget_s: float = 1500.0, today: date | None = None, client
         floor = (today - timedelta(days=KEEP_DAYS)).isoformat()
         snap_store.put(_KIND, sym, {e: v for e, v in done.items() if e >= floor}, KEEP_DAYS * 86400)
         n += 1
+    # Marked when the read is over, not when it begins: a restart mid-read (a deploy) left the day marked
+    # and the rest of the night's releases unread, as the foreign read's did (2026-12-15).
+    snap_store.put(_DONE, "*", {"day": today.isoformat()}, KEEP_DAYS * 86400)
     return {"due": len(todo), "read": n, "releases": found}
 
 

@@ -6,8 +6,8 @@
    "id": "FW-1",
    "mutant": "only the first name of a const is an alias",
    "file": "api/services/door_lints.py",
-   "from": "re.findall(r\"\\b(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*[.\\[])\", rest)",
-   "to": "re.findall(r\"\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*bar\\s*\\.\\s*input\\b(?!\\s*\\.)\", rest)",
+   "from": "re.findall(r\"\\b(\\w+)\\s*=\\s*\" + bar + r\"\\s*\\.\\s*input\\b(?!\\s*[.\\[])\", rest)",
+   "to": "re.findall(r\"\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*\" + bar + r\"\\s*\\.\\s*input\\b(?!\\s*\\.)\", rest)",
    "rail": "python -m pytest tests/test_door_false_warnings.py -q -p no:cacheprovider -k \"test_A_SETTING_THE_PROGRAM\"",
    "expectRed": "test_A_SETTING_THE_PROGRAM"
   },

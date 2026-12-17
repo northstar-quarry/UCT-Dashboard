@@ -63,13 +63,22 @@ describe('identity: one id is one drawing', () => {
 })
 
 describe('no look-ahead', () => {
-  it('⛔ a drawing placed after the bar being computed is refused by name', () => {
-    const e = refusedAs("indicator({ outputs: { c: {} }, compute(bar) { bar.line('p', bar.index, 1, bar.index + 1, 1); return { c: 1 } } })")
+  // (2026-12-16) a drawing may be PLACED ahead, up to the bound (`drawingBounds.json` maxFutureBars): nothing is read there
+  it('⭐ a drawing placed ahead of the bar is kept, the space right of the last bar included', () => {
+    const r = run("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) { bar.line('p', bar.index, 1, bar.index + 10, 2); bar.box('b', bar.index + 2, 3, bar.index + 40, 1); bar.label('t', bar.index + 5, 2, 'target') } return { c: 1 } } })")
+    const by = Object.fromEntries(r.drawings.map((d) => [d.id, d.props]))
+    expect(by.p).toMatchObject({ x1: BARS.length - 1, x2: BARS.length + 9 })
+    expect(by.b).toMatchObject({ left: BARS.length + 1, right: BARS.length + 39 })
+    expect(by.t.x).toBe(BARS.length + 4)
+  })
+  it('⛔ past the bound it is refused by name', () => {
+    const e = refusedAs("indicator({ outputs: { c: {} }, compute(bar) { bar.line('p', bar.index, 1, bar.index + 501, 1); return { c: 1 } } })")
     expect(e.code).toBe('script:object-future')
     expect(e.message).toContain('after the bar being computed')
+    expect(e.message).toContain('500 bars')
   })
   it('⛔ and stays refused when the script catches the error', () => {
-    const e = refusedAs("indicator({ outputs: { c: {} }, compute(bar) { try { bar.box('b', 0, 1, bar.index + 3, 2) } catch (x) {} return { c: 1 } } })")
+    const e = refusedAs("indicator({ outputs: { c: {} }, compute(bar) { try { bar.box('b', 0, 1, bar.index + 600, 2) } catch (x) {} return { c: 1 } } })")
     expect(e.code).toBe('script:object-future')
   })
   it('a box may extend right on screen (no future bar is read)', () => {
@@ -98,7 +107,7 @@ describe('caps, refused by name', () => {
     expect(e.code).toBe('script:table-cells-cap')
     const t = refusedAs(`indicator({ outputs: { c: {} }, compute(bar) { bar.label('x', bar.index, 1, 'y'.repeat(${BOUNDS.maxTextChars + 1})); return { c: 1 } } })`)
     expect(t.code).toBe('script:object')
-    expect(DRAWING_CAPS).toEqual({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars })
+    expect(DRAWING_CAPS).toEqual({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars, maxFutureBars: BOUNDS.maxFutureBars })
   })
   it('a colour that is not hex, and an object returned without barColor, are refused by name', () => {
     expect(refusedAs("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'red' } } })").code).toBe('script:colour')

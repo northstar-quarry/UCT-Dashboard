@@ -241,6 +241,11 @@ whenever if is are be over under above below than into one all some any new same
 _STYLE_WORDS = re.compile(r"\b(?:thick\w*|thin\w*|bold\w*|wid(?:e|er|th)\w*|bigg?\w*|small\w*|larg\w*|dash\w*|dott\w*|solid|"
                           r"bright\w*|dark\w*|light\w*|faint\w*|transparen\w*|colou?r\w*|red|green|blue|orange|yellow|purple|"
                           r"grey|gray|white|black|teal|style\w*|font\w*|size\w*)\b", re.I)
+#: ⭐⭐ (2026-12-16, capability J017: "Not added yet: strongest first" under a table the build does rank strongest first)
+#: a part that says an ORDER is how the rows are arranged, never a thing the program names: never judged against its words
+_ORDER_WORDS = re.compile(r"\b(?:strong|weak|high|low|larg|small|bigg|new|old|earl|lat|great|few)est\b.{0,30}\b(?:first|last|"
+                          r"(?:at|on|to)\s+(?:the\s+)?(?:top|bottom))\b|\b(?:best|worst|most|least)\b.{0,30}\b(?:first|last)\b|"
+                          r"\b(?:ascending|descending|sorted|in\s+(?:that\s+)?order|(?:top|bottom)\s+to\s+(?:top|bottom))\b", re.I)
 #: the parts a line names before it says how many more (the press carries every one)
 UNBUILT_MAX = 6
 
@@ -264,7 +269,7 @@ def unbuilt_parts(asked: Any, source: Any) -> List[str]:
             # ⭐⭐ (2026-12-13, multi_part-D003: "L4 thicker" named missing over a script that draws L4 at width 3) a part
             # that asks for a LOOK, or names anything short the program also names (`L4`, `ATR`, `20`), cannot be read off
             # the program's words: it is never named. Unsure is silent.
-            if _STYLE_WORDS.search(text) or any(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", code)
+            if _STYLE_WORDS.search(text) or _ORDER_WORDS.search(text) or any(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", code)
                                                 for t in re.findall(r"[a-z0-9%]{2,}", text.lower()) if t not in _PART_STOP):
                 continue
             if text and text.lower() not in {o.lower() for o in out}:

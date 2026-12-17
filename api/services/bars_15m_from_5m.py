@@ -20,7 +20,10 @@ the volume past the settle's own floor; a stored price inside the tick is KEPT, 
 bars-api holds a row for, is re-derived from the 15m it holds as they will stand (the settle's own derivation,
 `_resample_derived`, over the stored 15m: an extended hour often holds fewer than four).
 A bucket the spike repair changed (it, or a shorter bar inside it) is left as it is (`spike_repaired`); a bucket with a
-5m missing is left (`incomplete`: the longer bar may be the missing 5m's). Nothing is inserted, nothing deleted.
+5m missing is left (`incomplete`: the longer bar may be the missing 5m's). (2026-12-15) The same 5m -> 15m rule as
+BARS_DERIVE_FROM_BASE, so the same base guard (`bars_fetch._derive_guard`): an extended-hours bucket never takes an
+isolated stray print of its base (`spike_base`: AAON 15m 2026-05-07 07:15 ET, high 120 -> 143 from one 5m), and a thin
+one is never WIDENED by it (`thin_widen`); a narrowing stays this pass's own (the AZO 19:00 late close print). Nothing is inserted, nothing deleted.
 THE WRITE: compare-and-set (`bars_vendor_check._swap`: only where the row is still exactly what was read; history_rev
 moves, so a browser holding the bar replaces it), each row logged (old and new) to `<DATA_DIR>/bars_15m_from_5m_log.jsonl`
 BEFORE it is written. `undo` puts back, once, every logged row still exactly as written. At most MAX_ROWS a night.
@@ -50,7 +53,7 @@ LOG_BARS = 80
 DERIVED = ("30", "60")
 _FILE, _LOG_FILE = "bars_15m_from_5m.json", "bars_15m_from_5m_log.jsonl"
 _COUNTS = ("tickers", "changed_tickers", "bars", "rows_15", "rows_derived", "written", "incomplete", "basis",
-           "spike_repaired", "failed")
+           "spike_repaired", "spike_base", "thin_widen", "failed")
 _state: dict = {"night": None, "ended": None, **{k: 0 for k in _COUNTS}}
 
 
@@ -121,12 +124,14 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
     """({tf: [(start, the stored (o, h, l, c, v), the rebuilt (o, h, l, c, v))]}, counts) of one session [lo, hi).
     READ ONLY (SQL of its own, never the store's read door: what it writes is what it compared)."""
     from api.services import bars_fetch, bars_live_store as bls, settle_share, spike_share
-    counts = {"incomplete": 0, "basis": 0, "spike_repaired": 0}
+    counts = {"incomplete": 0, "basis": 0, "spike_repaired": 0, "spike_base": 0, "thin_widen": 0}
     five = bls._stored_rows(sym, "5", lo, hi)
     held15 = bls._stored_rows(sym, "15", lo, hi)
     out: Dict[str, List[tuple]] = {}
     if not five or not held15:
         return out, counts
+    near5 = {t: _bar(p) for t, p in five.items() if _valid(p)}
+    keys5 = sorted(near5)
     new15: Dict[int, dict] = {}
     for t, r in sorted(held15.items()):
         if not _valid(r) or t % 900:
@@ -145,12 +150,17 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
         if settle_share._spike_repaired(sym, "15", t):
             counts["spike_repaired"] += 1        # the spike repair's own high / low stay
             continue
+        b = bars_fetch._derive_guard("15", t, b, r, bars_fetch._derive_near(keys5, near5, t, t + 900), counts,
+                                     narrow=False)   # never a stray print of the base (the rule's guard)
+        if b is None or not _differs(b, r):
+            continue
         new15[t] = b
         out.setdefault("15", []).append((t, tuple(r[1:6]), _five(b)))
     if not new15:
         return out, counts
     after15 = {t: _bar(r) for t, r in held15.items() if _valid(r)}
     after15.update(new15)
+    keys15 = sorted(after15)
     for tf in DERIVED:
         buckets = sorted({_bucket(tf, t) for t in new15})
         held = bls._stored_rows(sym, tf, min(buckets), max(buckets) + 1)
@@ -164,7 +174,12 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
             if settle_share._spike_repaired(sym, tf, b0):
                 counts["spike_repaired"] += 1
                 continue
-            out.setdefault(tf, []).append((b0, tuple(r[1:6]), _five(_keep_precise(made[0], r))))
+            g = bars_fetch._derive_guard(tf, b0, _keep_precise(made[0], r), r,
+                                         bars_fetch._derive_near(keys15, after15, b0, bars_fetch._bucket_end(
+                                             tf, b0, int(tf) * 60)), counts, narrow=False)
+            if g is None or not _differs(g, r):
+                continue
+            out.setdefault(tf, []).append((b0, tuple(r[1:6]), _five(g)))
     return out, counts
 
 

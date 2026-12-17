@@ -18,10 +18,28 @@ import { createHistorySource, periodsFor, seriesFor } from '../historyLake/sourc
 import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
 import { etMidnightEpoch } from '../historyLake/adjust'
+import { serverPrice, serverVolume } from '../deviceStore/price'
 
 // (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HISTORY_LAKE_KEY, historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
 import { historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
+
+/**
+ * ⛔ A LAKE BAR ENTERS THE STORE AT THE SERVER'S GRAIN (2026-12-17). The lake is the vendor's minute files aggregated at
+ * 1e-6 and split-adjusted on the device (historyLake/adjust.js: raw / f), so its rows carried prices past 4 decimals and
+ * fractional volumes (SOAR 60m 0.211623 / 133293.12, IBIO 0.80285 / 145776.973216, VEEAW 0.034854, TVIVW 0.267449)
+ * where /api/bars serves the same bar at the store's grain (0.2116, 0.0349, 0.2674): the 2026-12-16 16:31Z sweep drew
+ * them as "candles differ" (TVIVW, ECXWW, XSLLW, BRRWW) and repainted lake-first charts when the answer landed. Every
+ * other device source already takes the server's grain at its boundary (deviceStore/live.js, barStore/minuteFeed.js):
+ * the lake's rows take it here, through the same mirror of bars_fetch._px / _safe_volume (deviceStore/price.js). The
+ * columns themselves stay the Python reference's (historyLake/source.test.js pins them to factors.py).
+ */
+export function lakeBar(cols, i) {
+  return {
+    t: cols.t[i], o: serverPrice(cols.o[i]), h: serverPrice(cols.h[i]), l: serverPrice(cols.l[i]), c: serverPrice(cols.c[i]),
+    v: serverVolume(cols.v[i]),
+  }
+}
 
 /** The history feed the APP's store is built with (index.js getBarStore): a feed unless this browser
  *  says '0' (or, in the test runner, unless a suite says '1'); null otherwise. */
@@ -142,14 +160,14 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     if (!pick.some((e) => e.first < beforeT)) return { bars: [], exhausted: true, complete: periodsAll(index, ls.series) > 0 }
     const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to: beforeT, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
     if (!got || !got.t.length) return { bars: [], exhausted: true }
-    const { t, o, h, l, c, v } = got
+    const { t } = got
     // the last index with t <= beforeT, and the first of the newest `want` strictly older
     let end = t.length
     while (end > 0 && t[end - 1] > beforeT) end--
     const seam = end > 0 && t[end - 1] === beforeT ? 1 : 0
     const start = Math.max(0, end - seam - want)
     const rows = []
-    for (let i = start; i < end; i++) rows.push({ t: t[i], o: o[i], h: h[i], l: l[i], c: c[i], v: v[i] })
+    for (let i = start; i < end; i++) rows.push(lakeBar(got, i))
     // `complete` against the index as it is NOW (loadBars re-reads it when a piece was stale): no older piece than the
     // first one asked, and every row of the load kept
     let reachedOldest = false
@@ -202,8 +220,15 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
     // AND its stamp together, and through - asOf alone would never see it
-    const splitsStale = Number.isFinite(asOf) && Math.max(through, now() / 1000) - asOf > LAKE_SPLITS_STALE_DAYS * 86400
-    const out = { bars, through, splitsStale }
+    // ⭐ (2026-12-15) ...AND THE TWO ARE NAMED APART. `splitsStale`: the table lags the lake's OWN newest bar (a split the
+    // lake's rows already show may be missing from it): no window, whatever else agrees. `publishStopped`: the table is
+    // current for every bar the lake holds, but nothing was published for days (the cloud refresh failing on R2 403 since
+    // 2026-12-09 refused EVERY date window, 243 of 243 in the 12-14/12-15 sweeps). The only split it can miss is one AFTER
+    // the lake's newest bar, which moves the present key's bars of that newest session by its ratio: the caller takes such
+    // a window only where that comparison was actually made (network `_windowSeamOk`: shared bars, a server answer).
+    const lag = (x) => Number.isFinite(asOf) && x - asOf > LAKE_SPLITS_STALE_DAYS * 86400
+    const splitsStale = lag(through)
+    const out = { bars, through, splitsStale, ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {
       let t = null
@@ -226,7 +251,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const got = await source.loadBars(ls.sym, ls.tf, { from, to: through, extended: ls.extended, signal, ...use })
     if (!got || !got.t.length) return null
     const out = []
-    for (let k = 0; k < got.t.length; k++) out.push({ t: got.t[k], o: got.o[k], h: got.h[k], l: got.l[k], c: got.c[k], v: got.v[k] })
+    for (let k = 0; k < got.t.length; k++) out.push(lakeBar(got, k))
     return out
   }
 
@@ -246,11 +271,11 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
       if (signal?.aborted) throw signal.reason ?? new DOMException('The load was aborted', 'AbortError')
       if (!got || !got.t.length) break
-      const { t, o, h, l, c, v } = got
+      const { t } = got
       const more = []
       for (let k = 0; k < t.length; k++) {
         if (t[k] > to) break
-        const b = { t: t[k], o: o[k], h: h[k], l: l[k], c: c[k], v: v[k] }
+        const b = lakeBar(got, k)
         if (ok(b)) more.push(b)
       }
       rows = more.concat(rows)

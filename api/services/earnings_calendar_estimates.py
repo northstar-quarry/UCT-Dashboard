@@ -121,6 +121,60 @@ def _week(start: date, fetch, sleep):
     return out
 
 
+ASK_MAX = 150                          # companies asked one by one a night (Finnhub's free plan: 60 a minute)
+ASK_AGAIN_DAYS = 7                     # a company asked and not answered is asked again a week on
+_ASKED = "earnings_calendar_asked"     # symbol -> the day it was last asked on its own
+
+
+def _ask_one(sym: str, today: date):
+    from api.services.finnhub_client import fh_get
+    return fh_get("/calendar/earnings", {"from": today.isoformat(),
+                                         "to": (today + timedelta(days=7 * WEEKS)).isoformat(), "symbol": sym}, timeout=15)
+
+
+def ask_each(symbols, today: date | None = None, ask=_ask_one, sleep=time.sleep) -> dict:
+    """Each company with no estimate shown and no report held, asked of Finnhub on its own, at most
+    ASK_MAX a night and each once a week. The week's calendar does not carry every company Finnhub
+    knows: asked alone, ARGX is ARGX.BR (2027-02-25, $7.54) though no week's answer held it
+    (2026-12-16, three nights with no consensus). A row under another listing keeps it (`listing`)."""
+    today = today or datetime.now(_ET).date()
+    asked, kept = 0, 0
+    again = (today - timedelta(days=ASK_AGAIN_DAYS)).isoformat()
+    for sym in symbols:
+        if asked >= ASK_MAX:
+            break
+        if next_report(sym, today):
+            continue
+        last = snap_store.get(_ASKED, sym)
+        if last and str(last[0]) > again:
+            continue
+        if asked:
+            sleep(PAUSE_S)
+        asked += 1
+        snap_store.put(_ASKED, sym, today.isoformat(), KEEP_DAYS * 86400)
+        try:
+            data = ask(sym, today)
+        except Exception as e:  # noqa: BLE001 -- one company never stops the others
+            _log.debug("calendar ask %s failed: %s", sym, e)
+            continue
+        rows = data.get("earningsCalendar") if isinstance(data, dict) else None
+        best = None
+        for r in rows or []:
+            raw = str(r.get("symbol") or "").strip().upper()
+            d = str(r.get("date") or "")[:10]
+            eps, rev = _num(r.get("epsEstimate")), _num(r.get("revenueEstimate"))
+            if raw.partition(".")[0] != sym.partition("-")[0] or len(d) < 10 or d < today.isoformat() \
+                    or (eps is None and rev is None):
+                continue
+            if best is None or d < best["date"]:
+                best = {"date": d, "eps": eps, "rev": rev, "year": r.get("year"), "quarter": r.get("quarter"),
+                        **({"listing": raw} if raw.replace(".", "-") != sym else {})}
+        if best:
+            snap_store.put(_KIND, sym, best, KEEP_DAYS * 86400)
+            kept += 1
+    return {"asked": asked, "kept": kept}
+
+
 def next_report(sym: str, today: date | None = None) -> dict | None:
     """The company's next report with its consensus, while it is still ahead; None otherwise."""
     held = snap_store.get(_KIND, (sym or "").strip().upper())

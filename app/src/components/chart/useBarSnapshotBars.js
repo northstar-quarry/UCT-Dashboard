@@ -170,6 +170,14 @@ export function chartKeyFor({ sym, resolvedTf, showExtended, replayCutoff, hasOv
   return viewKeyFor(sym, resolvedTf, { showExtended: !!showExtended, window: Number.isFinite(to) ? { to } : vw })
 }
 
+/** (2026-12-15, the date jump's hold) Are `prev` and `key` one series at two dates: the same key but for its `@to=` window
+ *  (a window and the present, or two windows)? */
+export function sameSeriesOtherDate(prev, key) {
+  if (typeof prev !== 'string' || typeof key !== 'string' || prev === key) return false
+  const base = (k) => { const at = k.indexOf('@to='); return at > 0 ? k.slice(0, at) : k }
+  return base(prev) === base(key) && (prev.includes('@to=') || key.includes('@to='))
+}
+
 // (the window an intraday chart reads at a past date: chart/viewWindow.js, one rule for every reader)
 export { viewWindowOfDate } from './viewWindow'
 
@@ -615,6 +623,9 @@ export function useBarSnapshotBars({
   // paints. A key the lake does not carry, or one already deep, never waits.
   const _lakeSwitchRef = useRef({ key: null, t0: 0 })
   const _emptySwitchRef = useRef({ key: null, t0: 0, done: false })   // (below) the daily-to-intraday empty hold
+  // (the key this chart last handed rows of: written after the commit, at `_paintedKey` below; read by the first-paint
+  // rules and the date jump's hold)
+  const _paintedKeyRef = useRef(null)
   if (!_isTfSwitch) {
     // a later switch to the same key is a new switch with its own bound (review of #1795)
     if (_lakeSwitchRef.current.key !== null) _lakeSwitchRef.current = { key: null, t0: 0, done: false }
@@ -660,7 +671,17 @@ export function useBarSnapshotBars({
   // handed the chart nothing and updateChart's empty arm cleared every series. While the new key has no rows the frame on
   // screen (the same symbol at another timeframe, `_shownTfRef`) stays, for TF_SWITCH_EMPTY_HOLD_MS at most (the symbol
   // hand-off's HANDOFF_HANG_MS); after it the chart's own loading state shows, as before.
-  if (!_fromOtherTf) {
+  // ⛔⛔ (2026-12-15, the live sweep: ENOV 5m, Go to 2018-08-03 BLANKED the pane and never painted) ...AND A DATE JUMP: the same
+  // symbol and timeframe on screen, the key it reads moved to another date (`@to=`: Go to date, a year, Latest). ENOV took
+  // its name in 2022, so its 5m window at 2018 is one the server answers 503 `warming` (Retry-After 3) until it settles the
+  // window empty, 20 s and more later; the jump handed the chart no rows, and updateChart's empty arm cleared the frame at
+  // once. A window still loading or warming keeps the frame on screen under the same bound (its loop asks again, no
+  // sooner than the server's Retry-After: network `_nextDelay`); its rows paint the moment they land, a settled answer (no
+  // data, an answered empty window) releases at once, and past the bound the chart's own loading / warming state shows.
+  const _dateFlip = !_fromOtherTf && !_hasOverride && !replayCutoff && !!key && !!_shown && _shown.sym === sym
+    && String(_shown.tf) === String(resolvedTf) && sameSeriesOtherDate(_paintedKeyRef.current, key)
+  const _holdFrom = _fromOtherTf || _dateFlip
+  if (!_holdFrom) {
     if (_emptySwitchRef.current.key !== null) _emptySwitchRef.current = { key: null, t0: 0, done: false }
   } else if (_emptySwitchRef.current.key !== key) {
     // ⭐ (cloud A/B 46156420212, COV-tf-date: four presses 4.8 s apart onto empty past-date windows kept the old D frame
@@ -815,7 +836,6 @@ export function useBarSnapshotBars({
   const _shortArmed = !!key && _shortPressRef.current?.key === key
   // ⛔ (re-review of #3381, b) ...AND ANY FIRST PAINT of a D/W/M key (a symbol switch, a mount), not only a timeframe press:
   // short of the view while its deep history is unavailable (failed, shed, partial), it is never a silent short chart
-  const _paintedKeyRef = useRef(null)
   const _firstDated = !!key && isDateTf(resolvedTf) && !_isCustomTf && !_hasOverride && !replayCutoff
     && Array.isArray(chosen) && chosen === all && chosen.length > 0 && _paintedKeyRef.current !== key
   // (review of #3391, b) ...and an INTRADAY key's first paint (native, or custom on its base key): its lake depth decides
@@ -867,7 +887,7 @@ export function useBarSnapshotBars({
   // on D / W / M, and only on the rows the chart draws (`wholeFromListing` reads their first bar).
   const _listingWhole = wholeFromListing(chosen, resolvedTf, _listingInfo)
   const _viewShort = _pressShort && _deepDue && chosen.length < _viewNeedRows && !_listingWhole
-  const _emptyHold = _fromOtherTf && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
+  const _emptyHold = _holdFrom && _emptySwitchRef.current.key === key && !_emptySwitchRef.current.done
     && (!(Array.isArray(chosen) && chosen.length > 0) || _behindForming || _viewShort) && !_settledEmpty
   // (review of #3457) a press holding on a KEPT copy (answered, behind the clock) asks its tail NOW: a key a dwell or a
   // linked chart keeps alive already has its record, so this chart's subscribe schedules nothing, and its next poll may

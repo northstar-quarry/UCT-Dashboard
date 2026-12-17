@@ -1,0 +1,253 @@
+"""(2026-12-16, prompt diet) The JavaScript lane's niche build rules reach only the asks that name them.
+
+Every rule added to the writer's text cost quality on every idea, so the rules about one indicator or one kind of build
+are gated by the conversation's own words (`door_build_rules.JS_GATES`). What these tests hold:
+  * nothing is lost: every rule the lane read before is core, gated or (by name) retired;
+  * a missed trigger cannot happen silently for a caller that names nothing: None opens every gate;
+  * the gates read the member's words and the program, never UCT's own notes or the retrieved programs;
+  * `DOOR_RULE_GATE=off` is the text as it was.
+"""
+import pytest
+
+from api.services import door_build_rules as rules
+from api.services import script_js_conversation as js
+
+
+def _lines(text):
+    return {ln[2:] for ln in text.split("\n") if ln.startswith("- ")}
+
+
+def test_every_rule_is_core_gated_or_retired(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    before = _lines(rules.text("js"))
+    core, gated = _lines(rules.js_core_text()), _lines(rules.js_gated_text(None))
+    assert core | gated | set(rules.JS_RETIRED) == before
+    assert not core & gated and not (core | gated) & set(rules.JS_RETIRED)
+    assert len(gated) == len(rules.JS_GATES) >= 20
+
+
+def test_the_gate_off_is_the_text_as_it_was(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "off")
+    blocks = js.system_blocks("a klinger oscillator with a trailing stop")
+    assert len(blocks) == 1 and rules.text("js") in blocks[0]["text"]
+
+
+def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks("plot a 20 ema")
+    assert len(blocks) == 1 and blocks[0].get("cache_control")
+    assert rules.PARABOLIC_SAR_RULE not in blocks[0]["text"] and rules.SEQUENCE_RULE not in blocks[0]["text"]
+    assert rules.EDIT_SCOPE_RULE in blocks[0]["text"]
+
+
+@pytest.mark.parametrize("named, rule", [
+    ("Klinger volume oscillator with its signal", "KLINGER_RULE"),
+    ("mark the low of day on a 5 minute chart", "SESSION_SETTING_RULE"),
+    ("first an oversold reading, then a reclaim of the 21 ema", "SEQUENCE_RULE"),
+    ("a table of the win rate after each signal", "MARKS_AND_STATS_RULE"),
+    ("draw supply and demand zones", "ZONE_BASE_RULE"),
+    ("// standard error bands\nconst k = 2", "STANDARD_ERROR_RULE"),          # an edit: the program names it
+])
+def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks(named)
+    assert len(blocks) == 2 and "cache_control" not in blocks[1]
+    assert getattr(rules, rule) in blocks[1]["text"] and getattr(rules, rule) not in blocks[0]["text"]
+    assert blocks[0]["text"] == js.system_blocks("plot a 20 ema")[0]["text"]      # the cached block never moves
+
+
+def test_nothing_named_opens_every_gate(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    blocks = js.system_blocks(None)
+    assert len(blocks) == 2 and all(r in blocks[1]["text"] for r, _ in rules.JS_GATES)
+
+
+def test_the_gates_read_the_conversation_and_not_ucts_own_notes():
+    named = js.named_text("plot a 20 ema", turns=[{"role": "member", "text": "make it an ichimoku cloud"}],
+                          prior={"name": "Trail", "source": "bar.ta.sar(0.02, 0.02, 0.2)"},
+                          refused={"errors": ["klinger is not defined"], "source": "x"})
+    assert all(w in named for w in ("20 ema", "ichimoku", "bar.ta.sar", "klinger"))
+    assert js.named_text("recreate this", picture={"data": "..."}) is None       # a picture can show anything
+    js._messages("plot a 20 ema", None, None)
+    assert js._NAMED.get() == js.named_text("plot a 20 ema")
+    assert len(js.system_blocks(js._NAMED.get())) == 1                           # the examples' words open no gate
+
+
+# ── (2026-12-16) tools on demand: a specialised helper is told only to the ask that names it ─────────────────────────
+PLAIN = "plot a 20 ema"
+
+
+def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    doc = js._helper_doc()
+    table = js.helper_table()
+    assert len(doc["gated"]) >= 10
+    for key in doc["gated"]:
+        assert f"`{key}(" not in table and f"`bar.{key}(" not in table, key
+    assert js.gated_tools(PLAIN) == [] and len(js.system_blocks(PLAIN)) == 1
+    assert js.gated_tools(None) == []                                           # a tool is an offer: nothing named, none
+
+
+@pytest.mark.parametrize("ask, key, shown", [
+    ("backtest buying rsi dips with a stop and a target", "trade.enter", "bar.trade.enter("),
+    ("mark breaks of structure and fair value gaps", "structure", "bar.ta.structure("),
+    ("mark breaks of structure and fair value gaps", "fvg", "fvg("),
+    ("draw supply and demand zones as boxes", "orderBlocks", "orderBlocks("),
+    ("bullish and bearish order blocks", "orderBlocks", "orderBlocks("),
+    ("what happens 5 days later, show the hit rate", "eventStats", "eventStats("),
+    ("a regression channel, shade between the two lines", "linefill", "bar.linefill("),
+    ("a polyline through the swing points", "polyline", "bar.polyline("),
+    ("z-score of the close over 50 bars", "zscore", "zscore("),
+    ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
+    ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
+    ("mark double tops and head and shoulders when they confirm", "chartPatterns", "chartPatterns("),
+    ("connect the last two pivot highs and the last two pivot lows with trend lines", "swings", "swings("),
+    ("show ascending triangles and falling wedges with the breakout marked", "chartPatterns", "chartPatterns("),
+])
+def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert key in js.gated_tools(ask)
+    said = js._messages(ask, None, None)[0]["content"]
+    assert js.TOOLS_HEAD in said and shown in said and said.count("```js") <= 1  # one program at most
+    assert js.system_blocks(js._NAMED.get())[0]["text"] == js.system_blocks(PLAIN)[0]["text"]   # the cached text is the plain ask's
+    assert all(js.TOOLS_HEAD not in b["text"] for b in js.system_blocks(js._NAMED.get()))
+    from api.services import js_examples
+    assert js_examples.facts(ask) == "" or js_examples.facts(ask) not in said    # never beside the hand-written programs
+
+
+def test_a_plain_ask_is_told_what_it_was_told_before():
+    from api.services import js_examples
+    said = js._messages(PLAIN, None, None)[0]["content"]
+    assert js.TOOLS_HEAD not in said and js_examples.facts(PLAIN) in said
+
+
+def test_a_helper_stands_in_for_its_hand_written_recipe(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    for ask, rule, helper in (("parabolic sar dots", rules.PARABOLIC_SAR_RULE, "sar("), ("an ichimoku cloud", rules.ICHIMOKU_RULE, "ichimoku(")):
+        said = js._messages(ask, None, None)[0]["content"]
+        assert helper in said and all(rule not in b["text"] for b in js.system_blocks(js._NAMED.get()))
+        monkeypatch.setenv(js.TOOL_GATE_ENV, "off")                              # the tool withheld: the recipe is back
+        said = js._messages(ask, None, None)[0]["content"]
+        assert js.TOOLS_HEAD not in said and rule in js.system_blocks(js._NAMED.get())[1]["text"]
+        monkeypatch.delenv(js.TOOL_GATE_ENV)
+
+
+def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
+    import json
+    import re
+    from api.services import js_examples
+    doc = js._helper_doc()
+    keys = {k for k, _ in js._helper_rows(doc)}
+    progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
+    for key, gate in doc["gated"].items():
+        # (2026-12-16) a `guide` names no helper of its own: it is the worked way to combine ones every ask already has
+        # (a ranked table is bar.symbol + bar.table), so it must NOT share a helper's key (that would gate the helper)
+        assert (key not in keys and gate.get("example") and gate.get("say")) if gate.get("guide") else key in keys, key
+        re.compile(gate["when"])
+        if gate.get("replaces"):
+            assert isinstance(getattr(rules, gate["replaces"]), str)
+        if gate.get("example"):
+            assert gate["example"] in progs, key
+
+
+@pytest.mark.parametrize("ask", [
+    "plot how far the close is below its highest close ever, the drawdown, in a pane",       # no backtest in it
+    "mark days that make a higher high and a lower low than the day before",                 # a bar pattern, no swing
+    "colour the bar when today's low is a lower low than yesterday's",
+])
+def test_a_word_shared_with_a_tool_does_not_name_it(ask):
+    """(2026-12-16, first 100-idea run of the gate) 'drawdown' offered the backtest tool and 'higher high' the swing
+    helper, in place of the retrieved programs, to asks that were neither."""
+    assert js.gated_tools(ask) == []
+
+
+@pytest.mark.parametrize("long, kept", [
+    ("Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+     "Smart money concepts: bullish break of structure / change of character"),
+    ("Up day vs down day: teal when the close is above the previous close, red when below it",
+     "Up day vs down day: teal when the close is above the previous close"),
+    ("Institutional ownership as a share of the float with its quarter-over-quarter change drawn underneath it",
+     "Institutional ownership as a share of the float with its quarter-over-quarter"),
+])
+def test_a_choice_too_long_ends_on_a_whole_clause_or_word(long, kept):
+    out = js.fit_choice(long)
+    assert out == kept and len(out) <= js.dconv.CHOICE_MAX_CHARS
+
+
+def test_a_choice_that_fits_is_left_alone_and_one_word_is_still_bounded():
+    assert js.fit_choice("  Anchored VWAP from the 52-week low,  plus a 21-day EMA ") == "Anchored VWAP from the 52-week low, plus a 21-day EMA"
+    assert len(js.fit_choice("x" * 200)) == js.dconv.CHOICE_MAX_CHARS
+
+
+def test_the_question_a_member_sees_carries_no_cut_word():
+    answer = {"questions": [{"id": "which", "text": "Which reading should I draw?", "choices": [
+        "Smart money concepts: bullish break of structure / change of character (5-bar swings), marked on the candles",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]}]}
+    out = js.clarify_answer(answer, "Which one?", "c", 0)
+    assert out is not None
+    assert out["envelope"]["questions"][0]["choices"] == [
+        "Smart money concepts: bullish break of structure / change of character",
+        "Accumulation days: an up close on volume at least 1.5x its 50-day average"]
+
+
+def test_an_emptiness_guard_beside_a_removal_is_not_a_cap_of_zero_drawings():
+    """(2026-12-16, capability K022) `while (lb.length > keep - 1 && lb.length > 0) bar.remove(lb.shift())`: the reply was
+    given "It keeps only the newest 0 drawings on the chart"."""
+    src = ("indicator({ inputs: { keep: { type: 'int', default: 50 } }, outputs: {}, compute(bar) { const I = bar.input, st = bar.state\n"
+           "  while (st.lb.length > I.keep - 1 && st.lb.length > 0) bar.remove(st.lb.shift())\n  return {} } })")
+    assert js.drawing_cap_of(src) is None
+    assert js.with_drawing_cap_note("Fifty swings.", src) == "Fifty swings."
+    capped = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.labels.length > 30) bar.remove(s.labels.shift()); return {} } })"
+    assert js.drawing_cap_of(capped) == (30, "labels")                    # control: a real cap is still read
+
+
+@pytest.mark.parametrize("ask,told", [
+    ("Keltner channel with ATR bands", False), ("donchian channels 20", False),
+    ("a regression channel with a fill", True), ("keltner channel and a trend line", True)])
+def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told):
+    """(2026-12-16) "keltner channel" is no line fill. Said with an `unless` field, never a lookbehind: this JSON ships in
+    the app bundle, where a string-built lookbehind is pinned (`agentNoLookbehindStrings.test.js`)."""
+    assert ("linefill" in js.gated_tools(ask)) is told
+    assert not any("(?<" in str(g.get("when")) + str(g.get("unless") or "") for g in js._helper_doc()["gated"].values())
+
+
+@pytest.mark.parametrize("ask", [
+    "connect the last two pivot highs and lows with trend lines and fill between them like a wedge",   # a drawing, no detection
+    "a triangle marker under every bar that closes above its 20-day high",
+    "candlestick patterns: mark hammers and engulfing candles",
+])
+def test_a_shape_word_alone_does_not_name_the_chart_pattern_helper(ask):
+    """(2026-12-16) 'wedge' and 'triangle' are also a way to draw and a marker's shape, and 'pattern' is a candle's."""
+    assert "chartPatterns" not in js.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", [
+    "daily pivot points with R1 R2 S1 S2 as lines",
+    "camarilla pivots for the session",
+])
+def test_floor_trader_pivots_are_not_swing_pivots(ask):
+    """(2026-12-16, capability K021: a hand-written pivot scan passed the wrong sign and drew the lower line through the
+    highs) 'pivot highs / lows' now name the swing helper; the price levels called pivot points are another tool."""
+    assert "swings" not in js.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", [
+    "rank the sector ETFs XLK XLF XLE by 3-month return in a table",
+    "a table of AAPL, MSFT, NVDA and GOOGL sorted by performance this year",
+    "which of these tickers is strongest: AMD, NVDA, AVGO",
+])
+def test_a_ranked_table_over_symbols_brings_its_worked_example(ask):
+    """(2026-12-16, roadmap phase 3 item 7) reading several symbols and ranking them had no worked example: the one
+    way that works (read every symbol on every bar, sort on the last) rides with the ask."""
+    assert "rank" in js.gated_tools(ask)
+    text, _ = js.gated_tools_text(ask)
+    assert "bar.symbol(s, 'close')" in text and "symbols: [" in text
+
+
+@pytest.mark.parametrize("ask", [
+    "plot the RS rank of this stock in a pane",
+    "IV rank and percentile rank of the close over 252 bars",
+    "a 20-day moving average",
+])
+def test_a_rank_of_one_series_is_not_a_ranked_table(ask):
+    assert "rank" not in js.gated_tools(ask)

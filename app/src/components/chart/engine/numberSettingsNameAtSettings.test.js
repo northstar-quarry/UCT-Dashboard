@@ -1,0 +1,36 @@
+// ⭐⭐ (2026-12-16) A JAVASCRIPT INDICATOR'S NAME FOLLOWS ITS SETTINGS: "10-bar hold" read 10 after the hold was set to 15.
+import { describe, it, expect } from 'vitest'
+import { nameAtSettings } from './numberSettings.js'
+import { chipLabel } from './readout'
+
+const def = (inputs, kind = 'script') => ({ id: 'u_x', compute: { kind }, meta: { name: 'Breakout 20 with a 10-bar hold', shortName: 'Breakout 20' },
+  inputs, plots: [{ key: 'v', label: 'v', style: 'line', legend: {} }] })
+const TWO = [{ key: 'len', type: 'int', default: 20 }, { key: 'hold', type: 'int', default: 10 }]
+
+describe('a script indicator\'s name is written at this instance\'s settings', () => {
+  it('THE CASE: a changed setting changes its number in the name, and only its own', () => {
+    expect(nameAtSettings('Breakout 20 with a 10-bar hold', def(TWO), { len: 55 })).toBe('Breakout 55 with a 10-bar hold')
+    expect(nameAtSettings('Breakout 20 with a 10-bar hold', def(TWO), { len: 55, hold: 15 })).toBe('Breakout 55 with a 15-bar hold')
+    expect(nameAtSettings('ATR 1.5x stop', def([{ key: 'm', type: 'float', default: 1.5 }]), { m: 2 })).toBe('ATR 2x stop')
+  })
+  it('CONTROL: nothing changed, no number of a setting, or not a script: the name as written', () => {
+    expect(nameAtSettings('Breakout 20 with a 10-bar hold', def(TWO), {})).toBe('Breakout 20 with a 10-bar hold')
+    expect(nameAtSettings('Breakout 20 with a 10-bar hold', def(TWO), { len: 20, hold: 10 })).toBe('Breakout 20 with a 10-bar hold')
+    expect(nameAtSettings('52-week high', def(TWO), { len: 55 })).toBe('52-week high')
+    expect(nameAtSettings('Breakout 20', def(TWO, 'formula'), { len: 55 })).toBe('Breakout 20')
+    expect(nameAtSettings('Breakout 20.5 and 120', def(TWO), { len: 55 })).toBe('Breakout 20.5 and 120')   // a longer number is another number
+  })
+  it('two settings that started the same and now differ leave the name alone', () => {
+    const same = [{ key: 'a', type: 'int', default: 20 }, { key: 'b', type: 'int', default: 20 }]
+    expect(nameAtSettings('Channel 20', def(same), { a: 30 })).toBe('Channel 20')
+    expect(nameAtSettings('Channel 20', def(same), { a: 30, b: 30 })).toBe('Channel 30')
+  })
+  it('a choice, a colour or a missing value never moves a number', () => {
+    const mixed = [{ key: 'len', type: 'int', default: 20 }, { key: 'kind', type: 'choice', default: 'EMA' }]
+    expect(nameAtSettings('EMA 20', def(mixed), { kind: 'SMA', len: 'x' })).toBe('EMA 20')
+  })
+  it('the legend chip reads it', () => {
+    expect(chipLabel(def(TWO), def(TWO).plots[0], { len: 55 })).toBe('Breakout 55 with a 10-bar hold')
+    expect(chipLabel(def(TWO), def(TWO).plots[0], {})).toBe('Breakout 20 with a 10-bar hold')
+  })
+})

@@ -12,7 +12,8 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
     trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
     and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs and, since 2026-12-13, their `ext` packs; the sha256 of each checked), and for every
     symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
-    FLAGGED when its volume differs by even one share, or its close at 4 decimals, while its open and close are within
+    FLAGGED when its volume differs (past the noise floor, below), or its open or close at the store's grain, while
+    its open and close are within
     `spike_share.BASIS_TOL` (0.5%) of ours: another split basis is counted (`basis`), never flagged. High and low are
     not compared (the serve's wick clamp). The extended 60m is the hourly resample of the 15m (`/api/bars` derives it
     so), so it is compared with bars-api's 15m resampled the same way (`bars_fetch._session_resample_hourly`, eth grid).
@@ -46,9 +47,11 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
       * The worker (`settle_share.apply_day`) writes a row ONLY when both instants are known and the row's is the
         newer: ours = max(our ledger read of the session, our seal's check instant when the seal covers the bar). A
         row with no instant, or ours the newer, is ours (`newer_read` / `unproven`). Written at the row's own instant.
-      * FLAGGED at all, and counted toward the breaker, only past the noise floor: |dv| >= max(100 shares, 0.1%) or a
-        close beyond one tick (`_differs`); each pack logs a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker
-        (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm: the pack's flags above the floor still go to arbitration.
+      * FLAGGED at all, and counted toward the breaker, only past the noise floor: |dv| >= max(100 shares, 0.1%), or an
+        open or close not the same price at the store's grain (`_differs`, `_same_px`; 2026-12-17: it was "the close
+        beyond one tick", which left every bar the stores hold a tick apart repainting on the device); each pack logs
+        a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm:
+        the pack's flags above the floor still go to arbitration.
     Refused keys, mode: review L2 / L3 (`build_object`, `run_due`).
 THE DRY LOG. bars-api: stats (packs, symbols, bars compared, absent, basis, flagged, count-only flags, rows, raw and
 gzipped bytes, ms, capped) and the largest changes (`pack_reconcile_publish.json` in DATA_DIR holds every flag); the
@@ -66,7 +69,8 @@ are dropped; `step` drops this one's once its done file is written. No partial o
 flag not yet arbitrated goes with bars-api's recorded row, which the vendor's answer later in the run may overrule.
 HIGH AND LOW (2026-12-13, `PACK_RECONCILE_HL=1`, default off). AZO 2026-12-10 19:00 ET: bars-api's 15m held a high of
 3162.05 (the 16:00 close) over 5m / 1m highs of 3154.99, and nothing compared a high. With the switch a bar whose high
-or low differs by more than one tick (open and close within BASIS_TOL, as before) is flagged too (`hl` on the flag). Such
+or low is not the same price at the store's grain (open and close within BASIS_TOL, as before) is flagged too (`hl` on
+the flag). Such
 a bar is arbitrated against the vendor's 15m MADE OF ITS OWN 5m (and the 30m / 60m / extended hour from that), never its
 native 15m: a native 15m can carry a late print its own 5m never had (`bars_own_wicks` WHY), so it would side with a
 worker holding the same wick. Its rows go in that form. D is never compared on high / low (the daily serve clamp).
@@ -79,6 +83,29 @@ lacking that many is another session or grid, not a lost bar). Only the vendor's
 never sent on bars-api's recorded read: `missing_unarbitrated`); its rows carry an 8th field, 1 (`MISSING_MARK`), and the
 worker (`settle_share.apply_day`) INSERTS a marked row it does not hold, beside a held neighbour on the same basis, unless
 its own read of the session is the newer.
+BARS BARS-API LACKS (2026-12-16, `PACK_RECONCILE_ABSENT` = 0 (default) | dry | 1). The 2026-12-16 16:31Z sweep (wider
+list) found charts drawing bars /api/bars does not serve: thin names and warrants, mostly 60m (PALOW 57, VRXAW 55, PEVC
+42, EPMB 25, PLTL 22, EMTY 12; 0 on the popular runs). A held device copy asks only a `since=` delta, so only its tail
+is ever checked, and the comparison COUNTED such a bar (`absent`) and did nothing. With the switch, a pack bar bars-api
+does not store, inside bars-api's own stored span of that series (`absent_outside`: before its first or after its last
+row, counted only; 1m and D: never), is flagged (`kind` "absent", `stored` None; `absent_breaker` as the missing one:
+past `breaker_pct()` of the pack's compared bars none goes) and the VENDOR decides it, on the same arbitration and its
+budgets (`PACK_RECONCILE_ARBITRATE_N` / `_CALLS` / `_ARB_SHARE` / `_DEADLINE_S`; a vendor day short of bars-api's 5m
+or of its own 15m decides nothing):
+  * the vendor HAS it, on the pack's basis (`absent_vendor_has`): bars-api INSERTS it (`_insert_bars_api`: the vendor's
+    5m of the span and the buckets above them in bars-api's own form, each only where the derivation IS the vendor's
+    bar; undo-logged; `absent_inserted`, with PACK_RECONCILE=1 only), and when the worker's own bar is not the
+    vendor's, the vendor's rows go to the worker as any arbitrated flag's (`absent_to_worker`). Both stores then agree;
+  * the vendor LACKS it (`absent_vendor_lacks`): the WORKER drops it (`_absent_drop_keys`: the bar's 5m and every
+    15m / 30m / 60m wholly inside it that the vendor lacks too, so no derivation brings it back), published as the
+    ticker's "drop" {tf: [[t, the read's instant]]} (`drops`; old workers ignore the key). The worker (`apply_drops`,
+    after `apply_day`) drops a key it holds unless its own read is as new (`newer_read`), each row UNDO-LOGGED FIRST
+    (reseal_backfill, reason ABSENT_REASON; `restore_changes` puts it back), and only on ITS OWN switch at 1;
+  * NO ANSWER, NO CHANGE: a flag not arbitrated (`absent_unarbitrated`: the budget, the deadline, a failed read), an
+    empty vendor day (`absent_vendor_empty`), a day whose answer ends before the bar (`absent_vendor_tail`), a vendor
+    whose native 15m and own 5m disagree on it (`absent_vendor_mixed`), another basis (`absent_basis`): kept as it is.
+  `dry` flags and arbitrates (vendor reads included) and writes and publishes nothing for these bars; THE ABSENT LINE
+  (`_log_absent`) and the largest cases (`ABSENT_CASES`) say what `1` would do.
 """
 from __future__ import annotations
 
@@ -124,8 +151,8 @@ PUBLISH_FILE_FLAGS = 1000
 #: (review HIGH) vendor arbitration: the flagged symbols read a run, and the vendor reads at most
 ARBITRATE_N_DEFAULT = 300
 ARBITRATE_CALLS_DEFAULT = 1000
-#: (review HIGH, 4) the noise floor: a difference is flagged only from max(FLOOR_SHARES, FLOOR_REL x volume) or a close
-#: beyond one tick
+#: (review HIGH, 4) the noise floor: a difference is flagged only from max(FLOOR_SHARES, FLOOR_REL x volume), or an open
+#: or close that is not the same price at the store's grain (`_same_px`)
 FLOOR_SHARES = 100
 FLOOR_REL = 0.001
 #: the undo log's reason for a correction of bars-api's own store (reseal_backfill's log)
@@ -165,6 +192,23 @@ def hl_on() -> bool:
 def missing_on() -> bool:
     """(2026-12-13) PACK_RECONCILE_MISSING=1: bars the pack lacks inside its span are flagged (module doc). Default off."""
     return os.environ.get("PACK_RECONCILE_MISSING", "0").strip() == "1"
+
+
+def absent_mode() -> str:
+    """(2026-12-16) PACK_RECONCILE_ABSENT: "0" (the default: an absent bar is only counted, as before) | "dry" (flagged
+    and arbitrated, every outcome counted and the largest logged; nothing written, nothing published) | "1" (module
+    doc, BARS BARS-API LACKS). Read per call, on both services: the worker drops a row only on its own "1"."""
+    m = os.environ.get("PACK_RECONCILE_ABSENT", "0").strip().lower()
+    return m if m in ("dry", "1") else "0"
+
+
+#: (BARS BARS-API LACKS) the undo log's reason for a worker row dropped because the vendor lacks it
+ABSENT_REASON = "pack-reconcile-absent"
+#: (BARS BARS-API LACKS) a published ticker's drop keys travel in `arbitrate`'s rows under this prefix + the timeframe
+#: (so the resume file keeps them as it keeps rows); `build_object` moves them to the ticker's "drop": {tf: [[t, at]]}
+DROP = "drop:"
+#: (BARS BARS-API LACKS) the absent cases a run logs line by line (the largest packed volume first)
+ABSENT_CASES = 50
 
 
 #: the 8th field of a published row: the pack lacked this key; the worker may insert it (settle_share.apply_day)
@@ -264,27 +308,44 @@ def _eth_hours(c, sym: str, lo: int, hi: int) -> Dict[int, tuple]:
             for b in out}
 
 
-def _tick(c: float) -> float:
-    return 0.01 if abs(float(c)) >= 1.0 else 0.0001
+#: ⛔ ONE PRICE RULE: THE STORE'S GRAIN (2026-12-17). Two prices are the same bar's price when they are equal at the
+#: store's grain (`bars_fetch._px`, the write door's own rounding; the device mirrors it bit for bit,
+#: app/src/data/deviceStore/price.js `serverPrice`), and only then. The floor used to be "the close beyond ONE TICK"
+#: (0.0001 under $1, 0.01 from $1) and the open was never compared, so a bar the two stores hold a tick apart was
+#: noise here and never reached the worker, while the device paints the pack's price and /api/bars answers the
+#: other: the 2026-12-16 16:31Z market-hours sweep (wider list) redrew 25 device-painted charts for exactly that (PROP
+#: 60m 0.2607 -> 0.2606, PETS 0.7805 -> 0.7804, SBIO 59.2646 -> 59.2645; 106 prices, 38 of them opens, every one on
+#: a session before 12-12). Float noise is still no difference: 0.270001 and 0.27, a stored 0.13515 and a packed 0.1351
+#: are one price at the grain. Volume keeps its floor (a volume under 1% is no redraw, the sweep's own rule).
+_PX: list = [None]
 
 
-def _differs(c1, v1, c2, v2) -> bool:
-    """(review HIGH, 4) A difference worth a write: volume by max(FLOOR_SHARES, FLOOR_REL of the larger), or the close
-    by more than one tick. Below it: noise, never flagged."""
+def _same_px(a, b) -> bool:
+    """Two prices equal at the store's grain (`bars_fetch._px`)."""
+    px = _PX[0]
+    if px is None:
+        from api.services.bars_fetch import _px as px            # (bars_fetch is heavy: bound on first use)
+        _PX[0] = px
+    return px(a) == px(b)
+
+
+def _differs(o1, c1, v1, o2, c2, v2) -> bool:
+    """(review HIGH, 4) A difference worth a write: volume by max(FLOOR_SHARES, FLOOR_REL of the larger), or the open
+    or the close not the same price at the store's grain (`_same_px`). Below it: noise, never flagged."""
     a, b = float(v1 or 0), float(v2 or 0)
     if abs(a - b) >= max(FLOOR_SHARES, FLOOR_REL * max(a, b)):
         return True
-    return abs(float(c1) - float(c2)) > _tick(c2) + 1e-9
+    return not (_same_px(o1, o2) and _same_px(c1, c2))
 
 
 def _hl_differs(h1, l1, h2, l2) -> bool:
-    """(HIGH AND LOW) The high or the low differs by more than one tick (of the second bar's price)."""
-    return any(abs(float(a) - float(b)) > _tick(b) + 1e-9 for a, b in ((h1, h2), (l1, l2)))
+    """(HIGH AND LOW) The high or the low not the same price at the store's grain (`_same_px`)."""
+    return not (_same_px(h1, h2) and _same_px(l1, l2))
 
 
 def _bar_differs(a: dict, b: dict, hl: bool) -> bool:
     """`_differs` of two bars ({o, h, l, c, v}), and with `hl` their high / low too."""
-    if _differs(a["c"], a.get("v"), b["c"], b.get("v")):
+    if _differs(a["o"], a["c"], a.get("v"), b["o"], b["c"], b.get("v")):
         return True
     return bool(hl) and _hl_differs(a["h"], a["l"], b["h"], b["l"])
 
@@ -301,11 +362,12 @@ def _hist_bucket(dv: int, v: float) -> str:
 
 def _verdict(pack: dict, mine: tuple, hl: bool = False) -> Optional[str]:
     """None (equal, or a difference under the noise floor), "basis" (open or close beyond BASIS_TOL: another basis or
-    source, never flagged) or "flag". `hl` (PACK_RECONCILE_HL): a high or low more than one tick apart flags too."""
+    source, never flagged) or "flag". `hl` (PACK_RECONCILE_HL): a high or low not the same price at the grain flags
+    too."""
     from api.services import spike_share
     if not (spike_share._near(pack["o"], mine[1]) and spike_share._near(pack["c"], mine[4])):
         return "basis"
-    if _differs(pack["c"], pack.get("v"), mine[4], mine[5]):
+    if _differs(pack["o"], pack["c"], pack.get("v"), mine[1], mine[4], mine[5]):
         return "flag"
     if hl and _hl_differs(pack["h"], pack["l"], mine[2], mine[3]):
         return "flag"
@@ -362,13 +424,17 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
     tr = fmt.read_trailer(data)
     eth60 = is_eth(label) and tf == "60"
     hl, missing = hl_on() and tf != "D", missing_on() and tf != "D"
+    absent = absent_mode() != "0" and tf in COMPARE_TFS
     st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
           "breaker": False, "cut": None, "dv_hist": {"le1": 0, "le100": 0, "le0p1pct": 0, "larger": 0}}
     if hl:
         st["flagged_hl"] = 0
     if missing:
         st.update(missing=0, missing_breaker=False)
+    if absent:
+        st.update(absent_flagged=0, absent_outside=0, absent_breaker=False)
     lacking: List[dict] = []
+    gaps: List[dict] = []
     want = {(s, t) for s, wtf, t in watch if wtf == tf}
     for sym in fmt.iter_symbols(tr):
         why = stop() if stop else None
@@ -402,6 +468,14 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                                       "verdict": "absent" if m is None else (v or "equal")})
             if m is None:
                 st["absent"] += 1
+                if absent and mine and min(mine) <= t <= max(mine):
+                    # (BARS BARS-API LACKS) inside bars-api's own stored span of this series: the vendor decides
+                    pv = int(round(float(b.get("v") or 0)))
+                    gaps.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "absent",
+                                 "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]), "stored": None,
+                                 "dv": -pv, "sign": "absent"})
+                elif absent:
+                    st["absent_outside"] += 1           # before bars-api's first / after its last row: counted only
             elif v == "basis":
                 st["basis"] += 1
             elif v == "eth_partial":
@@ -439,6 +513,15 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         else:
             st["missing"] = len(lacking)
             out["flags"].extend(lacking)
+    if gaps:
+        if len(gaps) > breaker_pct() / 100.0 * max(1, compared):
+            st["absent_breaker"] = True
+            log.error("[pack-reconcile] ABSENT BREAKER %s %sm: bars-api lacks %d of the pack's bars beside %d compared "
+                      "(over %.1f%%): none of them is flagged (another session or grid, not a lost bar)", label, tf,
+                      len(gaps), compared, breaker_pct())
+        else:
+            st["absent_flagged"] = len(gaps)
+            out["flags"].extend(gaps)
     if st["flagged"] and st["flagged"] > breaker_pct() / 100.0 * max(1, compared):
         st["breaker"] = True
         log.error("[pack-reconcile] BREAKER %s %sm: %d flags of %d compared bars (over %.1f%%, every one past the noise "
@@ -704,6 +787,77 @@ def _correct_bars_api(c, sym: str, keys: Dict[str, set], vm: Dict[str, Dict[int,
     return n
 
 
+def _absent_span(f: dict) -> Tuple[Callable[[int], bool], int]:
+    """(BARS BARS-API LACKS) (is this 5m key inside the flagged bar?, the end of its span) of an absent flag."""
+    from api.services import bars_fetch
+    tf, t = f["tf"], int(f["t"])
+    if is_eth(f["pack"]) and tf == "60":
+        return (lambda k: bars_fetch.bucket_60_et_unix_seconds(k, grid="eth") == t), t + 3600
+    if tf == "5":
+        return (lambda k: k == t), t + 300
+    inside = (lambda k: _bucket(tf, k) == t)
+    return inside, max(k for k in range(t, t + 3600, 300) if inside(k)) + 300
+
+
+def _absent_drop_keys(f: dict, vm: Dict[str, Dict[int, dict]]) -> Dict[str, List[int]]:
+    """(BARS BARS-API LACKS; the vendor lacks the flagged bar) {tf: keys} the WORKER drops: every 5m key inside the
+    flagged bar, and every 15m / 30m / 60m bucket lying WHOLE inside it (each of its 5m keys inside), that the vendor
+    lacks too: the 5m in its 5m, a 15m / 30m / 60m in its native family AND in the family made of its 5m. A worker's
+    30m / 60m is derived from its 15m (and with BARS_DERIVE_FROM_BASE its 15m from its 5m): a bucket alone would come
+    back at its next derivation, so the rows under it go with it. A bucket only partly inside is left (its other rows
+    are not this flag's: the next comparison sees it whole)."""
+    inside, end = _absent_span(f)
+    t = int(f["t"])
+    fives = [k for k in range(t, end, 300) if inside(k)]
+    cand: Dict[str, List[int]] = {"5": fives}
+    for d in ("15", "30", "60"):
+        cand[d] = sorted(b for b in {_bucket(d, k) for k in fives}
+                         if all(inside(x) for x in range(b, b + 3600, 300) if _bucket(d, x) == b))
+    fams = {"5": ("5",), "15": ("15", "15d"), "30": ("30", "30d"), "60": ("60", "60d")}
+    out = {d: [k for k in ks if not any(k in vm[s] for s in fams[d])] for d, ks in cand.items()}
+    return {d: ks for d, ks in out.items() if ks}
+
+
+def _insert_bars_api(c, sym: str, fs: List[dict], vm: Dict[str, Dict[int, dict]], at: float) -> int:
+    """(BARS BARS-API LACKS, `1` and PACK_RECONCILE=1 only; the vendor holds each flagged bar on the pack's basis) the
+    vendor's rows INSERTED into bars-api's store, in bars-api's own form (the 5m; the 15m made of the stored 5m, the
+    30m / 60m of the stored 15m: `_correct_bars_api`'s derivation): every vendor 5m of each flag's span bars-api does
+    not hold, then every 15m / 30m / 60m bucket of the span it does not hold whose derivation from the stored base IS
+    the vendor's bar (field by field at the store's grain: `_bar_differs`); a bucket whose base bars-api still lacks
+    elsewhere is never inserted short. Never a row bars-api holds (those are `_correct_bars_api`'s). Undo-logged first
+    (reseal_backfill: an `insert`, which a restore deletes), written at the vendor read's instant. The rows written."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services import reseal_backfill as _rb
+    keys: Dict[str, set] = {}
+    for f in fs:
+        for tf, ks in _vendor_span(f, vm, HL_FAMILY).items():
+            keys.setdefault(tf, set()).update(ks)
+    n = 0
+    with bars_fetch.derive_deferred():                  # the derivation below is this call's own, once
+        k5 = sorted(keys.get("5") or ())
+        if k5:
+            held = _stored(c, sym, "5", k5[0], k5[-1])
+            out = [vm["5"][k] for k in k5 if k not in held]
+            if out:
+                _rb._log_changes(sym, "5", held, [int(b["t"]) for b in out], ABSENT_REASON)
+                n += int(bars_sqlite.put_bars(sym, "5", out, checked_at=at) or 0)
+        for tf, base in (("15", "5"), ("30", "15"), ("60", "15")):
+            want = sorted(keys.get(tf) or ())
+            if not want:
+                continue
+            own = vm[HL_FAMILY[tf]]
+            held = _stored(c, sym, tf, want[0], want[-1])
+            rows = [{"t": int(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
+                    for r in _stored(c, sym, base, want[0], want[-1] + 3599).values()]
+            made = {int(b["t"]): b for b in bars_fetch._resample_derived(tf, rows)} if rows else {}
+            out = [made[k] for k in want if k not in held and k in made and k in own
+                   and not _bar_differs(made[k], own[k], True)]
+            if out:
+                _rb._log_changes(sym, tf, held, [int(b["t"]) for b in out], ABSENT_REASON)
+                n += int(bars_sqlite.put_bars(sym, tf, out, checked_at=at) or 0)
+    return n
+
+
 def arbitrate_n() -> Tuple[int, int]:
     def num(name, d):
         try:
@@ -754,10 +908,17 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
     vendor_day = vendor_day or _vendor_day
     n_syms, max_calls = arbitrate_n()
     refused = refused or set()
+    amode = absent_mode()
     st = {"symbols": 0, "calls": 0, "failed": 0, "vendor_lacks": 0, "vendor_partial": 0, "vendor_short": 0,
           "vendor_15m_short": 0, "vendor_basis": 0,
           "vendor_worker": 0, "vendor_published": 0, "vendor_bars_api": 0, "vendor_neither": 0, "bars_api_wrong": 0,
-          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0, "resumed": 0, "vendor_missing": 0}
+          "bars_api_corrected": 0, "cut": None, "keys": 0, "capped": 0, "resumed": 0, "vendor_missing": 0,
+          # (BARS BARS-API LACKS) module doc
+          "absent_vendor_has": 0, "absent_vendor_lacks": 0, "absent_drop_keys": 0, "absent_inserted": 0,
+          "absent_to_worker": 0, "absent_vendor_empty": 0, "absent_vendor_tail": 0, "absent_vendor_mixed": 0,
+          "absent_basis": 0, "absent_failed": 0}
+    cases: List[dict] = []
+    st["absent_cases"] = cases                          # (not an int: never in the resume file's counts)
     rows: Dict[str, Dict[str, Dict[int, list]]] = {}
     done: set = set()
     finished: List[str] = []
@@ -802,8 +963,70 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                 st["vendor_short" if short5 else "vendor_15m_short"] += 1
                 continue
             fix: Dict[str, set] = {}
+            ins: List[dict] = []
+
+            def send(f, ks, fam, lacked) -> bool:
+                """The vendor's rows of `ks` (family `fam`) into this run's object, within the cap."""
+                mine = rows.setdefault(sym, {})
+                new = sum(len(v - set(mine.get(tf) or ())) for tf, v in ks.items())
+                if st["keys"] + new > cap:
+                    st["capped"] += 1                   # past the object's cap: not sent
+                    return False
+                st["keys"] += new
+                for tf, v in ks.items():
+                    held = _stored(c, sym, tf, min(v), max(v))
+                    for k in v:
+                        b = _keep_repaired_hl(sym, tf, vm[fam[tf]][k], held.get(k))
+                        was = mine.get(tf, {}).get(k)
+                        mine.setdefault(tf, {})[k] = _vrow(b, at, lacked or (was is not None and len(was) > 7))
+                return True
             for f in fs:
                 eth60 = is_eth(f["pack"]) and f["tf"] == "60"
+                if f.get("kind") == "absent":
+                    # (BARS BARS-API LACKS) the vendor decides, as for a missing bar; an answer that does not speak
+                    # about this bar (an empty day, a day ending before it, the two families split) decides nothing
+                    t = int(f["t"])
+                    vb = vm[NATIVE_FAMILY["eth60" if eth60 else f["tf"]]].get(t)
+                    own = vm[HL_FAMILY["eth60" if eth60 else f["tf"]]].get(t)
+                    if not five:
+                        st["absent_vendor_empty"] += 1  # kept: a whole session the vendor did not answer
+                        continue
+                    if vb is None and own is None and max(int(b["t"]) for b in five) < _absent_span(f)[1]:
+                        st["absent_vendor_tail"] += 1   # kept: the answer ends before this bar (cut short?)
+                        continue
+                    if (vb is None) != (own is None):
+                        st["absent_vendor_mixed"] += 1  # kept: its native 15m and its own 5m disagree
+                        continue
+                    done.add(_fid(f))
+                    if vb is None:
+                        drops = _absent_drop_keys(f, vm)
+                        st["absent_vendor_lacks"] += 1
+                        st["absent_drop_keys"] += sum(len(v) for v in drops.values())
+                        cases.append(dict(f, vendor=None, drop=drops))
+                        if amode != "1":
+                            continue
+                        mine = rows.setdefault(sym, {})
+                        new = sum(len(set(v) - set(mine.get(DROP + tf) or ())) for tf, v in drops.items())
+                        if st["keys"] + new > cap:
+                            st["capped"] += 1
+                            continue
+                        st["keys"] += new
+                        for tf, v in drops.items():
+                            for k in v:
+                                mine.setdefault(DROP + tf, {})[k] = [k, at]
+                        continue
+                    if not (spike_share._near(vb["o"], f["packed"][0]) and spike_share._near(vb["c"], f["packed"][3])):
+                        st["absent_basis"] += 1         # the vendor's bar is on another basis than the pack's: nothing
+                        continue
+                    st["absent_vendor_has"] += 1
+                    cases.append(dict(f, vendor=_row([own["o"], own["h"], own["l"], own["c"], own.get("v")])))
+                    if amode != "1":
+                        continue
+                    ins.append(f)                       # bars-api gains it (below, `write` only)
+                    if _bar_differs(vb, _as_bar(f["packed"]), False) and send(f, _vendor_span(f, vm), NATIVE_FAMILY,
+                                                                                False):
+                        st["absent_to_worker"] += 1     # and the worker's own bar is not the vendor's: it goes too
+                    continue
                 hl, lacked = bool(f.get("hl")), f.get("kind") == "missing"
                 # (HIGH AND LOW) a high / low flag is judged by the vendor's 15m made of its own 5m, never its native 15m
                 fam = HL_FAMILY if hl else NATIVE_FAMILY
@@ -828,27 +1051,23 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
                 if not lacked and not _bar_differs(vb, _as_bar(f["packed"]), hl):
                     st["vendor_worker"] += 1            # the worker holds the vendor's bar: nothing to send
                     continue
-                mine = rows.setdefault(sym, {})
-                new = sum(len(v - set(mine.get(tf) or ())) for tf, v in ks.items())
-                if st["keys"] + new > cap:
-                    st["capped"] += 1                   # past the object's cap: not sent
+                if not send(f, ks, fam, lacked):
                     continue
-                st["keys"] += new
                 st["vendor_published"] += 1
                 st["vendor_bars_api" if bars_api_ok else "vendor_neither"] += 1
                 if lacked:
                     st["vendor_missing"] += 1           # (BARS THE PACK LACKS) the vendor holds it: it goes, marked
-                for tf, v in ks.items():
-                    held = _stored(c, sym, tf, min(v), max(v))
-                    for k in v:
-                        b = _keep_repaired_hl(sym, tf, vm[fam[tf]][k], held.get(k))
-                        was = mine.get(tf, {}).get(k)
-                        mine.setdefault(tf, {})[k] = _vrow(b, at, lacked or (was is not None and len(was) > 7))
             if fix and write:
                 try:
                     st["bars_api_corrected"] += _correct_bars_api(c, sym, fix, vm, at)
                 except Exception as e:  # noqa: BLE001 - bars-api's store stays as it is; the flag stands
                     log.warning("[pack-reconcile] correcting bars-api's %s failed: %s", sym, type(e).__name__)
+            if ins and write:
+                try:
+                    st["absent_inserted"] += _insert_bars_api(c, sym, ins, vm, at)
+                except Exception as e:  # noqa: BLE001 - bars-api's store stays as it is (an undo log full included)
+                    st["absent_failed"] += 1
+                    log.warning("[pack-reconcile] inserting into bars-api's %s failed: %s", sym, type(e).__name__)
         finished.append(sym)
         if checkpoint:
             checkpoint(rows, done, st, finished)
@@ -884,7 +1103,9 @@ def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, wat
     want: Dict[str, Dict[str, set]] = {}
     # (BARS THE PACK LACKS) a missing bar goes only on the vendor's word (`arbitrate`), never on bars-api's own record
     lacked = sum(1 for f in flags if f.get("kind") == "missing" and _fid(f) not in decided)
-    order = sorted((f for f in flags if _fid(f) not in decided and f.get("kind") != "missing"),
+    # (BARS BARS-API LACKS) nor an absent one: bars-api holds no row of it to send
+    absent_un = sum(1 for f in flags if f.get("kind") == "absent" and _fid(f) not in decided)
+    order = sorted((f for f in flags if _fid(f) not in decided and f.get("kind") not in ("missing", "absent")),
                    key=lambda x: (_refused_flag(x, refused), -abs(x["dv"]), x["sym"], x["tf"], x["t"]))
     for i, f in enumerate(order):
         if n >= cap:
@@ -917,16 +1138,24 @@ def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, wat
                         unrecorded += 1 if at is None else 0
                         continue
                     rows.setdefault(tf, {})[int(r[0])] = [int(r[0]), *(float(x) for x in r[1:5]), int(r[5] or 0), at]
+        drop: Dict[str, Dict[int, list]] = {}
         for tf, ks in (vrows.get(sym) or {}).items():
+            if tf.startswith(DROP):                     # (BARS BARS-API LACKS) the worker's rows the vendor lacks
+                drop.setdefault(tf[len(DROP):], {}).update(ks)
+                continue
             rows.setdefault(tf, {}).update(ks)          # the vendor's word wins
         out = {tf: [rs[k] for k in sorted(rs)] for tf, rs in sorted(rows.items()) if rs}
-        if out:
-            tickers[sym] = {"rows": out}
+        ent: dict = {"rows": out} if out else {}
+        if drop:
+            ent["drop"] = {tf: [ks[k] for k in sorted(ks)] for tf, ks in sorted(drop.items()) if ks}
+        if ent:
+            tickers[sym] = ent
     body = {"v": VERSION, "kind": KIND, "mode": run_mode, "write_at": float(write_at), "tickers": tickers,
             "watch": sorted([list(w) for w in watch])}
     digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
     return dict(body, digest=digest), {"keys": n, "capped": capped, "refused_last": late, "cut": cut,
-                                       "unrecorded": unrecorded, "missing_unarbitrated": lacked}
+                                       "unrecorded": unrecorded, "missing_unarbitrated": lacked,
+                                       "absent_unarbitrated": absent_un}
 
 
 def _manifests(get) -> Tuple[Optional[dict], Optional[dict]]:
@@ -1108,8 +1337,11 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             ok = bool(put(INDEX_KEY, json.dumps({"key": key, "digest": obj["digest"], "build": obj["build"],
                                                  "eth_build": obj["eth_build"], "write_at": write_at, "mode": m},
                                                 sort_keys=True).encode("ascii"), "application/json"))
-        rows = sum(len(rs) for e in obj["tickers"].values() for rs in e["rows"].values())
-        signs = {s: sum(1 for f in acc["flags"] if f["sign"] == s) for s in ("up", "down", "price", "missing")}
+        rows = sum(len(rs) for e in obj["tickers"].values() for rs in (e.get("rows") or {}).values())
+        drops = sum(len(ks) for e in obj["tickers"].values() for ks in (e.get("drop") or {}).values())
+        cases = arb.pop("absent_cases", None) or []
+        signs = {s: sum(1 for f in acc["flags"] if f["sign"] == s)
+                 for s in ("up", "down", "price", "missing", "absent")}
         stopped = cs["cut"] or (arb["cut"] if arb["cut"] != "calls" else None) or next(
             (p["cut"] for p in packs if p.get("cut")), None)
         # `asof`: the main manifest's session, for the daily data invariant's row (chart_data_invariant)
@@ -1124,6 +1356,10 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
               "flagged_missing": signs["missing"], "flagged_hl": sum(1 for f in acc["flags"] if f.get("hl")),
               "missing_unarbitrated": cs["missing_unarbitrated"],
               "missing_breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("missing_breaker")],
+              "absent_mode": absent_mode(), "flagged_absent": signs["absent"], "drops": drops,
+              "absent_unarbitrated": cs["absent_unarbitrated"],
+              "absent_outside": sum(int(p.get("absent_outside") or 0) for p in packs),
+              "absent_breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("absent_breaker")],
               "dv_hist": {f"{p['pack']}:{p['tf']}": p.get("dv_hist") for p in packs if p.get("dv_hist")},
               "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
               "bytes_raw": len(raw), "bytes_gz": len(body), "ms": round((time.monotonic() - t0) * 1000.0, 1),
@@ -1141,10 +1377,29 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             log.warning("[pack-reconcile] bars-api %s %s %s tf=%s t=%s pack %s -> stored %s (volume %+d)", f["sign"],
                         f["pack"], f["sym"], f["tf"], _et(f["t"]), f["packed"], f["stored"], f["dv"])
         _log_probes(watch, acc["probes"])
+        if absent_mode() != "0":
+            _log_absent(st, arb, cases)
         return st
     except Exception as e:  # noqa: BLE001 - the packs stay as they are; the next build pair tries again
         log.warning("[pack-reconcile] run failed: %s", type(e).__name__)
         return None
+
+
+def _log_absent(st: dict, arb: dict, cases: List[dict]) -> None:
+    """(BARS BARS-API LACKS) THE ABSENT LINE: what the vendor said of the bars the packs hold and bars-api lacks, and
+    the largest cases (by the packed volume)."""
+    log.warning("[pack-reconcile] absent %s: flagged %d (outside bars-api's span %d, breakers %s) | vendor has %d "
+                "(bars-api rows inserted %d, worker bars sent %d) | vendor lacks %d (worker keys to drop %d, published "
+                "%d) | kept: unarbitrated %d, empty day %d, day ends before %d, families split %d, basis %d, failed %d",
+                st["absent_mode"], st["flagged_absent"], st["absent_outside"], st["absent_breakers"],
+                arb["absent_vendor_has"], arb["absent_inserted"], arb["absent_to_worker"], arb["absent_vendor_lacks"],
+                arb["absent_drop_keys"], st["drops"], st["absent_unarbitrated"], arb["absent_vendor_empty"],
+                arb["absent_vendor_tail"], arb["absent_vendor_mixed"], arb["absent_basis"], arb["absent_failed"])
+    for f in sorted(cases, key=lambda x: (x["dv"], x["sym"], x["tf"], x["t"]))[:ABSENT_CASES]:
+        log.warning("[pack-reconcile] absent %s tf=%s t=%s (%s pack): packed %s -> %s", f["sym"], f["tf"], _et(f["t"]),
+                    f["pack"], f["packed"],
+                    f"vendor has {f['vendor']}" if f.get("vendor") is not None
+                    else "vendor lacks: drop " + json.dumps(f.get("drop") or {}, sort_keys=True))
 
 
 def _worker_watch(watch, facts: List[dict], *, conn=None) -> List[Tuple[str, str, int]]:
@@ -1253,6 +1508,76 @@ def _publish_refused(keys: List[list], build, *, put) -> bool:
         return False
 
 
+def apply_drops(obj: dict, *, write: bool) -> dict:
+    """(BARS BARS-API LACKS) The object's drops over THIS (the worker's) store: each ticker's "drop" {tf: [[t, at]]},
+    the rows bars-api's arbitration found the vendor LACKS (`at`: that read's instant). A key is dropped when this store
+    holds it and no read of ours is as new as the vendor's (ours = max(our ledger read of the session, our seal's check
+    instant when the seal covers the key): `newer_read`; none known: nothing of ours claims the bar exists). Written
+    (`write` AND this service's own PACK_RECONCILE_ABSENT=1) as one `delete_rows` per (ticker, timeframe), each row
+    UNDO-LOGGED FIRST (reseal_backfill `_log_changes`, reason ABSENT_REASON; `reseal_backfill.restore_changes(sym)`
+    puts it back); a full undo log drops nothing (`undo_full`). With BARS_DERIVE_FROM_BASE the 15m / 30m / 60m over the
+    dropped span are derived again from what is left (`bars_fetch.rederive_span`). Otherwise listed only (`listed`;
+    `off`: the rows a write here would have dropped but this service's switch is not 1). {listed, dropped, not_held,
+    newer_read, undo_full, failed, off, changes: [{sym, tf, t, held, row_at, worker_read, worker_seal}]}."""
+    from api.services import bars_fetch, bars_sqlite, settle_share
+    from api.services import reseal_backfill as _rb
+    on = absent_mode() == "1"
+    rule = bars_fetch.derive_mode() if write and on else "off"
+    st = {"listed": 0, "dropped": 0, "not_held": 0, "newer_read": 0, "undo_full": 0, "failed": 0, "off": 0,
+          "changes": []}
+    for sym, e in sorted((obj.get("tickers") or {}).items()):
+        sym = str(sym).upper()
+        span: List[int] = []
+        for tf, rows in sorted(((e or {}).get("drop") or {}).items()):
+            if str(tf) not in COMPARE_TFS or not rows:
+                continue
+            tf = str(tf)
+            row_at = {int(r[0]): (float(r[1]) if len(r) > 1 and r[1] is not None else None) for r in rows}
+            ts = sorted(row_at)
+            held = _stored(None, sym, tf, ts[0], ts[-1])
+            seal = bars_sqlite.series_meta(sym, tf).get("sealed_checked_at")
+            covered = set(bars_sqlite.sealed_drops(sym, tf, ts, -1.0)) if seal is not None else set()
+            reads: Dict[int, Optional[float]] = {}
+            go: List[int] = []
+            for t in ts:
+                if t not in held:
+                    st["not_held"] += 1
+                    continue
+                day = settle_share._et_ymd(t)
+                if day not in reads:
+                    reads[day] = settle_share.last_read(sym, tf, day)
+                mine = [x for x in (reads[day], seal if t in covered else None) if x is not None]
+                ours = max(mine) if mine else None
+                if row_at[t] is None or (ours is not None and ours >= row_at[t]):
+                    st["newer_read"] += 1           # our own read is as new as the vendor's: it stays
+                    continue
+                go.append(t)
+                st["changes"].append({"sym": sym, "tf": tf, "t": t, "held": _row(held[t][1:6]), "row_at": row_at[t],
+                                      "worker_read": reads[day], "worker_seal": seal})
+            if not go:
+                continue
+            st["listed"] += len(go)
+            if not write:
+                continue
+            if not on:
+                st["off"] += len(go)
+                continue
+            try:
+                _rb._log_changes(sym, tf, held, go, ABSENT_REASON)
+            except _rb.UndoLogFull:
+                st["undo_full"] += len(go)              # nothing dropped without its undo row
+                continue
+            except Exception as ex:  # noqa: BLE001 - not logged: not dropped
+                st["failed"] += len(go)
+                log.warning("[pack-reconcile] undo log of %s tf=%s failed: %s", sym, tf, type(ex).__name__)
+                continue
+            st["dropped"] += int(bars_sqlite.delete_rows(sym, tf, go) or 0)
+            span += go
+        if span and rule != "off":
+            bars_fetch.rederive_span(sym, min(span), max(span) + 3600, how=rule)
+    return st
+
+
 def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[dict]:
     """The worker, FIRST in `ffseed.share_steps`, in `spike_share.due`'s window: the index once a pass; the object
     when its digest is new for this mode, applied (`1`) or dry-listed (`dry`) with `settle_share.apply_day`.
@@ -1282,6 +1607,11 @@ def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[d
         if m == "1" and obj.get("mode") != "1":
             return {"mode": m, "built_dry": True}
         st = settle_share.apply_day(obj, write=(m == "1"))
+        dropped: List[dict] = []
+        if any((e or {}).get("drop") for e in obj["tickers"].values()):
+            ab = apply_drops(obj, write=(m == "1"))     # (BARS BARS-API LACKS) after the writes: one pass each
+            dropped = ab.pop("changes")
+            st["absent"] = dict(ab, mode=absent_mode())
         applied[m] = idx["digest"]
         _write_json(_APPLIED_FILE, applied)
         refused = st.pop("refused_keys", [])
@@ -1289,13 +1619,19 @@ def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[d
         changes = sorted(st.pop("changes"), key=lambda x: -abs(x["dv"]))
         st.update({"mode": m, "build": obj.get("build"), "bars": len(changes), "refused": len(refused)})
         _write_json(f"pack_reconcile_worker_{m}.json", {"stats": st, "changes": changes[:PUBLISH_FILE_FLAGS],
-                                                         "changes_total": len(changes)})
+                                                         "changes_total": len(changes),
+                                                         "drops": dropped[:PUBLISH_FILE_FLAGS],
+                                                         "drops_total": len(dropped)})
         log.warning("[pack-reconcile] worker %s %s", m, json.dumps({k: v for k, v in st.items() if k != "watched"},
                                                                     sort_keys=True))
         for ch in changes[:LOG_BARS]:
             log.warning("[pack-reconcile] worker %s %s tf=%s t=%s %s -> %s (volume %+d; bars-api read %s, ours %s, "
                         "our seal %s)", m, ch["sym"], ch["tf"], _et(ch["t"]), ch["held"], ch["new"], ch["dv"],
                         ch.get("row_at"), ch.get("worker_read"), ch.get("worker_seal"))
+        for d in dropped[:LOG_BARS]:
+            log.warning("[pack-reconcile] worker %s drop %s tf=%s t=%s held %s (the vendor lacks it; its read %s, ours "
+                        "%s, our seal %s)", m, d["sym"], d["tf"], _et(d["t"]), d["held"], d["row_at"], d["worker_read"],
+                        d["worker_seal"])
         for w in st.get("watched") or ():
             log.warning("[pack-reconcile] worker probe %s %sm %s: %s held %s new %s", w["sym"], w["tf"], _et(w["t"]),
                         w["verdict"], w.get("held"), w.get("new"))

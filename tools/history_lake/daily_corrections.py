@@ -119,12 +119,15 @@ def _minute_day(arg):
     z.stdout.close()
     data, _ = g.communicate()
     z.wait()
-    return d, minute_stats(data.decode().splitlines(), syms)
+    return d, minute_stats(data.decode().splitlines(), syms, day=d)
 
 
-def minute_stats(lines, syms):
+def minute_stats(lines, syms, day=None):
     """Per symbol: the extreme minutes (all and regular hours), their bodies, the next extremes, the last
-    regular-hours close. `lines`: the vendor's minute CSV rows (ticker,volume,open,close,high,low,window_start,...)."""
+    regular-hours close. `lines`: the vendor's minute CSV rows (ticker,volume,open,close,high,low,window_start,...).
+    `day` ('YYYY-MM-DD', the file's day): only minutes on that ET date count. From 2026-12-07 the vendor's day
+    file also carries the previous evening's overnight session, which the lake leaves out (build.read_day): its
+    prints are not the day's extremes, and keyed by clock time alone they would sort among the day's own."""
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York")
     rows = defaultdict(list)
@@ -132,7 +135,10 @@ def minute_stats(lines, syms):
         r = line.split(",")
         if r[0] not in syms:
             continue
-        hm = dt.datetime.fromtimestamp(int(r[6]) // 10**9, et).strftime("%H:%M")
+        at = dt.datetime.fromtimestamp(int(r[6]) // 10**9, et)
+        if day is not None and at.date().isoformat() != day:
+            continue
+        hm = at.strftime("%H:%M")
         rows[r[0]].append((hm, float(r[2]), float(r[4]), float(r[5]), float(r[3])))
     out = {}
     for s in syms:

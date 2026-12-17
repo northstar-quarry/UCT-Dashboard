@@ -28,6 +28,9 @@ export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arro
  *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
 export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
 
+/** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
+const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -40,12 +43,19 @@ export const SCRIPT_DRAWING_GUARDS = Object.freeze({
 /** The drawing note's key for drawings last written on the bar still forming. */
 export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
 
-const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table' })
+const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table', linefill: 'linefill', polyline: 'polyline' })
 
 /**
  * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
  * @returns {{plots: object[], paints: object[]}}
  */
+/** A key that does not read as words: one letter ('x'), or letters run into digits ('Fu1', 'f2', 'l0'). Short words a
+ *  trader reads ('rsi', 'ema', 'obv', 'up') are words. */
+const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k))
+const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marker: 'Marker', histogram: 'Histogram',
+  hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
+const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })
+
 export function plotsFromScriptMeta(meta, marker = {}) {
   const outputs = Object.entries((meta && meta.outputs) || {})
   const plots = []
@@ -58,6 +68,16 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     : typeof o.offset === 'string' && meta.inputs && Object.prototype.hasOwnProperty.call(meta.inputs, o.offset.replace(/^-/, ''))
       // (2026-12-14) '-right': that setting's value back (a pivot drawn on its own bar), 'right': that many later
       ? { displaceInput: { key: o.offset.replace(/^-/, ''), scale: o.offset.startsWith('-') ? -1 : 1, add: 0 } } : {})
+  // (2026-12-16) how an output's number is shown (`prelude.js` meta `decimals` / `format`): the chip's decimals and the
+  // axis's (`precision`), a volume (`legend.compact`, 1.2M) or a percent. A member's own choice in the settings still wins
+  // (`presentation.plotPrecisionOverride`). Absent: the chart's own two decimals, as before.
+  const shownOf = (o) => {
+    const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
+      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
+    // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
+    return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}),
+      ...(o.format === 'volume' || o.format === 'percent' ? { valueFormat: o.format } : {}) } : {}
+  }
   for (const [key, o] of outputs) {
     const from = [plots.length, paints.length]
     addOutput(key, o)
@@ -79,16 +99,31 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       if (inp && typeof inp.label === 'string' && inp.label.trim()) return inp.label.trim()
       if (typeof o.price === 'number') return `Level ${o.price}`
     }
+    // ⭐ (2026-12-15, failure map class 8: fill rows 'Fu1', 'Fl2', 'Zt' in settings) a fill is named by the two edges it
+    // shades ("Upper band to Close fill"); a key coded past reading (one letter, or letters and digits) by its kind
+    if (o.type === 'fill' && Array.isArray(o.between) && o.between.length === 2) {
+      return `${edgeName(o.between[0])} to ${edgeName(o.between[1]).replace(/^./, (c) => c.toLowerCase())} fill`
+    }
+    if (coded(key)) return KIND_NAMES[o.type] || 'Line'
+    return inWords(key)
+  }
+  function inWords(key) {
     const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').trim().toLowerCase()
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
   }
+  function edgeName(k) {
+    const o = meta.outputs && meta.outputs[k]
+    if (o) return o.label && o.label !== k ? o.label : (coded(k) ? KIND_NAMES[o.type] || 'Line' : inWords(k))
+    return BUILTIN_NAMES[k] || inWords(k)
+  }
   function addOutput(key, o) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
-    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o) }
+    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
-      const circles = o.type !== 'histogram' && o.lineStyle === 'circles' && o.barColor !== true
+      // (2026-12-16, K025) coloured bar by bar too: each dot is a point of the series and carries its own colour
+      const circles = o.type !== 'histogram' && o.lineStyle === 'circles'
       const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}),
         ...(Number.isFinite(o.base) ? { base: o.base } : {}) }
         : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
@@ -113,9 +148,14 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-13, M3) a marker AT A VALUE (`position: 'value'`): it rides the bar as an event (the column is 1 where it
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
-      const size = Number.isFinite(o.size) ? { size: o.size } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })
+      // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
+      const size = Number.isFinite(o.size) ? { size: o.size }
+        : Number.isFinite(marker.size) && !at.at && !char.text && !from.textFrom ? { size: marker.size } : {}
+      // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
+      const byBar = o.barColor === true ? packed(`${key}__color`) : {}
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...from, ...at, ...size } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
+      if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })
@@ -127,9 +167,12 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'fill') {
       // the band rides a HIDDEN plot holding its first edge (the hosted-fill path), to the second edge's column
-      const [, b] = Array.isArray(o.between) ? o.between : []
+      const [first, b] = Array.isArray(o.between) ? o.between : []
       const withKey = Object.prototype.hasOwnProperty.call(meta.outputs, b) ? b : `${key}__with`
-      plots.push({ ...hidden(key, label), fill: { with: withKey, ...packed(`${key}__color`) } })
+      // ⭐⭐ (2026-12-16, K027) the band is drawn shifted as its first edge is (a lagging pair, a cloud ahead by a setting): its
+      // own edge and its colours ride that shift (`binder` displaces a hosted fill by its hidden plot's own)
+      const rides = Object.prototype.hasOwnProperty.call(meta.outputs, first) ? shiftOf(meta.outputs[first]) : {}
+      plots.push({ ...hidden(key, label), ...rides, fill: { with: withKey, ...packed(`${key}__color`) } })
       if (withKey !== b) plots.push(hidden(withKey, `${label} edge`))
       plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'background') {
@@ -196,6 +239,8 @@ export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}
     if (!family) continue
     const rec = { id: `js:${d.id}`, family, props: { ...(d.props || {}) }, createdBar: d.born }
     if (family === 'table') rec.cells = (d.cells || []).map((c) => ({ row: c.row, col: c.col, props: { ...(c.props || {}) } }))
+    // (2026-12-15) a linefill names its two lines by the ids they have in this payload
+    if (family === 'linefill') { rec.props.line1 = { __ref: `js:${rec.props.line1}` }; rec.props.line2 = { __ref: `js:${rec.props.line2}` } }
     live.push(rec)
     if (forming !== false && d.at === last) formingIds.push(String(d.id))
   }

@@ -29,6 +29,35 @@ export function withFiled(intel, filed) {
   return there ? intel : { ...intel, filed }
 }
 
+/** The quarter the SEC-filed release proves, as a preliminary row, where the newswire has none: most
+ *  small companies never reach the newswire, and their release is on the SEC's feed a minute after it
+ *  is out (VNCE, EH, HSCS, 2026-12-15: no newswire time; VNCE's table 10 minutes after its 8-K). Sales
+ *  as filed, EPS left for the verified figures (the release prints GAAP; the column is the adjusted). */
+export function filedQuarter(intel, filed) {
+  const fq = filed?.quarter
+  if (!intel || !fq?.fiscal_year || !fq?.fiscal_quarter || filed.revenue_actual == null) return null
+  const same = q => q.fiscal_year === fq.fiscal_year && q.fiscal_quarter === fq.fiscal_quarter
+  const est = (intel.estimates || []).find(same)
+  const ago = (intel.quarters || []).find(q => q.fiscal_year === fq.fiscal_year - 1 && q.fiscal_quarter === fq.fiscal_quarter)
+  const rev = filed.revenue_actual
+  const revEst = filed.revenue_estimate ?? est?.revenue_estimate ?? null
+  const day = new Date(filed.at * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  return {
+    fiscal_year: fq.fiscal_year, fiscal_quarter: fq.fiscal_quarter, label: fq.label || est?.label,
+    period_end: est?.period_end ?? null, reported: true, preliminary: true, preliminary_source: 'sec',
+    report_date: day, eps_actual: null, eps_estimate: est?.eps_estimate ?? null, eps_gaap: filed.eps_gaap ?? null,
+    revenue_actual: rev, revenue_estimate: revEst,
+    rev_yoy_pct: ago?.revenue_actual ? ((rev - ago.revenue_actual) / Math.abs(ago.revenue_actual)) * 100 : null,
+    rev_surprise_pct: revEst ? ((rev - revEst) / revEst) * 100 : null,
+  }
+}
+
+/** `intel` with the filed release's quarter as its preliminary row, where nothing else stands there. */
+export function withFiledQuarter(intel) {
+  if (!intel?.filed || intel.flash) return intel
+  return withFlash(intel, filedQuarter(intel, intel.filed))
+}
+
 /**
  * A company's earnings record: what this device holds, on the first render, then the server's
  * answer behind it. The one reader every earnings surface uses.
@@ -56,6 +85,6 @@ export default function useEarningsIntel(sym, { fetcher = sectionFetcher } = {})
   const flash = useSyncExternalStore(onEarningsChanged, () => earningsFlash(sym))
   // Before that, the SEC's feed says it has reported, and where the release is.
   const filed = useSyncExternalStore(onEarningsChanged, () => earningsFiled(sym))
-  const shown = useMemo(() => withFiled(withFlash(intel, flash), filed), [intel, flash, filed])
+  const shown = useMemo(() => withFiledQuarter(withFiled(withFlash(intel, flash), filed)), [intel, flash, filed])
   return { data: shown, error, isLoading: isLoading && !intel, mutate }
 }

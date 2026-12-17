@@ -30,6 +30,6 @@ describe('a step coloured bar by bar', () => {
   })
 
   it('an output with no line of its own still refuses, by name', () => {
-    expect(() => runScript(Q, src('area'), { bars: BARS })).toThrow('colours a line, a step or a histogram bar by bar; this output is a area')
+    expect(() => runScript(Q, src('area'), { bars: BARS })).toThrow('colours a line, a step, a histogram or a marker bar by bar; this output is a area')
   })
 })

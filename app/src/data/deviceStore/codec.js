@@ -105,7 +105,29 @@ export function parseTrailer(bytes, dataEnd, { tf = null } = {}) {
     row.set(syms[i], i)
   }
   return { tf: T, tunit: tr.tunit, comp: tr.comp, build: tr.build ?? null, asof: tr.asof ?? null, count: n, row, ...cols,
-    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row), ...seriesFromOf(tr, 'pack', row) }
+    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row), ...seriesFromOf(tr, 'pack', row), ...endedOf(tr, 'pack', row) }
+}
+
+/**
+ * ENDED (2026-12-15, the W / M exceptions packs; the server's `ffseed_format.PackBuilder.mark_ended`, api/services/wm_served.py
+ * `ended_on`): symbol -> the LAST SESSION (unix s, 00:00 UTC of its date) of a series whose stored daily ended before the
+ * pack's as-of session; its W / M are composed through that session (resample.composeServed). One optional key: absent,
+ * none is named (every older pack). Malformed, a name the file does not hold, or a session not before the as-of one: the
+ * file is refused. Returns {ended: Map} for an index.
+ */
+export function endedOf(tr, what, row = null) {
+  if (!Object.hasOwn(tr, 'ended')) return { ended: new Map() }
+  const m = tr.ended
+  const a = typeof tr.asof === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tr.asof)
+    ? Date.UTC(+tr.asof.slice(0, 4), +tr.asof.slice(5, 7) - 1, +tr.asof.slice(8, 10)) / 1000 : NaN
+  if (!m || typeof m !== 'object' || Array.isArray(m) || !Number.isFinite(a)) fail(`${what}: ended`)
+  const out = new Map()
+  for (const [k, v] of Object.entries(m)) {
+    if ((row && !row.has(k)) || !Number.isSafeInteger(v) || v < 0 || v % 86400 !== 0 || v >= a) fail(`${what}: ended`)
+    out.set(k, v)
+  }
+  if (!out.size) fail(`${what}: ended`)
+  return { ended: out }
 }
 
 /**

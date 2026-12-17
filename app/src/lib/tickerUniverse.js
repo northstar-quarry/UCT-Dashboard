@@ -222,6 +222,12 @@ export function noteTickerUniverseVersion(v, opts = {}) {
   ensureTickerUniverse(opts)
 }
 
+/** (2026-12-17) The market's popularity rank of `sym` (1 = busiest), or null: not ranked, or no list held. */
+export function tickerRank(sym) {
+  const r = _pop.get(String(sym || '').trim().toUpperCase())
+  return Number.isFinite(r) && r > 0 ? r : null
+}
+
 /** Does a LONGER ticker start with `text` (AM: AMZN)? null while no list is held. */
 export function hasLongerCompletion(text) {
   if (!_list) return null

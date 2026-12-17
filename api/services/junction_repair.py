@@ -238,7 +238,9 @@ def rederive(sym: str, days: Sequence[str], at_ms: Optional[int] = None) -> dict
     """(J3, F1) Re-derive 15/30/60 from the (repaired) 5m over each day with THE derivation
     (`reseal_backfill._derive_plan`, one tf at a time over the tier below as it stands), logging every derived row's
     pre-image and post-image in `junction_repair_undo` under THIS run's `at_ms` FIRST (pre NULL = inserted, post NULL =
-    deleted), so `undo_run` restores exactly this run's rows and never another writer's."""
+    deleted), so `undo_run` restores exactly this run's rows and never another writer's. The post-image is the row AS
+    `put_bars` STORES IT (`bars_sqlite.stored_image`): a resample of a 5m held past the grain is written at the grain,
+    and the undo's compare-and-set matches only what is held."""
     from api.services import bars_fetch, bars_sqlite
     from api.services import reseal_backfill as rb
     sym = sym.upper()
@@ -253,7 +255,7 @@ def rederive(sym: str, days: Sequence[str], at_ms: Optional[int] = None) -> dict
             before = rb._bls()._stored_rows(sym, tf, bars_fetch._derived_bucket_start(tf, lo), hi)
             log = [(sym, tf, at_ms, int(b["t"]), *(tuple(before[int(b["t"])][1:6]) if int(b["t"]) in before
                                                     else (None,) * 5),
-                    float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"])) for b in p["write"]]
+                    *bars_sqlite.stored_image(b)) for b in p["write"]]       # as put_bars stores it (the grain)
             log += [(sym, tf, at_ms, int(t), *tuple(before[int(t)][1:6]), None, None, None, None, None)
                     for t in p["delete"] if int(t) in before]
             with bars_sqlite._WRITE_LOCK:

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Mapping
 
 #: the words that ask for a DISTANCE from a window's high or low ("below the highest high", "how far from its 52-week
@@ -166,6 +167,97 @@ def setting_name(lane: str, built: Any, key: str) -> str:
     return f"`{key}`"
 
 
+#: ⭐⭐ (2026-12-15, failure map class 18 HARDCODED: 102 shortfalls in 36 ideas) a helper's LENGTH written as a number in compute
+HARDCODED_REPAIR = (
+    "WHAT A MEMBER WOULD TUNE IS A SETTING: each length written as a number inside compute (listed above) becomes an int "
+    "input labelled as a trader says it ('RSI length'), read as bar.input.<key>, with that number as its default. Change "
+    "nothing else.")
+def _length_slots() -> Dict[str, int]:
+    """Where each `bar.ta` helper takes its LENGTH, counted from 0, read from the helper table the writer is shown
+    (`jsLane/helperTable.json`: `sma(src, len)` is 1, `atr(len)` is 0). Derived, so a helper added to the table is
+    checked from that day and this file names none."""
+    path = Path(__file__).resolve().parents[2] / "app/src/components/chart/engine/jsLane/helperTable.json"
+    slots: Dict[str, int] = {}
+    for row in json.loads(path.read_text(encoding="utf-8")).get("ta") or []:
+        sig = re.fullmatch(r"([A-Za-z]+)\((.*)\)", str(row[0]))
+        if not sig:
+            continue
+        params = [re.split(r"\s*=", part.strip())[0] for part in sig.group(2).split(",")]
+        if "len" in params:
+            slots[sig.group(1)] = params.index("len")
+    return slots
+
+
+#: helper -> the position of its length argument
+_LEN_AT = _length_slots()
+_HARD_CALL = re.compile(r"\bbar\.ta\.(?P<fn>[a-z]+)\(\s*(?P<args>[^()]*)\)")
+
+
+#: ⭐⭐ (2026-12-16, capability J004: "after a morning star, how often is the stock higher 5 days later" was built on a
+#: hand-written three-bar test with no gap and no decline before it, so its hit rate counted bars that are not morning
+#: stars, though the writer was shown `bar.ta.candles()`) A PATTERN THE CATALOGUE NAMES IS READ FROM THE CATALOGUE.
+#: The names come from the tool's own trigger (`helperTable.json` gated.candles.when) less its two general words, so a
+#: pattern added there is checked from that day.
+_CANDLE_GENERAL = "candlestick|candle patterns?|"
+
+
+def _named_candle() -> "re.Pattern[str]":
+    path = Path(__file__).resolve().parents[2] / "app/src/components/chart/engine/jsLane/helperTable.json"
+    when = str(json.loads(path.read_text(encoding="utf-8"))["gated"]["candles"]["when"])
+    return re.compile(when[len(_CANDLE_GENERAL):] if when.startswith(_CANDLE_GENERAL) else r"(?!)", re.I)
+
+
+_NAMED_CANDLE = _named_candle()
+#: the member's OWN definition of the pattern (a wick or body measure in the ask): then their rule is the build
+_OWN_CANDLE_RULE = re.compile(r"\b(?:wicks?|bod(?:y|ies)|shadows?|tails?|defined\s+as|my\s+(?:own\s+)?(?:definition|rule|version)|"
+                              r"i\s+define|meaning\s+(?:a|the)|at\s+least\s+\d|\d+(?:\.\d+)?\s*(?:x|times|%)\s+(?:the|its))\b", re.I)
+CANDLE_CATALOGUE_REPAIR = (
+    "A CANDLESTICK PATTERN UCT'S CATALOGUE NAMES IS READ FROM IT: take the pattern from bar.ta.candles() "
+    "(c.matches.includes('<key>'), keys lower-case with hyphens: 'morning-star', 'hammer', 'bullish-engulfing') and delete "
+    "the hand-written open/close/wick test. Change nothing else.")
+
+
+def handwritten_candle(lane: str, built: Any, words: str) -> bool:
+    """A JavaScript build whose ask names a catalogue pattern, gives no definition of its own, and never calls
+    `bar.ta.candles`. Never raises (False)."""
+    try:
+        return (lane == "js" and isinstance(built, str) and bool(_NAMED_CANDLE.search(words))
+                and not _OWN_CANDLE_RULE.search(words) and not re.search(r"\bta\s*\.\s*candles\s*\(", _no_comments(built))
+                and bool(re.search(r"\bbar\.open\b", built)))
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def _no_comments(source: str) -> str:
+    return re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
+
+
+def hardcoded_lengths(lane: str, source: Any) -> List[str]:
+    """The `bar.ta.<helper>(...)` calls inside a JavaScript program's compute whose LENGTH is a bare number (never a
+    setting), as "`bar.ta.rsi('close', 14)`", at most 3; a length of 1 or 2 (a bar or two back, structural) is not one.
+    [] on any failure, and for any lane but JavaScript."""
+    try:
+        if lane != "js" or not isinstance(source, str):
+            return []
+        m = re.search(r"\bcompute\s*\(", source)
+        body = re.sub(r"//[^\n]*", "", source[m.start():] if m else "")
+        out: List[str] = []
+        for c in _HARD_CALL.finditer(body):
+            fn, args = c.group("fn"), [a.strip() for a in c.group("args").split(",")]
+            at = _LEN_AT.get(fn)
+            if at is None or len(args) <= at:
+                continue
+            if re.fullmatch(r"\d+", args[at]) and int(args[at]) > 2:
+                call = f"`{c.group(0)}`"
+                if call not in out:
+                    out.append(call)
+            if len(out) >= 3:
+                break
+        return out
+    except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
+        return []
+
+
 def inert_settings(lane: str, source: Any) -> List[str]:
     """The settings a script declares and never reads (JavaScript `inputs: {name: {type...}}` without `input.name`;
     Pine `name = input...(` with no other use of `name`), comments not read. [] on any failure."""
@@ -181,15 +273,24 @@ def inert_settings(lane: str, source: Any) -> List[str]:
             # (`const { x, y } = bar.input`) all read it. ⭐⭐ (2026-12-12, canary A2m: 3 of 8 runs of two ideas) the alias is
             # any name in the declaration, not only its first: `const s = bar.state, i = bar.input` was read as no alias,
             # and members were told settings their build uses "change nothing on the chart"
-            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(\w+)\s*=\s*bar\s*\.\s*input\b(?!\s*[.\[])", rest)
+            # ⭐⭐ (2026-12-16, set d picture-D002 / D003 / D006: 4 of 416 live builds) THE BAR IS WHATEVER compute NAMES IT. A
+            # short program written `compute(b){const I=b.input ... I.len` was read as no alias, its repair turn was spent
+            # on a setting that works, and the member was told it "does nothing when changed".
+            named = re.search(r"\bcompute\s*(?::\s*(?:function\s*)?)?\(\s*([A-Za-z_$][\w$]*)", rest)
+            bar = r"(?:bar|" + re.escape(named.group(1)) + ")" if named else "bar"
+            owners = ["input"] + re.findall(r"\bcompute\s*\(\s*\w+\s*,\s*(\w+)", rest) + re.findall(r"\b(\w+)\s*=\s*" + bar + r"\s*\.\s*input\b(?!\s*[.\[])", rest)
             unpacked = set()
-            for m in re.finditer(r"\{([^{}]*)\}\s*=\s*bar\s*\.\s*input\b", rest):
+            for m in re.finditer(r"\{([^{}]*)\}\s*=\s*" + bar + r"\s*\.\s*input\b", rest):
                 unpacked |= set(re.findall(r"\b(\w+)\b", m.group(1)))
             # (2026-12-11, lane U) a guide line drawn AT a setting (`price: 'hi'` on an hline) reads it: the chart moves it
             unpacked |= set(re.findall(r"\bprice\s*:\s*['\"](\w+)['\"]", rest))
+            # ⭐⭐ (2026-12-16, capability K027: an Ichimoku's "Cloud displacement" was called a setting that "changes nothing"
+            # on both turns, and the repair turn was spent on it) an output SHIFTED by a setting (`offset: 'ahead'`,
+            # `offset: '-behind'`) reads it: the chart moves the line when the setting changes
+            unpacked |= set(re.findall(r"\boffset\s*:\s*['\"]-?(\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
             if (re.search(rf"\b(?:{own})\s*\[\s*[^'\"\s]", rest)
-                    or re.search(rf"[(,]\s*(?:bar\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:bar\s*\.\s*)?(?:{own})\b",
+                    or re.search(rf"[(,]\s*(?:{bar}\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:{bar}\s*\.\s*)?(?:{own})\b",
                                  re.sub(r"\bcompute\s*\([^)]*\)", "", rest))):
                 return []                              # read by a computed key, or handed on whole: cannot tell, nothing said
             return [n for n in names if n not in unpacked and not re.search(
@@ -275,7 +376,9 @@ REPAIRS: Dict[str, str] = {
     "fallback-early": ANCHOR_LATEST_REPAIR,
     "each-reads-latest": EACH_EVENT_REPAIR,
     "inert-setting": INERT_SETTING_REPAIR,
+    "hardcoded-length": HARDCODED_REPAIR,
     "day-from-one-bar": DAY_EXTREME_REPAIR,
+    "candle-handwritten": CANDLE_CATALOGUE_REPAIR,
 }
 
 
@@ -389,6 +492,14 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
         if day_from_one_bar(lane, built, said, tf):
             out.append(Lint("day-from-one-bar", "it takes the day's low or high from one bar, so on an intraday chart it shows that "
                                                 "bar's and not the day's", DAY_EXTREME_REPAIR))
+        if handwritten_candle(lane, built, said):
+            out.append(Lint("candle-handwritten", "it tests the candlestick pattern with its own open/close rule and not "
+                                                  "UCT's catalogue, so it can count bars that are not the pattern",
+                            CANDLE_CATALOGUE_REPAIR))
+        hard = hardcoded_lengths(lane, built)
+        if hard:
+            out.append(Lint("hardcoded-length", "its length" + ("s " if len(hard) > 1 else " ") + ", ".join(hard)
+                            + (" are" if len(hard) > 1 else " is") + " fixed in the code, not a setting", HARDCODED_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             # ⭐ (2026-12-14, set d picture-D003) the setting as the member sees it ("Bandwidth"), never its code key (`h`)

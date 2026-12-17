@@ -56,6 +56,35 @@ describe('barsLaneRequest — the BarStore uses the existing gate', () => {
     expect(pending.at(-1).url).toBe('/x/bg')
   })
 
+  // ⛔⛔ (2026-12-15, the breadth sweep: SSL 1m sent nothing for 4 s while both slots held a list's deep reads, KOD 5.8 s and
+  // REPL 4.1 s) BACKGROUND WORK NEVER HOLDS A SLOT AN URGENT OR GRID REQUEST WAITS FOR.
+  it('urgent and grid go out beside two background reads in flight; background stays bounded by every slot', async () => {
+    const urls = () => pending.map((p) => p.url)
+    lane.barsLaneRequest('/x/bg1', { priority: 'background' })
+    lane.barsLaneRequest('/x/bg2', { priority: 'background' })
+    await flush()
+    expect(urls(), 'NON-VACUITY: both slots are held by background reads').toEqual(['/x/bg1', '/x/bg2'])
+    lane.barsLaneRequest('/x/bg3', { priority: 'background' })
+    lane.barsLaneRequest('/x/urg', { priority: 'urgent' })
+    lane.barsLaneRequest('/x/grid', { priority: 'grid' })
+    await flush()
+    expect(urls(), 'a press: its requests never wait behind the deep warms').toEqual(['/x/bg1', '/x/bg2', '/x/urg', '/x/grid'])
+    // CONTROL: urgent / grid are still bounded by their own slots
+    lane.barsLaneRequest('/x/urg2', { priority: 'urgent' })
+    await flush()
+    expect(urls()).not.toContain('/x/urg2')
+    // CONTROL: a background read takes a slot only while fewer than the cap are out IN ALL
+    pending[0].resolve({ bars: [] }); await flush()
+    expect(urls(), 'bg1 left, but urgent / grid still hold both slots').not.toContain('/x/bg3')
+    expect(urls()).not.toContain('/x/urg2')
+    pending[2].resolve({ bars: [] }); await flush()   // /x/urg answered: a non-background slot frees
+    expect(urls().at(-1)).toBe('/x/urg2')
+    expect(urls()).not.toContain('/x/bg3')
+    for (const p of pending.slice(1)) p.resolve({ bars: [] })
+    await flush()
+    expect(urls().at(-1)).toBe('/x/bg3')
+  })
+
   it('the same URL in flight is JOINED (one network request)', async () => {
     const a = lane.barsLaneRequest('/x/same', { priority: 'visible' })
     const b = lane.barsLaneRequest('/x/same', { priority: 'urgent' })

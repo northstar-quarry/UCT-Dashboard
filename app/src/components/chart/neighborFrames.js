@@ -128,7 +128,7 @@ export const TYPED_NEXT_MS = 15_000
 const _typedNext = new Map()
 
 /** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it). */
-export function publishTypedNext(center, typed) {
+export function publishTypedNext(center, typed, { decided = false } = {}) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
@@ -136,7 +136,8 @@ export function publishTypedNext(center, typed) {
   const t = t0 && t0 !== c ? t0 : ''
   _typedNext.delete(c)
   if (t) {
-    _typedNext.set(c, { sym: t, at: Date.now() })
+    // (2026-12-17, typedLocal typedDecided) `decided`: nothing the member can still type makes another ticker of the text
+    _typedNext.set(c, decided === true ? { sym: t, at: Date.now(), decided: true } : { sym: t, at: Date.now() })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
   _expose()
@@ -152,6 +153,12 @@ export function scanNeighborsFor(sym) {
   const t = _typedNext.get(c)
   if (!t || Date.now() - t.at > TYPED_NEXT_MS) return order
   return [t.sym, ...order.filter((s) => s !== t.sym)]
+}
+
+/** (2026-12-17) Is the typed next symbol standing for `sym` a DECIDED text's (publishTypedNext `decided`)? */
+export function typedNextDecided(sym) {
+  const t = _typedNext.get(String(sym || '').toUpperCase())
+  return !!t && t.decided === true && Date.now() - t.at <= TYPED_NEXT_MS
 }
 
 /** (lane C) The typed next symbol named for the charts on `sym` now (publishTypedNext), or null. */

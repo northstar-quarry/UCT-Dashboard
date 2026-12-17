@@ -244,6 +244,9 @@ export const ROW_HOVER_KEY_QUIET_MS = 1000
  *  ROW_HOVER_STILL_PX or more starts it again); the plain rest (ROW_HOVER_REST_MS from entering) stands behind it. */
 export const ROW_HOVER_STILL_MS = 25
 export const ROW_HOVER_STILL_PX = 4
+/** (onRowPress) the row's warm at a press: no debounce (barsWarm prefetchBarOnIntent; a hover's wait still pending is taken
+ *  over, never run twice). */
+export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
 // the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
@@ -836,8 +839,9 @@ const WatchRow = React.memo(function WatchRow({
 // ~5,000-row scan render without opening ~100 SSE streams or mounting 5,000 DOM rows.
 /** Where row `idx` sits against the list's CLEAR view, from the virtualizer's measurements: 'visible' (wholly in it),
  *  'near' (in it in part, or within one row of an edge) or 'far' (beyond that, or nothing measured yet).
- *  `scrollTop`: the scroller's LIVE position (the virtualizer's own `scrollOffset` follows the scroll EVENT, which can
- *  lag a fast repeat under a busy main thread: a near row would then read far and be centred). `padStart`: the sticky
+ *  `scrollTop`: the scroller's CURRENT position (the virtualizer's own `scrollOffset` follows the scroll EVENT, which can
+ *  lag a fast repeat under a busy main thread: a near row would then read far and be centred). ScanRows passes
+ *  `knownScrollOffset` (below), never a DOM read. `padStart`: the sticky
  *  band at the scroller's top (the column header): a row under it is not in view (review of #2834). */
 export function rowPlacement(virt, idx, { scrollTop, padStart = 0 } = {}) {
   const m = virt?.measurementsCache?.[idx]
@@ -849,6 +853,16 @@ export function rowPlacement(virt, idx, { scrollTop, padStart = 0 } = {}) {
   if (m.start >= top && m.end <= bottom) return 'visible'
   const size = m.end - m.start
   return m.end > top - size && m.start < bottom + size ? 'near' : 'far'
+}
+/** The scroller's position WITHOUT READING THE DOM (a `scrollTop` read forces a synchronous layout): the virtualizer's
+ *  own offset (its scroll event's), except while the scroll this list last asked for (`issued`: `{ to, from }`, the
+ *  offset it was sent to and the virtualizer's offset when it was sent) has not reported back: no scroll event since
+ *  (the virtualizer still reads `from`), so the scroller is already at `to`. Any scroll event since (that one, or the
+ *  member's wheel) moved the virtualizer's offset, which then answers. */
+export function knownScrollOffset(virt, issued) {
+  const own = virt?.scrollOffset
+  if (issued && Number.isFinite(issued.to) && own === issued.from) return issued.to
+  return own
 }
 
 export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
@@ -1030,6 +1044,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   // the user can freely scroll away. If the row isn't present yet (its group hasn't expanded),
   // we DON'T mark done, so a later `items` update (the expand) still lands the scroll once.
   const scrolledForRef = useRef(null)
+  const issuedScrollRef = useRef(null)   // the offset this list's last scroll was sent to, and the virtualizer's then
   useEffect(() => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
@@ -1048,10 +1063,21 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     // list; a row in view in part, or one row past an edge (the arrow press at the bottom), scrolls the least
     // (`align: 'auto'`: one row); a selection landing far off-screen (a typed ticker, a jump, a list opening on a
     // symbol) is centred, once. Rail: Watchlists.scanRowsScroll.test.jsx.
-    const where = rowPlacement(virt, idx, { scrollTop: scrollRef?.current?.scrollTop, padStart: stickyTop })
+    // ⚡ (2026-12-15, the low-end rig in a LIVE session: this effect was 12.1 ms of a 64 ms arrow press, all of it its own
+    // body, CPU profiles mapped to source; LoAF: 5.3 ms forced style+layout per keydown) THE PLACEMENT ASKS THE DOM
+    // NOTHING. Reading the scroller's `scrollTop` here, after the switch's commit, forced a synchronous style and layout of
+    // the whole board (the charts' and the rows' new DOM, and every live tick's) inside the key task. The position is
+    // known without it (`knownScrollOffset`): the virtualizer's own (its scroll event's), or, while the scroll this list
+    // last asked for has not reported back yet (a fast repeat on a busy main thread), the offset that scroll was sent to.
+    // Rail: Watchlists.scanRowsScroll.test.jsx (R9, R12).
+    const where = rowPlacement(virt, idx, { scrollTop: knownScrollOffset(virt, issuedScrollRef.current), padStart: stickyTop })
     try {
-      if (where === 'far') virt.scrollToIndex(idx, { align: 'center' })
-      else if (where === 'near') virt.scrollToIndex(idx, { align: 'auto' })
+      if (where !== 'visible') {
+        const align = where === 'far' ? 'center' : 'auto'
+        const to = virt.getOffsetForIndex?.(idx, align)?.[0]
+        virt.scrollToIndex(idx, { align })
+        issuedScrollRef.current = Number.isFinite(to) ? { to, from: virt.scrollOffset } : null
+      }
     } catch { /* mid-mount */ }
     scrolledForRef.current = scrollToSym
   }, [scrollToSym, items]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -3584,6 +3610,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0; hoverRef.current = null
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
+    // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks had no hidden layer on the row, so the click
+    // was the normal switch, and its row's request left at the click: the hover's warm is due 120 ms after the pointer
+    // entered, the press came 60 ms after it) THE PRESS WARMS ITS ROW'S BARS AT ONCE, whatever is drawn for it below: every
+    // linked chart's key, the hover's own warm (prefetch.prefetchBarOnIntent: the urgent ask, the lake's frame and, in a
+    // session, the tail), in a zero timer of its own (never the pointerdown's task). The click's prepare joins those
+    // requests. A press that draws nothing (a busy page, #5206's budget on a slow PC) is the normal switch either way, its
+    // rows on their way since the press. Network work only: nothing is rendered.
+    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
     pressNameRef.current?.()
     pressNameRef.current = null
     // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING

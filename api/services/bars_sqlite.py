@@ -2146,8 +2146,7 @@ def replace_ticker_tf_rows(ticker: str, tf: str, bars: list[dict]) -> tuple[int,
     or the new one, never a mix. Returns (rows deleted, rows written)."""
     tkr = ticker.upper()
     keep, _rej = _writable_bars(tkr, tf, _grained(bars))
-    rows = [(tkr, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-             int(b.get("v") or 0)) for b in keep]
+    rows = [(tkr, tf, int(b["t"]), *_row_values(b)) for b in keep]
     c = _conn()
     with _WRITE_LOCK:
         # ⛔ A rewrite that changes no value moves nothing (lead, 2026-11-29): the same rows -> no write, no rev, no
@@ -4133,6 +4132,25 @@ def _grained(bars: list[dict]) -> list[dict]:
     return out
 
 
+def _row_values(b: dict) -> tuple:
+    """(o, h, l, c, v) of a bar the doors have already grained (`_grained`): the values its row is written with."""
+    return (b.get("o"), b.get("h"), b.get("l"), b.get("c"), int(b.get("v") or 0))
+
+
+#: ⛔ AN UNDO LOG RECORDS THE ROW AS STORED, NOT AS ASKED (2026-12-15). Every undo here is compare-and-set: a row is put
+#: back only while it still holds EXACTLY the values the repair wrote (`x.o IS u.o2`, `delete_rows_if_unchanged`). Since
+#: #5214 the doors store every price at the grain, so a repair that logged its post-image as it handed it to a door
+#: (`bars_split_repair`'s 6-decimal rescales, `junction_repair.rederive` over a 5m held past the grain) logged values
+#: the store never held: its undo matched nothing, restored nothing and still said "reverted" (`daily_basis_rewrite`'s
+#: all-or-nothing rollback left a failed symbol's D rewritten). A writer that logs what it hands a door logs
+#: `stored_image(bar)`: the doors' own two steps (`_grained`, then `_row_values`), so the log cannot drift from them. A
+#: writer that UPDATEs the row itself logs the very tuple it binds, or reads the row back in the same transaction
+#: (`_UNDO_POST_SQL`). Rails: tests/test_undo_at_the_grain.py.
+def stored_image(b: dict) -> tuple:
+    """(o, h, l, c, v): `b` exactly as `put_bars` / `put_bars_many` / `replace_ticker_tf_rows` store it."""
+    return _row_values(_grained([b])[0])
+
+
 #: 🔴 THE GRID INVARIANT, AT THE SAME DOOR (2026-11-10). An intraday row is keyed on
 #: its BUCKET START. Prod held post-market rows stamped at a trade time (SPY 5m
 #: 16:35:50 beside 16:35:00), each drawn as an extra candle — the yfinance fallback's
@@ -4182,11 +4200,9 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             rejected_out.add(ticker.upper())
         keep, snapped = _grid_rows(ticker.upper(), tf, keep, False)
         for b in keep:
-            rows.append((ticker.upper(), tf, int(b.get("t", 0)), b.get("o"), b.get("h"),
-                         b.get("l"), b.get("c"), int(b.get("v") or 0)))
+            rows.append((ticker.upper(), tf, int(b.get("t", 0)), *_row_values(b)))
         for b in snapped:
-            snapped_rows.append((ticker.upper(), tf, int(b["t"]), b.get("o"), b.get("h"),
-                                 b.get("l"), b.get("c"), int(b.get("v") or 0)))
+            snapped_rows.append((ticker.upper(), tf, int(b["t"]), *_row_values(b)))
     if not rows and not snapped_rows:
         return 0
     last_lock_err: sqlite3.OperationalError | None = None
@@ -4228,6 +4244,8 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 _ph.mark("commit")
             _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
+            if tf in _DERIVE_BASE_TFS:
+                _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
             if began:
@@ -4536,6 +4554,22 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
         _logger.warning(f"[sqlite] {ticker} tf={tf}: the derived bars above the write were not rebuilt: {type(e).__name__}")
 
 
+def _rederive_above_many(tf: str, rows: list) -> None:
+    """`_rederive_above` for a `put_bars_many` batch (rows (ticker, tf, ts, ...) as written): every ticker's derived
+    buckets above its rows, by the same rule, read in ONE statement for the batch (`bars_fetch.rederive_above_many`).
+    (2026-12-15) Before, a batch write skipped the hook, so a 15m / 30m / 60m above a 5m the live tier rewrote stayed
+    what it was. Off (the default): one environment read. Never raises into the write, which stands as written."""
+    try:
+        from api.services import bars_fetch
+        if bars_fetch.derive_mode() != "off":
+            keys: dict = {}
+            for r in rows:
+                keys.setdefault(r[0], []).append(r[2])
+            bars_fetch.rederive_above_many(tf, keys)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning(f"[sqlite] a batch tf={tf}: the derived bars above it were not rebuilt: {type(e).__name__}")
+
+
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
              on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None,
              expect_revs: dict | None = None, revs_out: dict | None = None) -> int:
@@ -4588,13 +4622,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     for b in bars:
         t = b.get("t", 0)
         ts = int(str(t).replace("-", "")) if date_tf else int(t)
-        rows.append((
-            ticker, tf, ts,
-            b.get("o"), b.get("h"), b.get("l"), b.get("c"),
-            int(b.get("v") or 0),
-        ))
-    snapped_rows = [(ticker, tf, int(b["t"]), b.get("o"), b.get("h"), b.get("l"),
-                     b.get("c"), int(b.get("v") or 0)) for b in snapped]
+        rows.append((ticker, tf, ts, *_row_values(b)))
+    snapped_rows = [(ticker, tf, int(b["t"]), *_row_values(b)) for b in snapped]
 
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None

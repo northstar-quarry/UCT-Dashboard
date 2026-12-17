@@ -16,10 +16,11 @@ const heldRows = vi.fn(() => 0)
 const poolWarm = vi.fn()
 const deepJoined = vi.fn(() => Promise.resolve(true))
 const deepPending = vi.fn(() => false)
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a) }))
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a), deviceAhead: (...a) => deviceAhead(...a) }))
 const deviceWarm = vi.fn(() => Promise.resolve(true))
 const devicePaints = vi.fn(() => true)
 const heldPaints = vi.fn(() => false)
+const deviceAhead = vi.fn(() => Promise.resolve(true))
 const deviceOn = vi.hoisted(() => ({ v: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => deviceOn.v }))
 vi.mock('../../../utils/prefetchBars', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => legacyWarm(...a) }))
@@ -48,7 +49,8 @@ const chartSearch = () => [...search.props].reverse().find((p) => typeof p.onTyp
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 beforeEach(() => {
   search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
-  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints]) m.mockReset()
+  for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints, deviceAhead]) m.mockReset()
+  deviceAhead.mockImplementation(() => Promise.resolve(true))
   heldPaints.mockImplementation(() => false)
   deviceWarm.mockImplementation(() => Promise.resolve(true)); devicePaints.mockImplementation(() => true); heldRows.mockImplementation(() => 0)
 })
@@ -332,4 +334,62 @@ test('CP-H4 a typist\u2019s pace: nothing named or taken back between the keys; 
   expect(published, 'named or taken back between the keys').toEqual([])
   await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'ALAB']])
+})
+
+// ⭐ (2026-12-17, the slow-PC typed sweeps) A DECIDED text (the search's `{ decided: true }`, typedLocal typedDecided): its top is
+// named the moment its read lands (no hold), and the host is told it at once (every linked chart reads its own key now).
+// CONTROL: the same list undecided tells the host nothing and waits for the hold. Mutation proof (remote runs): the
+// `decided` ctx dropped from handleTypedLocal -> DL1 red; the tellHost call removed -> DL1 red.
+test('DL1 a decided top: named as soon as its read lands, and the linked charts\u2019 reads start at once; CONTROL: undecided waits', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  const host = vi.fn()
+  pane({ onTypedIntent: host })
+  chartSearch().onTypedLocal(['AMZN'], { decided: true })
+  expect(host.mock.calls, 'the linked charts were not told').toEqual([['AMZN']])
+  await flush()
+  expect(published, 'named only after the hold').toEqual([['NVDA', 'AMZN']])
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  const host2 = vi.fn()
+  pane({ onTypedIntent: host2 })
+  chartSearch().onTypedLocal(['AMD'])
+  await flush()
+  expect(host2, 'CONTROL').not.toHaveBeenCalled()
+  expect(published, 'CONTROL: named before the hold').toEqual([])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMD']])
+})
+
+// ⛔ (2026-12-17, ../typedLocal typedNameable) THE SETTLED-TEXT LANE NEVER NAMES A ONE-LETTER TEXT EITHER (P, T, C, G on busy pages);
+// its warm still runs. Mutation proof (remote runs): the typedNameable clause removed from nameNow -> N1 red.
+test('N1 the settled-text lane warms a one-letter ticker and never names it; CONTROL: two letters are named', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => Promise.resolve(true))
+  pane()
+  chartSearch().onTypedIntent('F')
+  await flush(); await wait(SETTLE)
+  expect(storeWarm).toHaveBeenCalledWith('F', 'D', expect.anything())
+  expect(published, 'a one-letter name').toEqual([])
+  chartSearch().onTypedIntent('FA')
+  await flush(); await wait(SETTLE)
+  expect(published, 'CONTROL').toEqual([['NVDA', 'FA']])
+})
+
+// ⭐ (2026-12-17, ../typedLocal typedPredicted) THE GUESS THE SEARCH TELLS IS READ INTO THE DEVICE CACHE (prefetch.deviceAhead) at this
+// chart's timeframe and the linked charts', never through the store's own read (deviceWarm) and never named.
+// Mutation proof (remote runs): `ahead` not passed to report -> PA1 red; alsoTfs not passed -> PA1 red.
+test('PA1 the device lane reads the guess at this timeframe and the linked ones, cache only; CONTROL: no guess, no such read', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  pane({ typedIntentTfs: ['D', '60'] })
+  chartSearch().onTypedLocal(['AMD'])
+  await flush()
+  expect(deviceAhead, 'CONTROL: no guess told').not.toHaveBeenCalled()
+  chartSearch().onTypedLocal(['AAP', 'AAPL'], { ahead: 'AAPL' })
+  await flush()
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAPL', 'D'], ['AAPL', '60']])
+  expect(deviceWarm.mock.calls.map((c) => c[0]), "the store's own read of the guess").not.toContain('AAPL')
+  await wait(SETTLE)
+  expect(published.filter(([, t]) => t === 'AAPL'), 'a guess named').toEqual([])
 })

@@ -20,7 +20,8 @@
 // rule above holds for it too. (`pressPreRenderFits` still answers for a timeframe button and a small board.)
 // ⛔ A module of its own, imported by the chart and the list only: boardVisibility is in the app's entry chunk (the Notebook's
 // first-open bytes, tools/notebook_perf_budgets.py), and only the probe's slot lives there.
-import { setPressBusyProbe, whenInputQuiet, pressRenderMedian } from './boardVisibility'
+import { setPressBusyProbe, whenInputQuiet, pressRenderMedian, transitionsStarve } from './boardVisibility'
+import { installLiveUiQueue } from './liveUiQueue'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
 import { setTypedPaceBusyProbe } from './typedPace'
@@ -91,7 +92,11 @@ export function pageBusyNow(now = _now()) {
   try { if (_obs && typeof _obs.takeRecords === 'function') _take(_obs.takeRecords()) } catch { /* a clock only */ }
   return Number.isFinite(_stats.longEnd) && now - _stats.longEnd < PRESS_BUSY_WINDOW_MS
 }
-setPressBusyProbe(() => pageBusyNow())
+// ⭐ (2026-12-17, the slow-PC typed sweeps: a named typed layer reported 700-1300 ms after its re-target, past Enter) ...EXCEPT
+// FOR A DECIDED TYPED NAME's LAYER (useDoubleBuffer `typedAimUntil`, typedLocal typedDecided): the only press left is Enter,
+// and it flips onto exactly this draw; held for input quiet on a busy page, the draw landed after Enter. (Here, not in
+// boardVisibility: that module is in the entry chunk.)
+setPressBusyProbe((vis) => !(vis && Number.isFinite(vis.typedAimUntil) && _now() < vis.typedAimUntil) && pageBusyNow())
 /** Did a long frame end within `ms` before `now` (performance.now)? (pageBusyNow with the window named) */
 export function longFrameWithin(ms, now = _now()) {
   ensureLongFrameClock()
@@ -104,6 +109,13 @@ export const TYPED_BUSY_GAPS = 3
 // TYPED_BUSY_GAPS of the typist's gaps), or a measured slow device (slowPressDevice). Installed here, where the long-frame clock
 // lives, so the search's own chunk imports nothing new.
 setTypedPaceBusyProbe((gap) => slowPressDevice() || longFrameWithin(Math.max(PRESS_BUSY_WINDOW_MS, (Number(gap) || 0) * TYPED_BUSY_GAPS)))
+// ⭐ (2026-12-15, the low-end rig in a live session) THE LIVE READOUTS' GATE AND ITS PROBE (liveUiQueue.js): a measured slow
+// device (slowPressDevice) or a page starving transitions now (boardVisibility.transitionsStarve). While it answers true,
+// the quote readouts (watchlist rows, chart headers) re-render at most once per LIVE_UI_CADENCE_MS, in an input-quiet task.
+// Installed here, with the other probes, so the entry chunk carries none of the rules.
+installLiveUiQueue(liveUiSlowDevice)
+/** (liveUiQueue's probe) Is this a measured slow device, or does the page starve transitions now? */
+export function liveUiSlowDevice() { return slowPressDevice() || transitionsStarve() }
 
 // The charts a press can pre-render: `read()` gives the symbol a chart's front shows while it holds its shadow on a shown
 // board, else null.

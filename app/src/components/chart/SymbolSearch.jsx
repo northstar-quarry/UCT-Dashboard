@@ -9,7 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
-import { useTypedLocalReport, useTypedExactReport } from './typedLocal'
+import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
@@ -80,6 +80,12 @@ export function makeOriginGate(text) {
  *  every result row of every text typed through) The result rows' logos are asked only once the text has held this long,
  *  and only for the rows on screen (`logoRowsOnScreen`); a scroll releases the rows it brings in. */
 export const LOGO_HOLD_MS = 150
+/** ⚡ (2026-12-16, the slow-PC rig at ~4x CPU: a typed key cost ~110 ms of main thread, 60-130 ms of it style and layout,
+ *  and the keys and Enter queued behind it) HOW MANY RESULT ROWS A TYPED TEXT RENDERS AT ITS KEYSTROKE. Each key replaced
+ *  the whole list (up to LOCAL_SUGGESTIONS_K = 40 new rows: G*, then GL*) while the list's box shows about nine. The rows
+ *  past these are rendered when the member goes looking for them: a scroll of the list, or the highlight (arrow keys, the
+ *  mouse) reaching the last row shown. An empty search's list is whole as before. */
+export const TYPED_ROWS_FIRST = 12
 /** How many leading rows of `list` are on screen or above it (the list's box plus `pad` px below it). Read in a timer or a
  *  scroll, never in a keystroke's commit. */
 export function logoRowsOnScreen(list, pad = 60) {
@@ -188,6 +194,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const listRef = useRef(null)
   // (2026-12-11) the text the result rows' logos were released for, and how many leading rows (LOGO_HOLD_MS above)
   const [logoAt, setLogoAt] = useState({ q: null, rows: 0 })
+  // (TYPED_ROWS_FIRST) the chip and text whose whole list a scroll released
+  const [rowsAllFor, setRowsAllFor] = useState(null)
   const abortRef = useRef(null)
   const dialogRef = useRef(null)
   // Was the highlighted row chosen by KEYBOARD (arrows)? Enter only honors a row when
@@ -461,13 +469,20 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // ⭐ (2026-12-14, ./typedPace) ...and on a busy page with a slow typist, never before the text outlasted the typist's gap:
     // a prefix that IS a ticker (G, GL on the way to GLD) was told at once and started its warm, its linked charts' reads
     // and its daily prepare in front of the next key. typedGateMs is the delay itself everywhere else.
-    const delay = typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
+    // ⭐ (2026-12-17, ./typedLocal typedDecided) ...BUT A DECIDED TEXT IS TOLD AT ONCE, never after the typist's gap: the ticker
+    // itself with no longer ticker starting with it (AAPL), or the one ticker a prefix can become (NVD -> NVDA). Nothing the
+    // member can still type makes another ticker of it, and its warm, its linked charts' reads and its hidden layers' name
+    // are what the flip at Enter needs (at ~4x Enter came 1.1-1.5 gaps after the last key: the gap's hold reached it late).
+    let decided = false
+    // (2026-12-17, ./typedLocal typedDominant) ...or the ticker typed is many times busier than every longer one it starts (GLD)
+    try { decided = text.length > 1 && (exact ? (target === text && (hasLongerCompletion(text) === false || typedDominant(text))) : target !== text) } catch { decided = false }
+    const delay = decided ? 0 : typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
       if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
       // ⭐ (2026-12-14) `exact`: the text IS this ticker (not its completion): the host asks the switch tails now (ChartPane)
-      try { onTypedIntent(target, { originGate: g ? g.promise : null, ...(exact && target === text ? { exact: true } : {}) }) } catch { /* a warm never breaks search */ }
+      try { onTypedIntent(target, { originGate: g ? g.promise : null, ...(exact && target === text ? { exact: true } : {}), ...(decided ? { decided: true } : {}) }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
     return () => clearTimeout(t)
@@ -599,9 +614,22 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
     if (d) {
-      d.parentElement.style.display = 'none'   // the portal root (the backdrop)
+      // ⚡ (2026-12-17, the slow-PC typed sweeps: Enter's hide cost 100-160 ms, 70+ of it style, layout and paint, in the
+      // frame of the switch) HIDDEN, NOT TAKEN OUT OF THE LAYOUT: the portal root (the backdrop) is its own compositing layer
+      // (SymbolSearch.module.css `.backdrop`), so `opacity: 0` lays nothing out and repaints nothing under it, where
+      // `display: none` laid the page's root out again and repainted everything the scrim covered. The input lets the focus
+      // go here (a hidden field keeps no keys), and the root leaves the accessibility tree at once (`aria-hidden`).
+      // ⚡ (2026-12-17, the same sweeps: every typed switch's frame ran a chart canvas's `mouseenter`, lightweight-charts'
+      // crosshair, 6-40 ms before the paint; a click or an arrow never did) ...AND THE POINTER'S TARGET DOES NOT CHANGE IN THE
+      // FRAME OF THE SWITCH: opacity leaves the hit test as it was, where `visibility: hidden` and `pointer-events: none` put the
+      // chart under the resting pointer and the browser dispatched its enter events before the paint. The root stays in the
+      // pointer's way until the teardown after the paint (a press there in that gap closes the search, closing already).
+      const root = d.parentElement.style
+      root.opacity = '0'
+      try { d.parentElement.setAttribute('aria-hidden', 'true') } catch { /* a hint for readers only */ }
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
+      try { if (inputRef.current && document.activeElement === inputRef.current) inputRef.current.blur() } catch { /* nothing focused */ }
     }
     // ⛔ (re-check of #3723, for #3719) THIS CLOSE IS A SELECTION: the host is told so (`selected`), and keeps the typed
     // names it gave its hidden layers: the hand-off may show the chosen symbol up to 300 ms later, and the layer
@@ -644,6 +672,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       setChip(chips[n].key)
     }
   }, [results, activeIdx, submit, query, chip, chips])
+
+  // (TYPED_ROWS_FIRST) a typed text's list renders its first rows only, until a scroll asks for the rest or the highlight
+  // reaches the last row shown (the next arrow key's row is then on the page). Keys are taken over the whole list, so a row
+  // keeps its key when the rest arrive.
+  const rowsKey = `${chip}|${query}`
+  const capRows = open && !!query.trim() && rowsAllFor !== rowsKey && activeIdx < TYPED_ROWS_FIRST - 1
+  const keyedRows = resultKeys(results)
+  const shownRows = capRows ? keyedRows.slice(0, TYPED_ROWS_FIRST) : keyedRows
 
   if (!onSymbolChange) {
     // Read-only mode — just show symbol, not clickable
@@ -750,8 +786,11 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             </div>
 
             <div ref={listRef} className={styles.resultList} data-logo-rows={logoAt.q === query ? logoAt.rows : -1}
-              onScroll={() => { if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) } }}>
-              {resultKeys(results).map(([r, k], i) => (
+              onScroll={() => {
+                if (capRows) setRowsAllFor(rowsKey)
+                if (logoAt.q === query) { const n = logoRowsOnScreen(listRef.current); if (n > logoAt.rows) setLogoAt({ q: query, rows: n }) }
+              }}>
+              {shownRows.map(([r, k], i) => (
                 <button
                   // ⚡ (2026-12-03, the owner's board: search keystrokes 32% <= 40 ms, 2.1 s of `set src` in 152 of them) KEYED BY
                   // THE ROW, NOT ITS POSITION: an index key remounted every row a keystroke moved, and each remount set its

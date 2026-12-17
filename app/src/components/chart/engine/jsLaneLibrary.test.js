@@ -183,6 +183,73 @@ describe('levels', () => {
   })
 })
 
+describe('⭐⭐ (2026-12-15) JS capability wave 1: the rest of Pine\'s ta.* a member reaches for, against the Pine door', () => {
+  const one = (body) => pine(body)[0]
+  it('alma, mom, dev, cmo, tsi, swma, cog, range: Pine\'s ta.* as translated', () => {
+    const o = ours({ alma: "bar.ta.alma('close', 9, 0.85, 6)", mom: "bar.ta.mom('close', 10)", dev: "bar.ta.dev('close', 20)",
+      cmo: "bar.ta.cmo('close', 9)", tsi: "bar.ta.tsi('close', 13, 25)", swma: "bar.ta.swma('close')", cog: "bar.ta.cog('close', 10)",
+      range: "bar.ta.range('close', 10)" }, DAILY)
+    sameWhereRef(o.alma, engine(one('plot(ta.alma(close, 9, 0.85, 6))'), DAILY), 'alma')
+    sameWhereRef(o.mom, engine(one('plot(ta.mom(close, 10))'), DAILY), 'mom')
+    sameWhereRef(o.dev, engine(one('plot(ta.dev(close, 20))'), DAILY), 'dev')
+    sameWhereRef(o.cmo, engine(one('plot(ta.cmo(close, 9))'), DAILY), 'cmo')
+    sameWhereRef(o.tsi, engine(one('plot(ta.tsi(close, 13, 25))'), DAILY), 'tsi')
+    sameWhereRef(o.swma, engine(one('plot(ta.swma(close))'), DAILY), 'swma')
+    sameWhereRef(o.cog, engine(one('plot(ta.cog(close, 10))'), DAILY), 'cog')
+    sameWhereRef(o.range, engine(one('plot(ta.range(close, 10))'), DAILY), 'range')
+  })
+  it('rising, falling, highestbars, lowestbars: Pine\'s ta.* as translated', () => {
+    const o = ours({ up: "bar.ta.rising('close', 3) ? 1 : 0", dn: "bar.ta.falling('close', 3) ? 1 : 0",
+      hb: "bar.ta.highestbars('high', 10)", lb: "bar.ta.lowestbars('low', 10)" }, DAILY)
+    same(o.up, engine(one('plot(ta.rising(close, 3) ? 1 : 0)'), DAILY), 'rising')
+    same(o.dn, engine(one('plot(ta.falling(close, 3) ? 1 : 0)'), DAILY), 'falling')
+    sameWhereRef(o.hb, engine(one('plot(ta.highestbars(high, 10))'), DAILY), 'highestbars')
+    sameWhereRef(o.lb, engine(one('plot(ta.lowestbars(low, 10))'), DAILY), 'lowestbars')
+  })
+  it('kc, kcw, bbw: Keltner channels and widths, Bollinger width', () => {
+    const o = ours({ b: "bar.ta.kc('close', 20, 2).basis", u: "bar.ta.kc('close', 20, 2).upper", l: "bar.ta.kc('close', 20, 2).lower",
+      kw: "bar.ta.kcw('close', 20, 2)", bw: "bar.ta.bbw('close', 20, 2)" }, DAILY)
+    const [b, u, l] = pine('[m, u, l] = ta.kc(close, 20, 2)\nplot(m)\nplot(u)\nplot(l)')
+    sameWhereRef(o.b, engine(b, DAILY), 'kc basis')
+    sameWhereRef(o.u, engine(u, DAILY), 'kc upper')
+    sameWhereRef(o.l, engine(l, DAILY), 'kc lower')
+    sameWhereRef(o.kw, engine(one('plot(ta.kcw(close, 20, 2))'), DAILY), 'kcw')
+    sameWhereRef(o.bw, engine(one('plot(ta.bbw(close, 20, 2))'), DAILY), 'bbw')
+  })
+  it('variance is the square of the population deviation', () => {
+    const o = ours({ v: "bar.ta.variance('close', 20)", s: "bar.ta.stdev('close', 20)" }, DAILY)
+    sameWhereRef(o.v, o.s.map((x) => (x === null ? null : x * x)), 'variance')
+  })
+})
+
+describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku', () => {
+  it('ichimoku: the conversion, base and span B lines are the middle of their high-low ranges (engine highest / lowest)', () => {
+    const o = ours({ c: 'bar.ta.ichimoku(9, 26, 52).conversion', b: 'bar.ta.ichimoku(9, 26, 52).base', a: 'bar.ta.ichimoku(9, 26, 52).spanA',
+      s: 'bar.ta.ichimoku(9, 26, 52).spanB', l: 'bar.ta.ichimoku(9, 26, 52).lagging' }, DAILY)
+    const mid = (n) => engine(`(highest(high, ${n}) + lowest(low, ${n})) / 2`, DAILY)
+    const c = mid(9), b = mid(26)
+    sameWhereRef(o.c, c, 'conversion')
+    sameWhereRef(o.b, b, 'base')
+    sameWhereRef(o.a, c.map((v, i) => (v === null || b[i] === null ? null : (v + b[i]) / 2)), 'span A')
+    sameWhereRef(o.s, mid(52), 'span B')
+    same(o.l, DAILY.map((x) => x.c), 'lagging')
+  })
+  it('sar: the chart\'s own Parabolic SAR (indicators.js computeParabolicSAR), every bar, any step', async () => {
+    const { computeParabolicSAR } = await import('../indicators.js')
+    for (const [st, mx] of [[0.02, 0.2], [0.01, 0.1], [0.03, 0.3]]) {
+      const o = ours({ v: `bar.ta.sar(${st}, ${mx}).value`, d: `bar.ta.sar(${st}, ${mx}).dir` }, DAILY)
+      const ref = computeParabolicSAR(DAILY, st, mx)
+      same(o.v, ref.map((p) => (Number.isFinite(p.value) ? p.value : null)), `sar ${st}/${mx}`)
+      same(o.d, ref.map((p) => (Number.isFinite(p.value) ? (p.isUptrend ? 1 : -1) : null)), `sar dir ${st}/${mx}`)
+    }
+  })
+  it('(2026-12-15) bar.gradient and bar.alpha are not offered: bisect H measured them washing colours out', () => {
+    const r = runScript(Q, `indicator({ outputs: { g: { type: 'value' }, a: { type: 'value' } }, compute(bar) { return { g: typeof bar.gradient === 'function' ? 1 : 0, a: typeof bar.alpha === 'function' ? 1 : 0 } } })`, { bars: DAILY.slice(0, 3), inputs: {} })
+    expect(Array.from(r.columns.g)).toEqual([0, 0, 0])
+    expect(Array.from(r.columns.a)).toEqual([0, 0, 0])
+  })
+})
+
 describe('⭐⭐ the writer\'s table names exactly what the runtime attaches', () => {
   const nameOf = (sig) => sig.split('(')[0]
   it('every bar.ta function and every library part of bar is a row, and every row is one', () => {

@@ -21,9 +21,15 @@ A run whose publish failed leaves `published_through` behind the build ledger, s
 again even with nothing new to fold.
 
 **It publishes only a whole lake (2026-12-10).** Every publish replaces every symbol's index with one made from the packs
-it read. So a run stops, before it builds (`step: whole-lake`) and again before it sends anything, when the bucket holds a
-pack no `packs-*` folder here holds, or when SPY, QQQ, AAPL, MSFT or META would lose a period. A PC with only some of the
-years must not publish: copy the missing packs here first.
+it read. So a publish stops before it sends anything when the bucket holds a pack it did not read, or when SPY, QQQ, AAPL,
+MSFT or META would lose a period (`publish.refuse_lost_history`).
+
+**A pack this PC does not hold is read from the bucket (2026-12-17).** The cutover PC (2026-12-06) holds only `packs-7`
+(2025 on); the bucket holds 470 packs, 1m from 2003-09 (the first publish, 2026-11-17, from the old PC's seven trees).
+Until 12-17 the run refused (`step: whole-lake`) and the lake stopped at 12-04. Now `publish.py --bucket-trailers`
+indexes each pack only the bucket holds from its trailer there (two ranged reads, as `cloud_daily.py` reads every pack
+it did not rebuild; `cloud_daily.py --compare N` proves those indexes equal the live ones) and never uploads it. The
+status's `bucket_only_packs` counts them. Copying the deep packs here (~60 GB) is not needed.
 
 **Schedule.** Massive's day files usually appear ~00:00-01:10 ET, but are documented complete only by
 ~11:00 ET the next day, and a file can be rewritten later. Runs at **00:30, 06:30, 10:30 and 15:30 CT**:
