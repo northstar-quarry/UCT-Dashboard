@@ -75,7 +75,33 @@ export function withTableRead(text, rows) {
   })
 }
 
+/** ⭐⭐ (2026-12-17) UCT's COUNT LINE IS NOT SHOWN ("On the last 1499 daily bars, ending 3 Dec, `Entry` fired 27 times, most
+ *  recently 31 Aug; ..."). With the winning fold in place it was the dev graders' commonest remaining note on a reply
+ *  (15 of 28): code-style names, a window that ends before the member's chart does, a count that sits beside a results
+ *  table counting something else, after the closing question. The chart shows the marks themselves.
+ *  ⛔ KEPT where it tells the member something the chart does not show at first sight: that a signal has NOT fired, or
+ *  that they must scroll back to see it; and its other sentences (the table line, a blank cell) are not touched. */
+const COUNT_LINE = /On the last \d[\d,]* [a-z0-9-]+(?: [a-z0-9-]+)? bars,/g
+export function withoutCountLine(text) {
+  if (typeof text !== 'string' || !text.includes('On the last ')) return text
+  let out = text
+  for (let m = COUNT_LINE.exec(text); m; m = COUNT_LINE.exec(text)) {
+    const rest = text.slice(m.index)
+    const end = rest.search(/\.(?=\s|$)/)
+    const sentence = end < 0 ? rest : rest.slice(0, end + 1)
+    if (!/\bfired (?:once|\d[\d,]* times)\b/.test(sentence) || /has not fired|the table reads/.test(sentence)) continue
+    // where every one of them is further back than the chart first shows, the member is told WHERE the newest is, in a
+    // trader's words: no window, no count, no code-style name
+    const back = /scroll back/.test(sentence) ? [...sentence.matchAll(/(?:`([^`]+)`|\bit) fired (?:once, on|\d[\d,]* times, most recently) ([^;.]+)/g)] : []
+    const said = back.length ? `${back.map((x, i) => `${i ? 'the' : 'The'} newest ${x[1] || 'signal'} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
+    out = out.replace(sentence, said)
+  }
+  return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()
+}
+
 export function dockText(t, { current = false, words = '', tableRows = null } = {}) {
+  // ...and a name in code-style backticks is a name: the dock sets no code, so the marks themselves were shown
+  if (t && typeof t.said === 'string') t = { ...t, said: withoutCountLine(t.said).replace(/`([^`\n]{1,60})`/g, '$1') }
   const out = { meaning: '', text: [], more: '', notIncluded: [], notes: [], steps: [], choices: [], tone: null }
   if (!t) return out
   if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
