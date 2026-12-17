@@ -414,6 +414,14 @@ NOT_BUILT_LINE = reply_voice.NOT_INCLUDED_LINE
 #: ⭐⭐ (2026-12-04, frontier F040) A BUILD SAYS WHAT IT ESTIMATES, in UCT's words, whatever the reply (or none) said: an
 #: estimated-Greeks build was offered under a canned line with no word that its numbers were a model's
 ESTIMATES_LINE = "Estimates, not read values: {what}."
+#: the same line when every item is real data used in place of the series the member named
+STAND_IN_LINE = "Stand-in, not the exact series you named: {what}."
+_STAND_IN = re.compile(r"\bstand(?:s|ing)?[ -]in\b|\binstead of\b|\bin place of\b|\bproxy for\b", re.I)
+_ESTIMATED = re.compile(r"\bestimat|\bmodel|\bassum|\bapproximat|\bspread\b|\binterpolat|\bguess", re.I)
+
+
+def _words_of(text: Any) -> set:
+    return {w for w in re.findall(r"[a-z0-9&%]{4,}", str(text or "").lower())}
 
 
 #: an item of UCT's own lists is at most this long
@@ -477,7 +485,19 @@ def with_not_built(said: Any, answer: Any, message: Any = None, cap: Optional[in
 def with_estimates(said: Any, answer: Any, cap: Optional[int] = None) -> str:
     """The reply with UCT's line naming what the build estimates, when the tool named anything (F040)."""
     parts = not_built_of(answer, "estimates")
-    return said_with_line(said, ESTIMATES_LINE.format(what="; ".join(parts)), cap) if parts else str(said or "")
+    # ⭐⭐ (2026-12-16, dev asks L028, L033 and J014) A STAND-IN IS NOT AN ESTIMATE, AND IS SAID ONCE. A real breadth reading
+    # used in place of the S&P-only one was announced as "Estimates, not read values", which reads as if the number were
+    # modelled; and a reply that had already said the swap in its own words said it again. A list of stand-ins only gets
+    # the stand-in lead, and one the reply already states is not repeated.
+    told = _words_of(said)
+    stands = [p for p in parts if _STAND_IN.search(p) and not _ESTIMATED.search(p)]
+    if stands and _STAND_IN.search(str(said or "")):
+        parts = [p for p in parts if p not in stands or len(_words_of(p) & told) < 0.6 * max(1, len(_words_of(p)))]
+        stands = [p for p in stands if p in parts]
+    if not parts:
+        return str(said or "")
+    lead = STAND_IN_LINE if len(stands) == len(parts) else ESTIMATES_LINE
+    return said_with_line(said, lead.format(what="; ".join(parts)), cap)
 
 
 _PINE_TITLE = re.compile(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""")
