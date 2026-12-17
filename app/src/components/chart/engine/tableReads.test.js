@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-17, dev asks K006, K015, K016, K017, K018, K032) the reply says what the results table reads on the chart
 import { describe, it, expect, afterEach } from 'vitest'
 import { tableRowsOf, publishTableRead, tableReadOf, subscribeTableReads, clearTableReads } from './tableReads.js'
-import { withTableRead, dockText } from '../builder/studio/dockText.js'
+import { withTableRead, dockText, withoutCountLine } from '../builder/studio/dockText.js'
 
 const cell = (text) => ({ text })
 const TABLE = { grid: [[cell('Strategy test'), cell('Value')], [cell('Trades'), cell('316')], [cell('Win rate:'), cell('69.30%')],
@@ -62,5 +62,25 @@ describe('the table line is never one press away', () => {
     expect(d.more.length).toBeGreaterThan(100)
     expect(d.text.join(' ')).toContain('the table reads Trades 316')
     expect(d.more).not.toContain('the table')
+  })
+})
+
+// ⭐⭐ (2026-12-17) UCT's count line is not shown, except where it says what the chart does not
+describe("UCT's count line", () => {
+  const COUNT = 'On the last 1499 daily bars, ending 3 Dec, `Entry` fired 27 times, most recently 31 Aug; `Exit` fired 26 times, most recently 12 Aug.'
+  it('⭐⭐ THE CASE: it goes, and the sentences around it stay', () => {
+    expect(withoutCountLine(`Blue arrows mark buys. Want a stop? ${LINE} ${COUNT}`)).toBe(`Blue arrows mark buys. Want a stop? ${LINE}`)
+    expect(withoutCountLine(`Blue arrows mark buys. ${COUNT} Want a stop?`)).toBe('Blue arrows mark buys. Want a stop?')
+  })
+  it('⛔ CONTROL: kept when it says a signal has not fired, or to scroll back, or what the table reads', () => {
+    for (const kept of ['On the last 1499 daily bars, ending 3 Dec, `Entry` has not fired.',
+      'On the last 1499 daily bars, ending 3 Dec, `Entry` fired 2 times, most recently 4 Mar; scroll back on the chart to see them.',
+      'On the last 400 daily bars, the table reads Trades 29 and Win rate 34.8%; `Entry` fired 9 times, most recently 3 Dec.',
+      'On the newest bar, `Stop` in the table is blank.']) expect(withoutCountLine(`It marks breaks. ${kept}`)).toBe(`It marks breaks. ${kept}`)
+    expect(withoutCountLine('On the last leg it fired 3 times.')).toBe('On the last leg it fired 3 times.')
+  })
+  it('the dock shows the reply without it', () => {
+    const t = { role: 'uct', kind: 'script-js', said: `Blue arrows mark buys. ${COUNT}`, lines: [], jsScript: { runs: true } }
+    expect(dockText(t, {}).text.join(' ')).toBe('Blue arrows mark buys.')
   })
 })
