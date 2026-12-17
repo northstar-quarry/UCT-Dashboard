@@ -316,6 +316,27 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     expect(pb.pressBoardStats().rests.slice(-2).map((r) => [r.k, r.sym])).toEqual([['moved', 'D7'], ['named', 'D7']])
   })
 
+  // (2026-12-17) a busy page runs the press (an input) before a due rest's queued timer: the press names the rest's row itself
+  it('V5 a rest still due when the pointer goes down is named by the press, in its task; CONTROL: a press before the rest was due names nothing there', async () => {
+    const view = await mount()
+    const real = Date.now
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    try {
+      const o0 = pb.pressBoardStats().restOverdue
+      act(() => { enter(row(view.container, 'D4'), 'mouse', [40, 135]) })
+      act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+      expect(hoisted.named, 'CONTROL: a rest not yet due names nothing in the press').toEqual([])
+      await act(async () => { await sleep(150) })   // (the press's own naming, after its paint)
+      hoisted.named.length = 0
+      act(() => { enter(row(view.container, 'D6'), 'mouse', [40, 195]) })
+      skew += 200                                    // the rest's timer is due, still queued behind a long task
+      act(() => { pointer(row(view.container, 'D6'), { pointerType: 'mouse', button: 0 }) })
+      expect(hoisted.named, 'the press names the overdue rest in its own task').toEqual([['D0', 'D6']])
+      expect(pb.pressBoardStats().restOverdue - o0).toBe(1)
+    } finally { spy.mockRestore() }
+  })
+
   it('V4 a row first seen under the pointer after a key is no move: it names nothing (a list scrolled under a pointer it never saw)', async () => {
     const view = await mount()
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })) })

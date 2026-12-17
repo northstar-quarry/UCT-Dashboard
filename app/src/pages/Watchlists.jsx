@@ -236,7 +236,7 @@ import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/sc
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
-import { lastPress, ensurePressClock } from '../lib/pressClock'
+import { lastPress, ensurePressClock, PRESS } from '../lib/pressClock'
 /** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
  *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
 export const ROW_HOVER_REST_MS = 80
@@ -252,6 +252,8 @@ export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
 const msSinceKey = () => Date.now() - lastPress()
+// (onRowPress, an overdue rest) the presses that make the key-quiet window, less the pointer press being handled now
+const PRESS_BUT_POINTER = PRESS.filter((t) => t !== 'pointerdown')
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -3611,9 +3613,25 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // prepareTf). A click that arrives while the hidden layer's split is still running finishes it (finishSplit, #4059).
   useEffect(() => () => { pressNameRef.current?.() }, [])
   const onRowPress = useCallback((sym) => {
+    // ⭐⭐ (2026-12-17, the slow-PC sweep with the rest counters: 'shadow-other-row' clicks on which the resting mouse decided
+    // NOTHING, neither named nor refused, though the pointer had rested 200 ms; the press's after-paint naming was dropped by the
+    // click on each) A REST THAT WAS DUE BEFORE THE PRESS IS NAMED BY THE PRESS, IN ITS OWN TASK. On a busy page the rest's timer
+    // (ROW_HOVER_STILL_MS) is still queued behind a long task when the pointer goes down, and the browser runs the press (an
+    // input) before any timer: the press cleared the timer, and its own naming waited for a frame that came after the click.
+    // The rest's own rules decide (the key-quiet window as it stood before this press), drawn here (flushSync on a slow device).
+    const h = hoverRef.current
+    const overdue = !!(h && hoverRestRef.current && h.sym === sym && Number.isFinite(h.dueAt) && Date.now() >= h.dueAt)
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0; hoverRef.current = null
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
+    if (overdue) {
+      noteRowRest('overdue', sym)
+      for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
+      pressNameRef.current?.()
+      pressNameRef.current = null
+      restNamesRef.current?.(h.sym, h.slow, h.still === true, { quiet: PRESS_BUT_POINTER })
+      return
+    }
     // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks had no hidden layer on the row, so the click
     // was the normal switch, and its row's request left at the click: the hover's warm is due 120 ms after the pointer
     // entered, the press came 60 ms after it) THE PRESS WARMS ITS ROW'S BARS AT ONCE, whatever is drawn for it below: every
@@ -3678,6 +3696,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // there (ROW_HOVER_STILL_PX or more; a first sighting is no move); the rest names the row inside the quiet window only when
   // the pointer moved after the newest key, wheel or press (pressClock).
   const ptrRef = useRef(null)
+  const restNamesRef = useRef(null)   // (onRowPress, declared above: an overdue rest)
   const notePointer = useCallback((x, y) => {
     const nx = Number(x), ny = Number(y)
     if (!Number.isFinite(nx) || !Number.isFinite(ny)) return
@@ -3687,9 +3706,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     ptrRef.current = { x: nx, y: ny, movedAt: Date.now() }
   }, [])
   useEffect(() => () => clearTimeout(hoverRestRef.current), [])
-  const restNames = useCallback((sym, slow, still) => {
-    if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) {
-      if (!((ptrRef.current?.movedAt ?? -Infinity) > lastPress())) { noteRowRest('quiet', sym); return }
+  const restNames = useCallback((sym, slow, still, { quiet = undefined } = {}) => {
+    if (Date.now() - lastPress(quiet) < ROW_HOVER_KEY_QUIET_MS) {
+      if (!((ptrRef.current?.movedAt ?? -Infinity) > lastPress(quiet))) { noteRowRest('quiet', sym); return }
       noteRowRest('moved', sym)
     }
     const cur = rowStateRef.current.hubSym
@@ -3702,6 +3721,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     else if (slow) timePressRender(() => flushSync(() => nameRowNext(cur, sym)))
     else nameRowNext(cur, sym)
   }, [nameRowNext])
+  restNamesRef.current = restNames
   const armRest = useCallback(() => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const h = hoverRef.current
@@ -3709,6 +3729,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const plainAt = h.at + ROW_HOVER_REST_MS
     const due = h.slow ? Math.min(plainAt, h.movedAt + ROW_HOVER_STILL_MS) : plainAt
     const still = h.slow && due < plainAt
+    h.dueAt = due; h.still = still
     hoverRestRef.current = setTimeout(() => {
       hoverRestRef.current = 0
       if (hoverRef.current !== h) return
