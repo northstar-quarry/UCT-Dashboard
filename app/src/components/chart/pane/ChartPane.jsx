@@ -1326,9 +1326,11 @@ function ChartPane({
       // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
       deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
       // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
-      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor }),
+      // (2026-12-17, ../typedLocal typedDecided) a decided name says so (useDoubleBuffer: its layers draw on a busy page too)
+      publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true }),
     })
   }
+  const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads
   // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
@@ -1350,8 +1352,12 @@ function ChartPane({
     const topU = String((Array.isArray(list) ? list : []).find((x) => x && String(x).toUpperCase() !== String(center || '').toUpperCase()) || '').toUpperCase()
     // (2026-12-11) ...and a text with no completions (`[]`: emptied) is the newest text too: nothing older is named after it
     if (topU || (Array.isArray(list) && !list.length)) typedTextRef.current = { top: topU, at: Date.now() }
+    // ⭐ (2026-12-17, ../typedLocal typedDecided) A DECIDED TOP's linked charts read their own keys NOW (the host's device reads,
+    // tellHost: told once per name), so every layer the name re-targets holds its rows when it is named, not after Enter
+    const decided = opts?.decided === true && !!topU
+    if (decided) { try { tellHostRef.current?.(topU) } catch { /* a warm never breaks search */ } }
     typedLocalRef.current.report(list, {
-      center, tf, showExtended: ext,
+      center, tf, showExtended: ext, decided,
       covers: (s) => {
         const need = viewNeed(paintMemberRef.current, tf)
         return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
@@ -1374,6 +1380,7 @@ function ChartPane({
     hostToldRef.current = { s: u, center: symRef.current, at: Date.now() }
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
   }, [])
+  tellHostRef.current = tellHost
   // ⭐⭐ (2026-12-14, the live pre-market sweep 08:05-08:30 ET: 81 of 89 typed switches over 60 ms, each racing its own
   // `since=` tail) THE SWITCH TAILS LEAVE WHEN THE TEXT IS A TICKER: this chart's key and, through the host (ChartWidget
   // onTypedTail), every linked chart's, without waiting for the origin gate (prefetch.tailAhead: a copy behind the clock
@@ -1398,6 +1405,8 @@ function ChartPane({
   const handleTypedIntent = useCallback((s, meta) => {
     const originGate = meta && meta.originGate ? meta.originGate : null
     const exact = !!meta && meta.exact === true
+    // (2026-12-17, ../typedLocal typedDecided) nothing the member can still type makes another ticker of this text: no hold
+    const decided = !!meta && meta.decided === true
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
     const cur = typedNextRef.current
@@ -1441,6 +1450,8 @@ function ChartPane({
       } catch { return false }
     }
     const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
+    // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
+    const nameNow = () => { if (decided) publishTypedNext(center, s, { decided: true }); else publishTypedNext(center, s) }
     // ⭐ (2026-12-11, the typed-ticker render probe on four linked charts: 31 of 198 typed Enters found the hidden layers on
     // another row, all over 60 ms; 22 a ticker whose chart held a copy SAVED this session, so the warm below had not settled
     // by Enter and nothing was named) NAMED AT ONCE WHEN WHAT THE STORE HOLDS PAINTS: an intraday copy the switch paints
@@ -1455,7 +1466,7 @@ function ChartPane({
     // what is left of it, not a second one. And the warm's own names below wait for it too: at ~4x a prefix's warm that
     // landed between two keys named the prefix (a hidden draw per linked chart in front of the next key and of Enter).
     // Not stretched (a fast typist, a quiet page): exactly as before, TYPED_LOCAL_SETTLE_MS from here and every name at once.
-    const paced = typedPaceStretched()
+    const paced = !decided && typedPaceStretched()
     const heldIn = () => (paced ? Math.max(0, typedGateMs(TYPED_LOCAL_SETTLE_MS) - msSinceTypedText()) : 0)
     const nameHeld = (fn) => {
       const left = heldIn()
@@ -1472,15 +1483,15 @@ function ChartPane({
       }
       let was = null
       try { was = typedNextFor(center) } catch { was = null }
-      if (early) publishTypedNext(center, s)
+      if (early) nameNow()
       else if (was && was !== typedU) publishTypedNext(center, null)
-    }, paced ? heldIn() : TYPED_LOCAL_SETTLE_MS)
+    }, paced ? heldIn() : decided ? 0 : TYPED_LOCAL_SETTLE_MS)
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       // (2026-12-11) 'held': the text moved on before it held; the next text's own lanes name what stands
       if (r === 'held') return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r && covers()) { nameHeld(() => publishTypedNext(center, s)); return }
+      if (r && covers()) { nameHeld(() => nameNow()); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
       // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
       // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
@@ -1489,10 +1500,10 @@ function ChartPane({
           if (!live()) return
           let more = true
           try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
-          if (covers() || !more) nameHeld(() => publishTypedNext(center, s))
+          if (covers() || !more) nameHeld(() => nameNow())
         })
       }
-      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) nameHeld(() => publishTypedNext(center, s)) })
+      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) nameHeld(() => nameNow()) })
     }).catch(() => {})
   }, [effectiveTf, tellHost, tailExact])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a

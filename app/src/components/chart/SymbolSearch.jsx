@@ -469,13 +469,19 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // ⭐ (2026-12-14, ./typedPace) ...and on a busy page with a slow typist, never before the text outlasted the typist's gap:
     // a prefix that IS a ticker (G, GL on the way to GLD) was told at once and started its warm, its linked charts' reads
     // and its daily prepare in front of the next key. typedGateMs is the delay itself everywhere else.
-    const delay = typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
+    // ⭐ (2026-12-17, ./typedLocal typedDecided) ...BUT A DECIDED TEXT IS TOLD AT ONCE, never after the typist's gap: the ticker
+    // itself with no longer ticker starting with it (AAPL), or the one ticker a prefix can become (NVD -> NVDA). Nothing the
+    // member can still type makes another ticker of it, and its warm, its linked charts' reads and its hidden layers' name
+    // are what the flip at Enter needs (at ~4x Enter came 1.1-1.5 gaps after the last key: the gap's hold reached it late).
+    let decided = false
+    try { decided = text.length > 1 && (exact ? (target === text && hasLongerCompletion(text) === false) : target !== text) } catch { decided = false }
+    const delay = decided ? 0 : typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
     const t = setTimeout(() => {
       lastIntentRef.current = target
       const g = originGateRef.current
       if (g && toldUnderGateRef.current.gate === g) toldUnderGateRef.current.names.add(toldName(target, breadthAllRef.current))
       // ⭐ (2026-12-14) `exact`: the text IS this ticker (not its completion): the host asks the switch tails now (ChartPane)
-      try { onTypedIntent(target, { originGate: g ? g.promise : null, ...(exact && target === text ? { exact: true } : {}) }) } catch { /* a warm never breaks search */ }
+      try { onTypedIntent(target, { originGate: g ? g.promise : null, ...(exact && target === text ? { exact: true } : {}), ...(decided ? { decided: true } : {}) }) } catch { /* a warm never breaks search */ }
     }, delay)
     intentTimerRef.current = t
     return () => clearTimeout(t)
@@ -607,9 +613,17 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     clearTimeout(intentTimerRef.current)
     const d = dialogRef.current
     if (d) {
-      d.parentElement.style.display = 'none'   // the portal root (the backdrop)
+      // ⚡ (2026-12-17, the slow-PC typed sweeps: Enter's hide cost 100-160 ms, 70+ of it style, layout and paint, in the
+      // frame of the switch) HIDDEN, NOT TAKEN OUT OF THE LAYOUT: the portal root (the backdrop) is its own compositing layer
+      // (SymbolSearch.module.css `.backdrop`), so `visibility: hidden` lays nothing out and repaints nothing under it, where
+      // `display: none` laid the page's root out again and repainted everything the scrim covered. Out of the accessibility
+      // tree and the pointer's way the same; the input lets the focus go here (a hidden field keeps no keys).
+      const root = d.parentElement.style
+      root.visibility = 'hidden'
+      root.pointerEvents = 'none'
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
+      try { if (inputRef.current && document.activeElement === inputRef.current) inputRef.current.blur() } catch { /* nothing focused */ }
     }
     // ⛔ (re-check of #3723, for #3719) THIS CLOSE IS A SELECTION: the host is told so (`selected`), and keeps the typed
     // names it gave its hidden layers: the hand-off may show the chosen symbol up to 300 ms later, and the layer

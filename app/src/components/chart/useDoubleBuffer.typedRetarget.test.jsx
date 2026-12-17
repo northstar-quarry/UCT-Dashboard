@@ -213,4 +213,30 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     flushFrames()
     expect(h.result.current.syms[1]).toBe('BBB')
   })
+
+  // ⭐ (2026-12-17, the slow-PC typed sweeps) A DECIDED typed name (typedLocal typedDecided) aims its layer for a busy page too
+  // (`typedAimUntil`, boardVisibility B13); an undecided one does not (CONTROL). And the re-target's record carries the clocks
+  // the rig reads against Enter: `at` (issued, the page's event clock), `toPass` and `hostHeld` (StockChart, notePass).
+  // Mutation proof (remote runs): the `markTypedAim()` call removed -> Y11 red.
+  it('Y11 a decided typed name aims the hidden layer for a busy page; CONTROL: an undecided one does not', async () => {
+    const h = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'NVAX') })
+    expect(h.result.current.syms[1]).toBe('NVAX')
+    expect(nf.typedNextDecided('AAA')).toBe(false)
+    expect(h.result.current.handles[1].typedAimUntil ?? 0, 'CONTROL: an undecided name').toBeLessThanOrEqual(performance.now())
+    act(() => { nf.publishTypedNext('AAA', 'NVDA', { decided: true }) })
+    expect(h.result.current.syms[1]).toBe('NVDA')
+    expect(nf.typedNextDecided('AAA')).toBe(true)
+    expect(h.result.current.handles[1].typedAimUntil, 'aimed for a busy page').toBeGreaterThan(performance.now())
+    // the record of that re-target: issued at the page's clock, its first pass and a held report stamped on it
+    const rec = db.doubleBufferStats().retargetLog.at(-1)
+    expect(rec.sym).toBe('NVDA')
+    expect(Number.isFinite(rec.at)).toBe(true)
+    expect(rec.toPass ?? null).toBe(null)
+    window.__uctDoubleBuffer.notePass('nvda', 'D', true)
+    expect(rec.toPass).toBeGreaterThanOrEqual(0)
+    expect(rec.hostHeld).toBe(1)
+    window.__uctDoubleBuffer.notePass('NVDA', '5')
+    expect(rec.hostHeld, 'another timeframe is another row').toBe(1)
+  })
 })

@@ -333,3 +333,27 @@ test('CP-H4 a typist\u2019s pace: nothing named or taken back between the keys; 
   await wait(SETTLE)
   expect(published).toEqual([['NVDA', 'ALAB']])
 })
+
+// ⭐ (2026-12-17, the slow-PC typed sweeps) A DECIDED text (the search's `{ decided: true }`, typedLocal typedDecided): its top is
+// named the moment its read lands (no hold), and the host is told it at once (every linked chart reads its own key now).
+// CONTROL: the same list undecided tells the host nothing and waits for the hold. Mutation proof (remote runs): the
+// `decided` ctx dropped from handleTypedLocal -> DL1 red; the tellHost call removed -> DL1 red.
+test('DL1 a decided top: named as soon as its read lands, and the linked charts\u2019 reads start at once; CONTROL: undecided waits', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  const host = vi.fn()
+  pane({ onTypedIntent: host })
+  chartSearch().onTypedLocal(['AMZN'], { decided: true })
+  expect(host.mock.calls, 'the linked charts were not told').toEqual([['AMZN']])
+  await flush()
+  expect(published, 'named only after the hold').toEqual([['NVDA', 'AMZN']])
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  const host2 = vi.fn()
+  pane({ onTypedIntent: host2 })
+  chartSearch().onTypedLocal(['AMD'])
+  await flush()
+  expect(host2, 'CONTROL').not.toHaveBeenCalled()
+  expect(published, 'CONTROL: named before the hold').toEqual([])
+  await wait(SETTLE)
+  expect(published).toEqual([['NVDA', 'AMD']])
+})
