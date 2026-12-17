@@ -15,7 +15,7 @@
       "id": "CM-2",
       "mutant": "the JavaScript lane never reads the build rules",
       "file": "api/services/script_js_conversation.py",
-      "from": "            + \"\\n\\n\" + door_build_rules.text(\"js\")              # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "from": "            + \"\\n\\n\" + (door_build_rules.js_core_text() if gate else door_build_rules.text(\"js\"))\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
       "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
@@ -123,7 +123,7 @@
       "id": "CM-14",
       "mutant": "the read-back is added to a program that draws nothing",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n        return reply\n",
+      "from": "    if not _DRAWING_CALL_RX.search(code) or _DRAWS_AHEAD_RX.search(code):\n        return reply\n",
       "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
       "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
@@ -132,8 +132,8 @@
       "id": "CM-15",
       "mutant": "a drawing in a comment counts as a drawing",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n",
-      "to": "    if not _DRAWING_CALL_RX.search(source):\n",
+      "from": "    code = _code_views(source)[1]\n    if not _DRAWING_CALL_RX.search(code)",
+      "to": "    code = source\n    if not _DRAWING_CALL_RX.search(code)",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_a_drawing_only_in_a_comment\"",
       "expectRed": "test_CONTROL_T164_a_drawing_only_in_a_comment"
     },

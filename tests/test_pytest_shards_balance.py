@@ -66,12 +66,16 @@ def test_timing_file_is_real():
     assert len(timings) > 1000
 
 
-def _thin_copy(tmp_path, keep_every):
-    """The real timing file with most loose-root entries dropped: coverage far under the line."""
+def _thin_copy(tmp_path, drop_every):
+    """The real timing file with one loose-root entry in `drop_every` dropped: coverage far under the line.
+    (2026-12-16) It kept one in three until the recorded suite passed 300 minutes: a file two-thirds empty then weighs
+    so many files at the p90 fallback that a planned shard passes the 720 s rail, a DIFFERENT row's refusal and one the
+    planner means. Half empty (50%, the line is 85%) is thin by a wide margin and leaves every other row green, which
+    is what a rail on the coverage row alone needs."""
     doc = json.loads((ROOT / TIMINGS).read_text(encoding="utf-8"))
     loose = set(ps.loose_root_files(ps.all_test_files()))
     kept = {k: v for i, (k, v) in enumerate(sorted(doc["files_ms"].items()))
-            if k not in loose or i % keep_every == 0}
+            if k not in loose or i % drop_every != 0}
     p = tmp_path / "thin.json"
     ps.write_timings(p, kept, ["thinned copy for a rail"])
     return p
@@ -80,7 +84,7 @@ def _thin_copy(tmp_path, keep_every):
 def test_thin_timing_coverage_warns_and_never_fails_the_self_check(tmp_path, capsys):
     """⚰️ 11-16 and 11-17: the coverage row was a REFUSAL, the plan job failed, and the whole
     nightly (every pytest and vitest shard) was skipped. Thin timings must warn, not refuse."""
-    thin = _thin_copy(tmp_path, keep_every=3)
+    thin = _thin_copy(tmp_path, drop_every=2)
     loose = ps.loose_root_files(ps.all_test_files())
     cov = sum(1 for f in loose if f in ps.load_timings(thin)) / len(loose)
     assert cov < ps.MIN_TIMING_COVERAGE, cov               # the control: it IS thin

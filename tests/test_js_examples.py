@@ -68,3 +68,49 @@ def test_the_contamination_check_finds_a_copied_ask(tmp_path):
     assert tool.main(["check", "--bank", str(je.PATH), str(sealed)]) == 1
     sealed.write_text(json.dumps({"items": [{"id": "zz-002", "ask": "nothing like any program in the bank at all"}]}))
     assert tool.main(["check", "--bank", str(je.PATH), str(sealed)]) == 0
+
+
+# ⭐⭐ (2026-12-15) AUTHORED capability exemplars: kept apart from the bank, held to their own rails
+EXEMPLARS = json.loads(je.EXEMPLARS.read_text(encoding="utf-8"))["programs"]
+SEALED = ("ideas600b.json", "ideas-next-dev.json", "ideas-next-sealed.json")
+
+
+def test_the_exemplars_are_authored_named_and_clean():
+    assert len(EXEMPLARS) >= 7
+    assert not any('bar.gradient' in p['source'] or 'bar.alpha' in p['source'] for p in EXEMPLARS)   # (2026-12-15) not offered
+    for p in EXEMPLARS:
+        assert re.fullmatch(r"capability-[a-z]+", p["id"]) and p["grade"] == "AUTHORED", p["id"]
+        assert p["asks"] and "indicator({" in p["source"] and "MY:" not in p["source"]
+    tools = " ".join(p["source"] for p in EXEMPLARS)
+    for tool in ("bar.trade.enter", "bar.linefill", "bar.polyline", "bar.ta.sar", "barColor: true", "bar.ta.ichimoku",
+                 "bar.ta.structure", "bar.ta.fvg", "bar.ta.orderBlocks", "bar.ta.volumeProfile", "bar.ta.seasonality"):
+        assert tool in tools, tool                                              # each capability has its exemplar
+
+
+def test_every_exemplar_runs_on_todays_prelude():
+    from api.services import script_server_lane as ssl
+    from tools.js_example_bank import _bars
+    bars = _bars()
+    for p in EXEMPLARS:
+        ssl.run(p["source"], bars)
+
+
+def test_every_exemplar_declares_an_output_the_chart_can_add():
+    """(2026-12-16) The volume profile and seasonality exemplars declared `outputs: {}`: the server lane runs that, and
+    the member's chart refuses it (`door_self_verify.NO_OUTPUT_GUARD`), so each build copied from them needed a repair
+    round. Read off the run's own meta, and off the banked programs too."""
+    from api.services import script_server_lane as ssl
+    from tools.js_example_bank import _bars
+    bars = _bars()
+    for p in list(EXEMPLARS) + list(je.bank()["programs"] if hasattr(je, "bank") else []):
+        meta = ssl.run(p["source"], bars).get("meta") or {}
+        assert meta.get("outputs"), p.get("id")
+
+
+def test_an_exemplar_is_never_retrieved_by_likeness():
+    """(2026-12-16) likeness retrieval of the exemplars lowered quality (diag X): they ride only with their gated tool."""
+    je._index.cache_clear()
+    ids = {p["id"] for p in EXEMPLARS}
+    for ask in ("backtest buying the dip with a stop and target and show the win rate",
+                "mark breaks of structure and fair value gaps"):
+        assert not ids & {p["id"] for p in je.programs_for(ask)}

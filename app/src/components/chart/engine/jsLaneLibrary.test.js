@@ -222,6 +222,34 @@ describe('⭐⭐ (2026-12-15) JS capability wave 1: the rest of Pine\'s ta.* a m
   })
 })
 
+describe('⭐⭐ (2026-12-15) JS capability wave 2: Ichimoku', () => {
+  it('ichimoku: the conversion, base and span B lines are the middle of their high-low ranges (engine highest / lowest)', () => {
+    const o = ours({ c: 'bar.ta.ichimoku(9, 26, 52).conversion', b: 'bar.ta.ichimoku(9, 26, 52).base', a: 'bar.ta.ichimoku(9, 26, 52).spanA',
+      s: 'bar.ta.ichimoku(9, 26, 52).spanB', l: 'bar.ta.ichimoku(9, 26, 52).lagging' }, DAILY)
+    const mid = (n) => engine(`(highest(high, ${n}) + lowest(low, ${n})) / 2`, DAILY)
+    const c = mid(9), b = mid(26)
+    sameWhereRef(o.c, c, 'conversion')
+    sameWhereRef(o.b, b, 'base')
+    sameWhereRef(o.a, c.map((v, i) => (v === null || b[i] === null ? null : (v + b[i]) / 2)), 'span A')
+    sameWhereRef(o.s, mid(52), 'span B')
+    same(o.l, DAILY.map((x) => x.c), 'lagging')
+  })
+  it('sar: the chart\'s own Parabolic SAR (indicators.js computeParabolicSAR), every bar, any step', async () => {
+    const { computeParabolicSAR } = await import('../indicators.js')
+    for (const [st, mx] of [[0.02, 0.2], [0.01, 0.1], [0.03, 0.3]]) {
+      const o = ours({ v: `bar.ta.sar(${st}, ${mx}).value`, d: `bar.ta.sar(${st}, ${mx}).dir` }, DAILY)
+      const ref = computeParabolicSAR(DAILY, st, mx)
+      same(o.v, ref.map((p) => (Number.isFinite(p.value) ? p.value : null)), `sar ${st}/${mx}`)
+      same(o.d, ref.map((p) => (Number.isFinite(p.value) ? (p.isUptrend ? 1 : -1) : null)), `sar dir ${st}/${mx}`)
+    }
+  })
+  it('(2026-12-15) bar.gradient and bar.alpha are not offered: bisect H measured them washing colours out', () => {
+    const r = runScript(Q, `indicator({ outputs: { g: { type: 'value' }, a: { type: 'value' } }, compute(bar) { return { g: typeof bar.gradient === 'function' ? 1 : 0, a: typeof bar.alpha === 'function' ? 1 : 0 } } })`, { bars: DAILY.slice(0, 3), inputs: {} })
+    expect(Array.from(r.columns.g)).toEqual([0, 0, 0])
+    expect(Array.from(r.columns.a)).toEqual([0, 0, 0])
+  })
+})
+
 describe('⭐⭐ the writer\'s table names exactly what the runtime attaches', () => {
   const nameOf = (sig) => sig.split('(')[0]
   it('every bar.ta function and every library part of bar is a row, and every row is one', () => {

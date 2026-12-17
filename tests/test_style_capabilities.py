@@ -85,3 +85,12 @@ def test_pine_lane_draws_a_fixed_price_gradient_and_says_a_moving_one():
 def test_js_lane_area_and_step_draw_and_a_dash_on_a_step_is_drawn():
     assert sjs.undrawn_styles("outputs: { a: { type: 'area' }, s: { type: 'step', style: 'dotted' } }") == []
     assert sjs.undrawn_styles("outputs: { a: { type: 'area', style: 'dotted' } }")[0].startswith("The a line is drawn solid")
+
+
+def test_a_line_drawn_as_circles_is_drawn_and_circles_on_a_step_is_still_said():
+    """(2026-12-16, capability K025 / K026) The chart draws a `line` of `style: 'circles'` as a dot per bar, coloured bar by
+    bar too; the reply said "drawn solid, not circles" of every one."""
+    dots = "indicator({ outputs: { sar: { type: 'line', style: 'circles', barColor: true } }, compute(bar) { return {} } })"
+    assert sc.undrawn_styles(dots, "js") == []
+    step = "indicator({ outputs: { stop: { type: 'step', style: 'circles' } }, compute(bar) { return {} } })"
+    assert any("not circles" in said for said in sc.undrawn_styles(step, "js"))

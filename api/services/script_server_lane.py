@@ -49,6 +49,8 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
+AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
 #: mistake (it was `script:runtime`, so the self-check told the member a build the chart draws "stops with an error")
 GUARD_READ_ROUNDS = "script:read-rounds"
@@ -101,9 +103,9 @@ def prelude() -> str:
 
 @functools.lru_cache(maxsize=1)
 def drawing_caps() -> Dict[str, int]:
-    """``{maxDrawings, maxTableCells, maxTextChars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
+    """``{maxDrawings, maxTableCells, maxTextChars, maxFutureBars}`` (``drawingBounds.json``), handed to every run as ``IN.caps``."""
     bounds = json.loads(DRAWING_BOUNDS_PATH.read_text(encoding="utf-8"))
-    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars")}
+    return {k: int(bounds[k]) for k in ("maxDrawings", "maxTableCells", "maxTextChars", "maxFutureBars")}
 
 
 def prelude_refusal(message: str) -> Optional[tuple]:
@@ -336,6 +338,30 @@ _ROUND_READER = ("var __uctNeed = []; var __uctData = %s; "
 _DEFAULT_LABEL_BODY, _DEFAULT_BOX_BODY = "#2962FF", "#2962FF33"
 
 
+def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[List[str]]]:
+    """⭐ (2026-12-16, capability set: 12 backtest and study replies never gave the numbers the member asked for) what each
+    two-column table says at the end of the run: ``[[label, value], ...]`` per table, in row order, a row kept when both
+    cells hold text. A table of any other shape is left out (its reading needs its own header). Never raises."""
+    out: List[List[List[str]]] = []
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            if not isinstance(d, Mapping) or d.get("kind") != "table" or len(out) >= tables:
+                continue
+            grid: Dict[int, Dict[int, str]] = {}
+            for c in d.get("cells") or []:
+                q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
+                if isinstance(c.get("row"), int) and isinstance(c.get("col"), int) and isinstance(q.get("text"), str):
+                    grid.setdefault(c["row"], {})[c["col"]] = q["text"].strip()
+            if not grid or any(col > 1 for cells in grid.values() for col in cells):
+                continue
+            pairs = [[cells[0][:60], cells[1][:40]] for _, cells in sorted(grid.items()) if cells.get(0) and cells.get(1)]
+            if pairs:
+                out.append(pairs[:rows])
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return []
+    return out
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -363,6 +389,27 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
         elif d.get("kind") == "box":
             add("box", p.get("text"), p.get("text_color"), [p.get("bgcolor") or _DEFAULT_BOX_BODY])
     return list(out.values())
+
+
+def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
+    """⭐ (2026-12-16) Where the run's drawings reach furthest right: ``{"kind", "x"}``, the label, box or line whose own
+    right-most point is the newest (a table has no bar). ``x`` None when one of them is carried on to the right
+    (``extend``), which is then on screen whatever its bar. None when nothing is placed on a bar. Never raises."""
+    try:
+        best: Optional[Dict[str, Any]] = None
+        for d in drawings or []:
+            props = d.get("props") if isinstance(d, dict) else None
+            if not isinstance(props, dict) or d.get("kind") not in ("label", "box", "line"):
+                continue
+            if props.get("extend") in ("right", "both"):
+                return {"kind": str(d.get("kind")), "x": None}
+            xs = [props.get(k) for k in ("x", "left", "right", "x1", "x2")]
+            xs = [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool)]
+            if xs and (best is None or max(xs) > best["x"]):
+                best = {"kind": str(d.get("kind")), "x": int(max(xs))}
+        return best
+    except Exception:                                  # noqa: BLE001
+        return None
 
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
@@ -455,6 +502,11 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
     drawings = parsed.get("drawings") if isinstance(parsed.get("drawings"), list) else []
+    # (2026-12-16) the part of a line shifted ahead that the sandbox hands the drawing layer (`prelude.js`, ids 'ahead:')
+    # is the LINE, not a drawing of the script's: it is not counted, noted or checked as one
+    ahead = [d for d in drawings if isinstance(d, dict) and str(d.get("id") or "").startswith(AHEAD_ID)
+             and d.get("kind") == "polyline" and d.get("at") == -1]
+    drawings = [d for d in drawings if not any(d is x for x in ahead)]
     # (coverage item 2, 2026-12-06) bar.alert(message): {bar index in this run: [message, ...]}
     said_by_bar = parsed.get("alerts") if isinstance(parsed.get("alerts"), dict) else {}
     alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()
@@ -463,6 +515,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
+                         "tables": table_reads(drawings),
+                         "newest": newest_placed(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

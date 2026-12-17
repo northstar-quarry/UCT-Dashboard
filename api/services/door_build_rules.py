@@ -29,6 +29,8 @@ The findings they answer, each a build that disagreed with its own reply or with
   * a later turn (F105): an alert asked on a later turn folded INTO an existing colour rule, which then lost its own.
 """
 from __future__ import annotations
+import os
+import re
 
 #: (T164; a calendar marker) where a drawing sits, said as built
 PLACEMENT_RULE = (
@@ -690,4 +692,64 @@ ONLY_IN.update({k: ONLY_IN.get(k, ()) + (MARKS_AND_STATS_RULE,) for k in ("scrip
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
-    return "BUILD RULES (every lane)\n- " + EDIT_SCOPE_RULE + "\n" + "\n".join(f"- {r}" for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
+    return _block(r for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
+
+
+def _block(rows) -> str:
+    """The one opening every lane's rules wear: the edit-scope rule first, then the rows."""
+    return "BUILD RULES (every lane)\n- " + EDIT_SCOPE_RULE + "\n" + "\n".join(f"- {r}" for r in rows)
+
+
+#: ⭐⭐ (2026-12-16, prompt diet) THE JAVASCRIPT LANE'S NICHE RULES GO ONLY TO THE ASKS THEY ARE FOR. Every rule added to
+#: the writer's text cost quality across all ideas (diag T -0.76, X -2.64), so a rule about one indicator or one kind of
+#: build is handed over only when the conversation names it: the trigger is read over the WHOLE conversation (the
+#: member's words, the program already written, a refusal's words), so a follow-up on a SAR build still has the SAR rule.
+#: A rule whose trigger is missed is the same as before the rule existed; a rule never gated reaches every build.
+#: `DOOR_RULE_GATE=off` hands every rule to every ask again.
+RULE_GATE_ENV = "DOOR_RULE_GATE"
+_STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\barm\b|trigger|reset|fail|until|"
+                r"follow.?through|ftd|rally attempt|oversold|overbought|bounce|confirm|\bonce\b|followed by|in order|"
+                r"\bfirst\b|\bwait|before|\bafter\b|\bnext\b|consecutive|in a row|pullback|breakout|retest|reclaim")
+_SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
+                  r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
+JS_GATES = (
+    (STANDARD_ERROR_RULE, r"standard error"),
+    (PARABOLIC_SAR_RULE, r"\bsar\b|parabolic"),
+    (KLINGER_RULE, r"klinger"),
+    (ICHIMOKU_RULE, r"ichimoku|cloud|kumo|tenkan|kijun|senkou|chikou"),
+    (VOLATILITY_UNITS_RULE, r"implied|\biv\b|realis|realiz|volatil"),
+    (ZONE_BASE_RULE, r"supply|demand|zone|order.?block"),
+    (STOP_RESTART_RULE, r"stop|trail"),
+    (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
+    (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
+    (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),
+    (MARKS_AND_STATS_RULE, r"trade|backtest|strategy|win.?rate|entr(y|ies)|exit|stats|statistic|hit.?rate|table"),
+    (OUTCOME_AFTER_EVENT_RULE, r"after|follow|hit.?rate|win|outcome|forward|next \d+|later|subsequent"),
+    (RETURNS_RULE, r"return|volatil|correlat|z.?score|distribution|beta|sharpe|deviation"),
+    (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
+) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
+                                      STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
+  + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))
+#: Facts this lane's contract now states the other way (`offset`, `choice` inputs, contract rules 24 and 25): never sent.
+JS_RETIRED = (JS_HANDOFF_RULE,)
+
+
+def rule_gate_on() -> bool:
+    return (os.environ.get(RULE_GATE_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def js_core_text() -> str:
+    """The JavaScript lane's rules every ask reads: `text('js')` less the gated and the retired ones."""
+    gated = {r for r, _ in JS_GATES} | set(JS_RETIRED)
+    own = OWN_IN.get("js", ())
+    return _block(r for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated)
+
+
+def js_gated_text(named: "str | None", without: "tuple[str, ...]" = ()) -> str:
+    """The gated rules this conversation names, one block ('' when none does); every gated rule when `named` is None
+    (nothing to read the triggers over: the gate stays open). `without` names rules (by constant) a tool handed to this
+    ask stands in for: the hand-written recipe is not sent beside the helper that does it."""
+    low = named.lower() if isinstance(named, str) else None
+    skip = {globals()[n] for n in without if isinstance(globals().get(n), str)}
+    hits = [r for r, rx in JS_GATES if r not in skip and (low is None or re.search(rx, low))]
+    return ("RULES FOR THIS REQUEST\n" + "\n".join(f"- {r}" for r in hits)) if hits else ""

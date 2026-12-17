@@ -3,7 +3,7 @@
 // ⭐⭐ (2026-12-12, lane V; the A2m canary's lowest-graded look, 22 of 94 grades at 47.7) A TABLE UCT'S OWN LANES DRAW SITS ON
 // A PANEL. A formula table or a JavaScript indicator's that names no background drew its text straight over the candles:
 // red numbers on red bars. It now sits on the chart's own background colour, nearly solid, in any theme; its plain text
-// reads on that (`objectTextContrast.js`); its names sit left and its numbers right; and a table long enough to cover the newest bars writes in the small size.
+// reads on that (`objectTextContrast.js`); its names sit left and its numbers right; and a table long enough to cover the newest bars writes in a smaller size.
 //
 // ⛔ ONLY WHAT NOBODY CHOSE. A background, a text colour or a size the indicator names is drawn as named. ⛔ NEVER A PINE
 // SCRIPT, pasted or written here: its unset table is TradingView's, clear (`pine_authoring.py` names a panel in the source of
@@ -13,9 +13,14 @@ import { isPineOriginDoc } from './otherSymbols.js'
 import { backdrop, readableInk, colourOf } from './objectTextContrast.js'
 
 const PANEL_ALPHA = 'EB'                 // 92%: the bars behind are a hint, never a second layer of ink
-/** A table this long or this wide is drawn small when it names no size (14 px rows of it covered half the chart). */
+/** A table this long or this wide is drawn smaller when it names no size (14 px rows of it covered half the chart).
+ *  ⭐⭐ (2026-12-16, dev and capability sets: "the table font is very small" on 5 results tables of 6 to 9 rows) TWO STEPS, NOT
+ *  ONE. A weekday table of 6 rows by 4 columns was written at 10 px, the size meant for a table that would cover the newest
+ *  bars. Such a table now writes at 12 px (the size word `auto`), and only one twice as long or wide writes at 10. */
 export const LONG_TABLE_ROWS = 8
 export const WIDE_TABLE_CELLS = 24
+export const VERY_LONG_TABLE_ROWS = 16
+export const VERY_WIDE_TABLE_CELLS = 48
 const PLAIN = 'chart.fg_color'
 
 /** Is this indicator's table one of UCT's own lanes' (a formula or a JavaScript indicator)? */
@@ -49,7 +54,9 @@ const named = (c) => { const k = colourOf(c); return !!(k && k.a > 0) }
 /** One render-state table with the look laid under what it names. `raw` are the cells' props as the program wrote them. */
 export function withTableLook(table, raw, theme, position = null) {
   const panel = named(table.bgcolor) ? table.bgcolor : `${backdrop([], theme)}${PANEL_ALPHA}`
-  const small = table.cells.length >= WIDE_TABLE_CELLS || new Set(table.cells.map((c) => c.row)).size >= LONG_TABLE_ROWS
+  const rowCount = new Set(table.cells.map((c) => c.row)).size
+  const small = table.cells.length >= VERY_WIDE_TABLE_CELLS || rowCount >= VERY_LONG_TABLE_ROWS ? 'small'
+    : table.cells.length >= WIDE_TABLE_CELLS || rowCount >= LONG_TABLE_ROWS ? 'auto' : null
   // an edge in the axis's own quiet tone, with a little room inside, where the table drew no lines of its own: without one
   // the panel read as candles cut off
   const lined = named(table.border_color) && table.border_width > 0
@@ -59,5 +66,5 @@ export function withTableLook(table, raw, theme, position = null) {
     ...(raw[i].text_color === undefined || raw[i].text_color === PLAIN ? { text_color: readableInk([panel, c.bgcolor], theme) } : {}),
     // names down the left edge, numbers lined up on the right, where nobody chose (centred columns read ragged)
     ...(c.text_halign === undefined || c.text_halign === null ? { text_halign: c.col === 0 ? 'left' : 'right' } : {}),
-    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: 'small' } : {}) })) }
+    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: small } : {}) })) }
 }

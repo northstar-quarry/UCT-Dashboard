@@ -33,10 +33,10 @@
    "id": "TP-4",
    "mutant": "a long table keeps the big text",
    "file": "app/src/components/chart/engine/objectTableLook.js",
-   "from": "    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: 'small' } : {}) })) }",
+   "from": "    ...(small && (c.text_size === undefined || c.text_size === null) ? { text_size: small } : {}) })) }",
    "to": "     })) }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableLook.test.js",
-   "expectRed": "a long table writes small"
+   "expectRed": "a long table writes a step smaller"
   },
   {
    "id": "TP-5",

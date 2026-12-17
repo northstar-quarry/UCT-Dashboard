@@ -118,6 +118,25 @@ describe('a line drawn as circles', () => {
   })
 })
 
+// ⭐⭐ (2026-12-16, capability set K025 / K026: "Parabolic SAR dots coloured by trend" was drawn as a solid line) DOTS COLOURED
+// BAR BY BAR ARE STILL DOTS: the dot plot's points carry their own colour like any line's.
+const COLOURED_DOTS = `indicator({ name: 'Dots by trend', pane: 'price', inputs: {},
+  outputs: { sar: { type: 'line', label: 'SAR', color: '#26a69a', style: 'circles', barColor: true } },
+  compute(bar) { return { sar: { value: bar.low, color: bar.close >= bar.open ? '#26a69a' : '#ef5350' } } } })`
+
+describe('a line drawn as circles and coloured bar by bar', () => {
+  it('⭐ is the dot plot with a colour column, never a joined line', async () => {
+    const d = await stored(COLOURED_DOTS, 'u_dotscol')
+    const sar = d.plots.find((p) => p.key === 'sar')
+    expect(sar).toMatchObject({ key: 'sar', style: 'markers', colorMode: 'column:sar__color' })
+    expect(sar.marker).toBeUndefined(); expect(sar.lineStyle).toBeUndefined()
+    expect(validateDefinition(d).errors || []).toEqual([])
+    const c = computeFor(d, FX.bars, {}, CTX())
+    expect(columnErrors(c)).toEqual({})
+    expect(vals(c.sar)).toEqual(FX.bars.map((b) => b.l ?? b.low))
+  })
+})
+
 // (2026-12-13) Pine's input.session + time(timeframe.period, session, tz): a session window the member sets
 const SESS = `indicator({ name: 'In window', pane: 'own',
   inputs: { sess: { type: 'session', default: '0930-1000', label: 'Window' } },

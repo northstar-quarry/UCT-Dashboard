@@ -10,6 +10,7 @@ NEVER raises out of ``js_turn``.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -144,21 +145,87 @@ def _contract_values() -> Dict[str, str]:
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
-            "MAX_TEXT_CHARS": str(caps["maxTextChars"]),
+            "MAX_TEXT_CHARS": str(caps["maxTextChars"]), "MAX_FUTURE_BARS": str(caps["maxFutureBars"]),
             "HELPER_TABLE": helper_table()}
+
+
+def _helper_doc() -> Dict[str, Any]:
+    from api.services import script_server_lane as ssl
+    return json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
+
+
+def _helper_key(sig: str) -> str:
+    return sig.split("(", 1)[0].strip()
+
+
+def _helper_rows(doc: Mapping[str, Any]) -> List[Tuple[str, str]]:
+    """Every helper the runtime attaches as (key, table row), in the table's order."""
+    rows = [(_helper_key(sig), f"| `{sig}` | {ret} | {note} |") for sig, ret, note in doc["ta"]]
+    rows += [(_helper_key(sig), f"| `bar.{sig}` | {ret} | {note} |") for sig, ret, note in doc["bar"]
+             if earnings_helper_on() or not sig.startswith("earnings(")]
+    rows += [(_helper_key(sig), f"| `bar.{sig}` | {ret} | {note} |") for sig, ret, note in doc.get("tools", [])]
+    return rows
 
 
 def helper_table() -> str:
     """⭐⭐ (2026-12-12, change B) THE WRITER'S ONE TABLE OF HELPERS, rendered from the file the prelude's own test holds equal
     to what the sandbox attaches (``jsLane/helperTable.json``, ``jsLaneLibrary.test.js``): a signature, what it returns, a
-    few words. Data, never prose: a helper the runtime gains is a row here, and nothing is listed that it does not have."""
-    from api.services import script_server_lane as ssl
-    doc = json.loads((ssl.PRELUDE_PATH.parent / "helperTable.json").read_text(encoding="utf-8"))
-    rows = ["| helper | returns | |", "|---|---|---|"]
-    rows += [f"| `{sig}` | {ret} | {note} |" for sig, ret, note in doc["ta"]]
-    rows += [f"| `bar.{sig}` | {ret} | {note} |" for sig, ret, note in doc["bar"]
-             if earnings_helper_on() or not sig.startswith("earnings(")]
-    return "\n".join(rows)
+    few words. Data, never prose: a helper the runtime gains is a row here, and nothing is listed that it does not have.
+    (2026-12-16) A row the file marks ``gated`` is left out here and handed over by `gated_tools_text` when named."""
+    doc = _helper_doc()
+    gated = doc.get("gated") or {}
+    return "\n".join(["| helper | returns | |", "|---|---|---|"] + [row for key, row in _helper_rows(doc) if key not in gated])
+
+
+#: ⭐⭐ (2026-12-16, tools on demand) A TOOL THE WRITER IS TOLD ABOUT ONLY WHEN THE ASK NAMES IT. Each row added to the
+#: writer's table lowered quality on asks that never needed it (diag T -0.76 on 100 ideas), so the specialised tools
+#: (backtests, market structure, fair value gaps, event statistics, polylines, line fills, SAR, Ichimoku) ride in the
+#: uncached block of the asks whose words name them, with ONE proven program that uses them. Every other ask reads the
+#: text it read before the tool existed, byte for byte. `DOOR_TOOL_GATE=off` hands no gated tool to anyone (the runtime
+#: keeps them, so a saved program still runs).
+TOOL_GATE_ENV = "DOOR_TOOL_GATE"
+TOOLS_HEAD = ("\n\nTOOLS FOR THIS REQUEST. The runtime attaches these as well as the helper table's (they exist even where "
+              "the capability list says otherwise), and this request is what they are for:")
+TOOLS_EXAMPLE_HEAD = "A proven program that uses them (a pattern for the tool, never the member's answer):"
+
+
+def tool_gate_on() -> bool:
+    return (os.environ.get(TOOL_GATE_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def gated_tools(named: Optional[str]) -> List[str]:
+    """The gated helpers (by table key) this conversation names; [] when none, the gate is off, or nothing is named
+    (a tool is an offer, never a rule: unlike the rule gate, nothing to read means no tool)."""
+    if not tool_gate_on() or not isinstance(named, str):
+        return []
+    low = named.lower()
+    # (`unless`: words taken out before the trigger is read, "keltner channel" is no line fill; a lookbehind in this
+    # JSON would ship in the app bundle, where `agentNoLookbehindStrings.test.js` pins every one)
+    return [key for key, g in (_helper_doc().get("gated") or {}).items()
+            if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
+
+
+def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
+    """(the block for this conversation's named tools or '', the build rules those tools stand in for)."""
+    keys = gated_tools(named)
+    if not keys:
+        return "", ()
+    doc = _helper_doc()
+    gated = doc["gated"]
+    rows = [row for key, row in _helper_rows(doc) if key in keys]
+    said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
+    wanted = [gated[k].get("example") for k in keys if gated[k].get("example")]
+    if wanted:
+        try:
+            from api.services import js_examples
+            progs = {p["id"]: p for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
+            first = progs.get(wanted[0])
+            if first:
+                text += f"\n{TOOLS_EXAMPLE_HEAD}\n```js\n{first['source'].strip()}\n```"
+        except Exception:                             # noqa: BLE001 -- no exemplar file: the rows alone
+            pass
+    return text, tuple(gated[k]["replaces"] for k in keys if gated[k].get("replaces"))
 
 
 #: ⭐⭐ (2026-12-13, path-69-to-99 rank 7) kill switch: `DOOR_EARNINGS_HELPER=off` takes `bar.earnings()` out of the writer's
@@ -170,16 +237,50 @@ def earnings_helper_on() -> bool:
     return (os.environ.get(EARNINGS_HELPER_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
-def system_blocks() -> List[Dict[str, Any]]:
-    """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
+#: (2026-12-16, prompt diet) what THIS conversation names, for the gated build rules: the member's words, the turns so
+#: far, the working program and a refusal's words, and never UCT's own notes or the retrieved programs (their words
+#: would open every gate). Set by `_messages`; None (a caller that built no messages, a picture turn) opens every gate.
+_NAMED: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("js_rule_gate_named", default=None)
+
+
+def named_text(message: str, turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+               refused: Optional[Mapping[str, Any]] = None, picture: Any = None) -> Optional[str]:
+    """The conversation's own words the rule gates read; None for a picture turn (a picture can show anything)."""
+    if picture:
+        return None
+    parts: List[str] = [str(message or "")]
+    parts += [str(t.get("text") or "") for t in (turns or []) if isinstance(t, Mapping)]
+    if prior:
+        parts += [str(prior.get(k) or "") for k in ("name", "source", "problem")]
+    parts.append(str(kept or ""))
+    if refused:
+        parts += [str(refused.get("source") or "")] + [str(e) for e in (refused.get("errors") or [])]
+    return "\n".join(parts)
+
+
+def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block;
+    (2026-12-16, prompt diet) then, uncached, the niche build rules the conversation names (`door_build_rules.JS_GATES`;
+    every one of them when `named` is None)."""
     from api.services import capability_registry, data_catalogue, door_build_rules
+    gate = door_build_rules.rule_gate_on()
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
             + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
-            + "\n\n" + door_build_rules.text("js")              # ⭐⭐ (2026-12-04) the build rules every lane reads
+            + "\n\n" + (door_build_rules.js_core_text() if gate else door_build_rules.text("js"))
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
-    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    # (2026-12-16) the tools this ask names ride beside the request itself (`_messages`); here, the rules they replace
+    extra = door_build_rules.js_gated_text(named, without=gated_tools_text(named)[1]) if gate else ""
+    if extra:
+        blocks.append({"type": "text", "text": extra})
+    return blocks
+
+
+def system_text() -> str:
+    """Everything the lane can be told, every gate open: what a test of "the lane holds this rule" reads."""
+    return "\n\n".join(b["text"] for b in system_blocks(None))
 
 
 _DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
@@ -405,7 +506,9 @@ def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]
     try:
         code = _code_views(source)[1] if isinstance(source, str) else ""
         for m in _CAP_TEST.finditer(code):
-            if _REMOVAL.search(code[m.end():m.end() + 160]):
+            # (2026-12-16, capability K022: "It keeps only the newest 0 drawings") `length > 0` asks whether anything is
+            # held, never how many are kept
+            if int(m.group(2)) and _REMOVAL.search(code[m.end():m.end() + 160]):
                 return int(m.group(2)), _cap_noun(m.group(1) or ""), None
         for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
@@ -468,8 +571,10 @@ def _input_label(code: str, setting: str) -> Optional[str]:
 # UCT_NEXT_*) and draws gets the door's sentence after its reply. The sentence is true whatever the program draws
 # (re-review of #3870: a trigger that needed the read inside a drawing's own arguments missed T164's own line).
 FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled report stands on the chart's newest "
-                    "bar, not on the report date itself (a drawing here is only ever placed on a bar the chart "
-                    "already has).")
+                    "bar, not on the report date itself.")
+#: (2026-12-16) a drawing may now be placed ahead of the bar (`drawingBounds.json` maxFutureBars): a program that does is
+#: not described by the note
+_DRAWS_AHEAD_RX = re.compile(r"\bbar\s*\.\s*(?:index|count)\s*\+")
 _DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
 
 
@@ -486,7 +591,8 @@ def with_placement_note(reply: str, source: Any) -> str:
     comment or a string)."""
     if FUTURE_DATE_NOTE in (reply or "") or not future_schedule_reads(source):
         return reply
-    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
+    code = _code_views(source)[1]
+    if not _DRAWING_CALL_RX.search(code) or _DRAWS_AHEAD_RX.search(code):
         return reply
     if not next_schedule_value_used(source):          # (gallery bo5) a read only tested for being there draws nothing
         return reply                                   # for the next report: the note would describe another build
@@ -919,6 +1025,63 @@ def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
         return []
 
 
+def _number_defaults(source: Any) -> Dict[str, float]:
+    """``{input key: its numeric default}`` read off the program's ``inputs`` (an int or float setting)."""
+    out: Dict[str, float] = {}
+    if not isinstance(source, str):
+        return out
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return out
+    body = _block(source, m.end() - 1)
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        if re.search(r"""\btype\s*:\s*['"](?:int|float)['"]""", inner):
+            d = re.search(r"\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\b", inner)
+            if d:
+                out[e.group(1)] = float(d.group(1))
+    return out
+
+
+def _names_in(source: str) -> List[str]:
+    """The names a member reads: the indicator's name and every label (an output's, a setting's)."""
+    return [m.group(2) for m in re.finditer(r"""\b(?:name|label)\s*:\s*(['"`])((?:(?!\1).){1,80})\1""", source)]
+
+
+def stale_names(prior_source: Any, source: Any) -> List[str]:
+    """⭐⭐ (2026-12-15, failure map class 17 STALE_OR_MISLEADING_NAME: "the indicator name stays 'RSI-2' after the switch to RSI
+    3", "'7% gap-up'") A NAME THAT STILL SAYS THE NUMBER AN EDIT CHANGED: a setting whose default moved from a to b while a
+    name or label still holds a as a whole number (and not b), as ``"`RSI-2` (now 3)"``. [] when nothing changed. Never
+    raises."""
+    try:
+        if not isinstance(prior_source, str) or not isinstance(source, str):
+            return []
+        before, now = _number_defaults(prior_source), _number_defaults(source)
+        moved = {(a, now[k]) for k, a in before.items() if k in now and now[k] != a}
+        out: List[str] = []
+        for name in _names_in(source):
+            for a, b in moved:
+                fa, fb = f"{a:g}", f"{b:g}"
+                held = re.search(r"(?<![\d.])" + re.escape(fa) + r"(?![\d.])", name)
+                if held and not re.search(r"(?<![\d.])" + re.escape(fb) + r"(?![\d.])", name):
+                    item = f"`{name}` (now {fb})"
+                    if item not in out:
+                        out.append(item)
+        return out
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def stale_names_note(stale: List[str]) -> str:
+    """The repair note for names that still say a number the edit changed."""
+    return (f"[js:edit-names] This edit changed a setting, but {', '.join(stale)} still name the old number. Rename them "
+            "without the number (the setting carries it) or with the new one, and change nothing else.")
+
+
 def lost_in_edit_note(lost: List[str]) -> str:
     """The repair note for an edit that took away parts the member never asked to lose."""
     return (f"[js:edit-kept] The member's words take nothing away, but this edit removed {', '.join(lost)}. Keep every "
@@ -1044,6 +1207,22 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
         if why:
             out.append({"start": start, "end": end, "sentence": sentence, "why": why})
     return out
+
+
+def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
+    """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
+    the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
+    word for word, it is taken out of this reply. Never raises."""
+    try:
+        if not advice or advice not in said:
+            return said
+        earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
+                   and isinstance(t.get("text"), str)]
+        if not any(advice in e for e in earlier):
+            return said
+        return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
+    except Exception:                                   # noqa: BLE001
+        return said
 
 
 def drawn_line(source: Any) -> str:
@@ -1624,12 +1803,18 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
               picture: Optional[Mapping[str, str]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
+    _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
-    if not prior and code_paste.kind_of(message) != code_paste.PINE:
+    # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
+    # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
+    # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
+    tools = gated_tools_text(_NAMED.get())[0]
+    if not prior and code_paste.kind_of(message) != code_paste.PINE and not tools:
         out[0]["content"] += js_examples.facts(message)
+    out[0]["content"] += tools
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                    picture=bool(picture))   # (diag fc76b4b A, 262168a)
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
@@ -1657,7 +1842,7 @@ def _call_model(messages: List[dict]):
     from api.services.script_conversation import first_draft_noted
     messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
-    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(),
+    msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(_NAMED.get()),
                       tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
                       **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
@@ -1832,6 +2017,25 @@ VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or in
                 "say go, and say so in `reply`. Only if one standard reading exists, return the build again unchanged.")
 
 
+def fit_choice(text: str, limit: "int | None" = None) -> str:
+    """One choice of a question, inside the envelope's own limit and ending where a reader would stop.
+
+    (2026-12-16, ambiguous_clarify-D001 / -D005, every grading) The writer is told the limit and overruns it, and the
+    choice was cut at the limit's character: the button read "... change of character (5-bar sw", and those cut words
+    were what a press sent back. A choice too long ends at its last whole clause when that keeps most of it, else at
+    its last whole word."""
+    limit = dconv.CHOICE_MAX_CHARS if limit is None else limit
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit + 1]
+    clause = max(head.rfind(mark) for mark in (", ", "; ", " (", " - ", ". "))
+    if clause >= limit // 2:
+        return head[:clause].rstrip(" ,;:(-")
+    word = head.rfind(" ")
+    return (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
+
+
 def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
     """A NEW ask (no program, no picture) of a few words naming no rule, number, ticker or known indicator, answered with a
     build. Deterministic; never raises."""
@@ -1869,7 +2073,7 @@ def clarify_answer(answer: Mapping[str, Any], reply: str, contract_id: str, revi
     text = q.get("text") if q else None
     if not isinstance(text, str) or not text.strip():
         return None
-    choices = [c.strip()[:80] for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
+    choices = [fit_choice(c) for c in (q.get("choices") or []) if isinstance(c, str) and c.strip()][:6]
     if len(choices) < 2 or offers_yes_no(text):
         return None             # (2026-12-13, ambiguous_clarify-D006) the formula lane's shape: concrete choices, never yes/no
     qid = q.get("id") if isinstance(q.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", q.get("id")) else "kind"
@@ -2040,6 +2244,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -2069,7 +2274,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             extra_state["attempts"] += 1
             door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
             from api.services import definition_conversation as _dcn
-            request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
+            request = {"system": system_blocks(_NAMED.get()), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
                 call_started = time.monotonic()
                 try:
@@ -2288,6 +2493,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if lost:
                     note = lost_in_edit_note(lost)
                     trace["js"]["edit_lost"] = lost
+                # ⭐⭐ (2026-12-15, failure map class 17) a name still saying the number the edit just changed
+                stale = [] if note else stale_names(prior.get("source"), source)
+                if stale:
+                    note = stale_names_note(stale)
+                    trace["js"]["stale_names"] = stale
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)

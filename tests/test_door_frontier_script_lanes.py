@@ -155,6 +155,10 @@ def test_every_helper_the_contract_names_is_the_preludes_and_no_other():
     c = sjs.contract()
     block = c[c.index("## Helpers"):c.index("Each returns `null` until")]
     named = set(re.findall(r"\| `(\w+)\(", block))
+    # (2026-12-16) and the rows handed over only when an ask names them (`gated_tools_text`): the runtime has those too
+    gated = {k for k in sjs._helper_doc()["gated"] if "." not in k}
+    assert gated and not gated & named
+    named |= {k for k in gated if k not in ("linefill", "polyline")}          # those two are bar.*, not bar.ta.*
     src = ("indicator({ outputs: { x: { type: 'value' } }, compute(bar) { if (bar.isLast) bar.table('n', 'top_right', "
            "Object.getOwnPropertyNames(bar.ta).filter((k) => typeof bar.ta[k] === 'function').map((k) => [k])); "
            "return { x: 1 } } })")

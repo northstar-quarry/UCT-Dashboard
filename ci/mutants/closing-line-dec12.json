@@ -24,8 +24,8 @@
    "id": "CL-3",
    "mutant": "a date of another year is said without it",
    "file": "api/services/door_self_verify.py",
-   "from": "on.year != newest.year",
-   "to": "on.year > newest.year",
+   "from": "and on.year != newest.year:",
+   "to": "and on.year > newest.year:",
    "rail": "python -m pytest -q tests/test_door_self_verify.py",
    "expectRed": "of_another_year"
   },
