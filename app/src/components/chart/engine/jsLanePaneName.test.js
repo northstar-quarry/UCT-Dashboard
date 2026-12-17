@@ -88,3 +88,26 @@ describe('a pane the indicator added, and a line drawn as dots', () => {
     expect(reg.registryGeneration()).toBe(gen)
   })
 })
+
+// ⭐⭐ (2026-12-17) the pane's own title is a second naming surface (`readout.paneReadoutLabel`): measured on the real chart,
+// naming the chip alone left the added pane reading the indicator's full name.
+describe('the title over a pane the indicator added', () => {
+  it('⭐⭐ THE CASE: reads the output drawn there, and the home pane still reads the indicator', async () => {
+    const { paneReadoutLabel } = await import('./readout.js')
+    const { partDefinitionsOf } = await import('./paneParts.js')
+    const meta = { ...META, pane: 'price', outputs: { ma: { type: 'line', label: 'Trend average' }, eq: { type: 'line', label: 'Equity', pane: 'own' } } }
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'RSI pullback' }, meta, { id: ID })])
+    const parts = partDefinitionsOf(reg.getDefinition(ID))
+    const titles = parts.map((d) => {
+      const chips = legendChips([], null, () => d, [{ instanceId: 'i1', defId: d.id, inputs: {} }])
+      return paneReadoutLabel(chips[0], d, null)
+    })
+    expect(titles).toEqual(['RSI pullback', 'Equity'])
+  })
+  it('a pane named in the script as the indicator\'s own is the home pane, not an added one (control)', () => {
+    // home is 'own' here: a line that says pane 'own' and one that says nothing are in the SAME pane
+    const meta = { ...META, pane: 'own', outputs: { a: { type: 'line', label: 'Fast' }, b: { type: 'line', label: 'Slow', pane: 'own' } } }
+    reg.installUserDefinitions([definitionFromScript({ source: 'indicator({})', name: 'RSI pullback' }, meta, { id: ID })])
+    expect(legendChips([], null, reg.getDefinition, [inst]).map((c) => c.label)).toEqual(['RSI pullback', 'RSI pullback'])
+  })
+})
