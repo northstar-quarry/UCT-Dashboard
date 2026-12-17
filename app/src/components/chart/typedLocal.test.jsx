@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -620,5 +620,65 @@ describe('TP the predicted name', () => {
     fireEvent.change(input, { target: { value: 'googl' } })
     await wait(20)
     expect(onTypedLocal.mock.calls.at(-1), 'CONTROL: nothing longer, decided: no guess').toEqual([['GOOGL'], { decided: true }])
+  })
+})
+
+// ⚡ (2026-12-17) THE DEVICE LANE IS TOLD IN THE KEYSTROKE'S OWN TASK (its read left ~100 ms after the key, from a 0 ms timer queued
+// behind the page's work), and A ONE-LETTER TOP IS READ INTO THE DEVICE'S CACHE ONLY (never named: no store entry for it).
+// Mutation proof (remote runs): the 0 ms timer restored in useTypedLocalReport -> TK1 red; the letter read on the urgent lane
+// again -> TK2 red.
+describe('TK the keystroke's own task, the letter's cache read', () => {
+  it('TK1 the list is told before the keystroke's task ends (no timer)', async () => {
+    const { input, onTypedLocal } = await openSearch()
+    fireEvent.change(input, { target: { value: 'cr' } })
+    expect(onTypedLocal.mock.calls, 'told from a later task').toEqual([[['CRM', 'CRWD', 'CRBG']]])
+  })
+  it('TK2 a one-letter top goes to the device cache, not the store's urgent read; its hold still takes back an older name', async () => {
+    const ahead = []
+    const r = rig({ deviceAhead: vi.fn((s, tf) => { ahead.push([s, tf]); return Promise.resolve(true) }) })
+    const X = (o = {}) => CTX({ center: 'SPY', ...o })
+    r.tl.report(['FA'], X())
+    await r.land('FA'); await r.settle()
+    expect(r.publish.mock.calls, 'NON-VACUITY: two letters named').toEqual([['SPY', 'FA']])
+    r.tl.report(['F'], X({ alsoTfs: ['60'] }))
+    expect(r.urgent.map((u) => u[0]), 'the letter on the urgent lane').toEqual(['FA'])
+    expect(ahead).toEqual([['F', 'D'], ['F', '60']])
+    await r.settle()
+    expect(r.publish.mock.calls.at(-1), 'the older name is taken back once the letter held').toEqual(['SPY', null])
+  })
+})
+
+// ⭐ (2026-12-17) A TICKER MANY TIMES BUSIER THAN EVERY LONGER ONE IT STARTS IS DECIDED (GLD on the way to GLDM); GOOG / GOOGL is
+// not; a longer one this member opens more is not. Mutation proof (remote runs): typedDominant's clause removed from
+// typedDecided -> TDm2 red; the history check removed -> TDm1 red.
+describe('TDm a dominant ticker is decided', () => {
+  it('TDm1 the rule', async () => {
+    ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
+    const hist = await import('../../lib/typedHistory')
+    hist.__resetTypedHistoryForTests()
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe')
+      ? { v: 't3', symbols: ['GLD', 'GLDM', 'GOOG', 'GOOGL', 'KO', 'KOS', 'AAPL'], pop: [10, 10 * TYPED_DOMINANT_RATIO + 1, 5, 4, 20, 20 * TYPED_DOMINANT_RATIO - 1, 1] } : { symbols: [] }) }))
+    expect(typedDominant('GLD'), 'NO UNIVERSE: nothing').toBe(false)
+    await openSearch()
+    expect(typedDominant('GLD')).toBe(true)
+    expect(typedDominant('GOOG'), 'GOOGL is busier').toBe(false)
+    expect(typedDominant('KO'), 'KOS short of the ratio').toBe(false)
+    expect(typedDominant('GLDM'), 'nothing longer').toBe(false)
+    expect(typedDominant('G'), 'one letter').toBe(false)
+    hist.noteOpened('GLDM', { weight: 5 })
+    expect(typedDominant('GLD'), 'this member opens GLDM').toBe(false)
+    hist.__resetTypedHistoryForTests()
+  })
+  it('TDm2 typedDecided and the search's lanes take it: GLD is told decided', async () => {
+    ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
+    ;(await import('../../lib/typedHistory')).__resetTypedHistoryForTests()
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe')
+      ? { v: 't4', symbols: ['GLD', 'GLDM', 'GOOG', 'GOOGL', 'AAPL'], pop: [10, 400, 5, 4, 1] } : { symbols: [] }) }))
+    const { input, onTypedLocal } = await openSearch()
+    expect(typedDecided('gld', 'GLD')).toBe(true)
+    expect(typedDecided('goog', 'GOOG'), 'CONTROL').toBe(false)
+    fireEvent.change(input, { target: { value: 'gld' } })
+    await wait(10)
+    expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GLD', 'GLDM'], { decided: true }])
   })
 })

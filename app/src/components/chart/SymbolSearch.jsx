@@ -9,7 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
-import { useTypedLocalReport, useTypedExactReport } from './typedLocal'
+import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
@@ -474,7 +474,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // member can still type makes another ticker of it, and its warm, its linked charts' reads and its hidden layers' name
     // are what the flip at Enter needs (at ~4x Enter came 1.1-1.5 gaps after the last key: the gap's hold reached it late).
     let decided = false
-    try { decided = text.length > 1 && (exact ? (target === text && hasLongerCompletion(text) === false) : target !== text) } catch { decided = false }
+    // (2026-12-17, ./typedLocal typedDominant) ...or the ticker typed is many times busier than every longer one it starts (GLD)
+    try { decided = text.length > 1 && (exact ? (target === text && (hasLongerCompletion(text) === false || typedDominant(text))) : target !== text) } catch { decided = false }
     const delay = decided ? 0 : typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
     const t = setTimeout(() => {
       lastIntentRef.current = target
