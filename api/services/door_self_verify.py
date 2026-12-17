@@ -1713,8 +1713,15 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
             if longer:
                 out.append(RESULTS_ON_CHART.format(rows=listed))
-                if parts:
-                    out.append(_checked_on(facts) + "; ".join(parts) + ".")
+                # ⭐⭐ (2026-12-17, dev asks K002, K005, K015, K017, K018: "the appended count (44 trades) and the table
+                # (316 trades) cover different windows without an explanation") beside a table that counts the whole
+                # loaded history, this run's own COUNT is a second total for the same thing. It says where the newest
+                # one is and leaves the counting to the table.
+                newest = [(f"the newest `{e['label']}` is on {e['last']}" if e in named else f"the newest one is on {e['last']}")
+                          if e["count"] else (f"`{e['label']}` has not fired" if e in named else "it has not fired")
+                          for e in said]
+                if newest:
+                    out.append(_checked_on(facts) + "; ".join(newest) + ".")
             else:
                 out.append(_checked_on(facts) + "the table reads " + listed
                            + ("; " + "; ".join(parts) if parts else "") + ".")
