@@ -21,6 +21,17 @@ import { flushSync } from 'react-dom'
 import { whenInputQuiet } from './boardVisibility'
 import { setLiveUiGate } from '../../lib/liveUiGate'
 import { LIVE_UI_CADENCE_MS } from '../../utils/streamStatus'
+import { msSinceTypedText } from './typedPace'
+/**
+ * ⭐ (2026-12-17, the slow-PC typed sweeps: a 44 ms flush of the held readouts ran between Enter's keydown and its handler, every
+ * profiled typed flip, and the Enter waited behind it) WHILE A TICKER IS BEING TYPED THE FLUSH WAITS THIS LONG AFTER THE TEXT'S
+ * LAST CHANGE (./typedPace's clock), not only the input-quiet rule's HIDDEN_QUIET_MS: at ~4x Enter comes 170-260 ms after the
+ * last letter, so a flush that found the page "quiet" between the last letter and Enter landed in front of the switch. The
+ * readouts under the search's scrim are not being read meanwhile. Bounded by LIVE_UI_TYPED_MAX_MS from the first held tell.
+ */
+export const LIVE_UI_TYPED_HOLD_MS = 600
+/** The longest a held tell waits for a typist (then the input-quiet rule alone). */
+export const LIVE_UI_TYPED_MAX_MS = 2000
 
 const _now = () => Date.now()   // the input-quiet rule's clock (boardVisibility.whenInputQuiet)
 let _probe = () => false
@@ -52,10 +63,24 @@ function _flush() {
   const all = () => { ran = true; for (const fn of fns) { try { fn() } catch { /* one reader never stops the others */ } } }
   try { flushSync(all) } catch { if (!ran) all() }
 }
+/** How much longer a typed text holds the flush (0: none). */
+function _typedLeft() {
+  let since = Infinity
+  try { since = msSinceTypedText() } catch { since = Infinity }
+  if (!(since < LIVE_UI_TYPED_HOLD_MS)) return 0
+  if (_firstQueuedAt != null && _now() - _firstQueuedAt >= LIVE_UI_TYPED_MAX_MS) return 0
+  return Math.max(1, LIVE_UI_TYPED_HOLD_MS - since)
+}
+/** The input-quiet flush, once no ticker is being typed (`_typedLeft`). */
+function _flushUntyped() {
+  const left = _typedLeft()
+  if (left > 0) { _quiet = null; _timer = setTimeout(() => { _timer = null; _quiet = whenInputQuiet(_flushUntyped) }, left); return }
+  _flush()
+}
 function _arm() {
   if (_timer != null || _quiet) return
   const wait = Math.max(0, _lastFlush + LIVE_UI_CADENCE_MS - _now())
-  _timer = setTimeout(() => { _timer = null; _quiet = whenInputQuiet(_flush) }, wait)
+  _timer = setTimeout(() => { _timer = null; _quiet = whenInputQuiet(_flushUntyped) }, wait)
 }
 
 /** The gate (lib/liveUiGate): hold the readout tell `fn` (true) or leave it to the caller, told at once (false). */

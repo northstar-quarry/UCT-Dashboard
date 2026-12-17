@@ -33,13 +33,13 @@
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
 import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
-import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion } from '../../lib/tickerUniverse'
+import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
-/** The pause before the list is told: none (a 0 ms timer, so the keystroke's own task is not lengthened). */
+/** The pause before the list is told: none (since 2026-12-17 in the keystroke's own task: useTypedLocalReport). */
 export const TYPED_LOCAL_DELAY_MS = 0
 /** How long the text must hold before its top name is published and its other names are read. */
 export const TYPED_LOCAL_SETTLE_MS = 80
@@ -54,6 +54,32 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   const up = clean.toUpperCase()
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
   return rankedCompletions(clean, k, { score: historyScore, exclude: sym })
+}
+
+/** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */
+export const TYPED_DOMINANT_RATIO = 4
+/**
+ * ⭐ (2026-12-17, the slow-PC typed sweeps: a third of the typed switches were a ticker longer ones extend, GLD, KO, MS, PFE,
+ * IBM, TER, HUM, named only once the text held 1.3 typist's gaps, which at ~4x was after Enter: never a flip) DOES THE TICKER
+ * TYPED DOMINATE THE LONGER ONES IT STARTS? It is a ticker; the market trades it at least TYPED_DOMINANT_RATIO times as busily
+ * (popularity rank, 1 = busiest) as the busiest longer ticker that starts with it; and this member opens none of those more
+ * than it (lib/typedHistory). GLD on the way to GLDM is then most likely GLD, Enter is the press left, and the text is
+ * decided. A member who does type on pays one hidden draw of the shorter name. GOOG / GOOGL, MS / MSFT: not decided.
+ * False whenever it cannot say (no list held, a ticker with no rank).
+ */
+export function typedDominant(text) {
+  const t = String(text || '').trim().toUpperCase()
+  if (t.length < 2) return false
+  try {
+    if (isKnownTicker(t) !== true || hasLongerCompletion(t) !== true) return false
+    const mine = tickerRank(t)
+    if (mine == null) return false
+    const next = rankedCompletions(t, 2, { score: historyScore }).find((s) => s !== t)
+    if (!next) return false
+    if (historyScore(next) > historyScore(t)) return false
+    const theirs = tickerRank(next)
+    return theirs == null || theirs >= TYPED_DOMINANT_RATIO * mine
+  } catch { return false }
 }
 
 /**
@@ -74,9 +100,39 @@ export function typedDecided(query, top, prevTop = null, breadthAll = null) {
   if (!clean || !t || clean.length < 2 || !_TICKER_RE.test(clean)) return false
   if (prevTop != null && String(prevTop).toUpperCase() === t) return true
   try {
-    if (t === clean) return isKnownTicker(clean) === true && hasLongerCompletion(clean) === false
+    if (t === clean) return isKnownTicker(clean) === true && (hasLongerCompletion(clean) === false || typedDominant(clean))
     return uniqueCompletion(clean) === t
   } catch { return false }
+}
+
+/**
+ * ⛔ (2026-12-17, the slow-PC typed sweeps, production too: P, T, C, G named on busy pages) MAY A TYPED TEXT'S NAME RE-TARGET THE
+ * HIDDEN LAYERS? Never an undecided one-letter name: the first key of nearly every ticker typed is itself a ticker (P, T, C,
+ * G), and on a busy page the next key comes later than any hold, so the letter was named, its layers drew it (a chart draw per
+ * linked chart) in front of the next key, and the name the member was typing waited behind that draw. The letter's reads
+ * still go (they are free); only the name waits for a second letter. A one-letter text is never decided (typedDecided).
+ */
+export function typedNameable(name, decided = false) {
+  const n = String(name || '').trim()
+  return n.length > 1 || (decided === true && n.length === 1)
+}
+
+/**
+ * ⭐ (2026-12-17, the slow-PC typed sweeps: the device read of the final text started at its LAST key and landed 80-500 ms
+ * later, so about half the typed names reached the hidden layers after Enter) THE NAME THE MEMBER IS MOST LIKELY STILL
+ * TYPING, when it is not already read: the text IS a ticker (its top, read now) that longer tickers extend (AAP on the way to
+ * AAPL, GOOG on the way to GOOGL), and the guess is the best of those (`list[1]`: ranked by this member's history, then
+ * popularity). Any other text's top is already a completion, read at this key. Null for a decided text (nothing more to
+ * type), a one-letter text, or when nothing longer is listed. The host reads the guess into the device client's cache only
+ * (createTypedLocal `deviceAhead`): no registry entry, no name, no linked reads.
+ */
+export function typedPredicted(query, list, breadthAll = null) {
+  const q = String(query || '').trim()
+  const clean = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
+  if (!clean || clean.length < 2 || !_TICKER_RE.test(clean) || !Array.isArray(list) || list.length < 2) return null
+  if (String(list[0] || '').toUpperCase() !== clean) return null
+  const next = String(list[1] || '').toUpperCase()
+  return next && next !== clean && next.startsWith(clean) ? next : null
 }
 
 /**
@@ -98,14 +154,18 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     if (!list.length && !(lastRef.current && toldRef.current)) return undefined
     if (sig === lastRef.current) return undefined
     const decided = typedDecided(query, list[0], topRef.current, breadthAll)
-    const t = setTimeout(() => {
-      if (openRef && !openRef.current) return
-      lastRef.current = sig
-      topRef.current = list[0] ?? null
-      if (list.length) toldRef.current = onTypedLocal
-      try { if (decided) onTypedLocal(list, { decided: true }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
-    }, TYPED_LOCAL_DELAY_MS)
-    return () => clearTimeout(t)
+    // (typedPredicted) the name the member is most likely still typing, read a key early into the device's cache by the host
+    const ahead = decided ? null : typedPredicted(query, list, breadthAll)
+    // ⚡ (2026-12-17, the slow-PC typed sweeps: the device read of the text a name came from left ~100 ms after its key, the 0 ms
+    // timer this was told from waiting behind the page's queued work) TOLD IN THE KEYSTROKE'S OWN TASK, from this effect (a
+    // typed key's render flushes its effects at its end): the read leaves with the key. What it costs here is one worker
+    // message per text, or a copy the device's cache already holds (a guess read a key early: typedPredicted).
+    if (openRef && !openRef.current) return undefined
+    lastRef.current = sig
+    topRef.current = list[0] ?? null
+    if (list.length) toldRef.current = onTypedLocal
+    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead) onTypedLocal(list, { ahead }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    return undefined
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
   const end = () => {
     const told = toldRef.current
@@ -140,7 +200,7 @@ export function useTypedExactReport({ open, query, chip, sym, breadthAll, onType
     // ⭐ (2026-12-17, typedDecided) a ticker no longer ticker starts with is all the member can still open from here: its
     // linked charts' reads start NOW, with no hold and no typist's gap (they are what the flip at Enter needs drawn)
     let decided = false
-    try { decided = s.length > 1 && hasLongerCompletion(s) === false } catch { decided = false }
+    try { decided = s.length > 1 && (hasLongerCompletion(s) === false || typedDominant(s)) } catch { decided = false }
     const t = setTimeout(() => {
       if (openRef && !openRef.current) return
       toldRef.current = s
@@ -151,6 +211,11 @@ export function useTypedExactReport({ open, query, chip, sym, breadthAll, onType
 }
 
 const _up = (s) => String(s || '').toUpperCase()
+const _perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
+/** (the rig) the clocks of the name about to be published, stamped on the re-targets it issues (doubleBuffer noteTypedRead) */
+function _clock(sym, lane, readAt = null, landAt = null) {
+  try { if (typeof window !== 'undefined') window.__uctDoubleBuffer?.noteTypedRead?.({ sym, lane, readAt, landAt }) } catch { /* a measurement only */ }
+}
 
 /**
  * ChartPane's half.
@@ -165,7 +230,7 @@ const _up = (s) => String(s || '').toUpperCase()
  * @param {{set: Function, clear: Function}} [o.timers]
  */
 export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
-  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) } } = {}) {
+  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null } = {}) {
   // ⭐ (2026-12-14, ./typedPace) THE HOLD IS THE TYPIST'S OWN ON A BUSY PAGE: at ~4x the keys came 97-105 ms apart, past the
   // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
   // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
@@ -173,6 +238,22 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
   let cur = null          // the newest report: { syms, timer }
   let named = null        // { center, sym }: what this lane published last and has not withdrawn
   const drop = () => { if (cur?.timer != null) { try { timers.clear(cur.timer) } catch { /* gone */ } } cur = null }
+  // ⭐ (2026-12-17, typedPredicted) THE PREDICTED NAME'S READ: ONE AT A TIME. A guess asked while one is still in the worker waits
+  // in this one slot, and the next text's guess (or none) replaces it there: a fast typist's prefixes never queue reads.
+  let aheadBusy = false
+  let aheadNext = null    // { s, tfs, opts }: the newest guess not yet read
+  const aheadRun = () => {
+    const n = aheadNext
+    aheadNext = null
+    if (!n || typeof deviceAhead !== 'function') { aheadBusy = false; return }
+    aheadBusy = true
+    const reads = n.tfs.map((t) => { try { return Promise.resolve(deviceAhead(n.s, t, n.opts)) } catch { return Promise.resolve(false) } })
+    Promise.allSettled(reads).then(aheadRun)
+  }
+  const ahead = (s, tfs, opts) => {
+    aheadNext = s && tfs.length ? { s, tfs, opts } : null
+    if (!aheadBusy) aheadRun()
+  }
   return {
     /**
      * @param {string[]|null} list the ranked completions (null: the search closed, see end())
@@ -184,10 +265,13 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @param {(top) => boolean} [ctx.live]  false once the chart or a newer typed intent has moved on
      * @param {(center) => string|null} [ctx.standing]  the typed next symbol standing for `center` now (neighborFrames.typedNextFor)
      * @param {boolean} [ctx.decided]   the text's top name is decided (typedDecided): no hold, named once its read landed
+     * @param {string} [ctx.ahead]      the name the member is most likely still typing (typedPredicted): read into the device's
+     *                                   cache only, one read at a time, at `tf` and every `alsoTfs`
+     * @param {string[]} [ctx.alsoTfs]  the linked charts' timeframes (their reads at Enter find the guess there too)
      * @returns {string[]} the names of this text (the top one is read now)
      */
     report(list, ctx) {
-      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false } = ctx || {}
+      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false, ahead: guess = null, alsoTfs = null } = ctx || {}
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
@@ -203,6 +287,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         if (still) { try { publish(n.center, null) } catch { /* the name is a hint */ } }
       }
       if (!syms.length || !c || !tf) {
+        aheadNext = null
         if (named) {
           const gone = { syms: [], timer: null }
           cur = gone
@@ -223,16 +308,29 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         if (cur !== mine || !landed || !held) return
         let on = false
         try { on = live(top) !== false } catch { on = false }
-        if (!on || !ready()) return
+        if (!on || !ready() || !typedNameable(top, decided)) return
         // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
         // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
         // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
+        _clock(top, decided ? 'device-decided' : 'device', readAt, landAt)
         try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
       }
-      // the top one: read now, on the urgent lane (one read per text)
-      let read
-      try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
-      read.then(() => {}, () => {}).then(() => { landed = true; maybeName() })
+      const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
+      const readAt = _perfNow()
+      let landAt = null
+      // ⚡ (2026-12-17, typedNameable) A ONE-LETTER TOP IS NEVER NAMED, so it is read like a guess: into the device's cache only (a
+      // store entry built from a device copy cost ~15-20 ms of rows at ~4x, in front of the next key). Enter on the letter finds
+      // the copy there. Anything else: the top one, read now on the urgent lane (one read per text).
+      // (its hold below still runs: what an older text named is taken back once this one held)
+      if (!typedNameable(top, decided) && typeof deviceAhead === 'function') ahead(top, tfsAll, opts)
+      else {
+        let read
+        try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
+        read.then(() => {}, () => {}).then(() => { landed = true; landAt = _perfNow(); maybeName() })
+        // (typedPredicted) ...and the guess after it, on the background lane, into the device's cache only (or the slot emptied)
+        const g = _up(guess)
+        ahead(g && g !== c && g !== top ? g : null, tfsAll, opts)
+      }
       // ⭐ (2026-12-17, typedDecided) A DECIDED TOP IS HELD AT ONCE: named the moment its read lands, and its other names are not
       // read (the member is not typing them)
       if (decided) {
@@ -257,6 +355,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      *  with `withdraw` the name this lane published is taken back if `standing(center)` still answers it. */
     end({ withdraw = false, standing = null } = {}) {
       drop()
+      aheadNext = null
       const n = named
       named = null
       if (!withdraw || !n) return false
@@ -266,7 +365,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       try { publish(n.center, null) } catch { /* the name is a hint */ }
       return true
     },
-    reset() { drop(); named = null },
+    reset() { drop(); named = null; aheadNext = null },
   }
 }
 

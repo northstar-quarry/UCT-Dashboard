@@ -4,6 +4,8 @@
 //   U2 a slow device: a held tell never runs in the caller's task, never while input is recent, once it is quiet; a listener
 //      held twice runs once; every held tell in ONE flush
 //   U3 a slow device: at most one flush per LIVE_UI_CADENCE_MS
+//   U4 (2026-12-17) a slow device: no flush while a ticker is typed (LIVE_UI_TYPED_HOLD_MS after the text's last change), however
+//      quiet the keys look; once the typing stopped, the flush; bounded by LIVE_UI_TYPED_MAX_MS. CONTROL: no text typed, U2.
 //   P1 the price stream, slow device: the price is in the snapshot at once and a DATA listener (`liveData`) is told at once;
 //      a readout is not told in the message's task, and is told once input is quiet
 //   P2 the price stream, fast device: every listener told at once, in the message's task, as before
@@ -14,7 +16,7 @@
 // Mutation proofs (remote runs): priceStreamManager `_tell` ignoring the gate -> P1, P3 red; livePriceStore `_emit` ignoring
 // it -> R1 red; the bar hook always on rAF -> B1 red; the `liveData` exemption removed -> P1 red; liveFeed's `liveData` mark
 // removed -> D1 red; the flush's input-quiet wait removed -> U2 red; the cadence gap removed -> U3 red; the gate taking every
-// tell on any device -> U1, P2 red.
+// tell on any device -> U1, P2 red; the typed hold removed (`_flushUntyped` flushing at once) -> U4 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -25,7 +27,8 @@ vi.mock('../../lib/barsStreamManager', () => ({
 }))
 
 import * as mgr from '../../lib/priceStreamManager'
-import { installLiveUiQueue, liveUiGateTake, liveUiQueueStats, __resetLiveUiQueueForTests } from './liveUiQueue'
+import { installLiveUiQueue, liveUiGateTake, liveUiQueueStats, __resetLiveUiQueueForTests, LIVE_UI_TYPED_HOLD_MS, LIVE_UI_TYPED_MAX_MS } from './liveUiQueue'
+import { noteTypedText, __resetTypedPaceForTests } from './typedPace'
 import { setLiveUiGate } from '../../lib/liveUiGate'
 import { noteBoardInput, HIDDEN_QUIET_MS, __resetKeptCatchUpForTests } from './boardVisibility'
 import { LIVE_UI_CADENCE_MS } from '../../utils/streamStatus'
@@ -110,6 +113,28 @@ describe('the gate', () => {
     expect(fn, 'a second flush within the cadence').toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(150)
     expect(fn).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the gate while a ticker is typed', () => {
+  afterEach(() => { __resetTypedPaceForTests() })
+  it('U4 no flush while the text is being typed; once it stopped, the flush; never past the cap', () => {
+    __resetTypedPaceForTests({ now: () => Date.now() })
+    slow(true)
+    const fn = vi.fn()
+    noteTypedText('G'); noteBoardInput()
+    liveUiGateTake(fn)
+    vi.advanceTimersByTime(QUIET + 30)
+    expect(fn, 'flushed between two letters: the keys were quiet, the typist was not done').not.toHaveBeenCalled()
+    noteTypedText('GL'); noteBoardInput()
+    vi.advanceTimersByTime(LIVE_UI_TYPED_HOLD_MS - 50)
+    expect(fn, 'flushed before Enter could come').not.toHaveBeenCalled()
+    vi.advanceTimersByTime(QUIET + 100)
+    expect(fn, 'NON-VACUITY: told once the typing stopped').toHaveBeenCalledTimes(1)
+    // the cap: a text changing for longer than LIVE_UI_TYPED_MAX_MS no longer holds the flush
+    liveUiGateTake(fn)
+    for (let t = 0; t < LIVE_UI_TYPED_MAX_MS + LIVE_UI_CADENCE_MS + 1400; t += 200) { noteTypedText(`X${t}`); vi.advanceTimersByTime(200) }
+    expect(fn, 'held past the cap').toHaveBeenCalledTimes(2)
   })
 })
 

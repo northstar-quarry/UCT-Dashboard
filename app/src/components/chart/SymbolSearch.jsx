@@ -9,7 +9,7 @@ import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
-import { useTypedLocalReport, useTypedExactReport } from './typedLocal'
+import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
 export { POPULAR_RESULTS }
@@ -474,7 +474,8 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // member can still type makes another ticker of it, and its warm, its linked charts' reads and its hidden layers' name
     // are what the flip at Enter needs (at ~4x Enter came 1.1-1.5 gaps after the last key: the gap's hold reached it late).
     let decided = false
-    try { decided = text.length > 1 && (exact ? (target === text && hasLongerCompletion(text) === false) : target !== text) } catch { decided = false }
+    // (2026-12-17, ./typedLocal typedDominant) ...or the ticker typed is many times busier than every longer one it starts (GLD)
+    try { decided = text.length > 1 && (exact ? (target === text && (hasLongerCompletion(text) === false || typedDominant(text))) : target !== text) } catch { decided = false }
     const delay = decided ? 0 : typedGateMs(!now ? TYPED_INTENT_SETTLE_MS : (exact && target === text && hasLongerCompletion(text) === true ? EXACT_PREFIX_SETTLE_MS : 0))
     const t = setTimeout(() => {
       lastIntentRef.current = target
@@ -615,12 +616,17 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (d) {
       // ⚡ (2026-12-17, the slow-PC typed sweeps: Enter's hide cost 100-160 ms, 70+ of it style, layout and paint, in the
       // frame of the switch) HIDDEN, NOT TAKEN OUT OF THE LAYOUT: the portal root (the backdrop) is its own compositing layer
-      // (SymbolSearch.module.css `.backdrop`), so `visibility: hidden` lays nothing out and repaints nothing under it, where
-      // `display: none` laid the page's root out again and repainted everything the scrim covered. Out of the accessibility
-      // tree and the pointer's way the same; the input lets the focus go here (a hidden field keeps no keys).
+      // (SymbolSearch.module.css `.backdrop`), so `opacity: 0` lays nothing out and repaints nothing under it, where
+      // `display: none` laid the page's root out again and repainted everything the scrim covered. The input lets the focus
+      // go here (a hidden field keeps no keys), and the root leaves the accessibility tree at once (`aria-hidden`).
+      // ⚡ (2026-12-17, the same sweeps: every typed switch's frame ran a chart canvas's `mouseenter`, lightweight-charts'
+      // crosshair, 6-40 ms before the paint; a click or an arrow never did) ...AND THE POINTER'S TARGET DOES NOT CHANGE IN THE
+      // FRAME OF THE SWITCH: opacity leaves the hit test as it was, where `visibility: hidden` and `pointer-events: none` put the
+      // chart under the resting pointer and the browser dispatched its enter events before the paint. The root stays in the
+      // pointer's way until the teardown after the paint (a press there in that gap closes the search, closing already).
       const root = d.parentElement.style
-      root.visibility = 'hidden'
-      root.pointerEvents = 'none'
+      root.opacity = '0'
+      try { d.parentElement.setAttribute('aria-hidden', 'true') } catch { /* a hint for readers only */ }
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
       try { if (inputRef.current && document.activeElement === inputRef.current) inputRef.current.blur() } catch { /* nothing focused */ }
