@@ -3,7 +3,7 @@ import { AuthContext } from '../../../context/AuthContext'
 import Watchlists from '../../Watchlists'
 import WatchlistPicker from './WatchlistPicker'
 import { ChartsSymContext } from '../ChartsSymContext'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useListLinkedSym } from '../WorkspaceContext'
 import { ALIAS_PREFIX } from '../../watchlist/communityPick'
 import { KIND, channelFor, listRefCtx, usePublish, useChannel } from '../../../lib/context/contextChannels'
 import { SubscribeOffer, SubscribedList, ScreenSourceOffer, SUBSCRIBABLE_SOURCES } from './ListSubscription'
@@ -80,7 +80,7 @@ export function watchKeyToListRef(watchKey, watchName) {
 }
 
 export default function WatchlistWidget({ color, opts, onOptsChange }) {
-  const { groupSyms, setGroupSym, groupTfs, groupTfSets, activeWatchlistRef } = useWorkspace()
+  const { setGroupSym, groupTfs, groupTfSets, activeWatchlistRef } = useWorkspace()
   const listSubscribeEnabled = useListSubscribeEnabled()
   // UCT frame (/charts board): the open list's name gets a ▾ list switcher (owner 11-13, option A).
   const uctFrame = useUctControlsSlot() != null
@@ -117,20 +117,22 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
   const widgetId = useId()
   // Scoped context: routes the wrapped Watchlists' useChartsSym calls
   // into THIS widget's color group, not Group A. setSym is a STABLE callback (not
-  // re-created when groupSyms changes) so the memoized watchlist rows' select handler
+  // re-created when the group's symbol changes) so the memoized watchlist rows' select handler
   // stays stable across selection changes.
-  const setSym = useCallback((s) => setGroupSym(color, s), [color, setGroupSym])
+  // ⭐ (2026-12-17, WorkspaceContext.useListLinkedSym) the list reads its OWN publishes (a row click, an arrow) at once, as
+  // before, and a switch it did not make (a chart's typed ticker) after the charts' paint: never in the typed Enter's task.
+  const [listSym, setSym] = useListLinkedSym(color, setGroupSym)
   // `tf` = the timeframe this group's chart is on, so the wrapped list warms
   // the cache key that chart actually reads (see ThemeTrackerPage's warmTf note).
   // `tfs` = EVERY linked chart's timeframe (a daily and an hourly chart on one colour), so the list
   // warms each of them (ChartsWorkspace registerGroupTf).
   const scopedSymContext = useMemo(() => ({
-    sym: groupSyms[color],
+    sym: listSym,
     setSym,
     tf: groupTfs?.[color],
     tfs: groupTfSets?.[color],
     group: color,   // (PR 1.3) the colour, for the date its charts are at (groupViewDate)
-  }), [groupSyms, groupTfs, groupTfSets, color, setSym])
+  }), [listSym, groupTfs, groupTfSets, color, setSym])
 
   const watchKey = opts?.watchKey || null
 

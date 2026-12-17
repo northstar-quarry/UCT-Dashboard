@@ -267,7 +267,7 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     hoisted.named.length = 0
     return view
   }
-  const enter = (el, pointerType = 'mouse') => fireEvent.pointerOver(el, { bubbles: true, pointerType })
+  const enter = (el, pointerType = 'mouse', at = null) => fireEvent.pointerOver(el, { bubbles: true, pointerType, ...(at ? { clientX: at[0], clientY: at[1] } : {}) })
   const leave = (el, pointerType = 'mouse') => fireEvent.pointerOut(el, { bubbles: true, pointerType })
 
   it('V1 a mouse resting on another row past the rest names it the next symbol', async () => {
@@ -290,6 +290,30 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     await act(async () => { enter(row(view.container, 'D6')) })
     await act(async () => { await sleep(150) })
     expect(hoisted.named.filter(([, t]) => t === 'D6'), 'an arrow walk keeps the row ahead').toEqual([])
+  })
+
+  // (2026-12-17) the quiet rule is for rows a scroll moves under a STILL pointer; a pointer that moved onto the row since the
+  // key, the wheel or the press names it
+  it('V3 a pointer that moved onto a row since a wheel or a key names it; CONTROL: a row scrolled under the still pointer does not', async () => {
+    const view = await mount()
+    const quiet0 = pb.pressBoardStats().restQuiet, moved0 = pb.pressBoardStats().restMoved
+    await act(async () => { enter(row(view.container, 'D2'), 'mouse', [40, 75]) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named).toEqual([['D0', 'D2']])
+    hoisted.named.length = 0
+    // a key (an arrow walk's, whose scroll brings D5 under the pointer: here a key that moves nothing) and the pointer has not moved
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })) })
+    await act(async () => { leave(row(view.container, 'D2')); enter(row(view.container, 'D5'), 'mouse', [40, 75]) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named, 'CONTROL: a row under the still pointer').toEqual([])
+    expect(pb.pressBoardStats().restQuiet - quiet0).toBe(1)
+    // a wheel turn, then the pointer moves onto D7: named within the quiet window
+    await act(async () => { window.dispatchEvent(new Event('wheel')) })
+    await act(async () => { leave(row(view.container, 'D5')); enter(row(view.container, 'D7'), 'mouse', [40, 165]) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named, 'a pointer that moved onto the row').toEqual([['D0', 'D7']])
+    expect(pb.pressBoardStats().restMoved - moved0).toBe(1)
+    expect(pb.pressBoardStats().rests.slice(-2).map((r) => [r.k, r.sym])).toEqual([['moved', 'D7'], ['named', 'D7']])
   })
 })
 
