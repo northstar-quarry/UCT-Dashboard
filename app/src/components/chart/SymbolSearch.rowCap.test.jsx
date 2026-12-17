@@ -8,6 +8,9 @@ import SymbolSearch, { TYPED_ROWS_FIRST } from './SymbolSearch'
 import { LOCAL_SUGGESTIONS_K } from './localSuggestions'
 import { POPULAR_RESULTS } from './symbolSearchModel'
 import { __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // G and 34 longer tickers that start with it (more than a keystroke renders, fewer than the local list's 40)
 const G_SYMS = ['G', ...Array.from({ length: 34 }, (_, i) => `G${String.fromCharCode(65 + (i % 26))}${i >= 26 ? 'X' : ''}`)]
@@ -80,4 +83,11 @@ test('RC4 Enter opens the typed text, and an empty search lists its popular rows
   fireEvent.change(input(), { target: { value: 'gb' } })
   fireEvent.keyDown(input(), { key: 'Enter' })
   expect(onSymbolChange).toHaveBeenCalledWith('GB')
+})
+
+test('RC5 the list lays out and paints inside its own box (the rows of a keystroke invalidate nothing outside it)', () => {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'SymbolSearch.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = /\.resultList \{[^}]*\}/.exec(css)
+  expect(block).not.toBeNull()
+  expect(block[0]).toMatch(/contain:\s*layout paint\s*;/)
 })
