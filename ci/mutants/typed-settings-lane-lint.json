@@ -15,7 +15,7 @@
    "id": "TS2",
    "mutant": "the chart's reads ignore the member's symbol setting",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "  const reads = readSupply(scriptDocumentAt(def, inputs), list, ctx, computeFor)",
+   "from": "  const reads = readSupply(at, list, ctx, computeFor)",
    "to": "  const reads = readSupply(def, list, ctx, computeFor)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSymbolColourSettings.test.js",
    "expectRed": "failed"
