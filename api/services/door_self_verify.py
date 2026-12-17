@@ -38,7 +38,7 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from api.services import bars_window, held_only
 
@@ -2106,6 +2106,27 @@ def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: 
     return out
 
 
+def off_by_setting(findings: List[Finding], meta: Any, run: Callable[[Dict[str, Any]], Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-16, capability K027 "hide the lagging line with a setting", both gradings: the build that started the line
+    hidden was sent back as "`Lagging span` has no value on any bar", and the member got a checkbox that starts ticked with
+    the line still showing) A LINE ITS OWN SWITCH TURNS OFF IS NOT AN EMPTY LINE. When a line has no value and the script
+    declares a switch that starts off, the script is run once more with every such switch on (``run(inputs) -> the run``):
+    a line that has values then is the member's to show, and its finding is dropped. No such finding or no such switch:
+    no run. Never raises."""
+    empty = [f for f in findings if f.code == "plots-empty"]
+    inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+    off = [str(k) for k, spec in (inputs.items() if isinstance(inputs, Mapping) else ())
+           if isinstance(spec, Mapping) and spec.get("type") == "bool" and spec.get("default") is False]
+    if not empty or not off:
+        return findings
+    try:
+        columns = (run({k: True for k in off}) or {}).get("columns") or {}
+    except Exception:                                  # noqa: BLE001 -- the switched-on run is evidence, never a new fault
+        return findings
+    shown = {f.key for f in empty if _finite(columns.get(f.key))}
+    return [f for f in findings if not (f.code == "plots-empty" and f.key in shown)]
+
+
 def quiet_signals(v: "Verdict") -> None:
     """⭐⭐ (2026-12-12, dev set A alerts-027: "moves 1 ATR in the first 15 minutes", correct and silent on 17 sessions) A SIGNAL THAT
     DID NOT FIRE IN THE FEW SESSIONS HELD IS A FACT, NOT A FAULT: rare is what such a signal is for. It is said in the line and
@@ -2473,6 +2494,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
             quiet_signals(v)
+        v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
