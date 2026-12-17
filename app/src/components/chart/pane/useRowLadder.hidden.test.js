@@ -7,6 +7,7 @@
 //   H2 shown while the fit is still owed: it runs on the show (a microtask), not later
 //   H3 CONTROL visible: the switch reads in the frame, exactly as before
 //   H4 a pane MOUNTED hidden: its first measure waits for idle time too
+//   O3 (2026-12-17) a pane on the layer a decided typed name aims reads its owed fit right after the next frame, no quiet wait
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
@@ -140,5 +141,43 @@ describe('the owed fits: one batch, after a paint, never near input', () => {
     expect(reads.length, `a step re-read in the same batch: ${log.join(' ')}`).toBe(2)
     runIdle()
     expect([a.result.current, b.result.current], log.join(' ') + ' stats ' + JSON.stringify(owedFitStats()) + ' frames ' + frames.length).toEqual([4, 4])
+  })
+  // ⚡ (2026-12-17, the slow-PC typed sweeps: the flip's frame forced the board's layout for this very fit on every typed Enter) the
+  // pane of the layer a DECIDED typed name aims (`aimedNow`) reads its fit right after the next frame, a press just made or not;
+  // the batch's other panes keep the quiet rule (O1 is the control: the same pane, not aimed)
+  it('O3 an AIMED pane reads its owed fit after the next frame even right after a press; a pane beside it that is not aimed still waits', async () => {
+    let aimed = true
+    const log = []
+    const useP = (name, aim, needOf, contentOf) => {
+      const [level, setLevel] = useState(0)
+      useRowLadder({ on: true, max: 9, level, setLevel, deferMeasure: true,
+        isClipped: () => { log.push(`read:${name}`); return level < needOf() },
+        hiddenNow: () => hidden, subscribeVisibility: () => () => {}, width: 800, content: contentOf(), aimedNow: aim })
+      return level
+    }
+    let needA = 2, needB = 2, cA = 'A1', cB = 'B1'
+    const a = renderHook(() => useP('a', () => aimed, () => needA, () => cA))
+    const b = renderHook(() => useP('b', () => false, () => needB, () => cB))
+    hidden = true; needA = 3; needB = 3; cA = 'A2'; cB = 'B2'
+    log.length = 0
+    __notePressForTests(Date.now())
+    a.rerender(); b.rerender()
+    expect(log, 'read in the commit').toEqual([])
+    act(() => { runFrame(); vi.advanceTimersByTime(1) })
+    expect(log, 'the aimed pane did not read right after the frame (or the other pane did)').toEqual(['read:a'])
+    expect(owedFitStats().aimed).toBe(1)
+    runIdle()
+    expect([a.result.current, b.result.current], log.join(' ')).toEqual([3, 3])
+    expect(log.filter((x) => x === 'read:b').length, 'NON-VACUITY: the other pane was fitted by the quiet batch').toBeGreaterThan(0)
+    // the aim lapsed: the same pane waits for quiet again
+    aimed = false
+    needA = 4; cA = 'A3'
+    log.length = 0
+    __notePressForTests(Date.now())
+    a.rerender()
+    act(() => { runFrame(); vi.advanceTimersByTime(1) })
+    expect(log, 'a pane no longer aimed read right after a press').toEqual([])
+    runIdle()
+    expect(a.result.current).toBe(4)
   })
 })

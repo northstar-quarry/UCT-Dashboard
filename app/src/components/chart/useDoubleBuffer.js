@@ -1007,7 +1007,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // queue runs this chart's urgent re-target in a task of its own (rendered there: flushSync), one chart per task
         if (stagedRowFor(c) === typed && enqueueRowPrep(owner, c, () => { if (alive) flushSync(typedNow) }, prepRank)) return
         dropRowPrep(owner)
-        typedNow()
+        // ⚡ (2026-12-17, the slow-PC typed sweeps: a decided name's re-target waited 20-70 ms for React's scheduler after it was
+        // issued, behind whatever the page had queued, and its layer then drew p50 15 ms before Enter) A DECIDED NAME's
+        // re-target is RENDERED HERE, at once (flushSync), as the big board's queue renders its own: the only press left is
+        // Enter, and it flips onto this draw. In a microtask of this task: a name told from inside React's own work (a
+        // keystroke's effect that found the copy in the device's cache) is rendered right after that work, never nested in it.
+        if (typedNextDecided(c)) { queueMicrotask(() => { if (alive && typedNextFor(c) === typed) flushSync(typedNow) }) }
+        else typedNow()
       } else { dropRowPrep(owner); schedule() }
     })
     return () => {

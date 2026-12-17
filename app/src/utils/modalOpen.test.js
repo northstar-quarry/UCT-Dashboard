@@ -120,9 +120,15 @@ describe('🔴 every chart key handler actually CONSULTS it', () => {
   // a query over the whole page; a list walk's arrow asked it once per chart per press (~4 ms of a ~30 ms key task at 4x).
   // Each early exit below is the handler's own no-op for that key, and nothing else may come between it and the guard.
   const ARROWS = "e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'"
+  // ⚡ (2026-12-17) ...and a key typed into a field (INPUT / TEXTAREA / SELECT / contentEditable), which the handler leaves anyway:
+  // the search's Enter takes its dialog's role away (SymbolSearch submit), the kept answer is forgotten, and the question asked
+  // the whole page in the task of every typed Enter (1.7-2.5 ms at ~4x, before its paint)
+  const INPUT_EXIT = "const target = e.target if (target) { const tag = target.tagName if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return if (target.isContentEditable) return }"
+  const PANE_INPUT_EXIT = "const tgt = e.target if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return"
   const EARLY_EXITS = {
-    'components/StockChart.jsx': 'if (chartNeverBindsKey(e)) return',
+    'components/StockChart.jsx': `if (chartNeverBindsKey(e)) return ${INPUT_EXIT}`,
     'components/chart/ChartDrawingOverlay.jsx': `if (!selectedId && (${ARROWS})) return`,
+    'components/chart/pane/ChartPane.jsx': PANE_INPUT_EXIT,
   }
   const squash = (t) => t.replace(/\s+/g, ' ')
   for (const [rel, exit] of Object.entries(EARLY_EXITS)) {
