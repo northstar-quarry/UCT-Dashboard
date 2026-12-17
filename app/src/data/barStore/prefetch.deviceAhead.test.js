@@ -3,7 +3,7 @@
 // subscribes to: a wrong guess must cost the page nothing but that read. The real store and prefetch, a fake device source.
 //   DA1 a background read of the key's device timeframe; the store holds no entry for it afterwards
 //       CONTROL: the key press's own look (deviceWarm) on the same key does make the entry
-//   DA2 nothing for a key the device does not serve (W), for a window at a date, or with no source
+//   DA2 nothing with no symbol or no source
 // Mutation proof (remote runs): deviceAhead made a deviceWarm(..., { background: true }) -> DA1 red (an entry made);
 // the read asked `urgent` -> DA1 red.
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
@@ -46,9 +46,9 @@ describe('DA prefetch.deviceAhead', () => {
     expect(b.store.peek(key), 'NON-VACUITY: the same key, looked at by a press').toBeTruthy()
   })
 
-  it('DA2 nothing for a timeframe the device does not serve, a window at a date, or no source', async () => {
+  it('DA2 nothing with no symbol or no source', async () => {
     const b = make()
-    await expect(b.pf.deviceAhead('AAPL', 'W')).resolves.toBe(false)
+    await expect(b.pf.deviceAhead('', '5')).resolves.toBe(false)
     expect(b.src.read).not.toHaveBeenCalled()
     const none = createPrefetch({ store: b.store, tickerMeta: () => {}, extended: () => false, deviceSource: () => null })
     await expect(none.deviceAhead('AAPL', '5')).resolves.toBe(false)

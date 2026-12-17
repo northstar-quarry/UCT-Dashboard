@@ -389,7 +389,7 @@ test('PA1 the device lane reads the guess at this timeframe and the linked ones,
   chartSearch().onTypedLocal(['AAP', 'AAPL'], { ahead: 'AAPL' })
   await flush()
   expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAPL', 'D'], ['AAPL', '60']])
-  expect(deviceWarm.mock.calls.map((c) => c[0]), 'the store's own read of the guess').not.toContain('AAPL')
+  expect(deviceWarm.mock.calls.map((c) => c[0]), "the store's own read of the guess").not.toContain('AAPL')
   await wait(SETTLE)
   expect(published.filter(([, t]) => t === 'AAPL'), 'a guess named').toEqual([])
 })

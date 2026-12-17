@@ -591,18 +591,19 @@ describe('TP the predicted name', () => {
     const ahead = []
     const gates = []
     const r = rig({ deviceAhead: vi.fn((s, tf, o) => { ahead.push([s, tf, o]); return new Promise((res) => gates.push(res)) }) })
-    r.tl.report(['AAP', 'AAPL'], CTX({ ahead: 'AAPL', alsoTfs: ['60', 'D'] }))
+    const X = (o = {}) => CTX({ center: 'SPY', ...o })
+    r.tl.report(['AAP', 'AAPL'], X({ ahead: 'AAPL', alsoTfs: ['60', 'D'] }))
     expect(r.urgent.map((u) => u[0]), 'the top one first, on the urgent lane').toEqual(['AAP'])
     expect(ahead, 'the guess, at this timeframe and the linked ones').toEqual([['AAPL', 'D', { showExtended: false }], ['AAPL', '60', { showExtended: false }]])
-    r.tl.report(['GOO', 'GOOG'], CTX({ ahead: 'GOOG' }))
-    r.tl.report(['GOOG', 'GOOGL'], CTX({ ahead: 'GOOGL' }))
+    r.tl.report(['GOO', 'GOOG'], X({ ahead: 'GOOG' }))
+    r.tl.report(['GOOG', 'GOOGL'], X({ ahead: 'GOOGL' }))
     expect(ahead.length, 'a second guess read while one is in the worker').toBe(2)
     for (const g of gates.splice(0)) g(true)
     await flush()
     expect(ahead.slice(2), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', { showExtended: false }]])
-    r.tl.report(['MSFT'], CTX())                                   // a text with no guess empties the slot
-    r.tl.report(['MS', 'MSTR'], CTX({ ahead: 'MSTR' }))
-    r.tl.report(['MSF', 'MSFT'], CTX())
+    r.tl.report(['MSFT'], X())                                     // a text with no guess empties the slot
+    r.tl.report(['MS', 'MSTR'], X({ ahead: 'MSTR' }))
+    r.tl.report(['MSF', 'MSFT'], X())
     for (const g of gates.splice(0)) g(true)
     await flush()
     expect(ahead.length, 'a guess the next text did not keep was read').toBe(3)
