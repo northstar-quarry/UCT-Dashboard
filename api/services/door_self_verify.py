@@ -38,7 +38,7 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from api.services import bars_window, held_only
 
@@ -261,7 +261,8 @@ _ABANDONED: List[tuple] = []                           # (thread, what it checks
 #: crash, the engine's process timed out or died (`door_verify_engine.run` answered nothing). The member is told; every
 #: other skip is a build this check does not apply to, and nothing is said.
 UNFINISHED = ("ceiling", "error", "engine:no-answer")
-SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that the signals look right."
+# (2026-12-16, dev ask L029) "check that the signals look right" was said of a breadth line with no signal at all
+SELF_CHECK_UNFINISHED_LINE = "I couldn't test this one on your chart's bars, so check that it looks right."
 
 
 def unfinished(verdict: Any) -> bool:
@@ -551,6 +552,19 @@ def _fired(col: Any) -> List[int]:
     return [i for i, v in enumerate(col or []) if isinstance(v, (int, float)) and math.isfinite(v) and v != 0]
 
 
+def _state_row(colours: Any, fired: Sequence[int]) -> bool:
+    """Does this marker carry more than one colour over the bars it fired on (its per-bar colour column)?"""
+    if not isinstance(colours, (list, tuple)):
+        return False
+    seen = {colours[i] for i in fired if i < len(colours) and colours[i] is not None}
+    return len(seen) > 1
+
+
+def _stretches(fired: Sequence[int]) -> int:
+    """How many unbroken stretches of bars these indexes make."""
+    return sum(1 for n, i in enumerate(fired) if n == 0 or i != fired[n - 1] + 1)
+
+
 def _outputs(meta: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
     outs = meta.get("outputs") if isinstance(meta, Mapping) else None
     return {str(k): v for k, v in (outs or {}).items() if isinstance(v, Mapping)}
@@ -741,8 +755,11 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         if fired and len(fired) == defined:
             defined = len(col) - fired[0]
         # (2026-12-11) a background is a regime, on for every bar of it by design: its "defined" bars are its "on" bars
+        # ⭐⭐ (2026-12-16, dev ask J027: squeeze dots on a zero line, "fires on 241 of 241 bars, nearly every bar" appended to
+        # a correct build) a marker COLOURED BAR BY BAR in more than one colour is a state shown as a row of dots, on every
+        # bar by design, as a background is
         if (spec.get("type") not in ("background", "arrow") and defined >= EVERY_BAR_MIN
-                and len(fired) >= EVERY_BAR_SHARE * defined):
+                and len(fired) >= EVERY_BAR_SHARE * defined and not _state_row(columns.get(f"{key}__color"), fired)):
             out.append(Finding("fires-every-bar", key,
                                f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
@@ -1676,7 +1693,7 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     if facts.get("quiet"):
         out.append(f"UCT's check: {facts['quiet']}.")
     else:
-        events = [e for e in facts.get("events") or [] if not (bars and e["count"] > STATE_SHARE * bars)]
+        events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
         said = named[:2] or (events[:1] if len(events) == 1 else [])
         parts = []
@@ -2106,6 +2123,27 @@ def within_held(findings: List[Finding], held: Sequence[Mapping[str, Any]], tf: 
     return out
 
 
+def off_by_setting(findings: List[Finding], meta: Any, run: Callable[[Dict[str, Any]], Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-16, capability K027 "hide the lagging line with a setting", both gradings: the build that started the line
+    hidden was sent back as "`Lagging span` has no value on any bar", and the member got a checkbox that starts ticked with
+    the line still showing) A LINE ITS OWN SWITCH TURNS OFF IS NOT AN EMPTY LINE. When a line has no value and the script
+    declares a switch that starts off, the script is run once more with every such switch on (``run(inputs) -> the run``):
+    a line that has values then is the member's to show, and its finding is dropped. No such finding or no such switch:
+    no run. Never raises."""
+    empty = [f for f in findings if f.code == "plots-empty"]
+    inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+    off = [str(k) for k, spec in (inputs.items() if isinstance(inputs, Mapping) else ())
+           if isinstance(spec, Mapping) and spec.get("type") == "bool" and spec.get("default") is False]
+    if not empty or not off:
+        return findings
+    try:
+        columns = (run({k: True for k in off}) or {}).get("columns") or {}
+    except Exception:                                  # noqa: BLE001 -- the switched-on run is evidence, never a new fault
+        return findings
+    shown = {f.key for f in empty if _finite(columns.get(f.key))}
+    return [f for f in findings if not (f.code == "plots-empty" and f.key in shown)]
+
+
 def quiet_signals(v: "Verdict") -> None:
     """⭐⭐ (2026-12-12, dev set A alerts-027: "moves 1 ATR in the first 15 minutes", correct and silent on 17 sessions) A SIGNAL THAT
     DID NOT FIRE IN THE FEW SESSIONS HELD IS A FACT, NOT A FAULT: rare is what such a signal is for. It is said in the line and
@@ -2191,7 +2229,10 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             last = _day(on) if on else None
             if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
                 last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
-            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last,
+            # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
+            # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
+            count = _stretches(fired) if spec.get("type") == "background" else len(fired)
+            events.append({"key": key, "label": _label(key, spec), "count": count, "on": len(fired), "last": last,
                            **({"back": len(bars) - 1 - fired[-1]} if last else {})})
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
@@ -2473,6 +2514,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
             quiet_signals(v)
+        v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn

@@ -318,8 +318,15 @@ export function readback(def, state = {}, gateCtx = {}) {
       try { return libraryParts(collapseExpansions(outputTreeOf(def, o.key)), Object.keys(scope), holdCtx).some((p) => p.entry.id === claimed.id) } catch { return false }
     })
   const editedLine = editedAway ? noLongerChecked(claimed.name) : null
+  // (2026-12-16, dev set J020: "volume is above the input volMult times ...") the line a member reads names a setting by
+  // the label its panel shows, never by the key the formula uses. Only this line: the phrase itself stays exact.
+  const labelOf = new Map((Array.isArray(def.inputs) ? def.inputs : [])
+    .filter((i) => i && typeof i.key === 'string' && typeof i.label === 'string' && i.label.trim() && i.label.trim() !== i.key)
+    .map((i) => [i.key, i.label.trim()]))
+  const bySettingName = (text) => (labelOf.size ? String(text).replace(/\bthe input ([A-Za-z_][A-Za-z0-9_]*)/g,
+    (said, key) => (labelOf.has(key) ? `your "${labelOf.get(key)}" setting` : said)) : text)
   const outputLines = outputs.map((o) => {
-    let line = `${o.name} — ${o.phrase}`
+    let line = `${o.name} — ${bySettingName(o.phrase)}`
     // ⭐ PHASE 5 — a pending refusal (another symbol's bars still loading) is not
     // "cannot be used": the preview draws it once they land.
     if (o.status === STATUS.REFUSED && !o.pending) line += ` — cannot be used this way here: ${o.reason}`

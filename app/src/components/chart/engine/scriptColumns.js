@@ -328,13 +328,19 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
 function windowColumns(def, bars, inputs, ctx, computeFor) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   const list = Array.isArray(bars) ? bars : []
+  // ⭐⭐ (2026-12-16) A DECLARATION THAT CANNOT BE SUPPLIED AT ALL IS SAID BEFORE ANYTHING IS WAITED FOR. Nothing is fetched
+  // for it (`scriptFetchSymbols`), so a data read beside it never arrives: ⚰️ asked first, that read was "still loading"
+  // for good and the pane said "UCT is running this script" instead of the reason.
+  const at = scriptDocumentAt(def, inputs)
+  const whole = scriptHasReads(at) ? scriptReadRefusal(at) : null
+  if (whole) return errorColumns(def, whole.guard, whole.message)
   const dataSupply = dataColumns(def, list, ctx, computeFor)
   if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)
   if (dataSupply.pending) return {}
   const data = dataSupply.columns
   // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
   // (2026-12-13, rank 4) the member's symbol settings are reads too
-  const reads = readSupply(scriptDocumentAt(def, inputs), list, ctx, computeFor)
+  const reads = readSupply(at, list, ctx, computeFor)
   if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
   if (reads.pending) return {}
   const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]

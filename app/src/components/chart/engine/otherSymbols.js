@@ -1651,8 +1651,18 @@ export function formulaOtherSymbols(def) {
   const tickers = symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))
   // ⛔⛔ (2026-11-30, gap #1) THE FETCH BUDGET: one indicator reading more distinct symbols than `OTHER_SYMBOL_BUDGET`
   // fetches NONE of them, and `resolveFormulaSymbols` refuses every one by name (`other-symbol:fan-out`)
-  if (overFetchBudget(tickers)) return []
+  if (overFetchBudget(budgeted(def, tickers))) return []
   return [...new Set(tickers.map(storeTickerOf))].sort()
+}
+
+/** ⭐⭐ (2026-12-16) THE BUDGET COUNTS WHAT THE SHARED GUARD COUNTS: a script's declared SYMBOLS (and its symbol settings),
+ *  never its declared UCT data reads. The guard every door asks (`crossSymbolCode`, the server's
+ *  `data_registry.symbols_refusal_code`) counts `compute.symbols`; this count also took a data read fetched like a symbol
+ *  (`SECTOR:ETF`). ⚰️ Eleven sector funds, one symbol setting and that read were 12 to the door, which saved the
+ *  indicator, and 13 here, so the chart fetched NOTHING for it and it said "UCT is running this script" for good. */
+function budgeted(def, tickers) {
+  const data = new Set(scriptDataReadsOf(def))
+  return data.size ? tickers.filter((t) => !data.has(t)) : tickers
 }
 
 /** Do these store tickers exceed one indicator's fetch budget? */
@@ -1734,9 +1744,10 @@ export function resolveFormulaSymbols(def, ctx = {}) {
   // ⛔⛔ (2026-11-30, gap #1) over the fetch budget nothing is fetched (`formulaOtherSymbols`), so nothing is pending:
   // every store ticker is refused, settled and by name
   const storeReads = symTickersOf(def).filter((t) => !vouched.includes(t) && !onDays.has(t) && !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t))
-  const overBudget = overFetchBudget(storeReads)
-    ? `one indicator may read at most ${OTHER_SYMBOL_BUDGET} other symbols and this one reads ${distinctStoreTickers(storeReads)} `
-      + `(${[...storeReads].sort().join(', ')}), so none of them is fetched and nothing that reads them is computed` : null
+  const counted = budgeted(def, storeReads)
+  const overBudget = overFetchBudget(counted)
+    ? `one indicator may read at most ${OTHER_SYMBOL_BUDGET} other symbols and this one reads ${distinctStoreTickers(counted)} `
+      + `(${[...counted].sort().join(', ')}), so none of them is fetched and nothing that reads them is computed` : null
   for (const ticker of symTickersOf(def)) {
     if (onDays.has(ticker)) continue                        // ⭐⭐ E107: the daily frame's (`dataReadsOnDailyBars`)
     if (vouched.includes(ticker)) continue                  // ⭐⭐ E106: decided below, by the Pine lane's own decision

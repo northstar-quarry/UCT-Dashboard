@@ -114,8 +114,8 @@
       "id": "RT-13",
       "mutant": "a spacing called a setting over a program with no number input is never read",
       "file": "api/services/reply_claims.py",
-      "from": "                if names_number and not numbers and not re.search(",
-      "to": "                if False and names_number and not numbers and not re.search(",
+      "from": "                if (names_number and not numbers",
+      "to": "                if (False and names_number and not numbers",
       "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_spacing_called_a_setting\"",
       "expectRed": "test_THE_FINDING_a_spacing_called_a_setting"
     },

@@ -448,6 +448,12 @@ _COSMETIC = re.compile(r"\b(?:width|thickness|size|transparen\w*|opacity|font|de
                        r"show|display|style)\b", re.I)
 
 
+#: a count a member writes as a word ("three weeks", "twice its average"); "one" is left out: it is rarely a number given
+_NUMBER_WORDS = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "six": 6.0, "seven": 7.0, "eight": 8.0, "nine": 9.0,
+                 "ten": 10.0, "twelve": 12.0, "twenty": 20.0, "thirty": 30.0, "fifty": 50.0, "hundred": 100.0,
+                 "twice": 2.0, "double": 2.0, "triple": 3.0, "half": 0.5}
+
+
 def _num_in(n: str, text: str) -> bool:
     try:
         v = float(n)
@@ -455,12 +461,22 @@ def _num_in(n: str, text: str) -> bool:
         return False
     # ⭐ (2026-12-14, set d multi_timeframe-D006 / relative_strength-D002) a member's "-1" or "minus 2" is the same number
     # as a setting's -1: compared by size, so a signed default is never listed as a number the assistant chose
-    for m in re.finditer(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w])", text or ""):
+    for m in re.finditer(r"(?<![\w.])(\d+(?:\.\d+)?)(?:x|%|st|nd|rd|th)?(?![\w])", text or ""):
         try:
             if abs(float(m.group(1))) == abs(v):
                 return True
         except ValueError:
             continue
+    # ⭐⭐ (2026-12-16, dev asks J012, J026 and J025) A NUMBER THE MEMBER GAVE IN WORDS, OR INSIDE A RANGE THEY GAVE, IS
+    # THEIRS. "volume twice its average" and "three weeks in a row" were answered "Numbers I chose: Volume multiple 2" and
+    # "Tight weeks in a row 3"; "8 EMAs from 10 to 80" listed four of the lengths in between as the assistant's choice.
+    low = (text or "").lower()
+    for word, n in _NUMBER_WORDS.items():
+        if n == abs(v) and re.search(r"\b" + word + r"\b", low):
+            return True
+    for m in re.finditer(r"\b(?:from|between)\s+(\d+(?:\.\d+)?)\s+(?:to|and)\s+(\d+(?:\.\d+)?)", low):
+        if float(m.group(1)) < abs(v) < float(m.group(2)):
+            return True
     return False
 
 

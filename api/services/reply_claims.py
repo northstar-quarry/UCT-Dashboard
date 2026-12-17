@@ -1166,6 +1166,47 @@ def _input_count(lane: str, source: str) -> Tuple[int, int, int]:
     return numbers, colours, len(entries)
 
 
+#: the nouns `settings_claims` reads as "a number" in a clause
+_NUMBER_NOUN = re.compile(r"\b(lengths?|lookbacks?|windows?|periods?|thresholds?|multipliers?|multiples?|spacing|steps?|"
+                          r"factors?|cut-?offs?|percent(?:age)?s?)\b", re.I)
+
+
+def _declared_settings(lane: str, source: str) -> Tuple[set, set]:
+    """(the words of every setting's label, the kinds of setting declared) of a JavaScript program whose settings are
+    written out; two empty sets otherwise. ⭐⭐ (2026-12-16, dev asks J023 and J024) A SETTING THAT IS NOT A NUMBER IS STILL
+    A SETTING: "the pivot period" was a list (week, month, quarter, year) and "those windows" were three session-hours
+    boxes, each read as "a number the program does not declare", so a true sentence was cut and the reply said "Fixed in
+    the code, not settings: the formula, the pivot period and the colours" over a panel that listed every one."""
+    if lane != "js":
+        return set(), set()
+    code = re.sub(r"//[^\n]*", "", source)
+    m = re.search(r"\binputs\s*:\s*\{", code)
+    if not m:
+        return set(), set()
+    depth, i = 1, m.end()
+    while i < len(code) and depth:
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        i += 1
+    words, kinds = set(), set()
+    for body in re.findall(r"[A-Za-z_$][\w$]*\s*:\s*\{((?:[^{}]|\[[^\]]*\])*)\}", code[m.end():i]):
+        k = re.search(r"\btype\s*:\s*['\"](\w+)['\"]", body)
+        if k:
+            kinds.add(k.group(1).lower())
+        lab = re.search(r"\blabel\s*:\s*(['\"])(.*?)\1", body)
+        if lab:
+            words |= {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", lab.group(2).lower())}
+    return words, kinds
+
+
+def _is_a_declared_setting(clause: str, words: set, kinds: set) -> bool:
+    """Does the clause's "number" name a setting the program declares under another kind: a noun of a setting's own
+    label ("the pivot period" over a list labelled Pivot period), or hours and windows over a session-hours setting."""
+    nouns = {m.group(1).lower().rstrip("s") for m in _NUMBER_NOUN.finditer(clause)}
+    if nouns & words:
+        return True
+    return "session" in kinds and bool(nouns & {"window", "period"})
+
+
 #: ⭐⭐ (2026-12-13, lane_specific-D006) a colour a JavaScript program WORKS OUT per bar (`{ value, color }`, a background or
 #: candle colour it returns): the chart's style settings cannot change it, only a colour input can
 _JS_COMPUTED_COLOUR = re.compile(r"\bcolou?r\s*:\s*[^,}\n]*\?|\breturn\s*\{[^}]*['\"]#[0-9A-Fa-f]{3,8}['\"]|"
@@ -1190,6 +1231,7 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
             return out
         from api.services import reply_voice              # noqa: PLC0415
         numbers, colours, _every = _input_count(lane, built)
+        label_words, kinds = _declared_settings(lane, built)
         computed_colours = lane == "js" and bool(_JS_COMPUTED_COLOUR.search(_js_compute_body(re.sub(r"//[^\n]*", "", built))))
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1201,11 +1243,10 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
                 cstart = max(s.rfind(sep, 0, m.start()) for sep in ("; ", ". ", ": ", ", and ", ", so ", ", but "))
                 clause = s[max(0, cstart):m.start()]
                 whys = []
-                names_number = bool(_claimed_lengths(clause) or re.search(
-                    r"\b(?:lengths?|lookbacks?|windows?|periods?|thresholds?|multipliers?|multiples?|spacing|steps?|"
-                    r"factors?|cut-?offs?|percent(?:age)?s?)\b", clause, re.I))
-                if names_number and not numbers and not re.search(r"\b(?:time|session|hours?|source|symbol|benchmark)\b",
-                                                                  clause, re.I):
+                names_number = bool(_claimed_lengths(clause) or _NUMBER_NOUN.search(clause))
+                if (names_number and not numbers
+                        and not re.search(r"\b(?:time|session|hours?|source|symbol|benchmark)\b", clause, re.I)
+                        and not _is_a_declared_setting(clause, label_words, kinds)):
                     whys.append("declares no number setting")
                 # ⭐⭐ (2026-12-13, lane_specific-D006) colours the program picks bar by bar, with no colour setting
                 if (computed_colours and not colours and re.search(r"\bcolou?rs?\b", clause, re.I)

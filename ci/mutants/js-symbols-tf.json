@@ -24,7 +24,7 @@
    "id": "JR3",
    "mutant": "the formula lane fetches over the budget",
    "file": "app/src/components/chart/engine/otherSymbols.js",
-   "from": "  if (overFetchBudget(tickers)) return []",
+   "from": "  if (overFetchBudget(budgeted(def, tickers))) return []",
    "to": "  if (false) return []",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "the formula lane has the same budget"

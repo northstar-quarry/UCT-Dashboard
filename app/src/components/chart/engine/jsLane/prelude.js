@@ -2149,8 +2149,19 @@ var __trades = (function () {
   function step() {
     st.last = null;
     var t = st.open; if (!t || t.bar >= __i) return;
-    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var long = t.side === "long";
+    // (2026-12-16, K006 / K015: "a stop touched on the entry bar is ignored, which flatters the win rate") AN ENTRY FILLED AT ITS
+    // BAR'S OPEN HAS THE REST OF THAT BAR AHEAD OF IT: a stop or target that bar traded THROUGH took the trade out there (a level
+    // the bar only touched is the bar's own low or high, which was not known at the open, and does not). Told on this bar, the
+    // first one that can know it, as a trade that left on its entry bar.
+    if (t.first) {
+      var f = t.first, h0 = __at("high", t.bar), l0 = __at("low", t.bar); t.first = null;
+      if (h0 !== null && l0 !== null) {
+        var hit0 = f.stop !== null && (long ? l0 < f.stop : h0 > f.stop) ? "stop" : f.target !== null && (long ? h0 > f.target : l0 < f.target) ? "target" : null;
+        if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
+      }
+    }
+    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
     if (tgtGap) return close(o, "target");
@@ -2169,7 +2180,7 @@ var __trades = (function () {
     if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a price above 0, or null");
     return v;
   }
-  function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  function view(t) { if (!t) return null; var o = {}; for (var k in t) if (k !== "first") o[k] = t[k]; return o; }
   // a share of a full position, as a percent: 100 when not given
   var MAX_SIZE = 10;
   function share(v, who) {
@@ -2184,16 +2195,19 @@ var __trades = (function () {
       if (st.open) return false;
       var c = __at("close", __i); if (c === null) return false;
       var o = opts && typeof opts === "object" ? opts : {};
-      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c;
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c, atOpen = false;
       // (2026-12-16) the fill: this bar's close, or the price the script names when this bar traded there (the open of a gap day)
       if (o.price !== undefined && o.price !== null) {
         px = level(o.price, who + "'s price");
         var hi = __at("high", __i), lo = __at("low", __i);
         if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+        atOpen = px === __at("open", __i);
       }
       // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
       // used to refuse the whole script, and the chart drew nothing of ten years of other trades
-      if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
+      // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
+      if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
@@ -2201,6 +2215,7 @@ var __trades = (function () {
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
                   maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
+      if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;
     },
     // ⭐⭐ (2026-12-16, scaling in / pyramiding) add({ pct: 50 }): that share of a FULL position more, at this bar's close (or at
@@ -2219,7 +2234,7 @@ var __trades = (function () {
       }
       var stop = o.stop !== undefined ? level(o.stop, who + "'s stop") : t.stop, target = o.target !== undefined ? level(o.target, who + "'s target") : t.target;
       var long = t.side === "long";
-      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop >= px : stop <= px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop > px : stop < px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
       t.entry = (t.left + f) / (t.left / t.entry + f / px);
       t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
       return true;
@@ -2229,6 +2244,14 @@ var __trades = (function () {
       if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
       var t = st.open;
+      // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close") an exit fills where its
+      // entry may: this bar's close, or the price the script names when this bar traded there (price: bar.open, the bar after
+      // the signal). Never at a price the bar did not trade: such an exit is not made.
+      if (opts && typeof opts === "object" && opts.price !== undefined && opts.price !== null) {
+        var xp = level(opts.price, "bar.trade.exit's price"), xh = __at("high", __i), xl = __at("low", __i);
+        if (xh === null || xl === null || xp > xh || xp < xl) return false;
+        c = xp;
+      }
       if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; return true; }
       close(c, "exit"); return true;
     },
@@ -2444,20 +2467,33 @@ function __run(IN) {
       if (tA === "line" || tA === "step" || tA === "area") {
         if (String(odL.style !== undefined ? odL.style : odL.lineStyle) === "circles") continue;
         if (tA === "step" && dL > 249) dL = 249;
-        var colL = out[keyA], ptsL = [];
+        var colL = out[keyA], ptsL = [], srcL = [];
+        // (2026-12-16, capability K028) a line coloured bar by bar keeps those colours past the newest bar
+        var ccL = odL.barColor === true ? out[keyA + "__color"] : null;
         // from the value drawn ON the newest bar (computed dL bars ago) to the newest value, dL bars ahead
         for (var jL = n - 1 - dL; jL <= n - 1; jL++) {
           var yL = jL < 0 ? null : colL[jL];
-          if (!__fin(yL)) { ptsL = []; continue; }
-          if (tA === "step" && ptsL.length) ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y });
-          ptsL.push({ x: jL + dL, y: yL });
+          if (!__fin(yL)) { ptsL = []; srcL = []; continue; }
+          if (tA === "step" && ptsL.length) { ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y }); srcL.push(jL); }
+          ptsL.push({ x: jL + dL, y: yL }); srcL.push(jL);
         }
-        if (ptsL.length >= 2 && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA)) {
+        if (ptsL.length >= 2) {
           var lsL = String(odL.style !== undefined ? odL.style : odL.lineStyle);
-          __objs.set("ahead:" + keyA, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL,
-            line_color: odL.color !== undefined && odL.barColor !== true ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined,
-            line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
-            force_overlay: paneL === 2 ? true : undefined }) });
+          var baseL = odL.color !== undefined ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined;
+          // one path per run of one colour: a stretch into a bar is that bar's colour, as the line's own is on the chart
+          var runL = 0, fromL = 0;
+          for (var sL = 1; sL < ptsL.length && runL < 60; sL++) {
+            var cL = ccL ? ccL[srcL[sL]] : null;
+            if (sL + 1 < ptsL.length && (!ccL || ccL[srcL[sL + 1]] === cL)) continue;
+            var idL = "ahead:" + keyA + (runL ? ":c" + runL : "");
+            if (__objs.size < __caps.maxDrawings && !__objs.has(idL)) {
+              __objs.set(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
+                line_color: typeof cL === "number" ? __hex8(cL) : baseL,
+                line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
+                force_overlay: paneL === 2 ? true : undefined }) });
+            }
+            runL++; fromL = sL;
+          }
         }
       } else if (tA === "fill") {
         // the band rides its FIRST edge's shift (both edges and the colour: scriptDrawings.js, the chart's hosted fill)
