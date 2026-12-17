@@ -237,7 +237,7 @@ export function useOwnLinkedSym(color, setGroupSym) {
  * the frame that shows the charts' new symbol (utils/afterPaint), so the list's re-render and its highlight are never in
  * front of the charts' paint. The store's value is what is read, never a symbol the group no longer has. A host with a plain
  * `groupSyms` (no store) answers at once.
- * ⛔ ...AND A KEY PRESSED BEFORE THAT TASK TAKES IT FIRST: an arrow right after a typed Enter must step from the typed row,
+ * ⛔ ...AND A PRESS BEFORE THAT TASK (a key, a pointer press, the wheel) TAKES IT FIRST: an arrow right after a typed Enter must step from the typed row,
  * never from the one before it. The press clock's capture listener (lib/pressClock) runs before the list's own key handler,
  * and renders the list there (flushSync).
  */
@@ -255,7 +255,7 @@ function makeListSymTracker(store, color) {
     const p = afterPaint(now)   // (a hidden document draws no frame: afterPaint runs it at once)
     if (done) return
     pending = p
-    offKey = onPress(() => { flushSync(now) }, ['keydown'])
+    offKey = onPress(() => { flushSync(now) })   // (any press: a key, a pointer press, the wheel)
   }
   return {
     store,
