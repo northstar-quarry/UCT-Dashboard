@@ -627,13 +627,13 @@ describe('TP the predicted name', () => {
 // behind the page's work), and A ONE-LETTER TOP IS READ INTO THE DEVICE'S CACHE ONLY (never named: no store entry for it).
 // Mutation proof (remote runs): the 0 ms timer restored in useTypedLocalReport -> TK1 red; the letter read on the urgent lane
 // again -> TK2 red.
-describe('TK the keystroke's own task, the letter's cache read', () => {
-  it('TK1 the list is told before the keystroke's task ends (no timer)', async () => {
+describe("TK the keystroke's own task, the letter's cache read", () => {
+  it("TK1 the list is told before the keystroke's task ends (no timer)", async () => {
     const { input, onTypedLocal } = await openSearch()
     fireEvent.change(input, { target: { value: 'cr' } })
     expect(onTypedLocal.mock.calls, 'told from a later task').toEqual([[['CRM', 'CRWD', 'CRBG']]])
   })
-  it('TK2 a one-letter top goes to the device cache, not the store's urgent read; its hold still takes back an older name', async () => {
+  it("TK2 a one-letter top goes to the device cache, not the store's urgent read; its hold still takes back an older name", async () => {
     const ahead = []
     const r = rig({ deviceAhead: vi.fn((s, tf) => { ahead.push([s, tf]); return Promise.resolve(true) }) })
     const X = (o = {}) => CTX({ center: 'SPY', ...o })
@@ -669,7 +669,7 @@ describe('TDm a dominant ticker is decided', () => {
     expect(typedDominant('GLD'), 'this member opens GLDM').toBe(false)
     hist.__resetTypedHistoryForTests()
   })
-  it('TDm2 typedDecided and the search's lanes take it: GLD is told decided', async () => {
+  it("TDm2 typedDecided and the search's lanes take it: GLD is told decided", async () => {
     ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
     ;(await import('../../lib/typedHistory')).__resetTypedHistoryForTests()
     global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe')
