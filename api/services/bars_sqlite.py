@@ -4298,19 +4298,59 @@ def _grid_rows(ticker: str, tf: str, bars: list[dict], date_tf: bool) -> tuple[l
 PREFETCH_THREADS = int(os.environ.get("BARS_WRITE_PREFETCH_THREADS", "8") or 0)
 PREFETCH_MIN_SERIES = int(os.environ.get("BARS_WRITE_PREFETCH_MIN_SERIES", "32") or 32)
 PREFETCH_TIMEOUT_S = float(os.environ.get("BARS_WRITE_PREFETCH_TIMEOUT_S", "3.0") or 3.0)
+#: ⭐ AND THE PAGES THE INSERT'S SPLIT READS (2026-12-17, after #5326). With the tail and series_meta pages warm, the
+#: pushes that still read 20-90 MB inside the lock are the ones that ADD a key to every series (the first push of a
+#: 5m bucket, `m1` == `rows`; the 1m write at each minute), never the ones that replace the forming bucket (0.1-1 MB):
+#:     `[bars-write-phases] put_bars_many tf=5 rows=3902 prefetch=59ms ... hist=177ms insert=1325ms ... | cpu: ...
+#:      insert=94 ... | cpu=302ms runq=47ms off=1199ms read=89280KB`        (14:51:03Z, the 14:50 bucket's first push)
+#:     `[bars-write-phases] put_bars_many tf=1 rows=1830 ... insert=747ms ... off=1238ms read=52368KB`   (18:05:03Z)
+#: The clustered table is one b-tree of interleaved series, built packed (a sorted copy), so a series' tail leaf is
+#: usually full: a new key overflows it and SQLite rebalances it with its SIBLINGS (balance_nonroot reads both: the
+#: series' previous leaf, older bars no push reads, and the leaf after it, the next series' oldest bars), and as the
+#: cells shift right the tail stays full, so the next key does it again. Neither sibling is a page any reader keeps
+#: warm. Measured on a sorted-built copy of the same shape (4,000 series, page-level read trace, 45 rounds of one new
+#: 5m key a series): the INSERT read 72,158 pages the tail prefetch never touched; with the reads below, 359.
+#: So for a series whose write ADDS a key past its stored tail, the prefetch also walks PREFETCH_NEIGHBOUR_ROWS keys
+#: back from the tail and as many past the series (two PK range seeks, `_NEIGHBOUR_SQL`): about two leaves on each
+#: side, the pages a split rebalances with. A push that only replaces keys reads nothing more. 0 switches it off.
+PREFETCH_NEIGHBOUR_ROWS = int(os.environ.get("BARS_WRITE_PREFETCH_NEIGHBOUR_ROWS", "128") or 0)
 _prefetch_pool: list = [None]
 _prefetch_pool_lock = threading.Lock()
-_prefetch_stats = {"writes": 0, "series": 0, "ms_total": 0.0, "ms_max": 0.0, "timeouts": 0, "errors": 0}
+_prefetch_stats = {"writes": 0, "series": 0, "ms_total": 0.0, "ms_max": 0.0, "timeouts": 0, "errors": 0,
+                   "neighbour_series": 0}
 
 
-def _prefetch_slice(tf: str, tickers: list) -> int:
-    """Read what `_history_keys` reads for `tickers` (each series' newest key, its series_meta row). Returns rows read."""
+def _neighbour_sql(n: int) -> str:
+    """For `n` series (VALUES ?), the keys a split of each one's tail leaf rebalances with: PREFETCH_NEIGHBOUR_ROWS
+    back from its newest key, as many after the series. Params: *tickers, tf, rows, tf, rows. Both are PK seeks."""
+    vals = ",".join("(?)" for _ in range(n))
+    return (f"WITH w(t) AS (VALUES {vals}) SELECT w.t, "
+            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf=? ORDER BY ts DESC LIMIT ?)), "
+            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?)) "
+            "FROM w")
+
+
+def _prefetch_slice(tf: str, tickers: list, newest: dict | None = None) -> int:
+    """Read what `_history_keys` reads for `tickers` (each series' newest key, its series_meta row) and, for a series
+    whose write adds a key past its stored tail (`newest`: {TICKER: the write's newest key}), the leaves a split of
+    its tail reads (block above). Returns rows read: one per series' tail, one per series_meta row, one per series
+    whose neighbours were read."""
     c = _conn()
-    n = len(_series_ends(c, tf, tickers, newest=True))
+    tails = _series_ends(c, tf, tickers, newest=True)
+    n = len(tails)
     for i in range(0, len(tickers), 400):
         chunk = tickers[i:i + 400]
         n += len(c.execute(f"SELECT ticker, sealed_through FROM series_meta WHERE tf=? AND ticker IN "
                            f"({','.join('?' for _ in chunk)})", [tf, *chunk]).fetchall())
+    if newest and PREFETCH_NEIGHBOUR_ROWS > 0:
+        grows = [t for t in tickers if t in tails and newest.get(t) is not None and int(newest[t]) > tails[t]]
+        for i in range(0, len(grows), 400):
+            chunk = grows[i:i + 400]
+            got = c.execute(_neighbour_sql(len(chunk)),
+                            [*chunk, tf, PREFETCH_NEIGHBOUR_ROWS, tf, PREFETCH_NEIGHBOUR_ROWS]).fetchall()
+            n += len(got)
+            with _prefetch_pool_lock:
+                _prefetch_stats["neighbour_series"] += len(got)
     return n
 
 
@@ -4327,10 +4367,11 @@ def _prefetch_executor():
     return ex
 
 
-def prefetch_write_pages(tf: str, tickers) -> float | None:
+def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float | None:
     """Read the pages a write of `tickers`' `tf` series will touch, PREFETCH_THREADS slices at once, before the caller
-    takes the store write lock (block above). Returns the milliseconds it took, or None when it did not run (fewer than
-    PREFETCH_MIN_SERIES series, switched off, or in a follower). Never raises."""
+    takes the store write lock (blocks above). `newest`: {TICKER: the newest key the write carries for it}; a series
+    it adds a key to also gets its split neighbours read. Returns the milliseconds it took, or None when it did not run
+    (fewer than PREFETCH_MIN_SERIES series, switched off, or in a follower). Never raises."""
     try:
         tickers = sorted({str(t).upper() for t in tickers})
         if PREFETCH_THREADS <= 0 or len(tickers) < PREFETCH_MIN_SERIES or _roles.is_follower():
@@ -4339,7 +4380,8 @@ def prefetch_write_pages(tf: str, tickers) -> float | None:
         k = max(1, min(PREFETCH_THREADS, len(tickers) // max(1, PREFETCH_MIN_SERIES // 2)))
         size = -(-len(tickers) // k)
         ex = _prefetch_executor()
-        futs = [ex.submit(_prefetch_slice, tf, tickers[i:i + size]) for i in range(0, len(tickers), size)]
+        futs = [ex.submit(_prefetch_slice, tf, tickers[i:i + size], *((newest,) if newest else ()))
+                for i in range(0, len(tickers), size)]
         from concurrent.futures import wait as _wait
         done, pending = _wait(futs, timeout=PREFETCH_TIMEOUT_S)
         errors = sum(1 for f in done if f.exception() is not None)
@@ -4400,7 +4442,11 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     last_lock_err: sqlite3.OperationalError | None = None
     prime_clock()                                        # the clock's one-time seed read, never under the lock
     # the pages the judgement and the write will touch, read in parallel BEFORE the lock (prefetch_write_pages)
-    _pf_ms = prefetch_write_pages(tf, {r[0] for r in rows} | {r[0] for r in snapped_rows})
+    _newest: dict = {}
+    for r in (*rows, *snapped_rows):
+        if r[2] > _newest.get(r[0], r[2] - 1):
+            _newest[r[0]] = r[2]
+    _pf_ms = prefetch_write_pages(tf, set(_newest), _newest)
     for attempt in range(3):
         c, began = None, False
         try:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 import threading
 import time
 
@@ -237,7 +238,7 @@ def test_a_write_of_many_series_reads_its_pages_in_parallel_before_the_lock(stor
     bs.put_bars_many("5", _bars(64))
     seen = []
 
-    def slow_slice(tf, tickers):
+    def slow_slice(tf, tickers, *_newest):
         seen.append((bs._WRITE_LOCK.locked(), threading.get_ident(), len(tickers)))
         time.sleep(0.15)
         return len(tickers)
@@ -261,7 +262,7 @@ def test_the_prefetch_reads_what_the_judgement_reads(store):
 def test_a_failing_prefetch_never_stops_the_write(store, monkeypatch):
     bs.put_bars_many("5", _bars(40))
 
-    def boom(tf, tickers):
+    def boom(tf, tickers, *_newest):
         raise bs.sqlite3.OperationalError("disk I/O error")
     monkeypatch.setattr(bs, "_prefetch_slice", boom)
     e0 = bs.prefetch_stats()["errors"]
@@ -272,9 +273,47 @@ def test_a_failing_prefetch_never_stops_the_write(store, monkeypatch):
 
 def test_few_series_or_the_kill_switch_skip_the_prefetch(store, monkeypatch):
     calls = []
-    monkeypatch.setattr(bs, "_prefetch_slice", lambda tf, t: calls.append(len(t)) or 0)
+    monkeypatch.setattr(bs, "_prefetch_slice", lambda tf, t, *_n: calls.append(len(t)) or 0)
     bs.put_bars_many("5", _bars(bs.PREFETCH_MIN_SERIES - 1))
     assert calls == []
     monkeypatch.setattr(bs, "PREFETCH_THREADS", 0)
     bs.put_bars_many("5", _bars(100))
     assert calls == []
+
+
+# ── the pages a split reads: a write that ADDS a key also reads its tail's neighbours ───────────────────────────────
+
+def test_a_write_that_adds_a_key_reads_its_split_neighbours_and_a_replace_does_not(store, monkeypatch):
+    bs.put_bars_many("5", _bars(40))                                  # 3 bars a series: newest key t0 + 600
+    tickers = [f"T{i:03d}" for i in range(40)]
+    replace = {t: 1_800_000_600 for t in tickers}                    # rewrites the stored tail: no new key
+    adds = {t: 1_800_000_900 for t in tickers}                       # one key past the stored tail
+    assert bs._prefetch_slice("5", tickers, replace) == 80           # tails + series_meta, as before
+    n0 = bs.prefetch_stats()["neighbour_series"]
+    assert bs._prefetch_slice("5", tickers, adds) == 120             # + one neighbour read per growing series
+    assert bs.prefetch_stats()["neighbour_series"] - n0 == 40
+    assert bs._prefetch_slice("5", tickers, {**replace, "T007": 1_800_000_900}) == 81
+    assert bs._prefetch_slice("5", tickers) == 80                    # no keys given: tails + series_meta only
+    monkeypatch.setattr(bs, "PREFETCH_NEIGHBOUR_ROWS", 0)            # the switch
+    assert bs._prefetch_slice("5", tickers, adds) == 80
+    assert not bs._conn().in_transaction
+
+
+def test_put_bars_many_hands_the_prefetch_each_series_newest_key(store, monkeypatch):
+    bs.put_bars_many("5", _bars(40))
+    got = []
+    monkeypatch.setattr(bs, "_prefetch_slice", lambda tf, t, *n: got.append((tf, list(t), dict(n[0]) if n else None)) or 0)
+    batch = _bars(40, t0=1_800_000_000 + 600, k=2)                     # rewrites t0+600, adds t0+900
+    bs.put_bars_many("5", batch)
+    assert got and all(n is not None for _tf, _t, n in got)
+    newest = {k: v for _tf, _t, n in got for k, v in n.items()}
+    assert newest == {t: 1_800_000_900 for t in batch}
+
+
+def test_the_neighbour_reads_are_primary_key_seeks(store):
+    c = bs._conn()
+    assert bs.ohlcv_layout(c) == "clustered"
+    plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + bs._neighbour_sql(2), ["A", "B", "5", 9, "5", 9])]
+    seeks = [p for p in plan if re.match(r"SEARCH (TABLE )?ohlcv USING PRIMARY KEY", p)]
+    assert len(seeks) == 2, plan
+    assert not [p for p in plan if re.match(r"SCAN (TABLE )?ohlcv", p)], plan
