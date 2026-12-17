@@ -39,7 +39,12 @@ NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_current
          # carried the red. Here they gate the merge group and the master deploy gate, like the address book above.
          "tests/test_alert_taxonomy_indicator_condition_schema.py",
          "tests/test_entitlements_manifest.py",
-         "tests/test_capability_registry.py")
+         "tests/test_capability_registry.py",
+         # 2026-12-17: the two writers of bars-api's store outside the bars_* modules. #5310 widened
+         # pack_reconcile._differs and one_writer.compare_tf kept the old call: 11 one_writer rails went red on master
+         # and bars-api's measuring pass died on every run, because no gated lane ran either file.
+         "tests/test_one_writer.py",
+         "tests/test_pack_reconcile.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so
