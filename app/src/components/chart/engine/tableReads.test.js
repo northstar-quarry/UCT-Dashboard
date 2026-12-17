@@ -74,10 +74,19 @@ describe("UCT's count line", () => {
   })
   it('⛔ CONTROL: kept when it says a signal has not fired, or to scroll back, or what the table reads', () => {
     for (const kept of ['On the last 1499 daily bars, ending 3 Dec, `Entry` has not fired.',
-      'On the last 1499 daily bars, ending 3 Dec, `Entry` fired 2 times, most recently 4 Mar; scroll back on the chart to see them.',
       'On the last 400 daily bars, the table reads Trades 29 and Win rate 34.8%; `Entry` fired 9 times, most recently 3 Dec.',
       'On the newest bar, `Stop` in the table is blank.']) expect(withoutCountLine(`It marks breaks. ${kept}`)).toBe(`It marks breaks. ${kept}`)
     expect(withoutCountLine('On the last leg it fired 3 times.')).toBe('On the last leg it fired 3 times.')
+  })
+  it('signals all further back than the first view: where the newest is, in plain words', () => {
+    expect(withoutCountLine('It marks crosses. On the last 1499 daily bars, ending 3 Dec, `Golden cross` fired 4 times, most recently 15 Sep 2025; scroll back on the chart to see them.'))
+      .toBe('It marks crosses. The newest Golden cross is on 15 Sep 2025: scroll back on the chart to see it.')
+    expect(withoutCountLine('On the last 1499 daily bars, `Entry` fired once, on 4 Mar; `Exit` fired 2 times, most recently 9 Mar; scroll back on the chart to see them.'))
+      .toBe('The newest Entry is on 4 Mar; the newest Exit is on 9 Mar: scroll back on the chart to see them.')
+  })
+  it('a name in backticks is shown as a name', () => {
+    const t = { role: 'uct', kind: 'script-js', said: 'A choice for you: `Break` labels overlap. On the newest bar, `Stop` in the table is blank.', lines: [], jsScript: { runs: true } }
+    expect(dockText(t, {}).text.join(' ')).toBe('A choice for you: Break labels overlap. On the newest bar, Stop in the table is blank.')
   })
   it('the dock shows the reply without it', () => {
     const t = { role: 'uct', kind: 'script-js', said: `Blue arrows mark buys. ${COUNT}`, lines: [], jsScript: { runs: true } }
