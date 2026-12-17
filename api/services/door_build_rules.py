@@ -641,6 +641,27 @@ _EDIT_LEAVES_WORDS = (r"\ba setting\b|\bas (a |an )?(setting|option)s?\b|\b(adju
                       r"\blet me (pick|choose|set|change)\b|\b(only|just) (show|keep|draw|plot)\b|"
                       r"\b(remove|drop|hide|delete|get rid of|take out|lose) (the|those|that|all|both)\b")
 
+#: ⭐⭐ (2026-12-17, dev sets K and J at wave 10: 14 notes over 9 asks) two things a grader, and a member, kept missing.
+#: (1) A mark or a count with nothing on the chart to check it against: a cross backtest that drew neither average (K001),
+#: a tap of a gap with no gap drawn (K014), a break with no broken level (K032), a table of cases with no case marked
+#: (K016). (2) `ONSET_RULE` read onto what a single bar does: back-to-back gap taps, volume-spike days, new 50-day highs
+#: and engulfing candles merged into the first of the run, "a filter the member did not ask for" (K014, K015, J018, J007,
+#: J002). A state that lasts is the onset rule's; an event one bar does is not. Gated: it rides with an ask that words such
+#: an event or a count of them.
+BAR_EVENT_RULE = (
+    "A MARK OR A COUNT CAN BE CHECKED ON THE CHART, AND WHAT ONE BAR DOES IS ITS OWN EVENT. Draw what a signal is read "
+    "from (the averages a cross uses, the gap or zone a tap enters, the level a break crosses) and mark each case a "
+    "table counts, so every mark and number has its reason in view. A gap, a candle pattern, an inside day, a tap of a "
+    "zone with a close back, a volume spike day, a new N-day high: each bar that does it gets its own mark and its own "
+    "count, back-to-back bars included. Only a state that lasts (price above an average, RSI over 70) is marked on its "
+    "first bar alone. Add no filter the member did not ask for (a minimum size, a cooldown, one per zone); offer it in "
+    "the reply.")
+ONLY_IN["js"] += (BAR_EVENT_RULE,)
+_BAR_EVENT_WORDS = (r"\bgaps? (up|down|over|above|below|of)\b|engulf|\b(inside|outside) (day|bar)s?\b|\bhammers?\b|\bdoji|"
+                    r"pin.?bar|\btaps?\b|\bdips? into\b|\bretests?\b|\bnew \d+.?(day|bar|week|month)\w* (high|low)|"
+                    r"\b(more than |over )?\d+ ?(x|times) (its|the|their|average|normal)\b|\bwhat happens\b|\bhow often\b|"
+                    r"\bhit.?rate\b|\bmark (a|the|each|every) (bar|day|candle)\b")
+
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #10 "named definitions built as proxies", 20 FAIL items) the statistic
 #: kind of proxy: relative_strength-015 a nightly screener beta for "rolling beta over an editable window",
 #: multi_part-028 "normalised 0-100" as a multiplier capped at 100, relative_strength-011 "normalised" RS as a 252-bar
@@ -743,6 +764,7 @@ JS_GATES = (
     (RETURNS_RULE, r"return|volatil|correlat|z.?score|distribution|beta|sharpe|deviation"),
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
+    (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
 ) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
                                       STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
   + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))
