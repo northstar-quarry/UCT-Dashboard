@@ -161,6 +161,16 @@ describe('a fund or an index', () => {
     expect(screen.queryByText('EPS surp.')).toBeNull()
     expect(screen.queryByText(/No earnings history/)).toBeNull()
   })
+
+  it('a foreign filer with nothing tabulated links the results it filed', async () => {
+    mockApi({ intel: { ticker: 'TGE', not_applicable: 'foreign_filer', reason: 'TGE is a foreign company.',
+      release: { period_end: '2026-06-30', filed: '2026-09-30', url: 'https://www.sec.gov/x.htm' },
+      quarters: [], estimates: [], annual: { reported: [], estimates: [] }, summary: {} } })
+    render(<DockEarnings sym="TGE" />)
+    const link = await screen.findByTestId('earnings-release-link')
+    expect(link.getAttribute('href')).toBe('https://www.sec.gov/x.htm')
+    expect(screen.getByTestId('earnings-not-applicable').textContent).toMatch(/^TGE is a foreign company\. Read the results$/)
+  })
 })
 
 

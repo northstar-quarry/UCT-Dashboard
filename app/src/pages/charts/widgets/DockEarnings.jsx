@@ -516,6 +516,10 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
       <div className={styles.earn}>
         <div className={styles.emptyState} data-testid="earnings-not-applicable">
           {intel.reason || `${sym} does not report company earnings.`}
+          {intel.release?.url && (
+            <> <a href={intel.release.url} target="_blank" rel="noreferrer"
+              data-testid="earnings-release-link">Read the results</a></>
+          )}
         </div>
       </div>
     )
