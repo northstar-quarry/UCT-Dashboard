@@ -53,6 +53,7 @@ import { withoutGroupOnly } from '../groupOnly'
 import { MAX_COMPARISONS } from '../../components/chart/chartCeilings'
 import { isPronounToken, isReservedWord, groundSymbols, groundingOf, resolvedTicker, candidatesText, suggestionText } from '../nl/tickers'
 import { plainSymbolWord } from '../nl/lexicon'
+import { parseRatio, isRatioSymbol } from '../../lib/ratioSymbol'
 import { compareOfWords, percentOfWords } from './comparePhrases'
 import { matchName } from '../nl/match'
 import { whenVisible } from '../frames'
@@ -839,12 +840,12 @@ const CAPABILITIES = [
       if (!s) return 'Which ticker?'
       if (env?.ambiguousSymbols?.has(s)) return `“${String(symbol).trim()}” could be ${candidatesText(s)} — which one? Say the ticker.`
       if (env?.namedSymbols?.has(s)) return null                       // an exact company name → its one ticker
-      if (!/^[A-Z0-9.$:^_\-/]{1,24}$/.test(s)) return `“${symbol}” doesn't look like a ticker.`
+      if (!/^[A-Z0-9.$:^_\-/]{1,24}$/.test(s) && !isRatioSymbol(s)) return `“${symbol}” doesn't look like a ticker.`
       if (env?.unknownSymbols?.has(s)) return `UCT has no symbol “${s}”.${suggestionText(s)}`
       return null
     },
     apply(st, { symbol }) {
-      const s = resolvedTicker(symbol)
+      const s = (groundingOf(symbol)?.kind === 'name' ? null : parseRatio(String(symbol || ''))?.symbol) ?? resolvedTicker(symbol)
       if (st.symbol === s) return st
       // Parity with ChartWidget.handleSymbolChange: a new ticker abandons the
       // "group only" compare view and its overlays (the one rule a grid's re-symbol shares).

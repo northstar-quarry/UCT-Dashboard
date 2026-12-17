@@ -5,6 +5,8 @@ import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from '../../../components/chart/symbolSearchModel'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
+import { buildingRatio, ratioRows, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS, RATIO_PRESETS } from '../../../components/chart/ratioSearch'
+import { isRatioSymbol } from '../../../lib/ratioSymbol'
 import uctMark from '../../../components/intro/assets/compass-mark.webp'
 import { listRecents } from './mobileRecents'
 import styles from './MobileCharts.module.css'
@@ -87,19 +89,24 @@ function SearchBody({ onClose, onPick, economic = false }) {
   // The empty-query case never reaches here: handleChange clears results
   // synchronously in the event handler.
   useEffect(() => {
-    const q = query.trim()
+    // a ratio being typed (QQQ/SP): its LAST symbol is searched, whole formulas are listed (chart/ratioSearch)
+    const b = buildingRatio(query)
+    const q = b ? b.leg : query.trim()
+    if (b && !q) { setResults(ratioRows(COMMON_LEGS, b)); return undefined }
     if (!q) return undefined
+    const put = (rows) => setResults(b ? ratioRows(rows, b) : rows)
+    if (chip === 'ratio' && !b) { setResults(RATIO_PRESETS.filter((r) => matchQ(r, q))); return undefined }
     // Indices and Breadth are closed, client-side lists on both surfaces — no
     // round trip can improve an answer we already hold in full.
-    if (chip === 'index') { setResults(INDICES_PRESET.filter((r) => matchQ(r, q))); return undefined }
-    if (chip === 'breadth') { setResults(breadthAll.filter((r) => matchQ(r, q))); return undefined }
-    const typeParam = chips.find((c) => c.key === chip)?.type || ''
+    if (chip === 'index') { put(INDICES_PRESET.filter((r) => matchQ(r, q))); return undefined }
+    if (chip === 'breadth') { put(breadthAll.filter((r) => matchQ(r, q))); return undefined }
+    const typeParam = chip === 'ratio' ? '' : (chips.find((c) => c.key === chip)?.type || '')
     const t = setTimeout(async () => {
       try {
         abortRef.current?.abort()
         const ctl = new AbortController()
         abortRef.current = ctl
-        const url = `/api/ticker-search?q=${encodeURIComponent(q)}&limit=20${typeParam ? `&type=${typeParam}` : (econ ? '&type=all_economic' : '')}`
+        const url = `/api/ticker-search?q=${encodeURIComponent(q)}&limit=20${typeParam ? `&type=${typeParam}` : (econ && !b ? '&type=all_economic' : '')}`
         const r = await fetch(url, { signal: ctl.signal, credentials: 'include' })
         if (!r.ok) return
         const data = await r.json()
@@ -107,7 +114,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
         // Belt and braces, mirroring the desktop: an older backend that ignores
         // `type` must not make the chip look broken.
         if (typeParam && arr.some((x) => x.type)) arr = arr.filter((x) => x.type === typeParam)
-        setResults(arr)
+        put(arr)
       } catch { /* aborted / offline — keep whatever is showing */ }
     }, 150)
     return () => clearTimeout(t)
@@ -121,10 +128,19 @@ function SearchBody({ onClose, onPick, economic = false }) {
 
   const commit = (ticker) => {
     haptics.tap()
+    if (unfinishedRatio(ticker)) { setQuery(String(ticker).toUpperCase()); inputRef.current?.focus(); return }
     onPick(canonicalTicker(ticker, breadthAll))
   }
 
   const q = query.trim().toUpperCase()
+  const goTo = TICKERISH.test(q) || isRatioSymbol(q)
+  // an operator key: added to the text (1/x wraps it), the keyboard staying up
+  const putOp = (op) => {
+    haptics.tap()
+    const t = query.trim()
+    setQuery(op.wrap ? (buildingRatio(t) ? `1/(${t})` : `1/${t}`) : query + op.put)
+    inputRef.current?.focus()
+  }
   const exactShown = results.some((r) => r.ticker === q || shownTicker(r) === q)
   const recents = q ? [] : listRecents()
 
@@ -155,7 +171,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
         onClick={() => commit(r.ticker)}>
         {isBreadthRow(r)
           ? <img src={uctMark} alt="" width={30} height={30} className={styles.resultMark} />
-          : <CompanyLogo sym={r.ticker} size={30} round />}
+          : <CompanyLogo sym={r.leg || r.ticker} size={30} round />}
         <span className={styles.resultTicker}>{shownTicker(r)}</span>
         <span className={styles.resultName}>{r.name || ''}</span>
         <span className={styles.resultTags}>
@@ -183,7 +199,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
                 // Follow the visual order: the "Go to X" row leads when the exact
                 // ticker isn't in the ranked results; otherwise the top result
                 // (the backend ranks exact matches first).
-                const target = (!exactShown && TICKERISH.test(q)) ? q : results[0]?.ticker
+                const target = (!exactShown && goTo) ? q : results[0]?.ticker
                 if (target) commit(target)
               }
               if (e.key === 'Escape') onClose()
@@ -199,6 +215,13 @@ function SearchBody({ onClose, onPick, economic = false }) {
           />
         </div>
         <button type="button" className={styles.cancelBtn} onClick={onClose}>Cancel</button>
+      </div>
+
+      <div className={styles.symChipRow} role="group" aria-label="Build a ratio">
+        {RATIO_OPERATORS.map((op) => (
+          <button key={op.label} type="button" className={styles.symChip} aria-label={op.title} title={op.title}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => putOp(op)}>{op.label}</button>
+        ))}
       </div>
 
       <div className={styles.symChipRow} role="tablist" aria-label="Filter symbols by category">
@@ -217,7 +240,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
       <div className={styles.sheetList}>
         {q ? (
           <>
-            {!exactShown && TICKERISH.test(q) && (
+            {!exactShown && goTo && (
               <button type="button" className={styles.resultRow} onClick={() => commit(q)}>
                 <span className={styles.rowIcon}><UIcon name="chevronRight" size={16} gold={false} /></span>
                 <span className={styles.resultTicker}>{q}</span>
@@ -225,7 +248,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
               </button>
             )}
             {results.map((r) => row(r))}
-            {results.length === 0 && !TICKERISH.test(q) && (
+            {results.length === 0 && !goTo && (
               <div className={styles.emptyHint}>No matches.</div>
             )}
           </>
@@ -241,6 +264,7 @@ function SearchBody({ onClose, onPick, economic = false }) {
             {(chip === 'index' ? INDICES_PRESET
               : chip === 'breadth' ? breadthAll
               : (chip === 'economic' && econ) ? econ.browseEconomicRows()
+              : chip === 'ratio' ? RATIO_PRESETS
               : chip === 'all' ? POPULAR_RESULTS
               : POPULAR_RESULTS.filter((r) => r.type === chips.find((c) => c.key === chip)?.type)
             ).map((r) => row(r, 'p-'))}

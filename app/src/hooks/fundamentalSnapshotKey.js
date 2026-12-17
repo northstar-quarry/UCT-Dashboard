@@ -3,11 +3,12 @@
 // fetcher; the chart header also has the rows a member is about to reach asked for ahead under
 // the same two (`components/chart/pane/useHeaderSnapshot.js`), so a warm can never land under a
 // key, or in a shape, the hook would not have produced itself.
+import { isRatioSymbol } from '../lib/ratioSymbol'
 import { sectionFetcher } from '../components/research/sections/sectionFetch'
 
 export const snapshotKey = (rawSym) => {
   const sym = (rawSym || '').toUpperCase().trim()
-  return sym ? `/api/research/snapshot/${sym}` : null
+  return sym && !isRatioSymbol(sym) ? `/api/research/snapshot/${sym}` : null
 }
 
 // TERM-033: a failed read THROWS (sectionFetcher), so a failed 5-min refresh keeps the card

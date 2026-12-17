@@ -72,7 +72,7 @@ describe('StockChart wires the indicator window', () => {
     expect(at).toBeGreaterThan(0)
     const rule = CODE.slice(at, CODE.indexOf(`${START} = _whole`, at))
     // (owner 12-08) replay is the date replay now: its cutoff pins the chart full (`_pinnedFull`), so it is drawn whole through that
-    for (const part of [`${FULL} === _pwKey`, '_pinnedFull', '_overlayActive', '_hasOverride', 'plotWindowDisabled()']) {
+    for (const part of [`${FULL} === _pwKey`, '_pinnedFull', '_overlayActive', '_pinnedOverride', 'plotWindowDisabled()']) {
       expect(rule, part).toContain(part)
     }
   })

@@ -55,6 +55,7 @@ import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
+import { parseRatio } from '../lib/ratioSymbol'
 export { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS }
 
 // ⭐ P3-S1: the handoff prepares through the SAME source the chart reads (chart/barStoreSwitch.js,
@@ -359,6 +360,11 @@ function noDataFor(sym, tf, sess) {
  *   'prepare'    the intraday prepare, then shown on what it reports */
 function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = null) {
   if (/^ECON:/i.test(String(sym))) return 'econ'
+  // ⭐ A RATIO IS READY WHEN EVERY LEG IS (its candles are combined from theirs in the render that shows it): shown in this
+  // task like an economic series (no bars, columns or device copy of its own), else held while its legs are prepared
+  const ratio = parseRatio(sym)
+  if (ratio && member && flipReadyFor(member, sym)) return 'econ'   // (the hidden layer holds it drawn)
+  if (ratio) return ratio.legs.every((leg) => sameTaskRoute(leg, viewTf, sess, viewNeedRows) === 'now') ? 'econ' : 'ratio-hold'
   // ⭐⭐ (2026-11-28, COV-def-wm-arrows: the W+M board never moved on 5 of 12 presses) A ROW THE DOUBLE BUFFER'S SHADOW
   // CAN FLIP TO IS SHOWN AT ONCE: the flip shows it whole (its own decision, asked early: chart/flipReady.js). The daily
   // hold below held it instead, and a hold longer than the gap between presses was left for the next one.
@@ -493,6 +499,8 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
 /** ⭐ (2026-11-21, the cold switch) START THIS CHART'S DEVICE READ for `sym` now (the key press: handoffGroups
  *  primeGroup), on the key its switch will read (the intraday fetch key and session, or the D/W/M key). */
 function primeDeviceFor(sym, tf, sess) {
+  const ratio = parseRatio(sym)
+  if (ratio) return Promise.all(ratio.legs.map((leg) => primeDeviceFor(leg, tf, sess)))
   if (!DEVICE || !sym || !tf || !isNativeTf(tf) || /^ECON:/i.test(String(sym))) return undefined
   const intraday = INTRADAY.has(String(tf))
   try { return storePrefetch.deviceWarm(sym, intraday ? fetchTf(tf) : tf, intraday ? sess : {}) } catch { return undefined }
@@ -503,6 +511,7 @@ function primeDeviceFor(sym, tf, sess) {
  *  window at a date). prefetch.tailAhead decides: a copy behind the clock, in a running session. Store on only (the
  *  legacy source has no store to ask into); with or without the device store. */
 function tailAheadFor(sym, tf, sess) {
+  if (parseRatio(sym)) return undefined   // (one name per lane: its legs' tails are asked by their own prepares)
   if (!BARSTORE || !sym || !tf || /^ECON:/i.test(String(sym)) || sess?.viewWindow) return undefined
   const base = String(fetchTf(String(tf)))
   if (!INTRADAY.has(base)) return undefined
@@ -812,6 +821,29 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
         route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)
       if (route === 'econ') { commitNow(); return leaveHold }
+      // a ratio with a leg not held yet: the chart on screen stays while every leg runs its own switch's prepare, and the
+      // ratio is shown the moment the last one paints (the same bound as any switch)
+      if (route === 'ratio-hold') {
+        const legs = parseRatio(requestedSym).legs
+        const ctl = new AbortController()
+        const offs = []
+        let live = true
+        const end = () => { live = false; clearTimeout(bound); clearInterval(poll); for (const off of offs) off() }
+        const look = () => { if (live && genRef.current === gen && sameTaskRoute(requestedSym, tf, sess, need) === 'econ') { end(); commitNow() } }
+        const intraday = INTRADAY.has(String(rv.tf))
+        let left = legs.length
+        const settled = () => { look(); if (--left === 0 && live) { end(); commitNow() } }   // (every leg reported: the chart says the rest)
+        const bound = setTimeout(() => { end(); lastOutcomeRef.current = forcedWhy(); commitNow() }, hangIn())
+        const poll = setInterval(look, 4 * POLL_MS)   // (a source without `watch`)
+        for (const leg of legs) {
+          const off = watchEntry(leg, intraday ? fetchTf(tf) : rv.tf, intraday ? sess : {}, look)
+          if (off) offs.push(off)
+          const asked = intraday ? P.prepareForDisplay(leg, fetchTf(tf), { signal: ctl.signal, ...sess, need: rv.need })
+            : P.prepareDailyForDisplay(leg, rv.tf, { signal: ctl.signal, cover: rv.need })
+          Promise.resolve(asked).then(settled, settled)
+        }
+        return () => { if (live) { end(); ctl.abort() } leaveHold() }
+      }
       if (route === 'now' || route === 'flip-wait') pin()
 
       // The panes' server columns leave NOW, beside the bars (the prepare below, or the daily one), so

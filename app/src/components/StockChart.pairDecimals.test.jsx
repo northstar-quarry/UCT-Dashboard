@@ -169,7 +169,8 @@ describe("the chart's own text follows the scale", () => {
   const src = fs.readFileSync(path.join(HERE, 'StockChart.jsx'), 'utf8').replace(/\r\n/g, '\n')
 
   it("the text's decimals are the scale's for a pair and cents for everything else", () => {
-    expect(src).toMatch(/const legendDigits = \(roundTheClock && priceFormat\?\.type === 'price' && priceFormat\.precision > 2\) \? priceFormat\.precision : 2\n/)
+    expect(src).toMatch(/const _ownDecimals = .*roundTheClock/)
+    expect(src).toMatch(/const legendDigits = \(_ownDecimals && priceFormat\?\.type === 'price' && priceFormat\.precision > 2\) \? priceFormat\.precision : 2\n/)
   })
 
   it('open, high, low and close are written with them, on both legend layouts', () => {

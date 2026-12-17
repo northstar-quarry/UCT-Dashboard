@@ -52,7 +52,7 @@ describe('rowIdentity', () => {
 
 describe('the shared vocabulary both surfaces read', () => {
   it('every chip maps to a real backend type, or to the explicit all', () => {
-    expect(CHIPS.map((c) => c.key)).toEqual(['all', 'stock', 'etf', 'index', 'breadth'])
+    expect(CHIPS.map((c) => c.key)).toEqual(['all', 'stock', 'etf', 'index', 'breadth', 'ratio'])
     expect(CHIPS.find((c) => c.key === 'all').type).toBe('')
     for (const c of CHIPS.filter((c) => c.key !== 'all')) {
       expect(TYPE_LABEL[c.type], `chip "${c.key}" has no label`).toBeTruthy()

@@ -188,6 +188,7 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
 import useLongPress from '../components/mobile/useLongPress'
@@ -1587,7 +1588,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }
 
   function parseImportText(text) {
-    return text.split(/[\n,]+/).map(s => s.trim().toUpperCase()).filter(s => /^[A-Z]{1,10}$/.test(s))
+    // a ticker (BRK.B, BTCUSD) or a ratio (QQQ/SPY), in its one spelling
+    return text.split(/[\n,]+/).map(s => s.trim().toUpperCase()).map(s => parseRatio(s)?.symbol ?? s)
+      .filter(s => /^[A-Z][A-Z0-9.-]{0,11}$/.test(s) || isRatioSymbol(s))
   }
 
   async function handleImport() {
@@ -2676,7 +2679,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // 'flagged' is not a real watchlist row — it routes through useFlagged, whose
   // `toggle` would UNflag an existing symbol, so guard on isFlagged.
   async function handleAddItem(listId, sym) {
-    const clean = String(sym || '').trim().toUpperCase()
+    const text = String(sym || '').trim().toUpperCase()
+    const clean = parseRatio(text)?.symbol ?? text
     if (!clean) return null
     if (listId === 'flagged') {
       const already = isFlagged(clean)

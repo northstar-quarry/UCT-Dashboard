@@ -37,6 +37,7 @@
 // ⭐ THE ONE /api/bars URL BUILDER of the BarStore is `barsUrl` below over ./barsUrl.js (rails: one-url census
 // owner). No other barStore file spells the endpoint.
 
+import { isRatioSymbol } from '../../lib/ratioSymbol'
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
 import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { serverNow } from '../../lib/serverClock'
@@ -1612,13 +1613,13 @@ export function createNetwork({
     if (!history) return false
     const p = parseKey(key)
     // (2026-12-08) the lake holds securities only: a breadth series has no index there, so asking is a wasted request
-    return !!p && !p.window && isIntradayTf(p.tf) && !keys.get(key)?.lakeDone && !isBreadthSymbol(p.sym)
+    return !!p && !p.window && isIntradayTf(p.tf) && !keys.get(key)?.lakeDone && !isBreadthSymbol(p.sym) && !isRatioSymbol(p.sym)
   }
 
   /** Is `key` a window (`@to=`) whose read asks the lake first (`_windowFromLake`)? */
   function lakeCarriesWindow(key) {
     const p = parseKey(key)
-    return !!history?.windowBars && !!p?.window && isIntradayTf(p.tf) && !keys.get(key)?.windowLakeOff
+    return !!history?.windowBars && !!p?.window && isIntradayTf(p.tf) && !keys.get(key)?.windowLakeOff && !isRatioSymbol(p.sym)
   }
 
   const _lakeCarries = (r) => {
@@ -2675,7 +2676,7 @@ export function createNetwork({
      */
     /** Is `sym` in the lake (its index exists)? False without a lake; never rejects. */
     lakeHas(sym) {
-      if (!history?.hasSymbol || isBreadthSymbol(sym)) return Promise.resolve(false)
+      if (!history?.hasSymbol || isBreadthSymbol(sym) || isRatioSymbol(sym)) return Promise.resolve(false)
       return history.hasSymbol(sym)
     },
     // ⭐ A LOCAL COPY ALREADY HELD DOES NOT SHUT THE LAKE OUT (2026-11-17). Measured on never-opened

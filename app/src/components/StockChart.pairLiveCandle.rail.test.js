@@ -25,7 +25,7 @@ describe('a pair\'s forming candle is painted from the store', () => {
     expect(paint.length).toBeGreaterThan(1500)
   })
   it('the live gate is liveUpdates OR a round-the-clock symbol', () => {
-    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClock\n/)
+    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClock \|\| \(_ratioId && liveUpdatesProp\)\n/)
     expect(paint).toMatch(/\} else if \(!_storeLive\) \{\n\s+return/)
     expect(paint).not.toMatch(/!liveUpdates\b/)
     expect(paint).toMatch(/!cs\.heikinAshi && _storeLive\)/)

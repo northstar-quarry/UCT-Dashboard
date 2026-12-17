@@ -18,6 +18,7 @@
 //  * Once per document, only on /charts, only when the board has a watchlist widget on a member list (`user:<id>`), at
 //    most BOOT_WATCH_QUOTES_MAX tickers, one request, and only for a lists answer within BOOT_WATCH_WAIT_MS.
 
+import { expandRatioTickers } from './ratioSymbol'
 import { prefsUser } from './prefsSession'
 import { seedPrices } from '../hooks/livePriceStore'
 import { onUserListsAnswer } from './userListsUrl'
@@ -56,7 +57,7 @@ export function watchTickers(lists, ids, max = BOOT_WATCH_QUOTES_MAX) {
     const wl = lists.find((l) => l && String(l.id) === String(id))
     for (const it of (Array.isArray(wl?.items) ? wl.items : [])) {
       const s = it && typeof it.sym === 'string' ? it.sym : null
-      if (s && !s.startsWith('$IDX:') && !out.includes(s)) out.push(s)
+      if (s && !s.startsWith('$IDX:')) for (const t of expandRatioTickers([s])) if (out.length < max && !out.includes(t)) out.push(t)
       if (out.length >= max) return out
     }
   }

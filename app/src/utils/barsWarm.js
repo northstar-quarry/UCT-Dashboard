@@ -21,6 +21,7 @@
 // no new edge: zero bytes on first open. Before a chart has loaded (no registry yet) a warm goes
 // to the legacy module, exactly as before this change; a warm is never load-bearing.
 import * as legacy from './prefetchBars'
+import { expandRatioTickers, parseRatio } from '../lib/ratioSymbol'
 
 /** Where the facade registers itself (data/barStore/prefetch.js, under BARSTORE only). */
 export const STORE_WARMERS_KEY = '__uctStoreWarmers'
@@ -42,7 +43,14 @@ export function warmers() {
 export function listPrewarmDisabled() {
   try { return legacy.listPrewarmDisabled() === true } catch { return false }   // a strict mock throws on a missing name
 }
-export function prefetchBars(...a) { return warmers().prefetchBars(...a) }
+// ⭐ A RATIO IN A LIST IS WARMED AS ITS LEGS (`QQQ/SPY`: QQQ and SPY). Its candles are combined from theirs in the chart
+// (data/ratio), so a row whose legs are held opens as instantly as a symbol's. Here, at the one door of every list: no
+// warmer below ever sees a ratio's text.
+const perLeg = (name, sym, rest) => {
+  const r = parseRatio(sym)
+  return r ? r.legs.map((leg) => warmers()[name](leg, ...rest)) : warmers()[name](sym, ...rest)
+}
+export function prefetchBars(tickers, ...a) { return warmers().prefetchBars(expandRatioTickers(tickers), ...a) }
 /** (store only) abort one key family's in-flight urgent next rows; the legacy warm has none (0) */
 export function abortUrgentFamily(...a) {
   let f
@@ -55,18 +63,36 @@ export function keepTails(...a) {
   let f
   try { f = warmers().keepTails } catch { f = undefined }   // a strict mock throws on a missing name
   if (typeof f !== 'function') return () => {}
-  try { return f(...a) || (() => {}) } catch { return () => {} }   // a warm never breaks its caller
+  try {
+    const r = parseRatio(a[0])
+    if (r) { const offs = r.legs.map((leg) => f(leg, ...a.slice(1))); return () => { for (const off of offs) off?.() } }
+    return f(...a) || (() => {})
+  } catch { return () => {} }   // a warm never breaks its caller
 }
-export function prefetchBar(...a) { return warmers().prefetchBar(...a) }
-export function prefetchBarsToIDB(...a) { return warmers().prefetchBarsToIDB(...a) }
-export function prefetchAllTimeframes(...a) { return warmers().prefetchAllTimeframes(...a) }
-export function prefetchListAllTimeframes(...a) { return warmers().prefetchListAllTimeframes(...a) }
-export function prefetchGridWarm(...a) { return warmers().prefetchGridWarm(...a) }
-export function warmMemFromIDB(...a) { return warmers().warmMemFromIDB(...a) }
-export function prewarmVisibleList(...a) { return warmers().prewarmVisibleList(...a) }
-export function prefetchListDeep(...a) { return warmers().prefetchListDeep(...a) }
-export function prefetchReplayTimeframes(...a) { return warmers().prefetchReplayTimeframes(...a) }
-export function prefetchBarOnIntent(...a) { return warmers().prefetchBarOnIntent(...a) }
+export function prefetchBar(sym, ...a) { return perLeg('prefetchBar', sym, a) }
+export function prefetchBarsToIDB(tickers, ...a) { return warmers().prefetchBarsToIDB(expandRatioTickers(tickers), ...a) }
+export function prefetchAllTimeframes(sym, ...a) { return perLeg('prefetchAllTimeframes', sym, a) }
+export function prefetchListAllTimeframes(tickers, ...a) { return warmers().prefetchListAllTimeframes(expandRatioTickers(tickers), ...a) }
+export function prefetchGridWarm(tickers, ...a) { return warmers().prefetchGridWarm(expandRatioTickers(tickers), ...a) }
+export function warmMemFromIDB(tickers, ...a) { return warmers().warmMemFromIDB(expandRatioTickers(tickers), ...a) }
+export function prewarmVisibleList(tickers, ...a) { return warmers().prewarmVisibleList(expandRatioTickers(tickers), ...a) }
+export function prefetchListDeep(tickers, ...a) { return warmers().prefetchListDeep(expandRatioTickers(tickers), ...a) }
+export function prefetchReplayTimeframes(sym, ...a) { return perLeg('prefetchReplayTimeframes', sym, a) }
+export function prefetchBarOnIntent(sym, ...a) {
+  // (the warmer holds ONE hovered name: a ratio's legs are asked together instead)
+  const r = parseRatio(sym)
+  return r ? warmers().prefetchBars(r.legs, a[0] ?? 'D') : warmers().prefetchBarOnIntent(sym, ...a)
+}
+
+/** A hold's row lists (`deep`, `keep`, `live`...), ratios as their legs; the SAME options when no list holds one. */
+function holdOpts(opts) {
+  let out = opts
+  for (const k in opts) {
+    const v = expandRatioTickers(opts[k])
+    if (v !== opts[k]) { if (out === opts) out = { ...opts }; out[k] = v }
+  }
+  return out
+}
 
 /**
  * A list's hold on the rows around its selection (store only: `createNeighborHold` in the
@@ -84,7 +110,7 @@ export function createNeighborHold() {
         if (typeof make !== 'function') return
         inner = make()
       }
-      inner.set(syms, tf, opts)
+      inner.set(expandRatioTickers(syms), tf, holdOpts(opts))
     },
     clear() { inner?.clear() },
   }

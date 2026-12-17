@@ -169,13 +169,15 @@ def _member_list_symbols() -> tuple:
     idiom is ``closing`` (``snapshot_db``, ``tweet_store``) and on a read path
     that runs once per ring pass a leaked handle is a real file descriptor.
     """
+    from api.services import ratio_symbol
     out: set = set()
     ok = True
     try:
         with contextlib.closing(sqlite3.connect(_auth_db_path())) as db:
             for sql in _MEMBER_LIST_SQL:
                 try:
-                    out |= {str(s).upper() for (s,) in db.execute(sql) if s}
+                    # (a ratio, QQQ/SPY, is asked for as its symbols: it has no bars of its own)
+                    out |= set(ratio_symbol.expand(str(s).upper() for (s,) in db.execute(sql) if s))
                 except sqlite3.Error:
                     # one table absent (a fresh volume) is not the other's
                     # problem — but it IS a fact the caller is told about.

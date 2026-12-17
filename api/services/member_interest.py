@@ -36,6 +36,8 @@ import logging
 import os
 import sqlite3
 
+from api.services import ratio_symbol
+
 _logger = logging.getLogger(__name__)
 
 #: The sources that FAILED during the current `interest_for` call (None outside one). Each source
@@ -77,7 +79,7 @@ def _watchlist_syms(user_id: str) -> set:
                    WHERE w.user_id = ? AND {_OWN_LISTS_WHERE}""", (user_id,)).fetchall()
         finally:
             conn.close()
-        return {r[0].upper() for r in rows if r and r[0]}
+        return set(ratio_symbol.expand(r[0].upper() for r in rows if r and r[0]))   # (a ratio: its symbols)
     except Exception as e:
         _logger.warning("member_interest._watchlist_syms failed for user %s: %s", user_id, e)
         _note_failed("watchlist")
@@ -110,7 +112,7 @@ def own_list_symbols_by_user(user_ids) -> dict:
                 chunk).fetchall()
             for uid, sym in rows:
                 if uid and sym:
-                    out.setdefault(str(uid), set()).add(str(sym).upper())
+                    out.setdefault(str(uid), set()).update(ratio_symbol.expand([str(sym).upper()]))
     finally:
         conn.close()
     return out
@@ -133,7 +135,8 @@ def followed_symbol_counts() -> dict:
                 GROUP BY UPPER(wi.sym)""").fetchall()
     finally:
         conn.close()
-    return {str(sym): int(n) for sym, n in rows if sym}
+    # (a ratio is no company to warm; its symbols are not counted here, the count being of distinct members)
+    return {str(sym): int(n) for sym, n in rows if sym and not ratio_symbol.is_ratio(str(sym))}
 
 
 def _flagged_syms(user_id: str) -> set:
@@ -148,7 +151,7 @@ def _flagged_syms(user_id: str) -> set:
                    WHERE w.user_id = ? AND w.is_flagged_list = 1""", (user_id,)).fetchall()
         finally:
             conn.close()
-        return {r[0].upper() for r in rows if r and r[0]}
+        return set(ratio_symbol.expand(r[0].upper() for r in rows if r and r[0]))
     except Exception as e:
         _logger.warning("member_interest._flagged_syms failed for user %s: %s", user_id, e)
         _note_failed("flagged")
