@@ -13,7 +13,9 @@ describe('a long reply says one thing first', () => {
     expect(text).toContain('A green triangle under the bar marks the first close above that line')
     expect(text).toContain('`Breakout` fired 2 times')
     expect(text).toMatch(/Want an alert on the breakout\?$/)
-    expect(text.length).toBeLessThan(WHOLE + 100)
+    expect(text.length).toBeLessThan(900)
+    // (2026-12-16) what was assumed for the member decides what they see: it is in view, no longer one press away
+    expect(text).toContain('so I assumed these')
     expect(text).toContain('Swings are confirmed 3 bars later')                           // a limit: it stays open
     expect(more).toContain('A base needs each pullback')
   })
@@ -47,14 +49,46 @@ describe('a limit stays open', () => {
   })
 })
 
+describe('what decides the result is never one press away', () => {
+  // (2026-12-16, capability set on wave 7: 22 of 154 grader notes) the shapes of the replies that hid it
+  const lead = 'This backtests a breakout of the 20-day high on the candles. A blue arrow under the bar marks each entry and a cross above the bar marks each exit. '
+  const filler = 'Read a wide gap between the two as a move with room, and a narrow one as a move that is nearly spent already. '.repeat(9)
+  it.each([
+    'You gave no profit target, so I used 2 times the risk.',
+    'Stops are checked from the bar after entry, so a stop touched on the entry day is not caught.',
+    'This is a simulation with no commissions or slippage.',
+    'Back-to-back qualifying days count as one signal, taken on the first day.',
+    'It holds one trade at a time, so signals that come while a trade is on are skipped.',
+    'If two highs form with no swing low between them, only the higher is kept.',
+  ])('%s', (decides) => {
+    const r = foldReply(lead + filler + decides)
+    expect(r.more).not.toBe('')                                                       // (the reply IS folded: the control below)
+    expect(r.text).toContain(decides)
+  })
+  it('⛔ CONTROL: a sentence that decides nothing takes no extra room, and the fold is as short as it was', () => {
+    const r = foldReply(`${lead}${filler}Shorter lengths react faster and give more false starts.`)
+    expect(r.text).not.toContain('false starts')
+    expect(r.text.length).toBeLessThan(WHOLE + 100)
+  })
+  it('⛔ CONTROL: the room is bounded: past it, even a deciding sentence waits under the fold', () => {
+    const r = foldReply(lead + filler + 'I assumed a 14-bar length for the average, since you gave none. '.repeat(20))
+    expect(r.text.length).toBeLessThan(1150)
+    expect(r.more).toContain('I assumed a 14-bar length')
+  })
+  it('the line that says a results table was drawn is always in view', () => {
+    const line = 'On the chart: the table gives Trades, Win rate and Average trade, counted over all the history the chart has loaded.'
+    expect(foldReply(`${lead}${filler}${filler}${line}`).text).toContain(line)
+  })
+})
+
 describe('in the dock', () => {
   it('every build kind folds it, an answer does not, and a reader without a dock is told', () => {
     const js = dockText({ kind: 'script-js', said: BASES, jsScript: { runs: true }, lines: [] })
-    expect(js.more.length).toBeGreaterThan(200)
+    expect(js.more.length).toBeGreaterThan(120)
     const card = dockText({ kind: 'created', said: BASES, lines: ['Built.'] }, { current: true })
     expect(card.meaning).toMatch(/^This draws/)
-    expect(card.more.length).toBeGreaterThan(200)
-    expect(card.meaning.length + card.text.join('').length).toBeLessThan(WHOLE + 100)
+    expect(card.more.length).toBeGreaterThan(120)
+    expect(card.meaning.length + card.text.join('').length).toBeLessThan(900)
     expect(dockText({ kind: 'answer', lines: [BASES] }).more).toBe('')
     expect(dockPlain({ kind: 'script-js', said: BASES, jsScript: { runs: true }, lines: [] })).toContain('[Folded. The member sees this only after pressing "More about this": ')
   })
@@ -77,5 +111,43 @@ describe('what was built is never folded away', () => {
   it('CONTROL: an explanation that draws nothing still folds', () => {
     const { more } = foldReply(reply)
     expect(more).toContain('wick alone never counts')
+  })
+})
+
+describe('a long reply is shown in paragraphs', () => {
+  // (2026-12-16) "one dense block": the second complaint about replies. Breaks only; no word moves.
+  const draws = 'This backtests a breakout of the 20-day high on the candles. A blue arrow under the bar marks each entry and a cross above the bar marks each exit. '
+  const reads = 'Read a wide gap between the two as a move with room, and a narrow one as a move that is nearly spent already. '.repeat(3)
+  const chose = 'You gave no profit target, so I used 2 times the risk. It is a simulation with no commissions or slippage. '
+  const own = 'On the last 1499 daily bars, `Entry` fired 30 times, most recently 10 Jul. '
+  const ask = 'Want me to add trading costs?'
+  const { text, more } = foldReply(draws + reads + chose + own + ask)
+  const paras = text.split('\n\n')
+  it('⭐ what it draws, then what was chosen for the member, then each of UCT\'s own lines and the question alone', () => {
+    expect(paras).toHaveLength(4)
+    expect(paras[0]).toMatch(/^This backtests/)
+    expect(paras[1]).toBe(chose.trim())                              // the second deciding sentence stays with the first
+    expect(paras[2]).toBe(own.trim())
+    expect(paras[3]).toBe(ask)
+  })
+  it('⛔ nothing is reworded or moved: without the breaks, each shown sentence is the reply\'s own, in the reply\'s order', () => {
+    const whole = draws + reads + chose + own + ask
+    let at = 0
+    for (const sentence of text.replace(/\n\n/g, ' ').match(/[^.?]+[.?]/g)) {
+      const found = whole.indexOf(sentence.trim(), at)
+      expect(found, sentence).toBeGreaterThanOrEqual(at)
+      at = found + 1
+    }
+    expect(squeeze(text + more)).toHaveLength(squeeze(whole).length)
+  })
+  it('⛔ CONTROL: a reply of ordinary length has no break put into it', () => {
+    const short = `${draws}${chose}${ask}`
+    expect(short.length).toBeLessThan(WHOLE)
+    expect(foldReply(short).text).toBe(short)
+  })
+  it('a break the writer made is kept as one, never doubled', () => {
+    const r = foldReply(`${draws}${reads}\n\n${chose}${own}${ask}`)
+    expect(r.text).not.toMatch(/\n{3,}/)
+    expect(r.text.split('\n\n')[1]).toBe(chose.trim())
   })
 })
