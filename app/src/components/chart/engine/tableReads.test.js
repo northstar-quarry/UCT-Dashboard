@@ -53,3 +53,14 @@ describe("UCT's line about the table says the numbers the chart reads", () => {
     expect(dockText(t, {}).text.join(' ')).toContain('the table gives Trades, Win rate')
   })
 })
+
+describe('the table line is never one press away', () => {
+  it('⭐⭐ THE CASE: after a long reply it is still in view, with its numbers', () => {
+    const long = Array.from({ length: 14 }, (_, i) => `Sentence number ${i} explains one more detail of how the swing is confirmed and drawn.`).join(' ')
+    const t = { role: 'uct', kind: 'script-js', said: `${long} ${LINE}`, lines: [], jsScript: { runs: true } }
+    const d = dockText(t, { tableRows: tableRowsOf([TABLE]) })
+    expect(d.more.length).toBeGreaterThan(100)
+    expect(d.text.join(' ')).toContain('the table reads Trades 316')
+    expect(d.more).not.toContain('the table')
+  })
+})
