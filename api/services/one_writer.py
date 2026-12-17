@@ -759,7 +759,7 @@ def compare_tf(blob: bytes, tf: str, windows: List[List[int]], *, conn=None, dif
                               "dv": int(r[5] or 0) - int(a[5]), "flagged": False, "basis": True})
                 continue
             st["differs"] += 1
-            flagged = pr._differs(r[4], r[5], a[4], a[5])
+            flagged = pr._differs(r[1], r[4], r[5], a[1], a[4], a[5])   # (o, c, v) each side: pack_reconcile's one rule
             st["flagged"] += 1 if flagged else 0
             out.append(k)
             diffs.append({"sym": sym, "tf": tf, "t": t, "worker": a, "ours": list(r), "dv": int(r[5] or 0) - int(a[5]),
