@@ -305,6 +305,21 @@ def test_bars_api_counts_every_way_its_store_is_not_the_workers(sq, r2, tmp_path
     assert ow.install_step(SAT_NIGHT, get=r2.get, background=False) is None
 
 
+def test_an_open_or_close_moved_a_cent_is_flagged_by_the_reconciles_one_rule(sq, r2, tmp_path, monkeypatch):
+    """(2026-12-17) compare_tf asks pack_reconcile._differs with (open, close, volume) of each side: a cent on the open
+    alone, volume and close the same, is a difference worth a write. Before, the call named (close, volume) only and
+    every measuring pass with a differing row died in a TypeError (bars-api's `[one-writer] install run failed`)."""
+    at, cl = _ts(TUE, 10, 30), _ts(TUE, 11, 0)
+
+    def tweak(s):
+        s.put_bars("AAA", "5", [dict(b, o=round(b["o"] + 0.01, 2)) for b in WORLD["AAA"]["5"] if b["t"] == at])
+        s.put_bars("BBB", "5", [dict(b, c=round(b["c"] + 0.01, 2)) for b in WORLD["BBB"]["5"] if b["t"] == cl])
+    got = _measured(sq, r2, tmp_path, monkeypatch, tweak=tweak)
+    st = got["stats"]["tfs"]["5"]
+    assert (st["differs"], st["flagged"]) == (2, 2)
+    assert sorted((d["sym"], d["t"], d["flagged"]) for d in got["diffs"]) == [("AAA", at, True), ("BBB", cl, True)]
+
+
 def test_an_unreadable_object_marks_nothing_and_is_measured_next_pass(sq, r2, tmp_path, monkeypatch):
     monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
     _load(sq, WORLD)
