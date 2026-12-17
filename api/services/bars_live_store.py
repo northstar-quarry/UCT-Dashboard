@@ -599,17 +599,23 @@ INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
 def ingest(payload: dict) -> dict:
     """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
     from api.services import bars_sqlite
+    from api.services import bars_api_roles
     lock = bars_sqlite._WRITE_LOCK
     w0 = lock.thread_wait_s()
+    u0 = bars_api_roles.thread_usage()
     t0 = time.perf_counter()
     try:
         return _ingest(payload)
     finally:
         dur = time.perf_counter() - t0
         if dur > INGEST_SLOW_S:
-            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s",
+            # (2026-12-17) and what the push's thread did with that time (`usage_split`): `1175ms (write-lock wait 0ms)`
+            # was its own work, a wait for a CPU (runq), or blocked off the CPU (storage I/O or the GIL)
+            split = bars_api_roles.usage_split(u0, dur)
+            _log.warning("[bars-live] slow push: %dms (write-lock wait %dms) rows=%d m1=%d minutes=%d seq=%s%s",
                          dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
-                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"))
+                         len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"),
+                         f" ({split})" if split else "")
 
 
 def _ingest(payload: dict) -> dict:
