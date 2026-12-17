@@ -961,26 +961,29 @@ export function createPersist({
     w.timer = setTimer(() => { w.timer = null; idle(() => { _write(key) }) }, debounceMs)
   }
 
-  /** THE write of one server-backed snapshot: mem synchronously, then IDB (monotonic both). */
+  /** THE write of one server-backed snapshot: mem, then IDB (monotonic both), once the page is input-quiet. */
   async function _put(key, s, startedAt, { sync = false } = {}) {
     const p = parseKey(key)
-    // ⚡ (2026-11-30) sliced: the encode of a deep series yields to the page every ~PERSIST_SLICE_MS (encodeForPersist);
-    // a flush (the page going away) encodes at once, so its writes start before the page is gone; so does a write while
-    // the page is HIDDEN (2026-11-30): no input can arrive to yield to, and each yield is a timer a hidden tab throttles
-    const { rows, meta } = (sync || _pageHidden()) ? _encodeSync(s) : await encodeForPersist(s)
-    const opts = { startedAt, meta }
-    IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
-    // ⚡ (2026-12-02) THE INDEXEDDB HALF WAITS FOR INPUT QUIET (the gate above). The mem half is written first, as before:
-    // the synchronous readers see the answer at once. Nothing waits on the IndexedDB write (it is the next session's
-    // copy), and its read-merge-write was 5,191 ms of the profiled run's main thread, wherever it landed. `startedAt`
-    // still names when the answer changed, so the one write rule judges a record another writer put meanwhile exactly
-    // as before. Never held for a flush (`sync`: the page is going away) or on a hidden page; `flush` ends every hold.
-    // ONE hold for the whole save, the tail record and the `@hist` segment (review of #3721, F4): held twice, a save
-    // could wait out the bound twice. Until it lands, a page killed without a flush (a crash) loses this save's IndexedDB
-    // copy: derived data, refetched on the next open, exactly as a crash inside the write's debounce always did.
+    // ⚡ (2026-12-02) THE SAVE WAITS FOR INPUT QUIET (the gate above). Nothing waits on it (the mem copy is read only for a key
+    // the registry no longer holds, the IndexedDB one is the next session's), and its read-merge-write was 5,191 ms of the
+    // profiled run's main thread, wherever it landed. `startedAt` still names when the answer changed, so the one write rule
+    // judges a record another writer put meanwhile exactly as before. Never held for a flush (`sync`: the page is going
+    // away) or on a hidden page; `flush` ends every hold. ONE hold for the whole save, the tail record and the `@hist`
+    // segment (review of #3721, F4): held twice, a save could wait out the bound twice. Until it lands, a page killed
+    // without a flush (a crash) loses this save: derived data, refetched on the next open, exactly as a crash inside the
+    // write's debounce always did.
+    // ⭐ (2026-12-17, the slow-PC typed sweeps: the main thread busy 425-550 ms of the 700 before a typed Enter, the store's
+    // encode among it, between the keys) ...AND SO DOES ITS ENCODE, and with it the mem half: the hold now starts before
+    // `encodeForPersist`, so a member typing (or pressing) pays none of it until the page is quiet (the bound unchanged).
     const held = (sync || _pageHidden()) ? null : gate.hold(`w:${key}`)
     const ticket = held ? await held : null
     try {
+      // ⚡ (2026-11-30) sliced: the encode of a deep series yields to the page every ~PERSIST_SLICE_MS (encodeForPersist);
+      // a flush (the page going away) encodes at once, so its writes start before the page is gone; so does a write while
+      // the page is HIDDEN (2026-11-30): no input can arrive to yield to, and each yield is a timer a hidden tab throttles
+      const { rows, meta } = (sync || _pageHidden()) ? _encodeSync(s) : await encodeForPersist(s)
+      const opts = { startedAt, meta }
+      IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
       await _putDevice(key, s, p, rows, opts)
     } finally { ticket?.done() }
   }
