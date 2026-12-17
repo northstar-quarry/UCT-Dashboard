@@ -273,7 +273,8 @@ def test_a_thin_extended_bucket_still_takes_its_base_s_volume_and_open_close(sq)
 
 def test_a_thin_extended_bucket_keeps_a_stored_extreme_that_is_no_outlier(sq, monkeypatch):
     """(b) narrows a thin bucket only where its stored extreme is itself an outlier: the 16:00 close price in a 19:00
-    hour, 0.22% over its own 5m, stays (`thin_narrow`); its volume still follows the base."""
+    hour, 0.22% over its own 5m, stays (`thin_narrow`). Its 7 shares over the base are inside the rounding and a derive
+    never lowers a stored volume (`_derive_volume`): the rebuild is then the stored row, nothing is written."""
     d = ABG_D
     rows = walk(d, 19, 0, 12, 3154.0, 1.0, 40)
     put("LATE", "5", rows)
@@ -282,8 +283,8 @@ def test_a_thin_extended_bucket_keeps_a_stored_extreme_that_is_no_outlier(sq, mo
     put("LATE", "15", [{**b, "h": 3162.05, "v": b["v"] + 7} if b["t"] == q else b for b in f15])
     natives("LATE", f15)
     got, counts = planned("LATE")
-    assert got["15"] == {q: ((3154.0, 3162.05, 3153.0, 3154.0, 127), (3154.0, 3162.05, 3153.0, 3154.0, 120))}
-    assert counts["15"]["thin_narrow"] == 1
+    assert got["15"] == {}
+    assert counts["15"]["thin_narrow"] == 1 and counts["15"]["vol_floor"] == 1, counts
     unguarded(monkeypatch)
     assert planned("LATE")[0]["15"][q][1][1] == 3155.0, "not vacuous: the rule alone narrows it"
 

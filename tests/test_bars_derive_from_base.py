@@ -62,12 +62,20 @@ def as_row(b):
     return (b["o"], b["h"], b["l"], b["c"], b["v"])
 
 
-def assert_the_rule(sym="AZO", tfs=TFS):
+def assert_the_rule(sym="AZO", tfs=TFS, floor=False):
+    """Every tier as its stored 5m makes it. `floor`: a stored volume over the made one inside the rounding stays
+    (a derive never lowers a stored volume, `bars_fetch._derive_volume`): the prices exact, the shares in
+    [made, made + DERIVE_VOL_TOL_PER_MIN a minute]."""
     want = made_of_5m(sym)
     for tf in tfs:
         held = stored(bs, sym, tf)
         for b in want[tf]:
-            assert held[b["t"]] == as_row(b), (tf, datetime.fromtimestamp(b["t"], ET))
+            where = (tf, datetime.fromtimestamp(b["t"], ET))
+            if not floor:
+                assert held[b["t"]] == as_row(b), where
+                continue
+            assert held[b["t"]][:4] == as_row(b)[:4], where
+            assert b["v"] <= held[b["t"]][4] <= b["v"] + bars_fetch.DERIVE_VOL_TOL_PER_MIN * int(tf), where
 
 
 @pytest.fixture
@@ -76,6 +84,10 @@ def sq(env, monkeypatch):
     for k, v in (("BARS_NIGHT_FILL", "0"), ("BARS_SPLIT_AUTO", "0")):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv(ENV, raising=False)
+    # the hook planned on the writer's thread, so a write's own assertions read its result (the queue itself:
+    # tests/test_bars_derive_hook_queue.py)
+    monkeypatch.setenv("BARS_DERIVE_HOOK_INLINE", "1")
+    bars_fetch._derive_queue_reset()
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)
     bars_fetch._derive_tally.clear()
@@ -84,6 +96,7 @@ def sq(env, monkeypatch):
     bars_fetch._derive_batched_ok(bs._conn())    # the once-a-process probe, before anything counts statements
     yield s
     bars_fetch._derive_tally.clear()
+    bars_fetch._derive_queue_reset()
 
 
 # ---- off: nothing moves ------------------------------------------------------------------------------------------
@@ -121,11 +134,12 @@ def test_a_5m_write_rebuilds_the_15m_and_the_30m_60m_above_it(sq, monkeypatch):
 def test_a_native_15m_write_is_its_5m_again(sq, monkeypatch):
     native = dict(next(b for b in made_of_5m()["15"] if b["t"] == X))
     native.update(h=round(native["h"] + 3.0, 4), v=native["v"] + 10)  # a late print its own 5m never had (its shares
-    sq.put_bars("AZO", "15", [native])                                   # within the rounding: `_base_short`)
+    sq.put_bars("AZO", "15", [native])                                   # within the rounding: `_derive_volume`)
     assert stored(sq, "AZO", "15")[X] == as_row(native), "off: the vendor's 15m stands (not vacuous)"
     monkeypatch.setenv(ENV, "1")
     sq.put_bars("AZO", "15", [{**native, "v": native["v"] + 1}])      # the next read of it
-    assert_the_rule()
+    assert_the_rule(floor=True)
+    assert stored(sq, "AZO", "15")[X][4] == native["v"] + 1, "the print gone, the stored shares kept (never lowered)"
 
 
 def test_a_native_15m_holding_shares_its_5m_lacks_stays(sq, monkeypatch):
@@ -247,7 +261,7 @@ def test_the_delta_heal_rebuilds_its_whole_window_not_the_heal_floor(sq, monkeyp
     monkeypatch.setenv(ENV, "1")
     _vendor(monkeypatch, native, AT)
     bars_fetch._delta_intraday("AZO", tf, bs.get_last_ts("AZO", tf))
-    assert_the_rule()
+    assert_the_rule(floor=True)                                          # the vendor's +10 shares are never lowered
 
 
 def test_the_full_history_fetch_saves_its_15m_and_answers_from_the_stored_base(sq, monkeypatch):
