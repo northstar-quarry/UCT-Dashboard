@@ -655,12 +655,31 @@ export function noteRetarget() { _stats.retargets += 1 }
 _stats.retargetLog = []
 _stats.starvedRetargets = 0
 /** A re-target was issued: its log record (the caller stamps `toSet` / `toReport` / `starved` on it). */
+// (2026-12-17) ...and `at` (performance.now() of the issue, the page's event clock: the rig reads it against Enter's keydown),
+// `toPass` (issued -> the layer's chart ran its first pass of the row, reported or not) and `hostHeld` (passes whose report
+// waited for the host worker's member documents): StockChart stamps both through `notePass` below.
+const _perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
 export function noteRetargetIssued({ sym = null, tf = null, mode = 'transition', sinceSched = null } = {}) {
-  const rec = { sym, tf: tf == null ? null : String(tf), mode, sinceSched, toSet: null, toReport: null, starved: false }
+  const rec = { sym, tf: tf == null ? null : String(tf), mode, sinceSched, toSet: null, toReport: null, starved: false, at: Math.round(_perfNow()) }
   _stats.retargetLog.push(rec)
   if (_stats.retargetLog.length > 64) _stats.retargetLog.splice(0, _stats.retargetLog.length - 64)
   return rec
 }
+/** (the rig) A hidden layer's chart ran a pass of `sym` at `tf` (`held`: its report waits for the host worker): stamped on the
+ *  newest re-target of that row still unreported. Reached through `window.__uctDoubleBuffer.notePass` (StockChart imports
+ *  nothing of this module). Rows and clocks only. */
+export function notePass(sym, tf, held = false) {
+  const u = String(sym || '').toUpperCase()
+  const log = _stats.retargetLog
+  for (let i = log.length - 1; i >= 0; i--) {
+    const r = log[i]
+    if (r.toReport != null || String(r.sym || '').toUpperCase() !== u || r.tf !== String(tf)) continue
+    if (r.toPass == null) r.toPass = Math.round(_perfNow() - r.at)
+    if (held) r.hostHeld = (r.hostHeld || 0) + 1
+    return
+  }
+}
+_stats.notePass = notePass
 /** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted here, and counted in the page's ONE
  *  signal (boardVisibility `noteTransitionStarved`: a rolling-window rate shared with the hidden catch-ups). That starved
  *  re-target is rescued by its own plain commit (useDoubleBuffer); the later ones commit plainly only while the page
