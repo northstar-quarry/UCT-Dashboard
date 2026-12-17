@@ -142,7 +142,8 @@ def test_an_add_only_write_inside_the_span_goes_in_slices_and_skips_what_is_held
     assert bars_fetch._put_bars_bounded("ADD", "15", rows, on_conflict="ignore") == len(rows)
     written = [t for ts, _ in calls for t in ts]
     assert sorted(written) == sorted(int(b["t"]) for b in lack), "a held key of an add-only write is not written"
-    assert len(calls) > 1 and max(len(ts) for ts, _ in calls) <= rth.SLICE_FIRST_ROWS, [len(ts) for ts, _ in calls]
+    sizes = [len(ts) for ts, _ in calls]                       # the first slice SLICE_FIRST_ROWS, each later one sized
+    assert len(sizes) > 1 and sizes[0] <= rth.SLICE_FIRST_ROWS and max(sizes) <= rth.SLICE_MAX_ROWS, sizes  # by its hold
     assert written == sorted(written), "fills go oldest first"
     assert all(acc for _, acc in calls) and bumps == [1], "slices bump rev only; one history bump"
     assert rth.pending_bumps() == []
@@ -156,7 +157,8 @@ def test_fills_with_no_rewrite_beside_them_go_in_slices(real_store, monkeypatch)
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", True)
     rows = sorted(have + lack, key=lambda b: b["t"])           # a replacing write: the held rows are twins
     assert bars_fetch._put_bars_bounded("FIL", "15", rows) == len(rows)
-    assert len(calls) > 1 and max(len(ts) for ts, _ in calls) <= rth.SLICE_FIRST_ROWS
+    sizes = [len(ts) for ts, _ in calls]
+    assert len(sizes) > 1 and sizes[0] <= rth.SLICE_FIRST_ROWS and max(sizes) <= rth.SLICE_MAX_ROWS, sizes
     assert sorted(t for ts, _ in calls for t in ts) == sorted(int(b["t"]) for b in lack)
     assert bumps == [1]
 
