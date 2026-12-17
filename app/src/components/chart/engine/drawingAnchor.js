@@ -45,12 +45,13 @@ export function drawingsRange(state, toX, width) {
 // the bars in view (by BAR POSITION: the chart spaces bars evenly, and an end past the newest bar has no time slot).
 // ⭐⭐ (2026-12-17, dev ask K012 on the live build: "old open gaps far below price stretch the price scale (down to 200),
 // which squashes the candles into the top half of the pane") IT MUST COME CLOSE TO PRICE TO COUNT AT ALL. Two numbers:
-//   NEAR_PRICE_TOUCH  a drawing counts only if some part of it in view lies within a fifth of the candles' range of the
+//   NEAR_PRICE_TOUCH  a drawing counts only if some part of it in view lies within a tenth of the candles' range of the
 //                     candles (a channel's line starts at a swing; a zone 40% below price never comes close);
 //   NEAR_PRICE_REACH  how far a drawing that does count may carry the scale: half the candles' range (a steep channel's
 //                     projection, measured on K020: a fifth cut it off again).
 export const NEAR_PRICE_REACH = 0.5
-export const NEAR_PRICE_TOUCH = 0.2
+// (a tenth, measured on K012: at a fifth a zone 17 points under candles spanning 96 still counted and took a fifth of the pane)
+export const NEAR_PRICE_TOUCH = 0.1
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
