@@ -246,22 +246,24 @@ def test_the_pc_never_publishes_over_days_the_bucket_holds_and_it_lacks(tmp_path
     assert "put_json:ledger.json" not in st.log and st.log[-1] == "release"
 
 
-def test_a_pc_that_lacks_a_pack_the_bucket_holds_neither_builds_nor_publishes(tmp_path):
-    for sub, here, want in (("lacks", [], D.EXIT_FAILED), ("holds", ["packs-1/packs/1/2019-04.pack"], D.EXIT_OK)):
+def test_a_pc_that_lacks_packs_the_bucket_holds_publishes_with_them_read_from_the_bucket(tmp_path):
+    """2026-12-17: the cutover PC holds 2025 on, the bucket 1m from 2003. It used to stop (`whole-lake`) and the lake
+    stopped at 12-04; now it builds and publishes, and its publish indexes the bucket-only packs from their trailers
+    there (publish.py --bucket-trailers; publish.refuse_lost_history still refuses a publish that drops one)."""
+    for sub, here in (("lacks", []), ("holds", ["packs-1/packs/1/2019-04.pack"])):
         root = _world(tmp_path / sub, ["2026-11-12", "2026-11-13"], ["2026-11-13", "2026-11-16"])
         for rel in here:                                          # any packs-* folder counts, not only the current tree
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(b"x")
-        calls, st = [], FakeState()
+        calls, st = [], FakeState(remote_days=["2026-11-12", "2026-11-13"])
         st.packs = ["1/2019-04.pack"]
-        assert _go(root, st, calls) == want, sub
-        ran = [x for c in calls for x in c if x.endswith(("build.py", "publish.py"))]
+        assert _go(root, st, calls) == D.EXIT_OK, sub
         status = json.loads((root / "daily-status.json").read_text())
-        if here:
-            assert ran and status["ok"]
-        else:
-            assert not ran and status["step"] == "whole-lake" and "1 packs" in status["reason"]
-            assert not any(x.startswith("put_") for x in st.log) and st.log[-1] == "release"
+        assert status["ok"] and status["bucket_only_packs"] == (0 if here else 1), sub
+        assert any(x.endswith("build.py") for c in calls for x in c), sub
+        pub = next(c for c in calls if any(x.endswith("publish.py") for x in c))
+        assert "--bucket-trailers" in pub and "--upload" in pub, sub
+        assert "put_json:ledger.json" in st.log and st.log[-1] == "release", sub
 
 
 def test_under_the_lease_the_pc_shares_its_references_and_records_the_ledger_after_the_verify(tmp_path):
