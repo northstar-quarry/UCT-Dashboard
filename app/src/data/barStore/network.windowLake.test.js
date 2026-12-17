@@ -20,6 +20,7 @@ import { etMidnightEpoch } from '../historyLake/adjust'
 import { rng } from './__fixtures__/seededSeries'
 import { inExtendedSession } from './extendedSession'
 import { keepRthBars } from '../../components/chart/barTime'
+import { serverPrice } from '../deviceStore/price'
 
 // ── a synthetic market: bars, lake pieces, the origin's `to=` rule ─────────────────────────────────────────────────────
 const isoAdd = (iso, days) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10) }
@@ -36,7 +37,9 @@ function makeSeries(seed, tf, from, to, { holidays = [], startPx = 50 } = {}) {
       if (!inExtendedSession(t)) continue   // a half day's 17:00-20:00 (the origin and the store refuse it: extendedSession.js)
       const o = px
       px = Math.max(1, Math.round((px + r.float(-0.3, 0.3)) * 100) / 100)
-      out.push({ t, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: r.int(1, 5000) })
+      // (at the server's grain, as the origin stores every row: `+ 0.05` alone leaves 50.169999999999995, which no
+      // /api/bars answer holds and the lake's rows no longer carry: historyFeed.lakeBar)
+      out.push({ t, o, h: serverPrice(Math.max(o, px) + 0.05), l: serverPrice(Math.min(o, px) - 0.05), c: px, v: r.int(1, 5000) })
     }
   }
   return out

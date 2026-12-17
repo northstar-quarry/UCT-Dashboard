@@ -4,7 +4,7 @@
 // tests/test_device_store_server_price.py, proves the fixture still is the server's rounding).
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { PRICE_DP, serverPrice } from './price'
+import { PRICE_DP, serverPrice, serverVolume } from './price'
 import { createLiveOverlay, prevSessionISO } from './live'
 
 const FX = JSON.parse(fs.readFileSync(new URL('./__fixtures__/server_price.json', import.meta.url), 'utf8'))
@@ -66,5 +66,17 @@ describe('the live overlay stores the server grain', () => {
     const mara = overlay.read('MARA', '5', prevSessionISO(day))
     expect([xle.cols.o[0], xle.cols.h[0], xle.cols.l[0], xle.cols.c[0], xle.cols.v[0]]).toEqual([61.1139, 61.2, 61.1139, 61.15, 12345])
     expect([mara.cols.h[0], mara.cols.l[0]]).toEqual([5.5658, 5.454])
+  })
+})
+
+describe('serverVolume: bars_fetch._safe_volume, whole shares', () => {
+  it(`answers every one of the ${FX.volumes.length} server volume cases exactly`, () => {
+    const wrong = FX.volumes.filter(([x, want]) => !Object.is(serverVolume(x), want))
+    expect(wrong).toEqual([])
+    expect(FX.volumes.some(([x]) => x != null && !Number.isInteger(x))).toBe(true)   // (a fractional one is in them)
+  })
+
+  it('a fractional volume is truncated, never rounded (the lake 145776.973216 is 145776, not 145777)', () => {
+    expect([145776.973216, 0.999999, NaN, Infinity, -1, undefined].map(serverVolume)).toEqual([145776, 0, 0, 0, 0, 0])
   })
 })

@@ -9,6 +9,7 @@ import { parsePrefix } from '../historyLake/piece'
 import { createHistorySource, HEADER_NAME } from '../historyLake/source'
 import { createHistoryFeed, lakeSeriesOfKey, windowEndOf, historyLakeEnabled, lakeOnByDefault, appHistoryFeed, HISTORY_LAKE_KEY } from './historyFeed'
 import { keyOf } from './types'
+import { serverPrice, serverVolume } from '../deviceStore/price'
 
 const INDEX = fixture.index
 const SYM = 'MU-LT'                    // the app's spelling of the fixture's MU.LT
@@ -34,7 +35,7 @@ const feedOver = (e) => createHistoryFeed({ source: createHistorySource({ fetch:
 const at = (t) => W5.raw.t.indexOf(t)
 
 describe('historyFeed', () => {
-  it('returns the newest N bars older than the time, plus the seam bar, adjusted like the reference', async () => {
+  it('returns the newest N bars older than the time, plus the seam bar, adjusted like the reference, at the server grain', async () => {
     const e = edge()
     const feed = feedOver(e)
     const key = keyOf({ sym: SYM, tf: '5' })
@@ -44,9 +45,23 @@ describe('historyFeed', () => {
     expect(got.bars.length).toBe(11)                       // 10 older + the bar at q4first
     const i = at(q4first)
     expect(got.bars.map((b) => b.t)).toEqual(W5.raw.t.slice(i - 10, i + 1))
-    expect(got.bars.map((b) => b.c)).toEqual(W5.adjusted.c.slice(i - 10, i + 1))
-    expect(got.bars.map((b) => b.v)).toEqual(W5.adjusted.v.slice(i - 10, i + 1))
+    // (2026-12-17) every price and volume as /api/bars stores the adjusted bar: bars_fetch._px / _safe_volume
+    for (const k of ['o', 'h', 'l', 'c']) expect(got.bars.map((b) => b[k])).toEqual(W5.adjusted[k].slice(i - 10, i + 1).map(serverPrice))
+    expect(got.bars.map((b) => b.v)).toEqual(W5.adjusted.v.slice(i - 10, i + 1).map(serverVolume))
+    expect(W5.adjusted.v.slice(i - 10, i + 1).some((x) => !Number.isInteger(x))).toBe(true)   // (a raw row would fail)
     expect(e.pieceAsks()).toEqual(['2026Q3.ubh', '2026Q4.ubh'])   // the piece holding the seam, and the one before
+  })
+
+  it('every lake row enters the store at the server grain: prices past 4 decimals and fractional volumes never do', async () => {
+    const feed = feedOver(edge())
+    const all = W5.raw.t.length
+    const got = await feed.olderBars(keyOf({ sym: SYM, tf: '5' }), W5.raw.t.at(-1) + 1, { bars: all })
+    expect(got.bars.map((b) => b.t)).toEqual(W5.raw.t)
+    for (const k of ['o', 'h', 'l', 'c']) expect(got.bars.map((b) => b[k])).toEqual(W5.adjusted[k].map(serverPrice))
+    expect(got.bars.map((b) => b.v)).toEqual(W5.adjusted.v.map(serverVolume))
+    // the reference's own adjusted columns are past the grain (split-adjusted on the device: raw / f): a raw row fails
+    expect(W5.adjusted.o.filter((x) => serverPrice(x) !== x).length).toBeGreaterThan(10)
+    expect(got.bars.every((b) => ['o', 'h', 'l', 'c'].every((k) => serverPrice(b[k]) === b[k]) && Number.isInteger(b.v))).toBe(true)
   })
 
   it('a piece that reaches the time counts as half, so a short count asks one more piece', async () => {
@@ -140,8 +155,8 @@ describe('historyFeed', () => {
     const last60e = fixture.expected['60e'].raw.t.at(-1)
     const a = await feed.olderBars(rth, last60 + 1, { bars: 3 })
     const b = await feed.olderBars(eth, last60e + 1, { bars: 3 })
-    expect(a.bars.map((x) => x.c)).toEqual(fixture.expected['60'].adjusted.c.slice(-3))
-    expect(b.bars.map((x) => x.c)).toEqual(fixture.expected['60e'].adjusted.c.slice(-3))
+    expect(a.bars.map((x) => x.c)).toEqual(fixture.expected['60'].adjusted.c.slice(-3).map(serverPrice))
+    expect(b.bars.map((x) => x.c)).toEqual(fixture.expected['60e'].adjusted.c.slice(-3).map(serverPrice))
   })
 
   it('is off unless the per-browser switch says 1, and off when storage is missing or throws', () => {
