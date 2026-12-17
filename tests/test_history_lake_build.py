@@ -7,7 +7,7 @@ with plain dicts. It only uses ``piece.decode_piece`` to open the result.
 
 Run: python -m pytest tests/test_history_lake_build.py -q -p no:cacheprovider
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 import gzip
 import itertools
@@ -504,6 +504,80 @@ def test_build_refuses_instead_of_guessing(workroot, syn_raw):
     assert BLD.parse_days("2026-11-10..2026-11-13, 2026-12-01") == [
         (datetime(2026, 11, 10).date(), datetime(2026, 11, 13).date()),
         (datetime(2026, 12, 1).date(), datetime(2026, 12, 1).date())]
+
+
+def _overnight_rows(evening_day, morning_day):
+    """The vendor's overnight session filed with the next day (from 2026-12-07): bars of `evening_day`
+    from 20:00 ET to midnight and of `morning_day` before 04:00 are NOT on the file's own ET date."""
+    rows = []
+    for ticker, base, every in (("AAA", 412.5, 1), ("BB.C", 37.25, 7), ("OVN", 9.5, 13)):   # OVN: overnight ONLY
+        for day, minutes in ((evening_day, range(20 * 60, 24 * 60, every)),
+                             (morning_day, range(0, 4 * 60, every))):
+            if day is None:
+                continue
+            for m in minutes:
+                rows.append((ticker, "100.000000", f"{base:.6f}", f"{base:.6f}", f"{base + 0.5:.6f}",
+                             f"{base - 0.5:.6f}", _ts(day, m // 60, m % 60) * 1_000_000_000, 3))
+    return rows
+
+
+def _tree_bytes(out):
+    """{relative path: bytes} of every piece / pack / index the build wrote (the ledger records the file
+    size, so it differs by design)."""
+    root = Path(out)
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and p.name != "ledger.json"}
+
+
+@pytest.mark.parametrize("day,evening,packs", [
+    ("2026-12-07", "2026-12-06", False),    # Monday: Sunday 20:00-24:00 ET (the 2026-12-07 file's 29,611 rows)
+    ("2026-12-07", "2026-12-06", True),     # the same, as the daily job builds (--packs)
+    ("2026-11-02", "2026-11-01", False),    # Sunday evening on a DST day (fall back 2026-11-01)
+])
+def test_overnight_rows_of_another_date_are_left_out_and_counted(workroot, day, evening, packs):
+    own = _syn_rows(day, random.Random(7))
+    nxt = (datetime.fromisoformat(day).date() + timedelta(days=1)).isoformat()
+    night = _overnight_rows(evening, None) + _overnight_rows(None, nxt)
+    mixed = sorted(own + night, key=lambda r: (r[0], r[6]))           # the vendor's (ticker, time) order
+    mixed_raw, clean_raw = _newdir(workroot, "ovn_raw"), _newdir(workroot, "ovn_clean_raw")
+    _write_day(mixed_raw, day, mixed)
+    _write_day(clean_raw, day, own)
+
+    clean_out = _newdir(workroot, "ovn_clean_out")
+    clean = _build(clean_raw, clean_out, day, packs=packs, quality=5)
+    assert clean["anomalies"]["overnight_rows"] == 0 and clean["anomalies"]["foreign_rows"] == 0
+    want = _tree_bytes(clean_out)
+    assert want
+
+    for mode in ("error", "drop"):                                   # never an error; drop changes nothing
+        out = _newdir(workroot, f"ovn_out_{mode}")
+        s = _build(mixed_raw, out, day, packs=packs, quality=5, foreign_rows=mode)
+        assert s["anomalies"]["overnight_rows"] == len(night) and s["anomalies"]["foreign_rows"] == 0
+        assert s["rows"] == len(own) == clean["rows"]
+        assert s["days"][0]["anomalies"] == {"overnight_rows": len(night)}
+        got = _tree_bytes(out)
+        assert got.keys() == want.keys()                             # OVN (overnight only) is never a symbol
+        assert all(got[k] == want[k] for k in want), [k for k in want if got[k] != want[k]][:5]
+    if not packs:
+        assert_matches_reference(out, reference_pieces([(day, clean_raw / day[:4] / f"{day}.csv.gz")]))
+
+
+def test_another_dates_session_bars_still_stop_the_build(workroot):
+    """Overnight bars are left out, but a bar INSIDE another date's 04:00-20:00 is a misfiled day."""
+    day = "2026-12-07"
+    own = _syn_rows(day, random.Random(7))
+    night = _overnight_rows("2026-12-06", None)
+    for when in (("2026-12-06", 10, 0), ("2026-12-06", 19, 59), ("2026-12-08", 4, 0), ("2026-12-04", 9, 30)):
+        stray = ("AAA", "100.000000", "412.500000", "412.500000", "413.000000", "412.000000",
+                 _ts(*when) * 1_000_000_000, 3)
+        raw = _newdir(workroot, "misfiled_raw")
+        _write_day(raw, day, sorted(own + night + [stray], key=lambda r: (r[0], r[6])))
+        with pytest.raises(BLD.BuildError, match=rf"1 rows are not on ET date {day} \(first: AAA at {_ts(*when)}\)"):
+            _build(raw, _newdir(workroot, "misfiled_out"), day)
+        out = _newdir(workroot, "misfiled_drop_out")                 # --foreign-rows drop: unchanged
+        s = _build(raw, out, day, foreign_rows="drop")
+        assert s["anomalies"]["foreign_rows"] == 1 and s["anomalies"]["overnight_rows"] == len(night)
+        assert s["rows"] == len(own)
 
 
 def test_cli_prints_a_summary(workroot, syn_raw, capsys):
