@@ -244,6 +244,9 @@ export const ROW_HOVER_KEY_QUIET_MS = 1000
  *  ROW_HOVER_STILL_PX or more starts it again); the plain rest (ROW_HOVER_REST_MS from entering) stands behind it. */
 export const ROW_HOVER_STILL_MS = 25
 export const ROW_HOVER_STILL_PX = 4
+/** (onRowPress) the row's warm at a press: no debounce (barsWarm prefetchBarOnIntent; a hover's wait still pending is taken
+ *  over, never run twice). */
+export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
 // the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
@@ -3607,6 +3610,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0; hoverRef.current = null
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
+    // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks had no hidden layer on the row, so the click
+    // was the normal switch, and its row's request left at the click: the hover's warm is due 120 ms after the pointer
+    // entered, the press came 60 ms after it) THE PRESS WARMS ITS ROW'S BARS AT ONCE, whatever is drawn for it below: every
+    // linked chart's key, the hover's own warm (prefetch.prefetchBarOnIntent: the urgent ask, the lake's frame and, in a
+    // session, the tail), in a zero timer of its own (never the pointerdown's task). The click's prepare joins those
+    // requests. A press that draws nothing (a busy page, #5206's budget on a slow PC) is the normal switch either way, its
+    // rows on their way since the press. Network work only: nothing is rendered.
+    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
     pressNameRef.current?.()
     pressNameRef.current = null
     // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING
