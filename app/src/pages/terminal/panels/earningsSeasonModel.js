@@ -227,6 +227,9 @@ function rowOf(raw, session) {
     revEst: num(raw.rev_est),
     revAct: num(raw.rev_act),
     reported,
+    // the usual time of day it puts results out: an ISO time with its ET offset, or null
+    timeEt: typeof raw.time_et === 'string' && raw.time_et ? raw.time_et : null,
+    timeSrc: raw.time_src === 'usual' ? 'usual' : null,
     verdict: reported && VERDICTS.has(raw.verdict) ? raw.verdict : null,
     priced,
     past: pastOf(raw.past),

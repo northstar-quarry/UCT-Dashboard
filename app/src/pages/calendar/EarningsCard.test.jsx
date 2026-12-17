@@ -19,6 +19,24 @@ describe('EarningsCard', () => {
     expect(screen.getAllByText('BMO').length).toBeGreaterThan(0)
   })
 
+  it('the session chip carries the usual release time; Time TBD becomes the time itself', () => {
+    const { unmount } = render(<EarningsCard timing="amc"
+      entry={{ sym: 'NKE', date: '2026-12-18', time_et: '2026-12-18T16:15-05:00', time_src: 'usual' }} />)
+    expect(screen.getByTestId('release-time').textContent).toBe(' · ~4:15 PM')
+    expect(screen.getByTitle('Usually out about 4:15 PM ET, from its recent results filings')).toBeTruthy()
+    unmount()
+    render(<EarningsCard timing="tbd"
+      entry={{ sym: 'MIDD', date: '2026-12-18', time_et: '2026-12-18T11:00-05:00', time_src: 'usual' }} />)
+    expect(screen.getByText('~11:00 AM')).toBeTruthy()
+    expect(screen.queryByText('TBD')).toBeNull()
+  })
+
+  it('a reported card shows no release time', () => {
+    render(<EarningsCard timing="amc"
+      entry={{ sym: 'MU', date: '2026-12-17', eps_act: 39.93, eps_est: 38.5, time_et: '2026-12-17T16:00-05:00', time_src: 'usual' }} />)
+    expect(screen.queryByTestId('release-time')).toBeNull()
+  })
+
   it('does not throw when timing is missing (defensive guard)', () => {
     expect(() =>
       render(<EarningsCard entry={{ sym: 'AAPL', date: '2026-06-02' }} />),

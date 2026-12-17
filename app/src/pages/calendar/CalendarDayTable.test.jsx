@@ -132,3 +132,16 @@ describe('CalendarDayTable — Seam 19, TickerActions reuse', () => {
     expect(screen.getByTestId('ticker-menu')).toHaveTextContent('JPM')
   })
 })
+
+describe('CalendarDayTable — the usual release time', () => {
+  it('shows ~time beside a company that has not reported, and nothing once it has', () => {
+    render(<CalendarDayTable onSelect={vi.fn()} entries={[
+      { sym: 'NKE', name: 'Nike', _timing: 'amc', eps_est: 0.38, time_et: '2026-12-18T16:15-05:00', time_src: 'usual' },
+      { sym: 'MU', name: 'Micron', _timing: 'amc', eps_est: 38.5, eps_act: 39.93, time_et: '2026-12-17T16:00-05:00', time_src: 'usual' },
+      { sym: 'BB', name: 'BlackBerry', _timing: 'amc', eps_est: 0.04 },
+    ]} />)
+    const times = screen.getAllByTestId('release-time')
+    expect(times.map((t) => t.textContent)).toEqual(['~4:15 PM'])
+    expect(times[0].getAttribute('title')).toBe('Usually out about 4:15 PM ET, from its recent results filings')
+  })
+})
