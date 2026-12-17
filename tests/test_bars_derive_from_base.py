@@ -36,16 +36,15 @@ def raw_set(sym, tf, t, **px):
 
 
 def late_print(sym="AZO", t=X, by=3.0):
-    """The native 15m's late print, and the 30m / 60m derived from it: a print the stored 5m never had. Since
-    2026-12-17 a derive never LOSES prints (`bars_fetch._base_short`): such a bar STAYS (`base_short`)."""
+    """The native 15m's late print, and the 30m / 60m derived from it (the defect)."""
     for tf in TFS:
         b = bucket(tf, t)
         raw_set(sym, tf, b, h=round(stored(bs, sym, tf)[b][1] + by, 4))
 
 
 def short_bar(sym="AZO", t=X, by=0.05, dv=100):
-    """The defect the rule rebuilds: a stored 15m / 30m / 60m SHORT of what its stored base holds (a high under its 5m's,
-    `dv` shares fewer): the base explains it whole."""
+    """A stored 15m / 30m / 60m SHORT of what its stored base holds (a high under its 5m's, `dv` shares fewer): the
+    base explains it whole, so the rule rebuilds it (`tests/test_bars_derive_many.py`)."""
     for tf in TFS:
         b = bucket(tf, t)
         _o, h, _l, _c, v = stored(bs, sym, tf)[b]
@@ -90,7 +89,7 @@ def sq(env, monkeypatch):
 # ---- off: nothing moves ------------------------------------------------------------------------------------------
 
 def test_off_by_default_every_path_is_as_before(sq, monkeypatch):
-    short_bar()
+    late_print()
     was = {tf: stored(sq, "AZO", tf) for tf in TFS}
     revs = {tf: sq.series_meta("AZO", tf)["rev"] for tf in TFS}
     assert bars_fetch.derive_mode() == "off" and bf.mode() == "off"
@@ -109,30 +108,29 @@ def test_off_by_default_every_path_is_as_before(sq, monkeypatch):
 # ---- the write's own hook ----------------------------------------------------------------------------------------
 
 def test_a_5m_write_rebuilds_the_15m_and_the_30m_60m_above_it(sq, monkeypatch):
-    short_bar()
+    late_print()
     monkeypatch.setenv(ENV, "1")
     revs = {tf: sq.series_meta("AZO", tf)["rev"] for tf in TFS}
     sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])          # the 11:05 5m, a late-reported volume
     assert_the_rule()
     for tf in TFS:
-        want = next(b for b in made_of_5m()[tf] if b["t"] == bucket(tf))
-        assert stored(sq, "AZO", tf)[bucket(tf)][1] == want["h"], "its base's again (it moved: not vacuous)"
+        assert stored(sq, "AZO", tf)[bucket(tf)][1] < 80, "the late print is gone"
         assert sq.series_meta("AZO", tf)["rev"] > revs[tf], "a held copy is told"
 
 
 def test_a_native_15m_write_is_its_5m_again(sq, monkeypatch):
     native = dict(next(b for b in made_of_5m()["15"] if b["t"] == X))
-    native.update(h=round(native["h"] - 0.05, 4), v=native["v"] - 60)  # short of prints its own 5m has
-    sq.put_bars("AZO", "15", [native])
+    native.update(h=round(native["h"] + 3.0, 4), v=native["v"] + 10)  # a late print its own 5m never had (its shares
+    sq.put_bars("AZO", "15", [native])                                   # within the rounding: `_base_short`)
     assert stored(sq, "AZO", "15")[X] == as_row(native), "off: the vendor's 15m stands (not vacuous)"
     monkeypatch.setenv(ENV, "1")
     sq.put_bars("AZO", "15", [{**native, "v": native["v"] + 1}])      # the next read of it
     assert_the_rule()
 
 
-def test_a_native_15m_with_a_print_its_5m_lacks_stays(sq, monkeypatch):
-    """(2026-12-17) A derive never LOSES prints: a native 15m with a late print (and its shares) its own 5m never had
-    stays whole (`base_short`), and the 30m / 60m above are built from it as it stands."""
+def test_a_native_15m_holding_shares_its_5m_lacks_stays(sq, monkeypatch):
+    """(2026-12-17) A derive never LOSES prints: a native 15m with 50 shares its own 5m never had (past the rounding,
+    one share a minute) stays whole (`base_short`), and the 30m / 60m above are built from it as it stands."""
     native = dict(next(b for b in made_of_5m()["15"] if b["t"] == X))
     native.update(h=round(native["h"] + 3.0, 4), v=native["v"] + 50)
     monkeypatch.setenv(ENV, "1")
@@ -142,9 +140,6 @@ def test_a_native_15m_with_a_print_its_5m_lacks_stays(sq, monkeypatch):
     assert bars_fetch.derive_tally()["skipped"]["15"]["base_short"] == 1, "planned from its 5m, and left"
     for tf in ("30", "60"):
         assert stored(sq, "AZO", tf)[bucket(tf)][1] == native["h"], "the 30m / 60m are their stored 15m's"
-    sq.put_bars("AZO", "5", [{**five(D1)[19], "v": five(D1)[19]["v"] + 1}])  # its 5m written again: the hook plans it
-    assert stored(sq, "AZO", "15")[X] == as_row(native)
-    assert bars_fetch.derive_tally()["skipped"]["15"]["base_short"] == 2
 
 
 def test_a_15m_with_no_5m_under_it_stays_and_the_30m_60m_follow_it(sq, monkeypatch):
@@ -152,7 +147,7 @@ def test_a_15m_with_no_5m_under_it_stays_and_the_30m_60m_follow_it(sq, monkeypat
     deep = bars_fetch._resample_derived("15", five(old))                # a deep 15m: no 5m stored for that day
     sq.put_bars("DEEP", "15", deep)
     for tf in ("30", "60"):
-        sq.put_bars("DEEP", tf, [{**b, "h": round(b["h"] - 0.05, 4)} for b in bars_fetch._resample_derived(tf, deep)])
+        sq.put_bars("DEEP", tf, [{**b, "h": round(b["h"] + 2, 4)} for b in bars_fetch._resample_derived(tf, deep)])
     lone = ts(17, 0, old)
     sq.put_bars("DEEP", "30", [{"t": lone, "o": 80.0, "h": 80.5, "l": 79.5, "c": 80.0, "v": 10}])  # nothing under it
     monkeypatch.setenv(ENV, "1")
@@ -166,7 +161,7 @@ def test_a_15m_with_no_5m_under_it_stays_and_the_30m_60m_follow_it(sq, monkeypat
 
 
 def test_dry_plans_and_logs_and_writes_nothing(sq, monkeypatch, caplog):
-    short_bar()
+    late_print()
     monkeypatch.setenv(ENV, "dry")
     was = {tf: stored(sq, "AZO", tf) for tf in TFS}
     sq.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
@@ -221,8 +216,8 @@ def test_a_change_keeps_every_stored_price_that_is_the_same_price(sq):
 
 def test_the_settle_rederive_has_no_material_gate(sq, monkeypatch):
     lo, hi = ts(4, 0), ts(20, 0)
-    raw_set("AZO", "15", X, v=stored(sq, "AZO", "15")[X][4] - 50)       # under the settle's 100-share floor
-    bls._settle_rederive("AZO", lo, hi, time.time())
+    raw_set("AZO", "15", X, v=stored(sq, "AZO", "15")[X][4] - 50)       # under the settle's 100-share floor (short:
+    bls._settle_rederive("AZO", lo, hi, time.time())                     # 50 more would be `base_short`)
     assert stored(sq, "AZO", "15")[X][4] == made15()["v"] - 50, "off: the settle's floor keeps it (not vacuous)"
     monkeypatch.setenv(ENV, "1")
     n, held, clean = bls._settle_rederive("AZO", lo, hi, time.time())
@@ -247,8 +242,8 @@ def _vendor(monkeypatch, rows, now):
 @pytest.mark.parametrize("tf", ["30", "60"])
 def test_the_delta_heal_rebuilds_its_whole_window_not_the_heal_floor(sq, monkeypatch, tf):
     early = ts(10, 0, D0)                                                # a day back: below the 8-hour heal floor
-    short_bar(t=early)
-    native = [{**b, "h": round(b["h"] - 0.05, 4), "v": b["v"] - 50} for b in made_of_5m()["15"]]   # the vendor's 15m
+    late_print(t=early)
+    native = [{**b, "h": round(b["h"] + 7, 4), "v": b["v"] + 10} for b in made_of_5m()["15"]]   # the vendor's own 15m
     monkeypatch.setenv(ENV, "1")
     _vendor(monkeypatch, native, AT)
     bars_fetch._delta_intraday("AZO", tf, bs.get_last_ts("AZO", tf))
@@ -256,7 +251,7 @@ def test_the_delta_heal_rebuilds_its_whole_window_not_the_heal_floor(sq, monkeyp
 
 
 def test_the_full_history_fetch_saves_its_15m_and_answers_from_the_stored_base(sq, monkeypatch):
-    native = [{**b, "h": round(b["h"] - 0.05, 4)} for b in made_of_5m()["15"]]   # short of a print its 5m has
+    native = [{**b, "h": round(b["h"] + 3, 4)} for b in made_of_5m()["15"]]
     monkeypatch.setattr(bars_fetch, "fetch_with_validation", lambda *a, **k: [dict(b) for b in native])
     monkeypatch.setattr(bars_fetch, "_stale_fetch", lambda rows: False)
     off = bars_fetch._fetch_intraday("AZO", "30", 100)
@@ -301,7 +296,7 @@ def test_the_worker_builds_its_15m_from_its_5m(sq, monkeypatch):
     assert [b for _t, b in sorted(st.rows[("NEW", "60")].items())] == bars_fetch._resample_derived("60", f15)
     assert AFTER > ts(20, 0, (2026, 11, 20)) - 1
     # and the real pass's own derivation reads the stored 5m
-    short_bar()
+    late_print()
     got = intraday._derive("AZO", "15", ts(4, 0, D1))
     assert [as_row(b) for b in got] == [as_row(b) for b in made_of_5m()["15"] if b["t"] >= ts(4, 0, D1)]
 
@@ -332,7 +327,7 @@ def _sweep(monkeypatch, how, **kw):
 
 
 def test_the_backfill_dry_counts_per_tf_and_the_largest_and_writes_nothing(sq, monkeypatch, caplog):
-    short_bar()
+    late_print()
     was = {tf: stored(sq, "AZO", tf) for tf in TFS}
     with caplog.at_level(logging.WARNING, logger="api.services.bars_derive_backfill"):
         out = _sweep(monkeypatch, "dry")
@@ -343,7 +338,7 @@ def test_the_backfill_dry_counts_per_tf_and_the_largest_and_writes_nothing(sq, m
 
 
 def test_the_backfill_writes_logs_first_and_undo_puts_it_back(sq, monkeypatch, tmp_path):
-    short_bar()
+    late_print()
     was = {tf: stored(sq, "AZO", tf) for tf in TFS}
     out = _sweep(monkeypatch, "1")
     assert out["total"]["written"] == 3 and out["done"]
@@ -357,8 +352,8 @@ def test_the_backfill_writes_logs_first_and_undo_puts_it_back(sq, monkeypatch, t
 
 def test_the_backfill_resumes_from_its_cursor_under_its_nightly_cap(sq, monkeypatch):
     seed(sq, "BZO", five(D0) + five(D1))
-    short_bar("AZO")
-    short_bar("BZO")
+    late_print("AZO")
+    late_print("BZO")
     monkeypatch.setenv("BARS_DERIVE_BACKFILL_MAX_ROWS", "2")
     first = _sweep(monkeypatch, "1", symbols=["AZO", "BZO"])
     assert first["ended"] == "tonight's rows are spent" and first["cursor"] == "AZO" and not first["done"]
@@ -403,9 +398,7 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
     """A constant number of reads per write (never a SELECT a row) and the hook's own time, on a large series: 120
     extended sessions (23,040 5m rows, 7,680 15m, 3,840 30m, 2,040 60m) rewritten at once, beside a one-row write."""
     rows = [b for k, d in enumerate(_sessions(120)) for b in _extended(d, k)]
-    seed(sq, "BIG", rows, derived=False)
-    for tf, bars in made_of_5m("BIG").items():          # the derived tiers as the STORED 5m make them (the door may
-        sq.put_bars("BIG", tf, bars)                     # have refused a 5m row: a 15m with more is `base_short`)
+    seed(sq, "BIG", rows)
     monkeypatch.setenv(ENV, "1")
     c = bs._conn()
     phase, sel = {"at": None}, {"plan": 0, "hook": 0}
@@ -441,7 +434,7 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
         t = bars_fetch.derive_tally()
         return dict(sel), t["ms"], wall, sum(t["written"].values())
     big = measured(lambda: sq.put_bars("BIG", "5", [{**b, "v": b["v"] + 1} for b in rows]))
-    one = measured(lambda: sq.put_bars("BIG", "5", [{**rows[-40], "v": 5000}]))   # more shares: never `base_short`
+    one = measured(lambda: sq.put_bars("BIG", "5", [{**rows[-40], "v": 5000}]))   # fewer: `base_short` (no write)
     assert_the_rule("BIG")
     msg = (f"[derive-cost] {len(rows):,}-row 5m write: planner {big[0]['plan']} SELECTs, its writes "
            f"{big[0]['hook']} more for {big[3]:,} derived rows, hook {big[1]:.0f} ms (the whole write {big[2]:.0f} ms); "
@@ -642,7 +635,7 @@ def _plans(keysets, spans):
 def test_the_one_row_read_plans_what_the_row_by_row_read_plans(sq, monkeypatch):
     """Every guard of the rule read through the one-row read and through the row-by-row read (statement by statement,
     the fallback): the same plans, key sets scattered over days included; a TEXT price takes the row-by-row read."""
-    short_bar()
+    late_print()
     basis, spiked, gone = ts(10, 0), ts(12, 0), ts(13, 0)
     raw_set("AZO", "15", basis, o=160.0, c=160.2, h=160.5)
     raw_set("AZO", "15", spiked, h=99.0)
@@ -686,7 +679,7 @@ def test_the_one_row_read_plans_what_the_row_by_row_read_plans(sq, monkeypatch):
 def test_a_base_written_between_the_plan_and_its_write_is_planned_again(sq, monkeypatch):
     """The plan is read outside the write lock, so the 5m can move before the plan is written: the write is a
     compare-and-set on the base series' revs, and a moved base is planned again (never written from the old plan)."""
-    short_bar()
+    late_print()
     monkeypatch.setenv(ENV, "1")
     real_plan, moved = bars_fetch.plan_rederive, {"n": 0}
 

@@ -189,8 +189,7 @@ def test_derive_backfill_undo_restores_the_native_15m_after_a_rebuild_from_round
     bs.put_bars("DBF", "5", [_fine(t0 - 900 + 300 * i, base=40.0 + 0.01 * i) for i in range(9)])
     rows15 = _resampled15("DBF", [t0 - 900 + 300 * i for i in range(9)])
     assert [b["t"] for b in rows15] == [t0 - 900, t0, t0 + 900]
-    # a native 15m short of shares its 5m holds (a late print its 5m never had stays since 2026-12-17: `base_short`)
-    rows15[1] = dict(rows15[1], v=rows15[1]["v"] - 500)
+    rows15[1] = dict(rows15[1], h=rows15[1]["h"] * 1.01)               # a late print its 5m never had
     bs.put_bars("DBF", "15", rows15)
     before = _held("DBF", "15")
     found, counts = dbf.plan("DBF", t0 - 3600, t0 + 3600)

@@ -1726,28 +1726,26 @@ def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, ins
 # (the base more complete than the stored bar, mostly the forming bar), 40 fill a missing bar, but 28 extended-hours ones
 # LOSE real data: LAES 15m 12-02 09:00Z volume 881,325 -> 262,524 and high 2.42 -> 2.33, TENB 15m 12-03 09:00Z 18,104 ->
 # 4,001 and low 50.8 -> 51.46, XNDU / INFQ / CRCL / USO 15m 12-03..04 09:00Z (the 04:00 ET bucket): the stored 5m base
-# lacks prints the vendor's native bar has. A rebuilt bar replaces a stored one only where the base EXPLAINS it; else
-# `base_short` (counted beside the other reasons; the stored row stays whole, and the 30m / 60m above are built from it):
-#   * its volume is under the stored bar's by more than the store's volume rounding: DERIVE_VOL_TOL_PER_MIN shares a
-#     MINUTE of the bucket. Every stored volume is truncated to whole shares at the door (`bars_sqlite._row_values`,
-#     `int(v)`) and the live tier's 5m is the sum of its minutes, each truncated so (`bars_live_store.ingest`), so a
-#     bucket its base fully explains may come up to one share a minute short: the same lines' regular-hours "losses"
-#     are exactly that (GOOGL 15m 12-16 -9 / -8 shares, CRWV 15m -8, ANT 60m 11-19 131,605,371 -> 131,605,364, VOT 60m
-#     42,386 -> 42,380), and are rebuilt;
-#   * or its high is under / its low over the stored bar's past half a tick (`same_price`): a stored extreme no base
-#     row reaches is a print the base does not have.
-# A bar the base explains (as wide, as much volume, or both within the rounding) is rebuilt as before, in every mode,
-# on every path of the rule (the hook, `rederive_span`, the backfill: `_plan_from` is the one planner).
+# lacks prints the vendor's native bar has. A rebuilt bar replaces a stored one only where the base holds the stored
+# bar's SHARES; else `base_short` (counted beside the other reasons; the stored row stays whole, and the 30m / 60m above
+# are built from it): its volume is under the stored bar's by more than the store's volume rounding,
+# DERIVE_VOL_TOL_PER_MIN shares a MINUTE of the bucket. Every stored volume is truncated to whole shares at the door
+# (`bars_sqlite._row_values`, `int(v)`) and the live tier's 5m is the sum of its minutes, each truncated so
+# (`bars_live_store.ingest`), so a bucket its base fully explains may come up to one share a minute short: the same
+# lines' regular-hours "losses" are exactly that (GOOGL 15m 12-16 -9 / -8 shares, CRWV 15m -8, ANT 60m 11-19
+# 131,605,371 -> 131,605,364, VOT 60m 42,386 -> 42,380), and are rebuilt. The volume alone catches every losing case
+# of those lines (LAES, TENB, XNDU, INFQ, CRCL, USO, SOXL, PURR, RBRK, WDC).
+# ⛔ (owner's ruling, 2026-12-17) VOLUME ONLY, NEVER THE RANGE: a stored high / low no base row reaches, with the base's
+# shares, is the bad print the rule exists to remove (ABM 60m 46.07, AAOZ 15m 39.735, AAOG 15m 0.36, the native 15m's
+# late print: the base guard's REMOVALS) and is rebuilt. #5306 first skipped a narrower range too; that blocked them.
+# Every mode, every path of the rule (the hook, `rederive_span`, the backfill: `_plan_from` is the one planner).
 DERIVE_VOL_TOL_PER_MIN = 1
 
 
 def _base_short(tf: str, made: dict, r) -> bool:
-    """The rebuilt bar `made` would LOSE prints the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
+    """The rebuilt bar `made` would LOSE shares (prints) the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
     try:
-        if int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf):
-            return True
-        h, l = float(made["h"]), float(made["l"])
-        return (h < float(r[2]) and not same_price(h, r[2])) or (l > float(r[3]) and not same_price(l, r[3]))
+        return int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf)
     except (TypeError, ValueError):
         return True                              # a value that cannot be compared: the stored row stays
 
@@ -1778,9 +1776,7 @@ def _base_short(tf: str, made: dict, r) -> bool:
 # Counted per timeframe beside the rule's other guards (the dry lines' `skipped`, the backfill's); `refused_out` gets
 # each refused row (the backfill's dry line names the largest). `bars_15m_from_5m` (the same 5m -> 15m rule over the
 # last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
-# ⛔ (2026-12-17) SINCE `_base_short` (a derive never LOSES prints, checked before this guard) a stored row is never
-# narrowed: the REMOVALS above (ABM, AAOZ, AAOG: a stored extreme no base row reaches) now stay as stored, counted
-# `base_short`, and (b)'s narrowing of a stored extreme (`thin_narrow`) is no longer reached by the rule's planner.
+# (2026-12-17) `_base_short` runs before this guard: a rebuilt bar SHORT of the stored bar's shares is never written.
 DERIVE_NEAR_S = 3600
 DERIVE_THIN_VOL = 50_000
 DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
