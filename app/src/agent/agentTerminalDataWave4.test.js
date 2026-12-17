@@ -67,7 +67,7 @@ function honest(a) {
 
 // ── earnings.season → stock.earningsSeason ─────────────────────────────────────────────────────────────────────────────
 const srow = (sym, session, mc, o = {}) => ({
-  sym, name: `${sym} Corp`, session, mc_b: mc, eps_est: 1, eps_act: null, rev_est: 100, rev_act: null, reported: false, verdict: null,
+  sym, name: `${sym} Corp`, session, mc_b: mc, eps_est: 1, eps_act: null, rev_est: 100, rev_act: null, reported: false, time_et: null, time_src: null, verdict: null,
   priced: null, past: null, past_state: 'not_held', move: null, move_state: null, isolated: true, ...o,
 })
 const SEASON_ROWS = () => ({
