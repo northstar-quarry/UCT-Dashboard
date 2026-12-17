@@ -877,6 +877,21 @@ _OWN_PANE_CLAIM = re.compile(
     r"\b(?:in|into|on)\s+(?:its|their|a|an|the)\s+(?:own|separate|new|lower|second)\s+(?:pane|panel|window|sub-?chart)\b"
     r"|\b(?:pane|panel|sub-?chart)\s+below\b|\bsub-?pane\b|\blower\s+pane\b", re.I)
 _HISTOGRAM = re.compile(r"\bhistograms?\b", re.I)
+#: ⭐⭐ (2026-12-17, the reply check's dev run: 4 of its 5 failures) THE CANDLES ARE SAID COLOURED. `barColor: true` on a
+#: marker or a line colours THAT plot bar by bar; only an output of `type: 'barcolor'` recolours the chart's candles.
+#: A reader of the code takes the first for the second. "bars" is judged only when the program draws no histogram
+#: (a histogram's bars are its own).
+_CANDLE_PAINT_WORD = r"(?:colou?red|tinted|painted|recolou?red|shaded)"
+_UNDER_THE_BAR = re.compile(r"\b(?:under|over|above|below|beneath|on|at|of|to|for|per|in|from)\s+"
+                            r"(?:(?:the|that|a|each|every|its|those)\s+)?(?:\w+\s+)?$", re.I)
+_CANDLES_COLOURED = re.compile(
+    r"\b(?P<noun>candles?|bars?)\s+(?:(?:itself|themselves|too|also|above\s+it|is|are|get|gets|being)\s+){1,3}"
+    + _CANDLE_PAINT_WORD + r"\b"
+    r"|\bwith\s+(?:the|that|those|each|its)\s+(?P<noun2>candles?|bars?)\s+(?:(?:itself|themselves|also)\s+)?"
+    + _CANDLE_PAINT_WORD + r"\b"
+    r"|\b(?:colou?rs?|tints?|paints?|recolou?rs?|shades?)\s+(?:the|that|those|each|every)\s+(?:\w+\s+)?"
+    r"(?P<noun3>candles?|bars?)\b"
+    r"|\b" + _CANDLE_PAINT_WORD + r"\s+(?P<noun4>candles?)\b", re.I)
 _SIGNAL_LINE = re.compile(r"\bsignal\s+lines?\b", re.I)
 _NUM = r"\d+(?:\.\d+)?"
 #: "levels at 30 and 70", "levels, at 30 and 70", or "the 30 and 70 levels" (two numbers or more: "2 levels" and "3
@@ -1178,6 +1193,17 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
                 and _claimed(sentence, hist.start(), hist.end())
                 and not _read_not_drawn(sentence, hist.start(), hist.end())):
             whys.append("declares no histogram output")
+        painted = _CANDLES_COLOURED.search(sentence)
+        # the statement is itself the claim (no draw verb needed: "candles are tinted"); an offer, a question, a
+        # condition or a denial just before it claims nothing
+        if (painted and "barcolor" not in types and "barcolor" not in source and not sentence.rstrip().endswith("?")
+                and not _NOT_A_CLAIM.search(sentence[max(0, painted.start() - 40):painted.start()])
+                # "the triangle under the bar is painted aqua": the bar is where the mark sits, not what is painted
+                and not (painted.group("noun") and _UNDER_THE_BAR.search(sentence[:painted.start()]))):
+            noun = next(g for g in painted.groups() if g)
+            if noun.lower().startswith("candle") or "histogram" not in types:
+                whys.append("declares no barcolor output, so it colours no candle (barColor: true colours only "
+                            "the plot that declares it)")
         signal = _SIGNAL_LINE.search(sentence)
         if (signal and pane != "price" and types.count("line") < 2 and "signal" not in name
                 and _claimed(sentence, signal.start(), signal.end())
@@ -2188,6 +2214,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"]
+            # ⭐⭐ (2026-12-17) the writer's reply is checked against the code it ships with (`script_reply.checked_reply`):
+            # one reply-only call while the turn has room; no answer leaves the reply as written. DOOR_REPLY_CHECK=off
+            elif reply and source and not held:
+                got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                 last_call_s=extra_state["last_call_s"], user_id=user_id,
+                                                 market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                                 trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                extra_state["cost"] += got["usd"]
+                extra_state["tokens"]["input"] += got["input"]
+                extra_state["tokens"]["output"] += got["output"]
+                reply = got["reply"] or reply
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
             if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before

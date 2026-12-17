@@ -267,8 +267,10 @@ DOORS: dict[str, Door] = {
     # `concierge:<user>` allowance, so it is classified WITH them; no budget moves.
     "api/services/script_reply.py": Door(
         "operator", "the reply-only call of the Pine and JavaScript script turns inside POST "
-        "/api/user-definitions/converse (script_conversation / script_js_conversation), made only when a script "
-        "BUILT with an empty reply",
+        "/api/user-definitions/converse (script_conversation / script_js_conversation): made when a script "
+        "BUILT with an empty reply (`model_reply`), or, on the JavaScript lane since 2026-12-17, to check the reply the "
+        "writer wrote against the code it ships with (`checked_reply`, kill switch DOOR_REPLY_CHECK=off); the two "
+        "never both run in one turn",
         "SHARES /converse's budget: catalyst cost_guard.may_member_spend + the member's `concierge:<user>` daily $ "
         "allowance (definition_concierge.spend_for < the caller's cap_usd), both checked before the call; ONE call "
         "per turn, only while the turn has room (definition_conversation.soft_repair_fits / schema_repair_fits); "
