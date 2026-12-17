@@ -239,3 +239,44 @@ def test_an_estimate_no_analyst_made_is_not_shown():
     assert out[0]["eps_estimate"] is None and out[0]["revenue_estimate"] == 5.2e8 and "eps_low" not in out[0]
     assert out[1]["eps_estimate"] == 0.0                          # a real $0.00 consensus stays
     assert out[2]["eps_estimate"] == 0.27
+
+
+
+def test_a_company_the_weeks_left_out_is_asked_on_its_own():
+    """ARGX, 2026-12-16: no week's answer held it; asked alone it is ARGX.BR, $7.54 on 2027-02-25."""
+    asked = []
+
+    def ask(sym, today):
+        asked.append(sym)
+        return {"earningsCalendar": [_row("ARGX.BR", "2027-02-25", eps=7.54), _row("ARGXX", "2027-01-10")]} \
+            if sym == "ARGX" else {"earningsCalendar": []}
+    store.put(ece._KIND, "HELD", {"date": "2027-02-01", "eps": 1.0}, 9e6)
+    r = ece.ask_each(["HELD", "ARGX", "NONE"], TODAY, ask=ask, sleep=lambda s: None)
+    assert asked == ["ARGX", "NONE"] and r == {"asked": 2, "kept": 1}       # a company held is not asked
+    got = ece.next_report("ARGX", TODAY)
+    assert got["eps"] == 7.54 and got["listing"] == "ARGX.BR"
+    assert ece.ask_each(["NONE"], TODAY + _td(days=3), ask=ask, sleep=lambda s: None)["asked"] == 0   # a week on
+    assert ece.ask_each(["NONE"], TODAY + _td(days=8), ask=ask, sleep=lambda s: None)["asked"] == 1
+
+
+def test_at_most_so_many_are_asked_a_night(monkeypatch):
+    monkeypatch.setattr(ece, "ASK_MAX", 2)
+    r = ece.ask_each(["A", "B", "C"], TODAY, ask=lambda s, t: {"earningsCalendar": []}, sleep=lambda s: None)
+    assert r["asked"] == 2
+
+
+
+def test_the_night_asks_each_company_showing_no_estimate(monkeypatch):
+    from api.services import earnings_press, earnings_sec, earnings_half
+    monkeypatch.setattr(earnings_sec, "refresh", lambda: {"skipped": True})
+    monkeypatch.setattr(earnings_press, "refresh", lambda *a, **k: {})
+    monkeypatch.setattr(earnings_half, "refresh", lambda *a, **k: {})
+    monkeypatch.setattr(ece, "refresh", lambda: {"skipped": True})
+    monkeypatch.setattr(ep, "_foreign_in_background", lambda: False)
+    monkeypatch.setattr(ep, "universe", lambda: ["BARE", "FULL"])
+    store.put(ei._KIND, "BARE", {"quarters": [1], "estimates": []}, 9e6)
+    store.put(ei._KIND, "FULL", {"quarters": [1], "estimates": [{"eps_estimate": 1.0}]}, 9e6)
+    seen = []
+    monkeypatch.setattr(ece, "ask_each", lambda syms: seen.extend(syms) or {"asked": 0})
+    ep._check_sources()
+    assert seen == ["BARE"]
