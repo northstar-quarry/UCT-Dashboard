@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -547,5 +547,77 @@ describe('TD a decided text is named at once', () => {
       await wait(250)
       expect(onTypedExact.mock.calls, 'NON-VACUITY: then told').toEqual([['F']])
     } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
+  })
+})
+
+// ⛔ (2026-12-17, the slow-PC typed sweeps, production too: P, T, C, G named on busy pages) AN UNDECIDED ONE-LETTER TEXT IS NEVER
+// NAMED: its layers drew it in front of the next key. Its read still goes.
+// Mutation proof (remote runs): the `typedNameable` clause removed from maybeName -> TN2 red.
+describe('TN a one-letter text is never named', () => {
+  it('TN1 the rule', () => {
+    expect(typedNameable('F')).toBe(false)
+    expect(typedNameable('FA')).toBe(true)
+    expect(typedNameable('')).toBe(false)
+    expect(typedNameable('F', true), 'a decided letter (none is today: typedDecided)').toBe(true)
+  })
+  it('TN2 the device lane reads the letter and never names it, held or not; CONTROL: two letters are named', async () => {
+    const r = rig()
+    r.tl.report(['F'], CTX())
+    expect(r.urgent.map((u) => u[0]), 'the letter is still read').toEqual(['F'])
+    await r.land('F')
+    await r.settle()
+    expect(r.publish, 'a one-letter name').not.toHaveBeenCalled()
+    r.tl.report(['FA'], CTX())
+    await r.land('FA')
+    await r.settle()
+    expect(r.publish.mock.calls, 'CONTROL').toEqual([['AAPL', 'FA']])
+  })
+})
+
+// ⭐ (2026-12-17, the slow-PC typed sweeps: the final text's device read started at its last key and landed 80-500 ms later)
+// THE NAME THE MEMBER IS MOST LIKELY STILL TYPING IS READ A KEY EARLY, INTO THE DEVICE'S CACHE ONLY, ONE READ AT A TIME.
+// Mutation proof (remote runs): the `ahead(...)` call removed from report -> TP2 red; the one-slot wait removed (every guess
+// read at once) -> TP2 red; `typedPredicted` passed to onTypedLocal removed from the hook -> TP3 red.
+describe('TP the predicted name', () => {
+  it('TP1 the rule: an exact ticker longer ones extend guesses the best of those; nothing else does', () => {
+    expect(typedPredicted('aap', ['AAP', 'AAPL', 'AAPD'])).toBe('AAPL')
+    expect(typedPredicted('goog', ['GOOG', 'GOOGL'])).toBe('GOOGL')
+    expect(typedPredicted('amz', ['AMZN']), 'the top is already the completion (read at this key)').toBe(null)
+    expect(typedPredicted('cr', ['CRM', 'CRWD']), 'no exact ticker').toBe(null)
+    expect(typedPredicted('f', ['F', 'FA']), 'one letter').toBe(null)
+    expect(typedPredicted('crwd', ['CRWD']), 'nothing longer').toBe(null)
+  })
+  it('TP2 the lane reads the guess after the top one, at every linked timeframe, one guess at a time, the newest replacing a waiting one', async () => {
+    const ahead = []
+    const gates = []
+    const r = rig({ deviceAhead: vi.fn((s, tf, o) => { ahead.push([s, tf, o]); return new Promise((res) => gates.push(res)) }) })
+    r.tl.report(['AAP', 'AAPL'], CTX({ ahead: 'AAPL', alsoTfs: ['60', 'D'] }))
+    expect(r.urgent.map((u) => u[0]), 'the top one first, on the urgent lane').toEqual(['AAP'])
+    expect(ahead, 'the guess, at this timeframe and the linked ones').toEqual([['AAPL', 'D', { showExtended: false }], ['AAPL', '60', { showExtended: false }]])
+    r.tl.report(['GOO', 'GOOG'], CTX({ ahead: 'GOOG' }))
+    r.tl.report(['GOOG', 'GOOGL'], CTX({ ahead: 'GOOGL' }))
+    expect(ahead.length, 'a second guess read while one is in the worker').toBe(2)
+    for (const g of gates.splice(0)) g(true)
+    await flush()
+    expect(ahead.slice(2), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', { showExtended: false }]])
+    r.tl.report(['MSFT'], CTX())                                   // a text with no guess empties the slot
+    r.tl.report(['MS', 'MSTR'], CTX({ ahead: 'MSTR' }))
+    r.tl.report(['MSF', 'MSFT'], CTX())
+    for (const g of gates.splice(0)) g(true)
+    await flush()
+    expect(ahead.length, 'a guess the next text did not keep was read').toBe(3)
+    expect(r.publish, 'a guess is never named').not.toHaveBeenCalled()
+  })
+  it('TP3 SymbolSearch tells the guess with the list for an exact ticker longer ones extend', async () => {
+    ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe')
+      ? { v: 't2', symbols: ['GOOG', 'GOOGL', 'GOLD', 'AAPL'], pop: [50, 60, 5, 1] } : { symbols: [] }) }))
+    const { input, onTypedLocal } = await openSearch()
+    fireEvent.change(input, { target: { value: 'goog' } })
+    await wait(20)
+    expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GOOG', 'GOOGL'], { ahead: 'GOOGL' }])
+    fireEvent.change(input, { target: { value: 'googl' } })
+    await wait(20)
+    expect(onTypedLocal.mock.calls.at(-1), 'CONTROL: nothing longer, decided: no guess').toEqual([['GOOGL'], { decided: true }])
   })
 })

@@ -615,12 +615,17 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     if (d) {
       // ⚡ (2026-12-17, the slow-PC typed sweeps: Enter's hide cost 100-160 ms, 70+ of it style, layout and paint, in the
       // frame of the switch) HIDDEN, NOT TAKEN OUT OF THE LAYOUT: the portal root (the backdrop) is its own compositing layer
-      // (SymbolSearch.module.css `.backdrop`), so `visibility: hidden` lays nothing out and repaints nothing under it, where
-      // `display: none` laid the page's root out again and repainted everything the scrim covered. Out of the accessibility
-      // tree and the pointer's way the same; the input lets the focus go here (a hidden field keeps no keys).
+      // (SymbolSearch.module.css `.backdrop`), so `opacity: 0` lays nothing out and repaints nothing under it, where
+      // `display: none` laid the page's root out again and repainted everything the scrim covered. The input lets the focus
+      // go here (a hidden field keeps no keys), and the root leaves the accessibility tree at once (`aria-hidden`).
+      // ⚡ (2026-12-17, the same sweeps: every typed switch's frame ran a chart canvas's `mouseenter`, lightweight-charts'
+      // crosshair, 6-40 ms before the paint; a click or an arrow never did) ...AND THE POINTER'S TARGET DOES NOT CHANGE IN THE
+      // FRAME OF THE SWITCH: opacity leaves the hit test as it was, where `visibility: hidden` and `pointer-events: none` put the
+      // chart under the resting pointer and the browser dispatched its enter events before the paint. The root stays in the
+      // pointer's way until the teardown after the paint (a press there in that gap closes the search, closing already).
       const root = d.parentElement.style
-      root.visibility = 'hidden'
-      root.pointerEvents = 'none'
+      root.opacity = '0'
+      try { d.parentElement.setAttribute('aria-hidden', 'true') } catch { /* a hint for readers only */ }
       d.removeAttribute('role')
       d.removeAttribute('aria-modal')
       try { if (inputRef.current && document.activeElement === inputRef.current) inputRef.current.blur() } catch { /* nothing focused */ }

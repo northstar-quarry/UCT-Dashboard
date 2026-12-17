@@ -76,6 +76,7 @@ import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
+import { deviceSource } from '../deviceStore/source'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -2316,6 +2317,27 @@ export function createPrefetch(o = {}) {
   }
 
   /**
+   * ⭐ (2026-12-17, the slow-PC typed sweeps: a typed ticker's device read started at its LAST key and landed 80-500 ms later,
+   * so about half the names reached the hidden layers after Enter) THE NAME THE MEMBER IS MOST LIKELY STILL TYPING, READ A KEY
+   * EARLY INTO THE DEVICE CLIENT'S RECENTLY-READ CACHE ONLY: one worker read on its BACKGROUND lane (behind every urgent read
+   * of a chart on screen or a key press), no registry entry, no hydrate, no subscriber told, nothing painted or named. When
+   * the member then types that name, the key's own urgent look (deviceWarm: hydrateMem / refreshDevice peek the same cache)
+   * finds the copy in the keystroke's task instead of a worker round trip behind the page's work. A wrong guess costs one
+   * background read and one cached copy (the client's LRU, SYNC_CACHE_TTL_MS). Resolves true when a copy is held.
+   * (Never a key the device does not serve, a window at a date, or with the store off or killed.) `o.deviceSource`: tests.
+   */
+  function deviceAhead(sym, tf, { showExtended } = {}) {
+    const key = keyFor(sym, tf, { showExtended })
+    const p = key ? parseKey(key) : null
+    const dtf = p && !p.window ? deviceTfOf(p.cacheTf, key) : null
+    if (dtf == null || deviceStoreKillSeen()) return Promise.resolve(false)
+    let src = null
+    try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
+    if (!src) return Promise.resolve(false)
+    try { return Promise.resolve(src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
+  }
+
+  /**
    * ⭐⭐ (2026-12-14, the live pre-market sweep 08:05-08:30 ET: 81 of 89 typed switches over 60 ms, p50 221) THE SWITCH'S
    * TAIL, ASKED AHEAD. While a session runs, a saved / device / lake copy the push stream has not fed is behind the clock
    * (`_behindClock`: GLD's saved copy ended 06:25 at an 08:11 switch), so the prepare at Enter asks its `since=` tail and
@@ -4204,7 +4226,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4266,6 +4288,8 @@ export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sy
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
+/** (2026-12-17) the typed text's predicted name, read into the device client's cache only (createPrefetch `deviceAhead`) */
+export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
