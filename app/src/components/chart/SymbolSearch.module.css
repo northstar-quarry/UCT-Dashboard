@@ -168,6 +168,9 @@
   gap: 1px;
   scrollbar-width: thin;
   scrollbar-color: var(--menu-border, #2c2c30) transparent;
+  /* ⚡ (2026-12-16, the slow-PC rig: a typed key's rows re-laid and re-painted with the page) a keystroke's new rows are laid out
+     and painted inside the list's own box (it already scrolls and clips: nothing it draws reaches outside it) */
+  contain: layout paint;
 }
 .resultList::-webkit-scrollbar { width: 8px; }
 .resultList::-webkit-scrollbar-track { background: transparent; }
