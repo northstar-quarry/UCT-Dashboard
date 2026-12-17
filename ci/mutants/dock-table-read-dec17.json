@@ -46,6 +46,24 @@
       "to": "|Checked on)/",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
       "expectRed": "after a long reply it is still in view"
+    },
+    {
+      "id": "TR-6",
+      "mutant": "a count line that says a signal has not fired is dropped too",
+      "file": "app/src/components/chart/builder/studio/dockText.js",
+      "from": "|| /has not fired|the table reads/.test(sentence)) continue",
+      "to": ") continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "kept when it says a signal has not fired"
+    },
+    {
+      "id": "TR-7",
+      "mutant": "the dock shows the count line as it came",
+      "file": "app/src/components/chart/builder/studio/dockText.js",
+      "from": "t = { ...t, said: withoutCountLine(t.said).replace(",
+      "to": "t = { ...t, said: (t.said).replace(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
+      "expectRed": "the dock shows the reply without it"
     }
   ]
 }
