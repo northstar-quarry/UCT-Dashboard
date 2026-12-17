@@ -33,10 +33,11 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 try:
-    from . import factors, identity, pack, piece
+    from . import bucketing, factors, identity, pack, piece
     from .build import BuildError, _json_bytes, _write_atomic
 except ImportError:  # script mode
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bucketing  # type: ignore[no-redef]
     import factors  # type: ignore[no-redef]
     import identity  # type: ignore[no-redef]
     import pack  # type: ignore[no-redef]
@@ -70,8 +71,9 @@ def collect_packs(roots: Iterable[Path]) -> Dict[tuple, Path]:
 
 def _read_pack(job) -> tuple:
     """One pack's index entries, oldest-first as its trailer lists them: (series, period, [(sym, entry)]).
-    With `check`, every piece's header is read and must agree with the trailer. Runs in a pool worker
-    too, so it raises only BuildError."""
+    With `check`, every piece's header is read and must agree with the trailer, and every bar must lie inside
+    the session bars-api serves (bucketing.SESSION_RULE: a piece holding one is refused, never published).
+    Runs in a pool worker too, so it raises only BuildError."""
     (series, period), path, check = job
     entries = []
     with pack.PackReader(path) as r:
@@ -87,6 +89,16 @@ def _read_pack(job) -> tuple:
                     raise BuildError(f"{path}: {sym}: {exc}") from exc
                 if (h["symbol"], h["series"], h["period"], h["bars"], h["first"], h["last"], h["crc"]) !=                         (sym, series, period, bars, first, last, crc):
                     raise BuildError(f"{path}: {sym}: the trailer and the piece header disagree")
+                # ⛔ (2026-12-17) A BAR OUTSIDE THE SESSION IS NEVER PUBLISHED: a date window read from the lake must
+                # hold exactly the bars the origin serves, or the chart's ingest drops them and the window repaints.
+                try:
+                    t = piece.decode_piece(blob)["t"]
+                except piece.PieceError as exc:
+                    raise BuildError(f"{path}: {sym}: {exc}") from exc
+                out = ~bucketing.inside_session(t)
+                if out.any():
+                    raise BuildError(f"{path}: {sym}: {int(out.sum())} bars outside the extended session (first at "
+                                     f"{int(t[out][0])}); fold their days in again (build.py) before publishing")
             entries.append((sym, {"bars": bars, "bytes": length, "crc": crc, "first": first, "last": last, "off": off}))
     return series, period, entries
 

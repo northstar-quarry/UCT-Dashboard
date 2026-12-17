@@ -110,6 +110,34 @@ CALENDAR_THROUGH_YYYYMMDD = 20281231
 DayLike = Union[int, str, date]
 
 
+#: ⭐ THE SESSION THE LAKE KEEPS (2026-12-17): exactly the one bars-api stores and serves for a US stock,
+#: ``api/services/extended_session.py`` (``inside``): a bar whose start lies in its ET date's EXTENDED session,
+#: [04:00, regular close + 4 h) -- 04:00-20:00, or 04:00-17:00 on a 13:00 early-close day. The vendor's day file
+#: carries the overnight session too from 2026-12-07 (the previous evening from 20:00 and the file's own
+#: 00:00-03:59); the server keeps none of it, and a lake that kept the 00:00-03:59 half handed a date window
+#: rows the chart then dropped at ingest (``app/src/data/barStore/extendedSession.js``), so the window came up
+#: short and repainted when the origin answered. Pinned minute for minute against ``extended_session.inside``
+#: by ``tests/test_history_lake_bucketing.py``. The lake has no holiday list: its days are the vendor's day
+#: files, which exist only for trading days.
+SESSION_OPEN_MIN = 4 * 60
+SESSION_AFTER_CLOSE_MIN = 4 * 60
+#: Recorded with every day the build ledger holds (``build.py``): a day folded under another rule is folded
+#: again when it is asked for, and ``daily.days_to_fold`` asks for it.
+SESSION_RULE = "ext-0400-close+4h"
+#: The first vendor day file that carries the overnight session (#5307): ~30,000 rows a day outside the session.
+#: An older file holds at most a stray print outside it (this PC's 60e packs: 22 hourly bars on 22 days of 2025,
+#: 36 on 28 days of 2026 before 12-07, one per symbol, e.g. an SPY print at 20:00), so the rule's automatic refold starts
+#: here: going further back would rewrite and re-send every pack for those. Any pack a later run rewrites loses its
+#: strays anyway (build.py), and `daily.py --refold` takes them out of older packs on request.
+OVERNIGHT_FILES_FROM = "2026-12-07"
+
+
+def folded_under_another_rule(day: str, entry: Optional[dict]) -> bool:
+    """A day the build ledger holds (`entry`) that may still hold bars outside the session: one from
+    OVERNIGHT_FILES_FROM on, folded under another rule (or before rules were recorded)."""
+    return bool(entry) and day >= OVERNIGHT_FILES_FROM and entry.get("session") != SESSION_RULE
+
+
 def to_ymd(day: DayLike) -> int:
     """``20261113`` from ``20261113`` / ``'2026-11-13'`` / ``date(2026, 11, 13)``."""
     if isinstance(day, datetime):
@@ -189,6 +217,51 @@ def et_minute_of_day(ts_s, day: DayLike) -> np.ndarray:
     """ET wall-clock minute-of-day of each instant of ET calendar date ``day``."""
     ts = np.asarray(ts_s, dtype=np.int64)
     return _minute_of_day(ts // 60 * 60, day_context(to_ymd(day)))
+
+
+@lru_cache(maxsize=1)
+def _offset_table() -> tuple:
+    """(instants, offsets): the ET UTC offset in effect from each instant on, 1990..2045 (before the first
+    instant the first offset holds). Every US change falls on a whole hour, found by bisecting hours."""
+    def hour_off(h: int) -> int:
+        return _offset_at(h * 3600)
+    h = int(datetime(1990, 1, 1, tzinfo=ET).timestamp()) // 3600
+    end = int(datetime(2045, 1, 1, tzinfo=ET).timestamp()) // 3600
+    inst, offs = [-(2 ** 62)], [hour_off(h)]
+    while h < end:
+        n = h + 24
+        if hour_off(n) != offs[-1]:
+            lo, hi = h, n                                   # offset at lo is the old one, at hi the new one
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if hour_off(mid) == offs[-1]:
+                    lo = mid
+                else:
+                    hi = mid
+            inst.append(hi * 3600)
+            offs.append(hour_off(hi))
+        h = n
+    return np.array(inst, dtype=np.int64), np.array(offs, dtype=np.int64)
+
+
+@lru_cache(maxsize=1)
+def _early_close_epoch_days() -> np.ndarray:
+    return np.array(sorted((date(y // 10000, y // 100 % 100, y % 100) - date(1970, 1, 1)).days
+                           for y in EARLY_CLOSE_YYYYMMDD), dtype=np.int64)
+
+
+def inside_session(ts_s) -> np.ndarray:
+    """One bool per bar start time (epoch seconds, any ET dates, any order): does it lie inside its ET date's
+    extended session, [SESSION_OPEN_MIN, close + SESSION_AFTER_CLOSE_MIN)? See SESSION_RULE."""
+    ts = np.asarray(ts_s, dtype=np.int64)
+    if ts.size == 0:
+        return np.zeros(ts.shape, dtype=bool)
+    inst, offs = _offset_table()
+    wall = ts + offs[np.searchsorted(inst, ts, side="right") - 1]      # ET wall clock, as if UTC
+    day = wall // 86400
+    mod = (wall - day * 86400) // 60
+    close = np.where(np.isin(day, _early_close_epoch_days()), EARLY_CLOSE_MIN, RTH_CLOSE_MIN)
+    return (mod >= SESSION_OPEN_MIN) & (mod < close + SESSION_AFTER_CLOSE_MIN)
 
 
 def _wall_to_ts(mins: np.ndarray, ctx: DayContext) -> np.ndarray:

@@ -81,7 +81,7 @@ from __future__ import annotations
 import json
 import re
 import zlib
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 
 import brotli
 import numpy as np
@@ -641,7 +641,8 @@ def merge_bars(old: Optional[Dict[str, np.ndarray]], new: Dict[str, np.ndarray])
 def merge_piece(existing: Optional[bytes], new_bars: Dict, *, symbol: Optional[str] = None,
                 series: Optional[str] = None, period: Optional[str] = None,
                 price_scale: int = WORK_SCALE, vol_scale: int = WORK_SCALE,
-                quality: int = DEFAULT_QUALITY) -> bytes:
+                quality: int = DEFAULT_QUALITY,
+                keep: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> bytes:
     """Fold ``new_bars`` into an existing piece (or make a new one when
     ``existing`` is None) and return the new piece bytes.
 
@@ -650,13 +651,15 @@ def merge_piece(existing: Optional[bytes], new_bars: Dict, *, symbol: Optional[s
     unique (its last occurrence of a time wins). ``symbol/series/period`` are
     required when ``existing`` is None and, when both are given, must match the
     existing header. Merging bars a piece already holds reproduces it byte for
-    byte (at the same Brotli quality).
+    byte (at the same Brotli quality). ``keep`` (optional): bar times -> a bool
+    mask; the merged bars it answers False for are left out (the builder's
+    session rule, bucketing.inside_session).
     """
     new = _normalise(new_bars, price_scale, vol_scale)
     if existing is None:
         if symbol is None or series is None or period is None:
             raise PieceError("symbol, series and period are required to start a new piece")
-        merged = merge_bars(None, new)
+        merged = _kept(merge_bars(None, new), keep)
         return encode_piece(symbol, series, period, merged, price_scale=price_scale,
                             vol_scale=vol_scale, quality=quality)
     old = decode_piece(existing)
@@ -668,6 +671,13 @@ def merge_piece(existing: Optional[bytes], new_bars: Dict, *, symbol: Optional[s
     vscale = max(hdr["vscale"], vol_scale)
     old_cols = _rescale({k: old[k] for k in COLUMNS}, hdr["pscale"], hdr["vscale"], pscale, vscale)
     new_cols = _rescale(new, price_scale, vol_scale, pscale, vscale)
-    merged = merge_bars(old_cols, new_cols)
+    merged = _kept(merge_bars(old_cols, new_cols), keep)
     return encode_piece(hdr["symbol"], hdr["series"], hdr["period"], merged,
                         price_scale=pscale, vol_scale=vscale, quality=quality)
+
+
+def _kept(cols: Dict[str, np.ndarray], keep) -> Dict[str, np.ndarray]:
+    if keep is None or cols["t"].size == 0:
+        return cols
+    m = np.asarray(keep(cols["t"]), dtype=bool)
+    return cols if m.all() else {k: v[m] for k, v in cols.items()}
