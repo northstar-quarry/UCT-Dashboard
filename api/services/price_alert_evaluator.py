@@ -42,6 +42,8 @@ _logger = logging.getLogger(__name__)
 
 FLAG = "PRICE_ALERT_EVALUATOR_ENABLED"
 BATCH_SIZE = 50
+#: Tickers in one vendor request.
+FETCH_CHUNK = 200
 MAX_SYMBOLS_PER_CYCLE = 200
 MAX_CYCLE_SEC = 20.0
 HEARTBEAT_SEC = 900.0
@@ -131,8 +133,11 @@ def default_fetch_prices(symbols: list[str]) -> dict:
     extended-hours volume warm for this thread.
     """
     from api.routers import live_prices as lp
-    from api.services import breadth_symbols
+    from api.services import breadth_symbols, ratio_symbol
 
+    # a ratio (QQQ/SPY) has no price of its own: its legs are asked, and its row is composed from theirs
+    asked = symbols
+    symbols = ratio_symbol.expand(asked)
     out: dict = {}
     missing: list[str] = []
     # (2026-12-12) UCT's own breadth values are computed here (`breadth_tip`, every 2 s in the session) and read as the
@@ -153,8 +158,34 @@ def default_fetch_prices(symbols: list[str]) -> dict:
         else:
             missing.append(tk)
     if missing:
-        out.update(_fetch(missing)[0])
-    return out
+        for i in range(0, len(missing), FETCH_CHUNK):     # (a batch of ratios may expand past one vendor request)
+            out.update(_fetch(missing[i:i + FETCH_CHUNK])[0])
+    if symbols == list(asked):
+        return out
+    rows = {s: out[s] for s in asked if s in out}
+    for s in asked:
+        row = ratio_row(s, out)
+        if row:
+            rows[s] = row
+    return rows
+
+
+def ratio_row(sym: str, rows: dict) -> dict | None:
+    """A ratio's price row from its legs' rows, or None (not a ratio, or a leg has no price). Closed or stale as soon as one
+    leg is. ⛔ A leg at 0.0 is an empty row, never a price."""
+    from api.services import ratio_symbol
+    ratio = ratio_symbol.parse(sym)
+    if not ratio:
+        return None
+    legs = [rows.get(x) for x in ratio.legs]
+    if not all(isinstance(r, dict) and (r.get("breadth") or (r.get("price") or 0) > 0) for r in legs):
+        return None
+    price = ratio.value({x: r.get("price") for x, r in zip(ratio.legs, legs)})
+    if price is None:
+        return None
+    from api.services.watchlist_alert_service import prev_close_of
+    return {"price": price, "prev_close": ratio.value({x: prev_close_of(r) for x, r in zip(ratio.legs, legs)}), "ratio": True,
+            "market_closed": any(r.get("market_closed") for r in legs), "stale": any(r.get("stale") for r in legs)}
 
 
 def _fetch(tickers: list[str]) -> tuple[dict, list]:
@@ -279,11 +310,11 @@ def run_cycle(fetch_prices, now: float) -> dict:
                     continue
                 if isinstance(info, dict) and info.get("stale"):
                     continue  # a breadth value of an earlier session, read during this one
-                own = isinstance(info, dict) and info.get("breadth")
+                own = isinstance(info, dict) and (info.get("breadth") or info.get("ratio"))
                 # An empty row reads 0.0, which would fire every "below" alert at $0.00.
                 try:
                     if not own and not float(price) > 0:
-                        continue  # (a breadth series may really be 0 or negative)
+                        continue  # (a breadth series, or a spread such as QQQ-SPY, may really be 0 or negative)
                 except (TypeError, ValueError):
                     continue
                 prices[sym] = price

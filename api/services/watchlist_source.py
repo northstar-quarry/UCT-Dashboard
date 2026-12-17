@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from api.services import ratio_symbol
+
 _log = logging.getLogger("watchlist_source")
 
 
@@ -44,7 +46,7 @@ def _watchlist_syms(user_id, account_id):
                     syms.append(it["sym"])
     finally:
         conn.close()
-    return syms
+    return ratio_symbol.expand(syms)   # (a ratio: its symbols)
 
 
 def _flagged_syms(user_id, account_id):
@@ -57,7 +59,7 @@ def _flagged_syms(user_id, account_id):
         return []
     conn = get_connection()
     try:
-        return [it["sym"] for it in (wls._get_items(conn, flagged["id"]) or []) if it.get("sym")]
+        return ratio_symbol.expand(it["sym"] for it in (wls._get_items(conn, flagged["id"]) or []) if it.get("sym"))
     finally:
         conn.close()
 

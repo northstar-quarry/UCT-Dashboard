@@ -223,6 +223,14 @@ def _get_user_email(user_id: str) -> str | None:
         conn.close()
 
 
+def price_text(sym: str, v: float) -> str:
+    """`$412.05`; a ratio has no currency and moves in its fourth decimal (`0.9312`)."""
+    from api.services import ratio_symbol
+    if ratio_symbol.is_ratio(sym):
+        return f"{v:.4f}" if abs(v) < 100 else f"{v:.2f}"
+    return f"${v:.2f}"
+
+
 def prev_close_of(info) -> float | None:
     """The close of the session before, off one price row: a stock's `prev_close`, a breadth value less its change."""
     if not isinstance(info, dict):
@@ -346,8 +354,8 @@ def check_alerts_against_prices(price_data: dict,
 
 
 def _earlier_line(alert: dict, price: float, level: float) -> str:
-    return (f"{alert['sym']} was already {'above' if alert['direction'] == 'above' else 'below'} your ${level:.2f} level "
-            f"at the last close (now ${price:.2f})")
+    return (f"{alert['sym']} was already {'above' if alert['direction'] == 'above' else 'below'} your {price_text(alert['sym'], level)} level "
+            f"at the last close (now {price_text(alert['sym'], price)})")
 
 
 def _deliver_earlier(user_id: str, items: list, now_sec: float, via_s7: bool) -> dict | None:
@@ -553,7 +561,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
     sym = alert["sym"]
     direction = alert["direction"]
     target = alert["target_price"]
-    msg = f"{sym} {'crossed above' if direction == 'above' else 'dropped below'} ${target:.2f} (now ${current_price:.2f})"
+    msg = f"{sym} {'crossed above' if direction == 'above' else 'dropped below'} {price_text(sym, target)} (now {price_text(sym, current_price)})"
 
     channels: dict[str, str] = {}
     errors: dict[str, str] = {}
@@ -569,7 +577,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
     try:
         add_alert(
             "price_alert",
-            f"Alert: {sym} ${current_price:.2f}",
+            f"Alert: {sym} {price_text(sym, current_price)}",
             msg,
             severity="warning",
             data={
@@ -611,10 +619,10 @@ def _deliver_alert(alert: dict, current_price: float, *,
                 <h2 style="color:#c9a84c;font-size:16px;margin:0 0 16px;">Price Alert Triggered</h2>
                 <p style="color:#e8e0d0;font-size:14px;margin:0 0 8px;">
                     <strong>{sym}</strong> {'crossed above' if direction == 'above' else 'dropped below'}
-                    <strong>${target:.2f}</strong>
+                    <strong>{price_text(sym, target)}</strong>
                 </p>
                 <p style="color:#e8e0d0;font-size:14px;margin:0 0 16px;">
-                    Current price: <strong>${current_price:.2f}</strong>
+                    Current price: <strong>{price_text(sym, current_price)}</strong>
                 </p>
                 <p style="color:#6b6a60;font-size:12px;margin:0;">
                     This alert has been deactivated. Set a new one in your Watchlists.
@@ -624,7 +632,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
             # call site threw it away. Resend unconfigured, a 10s timeout and a
             # 429 all return False there and all read as a sent email here — the
             # production failure mode is a False RETURN, not a raise.
-            ok = send_email(email, f"UCT Alert: {sym} hit ${target:.2f}", html)
+            ok = send_email(email, f"UCT Alert: {sym} hit {price_text(sym, target)}", html)
             channels[CHANNEL_EMAIL] = CHANNEL_OK if ok else CHANNEL_FAILED
             if not ok:
                 errors[CHANNEL_EMAIL] = "send_email reported failure (see email log)"
@@ -657,7 +665,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
     # 4. Web Push (BRK-04, dark) — last, off-thread, never raises.
     if channels_allowed is not None and "push" not in channels_allowed:
         return _delivery_report(True, channels, errors)
-    _push_channel(alert["user_id"], f"Alert: {sym} ${current_price:.2f}", msg,
+    _push_channel(alert["user_id"], f"Alert: {sym} {price_text(sym, current_price)}", msg,
                   f"/research/{sym.upper()}", tag=f"price-{alert.get('id')}")
     return _delivery_report(True, channels, errors)
 

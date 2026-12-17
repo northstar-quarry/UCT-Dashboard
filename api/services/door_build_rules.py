@@ -625,6 +625,21 @@ JS_HANDOFF_RULE = (
     "line left unshifted.")
 ONLY_IN["formula"] += (FORMULA_HANDOFF_RULE,)   # (2026-12-11) 1,200 set A class #9
 ONLY_IN["js"] = ONLY_IN.get("js", ()) + (JS_HANDOFF_RULE,)
+#: ⭐⭐ (2026-12-17, dev asks K008, K010 and K030, every grading of two waves) what a follow-up leaves behind. "make the
+#: number of swings a setting" over a setting labelled `Lines per side` was answered "it already is one" and the label the
+#: member did not recognise stayed; "only show the changes of character" left an indicator still named "BOS and CHoCH"
+#: with the removed output hidden inside it. Gated: it rides only with an ask that words a setting or a removal.
+EDIT_LEAVES_RULE = (
+    "WHAT AN EDIT LEAVES BEHIND. (1) Asked for a setting the program ALREADY has under another label (\"make the number "
+    "of swings a setting\" over a setting labelled Lines per side): rename that setting's label to the member's own "
+    "words in the program, and say it was already adjustable and what it is called now; never answer only that it "
+    "exists. (2) When the member removes a part (\"only show the changes of character\"), delete that part's outputs, "
+    "settings and code (never leave it hidden), and rename the indicator when its name still names the removed part.")
+ONLY_IN["js"] += (EDIT_LEAVES_RULE,)
+#: its trigger reads the member's words and the working program, so it is phrases a program does not hold
+_EDIT_LEAVES_WORDS = (r"\ba setting\b|\bas (a |an )?(setting|option)s?\b|\b(adjustable|configurable|editable)\b|"
+                      r"\blet me (pick|choose|set|change)\b|\b(only|just) (show|keep|draw|plot)\b|"
+                      r"\b(remove|drop|hide|delete|get rid of|take out|lose) (the|those|that|all|both)\b")
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #10 "named definitions built as proxies", 20 FAIL items) the statistic
 #: kind of proxy: relative_strength-015 a nightly screener beta for "rolling beta over an editable window",
@@ -727,6 +742,7 @@ JS_GATES = (
     (OUTCOME_AFTER_EVENT_RULE, r"after|follow|hit.?rate|win|outcome|forward|next \d+|later|subsequent"),
     (RETURNS_RULE, r"return|volatil|correlat|z.?score|distribution|beta|sharpe|deviation"),
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
+    (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
 ) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
                                       STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
   + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))

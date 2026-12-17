@@ -54,7 +54,7 @@ def _user_symbols() -> set[str]:
     try:
         import contextlib
 
-        from api.services import auth_db
+        from api.services import auth_db, ratio_symbol
         # X24 (2026-08-26): this said `auth_db.get_conn()`, which has never
         # existed (`get_connection` is the only public door), so the
         # AttributeError fell into the `except` below and this warmer never
@@ -68,7 +68,7 @@ def _user_symbols() -> set[str]:
                 try:
                     for (s,) in c.execute(f"SELECT DISTINCT {col} FROM {table}"):
                         if s:
-                            syms.add(s.upper().strip())
+                            syms.update(ratio_symbol.expand([s.upper().strip()]))   # (a ratio: its symbols)
                 except Exception:
                     continue
             try:

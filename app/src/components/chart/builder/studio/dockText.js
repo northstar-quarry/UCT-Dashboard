@@ -50,7 +50,58 @@ export function doorNotes(t, reply = '') {
  *   in the order the dock draws them: `text`, `more` (the rest of a long reply, folded under it: `foldReply.js`), `notIncluded`, `notes`, `steps` (buttons), and `meaning` on the card below;
  *   `choices` are a question's answers, which the dock draws as buttons over the box
  */
-export function dockText(t, { current = false, words = '' } = {}) {
+/** ⭐⭐ (2026-12-17) UCT's own line about a results table, with the numbers the chart's table reads (`engine/tableReads.js`).
+ *  The door names the rows ("the table gives Trades, Win rate and Profit factor, counted over all the history the chart has
+ *  loaded"): it cannot know their values on the member's chart. Where the chart has drawn the table and every named row
+ *  is in it, the line says them. ⛔ Every row or none: a list with one number missing reads as a table with a blank. */
+const TABLE_GIVES = /On the chart: the table gives (.+?), counted over all the history the chart has loaded\./
+export function withTableRead(text, rows) {
+  if (typeof text !== 'string' || !Array.isArray(rows) || rows.length < 2) return text
+  return text.replace(TABLE_GIVES, (whole, listed) => {
+    const value = new Map(rows.map(([a, b]) => [String(a).toLowerCase(), String(b)]))
+    const head = listed.split(', ')
+    const tail = head.pop()
+    // the last two names are joined by "and", and a name may hold an "and" of its own
+    let names = null
+    for (let at = tail.indexOf(' and '); at >= 0 && !names; at = tail.indexOf(' and ', at + 1)) {
+      const pair = [tail.slice(0, at), tail.slice(at + 5)]
+      if (pair.every((n) => value.has(n.toLowerCase()))) names = [...head, ...pair]
+    }
+    if (!names && value.has(tail.toLowerCase())) names = [...head, tail]
+    if (!names || !names.every((n) => value.has(n.toLowerCase()) && value.get(n.toLowerCase()))) return whole
+    const reads = names.map((n) => `${n} ${value.get(n.toLowerCase())}`)
+    const said = reads.length > 1 ? `${reads.slice(0, -1).join(', ')} and ${reads[reads.length - 1]}` : reads[0]
+    return `On the chart: the table reads ${said}, counted over all the history the chart has loaded.`
+  })
+}
+
+/** ⭐⭐ (2026-12-17) UCT's COUNT LINE IS NOT SHOWN ("On the last 1499 daily bars, ending 3 Dec, `Entry` fired 27 times, most
+ *  recently 31 Aug; ..."). With the winning fold in place it was the dev graders' commonest remaining note on a reply
+ *  (15 of 28): code-style names, a window that ends before the member's chart does, a count that sits beside a results
+ *  table counting something else, after the closing question. The chart shows the marks themselves.
+ *  ⛔ KEPT where it tells the member something the chart does not show at first sight: that a signal has NOT fired, or
+ *  that they must scroll back to see it; and its other sentences (the table line, a blank cell) are not touched. */
+const COUNT_LINE = /On the last \d[\d,]* [a-z0-9-]+(?: [a-z0-9-]+)? bars,/g
+export function withoutCountLine(text) {
+  if (typeof text !== 'string' || !text.includes('On the last ')) return text
+  let out = text
+  for (let m = COUNT_LINE.exec(text); m; m = COUNT_LINE.exec(text)) {
+    const rest = text.slice(m.index)
+    const end = rest.search(/\.(?=\s|$)/)
+    const sentence = end < 0 ? rest : rest.slice(0, end + 1)
+    if (!/\bfired (?:once|\d[\d,]* times)\b/.test(sentence) || /has not fired|the table reads/.test(sentence)) continue
+    // where every one of them is further back than the chart first shows, the member is told WHERE the newest is, in a
+    // trader's words: no window, no count, no code-style name
+    const back = /scroll back/.test(sentence) ? [...sentence.matchAll(/(?:`([^`]+)`|\bit) fired (?:once, on|\d[\d,]* times, most recently) ([^;.]+)/g)] : []
+    const said = back.length ? `${back.map((x, i) => `${i ? 'the' : 'The'} newest ${x[1] || 'signal'} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
+    out = out.replace(sentence, said)
+  }
+  return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()
+}
+
+export function dockText(t, { current = false, words = '', tableRows = null } = {}) {
+  // ...and a name in code-style backticks is a name: the dock sets no code, so the marks themselves were shown
+  if (t && typeof t.said === 'string') t = { ...t, said: withoutCountLine(t.said).replace(/`([^`\n]{1,60})`/g, '$1') }
   const out = { meaning: '', text: [], more: '', notIncluded: [], notes: [], steps: [], choices: [], tone: null }
   if (!t) return out
   if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
@@ -67,7 +118,7 @@ export function dockText(t, { current = false, words = '' } = {}) {
     const head = (t.lines || [])[0] || ''
     const line = head === NOT_RUN_HEADLINE && uctRanIt(t) ? '' : plainText(head)
     const f = foldReply(lead, 0, words)
-    return { ...out, text: f.text ? [f.text] : [], more: f.more, notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
+    return { ...out, text: f.text ? [withTableRead(f.text, tableRows)] : [], more: withTableRead(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {
     const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
@@ -78,9 +129,9 @@ export function dockText(t, { current = false, words = '' } = {}) {
     const { lead, doesNot } = splitDoesNot(said)
     const { meaning, rest } = saidParts(said)
     const f = current ? foldReply(rest, meaning.length, words) : foldReply(lead, 0, words)
-    const shown = f.text
+    const shown = withTableRead(f.text, tableRows)
     const own = lead || plainText((t.lines || [])[0] || 'Updated your indicator.')
-    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: f.more, notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
+    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: withTableRead(f.more, tableRows), notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
   }
   // undo, offer settled, saved, flip, opened: the pipeline's own short lines
   return { ...out, text: plainLines(t.lines).slice(0, 3) }

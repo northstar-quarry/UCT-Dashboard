@@ -149,6 +149,7 @@ import { createObjectLayer } from './chart/engine/objectLayer'
 import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
+import { tablePaneBinding } from './chart/engine/objectTablePane.js'
 import { makeRoomForLabels } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
@@ -245,6 +246,7 @@ import { priceStackChips, legendRows } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
+import { studiesCollapsedOf, withStudiesCollapsed } from './chart/legend/studiesCollapsed'
 // ⭐ UCT RS design round (2026-11-08) — a pane's corner table (`meta.paneTable`).
 import PaneRanksTable from './chart/pane/PaneRanksTable'
 import { paneTableFits, paneTableOwners } from './chart/engine/paneTable'
@@ -2062,6 +2064,8 @@ import { withPrimaryProduct } from './chart/engine/primaryProduct'
 // ⭐ ECONOMIC PRIMARY CHART (`ECON:<SYMBOL>`) + economic overlays (`econ:`). Every
 // stock-only path below asks `_econId` once; a stock chart never enters an econ branch.
 import { isEconomicId } from './chart/engine/econMark'
+import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
+import useRatioPrimary, { recentPeak } from './chart/useRatioPrimary'
 import useEconomicPrimary, { economicPrimaryTf, primaryObservationAt } from './chart/engine/useEconomicPrimary'
 import useEconomicSources from './chart/engine/useEconomicSources'
 import { withPrimaryEconomic, stripPrimaryEconomic, keepOnEconomicPrimary } from './chart/engine/economicPrimary'
@@ -2167,7 +2171,7 @@ armSymbolResourceWarm(() => [registerSymbolWarmer, afterFirstChartPaint])
 // ONE spelling of each per-symbol marker key: the chart's own `useSWR` asks under it and
 // the rows ahead are asked for under it. The fetchers are module-level for the same
 // reason: the answer a warm lands is the answer the chart's own fetch would have produced.
-const markersKeyOf = (s) => `/api/chart/markers/${encodeURIComponent(s)}?days=36500`
+const markersKeyOf = (s) => isRatioSymbol(s) ? null : `/api/chart/markers/${encodeURIComponent(s)}?days=36500`
 const newsKeyOf = (s) => `/api/chart-news/${encodeURIComponent(s)}?days=60`
 const deskKeyOf = (s) => `/api/education/tickers/${encodeURIComponent(s)}/mentions`
 // A warm takes a BACKGROUND bars slot: it never queues a chart a member is looking at.
@@ -4202,7 +4206,8 @@ function metaLandedListener({ metaStore, factsRef, inputsRef, nowRef, drawRef, f
 // re-renders this component only.
 // ⛔ Each read keeps the exact key, fetcher and options the body used: the rest gate (`restedReaders.js`,
 // `useRestedSWR`), the per-instance switch-abort fetcher for the markers, the dedupe windows.
-function ChartMetaFeed({ store, sym, live, nextEarningsHint, hintChannel }) {
+function ChartMetaFeed({ store, sym, live: mounted, nextEarningsHint, hintChannel }) {
+  const live = mounted && !isRatioSymbol(sym)   // (a ratio is no company: no meta, listing day, earnings or news)
   const cfg = useSyncExternalStore(store.subscribeConfig, store.getConfig, store.getConfig)
   const channel = hintChannel || NO_CHANNEL
   const channelHint = useSyncExternalStore(channel.subscribe, channel.get, channel.get)
@@ -4616,24 +4621,31 @@ function StockChartBody({
   const _econId = isEconomicId(sym)
   const resolvedTf = _econId ? economicPrimaryTf(tf || prefs.default_chart_tf) : (tf || prefs.default_chart_tf || 'D')
   const econPrimary = useEconomicPrimary(_econId ? sym : null, resolvedTf)
-  const barsOverride = _econId ? econPrimary.bars : barsOverrideProp
+  // ⭐ A RATIO (`QQQ/SPY`) is not an instrument either: its candles are its legs' candles combined (`useRatioPrimary`,
+  // called once the session and the date window are known, below `_storeDevPaintRef`). Same seam, every timeframe, LIVE:
+  // its forming candle enters through the store's developing-bar paint. No quote, session candle or stock feed of its own.
+  // ⛔ never in study mode: its `sym` is an ITEM id, whose hyphens read as a subtraction
+  const _ratioId = !studyMode && isRatioSymbol(sym)
+  // (a ratio trades nothing: its volume bars are its FIRST symbol's, and say whose)
+  const volumeName = _ratioId ? `Volume ${parseRatio(sym).legs[0]}` : 'Volume'
+  const _hostBars = _econId ? econPrimary.bars : barsOverrideProp
   // Study mode (T1): one switch, read by every sym-keyed side fetch below.
   const _study = !!studyMode
   const showDrawingTools = _study ? false : showDrawingToolsProp
-  const barsOverridePending = _econId ? (!econPrimary.bars && econPrimary.pending) : barsOverridePendingProp
-  const liveUpdates = liveUpdatesProp && !_econId
+  const _hostBarsPending = _econId ? (!econPrimary.bars && econPrimary.pending) : barsOverridePendingProp
+  const liveUpdates = liveUpdatesProp && !_econId && !_ratioId
   // ⭐ (2026-12-06, production BTCUSD) A CURRENCY PAIR'S CANDLE MOVES WITH ITS STORE. A pair has no stock tick feed
   // (`liveUpdates` false: ChartPane / CurrencyPairPanel), but its server folds the live price into the forming bar and
   // the store's developing channel carries it. Gated on `liveUpdates` alone, that channel was never painted: the pair's
   // 1m candle moved only when a new minute's row landed, and its day candle stood at the price the chart opened with.
-  const _storeLive = liveUpdates || !!roundTheClock
+  const _storeLive = liveUpdates || !!roundTheClock || (_ratioId && liveUpdatesProp)
   const backgroundWarm = backgroundWarmProp && !_econId
   const deepWarm = deepWarmProp && !_econId
-  const disablePatterns = disablePatternsProp || _econId
+  const disablePatterns = disablePatternsProp || _econId || _ratioId
   // The HOST's format (an economic series, an integer-only page). The member's "Price decimals" joins it below,
   // once `cs` exists — a host format wins (it states what the numbers ARE), else the member's, else none (auto).
   const hostPriceFormat = (_econId && econPrimary.priceFormat) ? econPrimary.priceFormat : priceFormatProp
-  const sessionView = _econId ? null : sessionViewProp
+  const sessionView = (_econId || _ratioId) ? null : sessionViewProp
   // The row each host time sits on (D rows are 'YYYY-MM-DD'; W/M bucket keys too).
   const _econRowIndex = useMemo(() => {
     const m = new Map()
@@ -4781,14 +4793,18 @@ function StockChartBody({
   // after `displayBars`); null until bars arrive and always null for a stock. The member's setting still decides for
   // a coin worth a dollar or more; under a dollar it can ask for MORE decimals than the price needs, never fewer.
   const [_pairDecimals, _setPairDecimals] = useState(null)
-  const _priceDecimals = (!roundTheClock || _pairDecimals == null) ? _memberDecimals
-    : _memberDecimals == null ? (_pairDecimals > 2 ? _pairDecimals : null)
-      : (_pairDecimals > 4 ? Math.max(_memberDecimals, _pairDecimals) : _memberDecimals)
+  // A RATIO reads its own the same way (QQQ/SPY near 0.93 moves in its fourth decimal); the member's setting adds
+  // decimals to it and never takes them away.
+  const _ownDecimals = roundTheClock || _ratioId
+  const _priceDecimals = (!_ownDecimals || _pairDecimals == null) ? _memberDecimals
+    : (_ratioId && _memberDecimals != null) ? Math.max(_memberDecimals, _pairDecimals)
+      : _memberDecimals == null ? (_pairDecimals > 2 ? _pairDecimals : null)
+        : (_pairDecimals > 4 ? Math.max(_memberDecimals, _pairDecimals) : _memberDecimals)
   const memberPriceFormat = useMemo(() => (_priceDecimals == null ? null : priceFormatForDecimals(_priceDecimals)), [_priceDecimals])
   const priceFormat = hostPriceFormat || memberPriceFormat
   // The decimals the chart's own TEXT writes a pair's prices with (legend O/H/L/C, averages, change, measure): the
   // scale's, never fewer than cents. A stock's text stays at cents, as before.
-  const legendDigits = (roundTheClock && priceFormat?.type === 'price' && priceFormat.precision > 2) ? priceFormat.precision : 2
+  const legendDigits = (_ownDecimals && priceFormat?.type === 'price' && priceFormat.precision > 2) ? priceFormat.precision : 2
   const legendDigitsRef = useRef(legendDigits)
   legendDigitsRef.current = legendDigits
   // Read by the series-creation block, whose callback does not list priceFormat as a dependency.
@@ -6028,7 +6044,7 @@ function StockChartBody({
   useWatermarkAnchorMigration({ chartReady, watermarkAdjusting, watermarkX, watermarkAnchor, onWatermarkAnchor, wmCtrlRef })
   // Load the company logo when the watermark's "Logo" field is on (default off).
   // Same-origin PNG proxy (/api/ticker-logo) → drawing it can't taint the canvas.
-  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && cs.watermark.lines?.logo === true && !_econId
+  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && cs.watermark.lines?.logo === true && !_econId && !_ratioId
   // ⭐ (metadata islands, 2026-11-20) THE IMAGE GOES STRAIGHT TO THE PRIMITIVE. It was `useState`, so each logo
   // landing (and each reset) re-ran this whole chart's render for one badge; the primitive is all that draws it.
   useEffect(() => {
@@ -7071,6 +7087,14 @@ function StockChartBody({
   // The `+N` fold, expanded in place. False on every mount on purpose: a strip
   // that reopens itself is a strip the user closed for nothing.
   const [chipsExpanded, setChipsExpanded] = useState(false)
+  // ⭐ Owner 12-17 — the member's own fold of the indicator rows, a stored per-chart setting.
+  // Opening or closing it changes the legend's height without changing its rows, so the height
+  // the responsive collapse remembers is dropped, exactly as a row-count change drops it.
+  const studiesCollapsed = studiesCollapsedOf(cs)
+  useEffect(() => {
+    lastFullBottomRef.current = 0
+    setCompactLegend(false)
+  }, [studiesCollapsed])
   // Read by the rAF sampler (a `[]`-deps loop): the collapse is never decided on an expanded stack.
   const chipsExpandedRef = useRef(false)
   chipsExpandedRef.current = chipsExpanded
@@ -9695,7 +9719,7 @@ function StockChartBody({
   // pass backgroundWarm=false → keep viewport-first, the herd guard) and to D/W/M (intraday
   // full depth is 20-32k bars — too heavy for a first paint; intraday keeps viewport-first).
   // Override / pinned / replay charts already fetch full (_pinnedFull) or don't fetch at all.
-  const _deepFirstPaint = backgroundWarm && !barsOverridePending
+  const _deepFirstPaint = backgroundWarm && !_hostBarsPending
     && (resolvedTf === 'D' || resolvedTf === 'W' || resolvedTf === 'M')
   // ⭐⭐ (2026-11-19, the strategy-only daily window) a DAILY chart holding a strategy fetches its full daily history
   // wherever it sits (`strategyWindow.js::strategyNeedsFullDailyHistory`): its run starts at the listing. Every other
@@ -9972,12 +9996,16 @@ function StockChartBody({
   // bars (`@to=`) and by the neighbour frames (review of #2947, H2)
   const _anchorViewWindow = useMemo(() => (anchorWidth > 0 && anchorDate && !replayCutoff ? viewWindowOfDate(anchorDate, resolvedTf) : null),
     [anchorWidth, anchorDate, replayCutoff, resolvedTf])
+  const ratioPrimary = useRatioPrimary(_ratioId ? sym : null, resolvedTf, {
+    showExtended, replayCutoff, viewWindow: _anchorViewWindow, warm: backgroundWarm, devRef: _storeDevRef, devPaintRef: _storeDevPaintRef })
+  const barsOverride = _ratioId ? ratioPrimary.bars : _hostBars
+  const barsOverridePending = _ratioId ? ratioPrimary.pending : _hostBarsPending
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
-    bars, data, error, retry: retryBars, isValidating, compareData, idbReadyForRef, idbBarsRef,
+    bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn, _loadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
+    _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
@@ -10001,6 +10029,15 @@ function StockChartBody({
     _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled, _persistHistorySoon,
     barsSwrOnErrorRetry, fetcher, _storeDevRef, _storeDevPaintRef,
   })
+  // A ratio's answer, failure, retry and older windows are its legs' (the hook above speaks the bars route's shapes).
+  const data = _ratioId ? ratioPrimary.data : _srcData
+  const error = _ratioId ? ratioPrimary.error : _srcError
+  const retryBars = _ratioId ? ratioPrimary.retry : _srcRetry
+  const _histPrependOn = _ratioId ? (isIntraday && !replayCutoff) : _srcPrependOn
+  const _loadOlder = _ratioId ? ratioPrimary.loadOlder : _srcLoadOlder
+  if (_ratioId) _storeDevRef.current = ratioPrimary.devNow()
+  // (a ratio's rows are ordinary contiguous candles: drawn through the render window like any symbol's, never "whole")
+  const _pinnedOverride = _hasOverride && !_ratioId
   __heavy.put('bars', bars)
   __heavy.put('data', data)
   // ⭐⭐ RS RATING L11 PR 2 — the chart's own forming flag, for the other-symbol live tail (declared above)
@@ -11428,11 +11465,13 @@ function StockChartBody({
   // A closure that names it puts the whole array in this render's shared closure context, and a callback memoized
   // at an earlier render then keeps that symbol's candles alive after a switch (`StockChart.closureChains.test`
   // went red on exactly that: "AAA: legacy bars").
-  const _pairNewestClose = (roundTheClock && displayBars?.length) ? Number(displayBars[displayBars.length - 1]?.c) : NaN
+  // (a ratio: the largest of its recent closes, so a spread crossing zero does not ask for ten decimals)
+  const _pairNewestClose = !displayBars?.length ? NaN : _ratioId ? recentPeak(displayBars)
+    : roundTheClock ? Number(displayBars[displayBars.length - 1]?.c) : NaN
   useEffect(() => {
-    if (!roundTheClock || !(_pairNewestClose > 0)) return
+    if (!(_pairNewestClose > 0)) return
     _setPairDecimals((was) => steadyPriceDecimals(_pairNewestClose, was))
-  }, [roundTheClock, _pairNewestClose])
+  }, [_pairNewestClose])
   barCountRef.current = displayBars?.length || 0
   heldNewestTRef.current = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   // ⭐⭐ (e91) the trading sessions the displayed bars span (0 for a daily chart's ISO dates), read by the held-sessions
@@ -12945,7 +12984,7 @@ function StockChartBody({
         _pw.key = _pwKey
         _pw.rows = plotWindowRows(_span, _left)
       }
-      const _whole = _plotWindowFullKey === _pwKey || _pinnedFull || _overlayActive || _hasOverride
+      const _whole = _plotWindowFullKey === _pwKey || _pinnedFull || _overlayActive || _pinnedOverride
         || plotWindowDisabled()
       _plotStart = _whole ? 0 : plotWindowStart(__heavy.committed.filteredBars.length, _pw.rows)
       if (_plotStart > 0 && __heavy.committed.filteredBars[_plotStart]) _plotFrom = adjustTime(__heavy.committed.filteredBars[_plotStart].t)
@@ -12958,7 +12997,7 @@ function StockChartBody({
       // near its start extends it in place, so `_plotWindowFullKey` (the lines going whole) does not turn it off.
       // Decided here for every pass; applied to the chart once per decision (`applyRenderWindow`), right here when
       // the chart exists, else right after this pass creates it (the page's first chart).
-      const _rwWhole = _pinnedFull || _overlayActive || _hasOverride
+      const _rwWhole = _pinnedFull || _overlayActive || _pinnedOverride
       const _rwSig = `${_pwKey}|${_rwWhole ? 'whole' : 'win'}`
       if (!_pw.rw || _pw.rw.sig !== _rwSig) {
         let _span = 0
@@ -13954,6 +13993,7 @@ function StockChartBody({
       sessionOwnsDailyRef, sessionViewRef, showExtendedRef, candleSeriesRef, volumeSeriesRef, prevBarsRef,
       colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
     }, _paintStoreDev)
+    if (_ratioId && !BARSTORE) _paintStoreDev(true)   // (the legacy writers know nothing of a ratio's forming candle)
     if (_appendFollow) applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
 
     // ── THE INDICATOR ENGINE (Phase B) — what it owns, decided here ───────────
@@ -15175,6 +15215,7 @@ function StockChartBody({
           layer = createObjectLayer({
           onClear: scaleWatch.stop,
           instanceId: inst && inst.instanceId,
+          defId: inst && inst.defId,          // (2026-12-17) `engine/tableReads.js`: what its results table reads, for the reply
           container: chart.chartElement ? chart.chartElement() : null,
           // ⭐⭐ THE CHROME THIS HOST FLOATS OVER ITS OWN CHART, so a table
           // anchored to a TOP corner lands where a member can see it. The
@@ -15244,7 +15285,8 @@ function StockChartBody({
               mineShown = mine.map((b) => b.series).filter((s) => s.options?.()?.visible !== false)
               const anchor = mine.length ? null : engineRef.current?.binder?.drawingAnchorOf?.(inst && inst.instanceId)
               if (anchor) mine.push({ instanceId: inst.instanceId, series: anchor })
-              const shown = mine.find((b) => b.series.options?.()?.visible !== false) || mine[0]
+              // ⭐⭐ (2026-12-17) an indicator in several panes puts its tables on the price chart (`objectTablePane.js`)
+              const shown = tablePaneBinding(mine, series.getPane?.())
               mainPane = rectOf(series.getPane?.())
               pane = rectOf(shown?.series?.getPane?.()) || mainPane
               maps = drawingMaps(mine, series, rectOf)
@@ -19349,10 +19391,10 @@ function StockChartBody({
         // the product spells out. Owner: *"VOLUME MEANS VOLUME."* Three
         // characters is not a layout constraint on a desktop pane legend, and
         // the Indicators list has always said `Volume` beside it.
-        label: 'Volume',
+        label: volumeName,
         // ⛔ NAMED "Volume", NOT "Vol". This is what a screen reader and the
         // tooltip get; an unnamed trigger announces a button called " options".
-        controlLabel: 'Volume',
+        controlLabel: volumeName,
         // ⭐ What the count IS (owner 2026-11-25, "keep the full volume with the note"): static tooltip text.
         note: VOLUME_SOURCE_NOTE,
         value: volHidden ? '' : formatVolume(crosshairData.volume),
@@ -19469,7 +19511,7 @@ function StockChartBody({
     // Volume's row and opens Volume's menu — so the grouping `orderPaneRows`
     // already does by id is exactly right for it, with nothing special-cased.
     return orderPaneRows(cs, VOLUME_PANE, rows, (r) => r.rowId)
-  }), [cs, chipPaneHost, chipHandlers, legendRowHandlers, openVolumeMenu, handleRowMenu])
+  }), [cs, chipPaneHost, chipHandlers, legendRowHandlers, openVolumeMenu, handleRowMenu, volumeName])
   /** ⚰️ `legBaseVol` STOOD HERE — one memoised `{color}` shared by the six hand
    *  written spans the volume strip used to emit. The strip renders `LegendRow`s
    *  now (one component, one ink rule, the same `baseColor` prop every other row
@@ -22699,6 +22741,10 @@ function StockChartBody({
                 {data?.dated && _atDate && (
                   <button type="button" className="btn btn-secondary btn-sm" style={{ display: 'block', margin: '8px auto 0' }} onClick={() => onAnchorRelease()}>Latest</button>
                 )}</span>
+            ) : data?.reason === 'ratio_leg' ? (
+              <span data-testid="chart-ratio-leg">There is no chart data for {data.missing} on this timeframe, so {sym} can&apos;t be drawn.</span>
+            ) : data?.reason === 'ratio_overlap' ? (
+              <span data-testid="chart-ratio-overlap">These symbols never traded at the same time on this timeframe.</span>
             ) : data?.reason === 'delisted' ? (
               <span data-testid="chart-delisted-intraday">
                 {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
@@ -23344,9 +23390,22 @@ function StockChartBody({
           ...priceChips.map((c) => ({ kind: 'chip', c, id: c.instanceId })),
           ...(studyVolLast ? [{ kind: 'vol', id: 'volume' }] : []),
         ], (it) => it.id)
-        const studyItems = studyVolLast
+        const studyAll = studyVolLast
           ? [...studyRows.filter((it) => it.kind !== 'vol'), ...studyRows.filter((it) => it.kind === 'vol')]
           : studyRows
+        // ⭐ Owner 12-17 — THE ARROW BEFORE THE DATE folds every indicator row away and brings it
+        // back. Only where the member can press it: in 'hold' mode the legend shows while the chart
+        // is held, and a read-only mount writes no settings, so both always print the rows.
+        const studyFoldable = !!legendRowHandlers && legendMode === 'always' && studyAll.length > 0
+        const studyItems = studyFoldable && studiesCollapsed ? EMPTY_CHIPS : studyAll
+        const studyToggleLabel = studiesCollapsed
+          ? `Show indicators (${studyAll.length})` : 'Hide indicators'
+        const studyToggle = studyFoldable ? (
+          <button type="button" className={styles.studyToggle} data-study-toggle=""
+            aria-expanded={!studiesCollapsed} aria-label={studyToggleLabel} title={studyToggleLabel}
+            onClick={() => handleUpdateChartSettings(withStudiesCollapsed(cs, !studiesCollapsed))}
+          ><UIcon gold={false} name={studiesCollapsed ? 'chevronRight' : 'chevronDown'} size={11} strokeWidth={2.2} /></button>
+        ) : null
         const studyTotal = studyItems.length
         // ⭐⭐ THE FOLD IS GEOMETRIC, NOT A CONSTANT. `studyRowBudget` is how many
         // rows fit between the stack's own top and the PRICE PANE'S bottom, in
@@ -23437,6 +23496,7 @@ function StockChartBody({
                 return (
                   <>
                     <div className={styles.barInfo} data-testid="econ-bar-info">
+                      {studyToggle}
                       {barShows('date') && (
                         <span className={styles.barDate}>{formatBarInfoDate(crosshairData.time)}</span>
                       )}
@@ -23476,6 +23536,7 @@ function StockChartBody({
                 )
               })() : (
               <div className={styles.barInfo}>
+                {studyToggle}
                 {barShows('date') && (
                   <span className={styles.barDate}>{formatBarInfoDate(crosshairData.time)}</span>
                 )}
@@ -23609,6 +23670,7 @@ function StockChartBody({
                            indicator row. */
                         label="Volume"
                         controlLabel="Volume"
+                        {...(_ratioId ? { label: volumeName, controlLabel: volumeName } : null)}   // (a ratio says whose volume)
                         note={VOLUME_SOURCE_NOTE}
                         color={opaqueColor(cs.volume?.upColor)}
                         value={volHidden ? '' : formatVolume(crosshairData.volume)}
@@ -23696,8 +23758,8 @@ function StockChartBody({
           {volLegendRowVisible && (legendRowHandlers ? (
             <LegendRow
               rowId="volume"
-              label="V"
-              controlLabel="Volume"
+              label={_ratioId ? volumeName : 'V'}
+              controlLabel={volumeName}
               note={VOLUME_SOURCE_NOTE}
               value={volHidden ? '' : formatVolume(crosshairData.volume)}
               baseColor={legendColor || undefined}

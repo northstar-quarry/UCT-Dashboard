@@ -154,6 +154,7 @@ def _build_tier2(tier1_set: set[str]) -> list[str]:
 
     # Watchlist items from DB
     try:
+        from api.services import ratio_symbol
         from api.services.auth_db import get_connection
         conn = get_connection()
         rows = conn.execute("SELECT DISTINCT sym FROM watchlist_items").fetchall()
@@ -161,7 +162,8 @@ def _build_tier2(tier1_set: set[str]) -> list[str]:
         for r in rows:
             # ⛔ never seed an economic series (`ECON:*`) -- api.routers.bars.is_econ_symbol
             if r[0] and not str(r[0]).strip().upper().startswith("ECON:"):
-                _add(r[0])
+                for leg in ratio_symbol.expand([str(r[0]).strip().upper()]):   # (a ratio: its symbols' bars)
+                    _add(leg)
     except Exception:
         pass
 

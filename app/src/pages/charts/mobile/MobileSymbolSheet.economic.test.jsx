@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The phone symbol sheet's Economic category — parity with the desktop dropdown,
-// DARK BY CONSTRUCTION (catalogue 404/401/403 -> the five chips, no econ row).
+// DARK BY CONSTRUCTION (catalogue 404/401/403 -> the CHIPS, no econ row).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import MobileSymbolSheet from './MobileSymbolSheet'
@@ -34,12 +34,12 @@ const chipNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
 beforeEach(() => { cleanup(); _resetEconomicForTests(); try { localStorage.clear() } catch { /* */ } })
 
 describe.each([404, 401, 403])('catalogue %i', (status) => {
-  it('five chips, no type=all_economic', async () => {
+  it('CHIPS, no type=all_economic', async () => {
     stub(status)
     render(<MobileSymbolSheet open onClose={() => {}} onPick={() => {}} economic />)
     await waitFor(() => expect(urls.some((u) => u.startsWith('/api/econ/catalog'))).toBe(true))
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
-    expect(chipNames()).toEqual(['All', 'Stocks', 'ETFs', 'Indices', 'Breadth'])
+    expect(chipNames()).toEqual(['All', 'Stocks', 'ETFs', 'Indices', 'Breadth', 'Ratios'])
     fireEvent.change(screen.getByLabelText('Search symbol'), { target: { value: 'CPI' } })
     await waitFor(() => expect(urls.some((u) => u.startsWith('/api/ticker-search'))).toBe(true))
     expect(urls.filter((u) => u.startsWith('/api/ticker-search')).every((u) => !u.includes('economic'))).toBe(true)

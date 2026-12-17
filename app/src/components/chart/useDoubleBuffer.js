@@ -46,6 +46,8 @@ import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
+import { ratioBarsNowFor } from './ratioSource'
+import { isRatioSymbol } from '../../lib/ratioSymbol'
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
  *  path (useBarSnapshotBars): the base snapshot's rows (`adapter.legacyBars`, memoised per snapshot); for a CUSTOM
@@ -54,6 +56,8 @@ import { habitualTfs } from './tfHabit'
  *  Never creates a registry entry. */
 export function barsNowFor(report) {
   if (!report || !report.sym || !_storeOn()) return null
+  // (a ratio: its symbols' rows combined, the very series its chart draws: ./ratioSource)
+  if (isRatioSymbol(report.sym)) return ratioBarsNowFor(report.sym, report.tf, { showExtended: !!report.ext, replayCutoff: report.cutoff || null, windowTo: reportWindow(report)?.to ?? null })
   // (owner, 2026-11-27) under the cutoff the chart drew at: an intraday replay reads its own window (chartKeyFor)
   // (owner, 2026-11-27) and under the date box's anchor (`date|width`): an intraday chart's window at that date
   const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })

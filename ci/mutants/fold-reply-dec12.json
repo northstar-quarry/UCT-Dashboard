@@ -6,7 +6,7 @@
    "id": "FR-1",
    "mutant": "what is folded is lost",
    "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": "more: f.more, notIncluded: doesNot, notes: t.kind === 'script'",
+   "from": "more: withTableRead(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script'",
    "to": "more: '', notIncluded: doesNot, notes: t.kind === 'script'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
    "expectRed": "every build kind folds it"
@@ -33,8 +33,8 @@
    "id": "FR-4",
    "mutant": "a mark's meaning is folded before an assumption",
    "file": "app/src/components/chart/builder/studio/foldReply.js",
-   "from": "[(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN]",
-   "to": "[(s) => MUST_KNOW.test(s), SHOWN]",
+   "from": "[(s) => DRAWN.test(s), WITH_MEANING], [(s) => DECIDES.test(s), DECIDES_ROOM], ",
+   "to": "[(s) => DECIDES.test(s), DECIDES_ROOM], ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
    "expectRed": "what is drawn"
   },
@@ -46,6 +46,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
    "expectRed": "a limit stays open"
+  },
+  {
+   "id": "FR-6",
+   "mutant": "what decides the result is folded away again (2026-12-16)",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "[(s) => DECIDES.test(s), DECIDES_ROOM], [(s) => MUST_KNOW.test(s), SHOWN]",
+   "to": "[(s) => MUST_KNOW.test(s), SHOWN]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
+   "expectRed": "This is a simulation with no commissions or slippage"
   }
  ]
 }

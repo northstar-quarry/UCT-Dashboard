@@ -5,6 +5,8 @@ import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
 import FixedFigures, { SizerText } from './FixedFigures'
 import { rememberedShape, stickyShape } from './fixedFiguresShape'
+import { isRatioSymbol } from '../../../lib/ratioSymbol'
+import { priceDecimalsFor } from '../../../lib/priceDecimals'
 import { sessionState } from '../../../lib/marketClock/marketClock'
 
 /**
@@ -37,7 +39,7 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
   const upColor = upOverride || (chartsTheme === 'sunrise' ? '#0a5c22' : '#1ae51a')
   const downColor = downOverride || (chartsTheme === 'sunrise' ? '#7d1620' : '#ff3b47')
   const { prices: rtHdr } = useRealtimePrices(sym ? [sym] : [])
-  const barHdr = useRealtimeBarPrices(sym ? [sym] : [])
+  const barHdr = useRealtimeBarPrices(sym && !isRatioSymbol(sym) ? [sym] : [])   // (a ratio: its quote carries its legs' prints)
   const q = rtHdr[sym] || {}
   const extSession = q.ext_session || null   // 'pre_market' | 'post_market' | null
   const isPre = extSession === 'pre_market'
@@ -86,6 +88,7 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
     }
   }
 
+  const digits = isRatioSymbol(sym) ? priceDecimalsFor(q.price) : 2   // (QQQ/SPY near 0.93 moves in its fourth decimal)
   const hasReg = regAbs != null && regPct != null
   const hasExt = extAbs != null && extPct != null
   const regUp = (regPct ?? 0) >= 0
@@ -123,7 +126,7 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
     <span className={styles.chartDayGainWrap}>
       {hasReg ? (
         <span className={styles.chartDayGain} data-day-gain={regUp ? 'up' : 'down'} style={{ color: regUp ? upColor : downColor }}>
-          <FixedFigures sizer={regSizer}>{regText(regAbs.toFixed(2), regPct.toFixed(2), regUp)}</FixedFigures>
+          <FixedFigures sizer={regSizer}>{regText(regAbs.toFixed(digits), regPct.toFixed(2), regUp)}</FixedFigures>
         </span>
       ) : (
         <span className={styles.chartDayGain} data-day-gain-pending="" aria-hidden="true">
@@ -134,7 +137,7 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
         <span className={styles.chartDayGainExt} data-day-gain={extUp ? 'up' : 'down'} style={{ color: extUp ? upColor : downColor }}>
           <span className={styles.chartDayGainExtLabel}>{extLabel}</span>
           <FixedFigures sizer={extSizer}>
-            {extUp ? '+' : ''}{extAbs.toFixed(2)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
+            {extUp ? '+' : ''}{extAbs.toFixed(digits)} ({extUp ? '+' : ''}{extPct.toFixed(2)}%)
           </FixedFigures>
         </span>
       )}

@@ -234,7 +234,7 @@ import SourceField from './SourceField'
 // VITE_INDICATOR_TEMPLATES_ENABLED=1; see IndicatorTemplatesBar.jsx).
 import IndicatorTemplatesBar from './IndicatorTemplatesBar'
 import { applyInstanceStylePreset, presetOutputsOf, PRESET_MENU } from './instanceStylePreset'
-import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
+import { availableStyles, resolvePlotStyle, PLOT_STYLE_CHOICES, plotStyleChoiceLabel, resolveSignColors, plotLineStyleOverride, plotLineStyleEditable,
   plotLineWidthOverride, plotLineWidthEditable, plotOpacityOverride, plotOpacityEditable, PLOT_OPACITY_CHOICES,
   plotMarkerEditable, MARKER_SHAPE_CHOICES, MARKER_POSITION_CHOICES,
   plotPrecisionOverride, plotHiddenByMember, plotColorOverride, PLOT_PRECISION_CHOICES,
@@ -3510,7 +3510,7 @@ export default function ChartSettingsIndicators({
               }}
             >
               {PLOT_STYLE_CHOICES.filter((c) => choices.includes(c.value)).map((c) => (
-                <option key={c.value} value={c.value}>{c.label}</option>
+                <option key={c.value} value={c.value}>{plotStyleChoiceLabel(c, plot)}</option>
               ))}
             </select>
           </span>

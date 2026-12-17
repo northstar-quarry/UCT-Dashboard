@@ -57,6 +57,20 @@ export const PLOT_STYLES = Object.freeze([
  *  Bars cannot drift into being allowed in different places. */
 export const OHLC_PLOT_STYLES = Object.freeze(['candles', 'bars'])
 
+/** ⭐⭐ (2026-12-17, dev asks L007 and L027) THE STYLE LIST NAMES WHAT IS DRAWN. An output drawn as triangles or arrows
+ *  read "Dots" in its Style box: the choice that keeps a marker output as it is was named for the one shape it is not.
+ *  The words for a style choice on this plot: the plot's own marker shape for `dots` on a marker output that is not a
+ *  circle, else the choice's own label. */
+const MARKER_SHAPE_WORDS = Object.freeze({ square: 'Squares', arrowUp: 'Arrows', arrowDown: 'Arrows', triangleUp: 'Triangles',
+  triangleDown: 'Triangles', diamond: 'Diamonds', cross: 'Crosses', xcross: 'Crosses', flag: 'Flags', labelUp: 'Labels',
+  labelDown: 'Labels' })
+export function plotStyleChoiceLabel(choice, plot) {
+  if (!choice) return ''
+  const shape = plot && plot.style === 'markers' && plot.marker ? plot.marker.shape : null
+  if (choice.value === 'dots' && typeof shape === 'string' && MARKER_SHAPE_WORDS[shape]) return MARKER_SHAPE_WORDS[shape]
+  return choice.label
+}
+
 /** Does this user style draw an OHLC bar (candle or bar) rather than a column? */
 export function isOhlcPlotStyle(style) {
   return OHLC_PLOT_STYLES.includes(style)

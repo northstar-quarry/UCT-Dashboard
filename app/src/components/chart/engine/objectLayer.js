@@ -27,6 +27,7 @@ import { splitOverlay } from './objectPriceMap.js'
 import { AUTO_POSITION, BESIDE, cornerFor } from './objectTableCorner.js'
 import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
+import { publishTableRead } from './tableReads.js'
 import { registerTableLayer, restackTables, TABLE_STACK_GAP } from './objectTableStack'
 
 const noop = () => {}
@@ -360,6 +361,7 @@ export function createObjectLayer(host) {
       // A layer that stopped updating but left its last table there reads as
       // "the indicator is still on", the ghost-state defect `clear()` exists for.
       tableStats = renderTables(tableRoot, tables, doc)
+      publishTableRead(host.defId, tables)      // (2026-12-17) what the results table reads here, for the reply
       if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
       lastFit = null
       restackTables(container)
@@ -419,6 +421,7 @@ export function createObjectLayer(host) {
       if (frame) { cancel(frame); frame = 0 }
       state = null
       tables = []
+      publishTableRead(host.defId, [])
       lastSig = ''
       tableStats = { tables: 0, cells: 0, skipped: 0 }
       // ⛔ AND THE NOTICE GOES WITH IT. A disclosure about scaling that outlived

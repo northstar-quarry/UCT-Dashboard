@@ -1,5 +1,7 @@
 import useSWR from 'swr'
 import { useMemo } from 'react'
+import { expandRatioTickers, isRatioSymbol } from '../lib/ratioSymbol'
+import { ratioQuote } from '../lib/ratioQuote'
 
 // THE SORT VECTOR: whole-list quotes, slowly.
 //
@@ -70,7 +72,7 @@ async function fetchAll(tickers) {
 export default function useBulkQuotes(tickers, enabled) {
   const key = useMemo(() => {
     if (!enabled) return null
-    const uniq = [...new Set((tickers || []).filter(Boolean))].sort()
+    const uniq = [...new Set(expandRatioTickers((tickers || []).filter(Boolean)))].sort()   // a ratio: its legs
     return uniq.length ? ['bulk-quotes', uniq.join(',')] : null
   }, [tickers, enabled])
 
@@ -82,7 +84,13 @@ export default function useBulkQuotes(tickers, enabled) {
     keepPreviousData: true,
   })
 
-  return data || EMPTY
+  return useMemo(() => {
+    const ratios = data && tickers ? tickers.filter(isRatioSymbol) : []
+    if (!ratios.length) return data || EMPTY
+    const out = { ...data }
+    for (const t of ratios) { const q = ratioQuote(t, (leg) => data[leg]); if (q) out[t] = q }
+    return out
+  }, [data, tickers])
 }
 
 const EMPTY = Object.freeze({})

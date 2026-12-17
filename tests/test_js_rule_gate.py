@@ -47,6 +47,9 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     ("a table of the win rate after each signal", "MARKS_AND_STATS_RULE"),
     ("draw supply and demand zones", "ZONE_BASE_RULE"),
     ("// standard error bands\nconst k = 2", "STANDARD_ERROR_RULE"),          # an edit: the program names it
+    ("make the number of swings a setting", "EDIT_LEAVES_RULE"),              # (2026-12-17) K010, K030
+    ("only show the changes of character", "EDIT_LEAVES_RULE"),               # K008
+    ("let me pick the colours", "EDIT_LEAVES_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
@@ -251,3 +254,15 @@ def test_a_ranked_table_over_symbols_brings_its_worked_example(ask):
 ])
 def test_a_rank_of_one_series_is_not_a_ranked_table(ask):
     assert "rank" not in js.gated_tools(ask)
+
+
+# ⭐⭐ (2026-12-17) the edit rule's trigger is phrases a working program does not hold: the gate reads the program too
+@pytest.mark.parametrize("named", [
+    "plot a 20 ema",
+    "indicator({ inputs: { len: { type: 'int', default: 20, label: 'Length' } }, outputs: { a: { type: 'line', hidden: true } },\n"
+    "  compute(bar) { const settings = bar.input; return { a: bar.ta.ema('close', settings.len) } } })",
+    "show me RSI with a signal line",
+])
+def test_the_edit_rule_does_not_ride_with_an_ask_that_words_no_setting_or_removal(monkeypatch, named):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert rules.EDIT_LEAVES_RULE not in "".join(b["text"] for b in js.system_blocks(named))

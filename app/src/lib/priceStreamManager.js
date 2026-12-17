@@ -37,6 +37,7 @@ import {
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { whenInputQuiet } from '../components/chart/boardVisibility'
 import { liveUiGate } from './liveUiGate'
+import { expandRatioTickers } from './ratioSymbol'
 
 export const MAX_SSE_TICKERS = 50   // mirror of api/routers/stream.py MAX_SSE_TICKERS
 export const REBUILD_DEBOUNCE_MS = 400
@@ -132,7 +133,7 @@ export function getLastResume() {
 
 export function subscribe(tickers, listener) {
   const id = _nextId++
-  _subscribers.set(id, { tickers: [...new Set((tickers || []).filter(Boolean))], listener })
+  _subscribers.set(id, { tickers: [...new Set(expandRatioTickers((tickers || []).filter(Boolean)))], listener })
   _scheduleRebuild()
   _pushTickers()   // pushed list prices: loads lib/quotePush only when flagged on
   return () => {

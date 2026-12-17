@@ -24,6 +24,7 @@ import { mutate as globalMutate } from 'swr'
 import { kindServed, readQuoteMap } from './marketDataFacts'
 import { indicatorAlertBook } from './indicatorAlerts'
 import { alertFast } from './alertPhrases'
+import { parseRatio, isRatioSymbol, expandRatioTickers } from '../../lib/ratioSymbol'
 
 const ROUTE = '/api/watchlist-alerts'
 const TTL_MS = 20_000
@@ -42,9 +43,10 @@ async function json(r, what) {
   return r.json()
 }
 const upper = (s) => String(s || '').trim().toUpperCase().replace(/^\$/, '')
+const isSymbol = (s) => TICKER.test(s) || isRatioSymbol(s)
 const money = (n) => `$${Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 })}`
 const when = (dir) => (dir === 'below' ? 'at or below' : 'at or above')
-export const alertPhrase = (a) => `${a.sym} ${when(a.direction)} ${money(a.price)}`
+export const alertPhrase = (a) => `${a.sym} ${when(a.direction)} ${isRatioSymbol(a.sym) ? money(a.price).slice(1) : money(a.price)}`   // (a ratio has no currency)
 
 function slim(r) {
   return {
@@ -80,7 +82,15 @@ const revalidateAlertViews = () => { try { globalMutate(k => typeof k === 'strin
 export async function quotesFor(symbols) {
   const syms = [...new Set(symbols.map(upper).filter(Boolean))]
   if (!syms.length) return {}
-  try { return await readQuoteMap(syms) } catch { return {} }
+  try {
+    const q = await readQuoteMap(expandRatioTickers(syms))
+    for (const s of syms) {
+      const r = parseRatio(s)
+      const v = r && r.legs.every((l) => q[l] > 0) ? r.evaluate(r.legs.map((l) => q[l])) : NaN
+      if (Number.isFinite(v)) q[s] = v
+    }
+    return q
+  } catch { return {} }
 }
 /** Whether a current price can be checked at all on this server (the gateway serves `quotes`). */
 export const quotesChecked = () => kindServed('quotes')
@@ -326,7 +336,7 @@ export function registerAlertCapabilities() {
     // Fresh book (duplicates), real symbols, and the price now (an alert whose level is
     // already reached would go off at once — said instead of created).
     async prepare(ops) {
-      const syms = [...new Set(ops.map(o => upper(o.args?.symbol)).filter(s => TICKER.test(s)))]
+      const syms = [...new Set(ops.map(o => upper(o.args?.symbol)).filter(isSymbol))]
       const [unknown, quotes, fresh] = await Promise.all([
         syms.length ? unknownSymbols(syms) : new Set(),
         quotesFor(syms),
@@ -338,7 +348,7 @@ export function registerAlertCapabilities() {
     },
     check(st, { symbol, price, direction }, env) {
       const sym = upper(symbol)
-      if (!TICKER.test(sym)) return `“${symbol}” doesn't look like a ticker.`
+      if (!isSymbol(sym)) return `“${symbol}” doesn't look like a ticker.`
       if (env?.unknownSymbols?.has(sym)) return `UCT has no symbol “${sym}” — no alert was created.`
       const p = Number(price)
       if (!Number.isFinite(p) || p <= 0 || p >= 1e7) return `${price} isn't a usable price level.`

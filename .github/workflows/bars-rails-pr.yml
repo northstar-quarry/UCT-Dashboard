@@ -39,6 +39,8 @@ on:
       - 'tests/test_capability_registry.py'
       - 'tests/test_one_writer.py'
       - 'tests/test_pack_reconcile.py'
+      - 'tests/test_contract_stamp.py'
+      - 'tests/test_history_rev_content_base.py'
       - 'tests/conftest.py'
       - 'app/src/lib/todayPackClient.js'
       - 'app/src/components/chart/engine/ast/closedTable.json'

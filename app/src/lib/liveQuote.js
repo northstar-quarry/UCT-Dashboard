@@ -16,6 +16,7 @@
 import * as priceStreamManager from './priceStreamManager'
 import { registerTickers, subscribe as subscribeRest, getSnapshot as getRestSnapshot } from '../hooks/livePriceStore'
 import { mergeLiveQuote } from './liveQuoteMerge'
+import { ratioQuote } from './ratioQuote'
 
 const _memo = new Map()   // sym → { rest, streamed, quote }: the same entries give the same quote object
 const MEMO_CAP = 64
@@ -23,6 +24,8 @@ const MEMO_CAP = 64
 /** `sym`'s merged quote now (null when the feed has nothing for it). Identity-stable while its entries are. */
 export function readLiveQuote(sym) {
   if (!sym) return null
+  const ratio = ratioQuote(sym, readLiveQuote)
+  if (ratio !== undefined) return ratio
   const rest = getRestSnapshot()[sym]
   const streamed = priceStreamManager.getSnapshot().prices[sym]
   const m = _memo.get(sym)

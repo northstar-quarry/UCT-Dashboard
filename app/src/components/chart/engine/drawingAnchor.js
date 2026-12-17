@@ -34,6 +34,97 @@ export function drawingsRange(state, toX, width) {
   return min <= max ? roomy({ min, max }) : null
 }
 
+// ⭐⭐ (2026-12-17, dev asks K019, K020: "the price scale does not fit the drawn channel, so the upper line runs off the top
+// of the pane and behind the toolbar") THE PRICE CHART FITS WHAT A SCRIPT DRAWS NEAR PRICE.
+// ⚰️ On the price chart the scale was the candles' alone: a channel's upper line, a projection, a target above the last
+// high left the pane while the candles sat in the middle of it. A pane of its own already fits its drawings (above).
+// ⛔ NEAR PRICE ONLY. A level 30% away must not squash the candles into a strip, so a drawing counts only where it lies
+// within `reach` of the candles' own range in view (half of it, above and below); a line that leaves that band on its
+// way counts up to the band's edge, and one wholly outside it does not count at all.
+// ⛔ ONLY THE PART IN VIEW. A trend line's far anchor is no reason to move the scale: each line, box and path is cut to
+// the bars in view (by BAR POSITION: the chart spaces bars evenly, and an end past the newest bar has no time slot).
+// ⭐⭐ (2026-12-17, dev ask K012 on the live build: "old open gaps far below price stretch the price scale (down to 200),
+// which squashes the candles into the top half of the pane") IT MUST COME CLOSE TO PRICE TO COUNT AT ALL. Two numbers:
+//   NEAR_PRICE_TOUCH  a drawing counts only if some part of it in view lies within a tenth of the candles' range of the
+//                     candles (a channel's line starts at a swing; a zone 40% below price never comes close);
+//   NEAR_PRICE_REACH  how far a drawing that does count may carry the scale: half the candles' range (a steep channel's
+//                     projection, measured on K020: a fifth cut it off again).
+export const NEAR_PRICE_REACH = 0.5
+// (a tenth, measured on K012: at a fifth a zone 17 points under candles spanning 96 still counted and took a fifth of the pane)
+export const NEAR_PRICE_TOUCH = 0.1
+
+/**
+ * @param state    the layer's render state (`objectRenderState.toRenderState`)
+ * @param from,to  the bar positions in view (the time scale's logical range; fractions are fine)
+ * @param candles  `{min, max}`: the lowest low and highest high of the candles in view
+ * @returns {{min:number,max:number}|null} the part of the drawings near price, or null when none is
+ */
+export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PRICE_REACH) {
+  if (!state || !candles || !(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
+  if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const room = (candles.max - candles.min) * reach
+  const lo = candles.min - room
+  const hi = candles.max + room
+  let min = Infinity
+  let max = -Infinity
+  const touch = (candles.max - candles.min) * NEAR_PRICE_TOUCH
+  const band = (ya, yb) => {
+    if (!Number.isFinite(ya) || !Number.isFinite(yb)) return
+    if ((ya > hi && yb > hi) || (ya < lo && yb < lo)) return
+    // (its nearest point to the candles: nothing counts that stays further off than `touch`)
+    if (Math.min(ya, yb) > candles.max + touch || Math.max(ya, yb) < candles.min - touch) return
+    for (const y of [ya, yb]) { const c = Math.min(hi, Math.max(lo, y)); if (c < min) min = c; if (c > max) max = c }
+  }
+  const bar = (b) => (Number.isInteger(b) ? b : null)
+  // one straight piece from (ba, ya) to (bb, yb), cut to the bars in view
+  const piece = (ba, ya, bb, yb, left = false, right = false) => {
+    if (ba === null || bb === null) return
+    if (ba > bb) { [ba, bb] = [bb, ba]; [ya, yb] = [yb, ya]; [left, right] = [right, left] }
+    const at = (b) => (bb === ba ? ya : ya + ((b - ba) * (yb - ya)) / (bb - ba))
+    const a = left ? from : Math.max(ba, from)
+    const b = right ? to : Math.min(bb, to)
+    if (a > b) return
+    if (bb === ba) { band(ya, yb); return }
+    band(at(a), at(b))
+  }
+  const reach2 = (o, side) => o.extend === side || o.extend === 'both'
+  for (const o of state.lines || []) if (!o.overlay) piece(bar(o.bx1), o.y1, bar(o.bx2), o.y2, reach2(o, 'left'), reach2(o, 'right'))
+  for (const o of state.boxes || []) {
+    if (o.overlay) continue
+    const [bl, br] = [bar(o.bleft), bar(o.bright)]
+    if (bl === null || br === null) continue
+    const a = reach2(o, 'left') ? from : Math.max(Math.min(bl, br), from)
+    const b = reach2(o, 'right') ? to : Math.min(Math.max(bl, br), to)
+    if (a <= b) band(o.top, o.bottom)
+  }
+  for (const o of state.labels || []) {
+    if (o.overlay || o.y === null || bar(o.bx) === null) continue
+    if (o.bx >= from && o.bx <= to) band(o.y, o.y)
+  }
+  for (const o of state.polylines || []) {
+    if (o.overlay) continue
+    const pts = o.points || []
+    for (let i = 1; i < pts.length; i += 1) piece(bar(pts[i - 1].bx), pts[i - 1].y, bar(pts[i].bx), pts[i].y)
+  }
+  return min <= max ? { min, max } : null
+}
+
+/** The lowest low and highest high of the bars in view (`{h, l}` rows), or null. */
+export function candlesInView(bars, from, to) {
+  if (!Array.isArray(bars) || !bars.length || !(Number.isFinite(from) && Number.isFinite(to))) return null
+  const a = Math.max(0, Math.floor(from))
+  const b = Math.min(bars.length - 1, Math.ceil(to))
+  let min = Infinity
+  let max = -Infinity
+  for (let i = a; i <= b; i += 1) {
+    const r = bars[i]
+    if (!r) continue
+    if (Number.isFinite(r.l) && r.l < min) min = r.l
+    if (Number.isFinite(r.h) && r.h > max) max = r.h
+  }
+  return min < max ? { min, max } : null
+}
+
 /** Does this picture stand on a pane's scale at all? (A dashboard's tables do not.) */
 export const needsScale = (state) => !!state && ['lines', 'boxes', 'labels', 'polylines']
   .some((k) => (state[k] || []).some((o) => !o.overlay && (k !== 'labels' || o.y !== null)))

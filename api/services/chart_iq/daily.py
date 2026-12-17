@@ -374,6 +374,7 @@ def member_tickers(user_id: str) -> tuple:
     if not user_id:
         return (), ()
     try:
+        from api.services import ratio_symbol
         from api.services.auth_db import get_connection
         conn = get_connection()
         try:
@@ -382,7 +383,7 @@ def member_tickers(user_id: str) -> tuple:
                     "WHERE w.user_id = ? AND COALESCE(w.is_prebuilt, 0) = 0", (str(user_id),)).fetchall():
                 sym = (r[0] or "").strip().upper()
                 if sym:
-                    watch.add(sym)
+                    watch.update(ratio_symbol.expand([sym]))   # (a ratio: its symbols)
             try:
                 for r in conn.execute("SELECT symbol FROM j2_positions WHERE user_id = ? AND closed_at IS NULL",
                                       (str(user_id),)).fetchall():

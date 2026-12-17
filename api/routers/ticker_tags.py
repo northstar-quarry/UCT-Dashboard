@@ -28,7 +28,7 @@ def set_tag(body: TagSet, user: dict = Depends(get_current_user)):
     return ticker_tag_service.set_tag(user["id"], body.sym, body.color)
 
 
-@router.delete("/api/ticker-tags/{sym}")
+@router.delete("/api/ticker-tags/{sym:path}")   # (a ratio, QQQ/SPY, has a slash)
 def remove_tag(sym: str, user: dict = Depends(get_current_user)):
     ticker_tag_service.remove_tag(user["id"], sym)
     return {"ok": True}

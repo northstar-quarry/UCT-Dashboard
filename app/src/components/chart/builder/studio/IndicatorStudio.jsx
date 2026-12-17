@@ -60,6 +60,7 @@ import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
 import { choiceHint, dockText, saidParts } from './dockText'
+import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
@@ -577,6 +578,13 @@ export default function IndicatorStudio({
     return exact || (state.working ? buildByWorking.current.get(state.working) || null : null)
   }, [transcript, state.revision, state.working])
   const flips = useMemo(() => ((buildEntry && Array.isArray(buildEntry.flips) && state.working) ? buildEntry.flips : []), [buildEntry, state.working])
+  // ⭐⭐ (2026-12-17) what the build's results table reads on this chart (`engine/tableReads.js`), for UCT's own line about
+  // it in the newest build's reply (`dockText.withTableRead`). The preview's while it is one, the saved indicator's after.
+  const lastBuilt = useMemo(() => [...transcript].reverse().find((t) => t && t.role === 'uct'
+    && (t.kind === 'created' || t.kind === 'patched' || t.kind === 'script-js' || t.kind === 'script')) || null, [transcript])
+  const savedDefId = state.defId || null
+  const tableRows = useSyncExternalStore(subscribeTableReads,
+    () => tableReadOf(STUDIO_PREVIEW_DEF_ID) || (savedDefId ? tableReadOf(savedDefId) : null), () => null)
   const settingsList = conv.settings
   // ⭐ Design A: the member's own words, ONLY to tell a default from a number they said (never the assistant's reply)
   const memberAsk = useMemo(() => transcript.filter((t) => t && t.role === 'member').map((t) => t.text).join(' '), [transcript])
@@ -981,7 +989,7 @@ export default function IndicatorStudio({
     const words = memberWordsOf(t)
     const isBuild = t.kind === 'created' || t.kind === 'patched'
     // ⭐ (2026-12-12) every word of the reply comes from `dockText`; this component only lays it out
-    const d = dockText(t, { current: t === buildEntry, words })
+    const d = dockText(t, { current: t === buildEntry, words, tableRows: t === lastBuilt ? tableRows : null })
     const lead = d.text[0] || ''
     // ⭐⭐ (2026-12-12) the rest of a long reply: one press away, never cut (`foldReply.js`)
     const more = d.more ? (

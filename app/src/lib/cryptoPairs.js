@@ -19,11 +19,16 @@ import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
 import { onBeat } from '../utils/intradayTailPoll'
 import { priceDecimalsFor } from './priceDecimals'
+import { isRatioSymbol } from './ratioSymbol'
 
 /** The pairs named in the server's own table (`crypto_bars.PAIRS`); every other FMP pair is asked about by shape. */
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
 /** A symbol that may be a pair: letters and digits, then USD (the shape of FMP's list). */
 export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
+/** Reads as a currency pair by its shape alone (BTCUSD), for a ratio's leg: no lookup. */
+export const isPairShaped = (s) => s.length > 5 && PAIR_SHAPE.test(s)
+/** Every leg trades around the clock (BTCUSD/ETHUSD): the ratio has no session either. */
+export const ratioRoundTheClock = (ratio) => ratio.legs.every(isPairShaped)
 export const PAIRS_URL = '/api/crypto/pairs'
 /** The timeframes the server charts a pair on (api/crypto_bars.SERVED_TFS): 1, 5, 15, 30 and 60-minute bars around
  *  the clock, one bar per UTC day, and the week and month built from them. The chart resamples the rest (2m, 4h ...). */
@@ -110,7 +115,7 @@ export function pairPrice(v) {
 /** The decimals a LIST ROW writes `sym`'s price with (a watchlist row has no quote, only the symbol and a number):
  *  cents for everything, except a symbol shaped like a pair, which reads by `priceDecimalsFor` so a coin worth a
  *  fraction of a cent is not "0.00". (A pair-shaped stock priced over ten dollars still reads in cents.) */
-export const pairPriceDigits = (sym, price) => (PAIR_SHAPE.test(String(sym || '')) ? priceDecimalsFor(price) : 2)
+export const pairPriceDigits = (sym, price) => (PAIR_SHAPE.test(String(sym || '')) || isRatioSymbol(sym) ? priceDecimalsFor(price) : 2)
 
 /** `+1.20%` / `−0.45%`, or null. */
 export function pairPct(v) {

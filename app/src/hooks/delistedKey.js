@@ -3,10 +3,11 @@
 // has the rows a member is about to reach asked for ahead under the same two
 // (`components/chart/pane/useHeaderExtrasWarm.js`, lib/symbolResourceWarm.js), so a warm can
 // never land under a key, or in a shape, the hook would not have produced itself.
+import { isRatioSymbol } from '../lib/ratioSymbol'
 
 /** The SWR key for a symbol. Null for none and for a synthetic pseudo-ticker ($IDX:...). */
 export function delistedKey(sym) {
-  return sym && !String(sym).startsWith('$IDX:') ? `/api/delisted/${encodeURIComponent(sym)}` : null
+  return sym && !isRatioSymbol(sym) && !String(sym).startsWith('$IDX:') ? `/api/delisted/${encodeURIComponent(sym)}` : null
 }
 
 /** The registry record when the ticker is delisted, else null (a live ticker, or a failed read). */

@@ -21,6 +21,8 @@
 
 // Exported: the phone symbol sheet (pages/charts/mobile) shows the same list,
 // so the two surfaces can never drift on what "popular" means.
+import { mapRatioLegs } from '../../lib/ratioSymbol'
+
 export const POPULAR_RESULTS = [
   { ticker: 'SPY',   name: 'SPDR S&P 500 ETF Trust', type: 'etf' },
   { ticker: 'QQQ',   name: 'Invesco QQQ Trust', type: 'etf' },
@@ -62,6 +64,7 @@ export const CHIPS = [
   { key: 'etf', label: 'ETFs', type: 'etf' },
   { key: 'index', label: 'Indices', type: 'index' },
   { key: 'breadth', label: 'Breadth', type: 'breadth' },
+  { key: 'ratio', label: 'Ratios', type: 'ratio' },
 ]
 
 
@@ -206,6 +209,9 @@ const _normTicker = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '
 export function canonicalTicker(typed, breadthRows) {
   const t = String(typed || '').trim().toUpperCase()
   if (!t) return t
+  // a ratio: its one spelling, each leg by its own canonical id (`uct:a50 / spy` is `UCTA50/SPY`)
+  const ratio = mapRatioLegs(t, (leg) => canonicalTicker(leg, breadthRows))
+  if (ratio) return ratio.symbol
   for (const r of Array.isArray(breadthRows) ? breadthRows : []) {
     if (r && r.display_ticker && String(r.display_ticker).toUpperCase() === t) return r.ticker
   }
@@ -237,7 +243,7 @@ export function canonicalTicker(typed, breadthRows) {
 // 200 — so a dark deploy renders exactly these five. `economic` below is only the
 // LABEL for a row the server already decided this member may see.
 // `crypto`: a currency pair (BTCUSD · Bitcoin · Crypto), /api/ticker-search since 2026-12-04 (api/crypto_bars.search_pairs)
-export const TYPE_LABEL = { stock: 'stock', etf: 'ETF', index: 'index', breadth: 'breadth', delisted: 'delisted', economic: 'Economic', crypto: 'Crypto' }
+export const TYPE_LABEL = { stock: 'stock', etf: 'ETF', index: 'index', breadth: 'breadth', delisted: 'delisted', economic: 'Economic', crypto: 'Crypto', ratio: 'Ratio' }
 
 
 /**
