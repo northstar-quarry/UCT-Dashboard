@@ -124,6 +124,36 @@ describe('the typed intent starts the key press\'s device reads early', () => {
   })
 })
 
+// ⭐ (2026-12-17, the slow-PC typed sweeps) A TYPED NAME'S READS LEAVE AT ONCE (handoffGroups.primeGroupNow), never behind a read a
+// member still has in flight for an older text (a key press's prime is latest-only: a held arrow), and the promise it hands
+// back settles once every chart's copy has landed (the pane's decided name waits for it). CONTROL: the key press's primeGroup.
+describe('the typed name reads at once and says when every copy landed', () => {
+  it('a newer text reads while the older one is in flight; its promise settles after both charts landed; CONTROL: primeGroup waits', async () => {
+    linkedPair()
+    primeTypedIntent(scope, 'A', 'BBB')
+    const p = primeTypedIntent(scope, 'A', 'CCC')                       // the older text's reads still in the worker
+    expect(deviceWarm.mock.calls.map((c) => c[0]), 'the newer text waited').toEqual(['BBB', 'BBB', 'CCC', 'CCC'])
+    expect(typeof p?.then, 'a promise').toBe('function')
+    let settled = false
+    p.then(() => { settled = true })
+    await act(async () => { await Promise.resolve() })
+    expect(settled, 'settled before the copies landed').toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(LAND_MS + 1) })
+    expect(settled).toBe(true)
+    expect(of('CCC').device).toBe(true)
+    deviceWarm.mockClear()
+    G.primeGroup(scope, 'charts:A', 'DDD')
+    G.primeGroup(scope, 'charts:A', 'EEE')
+    expect(deviceWarm.mock.calls.map((c) => c[0]), 'CONTROL: the key press is latest-only').toEqual(['DDD', 'DDD'])
+  })
+
+  it('no board, symbol or group: nothing to wait for', () => {
+    linkedPair()
+    expect(primeTypedIntent(null, 'A', 'BBB')).toBe(undefined)
+    expect(primeTypedIntent(scope, 'B', 'BBB')).toBe(undefined)
+  })
+})
+
 describe('with the device store OFF the prime does nothing at all', () => {
   it('no device read, no store entry, no request: not one facade call (the member prime returns at !DEVICE)', async () => {
     sw.on = false

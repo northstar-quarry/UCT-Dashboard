@@ -14,13 +14,17 @@
 // own task, exactly as a list pick does.
 // ⛔ IT DECIDES NOTHING AND SHOWS NOTHING: no decision, no group symbol, no settle-clock request, no network (device
 // reads only: with the device store off the member prime does nothing). What Enter selects is unchanged.
-import { chartGroupKey, primeGroup, tailGroup } from '../../../hooks/handoffGroups'
+import { chartGroupKey, primeGroupNow, tailGroup } from '../../../hooks/handoffGroups'
 
 /** Start the linked group's device reads for `sym` (the settled typed text) on board `scope` (its groupSymsStore),
- *  colour `color` (ChartWidget's active colour). No board, colour or symbol: nothing. Never throws. */
+ *  colour `color` (ChartWidget's active colour). No board, colour or symbol: nothing. Never throws.
+ *  ⭐ (2026-12-17, handoffGroups.primeGroupNow) Every chart's read leaves NOW, never behind the read it still has in flight
+ *  for an older text (the slow-PC sweeps: the linked chart's read of the decided name left after the prefix's had landed),
+ *  and the returned promise settles once every one of them has (the device lane waits for it before it names a decided
+ *  text: ChartPane / ../../../components/chart/typedLocal `linkedRead`). Undefined when nothing was read. */
 export function primeTypedIntent(scope, color, sym) {
-  if (!scope || !color || !sym) return
-  try { primeGroup(scope, chartGroupKey(color), String(sym)) } catch { /* a warm only */ }
+  if (!scope || !color || !sym) return undefined
+  try { return primeGroupNow(scope, chartGroupKey(color), String(sym)) } catch { return undefined }
 }
 
 /** ⭐ (2026-12-14) ...and, for a typed text that IS a ticker (ChartPane's exact lane), the linked group's switch tails

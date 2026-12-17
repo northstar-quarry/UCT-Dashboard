@@ -360,6 +360,48 @@ test('DL1 a decided top: named as soon as its read lands, and the linked charts\
   expect(published).toEqual([['NVDA', 'AMD']])
 })
 
+// ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy landed 250-450 ms after the decided name, past Enter) A
+// DECIDED NAME WAITS FOR THE HOST'S READS (the promise onTypedIntent hands back: every linked chart's copy), on both lanes that
+// name it, TYPED_LINKED_WAIT_MS at most. CONTROL: a host that hands nothing back (DL1: named when the read lands).
+test('DL2 the device lane: a decided name is told once the host’s reads landed; BOUND: without them after TYPED_LINKED_WAIT_MS', async () => {
+  const { TYPED_LINKED_WAIT_MS } = await import('../typedLocal')
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  let done
+  pane({ onTypedIntent: vi.fn(() => new Promise((res) => { done = res })) })
+  chartSearch().onTypedLocal(['AMZN'], { decided: true })
+  await flush()
+  expect(published, 'told before the linked copies landed').toEqual([])
+  done([]); await flush()
+  expect(published).toEqual([['NVDA', 'AMZN']])
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  pane({ onTypedIntent: vi.fn(() => new Promise(() => {})) })
+  chartSearch().onTypedLocal(['AMD'], { decided: true })
+  await flush()
+  expect(published, 'BOUND: nothing before it').toEqual([])
+  await wait(TYPED_LINKED_WAIT_MS + 30)
+  expect(published, 'BOUND').toEqual([['NVDA', 'AMD']])
+})
+
+test('DL3 the settled-text lane: a decided intent is named once the host’s reads landed; CONTROL: undecided does not wait for them', async () => {
+  const need = viewNeed(null, 'D')
+  heldRows.mockImplementation(() => need)
+  storeWarm.mockImplementation(() => Promise.resolve(true))
+  heldPaints.mockImplementation(() => true)
+  let done
+  pane({ onTypedIntent: vi.fn(() => new Promise((res) => { done = res })) })
+  chartSearch().onTypedIntent('AMZN', { decided: true })
+  await flush(); await wait(20)
+  expect(published, 'told before the linked copies landed').toEqual([])
+  done([]); await flush()
+  expect(published).toEqual([['NVDA', 'AMZN']])
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  pane({ onTypedIntent: vi.fn(() => new Promise(() => {})) })
+  chartSearch().onTypedIntent('AMD')
+  await flush(); await wait(SETTLE)
+  expect(published, 'CONTROL').toEqual([['NVDA', 'AMD']])
+})
+
 // ⛔ (2026-12-17, ../typedLocal typedNameable) THE SETTLED-TEXT LANE NEVER NAMES A ONE-LETTER TEXT EITHER (P, T, C, G on busy pages);
 // its warm still runs. Mutation proof (remote runs): the typedNameable clause removed from nameNow -> N1 red.
 test('N1 the settled-text lane warms a one-letter ticker and never names it; CONTROL: two letters are named', async () => {
@@ -385,10 +427,12 @@ test('PA1 the device lane reads the guess at this timeframe and the linked ones,
   pane({ typedIntentTfs: ['D', '60'] })
   chartSearch().onTypedLocal(['AMD'])
   await flush()
-  expect(deviceAhead, 'CONTROL: no guess told').not.toHaveBeenCalled()
+  // (2026-12-17, ../typedLocal TLK1) an undecided top is read at the linked timeframe, cache only: no guess, no other read
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]]), 'CONTROL: no guess told').toEqual([['AMD', '60']])
+  deviceAhead.mockClear()
   chartSearch().onTypedLocal(['AAP', 'AAPL'], { ahead: 'AAPL' })
   await flush()
-  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAPL', 'D'], ['AAPL', '60']])
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAP', '60'], ['AAPL', 'D'], ['AAPL', '60']])
   expect(deviceWarm.mock.calls.map((c) => c[0]), "the store's own read of the guess").not.toContain('AAPL')
   await wait(SETTLE)
   expect(published.filter(([, t]) => t === 'AAPL'), 'a guess named').toEqual([])

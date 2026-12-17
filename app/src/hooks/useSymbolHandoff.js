@@ -600,6 +600,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       key: member,
       tf: () => viewRef.current.tf,
       prime: (sym) => primeRef.current(sym),
+      // (2026-12-17, handoffGroups.primeGroupNow) a typed name's read: at once, never behind an older text's read in flight
+      primeNow: (sym) => primeDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, viewRef.current.member, viewRef.current.tf)),
       tailAhead: (sym) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf)),
       canShowNow: (sym, settleNow) => {
         const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
