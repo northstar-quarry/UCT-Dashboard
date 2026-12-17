@@ -208,7 +208,16 @@ def test_an_old_format_delta_changes_nothing_about_history_rev(tmp_path, monkeyp
 def test_a_merged_history_change_takes_the_shipped_number_when_it_rises(tmp_path, monkeypatch):
     """When the merge itself changes held history, the pod's new number must RISE above what it served. The
     worker's number does that when it is higher, and then both pods carry it; otherwise the pod's clock does."""
-    monkeypatch.setattr(bs, "_history_keys", lambda *a, **k: True)
+    # Every written row changes held history. The answer's SHAPE is the real one: {(TICKER, tf): the OLDEST changed
+    # key} since #3232 (history_changed_from, 2026-11-29); this stub returned `True` from 11-20 and the merge's
+    # `min(hk.values())` raised AttributeError on it from #3232 until 2026-12-17, with no gated lane running the file.
+    def history_keys(c, tf, written, **k):
+        out = {}
+        for r in written:
+            key = (str(r[0]).upper(), str(r[1]))
+            out[key] = min(out.get(key, int(r[2])), int(r[2]))
+        return out
+    monkeypatch.setattr(bs, "_history_keys", history_keys)
     monkeypatch.setattr(data_sync, "_merge_basis_agrees", lambda *a, **k: True)
     monkeypatch.setattr(data_sync, "_merge_split_near", lambda *a, **k: False)
     base = 1_790_000_100                                              # on the 5-minute grid

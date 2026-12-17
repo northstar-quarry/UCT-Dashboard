@@ -522,7 +522,14 @@ def test_GEN_a_floor_bumped_DURING_a_full_keeps_the_full_pending(store):
 COMMIT_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:commit\(\)|execute\("COMMIT"\))\s*(#.*)?$')
 ROLLBACK_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:rollback\(\)|execute\("ROLLBACK"\))\s*(#.*)?$')
 #: the modules that write series_meta / store_meta (the bars.db contract): every commit and rollback is paired
-STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid")
+#: 2026-12-17: + the five repair / correction writers that bump series_meta through `bars_sqlite.bump_series_revs` in
+#: their own transaction on the store connection. Each was born pairing every commit with `_committed(c)` and every
+#: rollback with `_rolled_back(c)`, but none was added here, so this census read them as meta-touching commits OUTSIDE
+#: a store writer and sat red on master with no gated lane running it: bars_split_repair (#3411), junction_repair
+#: (#3422), bars_fetch's W/M completed-period writer (#3425), bars_vendor_check (#4556), bars_regrain (#5214).
+#: Listing them holds EVERY commit and rollback in those modules to the pairing rule, which is stricter than before.
+STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid",
+                 "bars_split_repair", "junction_repair", "bars_fetch", "bars_vendor_check", "bars_regrain")
 #: (module, function) -> why its commit owes the stamp nothing
 COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
 #: commits on the bars.db connection that write NEITHER series_meta NOR store_meta (review 3 of #3202, note 3):
