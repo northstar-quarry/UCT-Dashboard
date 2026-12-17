@@ -49,7 +49,7 @@ export function withScriptReadings(def) {
   if (!panes && !def.plots.some(needs)) return def
   const out = { ...def, plots: def.plots.map((p) => {
     if (!reads(p)) return p
-    const legend = p.legend === undefined ? DEFAULT_LEGEND : p.legend
+    const legend = needs(p) ? DEFAULT_LEGEND : p.legend
     const name = panes && legend.hide !== true && typeof legend.label !== 'string' ? panes.names.get(panes.paneOf(p)) : undefined
     if (name === undefined) return legend === p.legend ? p : { ...p, legend }
     return { ...p, legend: { ...legend, label: name } }
