@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1677,
+  "passed": 1676,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 625.09,
+  "failed_files": [
+    "tests/test_web_jobs_census.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1676 passed, 291 warnings in 625.09s (0:10:25)",
+  "ok": true
+}

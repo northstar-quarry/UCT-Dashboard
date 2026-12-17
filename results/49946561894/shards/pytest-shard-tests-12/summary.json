@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 2561,
+  "passed": 2544,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 675.45,
+  "failed_files": [
+    "tests/test_flow_read_gate_manifest.py",
+    "tests/test_fmp_guard_census.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2544 passed, 15 skipped, 24 warnings in 675.45s (0:11:15)",
+  "ok": true
+}

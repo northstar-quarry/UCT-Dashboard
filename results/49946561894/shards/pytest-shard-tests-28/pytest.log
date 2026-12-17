@@ -1,0 +1,239 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+..F..................................................................... [ 39%]
+....F................................................................... [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+................................................................sssss... [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 79%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+.x...................................................................... [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+............                                                             [100%]
+=================================== FAILURES ===================================
+_______________________ test_route_answers_and_is_gated ________________________
+
+client = (<starlette.testclient.TestClient object at 0x70629b923020>, {'user': {'email': 'a@example.test', 'id': 't13-member-a', 'role': 'admin'}})
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x706299d93440>
+
+    def test_route_answers_and_is_gated(client, monkeypatch):
+        c, state = client
+        r = c.post("/api/terminal/seen/cn", json={"sym": "nvda", "keys": ["2026-10-07|a"]})
+>       assert r.status_code == 200 and r.json()["first_visit"] is True and r.json()["code"] == "CN"
+E       assert (404 == 200)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_terminal_seen.py:128: AssertionError
+________ test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70629c06ff20>
+
+    def test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded(monkeypatch):
+        hb.reset_for_tests()
+        answers = [
+            {"status": "ok", "v": 1.5, "tiny": 1e-07, "n": None, "s": "Invented café, ±3 % ✓", "l": [1, (2, 3)], 7: "an int key",
+             "nested": {"a": [{"b": True, "c": -0.0}]}},
+            {"status": "computing", "symbol": "ZZQA"},
+            {"rows": [{"k": i, "x": round(i / 7, 4)} for i in range(200)]},
+        ]
+        app = FastAPI()
+        app.get("/plain/{i}")(lambda i: answers[int(i)])
+        app.get("/held/{i}")(lambda i: hb.response(answers[int(i)]))
+        client = TestClient(app)
+        hb.remember(answers[0])
+        for i in range(len(answers)):
+            plain, held = client.get(f"/plain/{i}"), client.get(f"/held/{i}")
+>           assert held.content == plain.content and held.headers["content-type"] == plain.headers["content-type"]
+E           assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+E             
+E             At index 33 diff: b'0' != b'7'
+E             
+E             Full diff:
+E             - (b'{"status":"ok","v":1.5,"tiny":1e-7,"n":null,"s":"Invented caf\xc3\xa9,'
+E             ?                                                                         -
+E             + (b'{"status":"ok","v":1.5,"tiny":1e-07,"n":null,"s":"Invented caf\xc3\xa9'
+E             ?                                     +
+E             -  b' \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{"'
+E             ?                                                                              -
+E             +  b', \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{'
+E             ?    +
+E             -  b'b":true,"c":-0.0}]}}')
+E             +  b'"b":true,"c":-0.0}]}}')
+E             ?    +)
+
+tests/test_terminal_speed_pass3.py:569: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_the_states_are_DEFINED_ONCE_across_every_I1_door
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_imports_the_retired_chain_module
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_reads_a_yfinance_option_chain_except_the_named_module
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_test_discovery_coverage.py::test_no_production_module_is_wearing_a_test_name
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_ticker_explain.py::TestRoute::test_route_shape_when_authenticated
+tests/test_ticker_explain.py::TestRoute::test_route_degrades_safely_on_an_exception
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_ticker_meta_stale_serve.py::test_N1_refresh_workers_are_daemon_and_a_full_queue_drops
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread ticker-meta-refresh-0
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/ticker_meta.py", line 100, in _refresh_worker
+      fn = _refresh_q.get()
+           ^^^^^^^^^^^^^^
+  AttributeError: 'NoneType' object has no attribute 'get'
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [3] tests/test_tf_switch_probe_refuses_production.py:48: the fixture patches playwright; CI installs no browser stack
+SKIPPED [2] tests/test_tf_switch_probe_refuses_production.py:55: the fixture patches playwright; CI installs no browser stack
+XFAIL tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_a_MODEL_authored_refusal_sentence_never_reaches_the_member - VIOLATION (I1-SPEC Part 3): 'the name is derived, never model-authored' — explain_recent_activity passes the MODEL's own refusal_reason to _result, whose `refusal_reason or derive_refusal_reason(...)` serves it verbatim as insufficient_evidence_reason. Known partial compliance, recorded in docs/terminal-research/verification/2026-09-14/F-I1-2-refusal-before-after.md ('Full compliance would need the caller to distinguish a server reason from a model reason at _result'). Mitigated, not closed: the sentence is inside _full_answer_text, so a number or verdict in it is still caught. ⚠ Fixing it also changes tests/test_ticker_explain.py::test_model_declaring_refuse_is_passed_through_honestly, which pins the current behaviour. strict=True: the day it is fixed this goes red and the marker must be removed.
+FAILED tests/test_terminal_seen.py::test_route_answers_and_is_gated - assert (404 == 200)
+ +  where 404 = <Response [404 Not Found]>.status_code
+FAILED tests/test_terminal_speed_pass3.py::test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded - assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+  
+  At index 33 diff: b'0' != b'7'
+  
+  Full diff:
+  - (b'{"status":"ok","v":1.5,"tiny":1e-7,"n":null,"s":"Invented caf\xc3\xa9,'
+  ?                                                                         -
+  + (b'{"status":"ok","v":1.5,"tiny":1e-07,"n":null,"s":"Invented caf\xc3\xa9'
+  ?                                     +
+  -  b' \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{"'
+  ?                                                                              -
+  +  b', \xc2\xb13 % \xe2\x9c\x93","l":[1,[2,3]],"7":"an int key","nested":{"a":[{'
+  ?    +
+  -  b'b":true,"c":-0.0}]}}')
+  +  b'"b":true,"c":-0.0}]}}')
+  ?    +)
+2 failed, 1804 passed, 5 skipped, 1 xfailed, 85 warnings in 527.46s (0:08:47)

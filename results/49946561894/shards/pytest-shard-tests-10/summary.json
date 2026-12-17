@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 6873,
+  "passed": 6870,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 729.2,
+  "failed_files": [
+    "tests/test_e2e_sandbox_guard.py",
+    "tests/test_earnings_window_single_walk.py",
+    "tests/test_econ_search.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 6870 passed, 106 warnings in 729.20s (0:12:09)",
+  "ok": true
+}

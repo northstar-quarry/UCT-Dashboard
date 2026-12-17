@@ -1,0 +1,181 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................F............... [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+.............................................................F.......... [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+......................................................sssssssssssssss... [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+...........                                                              [100%]
+=================================== FAILURES ===================================
+_______ test_D4_the_env_override_still_decides_the_span_for_the_fallback _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x788c1ef104a0>
+
+    def test_D4_the_env_override_still_decides_the_span_for_the_fallback(monkeypatch):
+        monkeypatch.setenv("INDEX_FMP_LOOKBACK_DAYS", "30")
+        old = (dt.date.today() - dt.timedelta(days=60)).isoformat()
+        new = (dt.date.today() - dt.timedelta(days=5)).isoformat()
+        monkeypatch.setattr(index_bars, "_fetch_fmp_daily", lambda *a, **k: [])
+        monkeypatch.setattr(index_bars, "_fetch_yf", lambda *a: [
+            {"t": _utc(d), "o": 1, "h": 1, "l": 1, "c": 1, "v": 0} for d in (old, new)])
+>       assert [b["t"] for b in index_bars._fetch_full_series("SPX", "D")] == [_utc(new)]
+E       assert [] == [1797033600]
+E         
+E         Right contains one more item: 1797033600
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     1797033600,
+E         - ]
+
+tests/test_index_bars_depth.py:222: AssertionError
+____________ test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes ____________
+
+    def test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes():
+        """Why every refusal here can claim "in either evaluation mode".
+    
+        Each gate's argument ends at `check_condition` answering False. That is only
+        a both-modes claim if both lanes route `triggered` through it — asserted
+        structurally, on the FunctionDefs found BY NAME. (`git grep -c` counted
+        prose comments as call sites twice this phase; an AST does not.)
+        """
+        tree = ast.parse(inspect.getsource(ev))
+        for name in ("_evaluate_one", "_evaluate_one_closed"):
+            fn = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == name)
+            calls = [n for n in ast.walk(fn)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                     and n.func.id == "check_condition"]
+>           assert len(calls) == 1, f"{name} decides `triggered` some other way"
+E           AssertionError: _evaluate_one_closed decides `triggered` some other way
+E           assert 0 == 1
+E            +  where 0 = len([])
+
+tests/test_indicator_alert_service.py:896: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_budget_denied_mid_fanout_gets_short_ttl
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_no_denial_gets_the_full_1h_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_dual_provider_failure_mid_fanout_gets_short_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_no_failure_gets_full_ttl
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 3404 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_feed.py:29: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:267: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=_MARKET_WINDOW_DAYS)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py: 263 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_trades_held.py:23: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py::TestTheBuild::test_sells_are_read_from_their_own_feed_and_classified_as_sales
+tests/test_insider_market_trades_held.py::TestTheBuild::test_both_merges_the_two_sides_largest_first_and_caps_at_fifty
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_window_is_the_trade_date_and_a_long_window_pages_further
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_build_that_hits_its_page_bound_says_how_far_back_it_reached
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_answer_is_held_in_the_module_never_in_the_shared_cache
+tests/test_insider_market_trades_held.py::TestTheRequestPath::test_a_first_ask_is_computing_at_once_and_starts_one_build
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:430: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = now or datetime.utcnow()
+
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5528: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5535: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_intraday_tail_currentness.py::TestWeeklyCurrentWeek::test_monday_weekly_request_repairs_synchronously_instead_of_serving_last_week
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:690: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_journal_styles_slots.py::test_known_blocks_prefix_test_reaches_every_module
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_watchlist_scan_bench.py:32: the scan rail drives a real browser
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:100: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:113: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:159: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [11] tests/test_inside_day_draw_lab_parity.py:176: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:185: bars.db absent
+FAILED tests/test_index_bars_depth.py::test_D4_the_env_override_still_decides_the_span_for_the_fallback - assert [] == [1797033600]
+  
+  Right contains one more item: 1797033600
+  
+  Full diff:
+  + []
+  - [
+  -     1797033600,
+  - ]
+FAILED tests/test_indicator_alert_service.py::test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes - AssertionError: _evaluate_one_closed decides `triggered` some other way
+assert 0 == 1
+ +  where 0 = len([])
+2 failed, 3306 passed, 16 skipped, 3706 warnings in 461.96s (0:07:41)
