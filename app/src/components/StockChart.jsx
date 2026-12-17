@@ -246,6 +246,7 @@ import { priceStackChips, legendRows } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
+import { studiesCollapsedOf, withStudiesCollapsed } from './chart/legend/studiesCollapsed'
 // ⭐ UCT RS design round (2026-11-08) — a pane's corner table (`meta.paneTable`).
 import PaneRanksTable from './chart/pane/PaneRanksTable'
 import { paneTableFits, paneTableOwners } from './chart/engine/paneTable'
@@ -7086,6 +7087,14 @@ function StockChartBody({
   // The `+N` fold, expanded in place. False on every mount on purpose: a strip
   // that reopens itself is a strip the user closed for nothing.
   const [chipsExpanded, setChipsExpanded] = useState(false)
+  // ⭐ Owner 12-17 — the member's own fold of the indicator rows, a stored per-chart setting.
+  // Opening or closing it changes the legend's height without changing its rows, so the height
+  // the responsive collapse remembers is dropped, exactly as a row-count change drops it.
+  const studiesCollapsed = studiesCollapsedOf(cs)
+  useEffect(() => {
+    lastFullBottomRef.current = 0
+    setCompactLegend(false)
+  }, [studiesCollapsed])
   // Read by the rAF sampler (a `[]`-deps loop): the collapse is never decided on an expanded stack.
   const chipsExpandedRef = useRef(false)
   chipsExpandedRef.current = chipsExpanded
@@ -23381,9 +23390,22 @@ function StockChartBody({
           ...priceChips.map((c) => ({ kind: 'chip', c, id: c.instanceId })),
           ...(studyVolLast ? [{ kind: 'vol', id: 'volume' }] : []),
         ], (it) => it.id)
-        const studyItems = studyVolLast
+        const studyAll = studyVolLast
           ? [...studyRows.filter((it) => it.kind !== 'vol'), ...studyRows.filter((it) => it.kind === 'vol')]
           : studyRows
+        // ⭐ Owner 12-17 — THE ARROW BEFORE THE DATE folds every indicator row away and brings it
+        // back. Only where the member can press it: in 'hold' mode the legend shows while the chart
+        // is held, and a read-only mount writes no settings, so both always print the rows.
+        const studyFoldable = !!legendRowHandlers && legendMode === 'always' && studyAll.length > 0
+        const studyItems = studyFoldable && studiesCollapsed ? EMPTY_CHIPS : studyAll
+        const studyToggleLabel = studiesCollapsed
+          ? `Show indicators (${studyAll.length})` : 'Hide indicators'
+        const studyToggle = studyFoldable ? (
+          <button type="button" className={styles.studyToggle} data-study-toggle=""
+            aria-expanded={!studiesCollapsed} aria-label={studyToggleLabel} title={studyToggleLabel}
+            onClick={() => handleUpdateChartSettings(withStudiesCollapsed(cs, !studiesCollapsed))}
+          ><UIcon gold={false} name={studiesCollapsed ? 'chevronRight' : 'chevronDown'} size={11} strokeWidth={2.2} /></button>
+        ) : null
         const studyTotal = studyItems.length
         // ⭐⭐ THE FOLD IS GEOMETRIC, NOT A CONSTANT. `studyRowBudget` is how many
         // rows fit between the stack's own top and the PRICE PANE'S bottom, in
@@ -23474,6 +23496,7 @@ function StockChartBody({
                 return (
                   <>
                     <div className={styles.barInfo} data-testid="econ-bar-info">
+                      {studyToggle}
                       {barShows('date') && (
                         <span className={styles.barDate}>{formatBarInfoDate(crosshairData.time)}</span>
                       )}
@@ -23513,6 +23536,7 @@ function StockChartBody({
                 )
               })() : (
               <div className={styles.barInfo}>
+                {studyToggle}
                 {barShows('date') && (
                   <span className={styles.barDate}>{formatBarInfoDate(crosshairData.time)}</span>
                 )}

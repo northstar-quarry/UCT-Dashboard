@@ -1,9 +1,9 @@
 // ⭐⭐ (2026-12-17, dev asks K019, K020) the price chart fits what a script draws near price, and only that
 import { describe, it, expect } from 'vitest'
-import { drawingsRangeNearPrice, candlesInView, NEAR_PRICE_REACH } from './drawingAnchor.js'
+import { drawingsRangeNearPrice, candlesInView, NEAR_PRICE_REACH, NEAR_PRICE_TOUCH } from './drawingAnchor.js'
 
-// candles in view run 100 to 120: the band a drawing may count in is 90 to 130
-const candles = { min: 100, max: 120 }
+// candles in view run 100 to 150: a drawing that comes within 5 of them counts, up to 75 and 175
+const candles = { min: 100, max: 150 }
 const near = (state, from = 0, to = 100) => drawingsRangeNearPrice(state, from, to, candles)
 
 describe('the part of a script\'s drawings the price scale makes room for', () => {
@@ -57,5 +57,21 @@ describe('the candles in view', () => {
     expect(candlesInView(bars, 2.4, 5.2)).toEqual({ min: 9 - 6, max: 10 + 6 })
     expect(candlesInView(bars, -5, 400)).toEqual({ min: 0, max: 19 })
     expect(candlesInView([], 0, 5)).toBeNull()
+  })
+})
+
+describe('a drawing must come close to price to count (2026-12-17, K012 and K020)', () => {
+  const c = { min: 260, max: 370 }                    // a tenth of the range is 11, half is 55
+  it('⭐⭐ THE CASE: old zones 40% below price do not count; one just under the candles does', () => {
+    const r = drawingsRangeNearPrice({ boxes: [{ bleft: 10, bright: 90, top: 215, bottom: 205 }, { bleft: 10, bright: 90, top: 250, bottom: 244 }] }, 0, 100, c)
+    expect(r).toEqual({ min: 244, max: 250 })
+  })
+  it('a steep channel that starts at the candles carries the scale up to half their range', () => {
+    const r = drawingsRangeNearPrice({ lines: [{ bx1: 60, y1: 360, bx2: 100, y2: 440 }] }, 0, 100, c)
+    expect(r).toEqual({ min: 360, max: 370 + 55 })
+    expect([NEAR_PRICE_REACH, NEAR_PRICE_TOUCH]).toEqual([0.5, 0.1])
+  })
+  it('⛔ CONTROL: a line that stays 30% above the candles for its whole length does not count', () => {
+    expect(drawingsRangeNearPrice({ lines: [{ bx1: 10, y1: 403, bx2: 90, y2: 410 }] }, 0, 100, c)).toBeNull()
   })
 })
