@@ -6,6 +6,9 @@
 //   LL3 a render for something else before the paint keeps the painted symbol; the paint takes the new one
 //   LL4 a host with a plain groupSyms answers at once
 //   LL5 WatchlistWidget reads the group's symbol through useListLinkedSym, never through `groupSyms`
+//   LL6 (red first) a key pressed before that paint takes the outside switch first: the list's own key handler (an arrow right
+//       after a typed Enter) already sees the typed row
+//   LL7 a hidden document (no frame coming) takes an outside switch at once, and the next one too
 import { startTransition } from 'react'
 import { render, act } from '@testing-library/react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
@@ -82,6 +85,29 @@ test('LL4 a host with a plain groupSyms answers at once', () => {
   function W() { const [s] = useListLinkedSym('A', () => {}); got.push(s); return null }
   render(<WorkspaceContext.Provider value={{ groupSyms: { A: 'ZZZ' }, setGroupSym: () => {} }}><W /></WorkspaceContext.Provider>)
   expect(got.at(-1)).toBe('ZZZ')
+})
+
+test('LL6 (red first) a key pressed before the paint takes the outside switch before the list handles the key', () => {
+  const { store, seen } = setup()
+  act(() => { store.set({ ...store.get(), A: 'BBB' }) })
+  expect(seen.list.at(-1)).toBe('AAA')
+  let atKey = null
+  const onKey = () => { atKey = seen.list.at(-1) }
+  window.addEventListener('keydown', onKey)   // (bubble: after the press clock's capture listener, as the list's own)
+  try { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })) }) } finally { window.removeEventListener('keydown', onKey) }
+  expect(atKey, 'the list handled the key on the row before the typed one').toBe('BBB')
+})
+
+test('LL7 a hidden document takes an outside switch at once, and the next one too', () => {
+  const was = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden')
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+  try {
+    const { store, seen } = setup()
+    act(() => { store.set({ ...store.get(), A: 'BBB' }) })
+    expect(seen.list.at(-1)).toBe('BBB')
+    act(() => { store.set({ ...store.get(), A: 'CCC' }) })
+    expect(seen.list.at(-1)).toBe('CCC')
+  } finally { delete document.hidden; if (was) Object.defineProperty(Document.prototype, 'hidden', was) }
 })
 
 test('LL5 WatchlistWidget reads the group symbol through useListLinkedSym, never through groupSyms', async () => {

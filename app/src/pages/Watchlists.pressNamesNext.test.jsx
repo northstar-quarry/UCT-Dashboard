@@ -315,6 +315,14 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     expect(pb.pressBoardStats().restMoved - moved0).toBe(1)
     expect(pb.pressBoardStats().rests.slice(-2).map((r) => [r.k, r.sym])).toEqual([['moved', 'D7'], ['named', 'D7']])
   })
+
+  it('V4 a row first seen under the pointer after a key is no move: it names nothing (a list scrolled under a pointer it never saw)', async () => {
+    const view = await mount()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })) })
+    await act(async () => { enter(row(view.container, 'D4'), 'mouse', [40, 120]) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named).toEqual([])
+  })
 })
 
 describe('a big linked board (pressBoard stageRowPrep)', () => {

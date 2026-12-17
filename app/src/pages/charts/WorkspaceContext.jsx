@@ -1,5 +1,7 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
+import { onPress } from '../../lib/pressClock'
+import { flushSync } from 'react-dom'
 
 export const WorkspaceContext = createContext(null)
 
@@ -235,15 +237,25 @@ export function useOwnLinkedSym(color, setGroupSym) {
  * the frame that shows the charts' new symbol (utils/afterPaint), so the list's re-render and its highlight are never in
  * front of the charts' paint. The store's value is what is read, never a symbol the group no longer has. A host with a plain
  * `groupSyms` (no store) answers at once.
+ * ⛔ ...AND A KEY PRESSED BEFORE THAT TASK TAKES IT FIRST: an arrow right after a typed Enter must step from the typed row,
+ * never from the one before it. The press clock's capture listener (lib/pressClock) runs before the list's own key handler,
+ * and renders the list there (flushSync).
  */
 function makeListSymTracker(store, color) {
   const cur = () => store.get()?.[color] ?? null
   let shown = cur()
   let own
   let pending = null
+  let offKey = null
+  const drop = () => { if (pending) { pending(); pending = null } if (offKey) { offKey(); offKey = null } }
   const take = (cb) => {
-    if (pending) return
-    pending = afterPaint(() => { pending = null; shown = cur(); cb() })
+    if (pending || offKey) return
+    let done = false
+    const now = () => { if (done) return; done = true; drop(); shown = cur(); cb() }
+    const p = afterPaint(now)   // (a hidden document draws no frame: afterPaint runs it at once)
+    if (done) return
+    pending = p
+    offKey = onPress(() => { flushSync(now) }, ['keydown'])
   }
   return {
     store,
@@ -260,7 +272,7 @@ function makeListSymTracker(store, color) {
       })
       // a change made while nothing was subscribed (a re-subscribe dropped the pending one) is taken after the paint too
       if (cur() !== shown && cur() !== own) take(cb)
-      return () => { off(); if (pending) { pending(); pending = null } }
+      return () => { off(); drop() }
     },
   }
 }
