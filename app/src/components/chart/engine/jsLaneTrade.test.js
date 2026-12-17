@@ -69,8 +69,8 @@ describe('bar.trade fills by rules a member can trust', () => {
   // ⭐⭐ (2026-12-16, capability set K006: "stop at the gap day low" on a day that closed on its low put the stop AT the entry, the
   // tester refused the whole script, and the chart drew nothing) AN ENTRY THAT CANNOT BE TAKEN IS SKIPPED AND COUNTED, never a crash:
   // one bad bar in ten years of history must not cost the member every other trade.
-  it('⭐ a stop at or through the fill, or a target the wrong side of it, skips that entry and counts it; the rest of the test runs', () => {
-    const src = SRC.replace("t.enter('long', { stop: 95, target: 110 })", "sk = [t.enter('long', { stop: 100 }), t.enter('long', { stop: 105 }), t.enter('long', { target: 99 })]")
+  it('⭐ a stop through the fill, or a target the wrong side of it, skips that entry and counts it; the rest of the test runs', () => {
+    const src = SRC.replace("t.enter('long', { stop: 95, target: 110 })", "sk = [t.enter('long', { stop: 100.5 }), t.enter('long', { stop: 105 }), t.enter('long', { target: 99 })]")
       .replace("const i = bar.index, t = bar.trade", "const i = bar.index, t = bar.trade; let sk = null")
       .replace("outputs: { pct:", "outputs: { took: { type: 'value' }, skipped: { type: 'value' }, pct:")
       .replace("return { pct:", "return { took: sk ? sk.filter(Boolean).length : null, skipped: s.skipped, pct:")
@@ -78,6 +78,24 @@ describe('bar.trade fills by rules a member can trust', () => {
     expect(col(r, 'took')[1]).toBe(0)
     expect(col(r, 'skipped').at(-1)).toBe(3)
     expect(col(r, 'n').at(-1)).toBe(4)                                     // the four later trades are all there
+  })
+  // ⭐⭐ (2026-12-16, K006 again) "buy every gap up at the open, stop at the gap day's low": 73 of 177 gap days opened AT their low,
+  // so the stop sat at the fill and those days were left out of the numbers. A stop at the fill has nothing to lose and is a
+  // real order: the trade is taken, and the stop is tested from the next bar like any other.
+  it('⭐ a stop AT the fill is taken: out at the stop for 0% when a later bar touches it, at the open when one gaps through', () => {
+    const src = (stopBar) => `indicator({ pane: 'own', outputs: { took: { type: 'value' }, pct: { type: 'value' }, why: { type: 'value' }, skipped: { type: 'value' } },
+      compute(bar) { const t = bar.trade; let took = null
+        if (bar.index === ${stopBar}) took = t.enter('long', { price: bar.open, stop: bar.open })
+        return { took: took === null ? null : took ? 1 : 0, pct: t.last ? t.last.pct : null, why: t.last ? t.last.reason === 'stop' ? 1 : 0 : null, skipped: t.stats().skipped } } })`
+    const a = runScript(Q, src(1), { bars: BARS })                         // bought at 100; bar 2 opens 101 and trades down to 96
+    expect(col(a, 'took')[1]).toBe(1)
+    expect([col(a, 'pct')[2], col(a, 'why')[2]]).toEqual([0, 1])
+    expect(col(a, 'skipped').at(-1)).toBe(0)
+    const b = runScript(Q, src(5), { bars: BARS })                         // bought at 107; bar 6 opens at 100, under the stop
+    expect(col(b, 'took')[5]).toBe(1)
+    expect(col(b, 'pct')[6]).toBeCloseTo(100 * (100 - 107) / 107, 6)
+    const short = src(1).replace("'long'", "'short'")                     // a short's stop at the fill is taken too
+    expect(col(runScript(Q, short, { bars: BARS }), 'took')[1]).toBe(1)
   })
   it('⭐ fills at the open when the script says so (price: bar.open), and never at a price the bar did not trade', () => {
     const src = `indicator({ pane: 'own', outputs: { entry: { type: 'value' }, took: { type: 'value' }, pct: { type: 'value' }, skipped: { type: 'value' } },
@@ -233,7 +251,7 @@ describe('bar.trade: scaling in (size and add)', () => {
   })
   it('an add with no position is false; one with no room to the stop, or past ten positions, is skipped and counted', () => {
     const c = run(`if (i === 5) ok = t.add({ pct: 50 })
-      if (i === 6) { t.enter('long', { stop: 95 }); ok = t.add({ stop: 100 }) }
+      if (i === 6) { t.enter('long', { stop: 95 }); ok = t.add({ stop: 100.5 }) }
       if (i === 7) ok = t.add({ pct: 1000 })`)
     expect(c('ok')[5]).toBe(0)
     expect(c('sk')[5]).toBe(0)

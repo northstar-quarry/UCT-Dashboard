@@ -2193,7 +2193,9 @@ var __trades = (function () {
       }
       // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
       // used to refuse the whole script, and the chart drew nothing of ten years of other trades
-      if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
+      // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
+      if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
@@ -2219,7 +2221,7 @@ var __trades = (function () {
       }
       var stop = o.stop !== undefined ? level(o.stop, who + "'s stop") : t.stop, target = o.target !== undefined ? level(o.target, who + "'s target") : t.target;
       var long = t.side === "long";
-      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop >= px : stop <= px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop > px : stop < px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
       t.entry = (t.left + f) / (t.left / t.entry + f / px);
       t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
       return true;
