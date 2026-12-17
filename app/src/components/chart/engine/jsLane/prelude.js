@@ -2444,20 +2444,33 @@ function __run(IN) {
       if (tA === "line" || tA === "step" || tA === "area") {
         if (String(odL.style !== undefined ? odL.style : odL.lineStyle) === "circles") continue;
         if (tA === "step" && dL > 249) dL = 249;
-        var colL = out[keyA], ptsL = [];
+        var colL = out[keyA], ptsL = [], srcL = [];
+        // (2026-12-16, capability K028) a line coloured bar by bar keeps those colours past the newest bar
+        var ccL = odL.barColor === true ? out[keyA + "__color"] : null;
         // from the value drawn ON the newest bar (computed dL bars ago) to the newest value, dL bars ahead
         for (var jL = n - 1 - dL; jL <= n - 1; jL++) {
           var yL = jL < 0 ? null : colL[jL];
-          if (!__fin(yL)) { ptsL = []; continue; }
-          if (tA === "step" && ptsL.length) ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y });
-          ptsL.push({ x: jL + dL, y: yL });
+          if (!__fin(yL)) { ptsL = []; srcL = []; continue; }
+          if (tA === "step" && ptsL.length) { ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y }); srcL.push(jL); }
+          ptsL.push({ x: jL + dL, y: yL }); srcL.push(jL);
         }
-        if (ptsL.length >= 2 && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA)) {
+        if (ptsL.length >= 2) {
           var lsL = String(odL.style !== undefined ? odL.style : odL.lineStyle);
-          __objs.set("ahead:" + keyA, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL,
-            line_color: odL.color !== undefined && odL.barColor !== true ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined,
-            line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
-            force_overlay: paneL === 2 ? true : undefined }) });
+          var baseL = odL.color !== undefined ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined;
+          // one path per run of one colour: a stretch into a bar is that bar's colour, as the line's own is on the chart
+          var runL = 0, fromL = 0;
+          for (var sL = 1; sL < ptsL.length && runL < 60; sL++) {
+            var cL = ccL ? ccL[srcL[sL]] : null;
+            if (sL + 1 < ptsL.length && (!ccL || ccL[srcL[sL + 1]] === cL)) continue;
+            var idL = "ahead:" + keyA + (runL ? ":c" + runL : "");
+            if (__objs.size < __caps.maxDrawings && !__objs.has(idL)) {
+              __objs.set(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
+                line_color: typeof cL === "number" ? __hex8(cL) : baseL,
+                line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
+                force_overlay: paneL === 2 ? true : undefined }) });
+            }
+            runL++; fromL = sL;
+          }
         }
       } else if (tA === "fill") {
         // the band rides its FIRST edge's shift (both edges and the colour: scriptDrawings.js, the chart's hosted fill)

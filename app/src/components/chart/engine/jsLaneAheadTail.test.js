@@ -83,3 +83,32 @@ describe('where nothing is drawn', () => {
     expect(r.drawings.map((d) => [d.id, d.kind])).toEqual([['ahead:a', 'label']])
   })
 })
+
+// (2026-12-16, capability K028: "the part of an offset line drawn past the last bar changes to blue") a line coloured bar by
+// bar handed its continuation over with no colour at all, so the drawing layer used its own default.
+describe('a shifted line coloured bar by bar', () => {
+  const SRC = (ret) => `indicator({ name: 'C', inputs: { shift: { type: 'int', default: 6, min: 1, label: 'Displacement' } },
+    outputs: { a: { type: 'line', color: '#787b86', offset: 'shift', barColor: true } },
+    compute(bar) { return { a: ${ret} } } })`
+  const tails = (r) => r.drawings.filter((d) => d.id === 'ahead:a' || d.id.startsWith('ahead:a:'))
+  it('THE FINDING: one colour on every bar is the continuation\'s colour, in one path', () => {
+    const t = tails(run(SRC(`{ value: bar.close, color: '#ff9800' }`)))
+    expect(t.map((d) => d.id)).toEqual(['ahead:a'])
+    expect(t[0].props.line_color).toBe('#FF9800FF')
+    expect(t[0].props.points.map((p) => p.x)).toEqual([39, 40, 41, 42, 43, 44, 45])
+  })
+  it('two colours are two paths that meet, each stretch in the colour of the bar it runs into', () => {
+    const t = tails(run(SRC(`{ value: bar.close, color: bar.index < 37 ? '#ff9800' : '#2962ff' }`)))
+    // source bars 33..39 are drawn at 39..45; bars 33..36 orange, 37..39 blue
+    expect(t.map((d) => [d.id, d.props.line_color, d.props.points.map((p) => p.x)])).toEqual([
+      ['ahead:a', '#FF9800FF', [39, 40, 41, 42]], ['ahead:a:c1', '#2962FFFF', [42, 43, 44, 45]]])
+  })
+  it('a bar that returns no colour is drawn in the declared one', () => {
+    const t = tails(run(SRC(`bar.close`)))
+    expect(t.map((d) => [d.id, d.props.line_color])).toEqual([['ahead:a', '#787B86FF']])
+  })
+  it('CONTROL: a line with one declared colour is still one path in that colour', () => {
+    const t = tails(run(SRC(`bar.close`).replace(', barColor: true', '')))
+    expect(t.map((d) => [d.id, d.props.line_color, d.props.points.length])).toEqual([['ahead:a', '#787B86', 7]])
+  })
+})
