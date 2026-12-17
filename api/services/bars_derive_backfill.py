@@ -18,7 +18,7 @@ the base starts inside (`head`), another basis than its base (`basis`), a 15m th
 an extended-hours bucket whose base is not trustworthy for it (`bars_fetch._derive_guard`, 2026-12-15: `spike_base` an
 isolated stray print in the base, `thin_widen` / `thin_narrow` a thin bucket's range; the dry line's `refused_top` names
 the largest refused rows, so a dry night shows the imports it refuses), and a stored bar holding prints its base
-lacks the shares of (`base_short`, 2026-12-17: `bars_fetch._base_short`, a rebuild never LOSES prints).
+lacks the shares of (`base_short`, 2026-12-17: `bars_fetch._derive_volume`, a rebuild never LOSES prints and never lowers a stored volume).
 Tickers whose split the split check has not finished or was told to leave (`split_pending`) are skipped whole.
 Nothing is inserted, nothing deleted.
 THE WRITE: compare-and-set (`bars_vendor_check._swap`: only where the row is still exactly what was read; history_rev

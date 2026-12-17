@@ -768,10 +768,11 @@ def pytest_runtest_teardown(item, nextitem):
 #:   ... and EVERY other thread `bars_fetch` starts that asks a provider and writes the store (2026-11-29, gate run
 #:   46206670563: a store write from a thread a test left running locked a LATER test's fresh store). Rail:
 #:   tests/test_bars_background_threads_end_with_their_test.py derives the prefixes from bars_fetch's own source.
+#:   bars-derive-<n>                the derived-bar rule's hook queue (`bars_fetch._derive_enqueue`): ends when empty
 #:   bars-api-boot-warm             bars_boot_warm.start (the bars-api lifespan)
 BARS_REFRESH_THREADS = ("bars-bg-", "bars-sincebg-", "bars-job-", "bars-replaycold-", "bars-reqdelta-",
                         "bars-datedelta-", "bars-gapfill-", "bars-deepfetch-", "deepfill-", "snapwarm-",
-                        "bars-api-boot-warm")
+                        "bars-derive-", "bars-api-boot-warm")
 #: A refresh ends when its provider answers or gives up (the daily tail-fill gives Yahoo 3.5 s, a deep fetch
 #: 20 s). One that outlasts this is not slow: its provider is held and nothing will release it.
 BARS_REFRESH_ENDS_WITHIN_S = 30.0

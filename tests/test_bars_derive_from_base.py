@@ -76,6 +76,10 @@ def sq(env, monkeypatch):
     for k, v in (("BARS_NIGHT_FILL", "0"), ("BARS_SPLIT_AUTO", "0")):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv(ENV, raising=False)
+    # the hook planned on the writer's thread, so a write's own assertions read its result (the queue itself:
+    # tests/test_bars_derive_hook_queue.py)
+    monkeypatch.setenv("BARS_DERIVE_HOOK_INLINE", "1")
+    bars_fetch._derive_queue_reset()
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)
     bars_fetch._derive_tally.clear()
@@ -84,6 +88,7 @@ def sq(env, monkeypatch):
     bars_fetch._derive_batched_ok(bs._conn())    # the once-a-process probe, before anything counts statements
     yield s
     bars_fetch._derive_tally.clear()
+    bars_fetch._derive_queue_reset()
 
 
 # ---- off: nothing moves ------------------------------------------------------------------------------------------

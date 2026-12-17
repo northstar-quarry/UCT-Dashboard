@@ -92,7 +92,7 @@ def test_a_rebuild_that_loses_prints_is_never_planned(sq, monkeypatch, make):
     was = stored(sq, make.__name__.upper(), "15")[q]
     changes, counts = plan(make.__name__.upper(), q)
     assert changes["15"] == [] and counts["15"]["base_short"] == 1, (changes, counts)
-    monkeypatch.setattr(bars_fetch, "_base_short", lambda *a: False)           # the rule as it was (#5276's guard
+    monkeypatch.setattr(bars_fetch, "_derive_volume", lambda tf, b, r: (b, False))   # the rule as it was (#5276's
     monkeypatch.setattr(bars_fetch, "_derive_eth", lambda b0: False)           # aside: it keeps a thin TENB's low)
     changes, _c = plan(make.__name__.upper(), q)
     assert [(t, old, as_row(n)) for t, old, n in changes["15"]] == [(q, was, lossy)], "not vacuous: the dry line's loss"
@@ -118,28 +118,59 @@ def test_every_write_path_keeps_the_stored_bar_whole(sq, monkeypatch, make, how)
     assert counts["15"]["base_short"] == 1
 
 
-def test_volume_rounding_under_one_share_a_minute_is_rebuilt(sq, monkeypatch):
+def test_volume_rounding_under_one_share_a_minute_is_never_written_down(sq, monkeypatch):
     """ANT 60m: 7 shares under a 60-minute bucket is the store's rounding (every stored volume truncated to whole
-    shares, the live tier's 5m a sum of such minutes): the stored 60m is rebuilt from its 15m."""
+    shares, the live tier's 5m a sum of such minutes), and the same bar otherwise. (2026-12-17, the second ruling) a
+    derive never lowers a stored volume: the rebuild carries the stored shares, so it is the stored row and is not
+    written (`same`, counted `vol_floor`)."""
     h0, five = ant()
     changes, counts = bars_fetch.plan_rederive("ANT", fifteen=[five[0]["t"]], now=h0 + 86_400 * 30)
-    assert counts["60"]["base_short"] == 0
-    assert [(t, old[4], n["v"]) for t, old, n in changes["60"]] == [(h0, 131_605_371, 131_605_364)]
+    assert counts["60"]["base_short"] == 0 and counts["60"]["vol_floor"] == 1 and counts["60"]["same"] == 1, counts
+    assert changes["60"] == []
     monkeypatch.setenv(ENV, "1")
+    rev = sq.series_meta("ANT", "60")["rev"]
     bs.put_bars("ANT", "5", [{**five[0], "v": five[0]["v"]}])
-    assert stored(sq, "ANT", "60")[h0] == (100.845, 101.58, 92.72, 96.835, 131_605_364)
+    assert stored(sq, "ANT", "60")[h0] == (100.845, 101.58, 92.72, 96.835, 131_605_371)
+    assert sq.series_meta("ANT", "60")["rev"] == rev, "nothing written"
 
 
-@pytest.mark.parametrize("extra,rebuilt", [(9, True), (15, True), (16, False)])
-def test_the_volume_tolerance_is_one_share_a_minute_of_the_bucket(sq, extra, rebuilt):
-    """GOOGL 15m 12-16 -9 shares is rounding (rebuilt); the tolerance is DERIVE_VOL_TOL_PER_MIN x 15 shares, no more."""
+@pytest.mark.parametrize("extra,short", [(9, False), (15, False), (16, True)])
+def test_the_volume_tolerance_is_one_share_a_minute_of_the_bucket(sq, extra, short):
+    """GOOGL 15m 12-16 -9 shares is rounding; the tolerance is DERIVE_VOL_TOL_PER_MIN x 15 shares, no more. Inside it
+    the rebuild keeps the stored shares (the same row: nothing to write); past it the stored row stays whole."""
     assert bars_fetch.DERIVE_VOL_TOL_PER_MIN * 15 == 15
     q, _five = goog(extra)
     changes, counts = plan("GOOGL", q)
-    assert (len(changes["15"]) == 1) is rebuilt, (changes, counts)
-    assert counts["15"]["base_short"] == (0 if rebuilt else 1), counts
-    if rebuilt:
-        assert as_row(changes["15"][0][2]) == (263.42, 263.715, 262.92, 263.16, 826_829)
+    assert changes["15"] == [], (changes, counts)
+    assert counts["15"]["base_short"] == int(short) and counts["15"]["vol_floor"] == int(not short), counts
+
+
+@pytest.mark.parametrize("how", ["plan", "hook", "batch"])
+def test_a_price_fix_inside_the_rounding_keeps_the_stored_shares(sq, monkeypatch, how):
+    """IWO 15m (the dry line: low 338.4346 -> 340.63, volume 49,221 -> 49,220): the base removes a bad print and comes
+    up a few shares short inside the rounding. The print goes; the stored shares stay (never lowered)."""
+    q, five = goog(9)
+    raw = (263.42, 263.715, 255.0, 263.16, 826_838)                    # a low no 5m reaches, 9 shares over them
+    bs.put_bars("GOOGL", "15", [bar(q, *raw)])
+    if how == "plan":
+        changes, counts = plan("GOOGL", q)
+        assert [as_row(n) for _t, _o, n in changes["15"]] == [(263.42, 263.715, 262.92, 263.16, 826_838)]
+        assert counts["15"]["vol_floor"] == 1 and counts["15"]["base_short"] == 0, counts
+        return
+    monkeypatch.setenv(ENV, "1")
+    if how == "hook":
+        bs.put_bars("GOOGL", "5", [five[0]])
+    else:
+        bs.put_bars_many("5", {"GOOGL": [five[0]]})
+    assert stored(sq, "GOOGL", "15")[q] == (263.42, 263.715, 262.92, 263.16, 826_838), "the print gone, the shares kept"
+
+
+def test_a_derive_adds_volume_the_base_holds(sq):
+    """The floor never caps a gain: a stored 15m short of its 5m's shares (and range) is rebuilt to them."""
+    q, _five = goog(-500)
+    changes, counts = plan("GOOGL", q)
+    assert [as_row(n) for _t, _o, n in changes["15"]] == [(263.42, 263.715, 262.92, 263.16, 826_829)]
+    assert counts["15"]["vol_floor"] == 0, counts
 
 
 def test_a_bar_the_base_explains_is_still_rebuilt(sq):

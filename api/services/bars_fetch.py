@@ -1380,7 +1380,7 @@ DERIVE_TOP = 20
 #: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
 DERIVE_TALLY_KEYS = 50_000
 _DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid",
-                  "spike_base", "thin_widen", "thin_narrow", "base_short")
+                  "spike_base", "thin_widen", "thin_narrow", "base_short", "vol_floor")
 _DERIVE_TFS = ("15", "30", "60")
 _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
@@ -1742,12 +1742,30 @@ def _judge(sym: str, tf: str, b0: int, made: dict, r, span, counts: dict, *, ins
 DERIVE_VOL_TOL_PER_MIN = 1
 
 
-def _base_short(tf: str, made: dict, r) -> bool:
-    """The rebuilt bar `made` would LOSE shares (prints) the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
+# ⛔ A DERIVE NEVER LOWERS A STORED VOLUME (2026-12-17, the second ruling). The dry lines after #5311 (23 lines): 168
+# sampled modifications LOWER the stored volume, each by 1-5 shares, inside the rounding above. 144 change nothing else
+# (CGC, HAWK, LPLA, ZETA, GERN, MVST...): a write that only takes shares away repairs nothing. 24 also fix a price, the
+# rule's point (IWO low 338.4346 -> 340.63, OBX 16.5466, MEI 5.4578, FRVO, VGNT high 45.3281, ONL): those are wanted.
+# THE RULE: a rebuild may fix prices and ADD volume, never lower the stored volume. Inside the rounding the rebuilt bar
+# carries max(stored, rebuilt) shares, so a row whose only change was fewer shares is `same` (not written) and a price
+# fix keeps the stored shares; past the rounding the stored row stays whole (`base_short`, above). ONE AUTHORITY over a
+# derived bar's volume, `_derive_volume` (it absorbed #5311's `_base_short`), on every path of the rule (`_plan_from`:
+# the hook, `rederive_span`, the backfill). Counted per timeframe as `vol_floor`: a rebuild the stored shares raised.
+def _derive_volume(tf: str, made: dict, r) -> tuple:
+    """(the rebuilt bar `made` as the rule may write it over the stored row `r` (ts, o, h, l, c, v), short). `short`:
+    it would LOSE shares (prints) the stored row holds past the rounding (`base_short`: the stored row stays whole);
+    otherwise its volume is never under the stored one (blocks above). `r` None (a bucket the store lacks): `made`."""
+    if r is None:
+        return made, False
     try:
-        return int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf)
+        new_v, old_v = int(float(made.get("v") or 0)), int(float(r[5] or 0))
     except (TypeError, ValueError):
-        return True                              # a value that cannot be compared: the stored row stays
+        return made, True                        # a value that cannot be compared: the stored row stays
+    if new_v < old_v - DERIVE_VOL_TOL_PER_MIN * int(tf):
+        return made, True
+    if new_v < old_v:
+        return {**made, "v": old_v}, False
+    return made, False
 
 
 # ── THE BASE MUST BE TRUSTWORTHY FOR ITS BUCKET (2026-12-15): the rule never imports a bad print ──────────────────────────
@@ -1776,7 +1794,8 @@ def _base_short(tf: str, made: dict, r) -> bool:
 # Counted per timeframe beside the rule's other guards (the dry lines' `skipped`, the backfill's); `refused_out` gets
 # each refused row (the backfill's dry line names the largest). `bars_15m_from_5m` (the same 5m -> 15m rule over the
 # last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
-# (2026-12-17) `_base_short` runs before this guard: a rebuilt bar SHORT of the stored bar's shares is never written.
+# (2026-12-17) `_derive_volume` runs before this guard: a rebuilt bar SHORT of the stored bar's shares is never written,
+# and one inside the rounding carries the stored bar's shares (never fewer).
 DERIVE_NEAR_S = 3600
 DERIVE_THIN_VOL = 50_000
 DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
@@ -1965,15 +1984,18 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
             k15["head"] += 1                     # the 5m series starts inside this bucket
             continue
         r = held15.get(b0)
-        if not _judge(sym, "15", b0, made15[b0], r, span15, k15, insert=insert):
+        made, short = _derive_volume("15", made15[b0], r)   # never under the stored shares (block above it)
+        if made is not made15[b0]:
+            k15["vol_floor"] += 1
+        if not _judge(sym, "15", b0, made, r, span15, k15, insert=insert):
             continue
         if b0 in spiked:
             k15["spike"] += 1                    # the spike repair's own 15m stays
             continue
-        if r is not None and _base_short("15", made15[b0], r):
-            k15["base_short"] += 1               # the stored 15m holds prints its 5m lacks (block above `_base_short`)
+        if short:
+            k15["base_short"] += 1               # the stored 15m holds prints its 5m lacks (`_derive_volume`)
             continue
-        new = _derive_guard("15", b0, _keep_digits(made15[b0], r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
+        new = _derive_guard("15", b0, _keep_digits(made, r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
                             refused_out)
         if new is None:
             continue                             # the base is not trustworthy for this bucket (block above)
@@ -2012,12 +2034,15 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
                 k["invalid"] += 1
                 continue
             r = held.get(b0)
-            if not _judge(sym, tf, b0, made[0], r, span, k, insert=insert):
+            bar, short = _derive_volume(tf, made[0], r)
+            if bar is not made[0]:
+                k["vol_floor"] += 1
+            if not _judge(sym, tf, b0, bar, r, span, k, insert=insert):
                 continue
-            if r is not None and _base_short(tf, made[0], r):
+            if short:
                 k["base_short"] += 1
                 continue
-            new = _derive_guard(tf, b0, _keep_digits(made[0], r), r, _derive_near(keys15, after15, b0, end), k,
+            new = _derive_guard(tf, b0, _keep_digits(bar, r), r, _derive_near(keys15, after15, b0, end), k,
                                 refused_out)
             if new is None:
                 continue
@@ -2068,7 +2093,8 @@ def _derive_tally_reset(now: float) -> None:
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
                           "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid", "base_short",
                                                          *DERIVE_GUARD_COUNTS), 0)
-                                      for tf in _DERIVE_TFS}})
+                                      for tf in _DERIVE_TFS},
+                          "vol_floor": dict.fromkeys(_DERIVE_TFS, 0)})
 
 
 def _derive_pct(old, new) -> float:
@@ -2098,6 +2124,9 @@ def derive_tally(log: bool = False) -> dict:
             _derive_tally_reset(_time.time())
         t = dict(_derive_tally)
         if log:
+            t["queue"] = derive_queue_state()    # this window's; the next window's counts start at 0
+            with _dq_lock:
+                _dq_state.update(deferred=0, dropped=0, wait_max_ms=0.0)
             _derive_tally_reset(_time.time())   # a new window: the line below is built from the old one, unlocked
         else:
             t["keys"] = dict(t["keys"])
@@ -2111,6 +2140,7 @@ def derive_tally(log: bool = False) -> dict:
                   for k, v in t["by"].items()},
            "planned": planned, "planned_beyond": t["beyond"],
            "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
+           "vol_floor": dict(t.get("vol_floor") or {}), "queue": t.get("queue") or derive_queue_state(),
            "top": _derive_top(t["keys"])}
     if log:
         _lg.getLogger(__name__).warning("[derive-from-base]%s %s", "" if out["mode"] == "on" else f" ({out['mode']})",
@@ -2141,6 +2171,7 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
             t["written"][tf] += int(written.get(tf) or 0)
             for why in t["skipped"][tf]:
                 t["skipped"][tf][why] += int(counts[tf].get(why) or 0)
+            t["vol_floor"][tf] += int(counts[tf].get("vol_floor") or 0)
             for b0, old, new in changes.get(tf) or ():
                 key = (sym, tf, int(b0))
                 if key in t["keys"] or len(t["keys"]) < DERIVE_TALLY_KEYS:
@@ -2199,35 +2230,245 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
             "n": sum(int(v or 0) for v in written.values())}
 
 
+# ── THE HOOK NEVER RUNS ON THE WRITER'S THREAD (2026-12-17): a bounded background queue, planned in chunks ─────────────
+# WHY. bars-api's `[derive-from-base] (dry)` window of 2026-12-17 ~07:16Z: 599 hook calls, 40.2 s, one call 5,385.7 ms
+# (plan 5,378.8 ms); the next (~07:30Z): 647 calls, 26.4 s, max 4,131.5 ms. Dry still PLANS, and the hook ran INSIDE
+# `put_bars`, after its commit, on the writer's own thread: a member's request waited on it wherever it waits on a write.
+# `_start_bounded_delta` (the tail repair a chart's first paint waits up to _REQUEST_DEADLINE_SECONDS for) sets its
+# done-event only after `_heal_intraday_tail` -> put_bars -> the hook returned; the deep pan's job
+# (`_kick_deep_depth`) answers `filling` until its put_bars -> hook returned; the live push (`bars_live_store.ingest`,
+# put_bars_many) acknowledged the web pod only after `rederive_above_many` returned, on the same anyio thread pool as
+# the requests. THE CAUSE OF THE 5.4 s: the size of the write, not a cold read. Those windows wrote whole histories of
+# 15m in ONE put_bars (`_put_bars_bounded` slices in market hours only; ICU/15 1,234 days, FMST/15 1,211 days, GPATW/15
+# up to 727 days at 07:16Z), and the plan is linear in the rows written, ~40-80 us each, mostly ET bucket arithmetic
+# (`_derived_bucket_start` per 15m key per parent, `_plan_spans`' padding, the resample): a synthetic 850-session ICU
+# (54,400 15m keys) planned in 2.0 s on an idle box, its read 0.48 s of a 4.35 s profiled call; 120,047 30m buckets
+# were checked `outside` in that window, all of them deep history the 30m series does not reach.
+# THE RULE NOW. The hooks (`rederive_above`, `rederive_above_many`) only ENQUEUE: {TICKER: the 15m buckets touched}
+# (a 5m key names its 15m bucket), coalesced, at most DERIVE_QUEUE_MAX buckets pending (past it a write's buckets are
+# DROPPED and counted: `queue.dropped` in the line; the backfill sweep, `bars_derive_backfill`, rebuilds what a drop
+# left). ONE daemon thread a process (`bars-derive-<n>`, started on demand, ending when the queue is empty) plans them
+# with the same planner, the same guards and the same compare-and-set writes (`_rederive`, `_plan_from`), at most
+# DERIVE_HOOK_CHUNK 15m buckets a plan, cut on whole ET days (no 30m / 60m parent is ever split between two plans),
+# resting DERIVE_QUEUE_REST_S between two plans so the serving threads get the GIL back. Tickers whose buckets fit one
+# chunk share one read (`_rederive_many_now`, as the batch hook did), DERIVE_BATCH_KEYS buckets a batch at most. A bucket still forming when its plan runs is dropped
+# there, as the batch hook did: nothing is derived from a still-forming bucket. The writer returns as soon as its own
+# commit does, so no member request waits on derive work. The two `rederive_span` callers on a request's path
+# (`_delta_intraday`, `_saved_base_derivation`) enqueue their window the same way (`defer=True`).
+# BARS_DERIVE_HOOK_INLINE=1: the hook runs inline again, as before this change (a kill switch; tests pin it per
+# fixture). `derive_drain()` waits for the queue (a worker pass that reads the store right after its writes).
+DERIVE_HOOK_CHUNK = 960
+DERIVE_BATCH_KEYS = 4_000
+DERIVE_QUEUE_MAX = 200_000
+DERIVE_QUEUE_REST_S = 0.002
+_dq_lock = _threading.Lock()
+_dq: dict = {}                                   # {TICKER: set of 15m bucket starts}
+_dq_state: dict = {"running": False, "thread": None, "gen": 0, "pending": 0, "deferred": 0, "dropped": 0,
+                   "wait_max_ms": 0.0, "since": None}
+
+
+def derive_hook_inline() -> bool:
+    """BARS_DERIVE_HOOK_INLINE=1: the hooks plan on the writer's thread, as before the queue (block above)."""
+    return _os.environ.get("BARS_DERIVE_HOOK_INLINE", "0").strip() == "1"
+
+
+def derive_queue_state() -> dict:
+    """The hook queue's counts this window: buckets pending now, deferred and dropped since the last line, and the
+    longest a batch waited before its plan (ms)."""
+    with _dq_lock:
+        return {"pending": _dq_state["pending"], "deferred": _dq_state["deferred"], "dropped": _dq_state["dropped"],
+                "wait_max_ms": round(_dq_state["wait_max_ms"], 1), "running": bool(_dq_state["running"])}
+
+
+def _derive_enqueue(buckets_by_ticker: dict) -> int:
+    """Queue {TICKER: 15m bucket starts} for the worker; never waits. Returns the buckets queued (dropped: 0)."""
+    added = 0
+    start = None
+    with _dq_lock:
+        for sym, bs in buckets_by_ticker.items():
+            have = _dq.get(sym)
+            new = set(bs) - have if have else set(bs)
+            if not new:
+                continue
+            if _dq_state["pending"] + len(new) > DERIVE_QUEUE_MAX:
+                _dq_state["dropped"] += len(new)  # bounded: this write's buckets are left (the backfill's to sweep)
+                continue
+            if have is None:
+                _dq[sym] = new
+            else:
+                have |= new
+            _dq_state["pending"] += len(new)
+            added += len(new)
+        _dq_state["deferred"] += added
+        if _dq and not _dq_state["running"]:
+            if _dq_state["since"] is None:
+                _dq_state["since"] = _time.monotonic()
+            gen = _dq_state["gen"]
+            start = _threading.Thread(target=_cpu_pin.bg(_derive_worker), args=(gen,), daemon=True,
+                                      name=f"bars-derive-{gen}")
+            _dq_state.update(running=True, thread=start)
+    if start is not None:
+        try:
+            start.start()
+        except Exception:                 # noqa: BLE001 — no thread: the queue waits for the next write to start one
+            with _dq_lock:
+                _dq_state["running"] = False
+                _dq_state["thread"] = None
+    return added
+
+
+def _derive_worker(gen: int) -> None:
+    """The queue's one thread: takes everything pending, plans it (`_derive_run`), until the queue is empty."""
+    while True:
+        with _dq_lock:
+            if gen != _dq_state["gen"] or not _dq:
+                if gen == _dq_state["gen"]:
+                    _dq_state["running"] = False
+                    _dq_state["since"] = None
+                return
+            work = dict(_dq)
+            _dq.clear()
+            _dq_state["pending"] = 0
+            since, _dq_state["since"] = _dq_state["since"], _time.monotonic()
+            if since is not None:
+                _dq_state["wait_max_ms"] = max(_dq_state["wait_max_ms"], (_time.monotonic() - since) * 1000.0)
+        try:
+            _derive_run(work)
+        except Exception as e:            # noqa: BLE001 — the store stands as written; the next write queues again
+            import logging as _lg
+            _lg.getLogger(__name__).warning("[derive-from-base] the hook queue: %s", type(e).__name__)
+
+
+def _derive_chunks(buckets: list) -> list:
+    """`buckets` (15m starts, ascending) in runs of at most DERIVE_HOOK_CHUNK, each cut on a whole ET day."""
+    days: list = []
+    day_of: dict = {}
+    for k in buckets:
+        h = int(k) // 3600                        # ET days turn on the hour: one zone lookup an hour, not a key
+        d = day_of.get(h)
+        if d is None:
+            d = day_of[h] = datetime.fromtimestamp(h * 3600, _DERIVE_ET).date()
+        if days and days[-1][0] == d:
+            days[-1][1].append(k)
+        else:
+            days.append((d, [k]))
+    out: list = []
+    for _d, day in days:
+        if out and len(out[-1]) + len(day) <= DERIVE_HOOK_CHUNK:
+            out[-1].extend(day)
+        else:
+            out.append(list(day))
+    return out
+
+
+def _derive_run(work: dict) -> None:
+    """Plan (and with "on" write) {TICKER: 15m buckets} by the rule, off every writer's thread (block above)."""
+    how = derive_mode()
+    if how == "off":
+        return
+    now = int(_time.time())
+    small: dict = {}
+    big: list = []
+    for sym, bs in work.items():
+        ks = sorted(k for k in bs if k + 900 <= now)   # a bucket still forming plans nothing (the plan's `forming`)
+        if not ks:
+            continue
+        if len(ks) <= DERIVE_HOOK_CHUNK:
+            small[sym] = ks
+        else:
+            big.extend((sym, part) for part in _derive_chunks(ks))
+    batch: dict = {}
+    n = 0
+    for sym, ks in list(small.items()) + [(None, ())]:
+        if batch and (sym is None or n + len(ks) > DERIVE_BATCH_KEYS or len(batch) >= DERIVE_MANY_CHUNK):
+            _rederive_many_now(_DERIVED_BASE_TF, batch, how, now)   # one read for the batch, as the hook's was
+            _time.sleep(DERIVE_QUEUE_REST_S)
+            batch, n = {}, 0
+        if sym is not None:
+            batch[sym] = ks
+            n += len(ks)
+    for sym, part in big:
+        if derive_mode() == "off":
+            return                                # switched off meanwhile: the rest is left
+        _rederive(sym, how, fifteen=part, _kind="hook")
+        _time.sleep(DERIVE_QUEUE_REST_S)
+
+
+def derive_drain(timeout: float = 60.0) -> bool:
+    """Wait until the hook queue is empty and its thread has ended (`timeout` s in all). True: drained."""
+    deadline = _time.monotonic() + timeout
+    while True:
+        with _dq_lock:
+            t = _dq_state["thread"] if _dq_state["running"] else None
+            empty = not _dq
+        if t is None:
+            return empty
+        try:
+            t.join(max(0.0, deadline - _time.monotonic()))
+        except RuntimeError:                      # created, not started yet
+            _time.sleep(0.001)
+        if _time.monotonic() >= deadline:
+            with _dq_lock:
+                return not _dq_state["running"] and not _dq
+
+
+def _derive_queue_reset() -> None:
+    """Tests: drop everything pending; a running thread ends at its next look."""
+    with _dq_lock:
+        _dq.clear()
+        _dq_state.update(running=False, thread=None, gen=_dq_state["gen"] + 1, pending=0, deferred=0, dropped=0,
+                         wait_max_ms=0.0, since=None)
+
+
+def _hook_buckets(tf: str, keys) -> list:
+    """The 15m buckets above `keys` of a `tf` (5m / 15m) write; a 15m key off the grid names nothing."""
+    ks = [int(k) for k in keys or ()]
+    if str(tf) == _DERIVED_BASE_TF:
+        return [k for k in ks if k % 900 == 0]
+    return [k // 900 * 900 for k in ks]
+
+
 def rederive_above(ticker: str, tf: str, keys) -> dict | None:
     """THE WRITE'S OWN HOOK (`bars_sqlite.put_bars`, after its commit): `keys` of 5m or 15m rows just written; the 15m
-    buckets above them rebuilt from the stored 5m, and the 30m / 60m above those from the stored 15m. None: the
-    switch is off, another timeframe, or a write of the rule's own (or a caller's that rebuilds after it,
-    `derive_deferred`)."""
+    buckets above them rebuilt from the stored 5m, and the 30m / 60m above those from the stored 15m, by the hook
+    queue's thread (block above): {"mode", "deferred": buckets queued}. BARS_DERIVE_HOOK_INLINE=1: planned here, as
+    before (`_rederive`'s answer). None: the switch is off, another timeframe, or a write of the rule's own (or a
+    caller's that rebuilds after it, `derive_deferred`)."""
     how = derive_mode()
     if how == "off" or str(tf) not in _DERIVE_HOOK_TFS or getattr(_derive_ctx, "busy", 0):
         return None
-    ks = [int(k) for k in keys or ()]
-    if str(tf) == _DERIVED_BASE_TF:
-        ks = [k for k in ks if k % 900 == 0]
+    ks = _hook_buckets(tf, keys)
     if not ks:
         return None
-    return _rederive(ticker, how, fifteen=ks, _kind="hook")
+    if derive_hook_inline():
+        return _rederive(ticker, how, fifteen=ks, _kind="hook")
+    return {"mode": how, "deferred": _derive_enqueue({str(ticker).upper(): ks})}
 
 
 def rederive_above_many(tf: str, keys_by_ticker: dict, *, now: float | None = None) -> dict | None:
     """THE BATCH WRITE'S HOOK (`bars_sqlite.put_bars_many`, after its commit): `rederive_above` for every ticker of the
-    batch, {ticker: keys of the 5m or 15m rows just written}. The same rule, the same guards (`_plan_from`, the base
-    guard included), the same writes (`_rederive`: compare-and-set, a ticker whose base moved is planned again on its
-    own, the same tally); only the READ is shared: ONE statement for the whole batch (`_derive_read_many`, per
-    DERIVE_MANY_CHUNK tickers), never one a ticker.
-    A key whose 15m bucket is still forming at `now` plans nothing (the plan's own `forming`; every 30m / 60m bucket
-    above it ends later still) and is dropped before anything is read: the live tier's newest buckets cost no statement.
-    {ticker: `_rederive`'s answer} for the tickers planned; None: the switch is off, another timeframe, or a write of
-    the rule's own (`derive_deferred`)."""
+    batch, {ticker: keys of the 5m or 15m rows just written}, queued for the hook queue's thread (block above), which
+    plans them by `_rederive_many_now`: {"mode", "deferred": buckets queued}. BARS_DERIVE_HOOK_INLINE=1: planned here,
+    as before ({ticker: `_rederive`'s answer}). None: the switch is off, another timeframe, or a write of the rule's
+    own (`derive_deferred`)."""
     how = derive_mode()
     if how == "off" or str(tf) not in _DERIVE_HOOK_TFS or getattr(_derive_ctx, "busy", 0):
         return None
+    if derive_hook_inline():
+        return _rederive_many_now(tf, keys_by_ticker, how, now)
+    want = {str(s).upper(): ks for s, ks in ((s, _hook_buckets(tf, k)) for s, k in (keys_by_ticker or {}).items())
+            if ks}
+    return {"mode": how, "deferred": _derive_enqueue(want) if want else 0}
+
+
+def _rederive_many_now(tf: str, keys_by_ticker: dict, how: str, now: float | None = None) -> dict | None:
+    """The batch plan itself: every ticker of {ticker: 5m / 15m keys}. The same rule, the same guards (`_plan_from`,
+    the base guard included), the same writes (`_rederive`: compare-and-set, a ticker whose base moved is planned again
+    on its own, the same tally); only the READ is shared: ONE statement for the whole batch (`_derive_read_many`, per
+    DERIVE_MANY_CHUNK tickers), never one a ticker.
+    A key whose 15m bucket is still forming at `now` plans nothing (the plan's own `forming`; every 30m / 60m bucket
+    above it ends later still) and is dropped before anything is read: the live tier's newest buckets cost no statement.
+    {ticker: `_rederive`'s answer} for the tickers planned, {} for none, None on a failed read."""
     now = int(now if now is not None else _time.time())
     want: dict = {}
     for sym, keys in (keys_by_ticker or {}).items():
@@ -2259,13 +2500,23 @@ def rederive_above_many(tf: str, keys_by_ticker: dict, *, now: float | None = No
 
 
 def rederive_span(ticker: str, lo: int, hi: int, *, checked_at: float | None = None, whole_only: bool = False,
-                  log_reason: str | None = None, insert: bool = True, how: str | None = None) -> dict | None:
+                  log_reason: str | None = None, insert: bool = True, how: str | None = None,
+                  defer: bool = False) -> dict | None:
     """The rule over [lo, hi) of one ticker: every 15m slot there rebuilt from the stored 5m, every 30m / 60m above a
     stored 15m there from the stored 15m (no heal floor, no `_material` gate). `checked_at`: the instant its writes
-    carry (the settle's); `whole_only`: only buckets ending by `hi`. None: the switch is off (or the call failed)."""
+    carry (the settle's); `whole_only`: only buckets ending by `hi`. None: the switch is off (or the call failed).
+    `defer` (a caller on a member request's path): every 15m slot of the window goes to the hook queue instead (the
+    same plan, keys mode, block above `DERIVE_HOOK_CHUNK`): {"mode", "deferred"}. Only with the plain arguments
+    (`checked_at` / `whole_only` / `log_reason` / `insert=False` plan here) and never with BARS_DERIVE_HOOK_INLINE=1."""
     how = how or derive_mode()
     if how == "off":
         return None
+    if (defer and how == derive_mode() and not derive_hook_inline() and checked_at is None and not whole_only
+            and log_reason is None and insert):
+        q_lo, q_hi = int(lo) // 900 * 900, int(hi)
+        if q_hi <= q_lo:
+            return None
+        return {"mode": how, "deferred": _derive_enqueue({str(ticker).upper(): range(q_lo, q_hi, 900)})}
     return _rederive(ticker, how, lo=int(lo), hi=int(hi), insert=insert,
                      whole_hi=int(hi) if whole_only else None, checked_at=checked_at, log_reason=log_reason)
 
@@ -5172,7 +5423,7 @@ def _saved_base_derivation(ticker: str, tf: str, bars_src: list, max_bars: int):
             return None
         with derive_deferred():
             _sqlite.put_bars(ticker, _DERIVED_BASE_TF, bars_src, date_tf=False)
-        rederive_span(ticker, first, int(_time.time()), how="on")
+        rederive_span(ticker, first, int(_time.time()), how="on", defer=True)   # never on a request's wait
         return _derive_from_stored_base(ticker, tf, _derived_bucket_start(tf, first))[-max_bars:]
     except Exception as e:                 # noqa: BLE001 — the in-memory resample, as before
         _log.getLogger(__name__).warning("[bars] %s tf=%s: the 15m was not saved first: %s", ticker, tf,
@@ -5782,7 +6033,8 @@ def _delta_intraday(ticker: str, tf: str, last_ts: int, status: "dict | None" = 
                 if _rule != "off":
                     # ⭐ (BARS_DERIVE_FROM_BASE) ONE RULE FOR A DERIVED BAR: over the WHOLE window read, not the heal
                     # floor's 8 hours: its 15m rebuilt from the stored 5m, its 30m / 60m from the stored 15m
-                    rederive_span(ticker, int(bars_src[0]["t"]), int(_time.time()), how=_rule)
+                    rederive_span(ticker, int(bars_src[0]["t"]), int(_time.time()), how=_rule,
+                                  defer=True)        # queued: a request's tail repair never waits on the rule
                 resampled = _derive_from_stored_base(
                     ticker, tf, _derived_bucket_start(tf, bars_src[0]["t"]))
             elif bars_src:
