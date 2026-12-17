@@ -43,6 +43,8 @@ import time
 from datetime import date, datetime
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from api.services import rth_write_budget as _rth   # A LIVE PUSH FIRST: the re-read's writes give way to a live push
+
 log = logging.getLogger("api.services.ffseed")
 
 _CANDIDATES_FILE = "ffseed_basis_candidates.json"
@@ -299,6 +301,7 @@ def reread_symbol(sym: str, tfs: Sequence[str], asof: date, *, fetch=None, store
 # the nightly step
 # --------------------------------------------------------------------------------------------
 
+@_rth.bulk_writes("basis-reread")        # (2026-12-17) every store write of the step gives way to a live push first
 def run_due(now: Optional[datetime] = None, *, fetch=None, store=None, derive=None, held=None, undo=None, read=None,
             pace: Optional[Callable[[], None]] = None, clock: Callable[[], float] = time.monotonic,
             roles=None) -> Optional[dict]:

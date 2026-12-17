@@ -33,25 +33,56 @@ class WritePhases:
     24,086 ms for ONE row and a live push 25,695 ms, while the boot pre-read had already paused 39 s for the writer.
     `begin`/`insert` long = SQLite waiting on its own lock or reading cold pages; `commit` long = the volume's fsync.
     Observation only: nothing here changes what is written or when. Logged after the lock is released by the caller
-    when possible; a log line never blocks a writer for long (stdout)."""
+    when possible; a log line never blocks a writer for long (stdout).
 
-    def __init__(self, what: str, clock=time.perf_counter):
-        self._what, self._clock = what, clock
+    ⭐ WHERE THE TIME WENT (2026-12-17): a phase's wall time alone cannot tell SQL work from a thread that was not
+    running. bars-api's first push after a restart: `hist=2910ms bump=2513ms commit=2ms` for 297 rows. So the line also
+    carries each phase's own CPU (`time.thread_time`) and, for the span after the `lock` phase (the wait for the write
+    lock is its own phase), what the thread did with it (`bars_api_roles.usage_split`: `runq` = waiting for a CPU,
+    `off` = blocked off the CPU, storage I/O or the GIL, `read` = bytes pulled from storage):
+        `[bars-write-phases] W total=Nms lock=.. begin=.. hist=.. | cpu: begin=.. hist=.. | cpu=.. runq=.. off=.. read=..`
+    """
+
+    def __init__(self, what: str, clock=time.perf_counter, cpu_clock=time.thread_time, usage=None):
+        self._what, self._clock, self._cpu_clock = what, clock, cpu_clock
+        self._usage = usage if usage is not None else _roles.thread_usage
         self._t0 = self._last = clock()
+        self._c0 = self._clast = self._safe_cpu()
         self._parts: list = []
+        self._u0, self._ut0 = self._safe_usage(), self._t0
+
+    def _safe_cpu(self) -> float:
+        try:
+            return float(self._cpu_clock())
+        except Exception:  # noqa: BLE001 - observation only
+            return 0.0
+
+    def _safe_usage(self):
+        try:
+            return self._usage()
+        except Exception:  # noqa: BLE001 - observation only
+            return None
 
     def mark(self, name: str) -> None:
-        now = self._clock()
-        self._parts.append((name, now - self._last))
-        self._last = now
+        now, cpu = self._clock(), self._safe_cpu()
+        self._parts.append((name, now - self._last, cpu - self._clast))
+        self._last, self._clast = now, cpu
+        if name == "lock":                               # the split covers the hold, not the wait for it
+            self._u0, self._ut0 = self._safe_usage(), now
 
     def done(self) -> None:
         try:
             total = (self._last - self._t0) * 1000.0
             if total < WRITE_PHASES_LOG_MS:
                 return
-            _logger.warning("[bars-write-phases] %s total=%dms %s", self._what, total,
-                            " ".join(f"{n}={d * 1000.0:.0f}ms" for n, d in self._parts))
+            split = ""
+            if self._u0 is not None:
+                end = self._safe_usage()
+                split = _roles.usage_split(self._u0, self._last - self._ut0, end) if end is not None else ""
+            _logger.warning("[bars-write-phases] %s total=%dms %s | cpu: %s%s", self._what, total,
+                            " ".join(f"{n}={d * 1000.0:.0f}ms" for n, d, _c in self._parts),
+                            " ".join(f"{n}={c * 1000.0:.0f}" for n, _d, c in self._parts if n != "lock"),
+                            f" | {split}" if split else "")
         except Exception:  # noqa: BLE001 - observation only
             pass
 
@@ -83,7 +114,11 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # "malformed" class), so in a follower acquiring it raises `bars_api_roles.LeaderOnly` and the request is answered
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
-_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")))
+from api.services import rth_write_budget as _rth  # noqa: E402 - imports only bars_cpu_pin, no import cycle
+#: A bulk writer (`rth_write_budget.bulk_writes`) gives way to a live push at every acquisition (A LIVE PUSH FIRST,
+#: 2026-12-17, `rth_write_budget.PUSH_FIRST`); any other thread, a member's request included, acquires as before.
+_WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")),
+                                    gate=_rth.PUSH_FIRST)
 #: Bytes a WAL file is truncated back to after a checkpoint resets it (PRAGMA journal_size_limit).
 _JOURNAL_SIZE_LIMIT = int(os.environ.get("BARS_JOURNAL_SIZE_LIMIT", str(64 << 20)))
 
@@ -706,14 +741,19 @@ def _hlc_seed() -> int:
         c = sqlite3.connect(f"file:{_DB_PATH}?mode=ro", uri=True, timeout=1)
         try:
             vals = [HISTORY_REV_SHARED_FLOOR_MS]
-            for sql in ("SELECT MAX(v) FROM store_meta WHERE k='rev_floor_ms'",
-                        "SELECT MAX(rev) FROM series_meta", "SELECT MAX(history_rev) FROM series_meta"):
+            # ONE pass over series_meta for both maxima (no index on either: each MAX is a full scan); an older store
+            # without one of the columns falls back to one statement per column, as before
+            def _read(sql) -> bool:
                 try:
-                    v = c.execute(sql).fetchone()[0]
-                    if v is not None:
-                        vals.append(int(float(v)))
+                    row = c.execute(sql).fetchone() or ()
                 except sqlite3.OperationalError:
-                    pass
+                    return False
+                vals.extend(int(float(v)) for v in row if v is not None)
+                return True
+            _read("SELECT MAX(v) FROM store_meta WHERE k='rev_floor_ms'")
+            if not _read("SELECT MAX(rev), MAX(history_rev) FROM series_meta"):
+                _read("SELECT MAX(rev) FROM series_meta")
+                _read("SELECT MAX(history_rev) FROM series_meta")
             return max(vals)
         finally:
             c.close()
@@ -721,16 +761,30 @@ def _hlc_seed() -> int:
         return 0
 
 
+def prime_clock() -> None:
+    """Seed this process's clock (`_now_ms`) NOW, if it is not yet: a no-op after the first call (a flag read).
+
+    ⭐ OUTSIDE THE WRITE LOCK (2026-12-17). The seed scans series_meta twice over (no index on rev / history_rev) on a
+    connection of its own, and the first `_now_ms()` of a process ran it INSIDE the first writer's transaction under the
+    store write lock: bars-api's first live push after a restart logged `bump=2513ms` (the next push: `bump=3ms`), its
+    whole hold 5,451 ms. Every hot writer calls this BEFORE it takes the lock (put_bars, put_bars_many,
+    bump_history_once), and the leader primes it once its boot install is done. The seed and the clock are exactly as
+    before; only where the read happens moved. Never raises."""
+    global _hlc_last_ms, _hlc_seeded
+    if _hlc_seeded:
+        return
+    seed = _hlc_seed()
+    with _hlc_lock:
+        _hlc_last_ms = max(_hlc_last_ms, seed)
+        _hlc_seeded = True
+
+
 def _now_ms() -> int:
     """This process's hybrid-logical clock in ms: wall time, but strictly increasing
     across calls (two writes in one millisecond still get distinct, ordered revs), and
-    never below what the store already holds (`_hlc_seed`, once per process)."""
-    global _hlc_last_ms, _hlc_seeded
-    if not _hlc_seeded:
-        seed = _hlc_seed()
-        with _hlc_lock:
-            _hlc_last_ms = max(_hlc_last_ms, seed)
-            _hlc_seeded = True
+    never below what the store already holds (`_hlc_seed`, once per process: `prime_clock`)."""
+    global _hlc_last_ms
+    prime_clock()
     with _hlc_lock:
         _hlc_last_ms = max(_hlc_last_ms + 1, int(time.time() * 1000))
         return _hlc_last_ms
@@ -1012,16 +1066,19 @@ def _fold_history(acc: dict, hist: dict, kinds: dict) -> None:
         k[key] = "rewrite" if "rewrite" in (k.get(key), kind) else kind
 
 
-def bump_history_once(acc: dict) -> int:
+def bump_history_once(acc: dict, revs_out: dict | None = None) -> int:
     """The ONE history bump for a write that went in slices (put_bars' `history_acc`): every series whose slices
     changed held history gets `history_rev` moved once, `history_changed_from` = the oldest key over all slices,
     `history_changed_since` = what this store served before the FIRST slice's bump (none of the slices moved it),
-    and the slices' combined kind. Its own write transaction. Returns how many series it bumped."""
+    and the slices' combined kind. Its own write transaction. Returns how many series it bumped.
+    `revs_out` (2026-12-17, the derived-bar rule's compare-and-set across slices, `bars_fetch._apply_rederive`):
+    {(TICKER, tf): (rev before the bump, rev after it)} for every series bumped, read inside the bump's transaction."""
     hist = acc.get("hist") or {}
     if not hist:
         _clear_bump_marker(acc)
         return 0
     keys = sorted(hist)
+    prime_clock()                                        # the clock's one-time seed read, never under the lock
     with _WRITE_LOCK:
         c = _conn()
         if c.in_transaction:
@@ -1029,7 +1086,11 @@ def bump_history_once(acc: dict) -> int:
             _committed(c)
         c.execute("BEGIN IMMEDIATE")
         try:
+            before = {k: _series_revs(c, k[0], (k[1],))[str(k[1])] for k in keys} if revs_out is not None else None
             bump_series_revs(c, keys, history=True, changed_from=hist, change_kind=acc.get("kinds") or {})
+            if revs_out is not None:
+                for k in keys:
+                    revs_out[(str(k[0]).upper(), str(k[1]))] = (before[k], _series_revs(c, k[0], (k[1],))[str(k[1])])
             _stamp_txn(c, keys)
             c.commit()
             _committed(c)
@@ -1207,7 +1268,7 @@ _pending_seals: dict = {}
 _META_FLUSH_S = float(os.environ.get("BARS_META_FLUSH_SECONDS", "1.0"))
 _flusher_started = False
 _flusher_lock = threading.Lock()
-_meta_flush_stats = {"flushes": 0, "rows": 0, "lock_ms_max": 0.0, "lock_ms_total": 0.0,
+_meta_flush_stats = {"flushes": 0, "chunks": 0, "rows": 0, "lock_ms_max": 0.0, "lock_ms_total": 0.0,
                      "errors": 0}
 
 
@@ -1329,20 +1390,66 @@ def record_verified(ticker: str, tf: str, through: float, checked_at: float | No
     _ensure_meta_flusher()
 
 
-def flush_meta() -> int:
-    """Write every queued proof + floor in ONE short transaction. Returns rows written.
-    A failure re-queues (max-merged) and is retried on the next tick."""
+#: ⭐ A FLUSH IS SLICED: at most this many series per transaction (2026-12-17). bars-api logged a 14.2 s hold of the
+#: store write lock `by bars_cpu_pin._run`: a thread whose job is plumbing all the way down, on bars-api in steady state
+#: only this module's meta flusher (`_ensure_meta_flusher` -> `flush_meta`; the weekly / off-session purges run there
+#: only after a snapshot install). One flush wrote EVERY queued proof and seal in one transaction, and `_persist_seals`
+#: reads and upserts one series_meta row per series (a settle pass, a coverage restore or a backed-up flusher queues
+#: thousands), so the hold grew with the queue. Now each slice is its own transaction over whole series (a series'
+#: proof and ALL its queued seal ops go together, in order: a seal is only valid on top of the earlier ones), the floors
+#: ride the first slice, and the flusher thread is a bulk writer (`rth_write_budget.bulk_writes`): between slices a live
+#: push takes the lock first. Each slice is popped from the queue only as it is written, so no series is out of both
+#: the queue and the store for longer than one slice's transaction (as before, for the whole batch). A slice that fails
+#: re-queues itself (max-merged, ahead of newer seal ops) and the flush stops; the next tick retries.
+META_FLUSH_CHUNK = max(1, int(os.environ.get("BARS_META_FLUSH_CHUNK", "500") or 500))
+
+
+def _take_meta_slice(limit: int) -> tuple:
+    """Pop up to `limit` whole series from the queues: ({key: proof}, {key: [seal ops]})."""
     with _pending_lock:
-        batch = dict(_pending_verified)
-        _pending_verified.clear()
-        seals = {k: list(v) for k, v in _pending_seals.items()}
-        _pending_seals.clear()
+        keys: dict = {}
+        for k in _pending_verified:
+            if len(keys) >= limit:
+                break
+            keys[k] = None
+        if len(keys) < limit:
+            for k in _pending_seals:
+                if len(keys) >= limit:
+                    break
+                keys.setdefault(k, None)
+        batch = {k: _pending_verified.pop(k) for k in keys if k in _pending_verified}
+        seals = {k: list(_pending_seals.pop(k)) for k in keys if k in _pending_seals}
+    return batch, seals
+
+
+def flush_meta() -> int:
+    """Write every queued proof + floor, META_FLUSH_CHUNK series per short transaction (block above). Returns rows
+    written. A failure re-queues (max-merged) and is retried on the next tick."""
+    with _pending_lock:
+        queued = len(_pending_verified.keys() | _pending_seals.keys())
     with _floor_lock:
         floors = dict(_pending_floors)
         _pending_floors.clear()
-        pfloor = _mem_floors[PROOF_FLOOR_KEY]
-    if not batch and not floors and not seals:
-        return 0
+    total, wrote = 0, False
+    # the series queued NOW, in slices (what arrives meanwhile waits for the next tick: a flush always ends)
+    for _ in range(max(1, -(-queued // META_FLUSH_CHUNK))):
+        batch, seals = _take_meta_slice(META_FLUSH_CHUNK)
+        with _floor_lock:
+            pfloor = _mem_floors[PROOF_FLOOR_KEY]
+        if not batch and not floors and not seals:
+            break
+        n = _flush_meta_slice(batch, seals, floors, pfloor)
+        if n is None:
+            break                                        # re-queued: the next tick retries
+        total, wrote, floors = total + n, True, {}
+    if wrote:
+        _meta_flush_stats["flushes"] += 1
+    return total
+
+
+def _flush_meta_slice(batch: dict, seals: dict, floors: dict, pfloor) -> int | None:
+    """ONE transaction: `floors`, the proofs in `batch` and the seal ops in `seals`. Rows written, or None when it
+    failed (everything re-queued)."""
     seal_params = sum(len(v) for v in seals.values())
 
     def _write(c):
@@ -1383,7 +1490,7 @@ def flush_meta() -> int:
             c.commit()
             _committed(c)
         held = (time.perf_counter() - t0) * 1000.0
-        _meta_flush_stats["flushes"] += 1
+        _meta_flush_stats["chunks"] += 1
         n = len(batch) + len(floors) + seal_params
         _meta_flush_stats["rows"] += n
         _meta_flush_stats["lock_ms_total"] += held
@@ -1405,7 +1512,7 @@ def flush_meta() -> int:
         with _floor_lock:
             for k, v in floors.items():
                 _pending_floors[k] = max(_pending_floors.get(k, 0.0), v)
-        return 0
+        return None
 
 
 def _persist_seals(c: sqlite3.Connection, seals: dict) -> None:
@@ -1463,7 +1570,8 @@ def _ensure_meta_flusher() -> None:
             while True:
                 time.sleep(_META_FLUSH_S)
                 try:
-                    flush_meta()
+                    with _rth.bulk_writes("meta flush"):     # between its slices, a live push goes first
+                        flush_meta()
                 except Exception:                        # noqa: BLE001
                     pass
 
@@ -4169,6 +4277,90 @@ def _grid_rows(ticker: str, tf: str, bars: list[dict], date_tf: bool) -> tuple[l
         return bars, []
 
 
+#: ⭐ THE PUSH'S PAGES, READ BEFORE ITS LOCK AND IN PARALLEL (2026-12-17).
+#: bars-api, derive dry, no bulk contention, write-lock wait 0-1 ms:
+#:     `[bars-write-phases] put_bars_many tf=5 rows=1353 total=3486ms ... hist=2961ms insert=379ms bump=13ms commit=133ms`
+#:     `[bars-write-phases] put_bars_many tf=5 rows=306  total=1118ms ... hist=949ms  insert=79ms  bump=3ms  commit=89ms`
+#: The same call on a local store of the same shape (1,353 tickers x 600 bars, every series sealed): hist=9ms
+#: insert=2ms bump=3ms. So the phase is not the SQL's work: `hist` is the FIRST touch of each series' tail page (one PK
+#: seek per series in `_series_ends`, one series_meta row each in `_sealed_through_many`), 2-3 ms a series, one after
+#: another: storage reads of pages not in the page cache (the volume is 29 GB, bigger than what the container caches,
+#: and this connection's own cache is emptied by every other connection's commit). `bump`, which reads only the
+#: series_meta pages `hist` just pulled in, took 13 ms for the same 1,353 series: the thread had its CPU; it was the
+#: reads. They are the very pages the INSERT then modifies (the new bucket lands in the tail's leaf), so the cost is
+#: inherent to the write; what is not inherent is paying it one read at a time, inside the store write lock.
+#: So a write of many series first reads the same pages (the series' tail seek and its series_meta row) on
+#: PREFETCH_THREADS threads at once, outside the lock: the reads overlap, and the judgement and the write inside the
+#: lock meet a warm page cache. Reads only, through `_conn()` (each pool thread's own connection, no transaction left
+#: open); what is written and judged is unchanged: the in-lock `_history_keys` re-reads everything it decides by.
+#: Never raises; bounded by PREFETCH_TIMEOUT_S (the write goes ahead regardless). Kill switch:
+#: BARS_WRITE_PREFETCH_THREADS=0.
+PREFETCH_THREADS = int(os.environ.get("BARS_WRITE_PREFETCH_THREADS", "8") or 0)
+PREFETCH_MIN_SERIES = int(os.environ.get("BARS_WRITE_PREFETCH_MIN_SERIES", "32") or 32)
+PREFETCH_TIMEOUT_S = float(os.environ.get("BARS_WRITE_PREFETCH_TIMEOUT_S", "3.0") or 3.0)
+_prefetch_pool: list = [None]
+_prefetch_pool_lock = threading.Lock()
+_prefetch_stats = {"writes": 0, "series": 0, "ms_total": 0.0, "ms_max": 0.0, "timeouts": 0, "errors": 0}
+
+
+def _prefetch_slice(tf: str, tickers: list) -> int:
+    """Read what `_history_keys` reads for `tickers` (each series' newest key, its series_meta row). Returns rows read."""
+    c = _conn()
+    n = len(_series_ends(c, tf, tickers, newest=True))
+    for i in range(0, len(tickers), 400):
+        chunk = tickers[i:i + 400]
+        n += len(c.execute(f"SELECT ticker, sealed_through FROM series_meta WHERE tf=? AND ticker IN "
+                           f"({','.join('?' for _ in chunk)})", [tf, *chunk]).fetchall())
+    return n
+
+
+def _prefetch_executor():
+    ex = _prefetch_pool[0]
+    if ex is None:
+        with _prefetch_pool_lock:
+            ex = _prefetch_pool[0]
+            if ex is None:
+                from concurrent.futures import ThreadPoolExecutor
+                ex = ThreadPoolExecutor(max_workers=max(1, PREFETCH_THREADS), thread_name_prefix="bars-prefetch",
+                                        initializer=_cpu_pin.to_background)
+                _prefetch_pool[0] = ex
+    return ex
+
+
+def prefetch_write_pages(tf: str, tickers) -> float | None:
+    """Read the pages a write of `tickers`' `tf` series will touch, PREFETCH_THREADS slices at once, before the caller
+    takes the store write lock (block above). Returns the milliseconds it took, or None when it did not run (fewer than
+    PREFETCH_MIN_SERIES series, switched off, or in a follower). Never raises."""
+    try:
+        tickers = sorted({str(t).upper() for t in tickers})
+        if PREFETCH_THREADS <= 0 or len(tickers) < PREFETCH_MIN_SERIES or _roles.is_follower():
+            return None
+        t0 = time.perf_counter()
+        k = max(1, min(PREFETCH_THREADS, len(tickers) // max(1, PREFETCH_MIN_SERIES // 2)))
+        size = -(-len(tickers) // k)
+        ex = _prefetch_executor()
+        futs = [ex.submit(_prefetch_slice, tf, tickers[i:i + size]) for i in range(0, len(tickers), size)]
+        from concurrent.futures import wait as _wait
+        done, pending = _wait(futs, timeout=PREFETCH_TIMEOUT_S)
+        errors = sum(1 for f in done if f.exception() is not None)
+        ms = (time.perf_counter() - t0) * 1000.0
+        with _prefetch_pool_lock:
+            _prefetch_stats["writes"] += 1
+            _prefetch_stats["series"] += len(tickers)
+            _prefetch_stats["ms_total"] += ms
+            _prefetch_stats["ms_max"] = max(_prefetch_stats["ms_max"], ms)
+            _prefetch_stats["timeouts"] += int(bool(pending))
+            _prefetch_stats["errors"] += errors
+        return ms
+    except Exception:  # noqa: BLE001 - a prefetch never stops a write
+        return None
+
+
+def prefetch_stats() -> dict:
+    with _prefetch_pool_lock:
+        return dict(_prefetch_stats)
+
+
 def _one_writer_yield(c, tf: str, rows: list) -> list:
     """⭐ THE ONE WRITER'S GATE (docs/charts/one-writer.md slice 3; ONE_WRITER_YIELD, default 0: one env read and
     nothing else). On: `one_writer.gate` drops a replacing write of a CLOSED regular-session row that bars-api INSTALLED
@@ -4206,10 +4398,14 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     if not rows and not snapped_rows:
         return 0
     last_lock_err: sqlite3.OperationalError | None = None
+    prime_clock()                                        # the clock's one-time seed read, never under the lock
+    # the pages the judgement and the write will touch, read in parallel BEFORE the lock (prefetch_write_pages)
+    _pf_ms = prefetch_write_pages(tf, {r[0] for r in rows} | {r[0] for r in snapped_rows})
     for attempt in range(3):
         c, began = None, False
         try:
-            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}")
+            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}"
+                              + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None else ""))
             with _WRITE_LOCK:
                 _ph.mark("lock")
                 c = _conn()
@@ -4627,6 +4823,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
 
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None
+    prime_clock()                                        # the clock's one-time seed read, never under the lock
     for attempt in range(3):
         c, began = None, False
         try:

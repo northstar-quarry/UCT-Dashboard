@@ -618,4 +618,8 @@ def get_earnings_intel_endpoint(ticker: str = Depends(ticker_path)):
                 "quarters": [], "estimates": [],
                 "annual": {"reported": [], "estimates": []}, "summary": {}}
     from api.services.earnings_intel import get_earnings
-    return get_earnings(sym)
+    out = get_earnings(sym)
+    # Nothing to show at all: say why, from what the company files (a SPAC, a fund, a foreign filer
+    # whose results are only in its releases). Read at night (earnings_bare); a figure is never relabelled.
+    from api.services import earnings_bare
+    return earnings_bare.explain(out, sym) or out

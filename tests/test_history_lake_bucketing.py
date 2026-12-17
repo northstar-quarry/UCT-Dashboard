@@ -195,6 +195,36 @@ def test_early_close_copy_is_pinned_to_the_apps_calendar():
     assert not B.calendar_covers("1999-12-31")
 
 
+
+def test_the_lake_session_is_the_session_bars_api_serves_minute_for_minute():
+    """(2026-12-17) bucketing.inside_session decides which bars the lake keeps; bars-api's one rule is
+    api.services.extended_session.inside ([04:00, regular close + 4 h) of the ET trading day). Equal for EVERY
+    minute of every trading day in DAYS (DST Mondays and Fridays, every early close) and of 400 random trading days
+    2003..2028, judged in one call across the days (the build passes whole files and pieces). A weekend or a
+    holiday is not judged: the lake's days are the vendor's day files, which exist only for trading days."""
+    from api.services import extended_session
+    rng = random.Random(20261217)
+    span = (date(2028, 12, 31) - date(2003, 9, 10)).days
+    days = [d for d in DAYS if session_calendar.is_trading_day(date.fromisoformat(d))]
+    while len(days) < len(DAYS) + 400:
+        d = date(2003, 9, 10) + timedelta(days=rng.randrange(span))
+        if session_calendar.is_trading_day(d):
+            days.append(d.isoformat())
+    minutes = np.concatenate([_day_minutes(d) for d in days])
+    rng.shuffle(order := list(range(minutes.size)))                  # any order: one call, every date mixed
+    minutes = minutes[np.array(order)]
+    got = B.inside_session(minutes)
+    want = np.array([extended_session.inside(int(t)) for t in minutes.tolist()])
+    assert np.array_equal(got, want), [int(t) for t in minutes[got != want][:5]]
+    # both ends, named: a normal day keeps 04:00-19:59, a 13:00 close 04:00-16:59; never 00:00-03:59
+    for day, last in (("2026-12-08", (19, 59)), ("2026-11-27", (16, 59)), ("2026-03-09", (19, 59))):
+        y, m, dd = (int(x) for x in day.split("-"))
+        at = lambda hh, mm: int(datetime(y, m, dd, hh, mm, tzinfo=ET).timestamp())
+        assert B.inside_session([at(4, 0), at(*last)]).all(), day
+        assert not B.inside_session([at(0, 0), at(3, 59), at(last[0], last[1]) + 60]).any(), day
+    assert B.inside_session(np.zeros(0, dtype=np.int64)).shape == (0,)
+
+
 def test_rejects_bad_input_like_the_app():
     minutes = _day_minutes("2026-11-13")
     with pytest.raises(ValueError):

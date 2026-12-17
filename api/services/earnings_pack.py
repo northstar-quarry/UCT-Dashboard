@@ -621,6 +621,14 @@ def _check_sources() -> None:
             print(f"[earnings_half] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_half] %s", e)
+    try:                      # a company with no record at all: why, from what it files (a SPAC, a fund, ...)
+        from api.services import earnings_intel as ei
+        from api.services import earnings_bare
+        r = earnings_bare.refresh(s for s in universe() if snap_store.get(ei._KIND, s) is None)
+        if r.get("read"):
+            print(f"[earnings_bare] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_bare] %s", e)
 
 
 _foreign_lock = threading.Lock()

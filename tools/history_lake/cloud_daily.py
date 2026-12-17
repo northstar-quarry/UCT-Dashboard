@@ -12,7 +12,7 @@ ranged read of the pack's tail returns without the pieces. So one run:
 
   1. lists the vendor's day files (sizes) for this year (and last year in January);
   2. reads the build ledger from R2 (`<prefix>state/ledger.json`: the days folded, with their sizes) and
-     plans the days exactly as daily.py does (`daily.days_to_fold`: new, holes, changed);
+     plans the days exactly as daily.py does (`daily.days_to_fold`: new, holes, changed, session);
   3. nothing to fold: the lag check only (exit 3 when the lake is more than one trading session behind);
   4. downloads those day files and the packs they rewrite (from R2), and runs build.py --packs on them:
      the same builder, the same bytes (folding is deterministic, and folding a day twice is a no-op);
@@ -276,8 +276,9 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
         log(f"[lake-cloud] ledger days not in the live index, folded again: {unproven}")
         ledger["days"] = {d: v for d, v in ledger["days"].items() if d not in unproven}
     plan = daily.days_to_fold(sizes, ledger["days"])
-    days = sorted(set(plan["new"]) | set(plan["holes"]) | set(plan["changed"]) | (set(unproven) & set(sizes)))
-    log(f"plan: new={plan['new']} holes={plan['holes']} changed={plan['changed']} unproven={unproven}")
+    days = sorted(set(daily.plan_days(plan)) | (set(unproven) & set(sizes)))
+    log(f"plan: new={plan['new']} holes={plan['holes']} changed={plan['changed']} session={plan['session']} "
+        f"unproven={unproven}")
     if not days:
         code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
         log(f"[lake-cloud] nothing to fold; {msg}")

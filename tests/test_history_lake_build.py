@@ -1,9 +1,11 @@
 """tools/history_lake/build.py against a slow, obviously-correct reference.
 
 The reference below shares NOTHING with the builder: it reads the CSV with the
-stdlib, takes prices through ``Decimal`` (never a float), buckets every minute
-with the app's own ``tv_bucket_bounds`` (never ``bucketing.py``) and aggregates
-with plain dicts. It only uses ``piece.decode_piece`` to open the result.
+stdlib, takes prices through ``Decimal`` (never a float), keeps the minutes
+bars-api's own session rule keeps (``extended_session.inside``, never
+``bucketing.py``), buckets every minute with the app's own ``tv_bucket_bounds``
+and aggregates with plain dicts. It only uses ``piece.decode_piece`` to open the
+result.
 
 Run: python -m pytest tests/test_history_lake_build.py -q -p no:cacheprovider
 """
@@ -20,7 +22,7 @@ import shutil
 import numpy as np
 import pytest
 
-from api.services import bar_rollup
+from api.services import bar_rollup, extended_session
 from tools.history_lake import build as BLD
 from tools.history_lake import bucketing as B
 from tools.history_lake import piece as P
@@ -161,7 +163,8 @@ def _to_micro(text):
 def reference_pieces(files, symbols=None):
     """{(symbol, series, period): [(t, o, h, l, c, v, n), ...]} by brute force.
     ``files`` is [(day, path)] in ascending day order; a later row for the same
-    (ticker, minute) replaces the earlier one, in a file and across files."""
+    (ticker, minute) replaces the earlier one, in a file and across files. A minute
+    bars-api does not serve (outside its ET day's extended session) is not a bar."""
     minutes = {}                                                  # symbol -> {t: row}
     for _day, path in files:
         with gzip.open(path, "rt", encoding="ascii", newline="") as f:
@@ -173,6 +176,8 @@ def reference_pieces(files, symbols=None):
                 vol, o, c, h, low, ws, n = rest.rstrip("\n").split(",")
                 ws = int(ws)
                 assert ws % 60_000_000_000 == 0
+                if not extended_session.inside(ws // 1_000_000_000):
+                    continue
                 minutes.setdefault(ticker, {})[ws // 1_000_000_000] = (
                     _to_micro(o), _to_micro(h), _to_micro(low), _to_micro(c), _to_micro(vol), int(n))
     out = {}
@@ -289,12 +294,20 @@ def test_synthetic_build_equals_independent_reference(syn_raw, syn_oneshot):
                  ("AAA", "5", "2026Q4"), ("AAA", "5", "2027Q1"), ("AAA", "60", "2026"), ("AAA", "60e", "2027"),
                  ("CON", "15", "2026"), ("BBpC", "30", "2026"), ("BBPC", "30", "2026")]:
         assert want in keys
-    # the dense ticker has the full grid: 960 minutes, 17 rth-hour bars (10+7 on the half day), 16 clock hours
+    # the dense ticker has the full grid: 960 minutes, 17 rth-hour bars, 16 clock hours; on the 13:00 close the
+    # session ends at 17:00 (bars-api's extended_session): 780 minutes, 14 rth-hour bars (10+4), 13 clock hours.
+    # The file's 17:00-19:59 minutes that day are left out and counted.
     assert len(ref[("AAA", "1", "2026-10")]) == 960
     by_day = lambda key, day: [r for r in ref[key] if str(_et_date(r[0])) == day]
     assert len(by_day(("AAA", "60", "2026"), "2026-10-30")) == 17
-    assert len(by_day(("AAA", "60", "2026"), "2026-11-27")) == 17
-    assert len(by_day(("AAA", "60e", "2026"), "2026-11-27")) == 16
+    assert len(by_day(("AAA", "1", "2026-11"), "2026-11-27")) == 780
+    assert len(by_day(("AAA", "60", "2026"), "2026-11-27")) == 14
+    assert len(by_day(("AAA", "60e", "2026"), "2026-11-27")) == 13
+    late = 0
+    with gzip.open(syn_raw / "2026" / "2026-11-27.csv.gz", "rt") as f:
+        f.readline()
+        late = sum(datetime.fromtimestamp(int(ln.split(",")[6]) // 10 ** 9, tz=ET).hour >= 17 for ln in f)
+    assert late > 180 and summary["anomalies"]["off_session_rows"] == late
     assert len(by_day(("AAA", "5", "2026Q4"), "2026-12-31")) == 192
     # summary
     assert [d["day"] for d in summary["days"]] == SYN_DAYS            # ascending; .part and junk ignored
@@ -579,6 +592,78 @@ def test_another_dates_session_bars_still_stop_the_build(workroot):
         assert s["anomalies"]["foreign_rows"] == 1 and s["anomalies"]["overnight_rows"] == len(night)
         assert s["rows"] == len(own)
 
+
+
+@pytest.mark.parametrize("packs", [False, True])
+def test_the_files_own_overnight_bars_are_left_out_as_bars_api_leaves_them_out(workroot, packs):
+    """(2026-12-17) From 2026-12-07 the vendor's file also carries the overnight session's after-midnight half ON
+    THE FILE'S OWN ET DATE (00:00-03:59). bars-api serves 04:00-20:00 (extended_session), so the lake keeps exactly
+    that: the build equals the build of the file without those rows, byte for byte, and counts them. Kept, they made
+    a date window read from the lake hold rows the chart drops at ingest, so it came up short and repainted."""
+    day, evening = "2026-12-08", "2026-12-07"
+    own = _syn_rows(day, random.Random(11))
+    morning = _overnight_rows(None, day)                              # the file's own 00:00-03:59
+    evening_rows = _overnight_rows(evening, None)                     # the previous evening (another date)
+    raw, clean_raw = _newdir(workroot, "own_ovn_raw"), _newdir(workroot, "own_ovn_clean_raw")
+    _write_day(raw, day, sorted(own + morning + evening_rows, key=lambda r: (r[0], r[6])))
+    _write_day(clean_raw, day, own)
+    clean_out, out = _newdir(workroot, "own_ovn_clean_out"), _newdir(workroot, "own_ovn_out")
+    clean = _build(clean_raw, clean_out, day, packs=packs, quality=5)
+    s = _build(raw, out, day, packs=packs, quality=5)
+    assert s["anomalies"]["off_session_rows"] == len(morning) > 0 and clean["anomalies"]["off_session_rows"] == 0
+    assert s["anomalies"]["overnight_rows"] == len(evening_rows) and s["anomalies"]["foreign_rows"] == 0
+    assert s["rows"] == len(own) == clean["rows"]
+    got, want = _tree_bytes(out), _tree_bytes(clean_out)
+    assert got.keys() == want.keys()                                  # OVN (overnight only) is never a symbol
+    assert all(got[k] == want[k] for k in want), [k for k in want if got[k] != want[k]][:5]
+    if not packs:
+        assert_matches_reference(out, reference_pieces([(day, raw / day[:4] / f"{day}.csv.gz")]))
+        dec = P.decode_piece((out / P.piece_relpath("1", "AAA", "2026-12")).read_bytes())
+        assert int(dec["t"][0]) == _ts(day, 4, 0) and int(dec["t"][-1]) == _ts(day, 19, 59)
+
+
+def test_a_day_folded_under_the_old_rule_is_folded_again_and_its_packs_converge(workroot, monkeypatch):
+    """The lake published 2026-12-07..12-15 with the 00:00-03:59 bars in it. A held day from 12-07 on whose ledger
+    entry names no session rule is folded again by a plain run (no --rebuild), and every pack it rewrites ends up
+    byte-identical to a lake that never held those bars: a symbol that traded only overnight leaves its packs, and a
+    piece the run does not rewrite from the day's rows (carried) is cleaned too. The publish check refuses the old
+    packs and passes the new ones; a second run folds nothing."""
+    from tools.history_lake import publish as PUB
+    days = ("2026-12-08", "2026-12-09")
+    raw, clean_raw = _newdir(workroot, "old_rule_raw"), _newdir(workroot, "old_rule_clean_raw")
+    for i, day in enumerate(days):
+        own = _syn_rows(day, random.Random(20 + i))
+        _write_day(raw, day, sorted(own + _overnight_rows(None, day), key=lambda r: (r[0], r[6])))
+        _write_day(clean_raw, day, own)
+    old, clean = _newdir(workroot, "old_rule_out"), _newdir(workroot, "old_rule_clean_out")
+    _build(clean_raw, clean, "2026-12-08..2026-12-09", packs=True, quality=5)
+    # the lake as the old rule built it: every bar of the file's own date kept, and no rule in the ledger
+    with monkeypatch.context() as m:
+        m.setattr(BLD.bucketing, "inside_session", lambda t: np.ones(np.asarray(t).shape, dtype=bool))
+        _build(raw, old, "2026-12-08..2026-12-09", packs=True, quality=5)
+    led = json.loads((old / "ledger.json").read_text())
+    for v in led["days"].values():
+        v.pop("session")
+    (old / "ledger.json").write_text(json.dumps(led))
+    stale = _tree_bytes(old)
+    assert "packs/1/2026-12.pack" in stale and stale["packs/1/2026-12.pack"] != _tree_bytes(clean)["packs/1/2026-12.pack"]
+    with pytest.raises(BLD.BuildError, match="outside the extended session"):
+        PUB.build_indexes(PUB.collect_packs([old]), log=lambda *_: None)
+    PUB.build_indexes(PUB.collect_packs([old]), check=False, log=lambda *_: None)   # a trailer read: never judged
+
+    # OVN traded only overnight: no row of it survives read_day, so its pieces are CARRIED and must be emptied
+    s = _build(raw, old, "2026-12-08..2026-12-09", packs=True, quality=5)
+    assert [d["day"] for d in s["days"]] == list(days)                # folded again, no --rebuild
+    assert s["pieces_emptied"] == len(BLD.SERIES) and s["off_session_bars_removed"] > 0
+    got, want = _tree_bytes(old), _tree_bytes(clean)
+    assert got.keys() == want.keys() and all(got[k] == want[k] for k in want), [k for k in want if got[k] != want[k]][:5]
+    assert PUB.build_indexes(PUB.collect_packs([old]), log=lambda *_: None) ==         PUB.build_indexes(PUB.collect_packs([clean]), log=lambda *_: None)
+    assert all(v["session"] == BLD.bucketing.SESSION_RULE for v in json.loads((old / "ledger.json").read_text())["days"].values())
+    again = _build(raw, old, "2026-12-08..2026-12-09", packs=True, quality=5)
+    assert again["days"] == [] and again["skipped_days"] == list(days)
+    # a day before the vendor carried overnight rows is never folded again for the rule
+    assert not BLD.bucketing.folded_under_another_rule("2026-12-04", {"size": 1})
+    assert BLD.bucketing.folded_under_another_rule("2026-12-07", {"size": 1})
 
 def test_cli_prints_a_summary(workroot, syn_raw, capsys):
     out = _newdir(workroot, "cli_out")
