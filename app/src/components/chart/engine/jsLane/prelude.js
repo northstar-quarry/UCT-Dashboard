@@ -2149,8 +2149,19 @@ var __trades = (function () {
   function step() {
     st.last = null;
     var t = st.open; if (!t || t.bar >= __i) return;
-    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var long = t.side === "long";
+    // (2026-12-16, K006 / K015: "a stop touched on the entry bar is ignored, which flatters the win rate") AN ENTRY FILLED AT ITS
+    // BAR'S OPEN HAS THE REST OF THAT BAR AHEAD OF IT: a stop or target that bar traded THROUGH took the trade out there (a level
+    // the bar only touched is the bar's own low or high, which was not known at the open, and does not). Told on this bar, the
+    // first one that can know it, as a trade that left on its entry bar.
+    if (t.first) {
+      var f = t.first, h0 = __at("high", t.bar), l0 = __at("low", t.bar); t.first = null;
+      if (h0 !== null && l0 !== null) {
+        var hit0 = f.stop !== null && (long ? l0 < f.stop : h0 > f.stop) ? "stop" : f.target !== null && (long ? h0 > f.target : l0 < f.target) ? "target" : null;
+        if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
+      }
+    }
+    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
     if (tgtGap) return close(o, "target");
@@ -2169,7 +2180,7 @@ var __trades = (function () {
     if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a price above 0, or null");
     return v;
   }
-  function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  function view(t) { if (!t) return null; var o = {}; for (var k in t) if (k !== "first") o[k] = t[k]; return o; }
   // a share of a full position, as a percent: 100 when not given
   var MAX_SIZE = 10;
   function share(v, who) {
@@ -2184,12 +2195,13 @@ var __trades = (function () {
       if (st.open) return false;
       var c = __at("close", __i); if (c === null) return false;
       var o = opts && typeof opts === "object" ? opts : {};
-      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c;
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c, atOpen = false;
       // (2026-12-16) the fill: this bar's close, or the price the script names when this bar traded there (the open of a gap day)
       if (o.price !== undefined && o.price !== null) {
         px = level(o.price, who + "'s price");
         var hi = __at("high", __i), lo = __at("low", __i);
         if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+        atOpen = px === __at("open", __i);
       }
       // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
       // used to refuse the whole script, and the chart drew nothing of ten years of other trades
@@ -2203,6 +2215,7 @@ var __trades = (function () {
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
                   maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
+      if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;
     },
     // ⭐⭐ (2026-12-16, scaling in / pyramiding) add({ pct: 50 }): that share of a FULL position more, at this bar's close (or at
@@ -2231,6 +2244,14 @@ var __trades = (function () {
       if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
       var t = st.open;
+      // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close") an exit fills where its
+      // entry may: this bar's close, or the price the script names when this bar traded there (price: bar.open, the bar after
+      // the signal). Never at a price the bar did not trade: such an exit is not made.
+      if (opts && typeof opts === "object" && opts.price !== undefined && opts.price !== null) {
+        var xp = level(opts.price, "bar.trade.exit's price"), xh = __at("high", __i), xl = __at("low", __i);
+        if (xh === null || xl === null || xp > xh || xp < xl) return false;
+        c = xp;
+      }
       if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; return true; }
       close(c, "exit"); return true;
     },

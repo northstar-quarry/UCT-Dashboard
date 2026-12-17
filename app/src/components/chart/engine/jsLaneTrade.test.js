@@ -82,30 +82,88 @@ describe('bar.trade fills by rules a member can trust', () => {
   // ⭐⭐ (2026-12-16, K006 again) "buy every gap up at the open, stop at the gap day's low": 73 of 177 gap days opened AT their low,
   // so the stop sat at the fill and those days were left out of the numbers. A stop at the fill has nothing to lose and is a
   // real order: the trade is taken, and the stop is tested from the next bar like any other.
-  it('⭐ a stop AT the fill is taken: out at the stop for 0% when a later bar touches it, at the open when one gaps through', () => {
+  it('⭐ a stop AT the fill is taken, and is out for 0% once price trades back through it', () => {
     const src = (stopBar) => `indicator({ pane: 'own', outputs: { took: { type: 'value' }, pct: { type: 'value' }, why: { type: 'value' }, skipped: { type: 'value' } },
       compute(bar) { const t = bar.trade; let took = null
         if (bar.index === ${stopBar}) took = t.enter('long', { price: bar.open, stop: bar.open })
         return { took: took === null ? null : took ? 1 : 0, pct: t.last ? t.last.pct : null, why: t.last ? t.last.reason === 'stop' ? 1 : 0 : null, skipped: t.stats().skipped } } })`
-    const a = runScript(Q, src(1), { bars: BARS })                         // bought at 100; bar 2 opens 101 and trades down to 96
+    const a = runScript(Q, src(1), { bars: BARS })                         // bought at 100; that bar trades down to 99
     expect(col(a, 'took')[1]).toBe(1)
     expect([col(a, 'pct')[2], col(a, 'why')[2]]).toEqual([0, 1])
     expect(col(a, 'skipped').at(-1)).toBe(0)
-    const b = runScript(Q, src(5), { bars: BARS })                         // bought at 107; bar 6 opens at 100, under the stop
+    const b = runScript(Q, src(5), { bars: BARS })                         // bought at 107; that bar trades down to 106
     expect(col(b, 'took')[5]).toBe(1)
-    expect(col(b, 'pct')[6]).toBeCloseTo(100 * (100 - 107) / 107, 6)
+    expect(col(b, 'pct')[6]).toBe(0)
+    // the day that opens ON its low (the gap day of K006): nothing traded under the stop that day, so the trade lives on
+    const flat = BARS.map((x, i) => (i === 1 ? { ...x, o: 99, l: 99 } : x))
+    const c = runScript(Q, src(1), { bars: flat })                         // bought at 99 = that bar's low; bar 2's low is 96
+    expect(col(c, 'took')[1]).toBe(1)
+    expect([col(c, 'pct')[2], col(c, 'why')[2]]).toEqual([0, 1])
     const short = src(1).replace("'long'", "'short'")                     // a short's stop at the fill is taken too
     expect(col(runScript(Q, short, { bars: BARS }), 'took')[1]).toBe(1)
+  })
+  // ⭐⭐ (2026-12-16, K006 / K015: "the trade engine does not check a stop on the entry bar, so a stop touched that day is ignored",
+  // every grading) BOUGHT AT THE OPEN, THE REST OF THAT BAR IS STILL AHEAD: a level it trades THROUGH takes the trade out there.
+  describe('an entry filled at its bar\'s open is tested on that bar', () => {
+    // bar 2 is [open 101, high 103, low 96, close 102]; bar 3 is [102, 104, 94, 96]
+    const src = (opts) => `indicator({ pane: 'own', outputs: { pct: { type: 'value' }, why: { type: 'value' }, xbar: { type: 'value' }, held: { type: 'value' }, open: { type: 'value' } },
+      compute(bar) { const t = bar.trade
+        if (bar.index === 2) t.enter('long', ${opts})
+        const last = t.last
+        return { pct: last ? last.pct : null, why: last ? ['stop', 'target', 'exit', 'time'].indexOf(last.reason) : null, xbar: last ? last.exitBar : null,
+          held: last ? last.bars : null, open: t.open ? 1 : 0 } } })`
+    const at = (opts) => { const r = runScript(Q, src(opts), { bars: BARS }); return (k, i) => col(r, k)[i] }
+    it('THE FINDING: a stop the entry bar trades through is out at the stop, on that bar, told on the next', () => {
+      const c = at(`{ price: bar.open, stop: 98 }`)
+      expect(c('pct', 3)).toBeCloseTo(100 * (98 - 101) / 101, 6)
+      expect([c('why', 3), c('xbar', 3), c('held', 3), c('open', 3)]).toEqual([0, 2, 0, 0])
+    })
+    it('a target the entry bar trades through is taken there', () => {
+      const c = at(`{ price: bar.open, target: 102.5 }`)
+      expect(c('pct', 3)).toBeCloseTo(100 * (102.5 - 101) / 101, 6)
+      expect([c('why', 3), c('xbar', 3)]).toEqual([1, 2])
+    })
+    it('through both on that bar is the stop, as on every other bar', () => {
+      expect(at(`{ price: bar.open, stop: 98, target: 102.5 }`)('why', 3)).toBe(0)
+    })
+    it('a stop AT that bar\'s own low was not known at the open and is not hit there: bar 3 trades through it', () => {
+      const c = at(`{ price: bar.open, stop: bar.low }`)                    // 96; bar 3's low is 94
+      expect(c('pct', 3)).toBeCloseTo(100 * (96 - 101) / 101, 6)
+      expect([c('why', 3), c('xbar', 3), c('held', 3)]).toEqual([0, 3, 1])
+    })
+    it('CONTROL: bought at the close, the entry bar is over: its range is never tested', () => {
+      const c = at(`{ stop: 98 }`)                                           // close 102; bar 3 opens 102 and trades to 94
+      expect(c('pct', 3)).toBeCloseTo(100 * (98 - 102) / 102, 6)
+      expect([c('xbar', 3), c('held', 3)]).toEqual([3, 1])
+    })
+    it('CONTROL: a level the entry bar never reached leaves the trade open', () => {
+      const c = at(`{ price: bar.open, stop: 90, target: 120 }`)
+      expect([c('pct', 3), c('open', 3)]).toEqual([null, 1])
+    })
+  })
+  // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close", four notes a grading)
+  it('⭐ an exit fills at the open when the script says so, and never at a price the bar did not trade', () => {
+    const src = (px) => `indicator({ pane: 'own', outputs: { pct: { type: 'value' }, ok: { type: 'value' }, open: { type: 'value' } },
+      compute(bar) { const t = bar.trade; let ok = null
+        if (bar.index === 1) t.enter('long')                                  // the close, 100
+        if (bar.index === 2) ok = t.exit({ price: ${px} })                    // bar 2 is [101, 103, 96, 102]
+        return { pct: t.last ? t.last.pct : null, ok: ok === null ? null : ok ? 1 : 0, open: t.open ? 1 : 0 } } })`
+    const a = runScript(Q, src('bar.open'), { bars: BARS })
+    expect([col(a, 'ok')[2], col(a, 'pct')[2], col(a, 'open')[2]]).toEqual([1, 1, 0])        // out at 101: +1%, not the close's +2%
+    const b = runScript(Q, src('150'), { bars: BARS })
+    expect([col(b, 'ok')[2], col(b, 'pct')[2], col(b, 'open')[2]]).toEqual([0, null, 1])     // not traded there: still held
+    const c = runScript(Q, src('bar.open').replace("t.exit({ price: bar.open })", "t.exit()"), { bars: BARS })
+    expect(col(c, 'pct')[2]).toBe(2)                                                          // CONTROL: no price is the close
   })
   it('⭐ fills at the open when the script says so (price: bar.open), and never at a price the bar did not trade', () => {
     const src = `indicator({ pane: 'own', outputs: { entry: { type: 'value' }, took: { type: 'value' }, pct: { type: 'value' }, skipped: { type: 'value' } },
       compute(bar) { const t = bar.trade; let took = null
-        if (bar.index === 2) took = t.enter('long', { price: bar.open, stop: 96.5 })       // open 101; the entry bar's own low (96) is not tested
+        if (bar.index === 2) took = t.enter('long', { price: bar.open, stop: 96.5 })       // open 101; that bar trades down to 96, through the stop
         if (bar.index === 8) took = t.enter('long', { price: 150 })                          // bar 8 traded 99-101
         return { entry: t.open ? t.open.entry : null, took: took === null ? null : took ? 1 : 0, pct: t.last ? t.last.pct : null, skipped: t.stats().skipped } } })`
     const r = runScript(Q, src, { bars: BARS })
     expect(col(r, 'entry')[2]).toBe(101); expect(col(r, 'took')[2]).toBe(1)
-    expect(col(r, 'pct')[3]).toBeCloseTo(100 * (96.5 - 101) / 101, 6)      // bar 3: low 94 touches the stop
+    expect(col(r, 'pct')[3]).toBeCloseTo(100 * (96.5 - 101) / 101, 6)      // out at the stop, told on bar 3
     expect(col(r, 'took')[8]).toBe(0); expect(col(r, 'skipped').at(-1)).toBe(1)
   })
 })
