@@ -136,7 +136,8 @@ def _holed(sym, n_days):
 def test_an_add_only_write_inside_the_span_goes_in_slices_and_skips_what_is_held(real_store, monkeypatch):
     have, lack = _holed("ADD", 81)                             # 40 missing sessions inside the span: 1,040 fills
     h0 = bars_sqlite.series_meta("ADD", "15")["history_rev"]
-    rows = sorted(have + lack, key=lambda b: b["t"])           # the vendor's answer, held rows included
+    # a fallback's answer: the held rows on ANOTHER volume basis (an add-only write never replaces them), the holes too
+    rows = sorted([{**b, "v": 9} for b in have] + lack, key=lambda b: b["t"])
     calls, bumps = _record_puts(monkeypatch)
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", True)
     assert bars_fetch._put_bars_bounded("ADD", "15", rows, on_conflict="ignore") == len(rows)
@@ -147,7 +148,8 @@ def test_an_add_only_write_inside_the_span_goes_in_slices_and_skips_what_is_held
     assert written == sorted(written), "fills go oldest first"
     assert all(acc for _, acc in calls) and bumps == [1], "slices bump rev only; one history bump"
     assert rth.pending_bumps() == []
-    assert len(bars_sqlite.get_bars_since("ADD", "15", 0)) == len(rows)
+    held = {int(r[0]): r[5] for r in bars_sqlite.get_bars_since("ADD", "15", 0)}
+    assert len(held) == len(rows) and all(held[int(b["t"])] == 7 for b in have), "no held row was replaced"
     assert bars_sqlite.series_meta("ADD", "15")["history_rev"] > h0
 
 
