@@ -604,6 +604,11 @@ def _check_sources() -> None:
         r = earnings_calendar_estimates.refresh()
         if not r.get("skipped"):
             print(f"[earnings_calendar_estimates] {r}", flush=True)
+        from api.services import earnings_intel as ei
+        bare = (s for s in universe() if not ((snap_store.get(ei._KIND, s) or [None])[0] or {}).get("estimates"))
+        r = earnings_calendar_estimates.ask_each(bare)
+        if r.get("asked"):
+            print(f"[earnings_calendar_estimates] one by one {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_calendar_estimates] %s", e)
     _foreign_in_background()  # a foreign filer's quarters, from its own 6-K releases (no 10-Q, no XBRL quarter)
