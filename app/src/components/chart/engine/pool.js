@@ -1337,7 +1337,9 @@ export function planBindings(instances, registry, prevBindings, opts) {
           allowedStyles: srcCap ? srcCap.allowedStyles : null }),
         // e96 (Q-HLINE-2): the pane's scale holds every Pine level this instance draws, as TradingView's does;
         // on every data plot of the instance, since any of them may carry the guides (`reassignOrphanedGuides`)
-        guides)
+        // (2026-12-16) and every level of a JavaScript indicator that draws in a pane of its own
+        guides, !!(def.compute && def.compute.kind === 'script' && def.placement && def.placement.target === 'pane'
+          && !(inst.placement && inst.placement.target === 'price')))
       const pk = poolKey(plot)
       if (!pk) continue                       // unmappable style: bind nothing
       const key = bindingKey(inst.instanceId, plot.key)

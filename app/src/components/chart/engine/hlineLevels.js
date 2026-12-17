@@ -170,11 +170,11 @@ export function hlineWithheldNote(w) {
  *  The range of a document's PINE levels (guide keys `hline<n>`, `hlineKeyOf`) as planned for ONE instance (a
  *  setting-bound level at that instance's value), or `null` when it draws none. A native guide (RSI's 70 / 30) is
  *  not a Pine level and keeps its own framing. */
-export function pineLevelsRange(guides) {
+export function pineLevelsRange(guides, every = false) {
   let min = Infinity
   let max = -Infinity
   for (const g of Array.isArray(guides) ? guides : []) {
-    if (!g || hlineOrdinalOf(g.key) === null) continue
+    if (!g || (!every && hlineOrdinalOf(g.key) === null)) continue
     for (const v of Array.isArray(g.levels) ? g.levels : []) {
       if (Number.isFinite(v)) { min = Math.min(min, v); max = Math.max(max, v) }
     }
@@ -184,8 +184,12 @@ export function pineLevelsRange(guides) {
 
 /** A planned data plot whose pane must also hold these guides' Pine levels: its `autoscaleInclude` widened to them
  *  (a plot's own include, if any, kept). The same plot when there is nothing to include. */
-export function withLevelsInAutoscale(plot, guides) {
-  const r = pineLevelsRange(guides)
+/** ⭐⭐ (2026-12-16, capability K029: "lines at plus and minus 2" under a z-score that had not reached 2 were off the
+ *  pane) `every`: a JavaScript indicator's levels in a pane of its own are the same promise a Pine `hline` is, under
+ *  keys of the script's choosing, so all of them are held. Never on the price pane: a level at 0 there would flatten
+ *  the candles. */
+export function withLevelsInAutoscale(plot, guides, every = false) {
+  const r = pineLevelsRange(guides, every)
   if (!r || !plot) return plot
   const own = plot.autoscaleInclude
   const has = !!own && Number.isFinite(own.min) && Number.isFinite(own.max)

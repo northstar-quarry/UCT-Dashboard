@@ -101,6 +101,7 @@ def test_a_plain_ask_reads_no_gated_tool_and_the_table_lists_none(monkeypatch):
     ("volume profile with the point of control and value area", "volumeProfile", "volumeProfile("),
     ("which month is best: average return of each month in a table", "seasonality", "seasonality("),
     ("mark double tops and head and shoulders when they confirm", "chartPatterns", "chartPatterns("),
+    ("connect the last two pivot highs and the last two pivot lows with trend lines", "swings", "swings("),
     ("show ascending triangles and falling wedges with the breakout marked", "chartPatterns", "chartPatterns("),
 ])
 def test_a_named_tool_rides_beside_the_request_with_its_row_and_one_program(monkeypatch, ask, key, shown):
@@ -139,7 +140,9 @@ def test_every_gate_names_a_real_helper_a_rule_and_an_exemplar():
     keys = {k for k, _ in js._helper_rows(doc)}
     progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
     for key, gate in doc["gated"].items():
-        assert key in keys, key
+        # (2026-12-16) a `guide` names no helper of its own: it is the worked way to combine ones every ask already has
+        # (a ranked table is bar.symbol + bar.table), so it must NOT share a helper's key (that would gate the helper)
+        assert (key not in keys and gate.get("example") and gate.get("say")) if gate.get("guide") else key in keys, key
         re.compile(gate["when"])
         if gate.get("replaces"):
             assert isinstance(getattr(rules, gate["replaces"]), str)
@@ -216,3 +219,35 @@ def test_a_tools_unless_words_are_taken_out_before_its_trigger_is_read(ask, told
 def test_a_shape_word_alone_does_not_name_the_chart_pattern_helper(ask):
     """(2026-12-16) 'wedge' and 'triangle' are also a way to draw and a marker's shape, and 'pattern' is a candle's."""
     assert "chartPatterns" not in js.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", [
+    "daily pivot points with R1 R2 S1 S2 as lines",
+    "camarilla pivots for the session",
+])
+def test_floor_trader_pivots_are_not_swing_pivots(ask):
+    """(2026-12-16, capability K021: a hand-written pivot scan passed the wrong sign and drew the lower line through the
+    highs) 'pivot highs / lows' now name the swing helper; the price levels called pivot points are another tool."""
+    assert "swings" not in js.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", [
+    "rank the sector ETFs XLK XLF XLE by 3-month return in a table",
+    "a table of AAPL, MSFT, NVDA and GOOGL sorted by performance this year",
+    "which of these tickers is strongest: AMD, NVDA, AVGO",
+])
+def test_a_ranked_table_over_symbols_brings_its_worked_example(ask):
+    """(2026-12-16, roadmap phase 3 item 7) reading several symbols and ranking them had no worked example: the one
+    way that works (read every symbol on every bar, sort on the last) rides with the ask."""
+    assert "rank" in js.gated_tools(ask)
+    text, _ = js.gated_tools_text(ask)
+    assert "bar.symbol(s, 'close')" in text and "symbols: [" in text
+
+
+@pytest.mark.parametrize("ask", [
+    "plot the RS rank of this stock in a pane",
+    "IV rank and percentile rank of the close over 252 bars",
+    "a 20-day moving average",
+])
+def test_a_rank_of_one_series_is_not_a_ranked_table(ask):
+    assert "rank" not in js.gated_tools(ask)

@@ -1432,6 +1432,7 @@ var __lib = (function () {
   // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
   //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
   //     -> double-top / double-bottom (confirmed by a close through the dip's price; gone on a close beyond the tops)
+  //   three such tops / bottoms -> triple-top / triple-bottom (the neckline is the deeper dip's price)
   //   three highs, the middle 'tol' percent over both others, the others within 'tol' of each other
   //     -> head-shoulders / inverse-head-shoulders (the neckline runs through the two swings between)
   //   the last five swings, three on one line and two on the other, the two lines closing in on each other: a line is
@@ -1473,6 +1474,20 @@ var __lib = (function () {
             && Math.abs(a.price - e.price) / c.price * 100 <= tol) {
           return { kind: hi ? "head-shoulders" : "inverse-head-shoulders", bias: hi ? "bearish" : "bullish", down: hi, pts: [a, b, c, d, e],
                    neck: [b, d], inval: c.price, height: Math.abs(c.price - lineAt(b, d, c.index)) };
+        }
+      }
+      // (2026-12-16) three tops within 'tol' of one another, both dips between them at least 'tol' deep, come from beyond
+      // the neckline (the DEEPER dip's price): read before the double it grows out of, so the third top renames it
+      if (n >= 6) {
+        var o = sw[n - 6], t1 = sw[n - 5], d1 = sw[n - 4], t2 = sw[n - 3], d2 = sw[n - 2], t3 = sw[n - 1];
+        var up3 = t3.isHigh, s3 = up3 ? 1 : -1;
+        var far3 = up3 ? Math.max(t1.price, t2.price, t3.price) : Math.min(t1.price, t2.price, t3.price);
+        var near3 = up3 ? Math.min(t1.price, t2.price, t3.price) : Math.max(t1.price, t2.price, t3.price);
+        var neck3 = up3 ? Math.min(d1.price, d2.price) : Math.max(d1.price, d2.price);
+        var shallow3 = up3 ? Math.max(d1.price, d2.price) : Math.min(d1.price, d2.price);
+        if (Math.abs(far3 - near3) / far3 * 100 <= tol && s3 * (near3 - shallow3) / near3 * 100 >= tol && s3 * (neck3 - o.price) > 0) {
+          return { kind: up3 ? "triple-top" : "triple-bottom", bias: up3 ? "bearish" : "bullish", down: up3, pts: [t1, d1, t2, d2, t3],
+                   neck: [{ index: d1.index, price: neck3 }, { index: d1.index + 1, price: neck3 }], inval: far3, height: Math.abs(far3 - neck3) };
         }
       }
       if (n >= 4) {

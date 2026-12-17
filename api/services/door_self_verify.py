@@ -1651,6 +1651,20 @@ _RAW_NAME = re.compile(r"[()_=<>]|\b(?:at or (?:above|below)|crosses (?:above|be
 STATE_SHARE = 0.2
 
 
+def _checked_on(facts: Mapping[str, Any]) -> str:
+    """The opening of a count sentence: the bars the run read, and the day they end on.
+    ⭐⭐ (2026-12-16, capability K002 / K025, graded FAIL for this line alone) "most recently 27 Nov" under a chart whose
+    newest flip is on 10 Dec read as a false claim: this run's bars ended on 27 Nov, and the sentence did not say so. The
+    chart may hold bars this check has not (the session still forming, a store a day behind), so the count names its
+    own last day. `reply_claims.DOOR_LINE` knows the line by "On the last N <timeframe> bars,": that opening is kept."""
+    head = f"On the last {facts.get('bars') or 0} {tf_word(facts['tf'])} bars, "
+    try:
+        to = _dt.date.fromisoformat(str(facts.get("to") or ""))
+    except ValueError:
+        return head
+    return head + f"ending {_day(to)}, "
+
+
 def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     """What a clean run found that is worth knowing: when a signal last fired or that it has not, and a table value that is blank.
     None when there is nothing to say. Counts and dates from the run only.
@@ -1683,21 +1697,21 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             if longer:
                 out.append(RESULTS_ON_CHART.format(rows=listed))
                 if parts:
-                    out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + ".")
+                    out.append(_checked_on(facts) + "; ".join(parts) + ".")
             else:
-                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the table reads " + listed
+                out.append(_checked_on(facts) + "the table reads " + listed
                            + ("; " + "; ".join(parts) if parts else "") + ".")
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
-            out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, " + "; ".join(parts) + see + ".")
+            out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
             # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
             drawn, first = facts["drawn"], FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             if first and drawn.get("back", 0) >= first:
-                out.append(f"On the last {bars} {tf_word(facts['tf'])} bars, the newest {drawn['word']} it drew is on "
+                out.append(_checked_on(facts) + f"the newest {drawn['word']} it drew is on "
                            f"{drawn['last']}; scroll back on the chart to see it.")
     cells = facts.get("blank") or []
     if cells:

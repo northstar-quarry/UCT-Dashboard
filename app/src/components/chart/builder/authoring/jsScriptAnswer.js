@@ -49,7 +49,13 @@ export function isCalendarDay(v) {
 export function storedInputOf(key, s) {
   const type = s && INPUT_KINDS[s.type]
   if (!type) return null
-  const base = { key, label: s.label || key, type, default: s.default }
+  // ⭐⭐ (2026-12-16, roadmap phase 3 item 8) A SETTING MAY SAY WHICH GROUP IT SITS IN AND WHAT IT DOES. The panel has drawn
+  // an input's `group` (a collapsible section) and `tooltip` (on its label) since Pine documents brought theirs; a
+  // JavaScript indicator's were dropped here, so twelve settings stood in one flat list. Text only, and bounded.
+  const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '')
+  const group = words(s.group, 40)
+  const tooltip = words(s.tooltip, 200)
+  const base = { key, label: s.label || key, type, default: s.default, ...(group ? { group } : {}), ...(tooltip ? { tooltip } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
     if (!new RegExp(CROSS.tickerPattern).test(v)) return null
@@ -79,7 +85,10 @@ export function storedInputOf(key, s) {
   if (type === 'color') {
     return typeof s.default === 'string' && HEX_COLOUR.test(s.default.trim()) ? { ...base, default: s.default.trim() } : null
   }
-  return { ...base, ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }
+  // (2026-12-16) and a number's `step`, which the panel's stepper reads (the chart-pattern example declared one that
+  // never reached it)
+  return { ...base, ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}),
+    ...(Number.isFinite(s.step) && s.step > 0 ? { step: s.step } : {}) }
 }
 
 function newId() {

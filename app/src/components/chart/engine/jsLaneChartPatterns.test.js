@@ -23,7 +23,7 @@ const mirror = (way) => way.map(([i, p]) => [i, 200 - p])
 
 // what the helper said on each bar, as number columns (a kind is its place in KINDS, from 1)
 const KINDS = ['double-top', 'double-bottom', 'head-shoulders', 'inverse-head-shoulders', 'ascending-triangle', 'descending-triangle',
-  'symmetrical-triangle', 'rising-wedge', 'falling-wedge']
+  'symmetrical-triangle', 'rising-wedge', 'falling-wedge', 'triple-top', 'triple-bottom']
 const COLS = ['f1', 'f2', 'ck', 'dir', 'cbar', 'tgt', 'pts', 'neck', 'nl', 'last', 'n']
 const SRC = (args = '2, 2') => `indicator({ pane: 'own', outputs: { ${COLS.map((k) => `${k}: { type: 'value' }`).join(', ')} }, compute(bar) {
   const K = ${JSON.stringify(KINDS)}
@@ -146,5 +146,66 @@ describe('bar.ta.chartPatterns', () => {
     expect(said(path(LOOSE), '2, 2, 5').at(26).forming).toEqual(['double-top'])
     expect(() => runScript(Q, SRC('2, 2, 0'), { bars: path(DOUBLE_TOP) })).toThrow()
     expect(() => runScript(Q, SRC('2, 2, 50'), { bars: path(DOUBLE_TOP) })).toThrow()
+  })
+})
+
+// ⭐⭐ (2026-12-16) TRIPLE TOPS AND BOTTOMS. Swings (left 2, right 2; a swing's price is its close + or - 0.1):
+//   low 89.9 at 4, top 110.1 at 12, dip 99.9 at 18, top 110.6 at 24, dip 100.4 at 30, top 110.3 at 36, then down to 92 at 46
+//   the three tops span 110.1 .. 110.6 = 0.45% (inside 3%); the shallower dip 100.4 is 8.8% under the nearest top; the
+//   neckline is the DEEPER dip, 99.9, above the 89.9 the move came from.
+//   after bar 36 the close falls 1.82 a bar: 101.1 at bar 41 (above 99.9), 99.28 at bar 42 -> confirmed at 42
+//   target = 99.9 - (110.6 - 99.9) = 89.2
+const TRIPLE_TOP = [[0, 95], [4, 90], [12, 110], [18, 100], [24, 110.5], [30, 100.5], [36, 110.2], [46, 92]]
+describe('triple tops and bottoms', () => {
+  it('⭐ the third top renames the double it grew out of, and a close under the deeper dip confirms it', () => {
+    const s = said(path(TRIPLE_TOP))
+    expect(s.at(27).forming).toEqual(['double-top'])                // two tops known (the second at bar 24 + 2)
+    expect(s.at(37).forming).toEqual(['double-top'])                // the third top is not known until bar 38
+    expect(s.at(38).forming).toEqual(['triple-top'])
+    expect(s.at(38).neck).toEqual([99.9])
+    expect(s.at(41).confirmed).toEqual([])
+    expect(s.at(42).confirmed).toEqual([['triple-top', 'down', 42, 89.2, '12,18,24,30,36']])
+    expect(s.at(43).forming).toEqual([])                            // confirmed once, never again
+    expect(s.n.reduce((a, b) => a + b, 0)).toBe(1)
+    expect(s.at(46).last).toBe('triple-top')
+  })
+  it('the mirror image is a triple bottom, confirmed up through the higher peak between', () => {
+    // bottoms 89.9, 89.4, 89.7; peaks 100.1 and 99.6: neckline 100.1; the close rises 1.82 a bar from 89.8 at bar 36:
+    // 98.9 at bar 41, 100.72 at bar 42; target = 100.1 + (100.1 - 89.4) = 110.8
+    const s = said(path(mirror(TRIPLE_TOP)))
+    expect(s.at(38).forming).toEqual(['triple-bottom'])
+    expect(s.at(41).confirmed).toEqual([])
+    expect(s.at(42).confirmed).toEqual([['triple-bottom', 'up', 42, 110.8, '12,18,24,30,36']])
+  })
+  it('⛔ CONTROL: a third top well under the first two is no triple top', () => {
+    // the same path with the third top at 104.1: 5.9% under 110.6, outside the 3%
+    const way = TRIPLE_TOP.map(([i, p]) => (i === 36 ? [i, 104] : [i, p]))
+    const s = said(path(way))
+    for (let i = 0; i <= 46; i++) {
+      expect(s.at(i).forming, `bar ${i}`).not.toContain('triple-top')
+      expect(s.at(i).confirmed.map((c) => c[0]), `bar ${i}`).not.toContain('triple-top')
+    }
+  })
+  it('⛔ CONTROL: the tolerance decides it (the setting is read)', () => {
+    // third top at 107.1: 3.16% under 110.6, so outside 3% and inside 4%; the shallower dip 100.4 is 6.3% under it
+    const way = TRIPLE_TOP.map(([i, p]) => (i === 36 ? [i, 107] : [i, p]))
+    expect(said(path(way)).at(38).forming).not.toContain('triple-top')
+    expect(said(path(way), '2, 2, 4').at(38).forming).toContain('triple-top')
+  })
+})
+
+// the worked example the writer is handed names every kind the helper can return: a kind it has no name for would be
+// written on the chart as "undefined"
+describe('the pattern example', () => {
+  it('names each kind, and labels a triple top on the bar that confirms it', async () => {
+    const fs = await import('node:fs')
+    const nodePath = await import('node:path')
+    const bank = JSON.parse(fs.readFileSync(nodePath.resolve(globalThis.process.cwd(), '..', 'api/data/js_capability_examples.json'), 'utf8'))
+    const src = bank.programs.find((p) => p.id === 'capability-chartpatterns').source
+    for (const k of KINDS) expect(src, k).toContain(`'${k}':`)
+    const r = runScript(Q, src, { bars: path(TRIPLE_TOP), inputs: { swing: 2 } })
+    const texts = r.drawings.map((d) => d.props && d.props.text).filter(Boolean)
+    expect(texts).toContain('Triple top')
+    expect(texts.join('|')).not.toMatch(/undefined/)
   })
 })
