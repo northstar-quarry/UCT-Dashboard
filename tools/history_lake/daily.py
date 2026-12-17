@@ -26,7 +26,11 @@ than one trading day behind (the vendor has not published a day yet, or the down
 
 Run (the scheduled task runs master's copy of this file, exported by tools/history_lake/run_daily.cmd):
     python tools/history_lake/daily.py --root D:/uct-history --tree packs-7 \
-        --bucket uct-bars-snapshots --prefix hist/ [--dry-run]
+        --bucket uct-bars-snapshots --prefix hist/ [--dry-run] [--refold A..B,C]
+
+--refold (one-off repairs): held days to fold again in this run, any year whose day file is on disk. Every
+pack they touch is rewritten (a rewritten pack keeps only the session's bars, build.py), backed up, sent
+and checked like a new day's.
 """
 from __future__ import annotations
 
@@ -44,9 +48,10 @@ from typing import Callable, Iterable, List, Optional, Sequence
 HERE = Path(__file__).resolve().parent
 if __package__ in (None, ""):  # script mode (the scheduled task runs this file directly)
     sys.path.insert(0, str(HERE))
+    import bucketing  # type: ignore[no-redef]
     import lake_state  # type: ignore[no-redef]
 else:
-    from . import lake_state
+    from . import bucketing, lake_state
 HEAVY_LOCK = Path(r"C:\Users\Patrick\uct-clips\tools\heavy_lock.py")
 SERIES_PERIOD = {"1": "month", "5": "quarter", "15": "year", "30": "year", "60": "year", "60e": "year"}
 BACKUP_KEEP_DAYS = 7
@@ -86,24 +91,58 @@ def new_days(raw: Sequence[str], ledger_days: Iterable[str]) -> List[str]:
     return [d for d in raw if d > last and d not in have]
 
 
-def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS) -> dict:
+def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, asked: Iterable[str] = ()) -> dict:
     """What this run folds, by reason, each list ascending:
       new      after the newest held day;
       holes    present now, inside the tree's range, but never folded (a failed download fixed later):
                never left behind for good;
       changed  among the newest `revisit` held days, the vendor's file is not the size that was folded
-               (the builder refolds a day whose size changed)."""
+               (the builder refolds a day whose size changed);
+      session  (2026-12-17) a held day that may still hold bars outside the session bars-api serves
+               (bucketing.folded_under_another_rule: from 2026-12-07, folded before the lake kept exactly that
+               session). Folding it again is what takes those bars out (build.py), whatever its age;
+      asked    held days named by `--refold` (their files present): folded again as they are, which rewrites
+               every pack they touch (build.py --rebuild; a rewritten pack keeps only the session's bars)."""
     held = {d: (v or {}) for d, v in (ledger or {}).items()}
     if not held:
-        return {"new": sorted(sizes), "holes": [], "changed": []}
+        return {"new": sorted(sizes), "holes": [], "changed": [], "session": [], "asked": []}
     first, last = min(held), max(held)
     recent = set(sorted(held)[-revisit:]) if revisit > 0 else set()
+    changed = sorted(d for d in sizes if d in recent and held[d].get("size") is not None
+                     and int(held[d]["size"]) != int(sizes[d]))
     return {
         "new": sorted(d for d in sizes if d > last),
         "holes": sorted(d for d in sizes if first < d < last and d not in held),
-        "changed": sorted(d for d in sizes if d in recent and held[d].get("size") is not None
-                          and int(held[d]["size"]) != int(sizes[d])),
+        "changed": changed,
+        "session": sorted(d for d in sizes if d in held and d not in changed
+                          and bucketing.folded_under_another_rule(d, held[d])),
+        "asked": sorted({d for d in asked if d in held and d in sizes}),
     }
+
+
+def expand_days(spec: str) -> List[str]:
+    """'A..B, C' -> every calendar day of A..B, then C, as 'YYYY-MM-DD' (days_to_fold keeps the held ones)."""
+    out = set()
+    for part in (p.strip() for p in (spec or "").split(",")):
+        if not part:
+            continue
+        a, _, b = part.partition("..")
+        d, end = _dt.date.fromisoformat(a.strip()), _dt.date.fromisoformat((b or a).strip())
+        if end < d:
+            raise ValueError(f"--refold range runs backwards: {part}")
+        while d <= end:
+            out.add(d.isoformat())
+            d += _dt.timedelta(days=1)
+    return sorted(out)
+
+
+def plan_days(plan: dict) -> List[str]:
+    """Every day a plan (days_to_fold) folds, ascending: the union of its reasons."""
+    return sorted(set().union(*(plan[k] for k in PLAN_REASONS)))
+
+
+#: The reasons days_to_fold names, every one of them folded.
+PLAN_REASONS = ("new", "holes", "changed", "session", "asked")
 
 
 def period_of(day: str, series: str) -> str:
@@ -172,9 +211,10 @@ def _bucket_index(bucket: str, prefix: str, symbol: str) -> Optional[dict]:
 def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = False,
         runner: Callable = _run, read_index: Callable = _bucket_index, today: Optional[_dt.date] = None,
         log: Callable[[str], None] = print, now: Callable[[], float] = time.time, state=None,
-        holder: str = "pc") -> int:
+        holder: str = "pc", refold: Sequence[str] = ()) -> int:
     """`state` (lake_state.LakeState, main() passes one): the R2 lease both writers take around build and
-    publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease)."""
+    publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease).
+    `refold`: held days to fold again this run (`--refold`), any year whose day file is on disk."""
     root = Path(root)
     tree_dir = root / tree
     today = today or _dt.date.today()
@@ -199,8 +239,9 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
     ledger = json.loads((tree_dir / "ledger.json").read_text(encoding="utf-8"))
     held_days = ledger.get("days") or {}
     held = list(held_days.keys())
-    plan = days_to_fold(raw_sizes(root / "raw", years), held_days)
-    days = sorted(set(plan["new"]) | set(plan["holes"]) | set(plan["changed"]))
+    plan = days_to_fold(raw_sizes(root / "raw", sorted(set(years) | {int(d[:4]) for d in refold})), held_days,
+                        asked=refold)
+    days = plan_days(plan)
     status["days"] = days
     status["plan"] = plan
     lake_last = max(held) if held else None
@@ -227,14 +268,16 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
             return finish(EXIT_OK, step="lease", ok=True, reason=f"another writer holds the lake ({e})")
         try:
             return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
-                         holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run)
+                         holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
+                         rebuild=bool(plan["asked"]))
         finally:
             try:
                 state.release()
             except Exception as e:  # noqa: BLE001 - it expires on its own
                 log(f"[lake-daily] lease not released ({type(e).__name__}); it expires on its own")
     return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
-                 holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run)
+                 holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
+                 rebuild=bool(plan["asked"]))
 
 
 #: How long the PC may hold the lake: a build and a publish can each take hours on its disk.
@@ -261,7 +304,7 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
 
 
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
-          read_index, log, now, dry_run) -> int:
+          read_index, log, now, dry_run, rebuild=False) -> int:
     if state is not None:
         # ⛔ EVERY PACK THE BUCKET HOLDS STAYS IN EVERY INDEX (publish.refuse_lost_history refuses a publish that would
         # drop one). Until 2026-12-17 a PC lacking a pack stopped here; the PC that took the job over on 2026-12-06
@@ -309,6 +352,8 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
     t0 = now()
     build = [sys.executable, str(HERE / "build.py"), "--raw", str(root / "raw"), "--out", str(tree_dir),
              "--days", ",".join(days), "--packs", "--jobs", "4"]
+    if rebuild:
+        build.append("--rebuild")       # --refold: the asked days are held at their size; fold them again anyway
     if not dry_run and runner(_locked("lake-daily-build", build, 4 * 3600), log, low_priority=True) != 0:
         return finish(EXIT_FAILED, reason=f"build failed; packs backed up in {backup}")
 
@@ -391,6 +436,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--bucket", default="uct-bars-snapshots")
     ap.add_argument("--prefix", default="hist/")
     ap.add_argument("--dry-run", action="store_true", help="decide and print, change nothing")
+    ap.add_argument("--refold", default="",
+                    help="held days to fold again this run (A..B and/or a comma list): every pack they touch is "
+                         "rewritten, keeping only the session's bars, and published like a new day")
     ap.add_argument("--no-lease", action="store_true",
                     help="do not coordinate with the cloud runner (never while both are scheduled)")
     a = ap.parse_args(argv)
@@ -399,7 +447,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         import publish
         state = lake_state.LakeState(publish.s3_client_from_env(), a.bucket, a.prefix)
     return run(a.root, a.tree, a.bucket, a.prefix, dry_run=a.dry_run, state=state,
-               holder=lake_state.holder_name("pc"))
+               holder=lake_state.holder_name("pc"), refold=expand_days(a.refold))
 
 
 if __name__ == "__main__":

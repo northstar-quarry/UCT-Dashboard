@@ -12,9 +12,10 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # script mode (build.py run as a file, and the pool's workers)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bucketing  # type: ignore[no-redef]
     import piece  # type: ignore[no-redef]
 else:
-    from . import piece
+    from . import bucketing, piece
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -35,10 +36,7 @@ def write_piece(path: str, symbol: str, series: str, period: str, bars: dict, qu
     except FileNotFoundError:
         existing = None
     try:
-        if existing is None:
-            blob = piece.encode_piece(symbol, series, period, bars, quality=quality)
-        else:
-            blob = piece.merge_piece(existing, bars, symbol=symbol, series=series, period=period, quality=quality)
+        blob, dropped = _encode(existing, symbol, series, period, bars, quality)
     except piece.PieceError as exc:
         return {"error": str(exc)}
     unchanged = blob == existing
@@ -47,19 +45,33 @@ def write_piece(path: str, symbol: str, series: str, period: str, bars: dict, qu
         write_atomic(path, blob)
     hdr = piece.read_header(blob)
     return {"bars": hdr["bars"], "first": hdr["first"], "last": hdr["last"], "crc": hdr["crc"],
-            "bytes": len(blob), "unchanged": unchanged}
+            "bytes": len(blob), "unchanged": unchanged, "dropped": dropped}
 
 
 def encode_blob(existing, symbol: str, series: str, period: str, bars: dict, quality: int) -> dict:
     """Pack mode: the same piece, returned instead of written (the builder appends it to the
     period's pack). ``existing`` is the piece already in the pack, or None."""
     try:
-        if existing is None:
-            blob = piece.encode_piece(symbol, series, period, bars, quality=quality)
-        else:
-            blob = piece.merge_piece(existing, bars, symbol=symbol, series=series, period=period, quality=quality)
+        blob, dropped = _encode(existing, symbol, series, period, bars, quality)
     except piece.PieceError as exc:
         return {"error": str(exc)}
     hdr = piece.read_header(blob)
     return {"blob": blob, "bars": hdr["bars"], "first": hdr["first"], "last": hdr["last"], "crc": hdr["crc"],
-            "bytes": len(blob), "unchanged": blob == existing}
+            "bytes": len(blob), "unchanged": blob == existing, "dropped": dropped}
+
+
+def _encode(existing, symbol: str, series: str, period: str, bars: dict, quality: int) -> tuple:
+    """(piece bytes, bars left out): the new bars merged into the existing piece, keeping only bars inside the
+    session (bucketing.SESSION_RULE), the ones the piece already held included. A piece rewritten here is how a bar
+    an older rule kept leaves the lake. The new bars are inside already (build.read_day); a merged piece with none
+    inside cannot happen, and would stop the build (PieceError: a piece needs at least one bar)."""
+    if existing is None:
+        return piece.encode_piece(symbol, series, period, bars, quality=quality), 0
+    out = [0]
+
+    def keep(t):
+        m = bucketing.inside_session(t)
+        out[0] += int(m.size - m.sum())
+        return m
+    blob = piece.merge_piece(existing, bars, symbol=symbol, series=series, period=period, quality=quality, keep=keep)
+    return blob, out[0]

@@ -15,13 +15,18 @@ What it does per day file: parse with pyarrow, order rows by (ticker, time),
 turn prices/volume into exact integers at 1e-6 (refusing to round), and for each
 series ``1 5 15 30 60 60e`` bucket the minutes with ``bucketing.py`` and
 aggregate O = first, H = max, L = min, C = last, V = sum, N = sum, in time
-order. Every series keeps every bar the raw file has ON ITS OWN ET DATE (pre-market
-and after-hours included). Bars of another ET date are never folded in: outside
-that date's 04:00-20:00 ET they are the overnight session the vendor files with
-the next day (from 2026-12-07: the previous evening), left out and counted
-(``overnight_rows``); inside it they are a misfiled day and stop the build
-(``--foreign-rows drop`` leaves them out). No split adjustment: pieces are raw
-by design.
+order. Every series keeps every bar the raw file has ON ITS OWN ET DATE and INSIDE
+that date's extended session (``bucketing.SESSION_RULE``: 04:00 to the regular close
+plus four hours, the window bars-api serves; pre-market and after-hours included).
+The file's own bars outside it (from 2026-12-07 the vendor files the overnight
+session's 00:00-03:59 with the day) are left out and counted (``off_session_rows``).
+Bars of another ET date are never folded in: outside that date's session they are
+the overnight session the vendor files with the next day (from 2026-12-07: the
+previous evening), left out and counted (``overnight_rows``); inside it they are a
+misfiled day and stop the build (``--foreign-rows drop`` leaves them out). A piece
+the build rewrites keeps only bars inside the session, the ones it already held
+included (``off_session_bars_removed``): folding a day in again is how a bar an older
+rule kept leaves the lake. No split adjustment: pieces are raw by design.
 
 Memory: nothing but ONE day is held in RAM. Each day's aggregated bars go to a
 spill file under ``<out>/_spill`` (one per series per day); when the date
@@ -182,30 +187,20 @@ class DayData:
         self.stats = stats
 
 
-#: The session the lake keeps of an ET date, in minutes after its ET midnight: 04:00 <= minute < 20:00.
-SESSION_FIRST_MIN, SESSION_END_MIN = 4 * 60, 20 * 60
-
-
-def _overnight_of_other_dates(t: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """True where ``mask`` holds and the bar at ``t`` (epoch s, on a minute) lies outside 04:00-20:00 ET of
-    ITS OWN ET date. Every ET date a row can fall on is the ET date of its UTC day's first or last second
-    (ET is a few hours behind UTC), so those are the only dates looked at."""
-    out = np.zeros(t.size, dtype=bool)
-    idx = np.flatnonzero(mask)
-    if idx.size == 0:
-        return out
-    ts = t[idx]
-    dates = set()
-    for u in np.unique(ts // 86400).tolist():
-        dates.add(bucketing.et_date_of(u * 86400))
-        dates.add(bucketing.et_date_of(u * 86400 + 86399))
-    for ymd in sorted(dates):
-        c = bucketing.day_context(ymd)
-        on = (ts >= c.mid0) & (ts < c.mid1)
-        if on.any():
-            mod = bucketing.et_minute_of_day(ts[on], ymd)
-            out[idx[on]] = (mod < SESSION_FIRST_MIN) | (mod >= SESSION_END_MIN)
-    return out
+def session_only(blob: bytes, quality: int) -> Tuple[Optional[bytes], int]:
+    """A piece without its bars outside the session (bucketing.inside_session): (None, 0) when every bar is
+    inside (the piece stays as it is, byte for byte), (b"", n) when none is, else (the re-encoded piece, n),
+    n being the bars left out."""
+    dec = piece.decode_piece(blob)
+    inside = bucketing.inside_session(dec["t"])
+    n = int(inside.size - np.count_nonzero(inside))
+    if n == 0:
+        return None, 0
+    if n == inside.size:
+        return b"", n
+    h = dec["header"]
+    return piece.encode_piece(h["symbol"], h["series"], h["period"], {k: dec[k][inside] for k in piece.COLUMNS},
+                              price_scale=h["pscale"], vol_scale=h["vscale"], quality=quality), n
 
 
 def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
@@ -225,7 +220,7 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     if nulls:
         raise BuildError(f"{path}: null values {nulls}")
     stats = {"rows_in_file": tb.num_rows, "rows": 0, "symbols": 0, "out_of_order_rows": 0,
-             "duplicate_rows": 0, "foreign_rows": 0, "overnight_rows": 0, "outside_0400_2000": 0,
+             "duplicate_rows": 0, "foreign_rows": 0, "overnight_rows": 0, "off_session_rows": 0,
              "unnamed_rows": 0}
     # The vendor file occasionally carries rows with NO ticker (2006-08-31: nine, all zero price and
     # volume). A bar nobody can ask for is not data: left out and counted, never a reason to stop.
@@ -261,15 +256,22 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     t = ws // 1_000_000_000
     ctx = bucketing.day_context(bucketing.to_ymd(day))
     foreign = (t < ctx.mid0) | (t >= ctx.mid1)
+    inside = bucketing.inside_session(t)
+    # ⭐ (2026-12-17) THE FILE'S OWN BARS OUTSIDE THE SESSION: from the 2026-12-07 file on, the vendor files the
+    # overnight session's after-midnight half (00:00-03:59 ET) with the day. bars-api keeps none of it
+    # (bucketing.SESSION_RULE), so the lake keeps none: left out and counted (`off_session_rows`).
+    off_session = ~foreign & ~inside
     if keep is not None:
         foreign &= keep
+        off_session &= keep
+    stats["off_session_rows"] = int(off_session.sum())
     if foreign.any():
         # From the 2026-12-07 file on, the vendor's day file starts with the OVERNIGHT session that leads
         # into the day (the previous ET evening, 20:00 on). A bar of ANOTHER ET date that lies OUTSIDE that
-        # date's 04:00-20:00 is that session: not the file's day, left out and counted (`overnight_rows`),
-        # never a reason to stop. A bar of another date INSIDE its 04:00-20:00 is a misfiled day: stop, or
+        # date's session is that session: not the file's day, left out and counted (`overnight_rows`),
+        # never a reason to stop. A bar of another date INSIDE its session is a misfiled day: stop, or
         # leave it out with --foreign-rows drop (`foreign_rows`). Both are left out either way.
-        misfiled = foreign & ~_overnight_of_other_dates(t, foreign)
+        misfiled = foreign & inside
         n_misfiled = int(misfiled.sum())
         stats["overnight_rows"] = int(foreign.sum()) - n_misfiled
         if n_misfiled:
@@ -279,7 +281,9 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
                 raise BuildError(
                     f"{path}: {n_misfiled} rows are not on ET date {day} (first: {names_seen[codes[i]]} at "
                     f"{int(t[i])}). Rerun with --foreign-rows drop to leave them out.")
-        keep = ~foreign if keep is None else (keep & ~foreign)
+    if foreign.any() or stats["off_session_rows"]:
+        drop = foreign | off_session
+        keep = ~drop if keep is None else (keep & ~drop)
     if keep is not None:
         codes, t, ncol = codes[keep], t[keep], ncol[keep]
         fcols = {k: a[keep] for k, a in fcols.items()}
@@ -317,9 +321,7 @@ def read_day(path: Path, day: str, symbols: Optional[frozenset] = None,
     sorted_names = [names_seen[i] for i in order_names]
     names = [sorted_names[int(r)] for r in ranks_present]
     dense = np.repeat(np.arange(len(names), dtype=np.int64), np.diff(offs))
-    mod = bucketing.et_minute_of_day(t, day)
-    stats.update(rows=int(sym.size), symbols=len(names),
-                 outside_0400_2000=int(((mod < SESSION_FIRST_MIN) | (mod >= SESSION_END_MIN)).sum()))
+    stats.update(rows=int(sym.size), symbols=len(names))
     return DayData(day, names, offs, dense, cols, stats)
 
 
@@ -406,8 +408,10 @@ class Builder:
             "bytes_written": 0, "series": {s: {"pieces": 0, "bars": 0, "bytes": 0} for s in SERIES},
             "flush_seconds": 0.0, "anomalies": {"out_of_order_rows": 0, "duplicate_rows": 0,
                                                 "foreign_rows": 0, "overnight_rows": 0,
-                                                "outside_0400_2000": 0,
+                                                "off_session_rows": 0,
                                                 "unnamed_rows": 0},
+            # bars a piece already held outside the session, left out when the build rewrote it
+            "off_session_bars_removed": 0, "pieces_emptied": 0,
             "uncovered_calendar_days": [],
         }
 
@@ -459,10 +463,15 @@ class Builder:
                 size = path.stat().st_size
                 done = self.ledger["days"].get(day)
                 if done and not self.rebuild:
-                    if done.get("size") == size:
+                    stale_rule = bucketing.folded_under_another_rule(day, done)
+                    if done.get("size") == size and not stale_rule:
                         self.summary["skipped_days"].append(day)
                         continue
-                    self.log(f"{day}: file size changed ({done.get('size')} -> {size}); folding it in again")
+                    if stale_rule:
+                        self.log(f"{day}: folded under session rule {done.get('session')!r}, not "
+                                 f"{bucketing.SESSION_RULE!r}; folding it in again")
+                    else:
+                        self.log(f"{day}: file size changed ({done.get('size')} -> {size}); folding it in again")
                 self._flush_periods_before(day)
                 self._check_spill_room()
                 self._process_day(day, path, size)
@@ -504,7 +513,7 @@ class Builder:
                 del rec
         t2 = time.perf_counter()
         st = dd.stats
-        self.day_info[day] = {"size": size, "rows": st["rows"]}
+        self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE}
         self.pending[day] = keys
         s = self.summary
         s["rows"] += st["rows"]
@@ -582,11 +591,22 @@ class Builder:
             written = self._flush_rows(key, index_updates)
             self._drain(index_updates, keep=0)
             if self._pack_in is not None:
-                # symbols the pack already held that did not trade in these days: carried as they are
+                # symbols the pack already held that did not trade in these days: carried as they are, less any
+                # bar outside the session (bucketing.SESSION_RULE) an older rule kept; a piece left with none
+                # leaves the pack (it never held a bar a chart is served)
                 for sym in sorted(set(self._pack_in.symbols()) - set(written)):
                     e = self._pack_in.entry(sym)
-                    self._pack_out.add(sym, self._pack_in.get(sym),
-                                       {"bars": e[2], "first": e[3], "last": e[4], "crc": e[5]})
+                    blob = self._pack_in.get(sym)
+                    kept, dropped = session_only(blob, self.quality)
+                    self.summary["off_session_bars_removed"] += dropped
+                    if kept is None:
+                        self._pack_out.add(sym, blob, {"bars": e[2], "first": e[3], "last": e[4], "crc": e[5]})
+                    elif kept:
+                        h = piece.read_header(kept)
+                        self._pack_out.add(sym, kept, {"bars": h["bars"], "first": h["first"], "last": h["last"],
+                                                       "crc": h["crc"]})
+                    else:
+                        self.summary["pieces_emptied"] += 1
                 # ⛔ Windows will not replace a file that is still open: close the old pack first
                 self._pack_in.close()
             self._pack_out.close()
@@ -678,6 +698,7 @@ class Builder:
             raise BuildError(f"{symbol} {series}/{period}: {res['error']}")
         if res["unchanged"]:
             self.summary["pieces_unchanged"] += 1
+        self.summary["off_session_bars_removed"] += res.get("dropped", 0)
         if self.packs:
             self._pack_out.add(symbol, res["blob"], res)
         index_updates.setdefault(symbol, {}).setdefault(series, {})[period] = {
@@ -743,6 +764,9 @@ def format_summary(s: dict) -> str:
     lines.append("peak RSS         " + (f"{rss / 2 ** 20:,.0f} MiB" if rss else "unavailable"))
     anomalies = {k: v for k, v in s["anomalies"].items() if v}
     lines.append(f"raw anomalies    {anomalies if anomalies else 'none'}")
+    if s["off_session_bars_removed"] or s["pieces_emptied"]:
+        lines.append(f"held bars outside the session, left out: {s['off_session_bars_removed']:,}"
+                     f"  (pieces left empty, out of their pack: {s['pieces_emptied']:,})")
     if s["uncovered_calendar_days"]:
         lines.append(f"WARNING: early-close calendar does not cover {len(s['uncovered_calendar_days'])} day(s), "
                      f"e.g. {s['uncovered_calendar_days'][0]}; they were bucketed as full days")
@@ -759,9 +783,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--rebuild", action="store_true", help="ignore the ledger and fold the days in again")
     ap.add_argument("--quality", type=int, default=piece.DEFAULT_QUALITY, help="Brotli quality (default 10)")
     ap.add_argument("--foreign-rows", choices=("error", "drop"), default="error",
-                    help="rows whose bar is on another ET date INSIDE that date's 04:00-20:00 (a misfiled "
+                    help="rows whose bar is on another ET date INSIDE that date's extended session (a misfiled "
                          "day): stop (default) or leave out. Another date's overnight bars (outside its "
-                         "04:00-20:00) are always left out and counted as overnight_rows")
+                         "session) are always left out and counted as overnight_rows")
     ap.add_argument("--chunk-rows", type=int, default=1_000_000, help="rows gathered per flush chunk")
     ap.add_argument("--jobs", type=int, default=1, help="processes that encode pieces (default 1)")
     ap.add_argument("--spill-dir", type=Path, default=None,

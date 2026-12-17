@@ -2,6 +2,8 @@
 import datetime as dt
 import json
 import sys
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "history_lake"))
@@ -49,7 +51,25 @@ def test_days_to_fold_new_holes_and_rewritten_days():
     assert plan["changed"] == ["2026-11-11"]                # the vendor rewrote it: refold
     # a rewrite older than the revisit window is not re-checked; an empty ledger folds everything
     assert D.days_to_fold(sizes, ledger, revisit=1)["changed"] == []
-    assert D.days_to_fold({"2026-11-16": 1}, {}) == {"new": ["2026-11-16"], "holes": [], "changed": []}
+    assert D.days_to_fold({"2026-11-16": 1}, {}) == {"new": ["2026-11-16"], "holes": [], "changed": [], "session": [],
+                                                    "asked": []}
+
+
+def test_days_folded_before_the_lake_kept_the_servers_session_are_folded_again():
+    """(2026-12-17) From 2026-12-07 the vendor files the overnight session's 00:00-03:59 with the day, and the lake
+    kept it while bars-api serves 04:00-20:00. A held day from then on that was folded under another rule is folded
+    again (build.py drops those bars from every piece it rewrites), however far back it is; a day before 12-07 never
+    held such a bar and is left alone, and a day folded under the rule is never folded twice."""
+    rule = D.bucketing.SESSION_RULE
+    ledger = {"2026-12-04": {"size": 4}, "2026-12-07": {"size": 7}, "2026-12-08": {"size": 8, "session": "old"},
+              "2026-12-09": {"size": 9, "session": rule}, "2026-12-10": {"size": 10}}
+    sizes = {d: v["size"] for d, v in ledger.items()} | {"2026-12-10": 99, "2026-12-11": 11}
+    plan = D.days_to_fold(sizes, ledger, revisit=1)                # 12-07 is far outside the revisit window
+    assert plan["session"] == ["2026-12-07", "2026-12-08"]
+    assert plan["changed"] == ["2026-12-10"] and plan["new"] == ["2026-12-11"]
+    assert D.plan_days(plan) == ["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11"]
+    # a day the PC no longer has the file of is never asked for (the builder could not fold it)
+    assert D.days_to_fold({k: v for k, v in sizes.items() if k != "2026-12-07"}, ledger)["session"] == ["2026-12-08"]
 
 
 def _world(tmp_path, held, raw, published=None):
@@ -69,6 +89,36 @@ def _world(tmp_path, held, raw, published=None):
         f.write_bytes(b"x")                                 # 1 byte: the size the ledger recorded
     (root / "packs-1" / "packs").mkdir(parents=True)
     return root
+
+
+def test_refold_folds_held_days_of_any_year_again_and_publishes_them_like_a_new_day(tmp_path):
+    """(2026-12-17) `--refold`: the lake's own path for a one-off repair (the stray prints outside the session that
+    packs built before the rule still hold). Held days of another year are found on disk, built with --rebuild
+    (they are held at their size: a plain build would skip them), and the packs they rewrote are sent and checked."""
+    root = _world(tmp_path, ["2025-03-03", "2026-11-13"], ["2025-03-03", "2026-11-13"], published="2026-11-13")
+    for rel in D.touched_packs(["2025-03-03"]):
+        (root / "packs-7" / "packs" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / "packs-7" / "packs" / rel).write_bytes(b"pack")
+    calls = []
+    code = D.run(root, "packs-7", "bkt", "hist/", runner=_runner(calls), today=dt.date(2026, 11, 17),
+                 read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": MON_EVENING}}}}, log=lambda *_: None,
+                 refold=D.expand_days("2025-03-01..2025-03-04, 2024-01-02"))
+    assert code == D.EXIT_OK
+    build = next(c for c in calls if any(x.endswith("build.py") for x in c))
+    assert build[build.index("--days") + 1] == "2025-03-03" and "--rebuild" in build   # not held / no file: left out
+    pub = next(c for c in calls if any(x.endswith("publish.py") for x in c))
+    assert "--force-since" in pub and "--check-since" in pub and "--no-check" not in pub
+    backup = next(root.glob("backup-*"))
+    assert (backup / "1" / "2025-03.pack").exists() and (backup / "60" / "2025.pack").exists()
+    assert json.loads((root / "daily-status.json").read_text())["plan"]["asked"] == ["2025-03-03"]
+    # without --refold nothing is folded and nothing is rebuilt
+    calls.clear()
+    D.run(root, "packs-7", "bkt", "hist/", runner=_runner(calls), today=dt.date(2026, 11, 17),
+          read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": MON_EVENING}}}}, log=lambda *_: None)
+    assert not any(x.endswith("build.py") for c in calls for x in c)
+    assert D.expand_days("") == [] and D.expand_days("2026-12-31..2027-01-01") == ["2026-12-31", "2027-01-01"]
+    with pytest.raises(ValueError):
+        D.expand_days("2026-12-02..2026-12-01")
 
 
 def _runner(calls, fail_on=None):

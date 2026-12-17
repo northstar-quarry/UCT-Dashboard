@@ -31,6 +31,19 @@ indexes each pack only the bucket holds from its trailer there (two ranged reads
 it did not rebuild; `cloud_daily.py --compare N` proves those indexes equal the live ones) and never uploads it. The
 status's `bucket_only_packs` counts them. Copying the deep packs here (~60 GB) is not needed.
 
+**It keeps exactly the session bars-api serves (2026-12-17).** From 2026-12-07 the vendor's day file carries the
+overnight session too (the previous evening from 20:00, and the file's own 00:00-03:59). bars-api stores and serves
+04:00 to the close plus four hours (`api/services/extended_session.py`), and the chart drops anything else at ingest, so a
+lake that kept 00:00-03:59 handed a date window rows that vanished and the window repainted when the origin answered.
+The build keeps only that session (`bucketing.SESSION_RULE`, recorded on every ledger day), every piece it rewrites
+loses any bar outside it, and the publish refuses a checked pack that still holds one. A held day from 12-07 on that was
+folded before the rule (`plan.session` in the status) is folded again by the next run, with no flag: that is how the
+days published 12-07..12-15 lost their 00:00-03:59 bars. Older files hold only stray prints outside the session (one
+bar on a few dozen symbol-days a year, e.g. an SPY print at 20:00); a pack still holding one is left as it is until a
+run rewrites it, and `daily.py --refold <days>` rewrites the packs of the days named (one day per month rewrites that
+month's 1m pack, its quarter's 5m pack and its year's packs). The bucket-only packs (before 2025) are never rewritten
+from this PC: their strays stay, and the chart's ingest drops them (`extendedSession.js`).
+
 **Schedule.** Massive's day files usually appear ~00:00-01:10 ET, but are documented complete only by
 ~11:00 ET the next day, and a file can be rewritten later. Runs at **00:30, 06:30, 10:30 and 15:30 CT**:
 the night run makes the lake current before premarket, the 10:30 run refolds a day the vendor completed

@@ -16,8 +16,12 @@ volume. The encoder and the reference decoder are `piece.py`; the builder is
 | `60`   | 60-minute, 09:30-anchored ("rth" grid)    | year    | `2026`    | 1800        |
 | `60e`  | 60-minute, ET clock hours ("eth" grid)    | year    | `2026`    | 3600        |
 
-* Every series keeps every bar the raw data has, pre-market and after-hours
-  included. A bucket with no trade has no bar.
+* Every series keeps every bar the raw data has inside its ET date's extended
+  session, pre-market and after-hours included: 04:00 to the regular close plus
+  four hours (20:00, or 17:00 on a 13:00 early-close day), exactly the bars
+  bars-api serves (`api/services/extended_session.py`; `bucketing.SESSION_RULE`).
+  The overnight session (20:00-04:00, in the vendor's files from 2026-12-07) is
+  never in a piece. A bucket with no trade has no bar.
 * A bar's period is the ET calendar date of the bar's start.
 * On the `60` grid, minutes outside the regular session are clock-hour bars
   (04:00 ... 08:00, a 09:00 bar holding 09:00-09:29, then 16:00 ... 19:00); the
