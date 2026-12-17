@@ -44,11 +44,13 @@ export function drawingsRange(state, toX, width) {
 // ⛔ ONLY THE PART IN VIEW. A trend line's far anchor is no reason to move the scale: each line, box and path is cut to
 // the bars in view (by BAR POSITION: the chart spaces bars evenly, and an end past the newest bar has no time slot).
 // ⭐⭐ (2026-12-17, dev ask K012 on the live build: "old open gaps far below price stretch the price scale (down to 200),
-// which squashes the candles into the top half of the pane") A FIFTH, NOT A HALF. With half the candles' range as the
-// reach, a chart whose candles span 260 to 370 let boxes down to 205 count, and a build with many old zones pulled the
-// scale to all of them. A fifth holds a channel's upper line and a target above the last high, and nothing that leaves
-// the candles less than about two thirds of the pane.
-export const NEAR_PRICE_REACH = 0.2
+// which squashes the candles into the top half of the pane") IT MUST COME CLOSE TO PRICE TO COUNT AT ALL. Two numbers:
+//   NEAR_PRICE_TOUCH  a drawing counts only if some part of it in view lies within a fifth of the candles' range of the
+//                     candles (a channel's line starts at a swing; a zone 40% below price never comes close);
+//   NEAR_PRICE_REACH  how far a drawing that does count may carry the scale: half the candles' range (a steep channel's
+//                     projection, measured on K020: a fifth cut it off again).
+export const NEAR_PRICE_REACH = 0.5
+export const NEAR_PRICE_TOUCH = 0.2
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
@@ -64,9 +66,12 @@ export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PR
   const hi = candles.max + room
   let min = Infinity
   let max = -Infinity
+  const touch = (candles.max - candles.min) * NEAR_PRICE_TOUCH
   const band = (ya, yb) => {
     if (!Number.isFinite(ya) || !Number.isFinite(yb)) return
     if ((ya > hi && yb > hi) || (ya < lo && yb < lo)) return
+    // (its nearest point to the candles: nothing counts that stays further off than `touch`)
+    if (Math.min(ya, yb) > candles.max + touch || Math.max(ya, yb) < candles.min - touch) return
     for (const y of [ya, yb]) { const c = Math.min(hi, Math.max(lo, y)); if (c < min) min = c; if (c > max) max = c }
   }
   const bar = (b) => (Number.isInteger(b) ? b : null)
