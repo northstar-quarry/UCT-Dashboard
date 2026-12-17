@@ -877,6 +877,14 @@ def routed_schema(monkeypatch):
     monkeypatch.setenv("UCT_AGENT_CONSTANT_SCHEMA", "0")
 
 @pytest.fixture(autouse=True)
+def _reply_check_off_unless_a_test_turns_it_on(monkeypatch):
+    """(2026-12-17) The door's reply check (`script_reply.checked_reply`, default ON) is one more model call on every
+    script turn. The script-lane tests script their fake model call by call, so the check is OFF here and
+    `tests/test_door_reply_check.py` turns it on for itself: its own rails prove the default and the wiring."""
+    monkeypatch.setenv("DOOR_REPLY_CHECK", "off")
+
+
+@pytest.fixture(autouse=True)
 def _reset_screener_live_rest():
     """Clear `live_tier._LAST_WORK`, the screener sweeper's rest ledger.
 

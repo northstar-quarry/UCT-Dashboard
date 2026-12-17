@@ -165,19 +165,30 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
                 cap_chars: int = 600) -> Dict[str, Any]:
     """ONE reply-only call for a built script with an empty reply. Returns ``{"reply": str, "usd": float,
     "input": int, "output": int}``; ``reply`` is "" when the call was not made or said nothing usable. Never raises."""
+    code = str(code or "")
+    return _reply_call(REPLY_SYSTEM, _request(message, code, lane) if code.strip() else None, "reply_call",
+                       last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
+                       trace=trace, cap_chars=cap_chars)
+
+
+def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str, *, last_call_s: Any, user_id: Any,
+                market_date: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Optional[Dict[str, Any]] = None,
+                cap_chars: int = 600, tagged: bool = False) -> Dict[str, Any]:
+    """The one reply-only `messages.create` both reply calls share (`model_reply`, `checked_reply`): room, spend caps,
+    the turn's clock, the ledger. ``key`` names it in the trace and in ``calls``; ``tagged``: the answer is the text
+    between <reply> tags, and an answer without them is nothing said. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     trace = trace if trace is not None else {}
     try:
         from api.services.catalyst import cost_guard
         from api.services import definition_concierge as dc
-        code = str(code or "")
-        if not code.strip():
+        if not messages:
             return out
         if not call_fits(last_call_s):
-            trace["reply_call"] = "no_room"
+            trace[key] = "no_room"
             return out
         if not cost_guard.may_member_spend(market_date) or dc.spend_for(user_id, market_date) >= cap_usd:
-            trace["reply_call"] = "cap"
+            trace[key] = "cap"
             return out
         from api.services.engine import _get_anthropic_client
         from api.services import definition_conversation as dconv
@@ -190,12 +201,11 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
             bound = timeout if now is None else max(3.0, min(REPLY_CALL_TIMEOUT_S, now - 3.0))
             return client.with_options(max_retries=0, timeout=bound).messages.create(**request)
         effort = {"output_config": {"effort": REPLY_CALL_EFFORT}} if dc.door_effort_kwargs() else {}
-        messages = _request(message, code, lane)
         import time
         started = time.monotonic()
         try:
             from api.services import door_call_shape   # a rejected request falls back to the model production ran before
-            msg = capped_call.call(lambda **r: door_call_shape.create(send, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=REPLY_SYSTEM,
+            msg = capped_call.call(lambda **r: door_call_shape.create(send, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=system,
                                               messages=messages, **effort),
                                    dconv.turn_seconds_left, cap=REPLY_CALL_MORE_TOKENS)
         finally:
@@ -209,13 +219,101 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
                                   cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
         dc._record_spend(user_id, market_date, spent)
         calls.append({"input_tokens": ins, "output_tokens": outs, "cache_read_tokens": cache_read,
-                      "cache_creation_tokens": cache_write, "usd": round(spent, 6), "reply_call": True})
+                      "cache_creation_tokens": cache_write, "usd": round(spent, 6), key: True})
         text = "".join(str(getattr(b, "text", "") or "") for b in (getattr(msg, "content", None) or [])
                        if getattr(b, "type", None) == "text")
-        out.update({"reply": _clean(text, cap_chars, capped_call.is_cut(msg)), "usd": spent, "input": ins, "output": outs})
-        trace["reply_call"] = "said" if out["reply"] else "empty"
+        cut_off = capped_call.is_cut(msg)
+        if tagged:
+            inside = re.search(r"<reply>(.*?)</reply>", text, re.S)
+            text, cut_off = (inside.group(1) if inside else ""), False
+        out.update({"reply": _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
+        trace[key] = "said" if out["reply"] else "empty"
         return out
     except Exception as exc:                       # noqa: BLE001 -- the template is the answer
         logger.warning("[converse:reply] reply call failed: %s", type(exc).__name__)
-        trace["reply_call"] = "failed"
+        trace[key] = "failed"
         return out
+
+
+# -- the reply check ----------------------------------------------------------------------------------------------------
+#: ⭐⭐ (2026-12-17) THE REPLY IS CHECKED AGAINST THE CODE IT SHIPS WITH. Graders of the live build marked a reply that
+#: says what the build does not do (or leaves out a change, or buries a limit) on 54% of gating builds, and those builds
+#: lose about 12 points of communication. Three changes to the WRITER's own instructions all cost build quality (a
+#: prompt change moves the build too). This is a second, reply-only call AFTER the build: it cannot change the code.
+#: Kill switch: DOOR_REPLY_CHECK=off (default on).
+REPLY_CHECK_ENV = "DOOR_REPLY_CHECK"
+CHECK_SYSTEM = (
+    "You check one reply before a trading-platform member reads it. A writer built a chart indicator (the code is "
+    "given) and drafted the reply. You return the reply the member will see. You cannot change the code.\n\n"
+    "The reply must be TRUE to the code, short, and in plain trader language. Your first job is to take out or "
+    "correct what is not true. Add a statement of your own only when the rules below ask for it and the code makes "
+    "it certain; when in doubt, leave it out.\n\n"
+    "Reading the code (a UCT JavaScript program):\n"
+    "- `barColor: true` on a line, step, histogram or marker means THAT plot changes its own colour bar by bar. It "
+    "does not colour candles. Candles are recoloured only by an output declared with `type: 'barcolor'`. Never say "
+    "candles or bars are coloured, tinted or painted unless such an output exists.\n"
+    "- The chart's legend shows the indicator's name. Do not say a value or count is shown in the legend or on the "
+    "chart unless the code draws it in a table or a label.\n"
+    "- Only what the code draws with a declared output or a drawing call (line, box, label, table, fill, marker) is on "
+    "the chart. A value the code only computes is not visible.\n\n"
+    "Check the draft against the code, sentence by sentence:\n"
+    "- Everything it says is drawn, coloured, counted, marked, tabled or adjustable must be in the code exactly as "
+    "described. A setting it names must exist as an input; use that input's own label. If the draft says something can "
+    "be changed for each line or part, the code must have a separate input for each. Correct a wrong statement to what "
+    "the code does; if you cannot tell, remove it.\n"
+    "- \"Every time\", \"whenever\", \"always\", \"each\" must hold in the code's logic, including its limits (a cap "
+    "on how many it keeps, a minimum size, a confirmation delay). State the limit instead of the absolute.\n"
+    "- It must not point the member to something that may not be visible, or promise uses (alerts, scans) the code "
+    "does not provide.\n"
+    "- Every visible part the member asked for and the code draws is named once, briefly. On a follow-up, every change "
+    "between the previous code and the code now is stated (including a colour, default or name that changed), and "
+    "nothing is called unchanged or the same unless it is.\n"
+    "- If the member asked for a figure the draft cannot know (the code computes it on the chart), say where on the "
+    "chart it shows; never say you cannot see it.\n"
+    "- Keep every limit and caveat the draft states that is true of the code (an estimate, an approximation, what "
+    "is not counted yet, what can change until the bar closes): shorten it, never drop it.\n"
+    "- Only when the code simulates trades (entries, exits, an equity curve or trade statistics): say in one short "
+    "sentence what the simulation leaves out (no stop unless coded, no costs, no borrow fee). Never say this about an "
+    "indicator that does not simulate trades.\n"
+    "- Defaults the writer chose that the member did not give are named with their values.\n\n"
+    "Style: at most about 90 words before the closing question; short sentences; no code names, no backticks, no "
+    "developer wording, no repeated caveat; say each thing once. Keep the draft's closing question if it has one (one "
+    "question at most), as the last sentence. Keep the draft's wording wherever it is already true and plain: do not "
+    "rewrite for taste. " + reply_voice.PLAIN_WORDS_RULE + "\n\n"
+    "Output the reply between <reply> and </reply> and nothing else: no working, no notes, no list of what you changed.")
+#: a checked reply shorter than this, or one carrying code styling, is not used: the draft is said as written
+CHECK_MIN_CHARS = 40
+
+
+def reply_check_on() -> bool:
+    import os
+    return (os.environ.get(REPLY_CHECK_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str) -> List[Dict[str, Any]]:
+    what = "Pine Script" if lane == "pine" else "UCT JavaScript indicator program"
+    before = str(prior_code or "").strip()
+    parts = [f"The member asked:\n<request>\n{str(message or '')[:4000]}\n</request>"]
+    if before:
+        parts.append(f"The code BEFORE this turn:\n<previous_code>\n{before[:CODE_MAX_CHARS]}\n</previous_code>")
+    parts.append(f"The {what} now on the chart:\n<code>\n{code[:CODE_MAX_CHARS]}\n</code>")
+    parts.append(f"The draft reply:\n<draft>\n{draft}\n</draft>")
+    return [{"role": "user", "content": "\n\n".join(parts)}]
+
+
+def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code: Any = None, last_call_s: Any,
+                  user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
+                  trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600) -> Dict[str, Any]:
+    """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with. Returns
+    ``{"reply", "usd", "input", "output"}``; ``reply`` is "" when the check is off, was not made (no room, a spend
+    cap), failed, or said nothing usable: the caller then says the draft as written. Never raises."""
+    out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
+    code, draft = str(code or ""), str(draft or "").strip()
+    if not reply_check_on() or not code.strip() or not draft:
+        return out
+    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), "reply_check",
+                      last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
+                      trace=trace, cap_chars=cap_chars, tagged=True)
+    if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:
+        got["reply"] = ""
+    return got
