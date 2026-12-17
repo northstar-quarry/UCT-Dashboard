@@ -15,7 +15,8 @@ WHAT ONE RUN DOES (idempotent; nothing new -> nothing done):
   5. build those days into the tree (build.py --packs) at below-normal priority, under the shared
      heavy lock
   6. publish every tree (publish.py): indexes for every symbol, packs rebuilt by this run ALWAYS sent
-     (`--force-since`), the rest only if the bucket lacks them; indexes last
+     (`--force-since`), the rest only if the bucket lacks them; indexes last. A pack only the bucket holds
+     (this PC holds 2025 on, the bucket 1m from 2003) is indexed from its trailer there (`--bucket-trailers`)
   7. read the live index of a reference symbol back from the bucket: its newest 1m bar must reach the
      newest folded day, or the run fails
   8. write <root>/daily-status.json
@@ -262,14 +263,16 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
           read_index, log, now, dry_run) -> int:
     if state is not None:
-        # ⛔ THIS PC MUST HOLD THE WHOLE LAKE (publish.refuse_lost_history, which refuses again at the publish itself):
-        # said here, before a build changes this PC's packs.
+        # ⛔ EVERY PACK THE BUCKET HOLDS STAYS IN EVERY INDEX (publish.refuse_lost_history refuses a publish that would
+        # drop one). Until 2026-12-17 a PC lacking a pack stopped here; the PC that took the job over on 2026-12-06
+        # holds the packs of 2025 on and the bucket 1m from 2003, so the lake stopped at 12-04. A pack no packs-*
+        # folder here holds is now indexed from its TRAILER in the bucket (publish.py --bucket-trailers, as the cloud
+        # runner reads every pack it did not rebuild) and never uploaded: its bytes stay the ones the edge reads.
         here = {f"{p.parent.name}/{p.name}" for t in root.glob("packs-*") for p in (t / "packs").glob("*/*.pack")}
         absent = sorted(set(state.pack_keys()) - here)
+        status["bucket_only_packs"] = len(absent)
         if absent:
-            return finish(EXIT_FAILED, step="whole-lake",
-                          reason=f"the bucket holds {len(absent)} packs no packs-* folder here holds ({absent[:3]}): a publish "
-                                 f"would drop that history from every chart. Nothing was built or published")
+            log(f"[lake-daily] {len(absent)} packs only in the bucket ({absent[:3]}...): indexed from their trailers there")
     status["step"] = "splits"
     splits_fresh = True
     if not dry_run and runner([sys.executable, str(root / "tools" / "fetch_splits.py")], log) != 0:
@@ -341,7 +344,9 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
     for t in trees:
         pub += ["--from", str(t)]
     pub += ["--out", str(root / "publish"), "--splits", str(root / "ref" / "splits.json"), "--as-of", through,
-            "--upload", "--bucket", bucket, "--prefix", prefix]
+            "--upload", "--bucket", bucket, "--prefix", prefix,
+            # a pack the bucket holds and no tree here holds: indexed from its trailer in the bucket, never sent
+            "--bucket-trailers"]
     if built_at is not None:
         # packs rebuilt by this run: always sent, and the only ones whose pieces are checked
         pub += ["--force-since", f"{built_at - 1:.0f}", "--check-since", f"{built_at - 1:.0f}"]

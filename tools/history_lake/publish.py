@@ -25,11 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import struct
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 try:
     from . import factors, identity, pack, piece
@@ -90,12 +91,101 @@ def _read_pack(job) -> tuple:
     return series, period, entries
 
 
+# ── a pack in the bucket, read by its trailer only (cloud_daily.py, and daily.py through --bucket-trailers) ──
+
+_TAIL = struct.Struct("<Q")
+
+
+def parse_trailer(tail: bytes, size: int) -> Tuple[int, int]:
+    """(trailer offset, trailer length) from the last 16 bytes of a pack of `size` bytes."""
+    if len(tail) != _TAIL.size + len(pack.MAGIC) or tail[_TAIL.size:] != pack.MAGIC:
+        raise BuildError("not a pack (no end marker)")
+    (n,) = _TAIL.unpack(tail[:_TAIL.size])
+    start = size - len(pack.MAGIC) - _TAIL.size - n
+    if n <= 0 or start < 0:
+        raise BuildError(f"trailer length {n} does not fit a {size}-byte pack")
+    return start, n
+
+
+def trailer_entries(doc: dict, series: str, period: str) -> list:
+    """A pack trailer's index entries, exactly as _read_pack makes them (unchecked)."""
+    if not isinstance(doc, dict) or doc.get("v") != pack.PACK_VERSION or not isinstance(doc.get("pieces"), dict):
+        raise BuildError(f"{series}/{period}: not a version {pack.PACK_VERSION} pack trailer")
+    if doc.get("series") != series or doc.get("period") != period:
+        raise BuildError(f"pack {series}/{period} holds {doc.get('series')}/{doc.get('period')}")
+    out = []
+    for sym, e in doc["pieces"].items():
+        if not (isinstance(e, list) and len(e) == 6 and all(isinstance(x, int) and x >= 0 for x in e)):
+            raise BuildError(f"{series}/{period}: bad entry for {sym!r}")
+        off, length, bars, first, last, crc = e
+        out.append((sym, {"bars": bars, "bytes": length, "crc": crc, "first": first, "last": last, "off": off}))
+    return out
+
+
+def remote_trailer(client, bucket: str, key: str, size: int, series: str, period: str) -> list:
+    """A bucket pack's index entries from two ranged reads (its tail, then its trailer), never its pieces."""
+    tail = client.get_object(Bucket=bucket, Key=key, Range=f"bytes={size - 16}-{size - 1}")["Body"].read()
+    start, n = parse_trailer(tail, size)
+    raw = client.get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{start + n - 1}")["Body"].read()
+    if len(raw) != n:
+        raise BuildError(f"{key}: trailer read short ({len(raw)} of {n})")
+    return trailer_entries(json.loads(raw.decode("ascii")), series, period)
+
+
+def pack_key_of(key: str, prefix: str) -> Optional[Tuple[str, str]]:
+    """(series, period) of a bucket key `<prefix>packs/<series>/<period>.pack`, or None."""
+    if not key.startswith(prefix + "packs/") or not key.endswith(".pack"):
+        return None
+    rest = key[len(prefix) + len("packs/"):-len(".pack")].split("/")
+    if len(rest) != 2 or rest[0] not in piece.SERIES_IDS:
+        return None
+    return rest[0], rest[1]
+
+
+def bucket_packs(client, bucket: str, prefix: str) -> Dict[tuple, Tuple[str, int]]:
+    """(series, period) -> (key, size) of every pack the bucket holds."""
+    out, token = {}, None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": f"{prefix}packs/"}
+        if token:
+            kw["ContinuationToken"] = token
+        r = client.list_objects_v2(**kw)
+        for o in r.get("Contents", []):
+            sp = pack_key_of(o["Key"], prefix)
+            if sp:
+                out[sp] = (o["Key"], int(o["Size"]))
+        token = r.get("NextContinuationToken")
+        if not token:
+            return out
+
+
+def bucket_only_trailers(client, bucket: str, prefix: str, packs: Dict[tuple, Path], *, log=print) -> List[tuple]:
+    """⛔ A PACK THIS MACHINE DOES NOT HOLD STAYS IN EVERY INDEX (2026-12-17). A publish replaces every symbol's
+    index (refuse_lost_history), so a machine holding only some of the years could not publish at all: the PC that
+    took the job over on 2026-12-06 holds the 40 packs of 2025 on, the bucket 470 (1m from 2003). The cloud runner
+    never held any pack: it reads each one it did not rebuild by its TRAILER (two ranged reads), and its indexes are
+    byte-identical to a full publish's (`cloud_daily.py --compare`). This is that, for every pack the bucket holds
+    that no --from tree holds: (series, period, entries) for build_indexes(extra=...). They are never uploaded
+    (upload() sends only the --from packs), so their bytes in the bucket stay the ones the edge already reads."""
+    held = bucket_packs(client, bucket, prefix)
+    absent = sorted(sp for sp in held if sp not in packs)
+    out = []
+    for n, (series, period) in enumerate(absent, 1):
+        key, size = held[(series, period)]
+        out.append((series, period, remote_trailer(client, bucket, key, size, series, period)))
+        if n % 50 == 0:
+            log(f"  {n}/{len(absent)} bucket trailers read")
+    log(f"{len(out)} packs only in the bucket: indexed from their trailers, never uploaded")
+    return out
+
+
 def build_indexes(packs: Dict[tuple, Path], *, check: bool = True, log=print, jobs: int = 1,
-                  check_since: Optional[float] = None) -> Dict[str, dict]:
+                  check_since: Optional[float] = None, extra: Iterable[tuple] = ()) -> Dict[str, dict]:
     """symbol -> index document. With `check`, every piece's header is read and must agree with the
     pack's trailer (symbol, series, period, bars, first, last, crc, length). `jobs` > 1 reads the
     packs in a process pool; results are merged in the same order as one process, so the documents
-    are identical.
+    are identical. `extra`: (series, period, entries) of packs read elsewhere (bucket_only_trailers),
+    merged with these in (series, period) order; one that is also in `packs` is refused.
 
     `check_since` (epoch seconds, 2026-11-17): only packs written at or after it are checked. A pack is
     immutable once written and was checked by the publish that followed its build; re-reading all 469
@@ -109,17 +199,24 @@ def build_indexes(packs: Dict[tuple, Path], *, check: bool = True, log=print, jo
     # it reads them in this process and never puts the pool and the uploader in one process.
     checked = sum(1 for _key, _path, c in work if c)
     pool = ProcessPoolExecutor(max_workers=jobs) if jobs > 1 and checked > POOL_MIN_CHECKED else None
+    extra = list(extra)
+    both = sorted({(s, p) for s, p, _e in extra} & set(packs))
+    if both:
+        raise BuildError(f"{len(both)} packs are both here and read elsewhere ({both[:3]})")
+    read: List[tuple] = []
     try:
         results = pool.map(_read_pack, work, chunksize=1) if pool else map(_read_pack, work)
-        for n, (series, period, entries) in enumerate(results, 1):
-            for sym, entry in entries:
-                doc = out.setdefault(sym, {"v": piece.FORMAT_VERSION, "symbol": sym, "series": {}})
-                doc["series"].setdefault(series, {})[period] = entry
+        for n, res in enumerate(results, 1):
+            read.append(res)
             if n % 50 == 0:
                 log(f"  {n}/{len(packs)} packs read")
     finally:
         if pool:
             pool.shutdown(wait=True, cancel_futures=True)
+    for series, period, entries in sorted(read + extra, key=lambda x: (x[0], x[1])):
+        for sym, entry in entries:
+            doc = out.setdefault(sym, {"v": piece.FORMAT_VERSION, "symbol": sym, "series": {}})
+            doc["series"].setdefault(series, {})[period] = entry
     return dict(sorted(out.items()))
 
 
@@ -341,11 +438,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--lease-ttl", type=float, default=8 * 3600)
     ap.add_argument("--force-since", type=float, default=None,
                     help="epoch seconds: packs written at or after this are always uploaded (daily refresh)")
+    ap.add_argument("--bucket-trailers", action="store_true",
+                    help="index the packs the bucket holds and no --from tree holds from their trailers in the bucket "
+                         "(ranged reads; never uploaded): a machine without every year still publishes a whole lake")
     args = ap.parse_args(argv)
     try:
         packs = collect_packs(args.roots)
         print(f"{len(packs)} packs")
-        indexes = build_indexes(packs, check=not args.no_check, jobs=args.check_jobs, check_since=args.check_since)
+        client, remote = None, []
+        if args.bucket_trailers:
+            if not args.bucket:
+                raise BuildError("--bucket-trailers needs --bucket")
+            if args.explode:
+                raise BuildError("--bucket-trailers cannot --explode: the bucket-only pieces are not here")
+            client = s3_client_from_env()
+            remote = bucket_only_trailers(client, args.bucket, args.prefix, packs)
+        indexes = build_indexes(packs, check=not args.no_check, jobs=args.check_jobs, check_since=args.check_since,
+                                extra=remote)
         print(f"{len(indexes):,} symbols")
         if args.splits:
             if not args.as_of:
@@ -367,8 +476,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.upload:
             if not args.bucket:
                 raise BuildError("--upload needs --bucket")
-            client = s3_client_from_env()
-            refuse_lost_history(client, args.bucket, args.prefix, packs, indexes)
+            client = client or s3_client_from_env()
+            # the packs read from the bucket's trailers count as read: every index names them
+            refuse_lost_history(client, args.bucket, args.prefix, list(packs) + [(s, p) for s, p, _e in remote], indexes)
 
             def put_file(key, path, ctype):
                 client.upload_file(str(path), args.bucket, key, ExtraArgs={"ContentType": ctype})
