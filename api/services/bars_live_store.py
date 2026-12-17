@@ -650,6 +650,13 @@ def _ingest(payload: dict) -> dict:
 _applying: set = set()
 
 
+def push_in_flight() -> bool:
+    """A push is being applied right now (`_applying`): background store writers that can wait give way to it (the
+    derived-bar rule's writes, `bars_fetch._derive_yield`; the checkpoint already does, `_ckpt_due_in`)."""
+    with _lock:
+        return bool(_applying)
+
+
 def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     # 1m: validated before the lock (the bulk of its work), applied inside it.
     parsed1 = _parse_m1(payload.get("m1")) if enabled1() else None
