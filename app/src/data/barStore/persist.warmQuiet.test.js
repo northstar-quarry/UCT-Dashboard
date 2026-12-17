@@ -28,7 +28,7 @@
 //   W8 CONTROL: a plain pin of the key, or a subscriber of ANOTHER key, wakes nothing (the hold is real)
 //   the save
 //   S1 CONTROL: the page is quiet: the IndexedDB write follows the mem write at once
-//   S2 (red first) a press just before: mem is written at once, the IndexedDB write waits for quiet
+//   S2 (red first) a press just before: the whole save waits for quiet, its encode and mem half too (2026-12-17; was: mem at once)
 //   S3 flush ends the hold (the page going away), and a flush's own write is never held
 //   S4 a hidden page holds no write
 //   S5 the held write is the same write: the same rows and the same `startedAt` reach idbPutMonotonic
@@ -359,16 +359,21 @@ describe("a save's IndexedDB write waits for input quiet", () => {
     expect(r.persist.quietStats().held).toBe(0)
   })
 
-  it('S2 a press just before: mem at once, the IndexedDB write waits for quiet', async () => {
+  // ⭐ (2026-12-17, the slow-PC typed sweeps: the store's encode ran between the keys of a typed ticker) the hold starts BEFORE the
+  // encode: a member typing pays none of the save (encode, mem, IndexedDB) until the page is quiet. Was: mem at once.
+  it('S2 a press just before: the whole save (its encode, mem, IndexedDB) waits for quiet', async () => {
     const r = saved()
     r.press(50)
     r.persist.writeOnce(K)
     await settle()
-    expect(r.io.memPutMonotonic, 'the mem half is not held').toHaveBeenCalledTimes(1)
+    expect(r.io.memPutMonotonic, 'the encode and the mem half are held too').not.toHaveBeenCalled()
     expect(r.io.idbPutMonotonic, 'the IndexedDB half is').not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS - 50 - 1)
+    expect(r.io.memPutMonotonic).not.toHaveBeenCalled()
     expect(r.io.idbPutMonotonic).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
+    await settle()
+    expect(r.io.memPutMonotonic).toHaveBeenCalledTimes(1)
     expect(r.io.idbPutMonotonic).toHaveBeenCalledTimes(1)
   })
 
@@ -437,7 +442,7 @@ describe("a save's IndexedDB write waits for input quiet", () => {
     const r = saved()
     r.press()
     r.persist.writeOnce(K)
-    await settle()                               // (the encode and the mem write: the hold starts now)
+    await settle()                               // (the hold starts now: before the encode and the mem write)
     for (let ms = 0; ms < INPUT_QUIET_HOLD_MAX_MS - 100; ms += 100) { await vi.advanceTimersByTimeAsync(100); r.press() }
     await vi.advanceTimersByTimeAsync(99)
     expect(r.io.idbPutMonotonic).not.toHaveBeenCalled()

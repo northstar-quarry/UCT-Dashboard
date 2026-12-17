@@ -7,8 +7,9 @@ import { render, screen, fireEvent, within, cleanup } from '@testing-library/rea
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch, { EXACT_PREFIX_SETTLE_MS } from './SymbolSearch'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
+// (2026-12-17) ...and its `exact` / `decided` flags (typedLocal typedDecided)
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
-const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && 'originGate' in c[1] && Object.keys(c[1]).every((k) => k === 'originGate' || k === 'exact') ? [c[0]] : c))
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && 'originGate' in c[1] && Object.keys(c[1]).every((k) => k === 'originGate' || k === 'exact' || k === 'decided') ? [c[0]] : c))
 
 
 // The open dialog fires a `/api/breadth-symbols` prefetch regardless of query;

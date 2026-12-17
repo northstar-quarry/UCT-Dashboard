@@ -13054,6 +13054,8 @@ function StockChartBody({
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
     const _passHidden = boardHiddenNow(boardVisibilityRef.current)
+    // (the rig, chart/doubleBuffer notePass) a hidden layer's pass of its row: stamped on that row's re-target record
+    if (_passHidden && layerPaint) { try { if (typeof window !== 'undefined') window.__uctDoubleBuffer?.notePass?.(sym, resolvedTf) } catch { /* a measurement only */ } }
     recordPaint(sym, resolvedTf, __heavy.committed.displayBars?.length ?? 0, _noop ? 'noop' : _incr ? 'incr' : _append ? 'append' : 'full',
       _passHidden ? null : paintMember, _passHidden)
     // ⭐⭐ (2026-11-27, owner on production: a new header over the OLD chart for a frame) the host learns the symbol this
@@ -13112,7 +13114,13 @@ function StockChartBody({
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
         // a flip to it would show candles without their values. Not reported; the landing repaints it (serverColumns-
         // Generation) and that pass reports. A visible chart computes them in its own pass and reports as before.
-        try { if (boardHiddenNow(boardVisibilityRef.current) && hostLanePendingFor(`${binderNoticeScope}\u0001`)) return } catch { /* report */ }
+        try {
+          if (boardHiddenNow(boardVisibilityRef.current) && hostLanePendingFor(`${binderNoticeScope}\u0001`)) {
+            // (the rig, chart/doubleBuffer notePass) a pass whose report waits for the host worker
+            try { if (typeof window !== 'undefined') window.__uctDoubleBuffer?.notePass?.(report.sym, report.tf, true) } catch { /* a measurement only */ }
+            return
+          }
+        } catch { /* report */ }
         lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
       }
     })()

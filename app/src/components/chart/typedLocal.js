@@ -33,7 +33,7 @@
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
 import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
-import { isKnownTicker, rankedCompletions } from '../../lib/tickerUniverse'
+import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
 
@@ -57,6 +57,29 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
 }
 
 /**
+ * ⭐⭐ (2026-12-17, the slow-PC typed sweeps: 1-9 of ~66 typed charts flipped) IS THE TEXT'S TOP NAME DECIDED? Then it is
+ * named NOW, not once the text held (TYPED_LOCAL_SETTLE_MS, or on a busy page ../typedPace's 1.3 typist's gaps): at ~4x
+ * Enter came 1.1-1.5 gaps after the last key, so a name that waited for the hold reached the hidden layers after Enter,
+ * and the typed switch was the normal switch (~400 ms) instead of a flip. Decided, when nothing the member can still type
+ * makes another ticker of it:
+ *   - the text IS the ticker and no longer ticker starts with it (AAPL; never GLD on the way to GLDM), or
+ *   - the text is no ticker and exactly ONE ticker starts with it (NVD -> NVDA), or
+ *   - the top name is the one the text before this one had on top (stable across the last key).
+ * Nothing is decided while the universe is not held (lib/tickerUniverse answers null), nor for a one-letter text.
+ */
+export function typedDecided(query, top, prevTop = null, breadthAll = null) {
+  const q = String(query || '').trim()
+  const clean = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
+  const t = String(top || '').toUpperCase()
+  if (!clean || !t || clean.length < 2 || !_TICKER_RE.test(clean)) return false
+  if (prevTop != null && String(prevTop).toUpperCase() === t) return true
+  try {
+    if (t === clean) return isKnownTicker(clean) === true && hasLongerCompletion(clean) === false
+    return uniqueCompletion(clean) === t
+  } catch { return false }
+}
+
+/**
  * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
  * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).
@@ -64,6 +87,7 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
  */
 export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onTypedLocal, openRef, selectedRef = null }) {
   const lastRef = useRef('')
+  const topRef = useRef(null)      // (typedDecided) the top name of the list told last
   const toldRef = useRef(null)     // the handler that was told a list and has not been told null since
   useEffect(() => {
     if (!open || !onTypedLocal || chip === 'economic' || chip === 'breadth') return undefined
@@ -73,11 +97,13 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     // with): told `[]` once, so the host takes back the name of the text the member deleted
     if (!list.length && !(lastRef.current && toldRef.current)) return undefined
     if (sig === lastRef.current) return undefined
+    const decided = typedDecided(query, list[0], topRef.current, breadthAll)
     const t = setTimeout(() => {
       if (openRef && !openRef.current) return
       lastRef.current = sig
+      topRef.current = list[0] ?? null
       if (list.length) toldRef.current = onTypedLocal
-      try { onTypedLocal(list) } catch { /* a warm never breaks search */ }
+      try { if (decided) onTypedLocal(list, { decided: true }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
     }, TYPED_LOCAL_DELAY_MS)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
@@ -85,6 +111,7 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     const told = toldRef.current
     toldRef.current = null
     lastRef.current = ''
+    topRef.current = null
     // (#3719 x #3723) a close that CHOSE a symbol says so (`selectedRef`, the search's own flag): the host keeps the name
     if (told) { try { if (selectedRef?.current) told(null, { selected: true }); else told(null) } catch { /* a warm never breaks search */ } }
   }
@@ -110,11 +137,15 @@ export function useTypedExactReport({ open, query, chip, sym, breadthAll, onType
     const q = query.trim()
     const s = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
     if (!s || s === toldRef.current || s === String(sym || '').toUpperCase() || isKnownTicker(s) !== true) return undefined
+    // ⭐ (2026-12-17, typedDecided) a ticker no longer ticker starts with is all the member can still open from here: its
+    // linked charts' reads start NOW, with no hold and no typist's gap (they are what the flip at Enter needs drawn)
+    let decided = false
+    try { decided = s.length > 1 && hasLongerCompletion(s) === false } catch { decided = false }
     const t = setTimeout(() => {
       if (openRef && !openRef.current) return
       toldRef.current = s
       try { onTypedExact(s) } catch { /* a warm never breaks search */ }
-    }, typedGateMs(TYPED_EXACT_HOLD_MS))   // (./typedPace: a slow typist's prefix on a busy page reads nothing)
+    }, decided ? 0 : typedGateMs(TYPED_EXACT_HOLD_MS))   // (./typedPace: a slow typist's prefix on a busy page reads nothing)
     return () => clearTimeout(t)
   }, [query, open, chip, onTypedExact, breadthAll, sym, openRef])
 }
@@ -152,10 +183,11 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @param {(sym) => boolean} ctx.covers  do the store's rows for `sym` cover the pane's view now?
      * @param {(top) => boolean} [ctx.live]  false once the chart or a newer typed intent has moved on
      * @param {(center) => string|null} [ctx.standing]  the typed next symbol standing for `center` now (neighborFrames.typedNextFor)
+     * @param {boolean} [ctx.decided]   the text's top name is decided (typedDecided): no hold, named once its read landed
      * @returns {string[]} the names of this text (the top one is read now)
      */
     report(list, ctx) {
-      const { center, tf, showExtended, covers, live = () => true, standing = null } = ctx || {}
+      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false } = ctx || {}
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
@@ -194,12 +226,21 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         if (!on || !ready()) return
         // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
         // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
-        try { if (publish(c, top) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
+        // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
+        try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
       }
       // the top one: read now, on the urgent lane (one read per text)
       let read
       try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
       read.then(() => {}, () => {}).then(() => { landed = true; maybeName() })
+      // ⭐ (2026-12-17, typedDecided) A DECIDED TOP IS HELD AT ONCE: named the moment its read lands, and its other names are not
+      // read (the member is not typing them)
+      if (decided) {
+        held = true
+        withdrawOld(top)
+        maybeName()
+        return syms
+      }
       // the text held: the others are read (background lane), and the top one may be named
       mine.timer = timers.set(() => {
         mine.timer = null
@@ -236,12 +277,13 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
  * of merge with that work: it reads only `typedNextFor`, which names the top one before and after it.
  * @param {{publish: Function, topOf?: Function}} o neighborFrames' publishTypedNext / typedNextFor
  */
-export function publishTypedLocal(center, typed, { publish, topOf = null } = {}) {
+export function publishTypedLocal(center, typed, { publish, topOf = null, decided = false } = {}) {
   if (typed != null && typeof topOf === 'function') {
     let same = false
     try { same = topOf(center) === typed } catch { same = false }
     if (same) return false
   }
-  publish(center, typed)
+  if (decided && typed != null) publish(center, typed, { decided: true })
+  else publish(center, typed)
   return true
 }

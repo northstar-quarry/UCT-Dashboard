@@ -37,7 +37,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor, typedNextAt, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
@@ -955,6 +955,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // (boardVisibility `pressUntil`), so the click or the Enter finds them current. Only these, only that long: every other
     // hidden layer keeps the input-quiet rule.
     const markPressTarget = () => { const until = _now() + PRESS_TARGET_MS; for (const i of hiddenOf(bufRef.current)) handles[i].pressUntil = until }
+    // ⭐ (2026-12-17, the slow-PC typed sweeps) A DECIDED TYPED NAME's layers (typedLocal typedDecided: nothing the member can still
+    // type makes another ticker of the text) draw a store change at once ON A BUSY PAGE TOO (boardVisibility `typedAimUntil`):
+    // the only press left is Enter, and it flips onto exactly this draw. A busy page held it for input quiet, past Enter.
+    const markTypedAim = () => { const until = _now() + PRESS_TARGET_MS; for (const i of hiddenOf(bufRef.current)) handles[i].typedAimUntil = until }
     // (2026-12-03) a pressed timeframe button: at once, in the press's task (as a typed name), once the front has reported
     let tfIntentTimer = 0
     tfIntentRunRef.current = () => {
@@ -997,6 +1001,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // one layer, the press the member is typing); a list's rows: after the frame, through the lane, as before
       const typed = typedNextFor(c)
       if (typed && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
+        if (typedNextDecided(c)) markTypedAim()
         // ⭐⭐ (2026-12-13, the normal-PC sweep: one row named on a linked board of 4-8 charts re-targeted every chart's hidden
         // layer in ONE task, 85-439 ms) A ROW STAGED FOR A BIG BOARD (pressBoard stageRowPrep) IS QUEUED, not drawn here: the
         // queue runs this chart's urgent re-target in a task of its own (rendered there: flushSync), one chart per task

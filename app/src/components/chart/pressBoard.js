@@ -92,7 +92,11 @@ export function pageBusyNow(now = _now()) {
   try { if (_obs && typeof _obs.takeRecords === 'function') _take(_obs.takeRecords()) } catch { /* a clock only */ }
   return Number.isFinite(_stats.longEnd) && now - _stats.longEnd < PRESS_BUSY_WINDOW_MS
 }
-setPressBusyProbe(() => pageBusyNow())
+// ⭐ (2026-12-17, the slow-PC typed sweeps: a named typed layer reported 700-1300 ms after its re-target, past Enter) ...EXCEPT
+// FOR A DECIDED TYPED NAME's LAYER (useDoubleBuffer `typedAimUntil`, typedLocal typedDecided): the only press left is Enter,
+// and it flips onto exactly this draw; held for input quiet on a busy page, the draw landed after Enter. (Here, not in
+// boardVisibility: that module is in the entry chunk.)
+setPressBusyProbe((vis) => !(vis && Number.isFinite(vis.typedAimUntil) && _now() < vis.typedAimUntil) && pageBusyNow())
 /** Did a long frame end within `ms` before `now` (performance.now)? (pageBusyNow with the window named) */
 export function longFrameWithin(ms, now = _now()) {
   ensureLongFrameClock()

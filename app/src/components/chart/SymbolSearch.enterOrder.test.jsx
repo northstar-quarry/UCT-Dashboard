@@ -30,3 +30,34 @@ test('Enter: onSymbolChange runs in the key handler with the dialog already off 
   await afterFrame()
   expect(inputEl()).toBeNull()                                         // ...it runs after the frame
 })
+
+// ⚡ (2026-12-17, the slow-PC typed sweeps: Enter's hide cost 100-160 ms, 70+ of it style, layout and paint, in the frame of
+// the switch) ENTER HIDES THE DIALOG WITHOUT TAKING IT OUT OF THE LAYOUT: the portal root is its own compositing layer
+// (`.backdrop` will-change) and is made `visibility: hidden` (no layout, nothing under the scrim repainted), never
+// `display: none`; out of the pointer's way, and the input lets the focus go in the key task (a hidden field keeps no keys).
+// Mutation proof (remote runs): `display = 'none'` restored in submit -> EO2 red; the will-change line removed -> EO2 red.
+test('EO2 Enter hides the portal root with visibility on its own layer, never display:none; the input lets the focus go', async () => {
+  const onSymbolChange = vi.fn()
+  render(<SymbolSearch sym="SPY" onSymbolChange={onSymbolChange} />)
+  fireEvent.click(screen.getByRole('button', { name: /SPY/ }))
+  const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
+  input.focus()
+  expect(document.activeElement).toBe(input)
+  fireEvent.change(input, { target: { value: 'amd' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(onSymbolChange).toHaveBeenCalledWith('AMD')
+  const root = inputEl().closest('[aria-label="Symbol search"]').parentElement
+  expect(root.parentElement, 'NON-VACUITY: the portal root').toBe(document.body)
+  expect(root.style.display, 'taken out of the layout in the key task').not.toBe('none')
+  expect(root.style.visibility).toBe('hidden')
+  expect(root.style.pointerEvents).toBe('none')
+  expect(document.activeElement, 'the hidden field kept the focus').not.toBe(inputEl())
+  const { readFileSync } = await import('node:fs')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'SymbolSearch.module.css'), 'utf8')
+  const block = /\.backdrop\s*\{([^}]*)\}/.exec(css)?.[1] || ''
+  expect(block, 'the backdrop is its own compositing layer').toMatch(/will-change:\s*opacity/)
+  await afterFrame()
+  expect(inputEl()).toBeNull()
+})

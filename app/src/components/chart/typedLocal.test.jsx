@@ -6,10 +6,12 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS } from './typedLocal'
+import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
-const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && 'originGate' in c[1] && Object.keys(c[1]).every((k) => k === 'originGate' || k === 'exact') ? [c[0]] : c))
+// (2026-12-17) ...and its `decided` flag (typedDecided: nothing the member can still type makes another ticker of it)
+const told = (fn) => fn.mock.calls.map((c) => (c.length === 2 && c[1] && typeof c[1] === 'object' && 'originGate' in c[1] && Object.keys(c[1]).every((k) => k === 'originGate' || k === 'exact' || k === 'decided') ? [c[0]] : c))
 
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -57,13 +59,14 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     fireEvent.change(input, { target: { value: 'crb' } }); await wait(15)
     fireEvent.change(input, { target: { value: 'crbg' } }); await wait(15)
     fireEvent.change(input, { target: { value: 'crbg ' } }); await wait(15)
-    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [['CRBG', 'CRBN']], [['CRBG']]])
+    // (2026-12-17) CRBG is decided (the ticker, and no longer one starts with it): told so
+    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [['CRBG', 'CRBN']], [['CRBG'], { decided: true }]])
   })
   it('a paste is one change: told at once, the pasted ticker first', async () => {
     const { input, onTypedLocal } = await openSearch()
     fireEvent.change(input, { target: { value: 'CRWD' } })
     await wait(15)
-    expect(onTypedLocal.mock.calls).toEqual([[['CRWD']]])
+    expect(onTypedLocal.mock.calls).toEqual([[['CRWD'], { decided: true }]])
   })
   it('the chart\'s own symbol is never told; a one-letter ticker tells only itself', async () => {
     const { input, onTypedLocal } = await openSearch()
@@ -110,11 +113,12 @@ describe('TE the typed text that IS a ticker is told once it held', () => {
     expect(TYPED_EXACT_HOLD_MS).toBeLessThan(TYPED_CANDIDATES_DEBOUNCE_MS)
     const onTypedExact = vi.fn()
     const { input } = await openSearch({ onTypedExact })
-    type(input, 'crwd'); await wait(10)
+    // (2026-12-17) F has longer tickers (FA): it holds. A DECIDED ticker (CRWD: none longer) is told at once (TD3)
+    type(input, 'f'); await wait(10)
     expect(onTypedExact).not.toHaveBeenCalled()
     await wait(HELD)
-    expect(onTypedExact.mock.calls).toEqual([['CRWD']])
-    type(input, 'crwd '); await wait(HELD)
+    expect(onTypedExact.mock.calls).toEqual([['F']])
+    type(input, 'f '); await wait(HELD)
     expect(onTypedExact).toHaveBeenCalledTimes(1)
   })
 
@@ -463,5 +467,85 @@ describe('TL5d the search tells an emptied text', () => {
     fireEvent.change(input, { target: { value: 'zq' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
     expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [[]]])
     expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']], [[]]])
+  })
+})
+
+// ⭐⭐ (2026-12-17, the slow-PC typed sweeps: 1-9 of ~66 typed charts flipped; the names waited for the typist's gap and
+// reached the hidden layers after Enter) A DECIDED TEXT IS NAMED AT ONCE (typedDecided):
+//   TD1 the rule: the ticker with no longer one (CRWD, FA), the one ticker a prefix can become (CRW -> CRWD), the top the
+//       text before had on top; never a one-letter text, a ticker with longer ones (F), a prefix of several (CRB), or with
+//       no universe held
+//   TD2 the device lane: a decided report names the top the moment its read lands, with no hold even on a busy page, and
+//       reads none of its other names; CONTROL: the same report undecided waits for the hold
+//   TD3 SymbolSearch on a busy page: a decided text is told to the device lane (`{ decided: true }`), the exact lane and the
+//       intent lane (`decided: true`) at once; CONTROL: a ticker with longer ones (F) still waits out the typist's gap
+// Mutation proof (remote runs): the decided branch of createTypedLocal.report removed -> TD2 red; the exact lane's `decided ? 0`
+// removed -> TD3 red; the intent lane's `decided ? 0` removed -> TD3 red.
+describe('TD a decided text is named at once', () => {
+  it('TD1 the rule', async () => {
+    const tu = await import('../../lib/tickerUniverse')
+    expect(typedDecided('crwd', 'CRWD'), 'NO UNIVERSE: nothing is decided').toBe(false)
+    await openSearch()                                            // (loads the universe: POP)
+    expect(tu.isKnownTicker('CRWD'), 'NON-VACUITY: the universe is held').toBe(true)
+    expect(typedDecided('crwd', 'CRWD')).toBe(true)
+    expect(typedDecided('fa', 'FA')).toBe(true)
+    expect(typedDecided('crw', 'CRWD'), 'the one ticker CRW can become').toBe(true)
+    expect(typedDecided('f', 'F'), 'one letter').toBe(false)
+    expect(typedDecided('crb', 'CRBG'), 'CRBG and CRBN').toBe(false)
+    expect(typedDecided('cr', 'CRM'), 'a prefix of five').toBe(false)
+    expect(typedDecided('cr', 'CRM', 'CRM'), 'the top the text before had on top').toBe(true)
+    expect(typedDecided('crb', 'CRBG', 'CRM'), 'another top before').toBe(false)
+    expect(typedDecided('', 'CRM', 'CRM')).toBe(false)
+  })
+
+  it('TD2 the device lane: named the moment its read lands, no hold on a busy page; CONTROL: undecided waits', async () => {
+    __resetTypedPaceForTests({ now: () => 0 })
+    setTypedPaceBusyProbe(() => true)
+    try {
+      noteTypedText('G', 0); noteTypedText('GL', 110); noteTypedText('GLD', 220)   // a slow typist on a busy page
+      const r = rig()
+      r.tl.report(['GLD'], CTX({ decided: true }))
+      expect(r.timers, 'a decided text arms no hold').toEqual([])
+      await r.land('GLD')
+      expect(r.publish.mock.calls).toEqual([['AAPL', 'GLD', { decided: true }]])
+      expect(r.background, 'nothing else is read').toEqual([])
+      const c = rig()
+      c.tl.report(['GLD', 'GLDM'], CTX())
+      await c.land('GLD')
+      expect(c.publish, 'CONTROL: undecided, it waits for the hold').not.toHaveBeenCalled()
+      expect(c.timers.map((t) => t.ms)[0], 'the typist\'s gap, stretched').toBeGreaterThan(TYPED_LOCAL_SETTLE_MS)
+      await c.settle()
+      expect(c.publish.mock.calls).toEqual([['AAPL', 'GLD']])
+    } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
+  })
+
+  it('TD3 SymbolSearch on a busy page tells a decided text to every lane at once; CONTROL: F still waits', async () => {
+    const onTypedExact = vi.fn()
+    const onTypedIntent = vi.fn()
+    const { input, onTypedLocal } = await openSearch({ onTypedExact, onTypedIntent })
+    __resetTypedPaceForTests()
+    setTypedPaceBusyProbe(() => true)
+    try {
+      // a slow typist (gaps ~110 ms) on a busy page: every gate is stretched past 100 ms
+      for (const v of ['c', 'cr']) { fireEvent.change(input, { target: { value: v } }); await wait(110) }
+      onTypedExact.mockClear(); onTypedIntent.mockClear(); onTypedLocal.mockClear()
+      fireEvent.change(input, { target: { value: 'crw' } })        // the one ticker it can become: CRWD
+      await wait(25)
+      expect(onTypedLocal.mock.calls).toEqual([[['CRWD'], { decided: true }]])
+      expect(onTypedIntent.mock.calls.map((c) => [c[0], c[1]?.decided]), 'the intent lane: no gap').toEqual([['CRWD', true]])
+      await wait(85)
+      fireEvent.change(input, { target: { value: 'crwd' } })       // the ticker, none longer
+      await wait(25)
+      expect(onTypedExact.mock.calls, 'the exact lane: no hold, no gap').toEqual([['CRWD']])
+      // CONTROL: F (FA is longer) is not decided: nothing yet at the same instant
+      for (const v of ['', 'fa']) { fireEvent.change(input, { target: { value: v } }); await wait(110) }
+      onTypedExact.mockClear(); onTypedIntent.mockClear()
+      fireEvent.change(input, { target: { value: 'f' } })
+      await wait(25)
+      expect(onTypedExact, 'CONTROL: F waits out the gap').not.toHaveBeenCalled()
+      expect(onTypedIntent, 'CONTROL: F waits out the gap').not.toHaveBeenCalled()
+      await wait(250)
+      expect(onTypedExact.mock.calls, 'NON-VACUITY: then told').toEqual([['F']])
+    } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
   })
 })
