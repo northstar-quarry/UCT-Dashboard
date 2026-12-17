@@ -102,9 +102,9 @@ def test_the_rule_writes_in_slices_with_one_history_bump_a_timeframe(sq, monkeyp
         puts.append((tf, len(rows), k.get("history_acc")))
         return real_put(sym, tf, rows, *a, **k)
 
-    def bump(acc):
+    def bump(acc, revs_out=None):
         bumps.append(acc.get("marker"))
-        return real_bump(acc)
+        return real_bump(acc, revs_out=revs_out)
     monkeypatch.setattr(bs, "put_bars", put)
     monkeypatch.setattr(bs, "bump_history_once", bump)
     monkeypatch.setenv(ENV, "1")
@@ -160,7 +160,7 @@ def test_a_write_of_one_slice_is_one_put_bars_as_before(sq, monkeypatch):
         puts.append((tf, "history_acc" in k))
         return real_put(sym, tf, rows, *a, **k)
     monkeypatch.setattr(bs, "put_bars", put)
-    monkeypatch.setattr(bs, "bump_history_once", lambda acc: bumps.append(acc) or 0)
+    monkeypatch.setattr(bs, "bump_history_once", lambda acc, revs_out=None: bumps.append(acc) or 0)
     monkeypatch.setenv(ENV, "1")
     bars_fetch.rederive_span("AZO", ts(10, 0), ts(12, 0))
     assert puts and all(not acc for _tf, acc in puts) and bumps == [], (puts, bumps)
