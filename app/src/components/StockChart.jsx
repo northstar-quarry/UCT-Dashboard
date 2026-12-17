@@ -1566,6 +1566,13 @@ function splitTask(fn) {
   return () => { live = false; clearTimeout(t) }
 }
 
+/** (2026-12-17) Is this layer the one a DECIDED typed name aims now (useDoubleBuffer `typedAimUntil`, performance.now)? */
+function typedAimNow(vis) {
+  const until = vis ? vis.typedAimUntil : null
+  if (!Number.isFinite(until)) return false
+  try { return (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until } catch { return false }
+}
+
 function splitHiddenPassOn() {
   try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
 }
@@ -13053,7 +13060,14 @@ function StockChartBody({
     // show's own task (the layer follow below). `uct.splitHidden.off` = '1' turns it off.
     // ⛔ (review of #3141, F1) ...never inside a SYNCHRONOUS pass (the press's freshener: it decides on this pass's report
     // in the same flushSync, chart/boardVisibility runSyncPass)
+    // ⚡ (2026-12-17, the slow-PC typed sweeps: EVERY profiled typed flip finished its layer's split in Enter's own task, 4-9 ms,
+    // and the series it set then drew the whole chart again in the flip's frame, 11-15 ms of lightweight-charts per switch
+    // against an arrow flip's 0-4) ...NOR FOR A LAYER A DECIDED TYPED NAME AIMED (useDoubleBuffer `typedAimUntil`, typedLocal
+    // typedDecided): the only press left is Enter, and it flips onto exactly this layer, so a split only puts its last series
+    // and its report behind Enter (the pass lands p50 15 ms before it) and each step's write asks the library for one more
+    // draw. Every series and the report in this pass, one draw after it.
     const _split = !_noop && !_incr && !_append && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
+      && !typedAimNow(boardVisibilityRef.current)
     const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)

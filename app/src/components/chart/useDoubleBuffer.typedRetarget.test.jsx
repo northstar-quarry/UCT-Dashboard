@@ -9,6 +9,8 @@
 //   Y6 the same candidate published again holds: no restart, Enter flips
 //   Y4 the typed name cleared (a prefix that is no ticker): the hidden pane goes back to the list's row ahead
 //   Y10 publishTypedNext names one symbol, never the centre
+//   Y12 (2026-12-17) a DECIDED name's re-target renders in a microtask of the publishing task (flushSync); an undecided one
+//       waits for React's scheduler (the CONTROL)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import fs from 'node:fs'
@@ -224,7 +226,8 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(h.result.current.syms[1]).toBe('NVAX')
     expect(nf.typedNextDecided('AAA')).toBe(false)
     expect(h.result.current.handles[1].typedAimUntil ?? 0, 'CONTROL: an undecided name').toBeLessThanOrEqual(performance.now())
-    act(() => { nf.publishTypedNext('AAA', 'NVDA', { decided: true }) })
+    // (a decided name's re-target renders in a microtask of the publishing task: Y12)
+    await act(async () => { nf.publishTypedNext('AAA', 'NVDA', { decided: true }) })
     expect(h.result.current.syms[1]).toBe('NVDA')
     expect(nf.typedNextDecided('AAA')).toBe(true)
     expect(h.result.current.handles[1].typedAimUntil, 'aimed for a busy page').toBeGreaterThan(performance.now())
@@ -238,5 +241,26 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(rec.hostHeld).toBe(1)
     window.__uctDoubleBuffer.notePass('NVDA', '5')
     expect(rec.hostHeld, 'another timeframe is another row').toBe(1)
+  })
+
+  // ⚡ (2026-12-17, the slow-PC typed sweeps: a decided name's re-target waited 20-70 ms for React's scheduler, and its layer then
+  // drew p50 15 ms before Enter) A DECIDED name's re-target is rendered at once, in a microtask of the publishing task
+  // (flushSync), never left to React's scheduler; an undecided one (the CONTROL) still is. Outside act(): React's own
+  // scheduling decides when an update renders here, as on the page.
+  it('Y12 a decided name re-targets in a microtask of the publishing task (flushSync); CONTROL: an undecided one waits for React\'s scheduler', async () => {
+    const h = await ready()
+    const was = globalThis.IS_REACT_ACT_ENVIRONMENT
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      nf.publishTypedNext('AAA', 'NVAX')
+      await Promise.resolve(); await Promise.resolve()
+      const undecidedAtOnce = h.result.current.syms[1]
+      await new Promise((r) => setTimeout(r, 30))
+      expect(h.result.current.syms[1], 'NON-VACUITY: the undecided name re-targets once React runs').toBe('NVAX')
+      expect(undecidedAtOnce, 'CONTROL: an undecided name rendered before React\'s scheduler ran (the probe cannot tell)').toBe('BBB')
+      nf.publishTypedNext('AAA', 'NVDA', { decided: true })
+      await Promise.resolve(); await Promise.resolve()
+      expect(h.result.current.syms[1], 'a decided name\'s re-target was left to React\'s scheduler').toBe('NVDA')
+    } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = was }
   })
 })
