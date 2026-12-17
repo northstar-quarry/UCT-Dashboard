@@ -15,27 +15,17 @@ const WITH_MEANING = 700
  *  part the member named (the BOS lines, the equity pane, the cover rule, the cross markers, the table) was described only under
  *  "More about this", because the sentences before it had used the 700. A named part is the first thing its asker looks for. */
 const ASKED_ROOM = 900
-/** ⭐⭐ (2026-12-16) WHAT DECIDES THE RESULT IS NEVER ONE PRESS AWAY, up to this many characters in view. Capability set on
- *  wave 7, two gradings: 22 of 154 notes said one thing, that a choice which changes what the member sees stood only under
- *  "More about this": a profit target nobody gave "which drives the win rate", "the swing length that decides every flip",
- *  back-to-back signals merged into one, a stop not checked on the entry bar, costs ignored. It is the largest single
- *  complaint about replies (52 of 138 over four gradings; "dense" was 13). */
-const DECIDES_ROOM = 1100
 /** Folding away less than this is not worth a press. */
 const WORTH = 120
 
-/** UCT's own lines, and the question: always in view. (2026-12-16: and the line that says a results table was drawn and what
- *  it holds; twice in two gradings "the visible reply never says there is a results table".) */
-const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on|On the chart: the table gives)/
+/** UCT's own lines, and the question: always in view. */
+const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on)/
 /** What the member must know: what was chosen for them, what stands in for what, and where it does not work. */
 const MUST_KNOW = /\bI (?:read|used|assumed|chose|took|set|counted|kept|left|can['’]t|could)\b|\byou (?:didn['’]t|did not|gave)\b|\b(?:does not|doesn['’]t) (?:show|hold|include|work)\b|\bmay (?:not match|differ)\b|\bstands? in for\b|\bestimated?\b|\bworks? (?:only )?on\b|\bonly (?:on|the newest|works|while|when)\b|\bnot (?:a live|drawn|available|the)\b|\bin the settings\b|\bcan change until\b/i
 
 /** Where the drawing stops, is late, is blank or stands on something else: the limits whose absence cost round 300 its points. ⛔ "The
  *  newest bar can change until it closes" is true of every indicator and is no such limit. */
 const LIMIT = /\b(?:(?:the|its|only the) (?:newest|last|latest) \d+ (?!(?:\w+ )?(?:bars?|sessions?|days?)\b)|(?:works?|runs|meant|draws?) (?:only )?(?:on|for) [^.]{0,30}charts?\b|(?:stays?|is|are|shows?) (?:blank|empty|nothing)|no (?:earnings|windows|history|data)\b|(?:confirmed|labelled|drawn|marked)[^.]{0,30} \d+ bars (?:late|later|after)|only \d+ bars after|not a live signal|starts? (?:only )?(?:in|once)\b|only [^.]{0,20}loaded|can change after|stands? in for|(?:an?|is) (?:estimate|approximation)|estimated|doesn['’]t count|not counted)/i
-
-/** A choice made for the member, or a case left out, that changes the numbers or the marks they see. */
-const DECIDES = /\bI (?:also )?(?:used|assumed|chose|picked|took|set|went with|treated|counted|kept|merged|skipped|added|left out|capped|limited)\b|\b(?:is|are|was|were|gets?|get) (?:merged|skipped|ignored|dropped|left out|not (?:checked|counted|tested|included|taken))\b|\b(?:ignores?|skips?|merges?|leaves? out) (?:the |a |an |any |every |each |all )?\w|\b(?:since|as|because) you (?:didn['’]t|did not)\b|\byou (?:didn['’]t|did not) (?:say|give|name|specify|mention)\b|\bby default\b|\bassum(?:es?|ed|ing|ptions?)\b|\bnot (?:asked for|something you asked)\b|\b(?:is|are|was|were) not (?:caught|bought|sold|counted|drawn|taken|checked|tested|included|filled|marked)\b|\bno (?:commissions?|slippage|trading costs?|costs?|fees)\b|\bbefore (?:commissions?|costs|fees|slippage)\b|\bone (?:trade|position) at a time\b|\bcounts? as one\b|\bonly the (?:\w+ )?(?:is|are) (?:kept|counted|used|drawn|taken)\b|\bYou gave no\b|\bwhether or not\b/i
 
 /** A list of chosen numbers: it names "the newest 50 kept" among them, and is no limit. */
 const SETTINGS = /\bI (?:also )?(?:assumed|chose|used)\b|\bin the settings\b|\bmy assumptions?\b/i
@@ -137,15 +127,14 @@ export function foldReply(reply, above = 0, ask = '') {
     cover(best)
   }
   // what is drawn comes before what was assumed: a mark nobody explains is worse than a setting named one press later
-  // (2026-12-16) ... and what decides the result comes next, with room of its own: it is added to what is drawn, never traded for it
-  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => DECIDES.test(s), DECIDES_ROOM], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
+  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
     parts.forEach((s, i) => { if (!keep.has(i) && fits(s) && size + s.length <= room) take(i) })
   }
   // ⭐⭐ (2026-12-16, capability K010 "It stops on that bar." / K028 "Those settings ..." shown alone) A SENTENCE THAT LEANS ON THE ONE
   // BEFORE IT IS NEVER SHOWN WITHOUT IT: the one before is shown too where there is room, else both stand under the fold
   for (let i = parts.length - 1; i > 0; i -= 1) {
     if (!keep.has(i) || keep.has(i - 1) || !LEANS_BACK.test(parts[i])) continue
-    if (size + parts[i - 1].length <= (DECIDES.test(parts[i]) ? DECIDES_ROOM : ASKED_ROOM)) take(i - 1)
+    if (size + parts[i - 1].length <= ASKED_ROOM) take(i - 1)
     else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')
