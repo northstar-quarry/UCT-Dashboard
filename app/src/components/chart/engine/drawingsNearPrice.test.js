@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest'
 import { drawingsRangeNearPrice, candlesInView, NEAR_PRICE_REACH } from './drawingAnchor.js'
 
-// candles in view run 100 to 120: the band a drawing may count in is 90 to 130
-const candles = { min: 100, max: 120 }
+// candles in view run 100 to 150: the band a drawing may count in is 90 to 160 (a fifth of their range each way)
+const candles = { min: 100, max: 150 }
 const near = (state, from = 0, to = 100) => drawingsRangeNearPrice(state, from, to, candles)
 
 describe('the part of a script\'s drawings the price scale makes room for', () => {
@@ -57,5 +57,13 @@ describe('the candles in view', () => {
     expect(candlesInView(bars, 2.4, 5.2)).toEqual({ min: 9 - 6, max: 10 + 6 })
     expect(candlesInView(bars, -5, 400)).toEqual({ min: 0, max: 19 })
     expect(candlesInView([], 0, 5)).toBeNull()
+  })
+})
+
+describe('the reach is a fifth of the candles\' range (2026-12-17, K012)', () => {
+  it('⭐⭐ THE CASE: candles 260 to 370, old zones down to 205: none of them below 238 counts', () => {
+    const r = drawingsRangeNearPrice({ boxes: [{ bleft: 10, bright: 90, top: 215, bottom: 205 }, { bleft: 10, bright: 90, top: 250, bottom: 244 }] }, 0, 100, { min: 260, max: 370 })
+    expect(r).toEqual({ min: 244, max: 250 })
+    expect(NEAR_PRICE_REACH).toBe(0.2)
   })
 })

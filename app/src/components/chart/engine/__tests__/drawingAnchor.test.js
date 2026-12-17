@@ -141,8 +141,8 @@ describe('the price chart makes room for a script\'s drawings near price', () =>
     const door = memberPaneDefinition({ source: src, id: 'u_draws-on-price', name: 't' }); expect(door.ok, door.guard).toBe(true)
     const def = registry.installUserDefinitions([door.definition]).installed[0]; const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
     const cs = addInstance(mergeChartSettings({}), def.id, registry); const instances = cs.indicatorInstances.filter((i) => i.defId === def.id)
-    // candles in view run 98 to 102: a drawing counts between 96 and 104
-    let state = { ...none, lines: [{ x1: 1, y1: 100, x2: 2, y2: 103.5, bx1: 2, bx2: 8 }] }
+    // candles in view run 98 to 102: a drawing counts between 97.2 and 102.8
+    let state = { ...none, lines: [{ x1: 1, y1: 100, x2: 2, y2: 102.6, bx1: 2, bx2: 8 }] }
     const layer = { set() {}, clear() {}, invalidate() {}, state: () => state }
     const ctx = { enabled: true, cs, instances, registry, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (x) => x,
       applyData: (s, d) => s.setData(d), plan: { fresh: true }, resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }), createObjectLayer: () => layer }
@@ -154,7 +154,7 @@ describe('the price chart makes room for a script\'s drawings near price', () =>
       t.binder.sync(t.ctx); t.binder.sync(t.ctx)
       expect(t.fits()).toHaveLength(1)
       expect(t.fits()[0].pane).toBe(0)
-      expect(t.fits()[0].options.autoscaleInfoProvider()).toEqual({ priceRange: { minValue: 100, maxValue: 103.5 } })
+      expect(t.fits()[0].options.autoscaleInfoProvider()).toEqual({ priceRange: { minValue: 100, maxValue: 102.6 } })
       // nothing that asks which pane an indicator is in, or for a value, sees it
       expect(t.binder.drawingAnchorOf(t.id)).toBeNull()
       expect(t.binder.bindings().some((b) => b.series === t.fits()[0].s)).toBe(false)

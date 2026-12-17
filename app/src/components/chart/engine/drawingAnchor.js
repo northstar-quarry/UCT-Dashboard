@@ -43,7 +43,12 @@ export function drawingsRange(state, toX, width) {
 // way counts up to the band's edge, and one wholly outside it does not count at all.
 // ⛔ ONLY THE PART IN VIEW. A trend line's far anchor is no reason to move the scale: each line, box and path is cut to
 // the bars in view (by BAR POSITION: the chart spaces bars evenly, and an end past the newest bar has no time slot).
-export const NEAR_PRICE_REACH = 0.5
+// ⭐⭐ (2026-12-17, dev ask K012 on the live build: "old open gaps far below price stretch the price scale (down to 200),
+// which squashes the candles into the top half of the pane") A FIFTH, NOT A HALF. With half the candles' range as the
+// reach, a chart whose candles span 260 to 370 let boxes down to 205 count, and a build with many old zones pulled the
+// scale to all of them. A fifth holds a channel's upper line and a target above the last high, and nothing that leaves
+// the candles less than about two thirds of the pane.
+export const NEAR_PRICE_REACH = 0.2
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
