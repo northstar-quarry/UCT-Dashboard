@@ -706,6 +706,32 @@
   padding: 0 3px 0 2px;
   border-radius: 0;
 }
+/* Owner 12-17: the arrow that folds the indicator rows away. It stands in the rows' colour-bar
+   column and the date follows 6px after the bar's 3px + gap, so the date lines up with the names
+   below it. It costs no row and stays in place open or closed. The visible box is small; `::after`
+   is the press target. `.legend` is `pointer-events: none`, so it opts back in. */
+.studyToggle {
+  position: relative;
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 9px;
+  height: 14px;
+  margin: 0 -10px 0 -3px; /* centred over the 3px colour bars; the date starts where the names do */
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--legend-ink-pair, var(--text-muted));
+  opacity: 0.7;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.studyToggle svg { flex: none; }
+.studyToggle::after { content: ''; position: absolute; inset: -5px -2px -4px -8px; }
+.studyToggle:hover { opacity: 1; }
+.studyToggle:focus-visible { opacity: 1; outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
 /* The date leads the strip and is the only field that is a NAME rather than a
    reading, so it carries the brighter ink and no key. */
 /* ⭐ §13 — THE DATE IS CONTEXT, NOT A READING. It wore the same 600/bright as
