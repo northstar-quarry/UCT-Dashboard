@@ -1745,7 +1745,10 @@ DERIVE_VOL_TOL_PER_MIN = 1
 def _base_short(tf: str, made: dict, r) -> bool:
     """The rebuilt bar `made` would LOSE shares (prints) the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
     try:
-        return int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf)
+        if int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf):  # MUTANT
+            return True
+        h, l = float(made["h"]), float(made["l"])
+        return (h < float(r[2]) and not same_price(h, r[2])) or (l > float(r[3]) and not same_price(l, r[3]))
     except (TypeError, ValueError):
         return True                              # a value that cannot be compared: the stored row stays
 
