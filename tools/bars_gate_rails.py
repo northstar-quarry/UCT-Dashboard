@@ -44,7 +44,13 @@ NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_current
          # pack_reconcile._differs and one_writer.compare_tf kept the old call: 11 one_writer rails went red on master
          # and bars-api's measuring pass died on every run, because no gated lane ran either file.
          "tests/test_one_writer.py",
-         "tests/test_pack_reconcile.py")
+         "tests/test_pack_reconcile.py",
+         # 2026-12-17: the bars.db contract stamp's commit census and the shared history_rev base. Both sat red on master
+         # (remote run 50057309046, a7ed22790d) with no lane running them: the census never learned of five store
+         # writers born after it (#3411 #3422 #3425 #4556 #5214), and a stub kept answering `True` after #3232 made
+         # `_history_keys` answer a dict.
+         "tests/test_contract_stamp.py",
+         "tests/test_history_rev_content_base.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so

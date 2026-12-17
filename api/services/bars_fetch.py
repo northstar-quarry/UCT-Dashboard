@@ -2446,9 +2446,25 @@ def _derive_loop(gen: int) -> None:
                 _dq_state["wait_max_ms"] = max(_dq_state["wait_max_ms"], (_time.monotonic() - since) * 1000.0)
         try:
             _derive_run(work)
+            _derive_log_if_due()
         except Exception as e:            # noqa: BLE001 — the store stands as written; the next write queues again
             import logging as _lg
             _lg.getLogger(__name__).warning("[derive-from-base] the hook queue: %s", type(e).__name__)
+
+
+def _derive_log_if_due() -> None:
+    """The `[derive-from-base]` line on its cadence (derive_log_every_s), checked after EVERY queue pass, whether or not
+    the pass planned anything. (2026-12-17) Only `_note_derive` wrote it, i.e. only when a pass planned a FINISHED 15m
+    bucket. A live push names the 15m bucket still forming, and `_derive_run` drops that before any plan, so in a quiet
+    pre-market the plans came only at the quarter hours. bars-api's first line with the switch on came at 13:00:03Z:
+    17 minutes after the boot, 15 after its window opened (12:45:03Z). That silence read as a queue that never ran."""
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+            return
+        due = _time.time() - float(_derive_tally["since"]) >= derive_log_every_s()
+    if due:
+        derive_tally(log=True)
 
 
 def _derive_chunks(buckets: list) -> list:
@@ -5229,22 +5245,55 @@ def _put_fetched_intraday(ticker: str, tf: str, bars: list) -> int:
     return _put_bars_bounded(ticker, tf, bars, date_tf=False)
 
 
-def _without_stored_twins(ticker_up: str, tf: str, rows: list) -> list:
-    """The intraday `rows` less those the store already holds with the very values put_bars would store (each price at
-    the store's grain, `_grain_px`; the same volume): writing one is a no-op. Any doubt (an unreadable row or store):
-    every row. One read from the oldest of them, outside the write lock."""
+def _row_key(b: dict, date_tf: bool) -> int:
+    """The stored integer key of a bar handed to put_bars: unix seconds intraday, YYYYMMDD for D / W / M."""
+    return int(str(b["t"]).replace("-", "")) if date_tf else int(b["t"])
+
+
+def _stored_same(held: tuple, image: tuple) -> bool:
+    """Is `image` (put_bars' stored image of a bar, `bars_sqlite.stored_image`) the stored row `held` (o, h, l, c, v)
+    again: the very values, or the same bar told apart only below the grain (`bars_sqlite._restates`, which put_bars
+    keeps as it is)? Either way, writing it changes nothing."""
     try:
-        g = _sqlite._grain_px
-        held = {int(r[0]): r for r in _sqlite.get_bars_since(ticker_up, tf, min(int(b["t"]) for b in rows) - 1)}
-        out = []
+        if all(a == b for a, b in zip(held[:4], image[:4])) and int(held[4] or 0) == int(image[4] or 0):
+            return True
+    except (TypeError, ValueError):
+        return False
+    return _sqlite._restates(held, image)
+
+
+def _split_inside(ticker_up: str, tf: str, rows: list, *, date_tf: bool, add_only: bool):
+    """(no-ops, fills, rewrites) of `rows`, all keyed INSIDE the stored span, from ONE read of the stored rows from the
+    oldest of them, made OUTSIDE the write lock (which also brings in the pages the write then touches):
+      * a no-op: a key the store holds that the write leaves as it is. That is any held key of an add-only write
+        (`on_conflict="ignore"`, an `AddOnlyBar`), the very values (a twin), or the same bar below the grain (put_bars'
+        own restatement rule). Counted, never written;
+      * a fill: a key the store does not hold (a hole inside the span; no row anyone holds is replaced);
+      * a rewrite: a stored row that changes (a correction).
+    D / W / M rows are read EXACTLY AS STORED (`bars_corrections.raw_reads`): the read door's corrected values are not
+    what the row holds. Any doubt (an unreadable row or store): (0, [], every row as a rewrite), which is the one
+    transaction, as before."""
+    try:
+        lo = min(_row_key(b, date_tf) for b in rows)
+        if date_tf:
+            from api.services import bars_corrections as _cor
+            with _cor.raw_reads():
+                stored = _sqlite.get_bars_since(ticker_up, tf, lo - 1)
+        else:
+            stored = _sqlite.get_bars_since(ticker_up, tf, lo - 1)
+        held = {int(r[0]): tuple(r[1:6]) for r in stored}
+        noop, fills, rewrites = 0, [], []
         for b in rows:
-            r = held.get(int(b["t"]))
-            if not (r is not None and g(b["o"]) == r[1] and g(b["h"]) == r[2] and g(b["l"]) == r[3]
-                    and g(b["c"]) == r[4] and int(b.get("v") or 0) == int(r[5] or 0)):
-                out.append(b)
-        return out
-    except Exception:  # noqa: BLE001 - unknown: write them all
-        return rows
+            h = held.get(_row_key(b, date_tf))
+            if h is None:
+                fills.append(b)
+            elif add_only or isinstance(b, _sqlite.AddOnlyBar) or _stored_same(h, _sqlite.stored_image(b)):
+                noop += 1
+            else:
+                rewrites.append(b)
+        return noop, fills, rewrites
+    except Exception:  # noqa: BLE001 - unknown: every row, in one transaction
+        return 0, [], list(rows)
 
 
 def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False,
@@ -5254,13 +5303,21 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
     0.6-1.9 s, each in ONE transaction while live pushes and member reads waited). Outside market hours, or a write of
     at most SLICE_FIRST_ROWS rows: ONE put_bars, exactly as before. Otherwise the rows go by where they land against the
     stored series (its first and last key):
-      * rows INSIDE the stored span: ONE transaction, so a correction (a split re-basis, a restated bar) is never seen
-        half applied. An intraday row the store already holds with the very values it would store is a no-op and is
-        not written (`_without_stored_twins`; counted as accepted, as put_bars counts it). D/W/M compare nothing: their reads
-        pass the read door, so a stored row's served values are not its stored ones;
+      * rows INSIDE the stored span, split by ONE read outside the lock (`_split_inside`; D / W / M read as stored):
+          - a row the write leaves as it is (a twin, the same bar below the grain, a held key of an add-only write):
+            a no-op, not written (counted as accepted, as put_bars counts it);
+          - the REWRITES, with any fills beside them: ONE transaction, so a correction (a split re-basis, a restated
+            bar) is never seen half applied;
+          - FILLS with no rewrite beside them (keys the store lacks; nothing anyone holds is replaced): slices, oldest
+            first, like the rows newer than the tail;
       * rows NEWER than the stored tail: slices, oldest first (the series grows forward, contiguous);
       * rows OLDER than the stored head (every row, on an empty store): slices, newest first (it grows backward, never
         an island).
+    (2026-12-17) WHY THE SPLIT. bars-api with BARS_DERIVE_FROM_BASE=1, 12:45Z (07:45 ET): five holds of 0.9-6.9 s, all
+    `_put_bars_bounded_now`'s inside-span transaction, beside a 5,399-row QQQ D re-fetch. D / W / M compared nothing
+    (their reads pass the read door), so a re-fetch of a whole daily history rewrote every row of it in one transaction,
+    unchanged rows too. An add-only write (`_saved_base_derivation`'s 15m the store lacks, a fallback answer) inside the
+    span went in one transaction as well, though it replaces nothing.
     Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
     `market_rest()` between two. Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
     before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars.
@@ -5280,29 +5337,33 @@ def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on
         return _sqlite.put_bars(ticker, tf, rows, **kw) if rows else 0
     tu = ticker.upper()
     try:
-        keyed = [(int(str(b["t"]).replace("-", "")) if date_tf else int(b["t"]), b) for b in rows]
+        keyed = [(_row_key(b, date_tf), b) for b in rows]
         first, last = _sqlite.get_first_ts(tu, tf), _sqlite.get_last_ts(tu, tf)
     except Exception:  # noqa: BLE001 - an unreadable key or store: the one write, as before
         return _sqlite.put_bars(ticker, tf, rows, **kw)
     if first is None or last is None:
         inside, newer, older = [], [], [b for _k, b in sorted(keyed, key=lambda kb: -kb[0])]
     else:
-        inside = [b for k, b in keyed if first <= k <= last]
+        inside = [b for _k, b in sorted((kb for kb in keyed if first <= kb[0] <= last), key=lambda kb: kb[0])]
         newer = [b for _k, b in sorted((kb for kb in keyed if kb[0] > last), key=lambda kb: kb[0])]
         older = [b for _k, b in sorted((kb for kb in keyed if kb[0] < first), key=lambda kb: -kb[0])]
     n = 0
-    if inside and not date_tf:
-        changed = _without_stored_twins(tu, tf, inside)
-        n += len(inside) - len(changed)
-        inside = changed
-    if not newer and not older:                       # one transaction: put_bars' own history bump, as before
-        return n + (_sqlite.put_bars(ticker, tf, inside, **kw) if inside else 0)
+    correction, fills = [], []
+    if inside:
+        noop, fills, rewrites = _split_inside(tu, tf, inside, date_tf=date_tf, add_only=on_conflict == "ignore")
+        n += noop
+        if rewrites:                                  # a correction: its fills go with it, never seen half applied
+            correction = sorted(rewrites + fills, key=lambda b: _row_key(b, date_tf))
+            fills = []
+    if not newer and not older and (not fills or (not correction and len(fills) <= _rth.SLICE_FIRST_ROWS)):
+        one = correction or fills                     # one transaction: put_bars' own history bump, as before
+        return n + (_sqlite.put_bars(ticker, tf, one, **kw) if one else 0)
     acc: dict = {}
     _rth.mark_pending_bump(acc, tu, tf, min(k for k, _b in keyed))
     size = _rth.SLICE_FIRST_ROWS
     try:
         parts = 0
-        for group, one in ((inside, True), (newer, False), (older, False)):
+        for group, one in ((correction, True), (fills, False), (newer, False), (older, False)):
             i = 0
             while i < len(group):
                 part = group if one else group[i:i + size]

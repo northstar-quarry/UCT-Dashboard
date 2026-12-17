@@ -270,6 +270,7 @@ def _mark(sql: str, syms: Sequence[str]) -> None:
             c.execute(ddl)
         c.executemany(sql, [(s.upper(),) for s in syms])
         c.commit()
+        bars_sqlite._committed(c)          # the store's own connection: its commit releases whatever it held
 
 
 def leave(syms: Sequence[str]) -> None:
