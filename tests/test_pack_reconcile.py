@@ -109,7 +109,7 @@ def sq(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PACK_RECONCILE_PROBE", "")
     for k in ("PACK_RECONCILE_MAX_ROWS", "PACK_RECONCILE_COUNT_TFS", "PACK_RECONCILE_ARBITRATE_N",
-              "PACK_RECONCILE_ARBITRATE_CALLS"):
+              "PACK_RECONCILE_ARBITRATE_CALLS", "PACK_RECONCILE_ABSENT"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "50")   # the tiny world's 60m packs hold ~50 bars (its own tests)
     monkeypatch.setattr(pr, "_vendor_day", _vendor(_worlds()[1]))   # by default the vendor agrees with bars-api
@@ -1210,3 +1210,193 @@ def test_grain_float_noise_is_no_difference_and_the_grain_is_bars_fetch_px(monke
     monkeypatch.setattr(pr, "_PX", [lambda x: seen.append(x) or bars_fetch._px(x)])
     pr._same_px(0.1, 0.2)
     assert seen == [0.1, 0.2], "the one rounding is the store's own (bound once, never restated here)"
+
+
+# ── BARS BARS-API LACKS (2026-12-16, PACK_RECONCILE_ABSENT) ───────────────────────────────────────────────────────────
+#: The 2026-12-16 16:31Z sweep (wider list): thin names / warrants drew 60m bars /api/bars does not serve (PALOW 57,
+#: VRXAW 55, PEVC 42, ...). In the tiny world: HOLE's worker copy (the packs) holds 12-07 10:30-12:30 ET; bars-api holds
+#: none of it (no 5m, so no 15m / 30m / 60m either). Main pack: 24 5m, 8 15m, 4 30m, 2 60m absent; the extended pack:
+#: the 11:00 hour (its 10:00 and 12:00 hours are bars-api's short hours, `eth_partial`).
+HOLE_LO, HOLE_HI = _ts(MON, 10, 30), _ts(MON, 12, 30)
+HOLE_KEYS = {"5": 24, "15": 8, "30": 4, "60": 2}
+
+
+def _hole(d=MON, lo=HOLE_LO, hi=HOLE_HI):
+    """(the vendor's 5m with a raw 5th decimal (its grain is the worker's 2-decimal price), the worker's 5m, the 5m
+    bars-api holds)."""
+    fives = _fives(d, 31, base=6_000)
+    raw = [dict(b, **{k: b[k] + 0.00004 for k in "ohlc"}) for b in fives]
+    return raw, fives, [b for b in fives if not lo <= b["t"] < hi]
+
+
+def _in_hole(rows, lo=HOLE_LO, hi=HOLE_HI):
+    return [b for b in rows if lo <= b["t"] < hi]
+
+
+def _absent_run(sq, r2, monkeypatch, vendor_fives, mode="1", absent="1", store=None, packs=None):
+    monkeypatch.setenv("PACK_RECONCILE_ABSENT", absent)
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "100")
+    raw, fives, holed = _hole()
+    store = {"HOLE": _series(holed)} if store is None else store        # {}: bars-api's store as the last run left it
+    return _run_on(sq, r2, monkeypatch, store, packs or {"HOLE": _series(fives)},
+                   _vendor({"HOLE": {MON: vendor_fives}}), mode=mode)
+
+
+def test_absent_a_bar_bars_api_lacks_is_only_counted_without_the_switch(sq, r2, monkeypatch):
+    raw, _fives5, _holed = _hole()
+    st, obj = _absent_run(sq, r2, monkeypatch, raw, absent="0")
+    assert st["flagged_absent"] == 0 and obj["tickers"] == {}
+    assert next(p for p in st["packs"] if p["pack"] == "main" and p["tf"] == "60")["absent"] == 2, "counted, as before"
+
+
+def test_absent_the_vendor_has_it_bars_api_gains_it_field_by_field_at_the_grain(sq, r2, monkeypatch, caplog):
+    raw, fives, _holed = _hole()
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st, obj = _absent_run(sq, r2, monkeypatch, raw)
+    flags = [(f["pack"], f["tf"]) for f in _file()["flags"] if f.get("kind") == "absent"]
+    assert sorted(flags) == sorted([("main", tf) for tf, n in HOLE_KEYS.items() for _ in range(n)] + [("eth", "60")])
+    a = st["arbitration"]
+    assert a["absent_vendor_has"] == 39 and a["absent_vendor_lacks"] == 0 and st["drops"] == 0
+    assert a["absent_to_worker"] == 0 and obj["tickers"] == {}, "the worker's bar IS the vendor's at the grain"
+    assert a["absent_inserted"] == sum(HOLE_KEYS.values())
+    want = _series([dict(b, **{k: bars_fetch._px(b[k]) for k in "ohlc"}) for b in raw])
+    for tf in ("5", "15", "30", "60"):
+        exp = _in_hole(want[tf])
+        assert len(exp) == HOLE_KEYS[tf]
+        for b in exp:
+            got = _row(sq, "HOLE", tf, b["t"])
+            assert got is not None, (tf, b["t"])
+            assert list(got[1:5]) == [bars_fetch._px(b[k]) for k in "ohlc"] and got[5] == b["v"], (tf, b["t"])
+    assert any("[pack-reconcile] absent 1: flagged 39" in r.getMessage() for r in caplog.records)
+    assert any("vendor has" in r.getMessage() and "HOLE" in r.getMessage() for r in caplog.records)
+    from api.services import reseal_backfill as rb
+    logged = sq._conn().execute("SELECT tf, COUNT(*) FROM reseal_changes WHERE sym='HOLE' GROUP BY tf").fetchall()
+    assert dict(logged) == HOLE_KEYS, "every inserted row is undo-logged (an insert: a restore deletes it)"
+    assert rb.restore_changes("HOLE")["restored"] == HOLE_KEYS and _row(sq, "HOLE", "60", HOLE_LO) is None
+    st2, _obj = _absent_run(sq, r2, monkeypatch, raw, store={})
+    assert st2["flagged_absent"] == 39, "restored: bars-api lacks them again"
+
+
+def test_absent_once_inserted_both_stores_agree(sq, r2, monkeypatch):
+    raw, _fives5, _holed = _hole()
+    _absent_run(sq, r2, monkeypatch, raw)
+    st, obj = _absent_run(sq, r2, monkeypatch, raw, store={})
+    assert st["flagged_absent"] == 0 and st["flagged"] == 0 and obj["tickers"] == {}
+
+
+def _worker_holding(sq, tmp_path, monkeypatch, fives, seal=WORKER_SEAL):
+    _worker_db(sq, tmp_path, monkeypatch)
+    _put(sq, "HOLE", _series(fives))
+    for tf in ("5", "15", "30", "60"):
+        _seal(sq, "HOLE", tf, seal)
+
+
+def test_absent_the_vendor_lacks_it_the_worker_drops_it_undo_logged_and_restorable(sq, r2, monkeypatch, tmp_path):
+    raw, fives, holed = _hole()
+    st, obj = _absent_run(sq, r2, monkeypatch, holed)
+    a = st["arbitration"]
+    assert a["absent_vendor_lacks"] == 39 and a["absent_vendor_has"] == 0 and a["absent_inserted"] == 0
+    drop = obj["tickers"]["HOLE"]["drop"]
+    assert {tf: len(rs) for tf, rs in drop.items()} == HOLE_KEYS and "rows" not in obj["tickers"]["HOLE"]
+    assert all(r[1] == VENDOR_AT for rs in drop.values() for r in rs), "each carries the vendor read's instant"
+    assert {r[0] for r in drop["60"]} == {_ts(MON, 10, 30), _ts(MON, 11, 30)}
+    assert a["absent_drop_keys"] >= st["drops"] == sum(HOLE_KEYS.values())
+    _worker_holding(sq, tmp_path, monkeypatch, fives)
+    before = {tf: {b["t"]: _row(sq, "HOLE", tf, b["t"]) for b in _in_hole(_series(fives)[tf])} for tf in HOLE_KEYS}
+    assert all(r is not None for by in before.values() for r in by.values())
+    got = pr.apply_drops(obj, write=True)
+    assert got["dropped"] == got["listed"] == sum(HOLE_KEYS.values()) and got["newer_read"] == 0
+    assert all(_row(sq, "HOLE", tf, t) is None for tf, by in before.items() for t in by), "the next pack lacks them"
+    assert _row(sq, "HOLE", "5", HOLE_HI) is not None and _row(sq, "HOLE", "60", _ts(MON, 12, 30)) is not None
+    logged = sq._conn().execute("SELECT tf, ts, o, h, l, c, v, reason FROM reseal_changes WHERE sym='HOLE'").fetchall()
+    assert len(logged) == sum(HOLE_KEYS.values()) and {r[7] for r in logged} == {pr.ABSENT_REASON}
+    assert all(tuple(r[2:7]) == tuple(before[r[0]][r[1]][1:6]) for r in logged), "the row as it was, before the drop"
+    from api.services import reseal_backfill as rb
+    assert rb.restore_changes("HOLE")["restored"] == HOLE_KEYS
+    assert all(_row(sq, "HOLE", tf, t) == r for tf, by in before.items() for t, r in by.items()), "restored exactly"
+
+
+def test_absent_dry_writes_nothing_on_either_side(sq, r2, monkeypatch, tmp_path):
+    raw, fives, holed = _hole()
+    st, obj = _absent_run(sq, r2, monkeypatch, raw, absent="dry")
+    a = st["arbitration"]
+    assert a["absent_vendor_has"] == 39 and a["absent_inserted"] == 0 and obj["tickers"] == {}
+    assert all(_row(sq, "HOLE", tf, b["t"]) is None for tf in HOLE_KEYS for b in _in_hole(_series(fives)[tf]))
+    st, obj = _absent_run(sq, r2, monkeypatch, holed, absent="dry", store={})
+    assert st["arbitration"]["absent_vendor_lacks"] == 39 and st["arbitration"]["absent_drop_keys"] > 0
+    assert st["drops"] == 0 and obj["tickers"] == {}, "dry: counted, never published"
+    # the worker on dry (its own switch) given an object that carries drops: listed, nothing dropped
+    st1, obj1 = _absent_run(sq, r2, monkeypatch, holed, store={})
+    assert st1["drops"] == sum(HOLE_KEYS.values())
+    _worker_holding(sq, tmp_path, monkeypatch, fives)
+    monkeypatch.setenv("PACK_RECONCILE_ABSENT", "dry")
+    for write in (False, True):
+        got = pr.apply_drops(obj1, write=write)
+        assert got["listed"] == sum(HOLE_KEYS.values()) and got["dropped"] == 0
+        assert got["off"] == (sum(HOLE_KEYS.values()) if write else 0)
+    assert all(_row(sq, "HOLE", tf, b["t"]) is not None for tf in HOLE_KEYS for b in _in_hole(_series(fives)[tf]))
+    assert sq._conn().execute("SELECT name FROM sqlite_master WHERE name='reseal_changes'").fetchone() is None or \
+        sq._conn().execute("SELECT COUNT(*) FROM reseal_changes").fetchone()[0] == 0
+
+
+def test_absent_unarbitrated_is_kept(sq, r2, monkeypatch, tmp_path):
+    raw, fives, holed = _hole()
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "0")
+    st, obj = _absent_run(sq, r2, monkeypatch, holed)
+    assert st["absent_unarbitrated"] == 39 and st["arbitration"]["calls"] == 0
+    assert st["drops"] == 0 and obj["tickers"] == {}, "no answer: nothing dropped, nothing inserted"
+    monkeypatch.delenv("PACK_RECONCILE_ARBITRATE_N")
+    monkeypatch.setattr(pr, "_vendor_day", lambda sym, ymd: (_ for _ in ()).throw(RuntimeError("vendor down")))
+    st = pr.run(get=_io(r2)[0], put=_io(r2)[1], now=float(PUBLISH))
+    assert st["arbitration"]["failed"] == 1 and st["absent_unarbitrated"] == 39 and st["drops"] == 0
+    # an answer that ends before the bars (cut short?) decides nothing either
+    cut = [b for b in holed if b["t"] < HOLE_LO]
+    monkeypatch.setattr(pr, "_vendor_day", _vendor({"HOLE": {MON: cut}}))
+    monkeypatch.setattr(pr, "_session_count", lambda c, sym, ymd: 0)
+    st = pr.run(get=_io(r2)[0], put=_io(r2)[1], now=float(PUBLISH))
+    assert st["arbitration"]["absent_vendor_tail"] == 39 and st["drops"] == 0
+
+
+def test_absent_the_worker_keeps_a_row_its_own_newer_read_holds(sq, r2, monkeypatch, tmp_path):
+    raw, fives, holed = _hole()
+    _st, obj = _absent_run(sq, r2, monkeypatch, holed)
+    _worker_holding(sq, tmp_path, monkeypatch, fives, seal=VENDOR_AT + 60)
+    got = pr.apply_drops(obj, write=True)
+    assert got["dropped"] == 0 and got["newer_read"] == sum(HOLE_KEYS.values())
+    assert _row(sq, "HOLE", "60", HOLE_LO) is not None
+
+
+def test_absent_the_vendor_budget_is_respected(sq, r2, monkeypatch):
+    """Two sessions with holes, one vendor read allowed: the first session is decided, the second kept."""
+    raw_f, fives_f, holed_f = _hole(FRI, _ts(FRI, 10, 30), _ts(FRI, 12, 30))
+    raw, fives, holed = _hole()
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_CALLS", "1")
+    monkeypatch.setenv("PACK_RECONCILE_ABSENT", "1")
+    monkeypatch.setenv("PACK_RECONCILE_BREAKER_PCT", "100")
+    st, obj = _run_on(sq, r2, monkeypatch, {"HOLE": _series(holed_f + holed)}, {"HOLE": _series(fives_f + fives)},
+                      _vendor({"HOLE": {FRI: holed_f, MON: holed}}), mode="1")
+    a = st["arbitration"]
+    assert a["calls"] == 1 and a["cut"] == "calls" and a["absent_vendor_lacks"] == 39
+    assert st["absent_unarbitrated"] == 39
+    keys = {r[0] for rs in obj["tickers"]["HOLE"]["drop"].values() for r in rs}
+    assert keys and all(settle_share._et_ymd(k) == 20261204 for k in keys), "only the session the budget read"
+
+
+def test_absent_run_due_drops_on_the_worker_s_own_switch(sq, r2, monkeypatch, tmp_path, caplog):
+    from api.services import spike_share
+    raw, fives, holed = _hole()
+    _st, _obj = _absent_run(sq, r2, monkeypatch, holed)
+    _worker_holding(sq, tmp_path, monkeypatch, fives)
+    monkeypatch.setattr(spike_share, "due", lambda now=None: datetime(2026, 12, 8).date())
+    get, put = _io(r2)
+    monkeypatch.setenv("PACK_RECONCILE_ABSENT", "0")
+    st = pr.run_due(get=get, put=put)
+    assert st["absent"]["off"] == sum(HOLE_KEYS.values()) and st["absent"]["dropped"] == 0
+    assert _row(sq, "HOLE", "60", HOLE_LO) is not None, "the worker's switch off: nothing dropped"
+    pr._write_json(pr._APPLIED_FILE, {})
+    monkeypatch.setenv("PACK_RECONCILE_ABSENT", "1")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st = pr.run_due(get=get, put=put)
+    assert st["absent"]["dropped"] == sum(HOLE_KEYS.values()) and _row(sq, "HOLE", "60", HOLE_LO) is None
+    assert any("worker 1 drop HOLE tf=" in r.getMessage() for r in caplog.records)
+    assert json.loads((tmp_path / "pack_reconcile_worker_1.json").read_text())["drops_total"] == 38

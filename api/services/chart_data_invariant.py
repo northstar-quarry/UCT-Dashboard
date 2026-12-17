@@ -14,7 +14,9 @@ THE ROW (keyed by the as-of session the numbers are ABOUT, never by the clock th
                       vendor's rows went; `vendor_basis`: another split basis, a named cause the split repair settles;
                       `vendor_lacks`; `arb_capped`), `unarbitrated` (no vendor answer), the breakers, `stopped`.
                       UNEXPLAINED = flagged - vendor_worker - vendor_published - vendor_basis: a flag the vendor did not
-                      resolve and no named cause accounts for. The TARGET is 0 (`at_target`).
+                      resolve and no named cause accounts for. The TARGET is 0 (`at_target`). (2026-12-16) A bar the
+                      pack holds and bars-api lacks (PACK_RECONCILE_ABSENT) is resolved by the vendor's answer either
+                      way (`absent_vendor_has`, `absent_vendor_lacks`); `absent_basis` is a named cause.
   * `one_writer`      per install mode (`dry`, `1`) the last run's totals for that session (`one_writer_install_<mode>.json`
                       `stats`, keyed by its `asof`): rows, same, differs, flagged, missing, extra, basis, repaired; `1`
                       also `after` (the proof: differs + missing = 0) and `refused`.
@@ -55,7 +57,8 @@ _SETTLE_PREFIX = "settle_share_publish_"
 _SPIKE_FILE = "spike_share_published.json"
 
 _ARB_KEYS = ("symbols", "calls", "failed", "vendor_worker", "vendor_published", "vendor_bars_api", "vendor_neither",
-             "vendor_basis", "vendor_lacks", "vendor_partial", "bars_api_wrong", "bars_api_corrected")
+             "vendor_basis", "vendor_lacks", "vendor_partial", "bars_api_wrong", "bars_api_corrected",
+             "absent_vendor_has", "absent_vendor_lacks", "absent_basis")
 _OW_KEYS = ("rows", "same", "differs", "flagged", "missing", "extra", "basis", "repaired")
 
 _lock = threading.Lock()
@@ -107,9 +110,11 @@ def pack_reconcile_row(st: dict) -> dict:
            "breakers": len(st.get("breakers") or []), "breaker_packs": list(st.get("breakers") or [])[:20],
            "stopped": st.get("stopped"), "uploaded": bool(st.get("uploaded")),
            **{k: _int(arb.get(k)) for k in _ARB_KEYS}}
-    resolved = out["vendor_worker"] + out["vendor_published"]
+    # (pack_reconcile, BARS BARS-API LACKS) an absent bar the vendor answered is resolved: it has it (bars-api gains it)
+    # or it lacks it (the worker drops it); one on another basis than the pack's is a named cause, as `vendor_basis`
+    resolved = out["vendor_worker"] + out["vendor_published"] + out["absent_vendor_has"] + out["absent_vendor_lacks"]
     out["resolved"] = resolved
-    out["unexplained"] = max(0, flagged - resolved - out["vendor_basis"])
+    out["unexplained"] = max(0, flagged - resolved - out["vendor_basis"] - out["absent_basis"])
     return out
 
 

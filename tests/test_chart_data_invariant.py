@@ -181,3 +181,13 @@ def test_I5b_the_route_is_mounted_on_web():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "api" / "main.py").read_text(encoding="utf-8")
     assert "app.include_router(admin_chart_daily_router.router)" in src
+
+
+def test_I1_an_absent_bar_the_vendor_answered_is_resolved_and_another_basis_is_named():
+    """(pack_reconcile, PACK_RECONCILE_ABSENT) a bar the pack holds and bars-api lacks: the vendor has it (bars-api gains
+    it) or lacks it (the worker drops it) resolves it; `absent_basis` is a named cause; the rest stays unexplained."""
+    st = json.loads(json.dumps(PACK["stats"]))
+    st["flagged"] += 10
+    st["arbitration"].update(absent_vendor_has=4, absent_vendor_lacks=3, absent_basis=1)
+    pr = inv.pack_reconcile_row(st)
+    assert pr["resolved"] == 32 + 7 and pr["unexplained"] == 6 + 2
