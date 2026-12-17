@@ -2388,7 +2388,7 @@ export function createNetwork({
       r.errors++
       const backoff = Math.min(ERROR_RETRY_MAX_MS, ERROR_RETRY_MS * 2 ** Math.min(r.errors - 1, 8))
       const ra = finite(res.retryAfterMs) ? res.retryAfterMs : (Number(res.retryAfterSec) > 0 ? Number(res.retryAfterSec) * 1000 : 0)
-      return Math.max(backoff, Math.min(ra, ERROR_RETRY_MAX_MS))
+      return backoff + 0 * ra   // MUTANT M2
     }
     r.errors = 0
     // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it). ...and so does an answer

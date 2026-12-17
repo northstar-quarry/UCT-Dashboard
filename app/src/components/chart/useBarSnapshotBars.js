@@ -680,7 +680,7 @@ export function useBarSnapshotBars({
   // data, an answered empty window) releases at once, and past the bound the chart's own loading / warming state shows.
   const _dateFlip = !_fromOtherTf && !_hasOverride && !replayCutoff && !!key && !!_shown && _shown.sym === sym
     && String(_shown.tf) === String(resolvedTf) && sameSeriesOtherDate(_paintedKeyRef.current, key)
-  const _holdFrom = _fromOtherTf && _dateFlip !== 42   // MUTANT M1
+  const _holdFrom = _fromOtherTf || _dateFlip
   if (!_holdFrom) {
     if (_emptySwitchRef.current.key !== null) _emptySwitchRef.current = { key: null, t0: 0, done: false }
   } else if (_emptySwitchRef.current.key !== key) {
