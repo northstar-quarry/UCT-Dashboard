@@ -2052,12 +2052,16 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
 
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
-                    log_reason: str | None = None, expect: dict | None = None, written: dict | None = None) -> dict:
-    """Write a plan: one `put_bars` per timeframe, the 15m first; `log_reason`: each row undo-logged first
+                    log_reason: str | None = None, expect: dict | None = None, written: dict | None = None,
+                    paced: bool = False) -> dict:
+    """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
+    the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
-    plan read (`bars_sqlite.put_bars(expect_revs=)`; the 15m's own write moves the 15m rev the next ones expect);
-    `RevConflict`: a base moved since the plan, nothing more is written."""
+    plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
+    `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
+    `paced` (the hook queue's thread): before each slice the write gives way to a live push in flight
+    (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`)."""
     written = {} if written is None else written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     with derive_deferred(), _no_provider_check():
@@ -2069,16 +2073,119 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                 from api.services import reseal_backfill as _rb
                 held = {int(t): (int(t), *old) for t, old, _n in got if old is not None}
                 _rb._log_changes(sym, tf, held, [int(t) for t, _o, _n in got], log_reason)
-            rows = [dict(n) for _t, _o, n in got]
-            if exp is None:
-                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at)
-            else:
-                out: dict = {}
-                n = _sqlite.put_bars(sym, tf, rows, checked_at=checked_at, expect_revs=exp, revs_out=out)
-                if tf in exp and tf in out:
-                    exp[tf] = out[tf]
-            written[tf] = written.get(tf, 0) + int(n or 0)
+            rows = sorted((dict(n) for _t, _o, n in got), key=lambda b: int(b["t"]))
+            acc: dict = {}
+            if len(rows) > DERIVE_WRITE_ROWS:        # slices: one history bump for all of them (owed if killed)
+                _rth.mark_pending_bump(acc, sym.upper(), tf, int(rows[0]["t"]))
+            done = False
+            try:
+                for i in range(0, len(rows), DERIVE_WRITE_ROWS):
+                    part = rows[i:i + DERIVE_WRITE_ROWS]
+                    if paced:
+                        _derive_yield(len(part))
+                    hk = {"history_acc": acc} if acc else {}  # one slice: put_bars' own history bump, as before
+                    if exp is None:
+                        n = _sqlite.put_bars(sym, tf, part, checked_at=checked_at, **hk)
+                    else:
+                        out: dict = {}
+                        n = _sqlite.put_bars(sym, tf, part, checked_at=checked_at, expect_revs=exp, revs_out=out, **hk)
+                        if tf in exp and tf in out:
+                            exp[tf] = out[tf]
+                    written[tf] = written.get(tf, 0) + int(n or 0)
+                done = True
+            finally:
+                if acc:
+                    bumped: dict = {}
+                    _sqlite.bump_history_once(acc, revs_out=bumped)
+                    # the bump moves the series' rev: the next timeframe's compare-and-set expects it, unless another
+                    # writer moved the base between the last slice and the bump (then the plan is stale: re-planned)
+                    ba = bumped.get((sym.upper(), tf))
+                    if done and exp is not None and tf in exp and ba is not None:
+                        if ba[0] != exp[tf]:
+                            raise _sqlite.RevConflict(f"{sym} tf={tf}: moved between the rule's slices and its bump")
+                        exp[tf] = ba[1]
     return written
+
+
+# ── ON MODE NEVER CROWDS THE STORE (2026-12-17, after "on" degraded bars-api ~09:35-09:50Z) ────────────────────────────
+# WHY. bars-api's first three windows with BARS_DERIVE_FROM_BASE=1 wrote 70-90k rows each (dry had planned tens) and
+# queued 1.6-2.4 M 15m buckets (4.3 M dropped); a live push waited 5,331 ms on the store write lock ("[bars-live] slow
+# push: 10836ms (write-lock wait 9551ms)"). NOT a loop of the rule's own writes (they are written under
+# `derive_deferred` on the queue's thread, so their hook queues nothing: tests/test_bars_derive_on_safe.py) and NOT
+# the backfill (no `[derive-backfill]` line). The on-only `_saved_base_derivation`: every full-history 30m / 60m fetch
+# wrote the vendor's WHOLE 15m answer over the stored 15m in ONE put_bars (the write lock held 2.4-3.3 s, 44 holds and
+# 62 s in 17 minutes; the push, `_apply_rederive`, `_put_bars_bounded`, `_deepfill_once` waited behind it), undoing the
+# rule's 15m, and queued EVERY 15m slot from the answer's first bar to now (~100 k a fetch); the rule then rewrote
+# months of 15m / 30m / 60m (6,480 deep history bumps, a median 133 days deep), and the next fetch of the same ticker
+# undid it again (ABBV 09:35 and 09:47, RKLB 09:38 and 09:50: 12 of 185 tickers twice in 17 minutes).
+# NOW: `_saved_base_derivation` writes only the 15m the store LACKS (sliced, `_put_bars_bounded`), and its own hook
+# queues exactly those; the rule writes DERIVE_WRITE_ROWS rows a transaction, gives way to a live push in flight before
+# each (`bars_live_store.push_in_flight`, up to DERIVE_YIELD_MAX_S), and the hook queue's thread keeps two rates:
+# BARS_DERIVE_PLAN_RATE 15m buckets planned a minute (default DERIVE_PLAN_RATE) and BARS_DERIVE_WRITE_RATE rows written
+# a minute (default DERIVE_WRITE_RATE); 0 = no cap. Past them the thread waits (`queue.throttled_ms`), the queue fills
+# to DERIVE_QUEUE_MAX and drops (counted). The whole history's first convergence is the backfill's (quiet hours).
+DERIVE_WRITE_ROWS = 500
+DERIVE_YIELD_MAX_S = 2.0
+DERIVE_PLAN_RATE = 30_000
+DERIVE_WRITE_RATE = 3_000
+
+
+class _Rate:
+    """A token bucket over a per-minute rate read from `env` per call (0: no cap); a burst of 10 s of it. `take(n)`
+    waits until n units fit (a debt below zero is slept off) and returns the seconds waited."""
+
+    def __init__(self, env: str, default: int, clock=None, sleep=None):
+        self._env, self._default = env, default
+        self._clock, self._sleep = clock or _time.monotonic, sleep or _time.sleep
+        self._lock = _threading.Lock()
+        self._tokens: float | None = None
+        self._at = 0.0
+
+    def per_min(self) -> float:
+        try:
+            return max(0.0, float(_os.environ.get(self._env) or self._default))
+        except ValueError:
+            return float(self._default)
+
+    def take(self, n: int) -> float:
+        rate = self.per_min() / 60.0
+        if rate <= 0 or n <= 0:
+            return 0.0
+        burst = rate * 10.0
+        with self._lock:
+            now = self._clock()
+            self._tokens = burst if self._tokens is None else min(burst, self._tokens + (now - self._at) * rate)
+            self._at = now
+            self._tokens -= n
+            wait = -self._tokens / rate if self._tokens < 0 else 0.0
+        if wait > 0:
+            self._sleep(wait)
+        return wait
+
+
+_plan_rate = _Rate("BARS_DERIVE_PLAN_RATE", DERIVE_PLAN_RATE)
+_write_rate = _Rate("BARS_DERIVE_WRITE_RATE", DERIVE_WRITE_RATE)
+
+
+def _push_in_flight() -> bool:
+    try:
+        from api.services import bars_live_store
+        return bars_live_store.push_in_flight()
+    except Exception:                     # noqa: BLE001 — no live store here: nothing to give way to
+        return False
+
+
+def _derive_yield(rows: int) -> None:
+    """Before a derive write of `rows` rows on the hook queue's thread: give way to a live push in flight (up to
+    DERIVE_YIELD_MAX_S), then wait for the write rate. Counted in the queue's line (`yielded_ms`, `throttled_ms`)."""
+    t0 = _time.monotonic()
+    while _push_in_flight() and _time.monotonic() - t0 < DERIVE_YIELD_MAX_S:
+        _time.sleep(0.01)
+    yielded = _time.monotonic() - t0
+    waited = _write_rate.take(rows)
+    with _dq_lock:
+        _dq_state["yielded_ms"] = _dq_state.get("yielded_ms", 0.0) + yielded * 1000.0
+        _dq_state["throttled_ms"] = _dq_state.get("throttled_ms", 0.0) + waited * 1000.0
 
 
 _derive_tally_lock = _threading.Lock()
@@ -2126,7 +2233,7 @@ def derive_tally(log: bool = False) -> dict:
         if log:
             t["queue"] = derive_queue_state()    # this window's; the next window's counts start at 0
             with _dq_lock:
-                _dq_state.update(deferred=0, dropped=0, wait_max_ms=0.0)
+                _dq_state.update(deferred=0, dropped=0, wait_max_ms=0.0, throttled_ms=0.0, yielded_ms=0.0)
             _derive_tally_reset(_time.time())   # a new window: the line below is built from the old one, unlocked
         else:
             t["keys"] = dict(t["keys"])
@@ -2214,7 +2321,8 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
                     break
                 try:
                     _apply_rederive(sym, changes, checked_at=checked_at, log_reason=log_reason,
-                                    expect=revs or None, written=written)
+                                    expect=revs or None, written=written,
+                                    paced=bool(getattr(_derive_ctx, "queue", False)))   # the queue's thread only
                     break
                 except _sqlite.RevConflict:
                     conflicts += 1                 # planned from a base that moved: plan again from the store as it is
@@ -2253,8 +2361,9 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
 # resting DERIVE_QUEUE_REST_S between two plans so the serving threads get the GIL back. Tickers whose buckets fit one
 # chunk share one read (`_rederive_many_now`, as the batch hook did), DERIVE_BATCH_KEYS buckets a batch at most. A bucket still forming when its plan runs is dropped
 # there, as the batch hook did: nothing is derived from a still-forming bucket. The writer returns as soon as its own
-# commit does, so no member request waits on derive work. The two `rederive_span` callers on a request's path
-# (`_delta_intraday`, `_saved_base_derivation`) enqueue their window the same way (`defer=True`).
+# commit does, so no member request waits on derive work. `_delta_intraday` (on a request's path) enqueues its window
+# the same way (`rederive_span(defer=True)`); `_saved_base_derivation` writes only the 15m the store lacks and its own
+# hook queues those (block above `DERIVE_WRITE_ROWS`: it used to queue the whole history).
 # BARS_DERIVE_HOOK_INLINE=1: the hook runs inline again, as before this change (a kill switch; tests pin it per
 # fixture). `derive_drain()` waits for the queue (a worker pass that reads the store right after its writes).
 DERIVE_HOOK_CHUNK = 960
@@ -2277,7 +2386,9 @@ def derive_queue_state() -> dict:
     longest a batch waited before its plan (ms)."""
     with _dq_lock:
         return {"pending": _dq_state["pending"], "deferred": _dq_state["deferred"], "dropped": _dq_state["dropped"],
-                "wait_max_ms": round(_dq_state["wait_max_ms"], 1), "running": bool(_dq_state["running"])}
+                "wait_max_ms": round(_dq_state["wait_max_ms"], 1), "running": bool(_dq_state["running"]),
+                "throttled_ms": round(_dq_state.get("throttled_ms", 0.0), 1),
+                "yielded_ms": round(_dq_state.get("yielded_ms", 0.0), 1)}
 
 
 def _derive_enqueue(buckets_by_ticker: dict) -> int:
@@ -2318,7 +2429,9 @@ def _derive_enqueue(buckets_by_ticker: dict) -> int:
 
 
 def _derive_worker(gen: int) -> None:
-    """The queue's one thread: takes everything pending, plans it (`_derive_run`), until the queue is empty."""
+    """The queue's one thread: takes everything pending, plans it (`_derive_run`), until the queue is empty. Its writes
+    are paced (`_apply_rederive(paced=)`); a writer's own thread never is."""
+    _derive_ctx.queue = True
     while True:
         with _dq_lock:
             if gen != _dq_state["gen"] or not _dq:
@@ -2381,6 +2494,7 @@ def _derive_run(work: dict) -> None:
     n = 0
     for sym, ks in list(small.items()) + [(None, ())]:
         if batch and (sym is None or n + len(ks) > DERIVE_BATCH_KEYS or len(batch) >= DERIVE_MANY_CHUNK):
+            _derive_plan_wait(n)
             _rederive_many_now(_DERIVED_BASE_TF, batch, how, now)   # one read for the batch, as the hook's was
             _time.sleep(DERIVE_QUEUE_REST_S)
             batch, n = {}, 0
@@ -2390,8 +2504,17 @@ def _derive_run(work: dict) -> None:
     for sym, part in big:
         if derive_mode() == "off":
             return                                # switched off meanwhile: the rest is left
+        _derive_plan_wait(len(part))
         _rederive(sym, how, fifteen=part, _kind="hook")
         _time.sleep(DERIVE_QUEUE_REST_S)
+
+
+def _derive_plan_wait(n: int) -> None:
+    """The plan rate (BARS_DERIVE_PLAN_RATE): wait before planning `n` 15m buckets; counted as `throttled_ms`."""
+    waited = _plan_rate.take(n)
+    if waited:
+        with _dq_lock:
+            _dq_state["throttled_ms"] = _dq_state.get("throttled_ms", 0.0) + waited * 1000.0
 
 
 def derive_drain(timeout: float = 60.0) -> bool:
@@ -5421,9 +5544,13 @@ def _saved_base_derivation(ticker: str, tf: str, bars_src: list, max_bars: int):
         base_last = _sqlite.get_last_ts(ticker, _DERIVED_BASE_TF)
         if base_last is not None and int(base_last) < first:
             return None
-        with derive_deferred():
-            _sqlite.put_bars(ticker, _DERIVED_BASE_TF, bars_src, date_tf=False)
-        rederive_span(ticker, first, int(_time.time()), how="on", defer=True)   # never on a request's wait
+        # ⛔ ONLY THE 15m THE STORE LACKS (block above `DERIVE_WRITE_ROWS`): the vendor's answer over a stored 15m
+        # undid the rule's own and queued the whole history again on every fetch. The write's own hook queues exactly
+        # the rows written (the 30m / 60m above them); sliced in market hours like every background write.
+        held = {int(r[0]) for r in _sqlite.get_bars_since(ticker, _DERIVED_BASE_TF, first - 1)}
+        lacking = [b for b in bars_src if int(b["t"]) not in held]
+        if lacking:
+            _put_bars_bounded(ticker, _DERIVED_BASE_TF, lacking, date_tf=False, on_conflict="ignore")
         return _derive_from_stored_base(ticker, tf, _derived_bucket_start(tf, first))[-max_bars:]
     except Exception as e:                 # noqa: BLE001 — the in-memory resample, as before
         _log.getLogger(__name__).warning("[bars] %s tf=%s: the 15m was not saved first: %s", ticker, tf,

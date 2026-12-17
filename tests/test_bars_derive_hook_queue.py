@@ -18,6 +18,8 @@ from tests.test_bars_night_fill import D1, ET, env, five, seed, stored  # noqa: 
 def queued(sq, monkeypatch):
     """The derive fixture with the hook queued, as in production (the fixture pins it inline)."""
     monkeypatch.delenv("BARS_DERIVE_HOOK_INLINE", raising=False)
+    monkeypatch.setenv("BARS_DERIVE_PLAN_RATE", "0")              # the rates' own rails: tests/test_bars_derive_on_safe.py
+    monkeypatch.setenv("BARS_DERIVE_WRITE_RATE", "0")
     bars_fetch._derive_queue_reset()
     yield sq
     bars_fetch.derive_drain(10)
@@ -77,7 +79,7 @@ def test_the_inline_switch_plans_on_the_writer_s_thread(queued, monkeypatch):
 
 
 def test_a_request_path_span_is_queued_not_planned(queued, monkeypatch):
-    """`rederive_span(defer=True)` (`_delta_intraday`, `_saved_base_derivation`: a member's tail repair waits on them)
+    """`rederive_span(defer=True)` (`_delta_intraday`: a member's tail repair waits on it)
     plans nothing on its caller's thread; the queue lands the same rule."""
     late_print()
     monkeypatch.setenv(ENV, "1")
