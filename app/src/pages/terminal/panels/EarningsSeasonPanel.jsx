@@ -37,6 +37,7 @@ import {
 } from '../../../lib/presentation/presentationPrimitives'
 import { formatSessionDate } from '../../../lib/presentation/presentationDates'
 import { todayIso } from '../../calendar/earningsModalRow'
+import { releaseTime } from '../../../lib/releaseTime'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
@@ -173,11 +174,13 @@ function ReporterRow({ r, n, today, shows }) {
   const cap = r.capB == null ? null : formatCompactTerminal(r.capB * 1e9, { money: true, absent: null })
   const drawn = r.past ? r.past.moves.slice(0, PAST_MOVES_DRAWN) : []
   const verdictTone = !r.reported ? styles.muted : r.verdict === 'beat' ? styles.up : r.verdict === 'miss' ? styles.down : undefined
+  const rt = r.reported ? null : releaseTime(r.timeEt, r.timeSrc)
   return (
     <tr data-testid="terminal-erns-row" data-sym={r.sym} data-session={r.session} data-reported={r.reported ? 'yes' : 'no'}>
       <td className={`${styles.wrapCell} ${phone.symCol}`}>
         <span className={styles.rowNum} aria-hidden="true">{n}</span>
         <PanelSymbol sym={r.sym} className={styles.sym} />
+        {rt ? <span className={styles.muted} title={rt.title} data-testid="terminal-erns-time"> {rt.text}</span> : null}
         {r.name || cap ? (
           <span className={styles.phoneHide}>
             <br />

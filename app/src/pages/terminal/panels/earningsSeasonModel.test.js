@@ -187,6 +187,15 @@ describe('ERNS the route\'s answer', () => {
     expect(Object.keys(SESSION_HEADINGS)).toEqual(SESSION_ORDER)
   })
 
+  it('the usual release time rides on the row, and only a real one', () => {
+    const view = earningsSeasonRead(body({ amc: [
+      row('NKE', { time_et: '2026-12-18T16:15-05:00', time_src: 'usual' }),
+      row('BB', { time_et: 42, time_src: 'guess' }),
+      row('MU'),
+    ] }))
+    expect(view.groups.amc.map((r) => [r.timeEt, r.timeSrc])).toEqual([['2026-12-18T16:15-05:00', 'usual'], [null, null], [null, null]])
+  })
+
   it('a missing number stays missing: never 0, never a made-up state', () => {
     const view = earningsSeasonRead(body({ amc: [
       row('NOTHING', { mc_b: null, eps_est: null, name: '' }),

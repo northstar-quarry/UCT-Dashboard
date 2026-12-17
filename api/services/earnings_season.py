@@ -351,6 +351,9 @@ def assemble_day(ds: str, today: str, day: dict, *, priced: Optional[dict], held
                 "eps_est": _num(e.get("eps_est")), "eps_act": _num(e.get("eps_act")),
                 "rev_est": _num(e.get("rev_est")), "rev_act": _num(e.get("rev_act")),
                 "reported": reported,
+                # the usual time of day it puts results out (api/services/earnings_time.py)
+                "time_et": e.get("time_et") if isinstance(e.get("time_et"), str) else None,
+                "time_src": e.get("time_src") if isinstance(e.get("time_src"), str) else None,
                 "verdict": verdict_of(e) if reported else None,
                 "priced": shown,
                 "past": past, "past_state": past_state,
