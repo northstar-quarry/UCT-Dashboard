@@ -17,7 +17,8 @@ stand. Left as they are, counted per timeframe (the rule's own guards): a bucket
 the base starts inside (`head`), another basis than its base (`basis`), a 15m the spike repair changed (`spike`), and
 an extended-hours bucket whose base is not trustworthy for it (`bars_fetch._derive_guard`, 2026-12-15: `spike_base` an
 isolated stray print in the base, `thin_widen` / `thin_narrow` a thin bucket's range; the dry line's `refused_top` names
-the largest refused rows, so a dry night shows the imports it refuses).
+the largest refused rows, so a dry night shows the imports it refuses), and a stored bar holding prints its base
+lacks (`base_short`, 2026-12-17: `bars_fetch._base_short`, a rebuild never LOSES prints).
 Tickers whose split the split check has not finished or was told to leave (`split_pending`) are skipped whole.
 Nothing is inserted, nothing deleted.
 THE WRITE: compare-and-set (`bars_vendor_check._swap`: only where the row is still exactly what was read; history_rev
@@ -56,7 +57,7 @@ TOP = 20
 STATE_FILE = "bars_derive_backfill.json"
 LOG_FILE = "bars_derive_backfill_log.jsonl"
 _COUNTS = ("tickers", "changed_tickers", "rows", "written", "raced", "split_pending", "failed")
-_SKIPS = ("basis", "spike", "head", "outside", "invalid", "spike_base", "thin_widen", "thin_narrow")
+_SKIPS = ("basis", "spike", "head", "outside", "invalid", "spike_base", "thin_widen", "thin_narrow", "base_short")
 _state: dict = {"running": False, "ended": None}
 
 
