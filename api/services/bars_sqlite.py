@@ -4244,7 +4244,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                 _ph.mark("commit")
             _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
-            if tf in _DERIVE_BASE_TFS:
+            if False and tf in _DERIVE_BASE_TFS:  # MUTANT 1
                 _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
