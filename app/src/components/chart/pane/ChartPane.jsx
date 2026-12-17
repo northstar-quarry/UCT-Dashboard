@@ -1584,10 +1584,12 @@ function ChartPane({
     // pane can still be the focused element while the indicator builder is open
     // over the chart — and then every character a member types into the builder
     // opens the ticker search instead. Measured in production 2026-08-10.
-    if (isModalOpen(e.target)) return
     // Bail if the event is bubbling up from an input (search box, etc.).
+    // ⚡ (2026-12-17) ...asked FIRST: both leave without acting, and the modal question is a query over the whole page when
+    // its kept answer was just forgotten (the search's Enter takes its dialog's role away: StockChart's key listener)
     const tgt = e.target
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return
+    if (isModalOpen(e.target)) return
     // Shift+F flags the chart's current ticker — works even while interacting with
     // the chart. stopPropagation so it doesn't also fire the theme widget's Shift+F.
     // S2 CP3 — this surface reads the DECLARED chord table instead of spelling the

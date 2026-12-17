@@ -10954,14 +10954,18 @@ function StockChartBody({
       // ⚡ a key this handler never binds (a list walk's bare ArrowUp / ArrowDown) leaves before the modal question:
       // that is a query over the whole page, per chart, per press (keyboardShortcuts.chartNeverBindsKey)
       if (chartNeverBindsKey(e)) return
-      if (isModalOpen(e.target)) return
       // Ignore when typing in inputs/textareas/contentEditable
+      // ⚡ (2026-12-17, the slow-PC typed sweeps: 1.7-2.5 ms of whole-page `querySelector` in the task of EVERY typed Enter, before
+      // its paint) ASKED BEFORE THE MODAL QUESTION, whose answer it never needs: both leave without acting. The search's Enter
+      // takes its dialog's role away first (SymbolSearch submit), so the modal question found its kept answer forgotten
+      // (utils/modalOpen) and asked the whole page again, for a key typed into the search's own field.
       const target = e.target
       if (target) {
         const tag = target.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
         if (target.isContentEditable) return
       }
+      if (isModalOpen(e.target)) return
 
       // ⭐ (2026-12-02) Ctrl/Cmd+K → the search palette (`IndicatorPalette`). Only a writable toolbar opens it; a
       // refusal falls through, so the key is never swallowed where nothing opens.
