@@ -102,25 +102,6 @@ export function partsOf(whole) {
   return out.filter((s) => s.trim())
 }
 
-/** ⭐⭐ (2026-12-16) A LONG REPLY IS SHOWN IN PARAGRAPHS, NOT ONE BLOCK ("one dense block" is the second complaint about
- *  replies, 13 of 138 notes over four gradings; the dock draws a line break as one: `.replyText` is `pre-line`). Nothing
- *  is reordered or reworded. A new paragraph starts at the first sentence that says what was chosen for the member or
- *  left out, and UCT's own lines and the question each stand alone. */
-function inParagraphs(parts, shown) {
-  let out = ''
-  let decided = false
-  let alone = false
-  shown.forEach((i, n) => {
-    const s = parts[i]
-    const own = ALWAYS.test(s.trim())
-    const decides = !own && DECIDES.test(s)
-    out = n > 0 && (own || alone || (decides && !decided)) ? `${out.trimEnd()}\n\n${s.trimStart()}` : out + s
-    if (decides) decided = true
-    alone = own
-  })
-  return out.trim().replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n')
-}
-
 /** @param {string} reply
  *  @param {number} [above]  characters of the same reply already shown above it (the card's one-line meaning)
  *  @param {string} [ask]    the member's own words: a part they named is shown before a detail they did not ask about
@@ -169,6 +150,5 @@ export function foldReply(reply, above = 0, ask = '') {
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')
   const more = side(false)
-  const all = parts.map((_, i) => i)
-  return more.length < WORTH ? { text: inParagraphs(parts, all), more: '' } : { text: inParagraphs(parts, all.filter((i) => keep.has(i))), more }
+  return more.length < WORTH ? { text: whole, more: '' } : { text: side(true), more }
 }
