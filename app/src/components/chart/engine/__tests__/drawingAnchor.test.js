@@ -127,3 +127,56 @@ describe('an indicator that only draws keeps a series in its pane', () => {
     } finally { price.end() }
   })
 })
+
+
+// ⭐⭐ (2026-12-17, dev asks K019, K020) on the PRICE chart the scale fits what a script draws near price
+describe('the price chart makes room for a script\'s drawings near price', () => {
+  const BARS = Array.from({ length: 10 }, (_, i) => ({ t: 1_700_000_000 + i * 86400, o: 100, h: 102, l: 98, c: 100, v: 1000 }))
+  const SRC = ['//@version=5', 'indicator("t", overlay=true)', 'r = close - open', 'line.new(bar_index - 1, r[1], bar_index, r)'].join('\n')
+  const start = (src = SRC) => {
+    const fake = createFakeChart(); const added = []; const gone = []; const base = fake.chart.timeScale
+    fake.chart.timeScale = () => ({ ...base(), timeToCoordinate: () => 5, width: () => 400, getVisibleLogicalRange: () => ({ from: 0, to: 9 }) })
+    const add = fake.chart.addSeries.bind(fake.chart); fake.chart.addSeries = (type, options, pane) => { const s = add(type, options, pane); added.push({ s, options, pane }); return s }
+    const remove = fake.chart.removeSeries.bind(fake.chart); fake.chart.removeSeries = (s) => { gone.push(s); return remove(s) }
+    const door = memberPaneDefinition({ source: src, id: 'u_draws-on-price', name: 't' }); expect(door.ok, door.guard).toBe(true)
+    const def = registry.installUserDefinitions([door.definition]).installed[0]; const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const cs = addInstance(mergeChartSettings({}), def.id, registry); const instances = cs.indicatorInstances.filter((i) => i.defId === def.id)
+    // candles in view run 98 to 102: a drawing counts between 96 and 104
+    let state = { ...none, lines: [{ x1: 1, y1: 100, x2: 2, y2: 103.5, bx1: 2, bx2: 8 }] }
+    const layer = { set() {}, clear() {}, invalidate() {}, state: () => state }
+    const ctx = { enabled: true, cs, instances, registry, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (x) => x,
+      applyData: (s, d) => s.setData(d), plan: { fresh: true }, resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }), createObjectLayer: () => layer }
+    const fits = () => added.filter((x) => x.options.autoscaleInfoProvider && x.options.lineVisible === false && !gone.includes(x.s))
+    return { binder, ctx, added, gone, fits, id: instances[0].instanceId, hold: (n) => { state = n }, end: () => registry.uninstallUserDefinition(def.id) }
+  }
+  it('⭐⭐ THE CASE: one invisible series on the price chart answers with the drawings near price', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); t.binder.sync(t.ctx)
+      expect(t.fits()).toHaveLength(1)
+      expect(t.fits()[0].pane).toBe(0)
+      expect(t.fits()[0].options.autoscaleInfoProvider()).toEqual({ priceRange: { minValue: 100, maxValue: 103.5 } })
+      // nothing that asks which pane an indicator is in, or for a value, sees it
+      expect(t.binder.drawingAnchorOf(t.id)).toBeNull()
+      expect(t.binder.bindings().some((b) => b.series === t.fits()[0].s)).toBe(false)
+      expect(t.binder.paneBindings().some((b) => b.series === t.fits()[0].s)).toBe(false)
+    } finally { t.end() }
+  })
+  it('⛔ a drawing far from price says nothing to the scale, so the candles keep their room', () => {
+    const t = start(); try {
+      t.hold({ ...none, lines: [{ x1: 1, y1: 400, x2: 2, y2: 400, bx1: 0, bx2: 9 }] })
+      t.binder.sync(t.ctx)
+      expect(t.fits()[0].options.autoscaleInfoProvider()).toBeNull()
+    } finally { t.end() }
+  })
+  it('an indicator with a plotted line has one too, and a table alone gets none', () => {
+    const t = start(`${SRC}\nplot(close)`); try { t.binder.sync(t.ctx); expect(t.binder.bindings().length).toBeGreaterThan(0); expect(t.fits()).toHaveLength(1) } finally { t.end() }
+    const only = start(); try { only.hold({ ...none, tables: [{}] }); only.binder.sync(only.ctx); expect(only.fits()).toHaveLength(0) } finally { only.end() }
+  })
+  it('it goes with the indicator and with a teardown', () => {
+    const t = start(); try {
+      t.binder.sync(t.ctx); const a = t.fits()[0].s
+      t.binder.sync({ ...t.ctx, instances: [] }); expect(t.gone).toContain(a)
+      t.binder.sync(t.ctx); const b = t.fits()[0].s; t.binder.teardown(); expect(t.gone).toContain(b)
+    } finally { t.end() }
+  })
+})

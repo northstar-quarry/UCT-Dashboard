@@ -18,8 +18,10 @@ const ASKED_ROOM = 900
 /** Folding away less than this is not worth a press. */
 const WORTH = 120
 
-/** UCT's own lines, and the question: always in view. */
-const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on)/
+/** UCT's own lines, and the question: always in view.
+ *  (2026-12-17) ...and its line about the results table: a member who asked for the numbers reads them there
+ *  (`dockText.withTableRead`), and on the dev set that line sat behind the fold (K005, K006). */
+const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on|On the chart: the table (?:gives|reads))/
 /** What the member must know: what was chosen for them, what stands in for what, and where it does not work. */
 const MUST_KNOW = /\bI (?:read|used|assumed|chose|took|set|counted|kept|left|can['’]t|could)\b|\byou (?:didn['’]t|did not|gave)\b|\b(?:does not|doesn['’]t) (?:show|hold|include|work)\b|\bmay (?:not match|differ)\b|\bstands? in for\b|\bestimated?\b|\bworks? (?:only )?on\b|\bonly (?:on|the newest|works|while|when)\b|\bnot (?:a live|drawn|available|the)\b|\bin the settings\b|\bcan change until\b/i
 

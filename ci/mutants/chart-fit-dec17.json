@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-17, dev asks K019, K020, K024, K027) The price chart fits what a script draws near price, and makes room on the right for what it draws ahead.",
+  "mutants": [
+    {
+      "id": "CF-1",
+      "mutant": "a level far from price counts, so the candles are squashed",
+      "file": "app/src/components/chart/engine/drawingAnchor.js",
+      "from": "if ((ya > hi && yb > hi) || (ya < lo && yb < lo)) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsNearPrice.test.js",
+      "expectRed": "a level far from price does not count at all"
+    },
+    {
+      "id": "CF-2",
+      "mutant": "a line's far anchor moves the scale (it is not cut to the bars in view)",
+      "file": "app/src/components/chart/engine/drawingAnchor.js",
+      "from": "const a = left ? from : Math.max(ba, from)",
+      "to": "const a = left ? from : ba",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsNearPrice.test.js",
+      "expectRed": "a line is cut to the bars in view"
+    },
+    {
+      "id": "CF-3",
+      "mutant": "what stands on another scale (overlay) counts",
+      "file": "app/src/components/chart/engine/drawingAnchor.js",
+      "from": "for (const o of state.lines || []) if (!o.overlay) piece(",
+      "to": "for (const o of state.lines || []) piece(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsNearPrice.test.js",
+      "expectRed": "are left out"
+    },
+    {
+      "id": "CF-4",
+      "mutant": "the price chart never gets the series that fits its drawings",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "    attempt(() => syncPriceFits(ctx, instances, bars, adjustTime))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+      "expectRed": "one invisible series on the price chart answers with the drawings near price"
+    },
+    {
+      "id": "CF-5",
+      "mutant": "the fit series outlives its indicator",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "for (const id of [...priceFits.keys()]) if (!keep.has(id)) dropPriceFit(id)",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+      "expectRed": "it goes with the indicator and with a teardown"
+    },
+    {
+      "id": "CF-6",
+      "mutant": "a line drawn past the newest bar asks for no room",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (l.extend !== 'right' && l.extend !== 'both') { reachesAhead(a.x, l.bx1); reachesAhead(b.x, l.bx2) }",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/labelRoom.test.js",
+      "expectRed": "a line carried 20 bars past the newest bar"
+    },
+    {
+      "id": "CF-7",
+      "mutant": "a line any distance ahead asks for room",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "bi > fr.n - 1 + AHEAD_BARS_MAX || ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/labelRoom.test.js",
+      "expectRed": "one too far ahead is left"
+    }
+  ]
+}
