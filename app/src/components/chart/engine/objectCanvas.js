@@ -485,6 +485,16 @@ export function paintObjects(ctx, state, m) {
     if (!(anchorX >= 0 && anchorX <= plotRight) || !Number.isFinite(rightEdge)) return
     if (rightEdge - plotRight > labelOverflowRight) labelOverflowRight = rightEdge - plotRight
   }
+  // ⭐⭐ (2026-12-17, dev asks K020, K024, K027: "the projected channel is cut off by the chart's right margin", "only a few
+  // of the 25 projected cloud bars are visible") ... AND ROOM FOR WHAT IS DRAWN AHEAD OF THE NEWEST BAR. A line, box or
+  // path placed past the last bar by bar position (a channel carried 20 bars on, a cloud shifted ahead, a profile's
+  // flat edge) ended under the price scale. It asks for the same room a label does, through the same report, with the
+  // same cap (`labelRoom.js`). ⛔ Not an EXTENDED line or box (it has no end), and not one more than this far ahead.
+  const AHEAD_BARS_MAX = 60
+  const reachesAhead = (x, bi) => {
+    if (!fr || !Number.isInteger(bi) || bi <= fr.n - 1 || bi > fr.n - 1 + AHEAD_BARS_MAX || !finite(x)) return
+    if (x - plotRight > labelOverflowRight) labelOverflowRight = x - plotRight
+  }
   const clipped = typeof ctx.rect === 'function' && typeof ctx.clip === 'function'
   if (clipped) {
     ctx.save()
@@ -518,6 +528,7 @@ export function paintObjects(ctx, state, m) {
     if (!a || !c || a.y === null || c.y === null) { skipped.box += 1; continue }
     let x1 = a.x
     let x2 = c.x
+    if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
     place(x1, x2, a.y, c.y)
@@ -566,6 +577,7 @@ export function paintObjects(ctx, state, m) {
     if (!a || !b || a.y === null || b.y === null) { skipped.line += 1; continue }
     let { x: x1, y: y1 } = a
     let { x: x2, y: y2 } = b
+    if (l.extend !== 'right' && l.extend !== 'both') { reachesAhead(a.x, l.bx1); reachesAhead(b.x, l.bx2) }
     // ⭐ EXTENDING A LINE KEEPS ITS SLOPE. Snapping the endpoint to the pane
     // edge without following the slope turns a trend line into a horizontal
     // one, which is a different claim about the market.
@@ -640,6 +652,7 @@ export function paintObjects(ctx, state, m) {
     for (const q of pl.points || []) {
       const at = xy(q.x, q.y, q.bx)
       if (!at || at.y === null) { pts.length = 0; break }
+      reachesAhead(at.x, q.bx)
       pts.push(at)
     }
     if (pts.length < 2) { skipped.polyline += 1; continue }

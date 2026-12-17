@@ -52,3 +52,30 @@ describe('⭐ room for labels at the newest bar (owner ruling 2026-11-24)', () =
     expect(calls).toHaveLength(1)
   })
 })
+
+
+// ⭐⭐ (2026-12-17, dev asks K020, K024, K027) what is drawn AHEAD of the newest bar asks for the same room
+describe('room for a line, box or path drawn past the newest bar', () => {
+  // 100 loaded bars, 8 px apart, the newest at x = 800; the plot ends at 900 - 60 = 840
+  const frame = { n: 100, first: 0, second: 1, prev: 98, last: 99 }
+  const m = { timeToX: (t) => (Number.isFinite(t) && t >= 0 && t <= 99 ? 8 + t * 8 : null), priceToY: () => 200, width: 900, height: 400, rightInset: 60 }
+  const line = (bx2, extend) => ({ frame, lines: [{ x1: 90, y1: 1, x2: null, y2: 2, bx1: 90, bx2, extend, color: '#fff', width: 1 }] })
+  it('⭐⭐ THE CASE: a line carried 20 bars past the newest bar reports how far it runs under the price scale', () => {
+    // bar 119 is at 8 + 119 * 8 = 960: 120 px past the plot's right edge
+    expect(paintObjects(ctx(), line(119), m).labelOverflowRight).toBe(120)
+  })
+  it('a box and a path ahead report it too', () => {
+    const box = { frame, boxes: [{ left: 95, right: null, top: 2, bottom: 1, bleft: 95, bright: 110, bgcolor: '#fff' }] }
+    expect(paintObjects(ctx(), box, m).labelOverflowRight).toBe(8 + 110 * 8 - 840)
+    const path = { frame, polylines: [{ points: [{ x: 99, y: 1, bx: 99 }, { x: null, y: 2, bx: 104 }, { x: null, y: 1, bx: 112 }], color: '#fff' }] }
+    expect(paintObjects(ctx(), path, m).labelOverflowRight).toBe(8 + 112 * 8 - 840)
+  })
+  it('CONTROL: an extended line has no end to make room for, a line that ends on a loaded bar asks for none, and one too far ahead is left', () => {
+    expect(paintObjects(ctx(), line(119, 'right'), m).labelOverflowRight || 0).toBe(0)
+    expect(paintObjects(ctx(), { frame, lines: [{ x1: 90, y1: 1, x2: 99, y2: 2, bx1: 90, bx2: 99, color: '#fff', width: 1 }] }, m).labelOverflowRight || 0).toBe(0)
+    expect(paintObjects(ctx(), line(400), m).labelOverflowRight || 0).toBe(0)
+  })
+  it('CONTROL: an end ahead that already fits on the plot asks for nothing', () => {
+    expect(paintObjects(ctx(), line(102), m).labelOverflowRight || 0).toBe(0)      // 8 + 102 * 8 = 824 < 840
+  })
+})
