@@ -75,14 +75,22 @@ const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0, onShow: 0 }
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0 }
+// ⚡ (2026-12-17, the slow-PC typed sweeps: the shown layer's owed fit forced a layout of the whole board in the frame of every
+// typed flip, `isClipped` 2-8 ms, against an arrow flip's 0-1) A PANE ON THE LAYER A DECIDED TYPED NAME AIMS (`aimedNow`: its
+// handle's `typedAimUntil`) DOES NOT WAIT FOR INPUT QUIET: the only press left is Enter, it shows exactly this pane, and the
+// quiet never comes before it (a typist's keys are ~90 ms apart and Enter ~200 ms after the last). Its fit is READ in the slot
+// right after the next frame (the layout that frame computed, nothing written since), alone: every other owed pane keeps
+// the batch's quiet rule. A pane still owed at its show is fitted there, as before.
+const _owedAimed = new Set()
+let _aimedArmed = false
 /** (diagnostics, rails) the owed-fit batches run and the reads they made; `onShow`: owed fits a show ran before its paint
  *  (2026-12-13: the rig reads it beside a flip's forced layouts) */
 export function owedFitStats() { return _owedStats }
-function _runOwedBatch() {
-  _owedArmed = false
-  const jobs = [..._owedJobs]
-  _owedJobs.clear()
+function _runOwedBatch(only = null) {
+  if (!only) _owedArmed = false
+  const jobs = only ? [...only] : [..._owedJobs]
+  for (const j of jobs) { _owedJobs.delete(j); _owedAimed.delete(j) }
   _owedStats.batches += 1
   // every read first, against the layout the frame just computed...
   const got = jobs.map((j) => { try { _owedStats.reads += 1; return j.read() } catch { return undefined } })
@@ -110,12 +118,19 @@ function _armOwedBatch() {
   }
   quiet()
 }
-function _scheduleOwed(job) { _owedJobs.add(job); _armOwedBatch() }
-function _cancelOwed(job) { _owedJobs.delete(job) }
+function _armAimed() {
+  if (_aimedArmed) return
+  _aimedArmed = true
+  const go = () => { _aimedArmed = false; if (!_owedAimed.size) return; _owedStats.aimed += 1; _runOwedBatch(new Set(_owedAimed)) }
+  if (typeof requestAnimationFrame !== 'function') { setTimeout(go, 0); return }
+  requestAnimationFrame(() => setTimeout(go, 0))
+}
+function _scheduleOwed(job, aimed = false) { _owedJobs.add(job); if (aimed) { _owedAimed.add(job); _armAimed() } _armOwedBatch() }
+function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -142,8 +157,10 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  *                  and it differs from the level the row has: the level that key last fitted at, checked as a start is
  * @param {() => boolean} [o.hiddenNow]  the pane's layer is not shown now: its reads wait for idle time (above)
  * @param {(cb: () => void) => () => void} [o.subscribeVisibility]  told when the layer's visibility changes (its show)
+ * @param {() => boolean} [o.aimedNow]  (2026-12-17) the hidden pane's layer is the one a DECIDED typed name aims: its owed fit is
+ *                  read right after the next frame, without the batch's quiet wait (above)
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -166,7 +183,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
   const owedRunRef = useRef(false)
@@ -257,7 +274,9 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const owe = () => {
     owedRef.current = true
     if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
-    _scheduleOwed(jobRef.current)
+    let aimed = false
+    try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
+    _scheduleOwed(jobRef.current, aimed)
   }
   const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
   // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)

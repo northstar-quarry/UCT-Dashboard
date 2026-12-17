@@ -891,8 +891,14 @@ function ChartPane({
   // or on the show, before the paint (useRowLadder `hiddenNow`)
   const ladderBoard = useLayerBoard()
   const [ladderHidden] = useState(() => () => boardHiddenNow(ladderBoard))
+  // (2026-12-17) ...unless a decided typed name aims that layer (useDoubleBuffer `typedAimUntil`): read right after a frame
+  const [ladderAimed] = useState(() => () => {
+    const until = ladderBoard ? ladderBoard.typedAimUntil : null
+    return Number.isFinite(until) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until
+  })
   useRowLadder({
     hiddenNow: ladderHidden,
+    aimedNow: ladderAimed,
     subscribeVisibility: ladderBoard ? ladderBoard.subscribe : null,
     // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
     // a whole climb of forced layouts thrown away by the measured one
