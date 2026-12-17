@@ -536,6 +536,10 @@ def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
     return bool(words & {w for w in base if not w.isdigit()})
 
 
+#: the outputs a title may grow by: a line of its own the member reads as a second subject
+_JS_PEER_TYPES = frozenset({"line", "step", "histogram", "area", "candles"})
+
+
 def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
     that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
@@ -573,9 +577,12 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
             # ⭐ (2026-12-13, set d stats_table-D001: "Daily move buckets + Avg volume, lowest bucket + Avg volume…") a
             # value that is never drawn (a table's figure, a marker's text) is no peer line, and a title never grows by
             # more than two parts
-            peers = [o["label"] or o["key"] for o in after
-                     if o["key"] not in before_keys and not _js_derived(o, kept)
-                     and str(o.get("type") or "line").lower() not in _JS_UNDRAWN_TYPES]
+            # ⭐ (2026-12-15, failure map class 13: "the follow-up renamed the indicator with an internal suffix ('% days
+            # beating + midLine')") a peer is a LABELLED line-like output: a guide level, a fill, a background or a marker is
+            # no peer, and an output's code key never enters a member's title
+            peers = [o["label"] for o in after
+                     if o["key"] not in before_keys and not _js_derived(o, kept) and (o.get("label") or "").strip()
+                     and str(o.get("type") or "line").lower() in _JS_PEER_TYPES]
             if peers and len(peers) <= 2:
                 joined = " + ".join([name.strip() or title] + peers)
     if joined:
@@ -869,7 +876,9 @@ DRAWN_CLAIMS: Tuple[Tuple[str, "re.Pattern[str]", frozenset, str], ...] = (
     ("table", re.compile(r"\b(?:corner\s+|small\s+|stats?\s+|summary\s+|heat\s*map\s+)?tables?" + _TAIL, re.I),
      frozenset({"table"}), "draws no table"),
     ("box", re.compile(r"(?<!tick\s)(?<!ticker\s)(?<!check\s)(?<!text\s)(?<!input\s)\b(?:boxes|box|rectangles?)" + _TAIL, re.I),
-     frozenset({"box", "label", "marker_text"}), "draws no box"),
+     # (2026-12-16, capability K023) a closed polyline around a range IS a rectangle: "A pale blue rectangle frames the
+     # last 30 bars" was cut, and the reply opened "Read it as ..." with nothing for "it" to mean
+     frozenset({"box", "label", "marker_text", "polyline"}), "draws no box"),
     ("label", re.compile(r"\b(?:a|an|small|tiny|text|price|volume|percent(?:age)?|value|count|number|date|ticker|change|gap|"
                          r"return|(?:" + "|".join(_COLOURS) + r")|\"[^\"]{1,30}\"|'[^']{1,30}')\s+"
                          r"(?:text\s+)?labels?" + _TAIL

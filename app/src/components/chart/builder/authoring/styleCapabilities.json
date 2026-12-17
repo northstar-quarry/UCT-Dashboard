@@ -6,6 +6,7 @@
   "markerShapeWords": {"circle": "a circle", "square": "a square", "arrowUp": "an up arrow", "arrowDown": "a down arrow", "triangleUp": "an up triangle", "triangleDown": "a down triangle", "diamond": "a diamond", "cross": "a cross", "xcross": "an x", "flag": "a flag", "labelUp": "an up label", "labelDown": "a down label"},
   "markerShapePlurals": {"circle": "circles", "square": "squares", "arrowUp": "up arrows", "arrowDown": "down arrows", "triangleUp": "up triangles", "triangleDown": "down triangles", "diamond": "diamonds", "cross": "crosses", "xcross": "x marks", "flag": "flags", "labelUp": "up labels", "labelDown": "down labels"},
   "lineStyles": ["solid", "dashed", "dotted"],
+  "jsLineOnlyStyles": ["circles"],
   "markerPositions": ["aboveBar", "belowBar", "inBar"],
   "pineMarkerShapes": {
     "shape.circle": {"shape": "circle", "approx": false},

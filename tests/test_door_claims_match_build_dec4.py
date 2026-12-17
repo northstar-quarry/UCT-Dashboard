@@ -62,7 +62,7 @@ def op(name, *args):
 
 LANES = {
     "formula": lambda: dc.system_prompt(),
-    "js": lambda: sjs.system_blocks()[0]["text"],
+    "js": lambda: sjs.system_text(),
     "pine": lambda: pine_lane.system_blocks()[0]["text"],
 }
 
@@ -363,7 +363,7 @@ def test_AT_THE_SCRIPT_LANE_T164_the_shipped_reply_carries_the_read_back(js_mode
 # ── 2 / 8 / placement: the JavaScript contract's own mechanics (T042, F002) ──
 
 def test_THE_CONTRACT_T042_an_anchor_confirmed_later_is_rebuilt_from_its_history():
-    text = sjs.system_blocks()[0]["text"]
+    text = sjs.system_text()
     assert "15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR" in text
     # (2026-12-12, change B) the VWAP is the library's own, summed from the pivot bar's index
     assert "`bar.ta.avwap(pivotIndex)`, `pivotIndex = bar.index - right`" in text
@@ -371,7 +371,7 @@ def test_THE_CONTRACT_T042_an_anchor_confirmed_later_is_rebuilt_from_its_history
 
 
 def test_THE_CONTRACT_an_event_known_after_is_placed_back_on_its_own_bar():
-    text = sjs.system_blocks()[0]["text"]
+    text = sjs.system_text()
     assert "16. AN EVENT KNOWN THE SESSION AFTER" in text and "bar.label(id, bar.index - 1, ...)" in text
 
 

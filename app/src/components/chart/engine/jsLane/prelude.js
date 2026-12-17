@@ -61,7 +61,8 @@ function __levelInput(price, inputs) {
 // ⭐⭐ (2026-12-13, path 69-99 M3) AN OUTPUT DRAWN SHIFTED (Pine's 'plot(x, offset = -26)', Ichimoku's lagging span):
 // 'offset: -26' draws each bar's value 26 bars back, 'offset: 'shift'' at a declared int setting's value. Where it is DRAWN,
 // never what it is: the column keeps each value on the bar that computed it ('plots[].displace' / 'displaceInput'). A
-// positive literal is the tree's 'x[N]': the column itself moves N bars later (nothing past the newest bar is drawn).
+// positive literal is the tree's 'x[N]': the column itself moves N bars later. (2026-12-16) What falls past the newest bar
+// is drawn by the drawing layer ('ahead:' paths, '__run').
 var __OFFSET_MAX = 500;
 var __OFFSET_TYPES = ["line", "step", "area", "histogram", "marker"];
 // (2026-12-14, set d drawing_set-D001) '-right' is that setting's value BACK: a pivot confirmed 'right' bars later is
@@ -511,7 +512,10 @@ function __oid(id, who) {
 }
 function __ox(x, who) {
   if (typeof x !== "number" || !isFinite(x) || Math.floor(x) !== x || x < 0) __refuse("script:object", who + ": x must be a bar index, a whole number from 0 (bar.index is this bar's), got " + JSON.stringify(x));
-  if (x > __i) __refuse("script:object-future", who + " is placed on bar " + x + ", after the bar being computed (" + __i + "): a drawing may only be placed on this bar or an earlier one (no look-ahead)");
+  // (2026-12-16) a drawing may be PLACED ahead (a projection, a target, a profile right of the last bar): no bar is read
+  // there, so it is not look-ahead. How far is the host's bound (drawingBounds.json maxFutureBars; none handed: none).
+  var ahead = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  if (x > __i + ahead) __refuse("script:object-future", who + " is placed on bar " + x + ", " + (ahead ? "more than " + ahead + " bars " : "") + "after the bar being computed (" + __i + "): a drawing may be placed on this bar, an earlier one" + (ahead ? ", or up to " + ahead + " bars ahead" : "") + "");
   return x;
 }
 function __oy(y) { return typeof y === "number" && isFinite(y) ? y : null; }
@@ -598,11 +602,44 @@ var __draw = {
     return __oput(id, "table", __drop({ position: pos, bgcolor: __colour(o.bg, who + ".bg") || undefined,
       border_color: __colour(o.border, who + ".border") || undefined, border_width: o.border === undefined ? undefined : 1 }), who, cells);
   },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's linefill: the space between two lines this script drew, shaded; it follows them as
+  // they move, and goes when either line is removed
+  linefill: function (id, line1, line2, opts) {
+    var who = "bar.linefill(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var a = line1 === undefined || line1 === null ? null : __oid(line1, who + "'s line1");
+    var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
+    var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
+    if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
+    // (2026-12-16, capability K021: "fill between them like a wedge" shaded on past the point where the two extended lines
+    // cross, a crossed shape) 'wedge: true' shades from the lines' starts to where they meet, and no further
+    if (o.wedge !== undefined && typeof o.wedge !== "boolean") __refuse("script:object", who + "'s wedge is true or false");
+    return __oput(id, "linefill", __drop({ line1: a, line2: b, color: __colour(o.color, who + ".color") || undefined,
+      wedge: o.wedge === true ? true : undefined }), who);
+  },
+  // ⭐⭐ (2026-12-15, JS capability) Pine's polyline: one shape through many points, in order ([x, y] pairs or { x, y } with x a
+  // bar index), straight or curved, open or closed, its inside filled if asked: a zigzag, a channel, a projected path
+  polyline: function (id, points, opts) {
+    var who = "bar.polyline(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    if (!Array.isArray(points) || points.length < 2 || points.length > 500) __refuse("script:object", who + "'s points are a list of 2 to 500 points, each [x, y] or { x, y }");
+    var pts = [];
+    for (var q = 0; q < points.length; q++) {
+      var pt = points[q], pw = who + " point " + q;
+      var px = Array.isArray(pt) ? pt[0] : pt && typeof pt === "object" ? pt.x : undefined;
+      var py = Array.isArray(pt) ? pt[1] : pt && typeof pt === "object" ? pt.y : undefined;
+      pts.push({ x: __ox(px, pw), y: __oy(py) });
+    }
+    return __oput(id, "polyline", __drop({ points: pts, line_color: __colour(o.color, who + ".color") || undefined,
+      fill_color: __colour(o.fill, who + ".fill") || undefined, line_width: __owidth(o.width, who + "'s width"),
+      line_style: __oone(o.style, __LINE_STYLES, who + "'s style"), closed: o.closed === true ? true : undefined,
+      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who) }), who);
+  },
   remove: function (id) {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
     if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
     if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
+    // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
+    if (was && was.kind === "line") __objs.forEach(function (f, fid) { if (f.kind === "linefill" && (f.props.line1 === id || f.props.line2 === id)) __objs.delete(fid); });
     return !!was;
   }
 };
@@ -827,6 +864,8 @@ var __parts = (function () {
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
+    // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
+    // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });
     name(bar.ta, "resistance", function (n) { return level(n, true); });
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
@@ -1221,7 +1260,836 @@ var __lib = (function () {
     var v = 0; for (var q = 0; q < len; q++) v += (w[q] - b) * (w[q] - b);
     return 100 * 2 * mult * Math.sqrt(v / len) / b;      // in percent, as TradingView's ta.bbw (ta.kcw is a ratio)
   }
+  // ── ta-style Ichimoku: the conversion and base lines (the middle of the high-low range of conv / base bars), span A
+  // (their average), span B (the middle of spanB bars) and the lagging close. The chart's displacement is the OUTPUTS'
+  // own: span A and B declared 'offset: base - 1' (drawn ahead), the lagging line 'offset: -(base - 1)' (drawn back)
+  function ichimoku(conv, base, spanBLen) {
+    conv = whole(conv === undefined ? 9 : conv, "ichimoku", 1); base = whole(base === undefined ? 26 : base, "ichimoku", 1);
+    spanBLen = whole(spanBLen === undefined ? 52 : spanBLen, "ichimoku", 1);
+    function mid(n) { var h = __window("high", n, __i), l = __window("low", n, __i); return !h || !l ? null : (Math.max.apply(null, h) + Math.min.apply(null, l)) / 2; }
+    var c = mid(conv), b = mid(base);
+    return { conversion: c, base: b, spanA: c === null || b === null ? null : (c + b) / 2, spanB: mid(spanBLen), lagging: __at("close", __i) };
+  }
+  // ── Parabolic SAR, the chart's own rule ('indicators.js::computeParabolicSAR', the indicator a member can add): seeded at
+  // bar 1 (up if the close rose), the stop clamped to the two prior lows (highs), a flip resetting af to step. Walked over
+  // the WHOLE history, so any step is exact (the formula lane's windowed sar refuses one below 0.02). dir 1 up, -1 down
+  function sar(step, maxStep) {
+    step = step === undefined ? 0.02 : step; maxStep = maxStep === undefined ? 0.2 : maxStep;
+    if (typeof step !== "number" || !(step > 0) || typeof maxStep !== "number" || !(maxStep >= step)) throw new Error("bar.ta.sar(step, maxStep): step above 0 and maxStep at least step, e.g. (0.02, 0.2)");
+    var r = walk("__sar|" + step + "|" + maxStep, __i, function () { return { up: null, sar: null, ep: null, af: step }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h0, l0;
+      if (t === 0 || h === null || l === null) return null;
+      if (st.up === null) {
+        var c1 = __at("close", t), c0 = __at("close", t - 1);
+        h0 = __at("high", t - 1); l0 = __at("low", t - 1);
+        if (c1 === null || c0 === null || h0 === null || l0 === null) return null;
+        st.up = c1 > c0; st.sar = st.up ? l0 : h0; st.ep = st.up ? h0 : l0; st.af = step;
+      }
+      var next = st.sar + st.af * (st.ep - st.sar), l1 = __at("low", t - 1), l2 = __at("low", t - 2), h1 = __at("high", t - 1), h2 = __at("high", t - 2);
+      if (st.up) {
+        next = t >= 2 && l2 !== null ? Math.min(next, l1, l2) : Math.min(next, l1);
+        if (l < next) { st.up = false; next = st.ep; st.ep = l; st.af = step; }
+        else if (h > st.ep) { st.ep = h; st.af = Math.min(st.af + step, maxStep); }
+      } else {
+        next = t >= 2 && h2 !== null ? Math.max(next, h1, h2) : Math.max(next, h1);
+        if (h > next) { st.up = true; next = st.ep; st.ep = h; st.af = step; }
+        else if (l < st.ep) { st.ep = l; st.af = Math.min(st.af + step, maxStep); }
+      }
+      st.sar = next;
+      return { value: next, dir: st.up ? 1 : -1 };
+    });
+    return r ? copy(r) : { value: null, dir: null };
+  }
+  // ⭐⭐ (2026-12-15, JS capability: market structure) FAIR VALUE GAPS: a bullish gap where this bar's low is above the high two
+  // bars back (the middle bar's range left unfilled), a bearish one where this bar's high is under the low two bars back. Each
+  // gap is open until price trades back through it (a bullish gap's bottom touched by a low, a bearish gap's top by a high).
+  // Returns { created: the gap made on THIS bar or null, open: [the open gaps, newest first] }; a gap is
+  // { side: 'bull' | 'bear', top, bottom, bar (the middle bar), sizePct }.
+  function fvg(minPct, keep) {
+    minPct = minPct === undefined ? 0 : minPct; keep = whole(keep === undefined ? 10 : keep, "fvg", 1);
+    if (typeof minPct !== "number" || !(minPct >= 0)) throw new Error("bar.ta.fvg(minPct, keep): minPct is a percent from 0");
+    var r = walk("__fvg|" + minPct + "|" + keep, __i, function () { return { open: [] }; }, function (st, t) {
+      var h = __at("high", t), l = __at("low", t), h2 = __at("high", t - 2), l2 = __at("low", t - 2), created = null;
+      if (h === null || l === null) return { created: null, open: st.open.slice() };
+      st.open = st.open.filter(function (g) { return g.side === "bull" ? l > g.bottom : h < g.top; });
+      if (h2 !== null && l2 !== null) {
+        if (l > h2 && 100 * (l - h2) / h2 >= minPct) created = { side: "bull", top: l, bottom: h2, bar: t - 1, sizePct: 100 * (l - h2) / h2 };
+        else if (h < l2 && 100 * (l2 - h) / l2 >= minPct) created = { side: "bear", top: l2, bottom: h, bar: t - 1, sizePct: 100 * (l2 - h) / l2 };
+      }
+      if (created) { st.open.unshift(created); if (st.open.length > keep) st.open.length = keep; }
+      return { created: created, open: st.open.slice() };
+    });
+    if (!r) return { created: null, open: [] };
+    return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // the pivot rule both helpers read: the bar j whose high (low) is above (below) the 'left' bars before it and the 'right'
+  // bars after it, an equal earlier bar allowed; null when it is not one or its window is not all there
+  function swingAt(j, up, left, right) {
+    var src = up ? "high" : "low", own = __at(src, j);
+    if (own === null || j - left < 0) return null;
+    for (var q = j - left; q <= j + right; q++) {
+      if (q === j) continue;
+      var x = __at(src, q);
+      if (x === null) { if (q < j) continue; return null; }
+      var beyond = up ? own > x : own < x;
+      if (!(beyond || (q < j && own === x))) return null;
+    }
+    return own;
+  }
+  // ── MARKET STRUCTURE: the latest confirmed swing high and low (each known 'right' bars after it); a CLOSE beyond one breaks
+  // it, once: in the trend's direction a break of structure (bos), against it a change of character (choch, the trend
+  // flips). The first break sets the trend. Returns { trend: 1 | -1 | 0, bos, choch, broke: the level broken or null,
+  // swingHigh, swingLow }.
+  function structure(left, right) {
+    left = whole(left === undefined ? 5 : left, "structure", 1); right = whole(right === undefined ? left : right, "structure", 1);
+    var r = walk("__structure|" + left + "|" + right, __i, function () { return { trend: 0, hi: null, lo: null }; }, function (st, t) {
+      var j = t - right, out = { trend: st.trend, bos: false, choch: false, broke: null };
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        if (ph !== null) st.hi = { price: ph, used: false };
+        if (pl !== null) st.lo = { price: pl, used: false };
+      }
+      var c = __at("close", t);
+      if (c !== null) {
+        if (st.hi && !st.hi.used && c > st.hi.price) {
+          st.hi.used = true; out.broke = st.hi.price;
+          if (st.trend === -1) out.choch = true; else out.bos = st.trend === 1;
+          st.trend = 1;
+        } else if (st.lo && !st.lo.used && c < st.lo.price) {
+          st.lo.used = true; out.broke = st.lo.price;
+          if (st.trend === 1) out.choch = true; else out.bos = st.trend === -1;
+          st.trend = -1;
+        }
+      }
+      out.trend = st.trend; out.swingHigh = st.hi ? st.hi.price : null; out.swingLow = st.lo ? st.lo.price : null;
+      return out;
+    });
+    return r ? copy(r) : { trend: 0, bos: false, choch: false, broke: null, swingHigh: null, swingLow: null };
+  }
+  // ── (2026-12-16, JS capability: market structure) ORDER BLOCKS (supply and demand zones): when a CLOSE breaks the latest
+  // confirmed swing high (the rule bar.ta.structure reads), the bullish block is the bar with the lowest low between that
+  // swing and the break: the last base before the move, a demand zone from its low to its high. A break of a swing low
+  // makes a bearish block (a supply zone) of the bar with the highest high. A block is open until a close goes through
+  // its far side (under a bullish block's bottom, over a bearish block's top); 'touched' once a later bar trades back
+  // into it. Returns { created: the block made on THIS bar or null, open: [the open blocks, newest first] }; a block is
+  // { side: 'bull' | 'bear', top, bottom, bar, touched }.
+  function orderBlocks(left, right, keep) {
+    left = whole(left === undefined ? 5 : left, "orderBlocks", 1); right = whole(right === undefined ? left : right, "orderBlocks", 1);
+    keep = whole(keep === undefined ? 10 : keep, "orderBlocks", 1);
+    var r = walk("__ob|" + left + "|" + right + "|" + keep, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
+      var j = t - right, created = null;
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        if (ph !== null) st.hi = { price: ph, bar: j, used: false };
+        if (pl !== null) st.lo = { price: pl, bar: j, used: false };
+      }
+      var c = __at("close", t), h = __at("high", t), l = __at("low", t);
+      if (c === null || h === null || l === null) return { created: null, open: st.open.slice() };
+      st.open = st.open.filter(function (b) { return b.side === "bull" ? c >= b.bottom : c <= b.top; });
+      for (var k = 0; k < st.open.length; k++) {
+        var b = st.open[k];
+        if (!b.touched && (b.side === "bull" ? l <= b.top : h >= b.bottom)) st.open[k] = { side: b.side, top: b.top, bottom: b.bottom, bar: b.bar, touched: true };
+      }
+      var up = st.hi && !st.hi.used && c > st.hi.price, dn = !up && st.lo && !st.lo.used && c < st.lo.price;
+      if (up || dn) {
+        var sw = up ? st.hi : st.lo, at = -1, ext = null;
+        sw.used = true;
+        for (var q = sw.bar; q < t; q++) {
+          var x = __at(up ? "low" : "high", q);
+          if (x !== null && (ext === null || (up ? x <= ext : x >= ext))) { ext = x; at = q; }
+        }
+        var bh = at < 0 ? null : __at("high", at), bl = at < 0 ? null : __at("low", at);
+        if (bh !== null && bl !== null) {
+          created = { side: up ? "bull" : "bear", top: bh, bottom: bl, bar: at, touched: false };
+          st.open.unshift(created); if (st.open.length > keep) st.open.length = keep;
+        }
+      }
+      return { created: created, open: st.open.slice() };
+    });
+    if (!r) return { created: null, open: [] };
+    return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
+  // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
+  // [{ index, price, isHigh }], at most 'keep'
+  function swings(left, right, keep) {
+    left = whole(left === undefined ? 5 : left, "swings", 1); right = whole(right === undefined ? left : right, "swings", 1);
+    keep = whole(keep === undefined ? 20 : keep, "swings", 1);
+    function pivotAt(j, up) { return swingAt(j, up, left, right); }
+    var r = walk("__swings|" + left + "|" + right + "|" + keep, __i, function () { return { list: [] }; }, function (st, t) {
+      var j = t - right;
+      if (j >= 0) {
+        var ph = pivotAt(j, true), pl = pivotAt(j, false);
+        if (ph !== null) st.list.unshift({ index: j, price: ph, isHigh: true });
+        if (pl !== null) st.list.unshift({ index: j, price: pl, isHigh: false });
+        if (st.list.length > keep) st.list.length = keep;
+      }
+      return st.list.slice();
+    });
+    return r ? r.map(copy) : [];
+  }
+  // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
+  // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
+  //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
+  //     -> double-top / double-bottom (confirmed by a close through the dip's price; gone on a close beyond the tops)
+  //   three highs, the middle 'tol' percent over both others, the others within 'tol' of each other
+  //     -> head-shoulders / inverse-head-shoulders (the neckline runs through the two swings between)
+  //   the last five swings, three on one line and two on the other, the two lines closing in on each other: a line is
+  //   flat when it moves less than tol / 2 percent over the pattern
+  //     -> ascending- / descending- / symmetrical-triangle, rising- / falling-wedge (confirmed by a close outside either
+  //        line; gone when the lines meet, or when a newer swing no longer fits)
+  // { confirmed: [the ones completing on this bar], forming: [at most one reversal and one triangle or wedge], last }
+  // a pattern: { kind, bias, status, dir, start, end, bar, target, neckline, upper, lower, points, lines }
+  function chartPatterns(left, right, tol) {
+    left = whole(left === undefined ? 5 : left, "chartPatterns", 1); right = whole(right === undefined ? left : right, "chartPatterns", 1);
+    tol = tol === undefined ? 3 : tol;
+    if (typeof tol !== "number" || !(tol > 0) || tol > 20) throw new Error("bar.ta.chartPatterns(left, right, tol): tol is a percent above 0 and up to 20, got " + JSON.stringify(tol));
+    function lineAt(a, b, x) { return a.price + (b.price - a.price) * (x - a.index) / (b.index - a.index); }
+    function pt(q) { return { index: q.index, price: q.price, isHigh: q.isHigh }; }
+    // the pattern as bar t reads it: its lines run to this bar
+    function snap(p, t) {
+      var o = { kind: p.kind, bias: p.bias, status: p.status, dir: p.dir, start: p.pts[0].index, end: p.pts[p.pts.length - 1].index,
+                bar: p.bar, target: p.target, neckline: null, upper: null, lower: null, points: p.pts.map(pt), lines: [] };
+      if (p.neck) {
+        o.neckline = lineAt(p.neck[0], p.neck[1], t);
+        o.lines.push({ x1: p.neck[0].index, y1: p.neck[0].price, x2: t, y2: o.neckline });
+      } else {
+        o.upper = lineAt(p.up[0], p.up[1], t); o.lower = lineAt(p.lo[0], p.lo[1], t);
+        o.lines.push({ x1: p.up[0].index, y1: p.up[0].price, x2: t, y2: o.upper }, { x1: p.lo[0].index, y1: p.lo[0].price, x2: t, y2: o.lower });
+      }
+      return o;
+    }
+    function clone(o) {
+      var c = {}; for (var k in o) c[k] = o[k];
+      c.points = o.points.map(pt); c.lines = o.lines.map(copy);
+      return c;
+    }
+    function reversal(sw) {
+      var n = sw.length, a, b, c, d, e;
+      if (n >= 5) {
+        a = sw[n - 5]; b = sw[n - 4]; c = sw[n - 3]; d = sw[n - 2]; e = sw[n - 1];
+        var hi = e.isHigh, sg = hi ? 1 : -1;
+        if (sg * (c.price - a.price) / c.price * 100 >= tol && sg * (c.price - e.price) / c.price * 100 >= tol
+            && Math.abs(a.price - e.price) / c.price * 100 <= tol) {
+          return { kind: hi ? "head-shoulders" : "inverse-head-shoulders", bias: hi ? "bearish" : "bullish", down: hi, pts: [a, b, c, d, e],
+                   neck: [b, d], inval: c.price, height: Math.abs(c.price - lineAt(b, d, c.index)) };
+        }
+      }
+      if (n >= 4) {
+        a = sw[n - 4]; b = sw[n - 3]; c = sw[n - 2]; d = sw[n - 1];
+        var top = d.isHigh, s2 = top ? 1 : -1, near = top ? Math.min(b.price, d.price) : Math.max(b.price, d.price);
+        var far = top ? Math.max(b.price, d.price) : Math.min(b.price, d.price);
+        if (Math.abs(d.price - b.price) / b.price * 100 <= tol && s2 * (near - c.price) / near * 100 >= tol && s2 * (c.price - a.price) > 0) {
+          return { kind: top ? "double-top" : "double-bottom", bias: top ? "bearish" : "bullish", down: top, pts: [b, c, d],
+                   neck: [c, { index: c.index + 1, price: c.price }], inval: far, height: Math.abs(far - c.price) };
+        }
+      }
+      return null;
+    }
+    // five swings in a row: three on one line (the middle one within tol / 2 percent of the line through the outer two) and
+    // two on the other. Four swings fit two lines always, and nearly any pullback then reads as a triangle.
+    function consolidation(sw) {
+      var n = sw.length; if (n < 5) return null;
+      var q = sw.slice(n - 5), three = [q[0], q[4]], two = [q[1], q[3]], flat = tol / 2;
+      if (Math.abs(q[2].price - lineAt(q[0], q[4], q[2].index)) / q[2].price * 100 > flat) return null;
+      var hs = q[0].isHigh ? three : two, ls = q[0].isHigh ? two : three;
+      var first = q[0].index, end = q[4].index, span = end - first, mid = (lineAt(hs[0], hs[1], end) + lineAt(ls[0], ls[1], end)) / 2;
+      if (span < 1 || !(mid > 0)) return null;
+      var w0 = lineAt(hs[0], hs[1], first) - lineAt(ls[0], ls[1], first), w1 = lineAt(hs[0], hs[1], end) - lineAt(ls[0], ls[1], end);
+      if (!(w1 > 0) || !(w1 < w0)) return null;                       // the two lines must be closing in, and not yet met
+      var du = (hs[1].price - hs[0].price) / (hs[1].index - hs[0].index) * span / mid * 100;
+      var dl = (ls[1].price - ls[0].price) / (ls[1].index - ls[0].index) * span / mid * 100;
+      var kind = null, bias = "neutral";
+      if (Math.abs(du) < flat && dl >= flat) { kind = "ascending-triangle"; bias = "bullish"; }
+      else if (Math.abs(dl) < flat && du <= -flat) { kind = "descending-triangle"; bias = "bearish"; }
+      else if (du <= -flat && dl >= flat) kind = "symmetrical-triangle";
+      else if (du >= flat && dl >= flat) { kind = "rising-wedge"; bias = "bearish"; }
+      else if (du <= -flat && dl <= -flat) { kind = "falling-wedge"; bias = "bullish"; }
+      if (kind === null) return null;
+      return { kind: kind, bias: bias, pts: q, up: hs, lo: ls, height: w0 };
+    }
+    function fresh(p) { p.status = "forming"; p.dir = null; p.bar = null; p.target = null; p.key = p.kind + "|" + p.pts[0].index; return p; }
+    var r = walk("__cpat|" + left + "|" + right + "|" + tol, __i, function () { return { sw: [], rev: null, con: null, last: null, doneRev: "", doneCon: "" }; }, function (st, t) {
+      var j = t - right, changed = false, done = [];
+      function add(isHigh, price) {
+        var s = st.sw, z = s.length ? s[s.length - 1] : null;
+        if (z && z.isHigh === isHigh) {                                // two highs running: the higher one is the swing
+          if (isHigh ? price > z.price : price < z.price) { s[s.length - 1] = { index: j, price: price, isHigh: isHigh }; return true; }
+          return false;
+        }
+        s.push({ index: j, price: price, isHigh: isHigh }); if (s.length > 8) s.shift();
+        return true;
+      }
+      if (j >= 0) {
+        var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
+        var lastHigh = st.sw.length ? st.sw[st.sw.length - 1].isHigh : false;
+        // a bar that is both a swing high and a swing low: the one that alternates is taken first
+        if (lastHigh) { if (pl !== null && add(false, pl)) changed = true; if (ph !== null && add(true, ph)) changed = true; }
+        else { if (ph !== null && add(true, ph)) changed = true; if (pl !== null && add(false, pl)) changed = true; }
+      }
+      if (changed) {
+        var rv = reversal(st.sw);
+        if (rv && rv.kind + "|" + rv.pts[0].index !== st.doneRev) st.rev = fresh(rv);
+        var cn = consolidation(st.sw);
+        st.con = cn && cn.kind + "|" + cn.pts[0].index !== st.doneCon ? fresh(cn) : null;
+      }
+      var c = __at("close", t), p, nk;
+      if (c !== null && st.rev) {
+        p = st.rev; nk = lineAt(p.neck[0], p.neck[1], t);
+        var endR = p.pts[p.pts.length - 1].index;
+        if (p.down ? c < nk : c > nk) {
+          p.status = "confirmed"; p.dir = p.down ? "down" : "up"; p.bar = t; p.target = p.down ? nk - p.height : nk + p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneRev = p.key; st.rev = null;
+        } else if ((p.down ? c > p.inval : c < p.inval) || t - endR > Math.max(20, 2 * (endR - p.pts[0].index))) st.rev = null;
+      }
+      if (c !== null && st.con) {
+        p = st.con;
+        var u = lineAt(p.up[0], p.up[1], t), l = lineAt(p.lo[0], p.lo[1], t);
+        if (!(u > l)) st.con = null;                                   // the lines have met: nothing left to break out of
+        else if (c > u || c < l) {
+          p.status = "confirmed"; p.dir = c > u ? "up" : "down"; p.bar = t; p.target = c > u ? u + p.height : l - p.height;
+          st.last = snap(p, t); done.push(st.last); st.doneCon = p.key; st.con = null;
+        }
+      }
+      var forming = []; if (st.rev) forming.push(snap(st.rev, t)); if (st.con) forming.push(snap(st.con, t));
+      return { confirmed: done, forming: forming, last: st.last };
+    });
+    if (!r) return { confirmed: [], forming: [], last: null };
+    return { confirmed: r.confirmed.map(clone), forming: r.forming.map(clone), last: r.last ? clone(r.last) : null };
+  }
+  // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
+  // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
+  // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
+  function eventStats(cond, horizon) {
+    needName(cond, "eventStats"); horizon = whole(horizon === undefined ? 5 : horizon, "eventStats", 1);
+    var r = walk("__evst|" + cond + "|" + horizon, __i, function () { return { done: [] }; }, function (st, t) {
+      var e = t - horizon;
+      if (e >= 0) {
+        var c = __at(cond, e), a = __at("close", e), b = __at("close", t);
+        if (c !== null && c !== 0 && a !== null && b !== null && a !== 0) st.done.push(100 * (b - a) / a);
+      }
+      return st.done.length;
+    });
+    var done = __memo["__evst|" + cond + "|" + horizon].s.done.slice(0, r);
+    var n = done.length;
+    if (!n) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null };
+    var sorted = done.slice().sort(function (x, y) { return x - y; }), sum = 0, wins = 0;
+    for (var q = 0; q < n; q++) { sum += done[q]; if (done[q] > 0) wins += 1; }
+    var m = Math.floor(n / 2);
+    return { count: n, avgPct: sum / n, medianPct: n % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2, winRate: 100 * wins / n,
+             bestPct: sorted[n - 1], worstPct: sorted[0] };
+  }
+  // ── how many (population) deviations this value sits from its window's average
+  function zscore(src, len) {
+    len = whole(len, "zscore", 2);
+    var w = __window(src, len, __i); if (!w) return null;
+    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
+    var sd = Math.sqrt(v / len);
+    return sd === 0 ? null : (w[len - 1] - mean) / sd;
+  }
+  // ⭐⭐ (2026-12-16, tools on demand) VOLUME PROFILE over the last 'len' bars: the range from their lowest low to their
+  // highest high cut into 'rows' equal price rows, each bar's volume shared equally over the rows its own range reaches into (a high resting on a row's floor is not in it).
+  // poc = the middle of the row with the most volume; the value area grows from that row, taking the larger neighbour
+  // each time, until it holds 'valueArea' percent of the volume (vah its top, val its bottom). null until two bars with
+  // a range and some volume. { poc, vah, val, top, bottom, start: the first bar's index, rows: [{ low, high, volume, pct }] }
+  function volumeProfile(len, rows, valueArea) {
+    len = whole(len === undefined ? 100 : len, "volumeProfile", 2); rows = whole(rows === undefined ? 24 : rows, "volumeProfile", 2);
+    valueArea = valueArea === undefined ? 70 : valueArea;
+    if (rows > 200) throw new Error("bar.ta.volumeProfile(len, rows, valueArea): at most 200 rows");
+    if (typeof valueArea !== "number" || !(valueArea > 0 && valueArea <= 100)) throw new Error("bar.ta.volumeProfile(len, rows, valueArea): valueArea is a percent from 1 to 100");
+    var from = Math.max(0, __i - len + 1), top = -Infinity, bottom = Infinity, t, hi, lo, vv, k;
+    for (t = from; t <= __i; t++) {
+      hi = __at("high", t); lo = __at("low", t);
+      if (hi === null || lo === null) continue;
+      if (hi > top) top = hi; if (lo < bottom) bottom = lo;
+    }
+    if (!(top > bottom)) return null;
+    var step = (top - bottom) / rows, vol = [], total = 0;
+    for (k = 0; k < rows; k++) vol.push(0);
+    for (t = from; t <= __i; t++) {
+      hi = __at("high", t); lo = __at("low", t); vv = __at("volume", t);
+      if (hi === null || lo === null || vv === null || !(vv > 0)) continue;
+      var a = Math.min(rows - 1, Math.floor((lo - bottom) / step)), b = Math.max(a, Math.min(rows - 1, Math.ceil((hi - bottom) / step) - 1));
+      var share = vv / (b - a + 1);
+      for (k = a; k <= b; k++) vol[k] += share;
+      total += vv;
+    }
+    if (!(total > 0)) return null;
+    var poc = 0; for (k = 1; k < rows; k++) if (vol[k] > vol[poc]) poc = k;
+    var low = poc, high = poc, got = vol[poc], need = total * valueArea / 100;
+    while (got < need && (low > 0 || high < rows - 1)) {
+      var up = high < rows - 1 ? vol[high + 1] : -1, down = low > 0 ? vol[low - 1] : -1;
+      if (up >= down) { high += 1; got += up; } else { low -= 1; got += down; }
+    }
+    var out = [];
+    for (k = 0; k < rows; k++) out.push({ low: bottom + k * step, high: bottom + (k + 1) * step, volume: vol[k], pct: 100 * vol[k] / total });
+    return { poc: bottom + (poc + 0.5) * step, vah: bottom + (high + 1) * step, val: bottom + low * step, top: top, bottom: bottom, start: from, rows: out };
+  }
+  // ⭐⭐ (2026-12-16, tools on demand) SEASONALITY: the return of every FINISHED calendar period on the chart (its last
+  // close over the last close of the period before it), grouped by 'month' (Jan..Dec), 'quarter' (Q1..Q4) or 'weekday'
+  // (Mon..Sun, each session against the one before). The period still forming is never counted (no look ahead).
+  // { current: this bar's group, rows: [{ label, count, avgPct, winRate }] } (avgPct and winRate null while count is 0)
+  var __SEASON = {
+    month: { unit: "M", labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], at: function (key) { return +key.slice(5, 7) - 1; } },
+    quarter: { unit: "Q", labels: ["Q1", "Q2", "Q3", "Q4"], at: function (key) { return +key.slice(5); } },
+    weekday: { unit: "D", labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], at: function (key) { return (new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10))).getUTCDay() + 6) % 7; } }
+  };
+  function seasonality(by) {
+    by = by === undefined ? "month" : by;
+    var kind = typeof by === "string" ? __SEASON[by] : null;
+    if (!kind) throw new Error("bar.ta.seasonality(by): by is 'month', 'quarter' or 'weekday'");
+    var n = kind.labels.length;
+    var r = walk("__season|" + by, __i, function () {
+      var z = []; for (var k = 0; k < 3 * n; k++) z.push(0);
+      return { cur: null, last: null, prev: null, acc: z };
+    }, function (st, t) {
+      var key = periodOf(kind.unit, t), c = __at("close", t);
+      if (key !== null && key !== undefined) {
+        if (st.cur !== null && key !== st.cur) {
+          if (st.prev !== null && st.last !== null && st.prev !== 0) {
+            var g = kind.at(st.cur), ret = 100 * (st.last - st.prev) / st.prev;
+            st.acc[3 * g] += 1; st.acc[3 * g + 1] += ret; if (ret > 0) st.acc[3 * g + 2] += 1;
+          }
+          if (st.last !== null) st.prev = st.last;
+        }
+        st.cur = key;
+        if (c !== null) st.last = c;
+      }
+      return { cur: st.cur === null ? null : kind.at(st.cur), acc: st.acc.slice() };
+    });
+    var rows = [];
+    for (var k = 0; k < n; k++) {
+      var cnt = r ? r.acc[3 * k] : 0;
+      rows.push({ label: kind.labels[k], count: cnt, avgPct: cnt ? r.acc[3 * k + 1] / cnt : null, winRate: cnt ? 100 * r.acc[3 * k + 2] / cnt : null });
+    }
+    return { current: r && r.cur !== null ? kind.labels[r.cur] : null, rows: rows };
+  }
+  // ⭐⭐ (2026-12-16, JS capability: the pattern library) CANDLESTICK PATTERNS, UCT's own catalogue: the same 66 patterns, numbers
+  // and trend rules the screener and the candle library name a bar by (api/services/chart_iq/engine/uct_candles), so a script
+  // and a scan agree on what a hammer is. One shape per bar (a hammer needs a decline before it, the same shape after an advance
+  // is a hanging man, with no trend an umbrella), plus every multi-bar pattern that completes on this bar. Sizes are measured
+  // against this symbol's own recent bars (15 bodies, 20 ranges, a 14-bar average true range), the trend from a 10-bar EMA.
+  // Returns { type, label, bias: 'bullish' | 'bearish' | 'neutral', kind: 'reversal' | 'continuation' | 'indecision' | 'plain',
+  // bars (how many bars the first pattern spans), trend: 'up' | 'down' | 'neutral' | 'unknown', matches: [every key, first
+  // ranked first] }; every field null and matches [] on a bar with no range.
+  // CDL-TABLE-BEGIN  [key, label, bars, bias, kind, rank, trend]  (generated from candle_catalog.py; tests/test_js_candles.py)
+  var CDL = [
+    ["hammer", "Hammer", 1, "bullish", "reversal", 200, "down"],
+    ["hanging-man", "Hanging Man", 1, "bearish", "reversal", 201, "up"],
+    ["shooting-star", "Shooting Star", 1, "bearish", "reversal", 202, "up"],
+    ["inverted-hammer", "Inverted Hammer", 1, "bullish", "reversal", 203, "down"],
+    ["umbrella", "Umbrella", 1, "neutral", "indecision", 210, null],
+    ["inverted-umbrella", "Inverted Umbrella", 1, "neutral", "indecision", 211, null],
+    ["bullish-belt-hold", "Bullish Belt Hold", 1, "bullish", "reversal", 220, "down"],
+    ["bearish-belt-hold", "Bearish Belt Hold", 1, "bearish", "reversal", 221, "up"],
+    ["white-marubozu", "White Marubozu", 1, "bullish", "continuation", 250, null],
+    ["black-marubozu", "Black Marubozu", 1, "bearish", "continuation", 251, null],
+    ["dragonfly-doji", "Dragonfly Doji", 1, "bullish", "reversal", 300, null],
+    ["gravestone-doji", "Gravestone Doji", 1, "bearish", "reversal", 301, null],
+    ["long-legged-doji", "Long-Legged Doji", 1, "neutral", "indecision", 302, null],
+    ["doji", "Doji", 1, "neutral", "indecision", 303, null],
+    ["high-wave", "High Wave", 1, "neutral", "indecision", 340, null],
+    ["spinning-top", "Spinning Top", 1, "neutral", "indecision", 350, null],
+    ["long-white", "Long White", 1, "bullish", "plain", 400, null],
+    ["long-black", "Long Black", 1, "bearish", "plain", 401, null],
+    ["white-candle", "White Candle", 1, "bullish", "plain", 410, null],
+    ["black-candle", "Black Candle", 1, "bearish", "plain", 411, null],
+    ["short-white", "Short White", 1, "bullish", "plain", 420, null],
+    ["short-black", "Short Black", 1, "bearish", "plain", 421, null],
+    ["rising-three-methods", "Rising Three Methods", 5, "bullish", "continuation", 20, "up"],
+    ["falling-three-methods", "Falling Three Methods", 5, "bearish", "continuation", 21, "down"],
+    ["abandoned-baby-bullish", "Abandoned Baby (Bull)", 3, "bullish", "reversal", 10, "down"],
+    ["abandoned-baby-bearish", "Abandoned Baby (Bear)", 3, "bearish", "reversal", 11, "up"],
+    ["morning-doji-star", "Morning Doji Star", 3, "bullish", "reversal", 13, "down"],
+    ["evening-doji-star", "Evening Doji Star", 3, "bearish", "reversal", 14, "up"],
+    ["morning-star", "Morning Star", 3, "bullish", "reversal", 15, "down"],
+    ["evening-star", "Evening Star", 3, "bearish", "reversal", 16, "up"],
+    ["three-black-crows", "Three Black Crows", 3, "bearish", "reversal", 17, "up"],
+    ["three-white-soldiers", "Three White Soldiers", 3, "bullish", "reversal", 18, "down"],
+    ["identical-three-crows", "Identical Three Crows", 3, "bearish", "reversal", 19, "up"],
+    ["three-outside-up", "Three Outside Up", 3, "bullish", "reversal", 22, "down"],
+    ["three-outside-down", "Three Outside Down", 3, "bearish", "reversal", 23, "up"],
+    ["three-inside-up", "Three Inside Up", 3, "bullish", "reversal", 24, "down"],
+    ["three-inside-down", "Three Inside Down", 3, "bearish", "reversal", 25, "up"],
+    ["tri-star", "Tri-Star", 3, "neutral", "reversal", 26, null],
+    ["two-crows", "Two Crows", 3, "bearish", "reversal", 27, "up"],
+    ["upside-tasuki-gap", "Upside Tasuki Gap", 3, "bullish", "continuation", 28, "up"],
+    ["downside-tasuki-gap", "Downside Tasuki Gap", 3, "bearish", "continuation", 29, "down"],
+    ["stick-sandwich", "Stick Sandwich", 3, "bullish", "reversal", 30, "down"],
+    ["advance-block", "Advance Block", 3, "bearish", "reversal", 31, "up"],
+    ["deliberation", "Deliberation", 3, "bearish", "reversal", 32, "up"],
+    ["hikkake-bull-confirmed", "Hikkake Confirmed (Bull)", 6, "bullish", "reversal", 33, null],
+    ["hikkake-bear-confirmed", "Hikkake Confirmed (Bear)", 6, "bearish", "reversal", 34, null],
+    ["hikkake-bull", "Hikkake (Bull)", 3, "bullish", "reversal", 35, null],
+    ["hikkake-bear", "Hikkake (Bear)", 3, "bearish", "reversal", 36, null],
+    ["kicking-bullish", "Kicking (Bull)", 2, "bullish", "reversal", 40, null],
+    ["kicking-bearish", "Kicking (Bear)", 2, "bearish", "reversal", 41, null],
+    ["bullish-engulfing", "Bullish Engulfing", 2, "bullish", "reversal", 45, "down"],
+    ["bearish-engulfing", "Bearish Engulfing", 2, "bearish", "reversal", 46, "up"],
+    ["last-engulfing-top", "Last Engulfing Top", 2, "bearish", "reversal", 47, "up"],
+    ["last-engulfing-bottom", "Last Engulfing Bottom", 2, "bullish", "reversal", 48, "down"],
+    ["dark-cloud-cover", "Dark Cloud Cover", 2, "bearish", "reversal", 50, "up"],
+    ["piercing-line", "Piercing Line", 2, "bullish", "reversal", 51, "down"],
+    ["harami-cross", "Harami Cross", 2, "neutral", "reversal", 52, null],
+    ["bullish-harami", "Bullish Harami", 2, "bullish", "reversal", 53, "down"],
+    ["bearish-harami", "Bearish Harami", 2, "bearish", "reversal", 54, "up"],
+    ["tweezer-top", "Tweezer Top", 2, "bearish", "reversal", 55, "up"],
+    ["tweezer-bottom", "Tweezer Bottom", 2, "bullish", "reversal", 56, "down"],
+    ["thrusting", "Thrusting Line", 2, "bearish", "continuation", 57, "down"],
+    ["on-neck", "On-Neck Line", 2, "bearish", "continuation", 58, "down"],
+    ["matching-low", "Matching Low", 2, "bullish", "reversal", 59, "down"],
+    ["homing-pigeon", "Homing Pigeon", 2, "bullish", "reversal", 60, "down"],
+    ["separating-lines", "Separating Lines", 2, "neutral", "continuation", 61, null]
+  ];
+  // CDL-TABLE-END
+  var CDL_BY = {}; for (var cq = 0; cq < CDL.length; cq++) CDL_BY[CDL[cq][0]] = CDL[cq];
+  function cdB(x) { return Math.abs(x.c - x.o); }
+  function cdR(x) { return x.h - x.l; }
+  function cdUp(x) { return x.c >= x.o; }
+  function cdHi(x) { return Math.max(x.o, x.c); }
+  function cdLo(x) { return Math.min(x.o, x.c); }
+  function cdCur(q) { return q.bs[q.n - 1]; }
+  function cdPrev(q, k) { return q.n >= k + 1 ? q.bs[q.n - 1 - k] : null; }
+  function cdBand(q) { return Math.max(0.05 * q.atr, q.tick); }
+  function cdEq(q, a, b) { return Math.abs(a - b) <= cdBand(q); }
+  function cdLong(q, x) { return !!q.avgBody && cdB(x) >= q.avgBody; }
+  function cdNontrivial(q, x) { return cdB(x) > Math.max(0.1 * q.avgBody, q.tick); }
+  function cdDoji(x) { var r = cdR(x); return r > 0 && cdB(x) / r <= 0.1; }
+  function cdAtExtreme(q, k, bull) {
+    if (q.n < k + 10) return false;
+    var i, lo = Infinity, hi = -Infinity, plo = Infinity, phi = -Infinity;
+    for (i = q.n - k; i < q.n; i++) { lo = Math.min(lo, q.bs[i].l); hi = Math.max(hi, q.bs[i].h); }
+    for (i = q.n - k - 10; i < q.n - k; i++) { plo = Math.min(plo, q.bs[i].l); phi = Math.max(phi, q.bs[i].h); }
+    var band = 0.25 * q.atr;
+    return bull ? lo <= plo + band : hi >= phi - band;
+  }
+  function cdMoveOk(q, k, trend) {
+    if ((trend !== "up" && trend !== "down") || q.n < k + 11 || !q.atr) return false;
+    var d = q.bs[q.n - k - 1].c - q.bs[q.n - k - 11].c;
+    return trend === "up" ? d >= 2 * q.atr : d <= -2 * q.atr;
+  }
+  function cdGapUp(q, a, b) { return cdLo(b) > cdHi(a) + cdBand(q); }
+  function cdGapDn(q, a, b) { return cdHi(b) < cdLo(a) - cdBand(q); }
+  function cdShadowUp(q, a, b) { return b.l > a.h + cdBand(q); }
+  function cdShadowDn(q, a, b) { return b.h < a.l - cdBand(q); }
+  function cdEngulf(q, bull) {
+    var p = cdPrev(q, 1);
+    if (p === null || !cdNontrivial(q, p)) return false;
+    var cur = cdCur(q);
+    if (cdUp(cur) !== bull || cdUp(p) === bull) return false;
+    var lo = cdLo(p), hi = cdHi(p);
+    return bull ? cur.o <= lo && cur.c >= hi && (cur.o < lo || cur.c > hi) : cur.o >= hi && cur.c <= lo && (cur.o > hi || cur.c < lo);
+  }
+  function cdHarami(q, bull) {
+    var p = cdPrev(q, 1);
+    if (p === null || !cdNontrivial(q, p)) return false;
+    var cur = cdCur(q);
+    if (cdUp(p) === bull || cdB(p) < q.avgBody) return false;
+    return cdHi(cur) <= cdHi(p) && cdLo(cur) >= cdLo(p) && cdB(cur) < cdB(p) && cdB(cur) <= 0.5 * cdB(p);
+  }
+  function cdHaramiCross(q) {
+    if (!cdDoji(cdCur(q))) return false;
+    return (cdHarami(q, true) && q.trend === "down") || (cdHarami(q, false) && q.trend === "up");
+  }
+  // how far this close reaches back into the bar before's body, as a share of it; null with no body to measure
+  function cdDepth(q) {
+    var p = cdPrev(q, 1);
+    if (p === null || cdB(p) <= 0) return null;
+    return !cdUp(p) ? (cdCur(q).c - cdLo(p)) / cdB(p) : (cdHi(p) - cdCur(q).c) / cdB(p);
+  }
+  function cdMaru(q, x, bull) {
+    var r = cdR(x);
+    if (r <= 0 || cdB(x) / r < 0.9 || !cdLong(q, x)) return false;
+    return cdUp(x) === bull;
+  }
+  function cdStar(q, bull, dojiStar) {
+    var b1 = cdPrev(q, 2), b2 = cdPrev(q, 1), b3 = cdCur(q);
+    if (b1 === null || b2 === null) return false;
+    if (cdB(b1) < q.avgBody || cdUp(b1) === bull) return false;
+    if (cdB(b2) >= cdB(b1) * 0.5) return false;
+    if (cdDoji(b2) !== dojiStar) return false;
+    if (cdUp(b3) !== bull) return false;
+    if (!(bull ? cdGapDn(q, b1, b2) : cdGapUp(q, b1, b2))) return false;
+    var mid1 = (b1.o + b1.c) / 2.0;
+    return (bull ? b3.c > mid1 : b3.c < mid1) && q.trend === (bull ? "down" : "up");
+  }
+  function cdAbandoned(q, bull) {
+    var b1 = cdPrev(q, 2), b2 = cdPrev(q, 1), b3 = cdCur(q);
+    if (b1 === null || b2 === null) return false;
+    if (!(cdB(b2) <= Math.max(0.1 * cdR(b2), q.tick))) return false;
+    if (!cdLong(q, b1)) return false;
+    if (bull) return cdShadowDn(q, b1, b2) && cdShadowUp(q, b2, b3) && !cdUp(b1) && cdUp(b3) && q.trend === "down";
+    return cdShadowUp(q, b1, b2) && cdShadowDn(q, b2, b3) && cdUp(b1) && !cdUp(b3) && q.trend === "up";
+  }
+  // three bars one way, each opening inside the body before it and closing further: the bars, or null
+  function cdThreeRun(q, bull) {
+    var b = [cdPrev(q, 2), cdPrev(q, 1), cdCur(q)], i;
+    if (b[0] === null || b[1] === null) return null;
+    for (i = 0; i < 3; i++) if (cdUp(b[i]) !== bull || cdB(b[i]) < q.avgBody * 0.5 || cdR(b[i]) <= 0) return null;
+    for (i = 1; i < 3; i++) {
+      var prv = b[i - 1], cur = b[i];
+      if (!(cdLo(prv) <= cur.o && cur.o <= cdHi(prv) && (bull ? cur.c > prv.c : cur.c < prv.c))) return null;
+    }
+    return b;
+  }
+  function cdAllLong(q, b) { return cdLong(q, b[0]) && cdLong(q, b[1]) && cdLong(q, b[2]); }
+  function cdIdenticalCrows(q) {
+    var b = cdThreeRun(q, false);
+    if (b === null || q.trend !== "up" || !cdAllLong(q, b)) return false;
+    return cdEq(q, b[1].o, b[0].c) && cdEq(q, b[2].o, b[1].c);
+  }
+  function cdDeliberation(q) {
+    var b = cdThreeRun(q, true);
+    return b !== null && q.trend === "up" && cdB(b[2]) < q.avgBody * 0.5;
+  }
+  function cdInsidePair(q, bull) {
+    var a = cdPrev(q, 2), b = cdPrev(q, 1);
+    if (a === null || b === null || cdB(a) < q.avgBody || cdUp(a) === bull) return false;
+    return cdHi(b) <= cdHi(a) && cdLo(b) >= cdLo(a) && cdB(b) < cdB(a) && cdB(b) <= 0.5 * cdB(a);
+  }
+  function cdOutsidePair(q, bull) {
+    var a = cdPrev(q, 2), b = cdPrev(q, 1);
+    if (a === null || b === null || cdB(a) <= 0 || cdUp(a) === bull || cdUp(b) !== bull) return false;
+    var lo = cdLo(a), hi = cdHi(a);
+    return bull ? b.o <= lo && b.c >= hi && (b.o < lo || b.c > hi) : b.o >= hi && b.c <= lo && (b.o > hi || b.c < lo);
+  }
+  function cdMethods(q, bull) {
+    if (q.n < 5) return false;
+    var b1 = q.bs[q.n - 5], b5 = cdCur(q), last = q.bs[q.n - 2];
+    if (cdUp(b1) !== bull || cdB(b1) < q.avgBody) return false;
+    for (var i = q.n - 4; i < q.n - 1; i++) { var m = q.bs[i]; if (m.h > b1.h || m.l < b1.l || cdB(m) > 0.5 * cdB(b1)) return false; }
+    if (cdUp(b5) !== bull || cdB(b5) < q.avgBody * 0.5) return false;
+    if (bull ? b5.o <= last.c : b5.o >= last.c) return false;
+    return bull ? b5.c > b1.c : b5.c < b1.c;
+  }
+  function cdTasuki(q, bull) {
+    var b1 = cdPrev(q, 2), b2 = cdPrev(q, 1), b3 = cdCur(q);
+    if (b1 === null || b2 === null) return false;
+    if (cdUp(b1) !== bull || cdUp(b2) !== bull || cdUp(b3) === bull) return false;
+    if (!(bull ? cdGapUp(q, b1, b2) : cdGapDn(q, b1, b2))) return false;
+    var inside = cdLo(b2) < b3.o && b3.o < cdHi(b2);
+    var holds = bull ? cdHi(b1) < b3.c && b3.c < cdLo(b2) : cdHi(b2) < b3.c && b3.c < cdLo(b1);
+    return inside && holds;
+  }
+  // an inside bar, then a bar breaking out of it: 1 a break DOWN (the bullish trap), -1 a break up, 0 neither
+  function cdHikkake(q, back) {
+    var j = q.n - 1 - back;
+    if (j < 2) return 0;
+    var b1 = q.bs[j - 2], ins = q.bs[j - 1], brk = q.bs[j];
+    if (!(ins.h < b1.h && ins.l > b1.l)) return 0;
+    if (brk.h < ins.h && brk.l < ins.l) return 1;
+    if (brk.h > ins.h && brk.l > ins.l) return -1;
+    return 0;
+  }
+  function cdHikkakeConfirmed(q, bull) {
+    if (cdHikkake(q, 0)) return false;
+    var c = cdCur(q).c;
+    for (var back = 1; back <= 3; back++) {
+      var sig = cdHikkake(q, back);
+      if (!sig) continue;
+      var ins = q.bs[q.n - 2 - back];
+      if (bull && sig === 1 && c > ins.h) return true;
+      if (!bull && sig === -1 && c < ins.l) return true;
+    }
+    return false;
+  }
+  var CDL_DETECT = {
+    "rising-three-methods": function (q) { return cdMethods(q, true) && q.trend === "up"; },
+    "falling-three-methods": function (q) { return cdMethods(q, false) && q.trend === "down"; },
+    "abandoned-baby-bullish": function (q) { return cdAbandoned(q, true); },
+    "abandoned-baby-bearish": function (q) { return cdAbandoned(q, false); },
+    "morning-doji-star": function (q) { return cdStar(q, true, true) && !cdAbandoned(q, true); },
+    "evening-doji-star": function (q) { return cdStar(q, false, true) && !cdAbandoned(q, false); },
+    "morning-star": function (q) { return cdStar(q, true, false); },
+    "evening-star": function (q) { return cdStar(q, false, false); },
+    "three-black-crows": function (q) {
+      var b = cdThreeRun(q, false);
+      if (b === null || q.trend !== "up" || !cdAllLong(q, b)) return false;
+      for (var i = 0; i < 3; i++) if (b[i].c - b[i].l > 0.25 * cdR(b[i])) return false;
+      return !cdIdenticalCrows(q);
+    },
+    "three-white-soldiers": function (q) {
+      var b = cdThreeRun(q, true);
+      if (b === null || q.trend !== "down" || !cdAllLong(q, b)) return false;
+      var far = 0.6 * q.avgRange5;
+      for (var i = 0; i < 3; i++) if (b[i].h - b[i].c > 0.25 * cdR(b[i])) return false;
+      return !(cdB(b[1]) < cdB(b[0]) - far || cdB(b[2]) < cdB(b[1]) - far);
+    },
+    "identical-three-crows": cdIdenticalCrows,
+    "three-outside-up": function (q) { return cdOutsidePair(q, true) && cdUp(cdCur(q)) && cdCur(q).c > cdPrev(q, 1).c && q.trend === "down"; },
+    "three-outside-down": function (q) { return cdOutsidePair(q, false) && !cdUp(cdCur(q)) && cdCur(q).c < cdPrev(q, 1).c && q.trend === "up"; },
+    "three-inside-up": function (q) { return cdInsidePair(q, true) && cdUp(cdCur(q)) && cdCur(q).c > cdHi(cdPrev(q, 2)) && q.trend === "down"; },
+    "three-inside-down": function (q) { return cdInsidePair(q, false) && !cdUp(cdCur(q)) && cdCur(q).c < cdLo(cdPrev(q, 2)) && q.trend === "up"; },
+    "tri-star": function (q) {
+      var a = cdPrev(q, 2), b = cdPrev(q, 1), c = cdCur(q);
+      if (a === null || b === null || !cdDoji(a) || !cdDoji(b) || !cdDoji(c)) return false;
+      if (q.trend === "up") return cdGapUp(q, a, b) && cdGapDn(q, b, c);
+      if (q.trend === "down") return cdGapDn(q, a, b) && cdGapUp(q, b, c);
+      return false;
+    },
+    "two-crows": function (q) {
+      var b1 = cdPrev(q, 2), b2 = cdPrev(q, 1), b3 = cdCur(q);
+      if (b1 === null || b2 === null) return false;
+      return cdUp(b1) && cdB(b1) >= q.avgBody && !cdUp(b2) && !cdUp(b3) && cdGapUp(q, b1, b2) && cdLo(b2) <= b3.o && b3.o <= cdHi(b2)
+        && cdLo(b1) < b3.c && b3.c < cdHi(b1) && q.trend === "up";
+    },
+    "upside-tasuki-gap": function (q) { return cdTasuki(q, true) && q.trend === "up"; },
+    "downside-tasuki-gap": function (q) { return cdTasuki(q, false) && q.trend === "down"; },
+    "stick-sandwich": function (q) {
+      var b1 = cdPrev(q, 2), b2 = cdPrev(q, 1), b3 = cdCur(q);
+      if (b1 === null || b2 === null) return false;
+      return !cdUp(b1) && cdUp(b2) && !cdUp(b3) && cdEq(q, b3.c, b1.c) && q.trend === "down";
+    },
+    "advance-block": function (q) {
+      var b = cdThreeRun(q, true);
+      if (b === null || q.trend !== "up") return false;
+      var far = 0.6 * q.avgRange5;
+      var shrinking = cdB(b[1]) < cdB(b[0]) - far || cdB(b[2]) < cdB(b[1]) - far;
+      return (shrinking || b[2].h - b[2].c > 0.25 * cdR(b[2])) && !cdDeliberation(q);
+    },
+    "deliberation": cdDeliberation,
+    "hikkake-bull-confirmed": function (q) { return cdHikkakeConfirmed(q, true); },
+    "hikkake-bear-confirmed": function (q) { return cdHikkakeConfirmed(q, false); },
+    "hikkake-bull": function (q) { return cdHikkake(q, 0) === 1; },
+    "hikkake-bear": function (q) { return cdHikkake(q, 0) === -1; },
+    "kicking-bullish": function (q) { var p = cdPrev(q, 1); return p !== null && cdMaru(q, p, false) && cdMaru(q, cdCur(q), true) && cdCur(q).l > p.h; },
+    "kicking-bearish": function (q) { var p = cdPrev(q, 1); return p !== null && cdMaru(q, p, true) && cdMaru(q, cdCur(q), false) && cdCur(q).h < p.l; },
+    "bullish-engulfing": function (q) { return cdEngulf(q, true) && q.trend === "down"; },
+    "bearish-engulfing": function (q) { return cdEngulf(q, false) && q.trend === "up"; },
+    "last-engulfing-top": function (q) { return cdEngulf(q, true) && q.trend === "up"; },
+    "last-engulfing-bottom": function (q) { return cdEngulf(q, false) && q.trend === "down"; },
+    "dark-cloud-cover": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q), depth = cdDepth(q);
+      if (depth === null || !cdUp(p) || cdUp(cur) || !cdNontrivial(q, p) || !cdLong(q, p)) return false;
+      return q.trend === "up" && cur.o > p.h && depth > 0.5 && cur.c > p.o;
+    },
+    "piercing-line": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q), depth = cdDepth(q);
+      if (depth === null || cdUp(p) || !cdUp(cur) || !cdNontrivial(q, p) || !cdLong(q, p)) return false;
+      return q.trend === "down" && cur.o < p.l && depth > 0.5 && cur.c < p.o;
+    },
+    "harami-cross": cdHaramiCross,
+    "bullish-harami": function (q) { return cdHarami(q, true) && q.trend === "down" && !cdHaramiCross(q); },
+    "bearish-harami": function (q) { return cdHarami(q, false) && q.trend === "up" && !cdHaramiCross(q); },
+    "tweezer-top": function (q) { var p = cdPrev(q, 1), cur = cdCur(q); return p !== null && q.trend === "up" && cdEq(q, cur.h, p.h) && cdUp(p) && !cdUp(cur); },
+    "tweezer-bottom": function (q) { var p = cdPrev(q, 1), cur = cdCur(q); return p !== null && q.trend === "down" && cdEq(q, cur.l, p.l) && !cdUp(p) && cdUp(cur); },
+    "thrusting": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q), depth = cdDepth(q);
+      if (depth === null || cdUp(p) || !cdUp(cur) || !cdNontrivial(q, p) || !cdLong(q, p)) return false;
+      return q.trend === "down" && cur.o < p.l && depth >= 0.25 && depth <= 0.5;
+    },
+    "on-neck": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q);
+      if (p === null || cdUp(p) || !cdUp(cur) || !cdLong(q, p)) return false;
+      return q.trend === "down" && cur.o < p.l && cdEq(q, cur.c, p.l);
+    },
+    "matching-low": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q);
+      if (p === null || cdUp(p) || cdUp(cur)) return false;
+      return q.trend === "down" && cdEq(q, cur.c, p.c);
+    },
+    "homing-pigeon": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q);
+      if (p === null || cdUp(p) || cdUp(cur) || !cdNontrivial(q, p)) return false;
+      return q.trend === "down" && cdHi(cur) <= cdHi(p) && cdLo(cur) >= cdLo(p) && cdB(cur) < cdB(p) && cdLong(q, p) && cdB(cur) <= 0.5 * cdB(p);
+    },
+    "separating-lines": function (q) {
+      var p = cdPrev(q, 1), cur = cdCur(q);
+      if (p === null) return false;
+      var order = (q.trend === "up" && !cdUp(p) && cdUp(cur)) || (q.trend === "down" && cdUp(p) && !cdUp(cur));
+      return order && cdEq(q, cur.o, p.o) && cdB(cur) >= q.avgBody;
+    }
+  };
+  // the trend a pattern of 'k' bars is read in: the bar before it against a 10-bar EMA of the closes up to that bar
+  function cdTrend(st, n, k, atr) {
+    var first = n - k, anchor = first - 1;
+    if (anchor < 40) return "unknown";
+    var now = st.ema[anchor], back3 = st.ema[anchor - 3], b1 = st.bs[first], mid = (b1.o + b1.c) / 2.0, dead = 0.25 * atr;
+    if (mid > now + dead && now > back3) return "up";
+    if (mid < now - dead && now < back3) return "down";
+    return "neutral";
+  }
+  function cdPlain(x) {
+    if (x.longBody) return x.up ? "long-white" : "long-black";
+    if (x.shortBody) return x.up ? "short-white" : "short-black";
+    return x.up ? "white-candle" : "black-candle";
+  }
+  function cdShape(q, x) {
+    if (x.noise) return cdPlain(x);
+    if (x.bodyPct <= 0.01) {
+      if (x.upperPct <= 0.1 && x.lowerPct >= 0.6) return "dragonfly-doji";
+      if (x.lowerPct <= 0.1 && x.upperPct >= 0.6) return "gravestone-doji";
+    }
+    var bottom = q.trend === "down" && cdAtExtreme(q, 1, true) && cdMoveOk(q, 1, "down");
+    var top = q.trend === "up" && cdAtExtreme(q, 1, false) && cdMoveOk(q, 1, "up");
+    if (x.lowerPct >= 2 * x.bodyPct && x.upperPct <= 0.1) return bottom ? "hammer" : top ? "hanging-man" : "umbrella";
+    if (x.upperPct >= 2 * x.bodyPct && x.lowerPct <= 0.1) return bottom ? "inverted-hammer" : top ? "shooting-star" : "inverted-umbrella";
+    if (x.bodyPct <= 0.1) return x.upperPct >= 0.25 && x.lowerPct >= 0.25 ? "long-legged-doji" : "doji";
+    if (x.bodyPct >= 0.9 && x.longBody) return x.up ? "white-marubozu" : "black-marubozu";
+    if (x.longBody) {
+      if (x.up && x.lowerPct <= 0.02 && bottom) return "bullish-belt-hold";
+      if (!x.up && x.upperPct <= 0.02 && top) return "bearish-belt-hold";
+    }
+    if (x.bodyPct < 0.3) {
+      var longRange = !!x.avgRange && x.rng > 1.5 * x.avgRange;
+      return x.upperPct + x.lowerPct >= 3.0 * x.bodyPct && longRange ? "high-wave" : "spinning-top";
+    }
+    return cdPlain(x);
+  }
+  function cdMean(arr, from, to) { var s = 0; for (var i = from; i < to; i++) s += arr[i]; return to > from ? s / (to - from) : 0.0; }
+  // (2026-12-16) pattern: a reversal or a continuation completes here (every bar has a type: a plain or an indecision
+  // candle is not a pattern to mark; "label every pattern" drew "Black Candle" on every bar)
+  var CDL_NONE = { type: null, label: null, bias: null, kind: null, bars: null, trend: null, pattern: false, matches: [] };
+  function candles() {
+    var r = walk("__candles", __i, function () { return { bs: [], ema: [], tr: [], body: [], range: [] }; }, function (st, t) {
+      var o = __at("open", t), h = __at("high", t), l = __at("low", t), c = __at("close", t);
+      if (o === null || h === null || l === null || c === null) return null;
+      var b = { o: o, h: h, l: l, c: c }, n = st.bs.length + 1, prev = n > 1 ? st.bs[n - 2] : null;
+      st.bs.push(b);
+      st.ema.push(prev === null ? c : c * (2.0 / 11) + st.ema[n - 2] * (1 - 2.0 / 11));
+      if (prev !== null) st.tr.push(Math.max(h - l, Math.abs(h - prev.c), Math.abs(l - prev.c)));
+      st.body.push(Math.abs(c - o)); st.range.push(h - l);
+      var rng = h - l;
+      if (Math.min(o, c) < l || Math.max(o, c) > h || !(rng > 0)) return null;   // a bar that is not a candle still counts as history
+      var nt = st.tr.length, atr = nt ? cdMean(st.tr, Math.max(0, nt - 14), nt) : 0.0, hist = n - 1;
+      var body = Math.abs(c - o), tick = c >= 1 ? 0.01 : 0.0001;
+      var q = { bs: st.bs, n: n, atr: atr, tick: tick, trend: cdTrend(st, n, 1, atr),
+        avgBody: cdMean(st.body, Math.max(0, hist - 15), hist), avgRange5: cdMean(st.range, Math.max(0, hist - 5), hist) };
+      var x = { rng: rng, up: c >= o, bodyPct: body / rng, upperPct: (h - Math.max(o, c)) / rng, lowerPct: (Math.min(o, c) - l) / rng,
+        avgRange: cdMean(st.range, Math.max(0, hist - 20), hist), noise: rng < Math.max(4 * tick, 0.005 * c) };
+      x.longBody = !!q.avgBody && body > 1.5 * q.avgBody; x.shortBody = !!q.avgBody && body < 0.5 * q.avgBody;
+      var matched = [CDL_BY[cdShape(q, x)]], trends = { 1: q.trend };
+      for (var k = 0; k < CDL.length; k++) {
+        var p = CDL[k], span = p[2], detect = CDL_DETECT[p[0]];
+        if (!detect || n < span + 1) continue;
+        var flat = false;
+        for (var j = n - span; j < n; j++) if (st.range[j] <= 0) { flat = true; break; }
+        if (flat) continue;
+        if (trends[span] === undefined) trends[span] = cdTrend(st, n, span, atr);
+        q.trend = trends[span];
+        if (!detect(q)) continue;
+        // the pattern's own setting: the move before it (2 ATR over 10 bars), and a reversal at the 10-bar extreme
+        if (p[6] !== null) { if (!cdMoveOk(q, span, p[6])) continue; }
+        else if (p[0] === "harami-cross" || p[0] === "tri-star" || p[0] === "separating-lines") { if (!cdMoveOk(q, span, q.trend)) continue; }
+        if (p[4] === "reversal" && p[3] !== "neutral" && p[6] !== null && !cdAtExtreme(q, span, p[3] === "bullish")) continue;
+        matched.push(p);
+      }
+      matched.sort(function (a, b2) { return a[5] - b2[5] || (a[0] < b2[0] ? -1 : a[0] > b2[0] ? 1 : 0); });
+      var first = matched[0], label = first[1], keys = [];
+      if (matched.length > 1) label += " (" + matched[1][1] + ")" + (matched.length > 2 ? " +" + (matched.length - 2) : "");
+      for (var m = 0; m < matched.length; m++) keys.push(matched[m][0]);
+      if ((keys.indexOf("white-marubozu") >= 0 || keys.indexOf("black-marubozu") >= 0) && keys.indexOf("marubozu") < 0) keys.push("marubozu");
+      return { type: first[0], label: label, bias: first[3], kind: first[4], bars: first[2], trend: trends[first[2]],
+               pattern: first[4] === "reversal" || first[4] === "continuation", matches: keys };
+    });
+    if (!r) return copy(CDL_NONE);
+    var out = copy(r); out.matches = r.matches.slice();
+    return out;
+  }
   var TA = {
+    candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -1241,6 +2109,162 @@ var __lib = (function () {
     for (var k in TA) if (!(k in bar.ta)) Object.defineProperty(bar.ta, k, { value: TA[k], writable: true, configurable: true, enumerable: false });
   }
   return { add: add, names: function () { return Object.keys(TA); } };
+})();
+// ⭐⭐⭐ (2026-12-15, JS capability: backtests) bar.trade, ONE position tracked correctly by construction. A member's "how often
+// does this work" was hand-written bookkeeping, and the stop was tested on the close (set d strategy-D001). Here an entry fills at
+// this bar's close; on every LATER bar the stop and target are tested against that bar's own prices before compute runs: a gap
+// through either fills at the open, else a touch of the low (long stop) or high (long target) fills at the level; when one bar
+// touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
+var __trades = (function () {
+  var st = null;
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, skipped: 0, cost: 0 }; }
+  function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
+  // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
+  // both sides
+  function close(px, reason) {
+    var t = st.open; t.exit = px; t.exitBar = __i; t.reason = reason; t.pct = t.banked + t.left * pctOf(t, px) - st.cost * t.size;
+    t.left = 0; t.bars = __i - t.bar;
+    st.closed.push(t); st.last = t; st.open = null; st.eq *= 1 + t.pct / 100;
+  }
+  // the trailing stop after this bar: the best price since the entry, less the distance; it never loosens
+  function trailTo(t, best) {
+    var d = t.trail !== null ? t.trail : best * t.trailPct / 100, next = t.side === "long" ? best - d : best + d;
+    if (t.stop === null || (t.side === "long" ? next > t.stop : next < t.stop)) t.stop = next;
+  }
+  function step() {
+    st.last = null;
+    var t = st.open; if (!t || t.bar >= __i) return;
+    var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
+    var long = t.side === "long";
+    var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
+    if (stopGap) return close(o, "stop");
+    if (tgtGap) return close(o, "target");
+    if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) return close(t.stop, "stop");
+    if (t.target !== null && (long ? h >= t.target : l <= t.target)) return close(t.target, "target");
+    if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
+    if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
+  }
+  function amount(v, who) {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a number above 0");
+    return v;
+  }
+  function level(v, who) {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0) __refuse("script:object", who + " is a price above 0, or null");
+    return v;
+  }
+  function view(t) { if (!t) return null; var o = {}; for (var k in t) o[k] = t[k]; return o; }
+  // a share of a full position, as a percent: 100 when not given
+  var MAX_SIZE = 10;
+  function share(v, who) {
+    if (v === undefined || v === null) return 1;
+    if (typeof v !== "number" || !isFinite(v) || v <= 0 || v > 100 * MAX_SIZE) __refuse("script:object", who + " is a percent of a full position, above 0 and up to " + 100 * MAX_SIZE);
+    return v / 100;
+  }
+  var api = {
+    enter: function (side, opts) {
+      var who = "bar.trade.enter(" + JSON.stringify(side) + ")";
+      if (side !== "long" && side !== "short") __refuse("script:object", who + ": side is 'long' or 'short'");
+      if (st.open) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      var stop = level(o.stop, who + "'s stop"), target = level(o.target, who + "'s target"), px = c;
+      // (2026-12-16) the fill: this bar's close, or the price the script names when this bar traded there (the open of a gap day)
+      if (o.price !== undefined && o.price !== null) {
+        px = level(o.price, who + "'s price");
+        var hi = __at("high", __i), lo = __at("low", __i);
+        if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+      }
+      // (2026-12-16, K006) an entry with no room is not taken, and is counted: a stop at the day's low on a day that closed there
+      // used to refuse the whole script, and the chart drew nothing of ten years of other trades
+      if ((stop !== null && (side === "long" ? stop >= px : stop <= px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
+      if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
+      // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
+      var size = share(o.size, who + "'s size");
+      st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
+      if (trail !== null || trailPct !== null) trailTo(st.open, px);
+      return true;
+    },
+    // ⭐⭐ (2026-12-16, scaling in / pyramiding) add({ pct: 50 }): that share of a FULL position more, at this bar's close (or at
+    // 'price' when this bar traded there). The trade's entry becomes the average price of what is held, weighted by the money in
+    // each part, so its return is every part's; stop and target, when given, replace the trade's. Nothing is added past
+    // MAX_SIZE full positions, or with no room to the stop or target: such an add is not taken and is counted (skipped).
+    add: function (opts) {
+      var who = "bar.trade.add", t = st.open; if (!t) return false;
+      var c = __at("close", __i); if (c === null) return false;
+      var o = opts && typeof opts === "object" ? opts : {}, px = c;
+      var f = share(o.pct, who + "'s pct");
+      if (o.price !== undefined && o.price !== null) {
+        px = level(o.price, who + "'s price");
+        var hi = __at("high", __i), lo = __at("low", __i);
+        if (hi === null || lo === null || px > hi || px < lo) { st.skipped += 1; return false; }
+      }
+      var stop = o.stop !== undefined ? level(o.stop, who + "'s stop") : t.stop, target = o.target !== undefined ? level(o.target, who + "'s target") : t.target;
+      var long = t.side === "long";
+      if (t.left + f > MAX_SIZE + 1e-9 || (stop !== null && (long ? stop >= px : stop <= px)) || (target !== null && (long ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      t.entry = (t.left + f) / (t.left / t.entry + f / px);
+      t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
+      return true;
+    },
+    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
+    exit: function (opts) {
+      if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
+      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
+      var t = st.open;
+      if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; return true; }
+      close(c, "exit"); return true;
+    },
+    // a commission and a slippage, each a percent of the trade PER SIDE: both sides come off every trade closed from here on
+    costs: function (opts) {
+      var o = opts && typeof opts === "object" ? opts : {}, sum = 0, ks = ["commissionPct", "slippagePct"];
+      for (var q = 0; q < ks.length; q++) {
+        var x = o[ks[q]]; if (x === undefined || x === null) continue;
+        if (typeof x !== "number" || !isFinite(x) || x < 0) __refuse("script:object", "bar.trade.costs' " + ks[q] + " is a percent from 0");
+        sum += x;
+      }
+      st.cost = 2 * sum; return true;
+    },
+    // the closed trades, newest first: [{ side, entry, exit, bar, exitBar, bars, pct, reason }]
+    trades: function (n) {
+      n = n === undefined ? 20 : n;
+      if (typeof n !== "number" || !(n >= 1) || Math.floor(n) !== n) __refuse("script:object", "bar.trade.trades(n): n is a whole number from 1");
+      return st.closed.slice(-Math.min(n, 500)).reverse().map(view);
+    },
+    move: function (opts) {
+      if (!st.open) return false;
+      var o = opts && typeof opts === "object" ? opts : {};
+      if (o.stop !== undefined) st.open.stop = level(o.stop, "bar.trade.move's stop");
+      if (o.target !== undefined) st.open.target = level(o.target, "bar.trade.move's target");
+      return true;
+    },
+    stats: function () {
+      var n = st.closed.length, wins = 0, gain = 0, loss = 0, sum = 0, eq = 1, peak = 1, dd = 0, held = 0, best = null, worst = null;
+      for (var q = 0; q < n; q++) {
+        var x = st.closed[q].pct; sum += x; held += st.closed[q].bars;
+        if (best === null || x > best) best = x; if (worst === null || x < worst) worst = x;
+        if (x > 0) { wins += 1; gain += x; } else loss += -x;
+        eq *= 1 + x / 100; if (eq > peak) peak = eq; dd = Math.max(dd, 100 * (peak - eq) / peak);
+      }
+      return { trades: n, skipped: st.skipped, wins: wins, losses: n - wins, winRate: n ? 100 * wins / n : null, avgPct: n ? sum / n : null,
+               totalPct: n ? 100 * (eq - 1) : null, profitFactor: loss > 0 ? gain / loss : null, maxDrawdownPct: n ? dd : null,
+               avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
+               avgBars: n ? held / n : null,
+               // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
+               equity: api.equity };
+    }
+  };
+  Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
+  Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
+  Object.defineProperty(api, "equity", { get: function () {
+    var eq = st.eq, c = st.open ? __at("close", __i) : null;
+    if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
+    return 100 * eq;
+  }, enumerable: true });
+  return { reset: reset, step: step, api: api };
 })();
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
@@ -1308,13 +2332,14 @@ function __run(IN) {
   __sessionAt = __session;
   var __alerts = Object.create(null);
   var bar = {
+    trade: __trades.api,
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
     get volume() { return v[__i]; }, get time() { return t[__i]; },
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
-    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
+    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
     // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
     // bar's values (Pine's alert()). The alert lane fires once per closed bar that calls it, carrying the text.
     alert: function (message) {
@@ -1368,7 +2393,9 @@ function __run(IN) {
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
   __running = true;
+  __trades.reset();
   for (__i = 0; __i < n; __i++) {
+    __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
@@ -1377,6 +2404,74 @@ function __run(IN) {
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
+  // ⭐⭐ (2026-12-16, capability K027 / K028: "a cloud shifted ahead is cut off at the last bar") THE PART OF A LINE DRAWN AHEAD
+  // THAT FALLS PAST THE NEWEST BAR. An output shifted N bars later puts its newest N values where the chart has no bar yet,
+  // and a series holds no point there. They are drawn by the drawing layer, which places a bar index past the last bar
+  // (drawingBounds.json maxFutureBars): each line as a path, and a fill between two lines as closed shapes in its own
+  // colours. The columns are untouched (read here before a literal offset moves them). Where the host hands no bound, no
+  // drawing may sit ahead and none is made. Ids start 'ahead:'; one the script already uses is left to the script.
+  var __aheadMax = __caps && __caps.maxFutureBars > 0 ? __caps.maxFutureBars : 0;
+  function __aheadOf(key) {
+    var odA = __def.outputs[key]; if (!odA) return 0;
+    var offA = odA.offset, dA = 0;
+    if (typeof offA === "number") dA = offA;
+    else if (typeof offA === "string") { var negA = offA.charAt(0) === "-", ivA = inputs[negA ? offA.slice(1) : offA]; dA = typeof ivA === "number" ? (negA ? -ivA : ivA) : 0; }
+    return dA > 0 && Math.floor(dA) === dA ? Math.min(dA, __aheadMax, n - 1) : 0;
+  }
+  function __aheadPane(odP) { return odP.pane === undefined || odP.pane === "own" ? 1 : odP.pane === "price" ? 2 : 0; }
+  function __hex2(x) { var h = x.toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }
+  function __hex8(pk) { var tb = Math.floor(pk / 16777216) % 256; return "#" + __hex2(pk % 256) + __hex2(Math.floor(pk / 256) % 256) + __hex2(Math.floor(pk / 65536) % 256) + __hex2(255 - tb); }
+  function __fin(y) { return typeof y === "number" && isFinite(y); }
+  if (__aheadMax > 0 && n > 1) {
+    for (var ka = 0; ka < keys.length; ka++) {
+      var keyA = keys[ka], tA = typeOf[keyA], odL = __def.outputs[keyA] || {}, dL = __aheadOf(keyA), paneL = __aheadPane(odL);
+      if (tA !== "fill" && (dL < 1 || !paneL)) continue;
+      if (tA === "line" || tA === "step" || tA === "area") {
+        if (String(odL.style !== undefined ? odL.style : odL.lineStyle) === "circles") continue;
+        if (tA === "step" && dL > 249) dL = 249;
+        var colL = out[keyA], ptsL = [];
+        // from the value drawn ON the newest bar (computed dL bars ago) to the newest value, dL bars ahead
+        for (var jL = n - 1 - dL; jL <= n - 1; jL++) {
+          var yL = jL < 0 ? null : colL[jL];
+          if (!__fin(yL)) { ptsL = []; continue; }
+          if (tA === "step" && ptsL.length) ptsL.push({ x: jL + dL, y: ptsL[ptsL.length - 1].y });
+          ptsL.push({ x: jL + dL, y: yL });
+        }
+        if (ptsL.length >= 2 && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA)) {
+          var lsL = String(odL.style !== undefined ? odL.style : odL.lineStyle);
+          __objs.set("ahead:" + keyA, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL,
+            line_color: odL.color !== undefined && odL.barColor !== true ? __colour(odL.color, "outputs." + keyA + ".color") || undefined : undefined,
+            line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
+            force_overlay: paneL === 2 ? true : undefined }) });
+        }
+      } else if (tA === "fill") {
+        // the band rides its FIRST edge's shift (both edges and the colour: scriptDrawings.js, the chart's hosted fill)
+        var btw = odL.between || [], dF = __aheadOf(btw[0]);
+        var eA = out[keyA], eB = out[keyA + "__with"] || out[btw[1]], eC = out[keyA + "__color"];
+        if (dF < 1 || !eA || !eB || !eC) continue;
+        var runs = 0, sF = -1;
+        // one closed shape per run of bars painted alike; a bar's colour paints from it to the next bar, as the band's does
+        for (var jF = Math.max(0, n - 1 - dF); jF <= n - 1 && runs < 60; jF++) {
+          var okF = __fin(eA[jF]) && __fin(eB[jF]) && eC[jF] !== null && eC[jF] !== undefined;
+          if (okF && sF < 0) sF = jF;
+          var endsF = sF >= 0 && (!okF || jF === n - 1 || eC[jF + 1] !== eC[sF] || !__fin(eA[jF + 1]) || !__fin(eB[jF + 1]));
+          if (!endsF) continue;
+          // the run sF..jF, reaching the next bar's edges where that bar has them (so runs of two colours meet)
+          var toF = okF && jF < n - 1 && __fin(eA[jF + 1]) && __fin(eB[jF + 1]) ? jF + 1 : okF ? jF : jF - 1;
+          if (toF > sF && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA + ":" + runs)) {
+            var ptsF = [];
+            for (var uF = sF; uF <= toF; uF++) ptsF.push({ x: uF + dF, y: eA[uF] });
+            for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
+            __objs.set("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
+              closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
+              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
+            runs++;
+          }
+          sF = -1;
+        }
+      }
+    }
+  }
   // (2026-12-13, M3) a POSITIVE literal offset is the tree's x[N]: each of the output's columns moves N bars later
   for (var ko = 0; ko < keys.length; ko++) {
     var off = (__def.outputs[keys[ko]] || {}).offset;
@@ -1386,6 +2481,20 @@ function __run(IN) {
       var src0 = out[cname], moved = new Array(n);
       for (var q0 = 0; q0 < n; q0++) moved[q0] = q0 - off >= 0 ? src0[q0 - off] : null;
       out[cname] = moved;
+    }
+  }
+  // (2026-12-16, K027) A FILL RIDES ITS FIRST EDGE: where that line's column moved N bars later, the band's own edge and the
+  // colour computed with it move too (an Ichimoku cloud's green and red ran 25 bars out of step with its spans)
+  for (var kf = 0; kf < keys.length; kf++) {
+    if (typeOf[keys[kf]] !== "fill") continue;
+    var offF = (__def.outputs[(__def.outputs[keys[kf]].between || [])[0]] || {}).offset;
+    if (typeof offF !== "number" || offF <= 0) continue;
+    var parts = [keys[kf], keys[kf] + "__color"];
+    for (var pf = 0; pf < parts.length; pf++) {
+      var srcF = out[parts[pf]]; if (!srcF) continue;
+      var movedF = new Array(n);
+      for (var qf = 0; qf < n; qf++) movedF[qf] = qf - offF >= 0 ? srcF[qf - offF] : null;
+      out[parts[pf]] = movedF;
     }
   }
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
@@ -1479,6 +2588,9 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
+    // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
+    if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
+    if (od.format === "volume" || od.format === "percent") m3.format = od.format;
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (t3 === "arrow") {

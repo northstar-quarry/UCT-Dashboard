@@ -196,7 +196,9 @@ def drawing_topics() -> List[Dict[str, Any]]:
         {"id": "polylines", "feature": "a polyline (one drawing through many points)",
          "words": r"\bpolylines?\b",
          "formula": _cell(NO, "no polyline"),
-         "js": _cell(YES if h["polyline"] else LIMITED, "no polyline primitive: chained bar.line segments draw one"),
+         # (2026-12-16) the detail follows the answer: "no polyline primitive" was printed beside a yes
+         "js": (_cell(YES, "bar.polyline(id, [[x, y], ...], { color, fill, width, closed, curved })") if h["polyline"]
+                else _cell(LIMITED, "no polyline primitive: chained bar.line segments draw one")),
          "pine": _cell(YES if "obj:polyline" in adm else NO, "polyline.new is not admitted on this runtime")},
         # ⭐ (2026-12-11, flip study house_gallery-011: "a flat zero line can't be plotted") a fixed guide line
         {"id": "guide_lines", "feature": "a fixed guide line (zero, 70 and 30, a threshold)",

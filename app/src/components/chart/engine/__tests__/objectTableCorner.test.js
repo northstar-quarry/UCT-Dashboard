@@ -31,8 +31,16 @@ describe('the corner nobody chose', () => {
   })
   it('it moves only for a clear gain', () => {
     const few = [...Array.from({ length: 5 }, (_, i) => ({ x: 700 + i, top: 20, bottom: 40 })), ...Array.from({ length: 10 }, (_, i) => ({ x: 300 + i, top: 200, bottom: 210 }))]
-    expect(cornerFor({ size, area, marks: few, current: 'top_right' })).toBe('top_right')
+    // every corner hides a few old bars: top right a little more than bottom right, and it stays where it is
+    const at = (x, y, n) => Array.from({ length: n }, (_, i) => ({ x: x + i, top: y, bottom: y + 10 }))
+    const each = [...at(700, 20, 5), ...at(700, 350, 3), ...at(100, 350, 3), ...at(100, 20, 3), ...at(400, 200, 8)]
+    expect(cornerFor({ size, area, marks: each, current: 'top_right' })).toBe('top_right')
+    expect(cornerFor({ size, area, marks: each })).toBe('bottom_right')
+    // ⭐⭐ (2026-12-16, capability K016: a results table left over the newest candles' highs beside an empty corner) a table
+    // sitting on bars moves to a corner that hides NONE, however small the gain: it was placed before the view settled
+    expect(cornerFor({ size, area, marks: few, current: 'top_right' })).toBe('bottom_right')
     expect(cornerFor({ size, area, marks: few })).toBe('bottom_right')
+    expect(cornerFor({ size, area, marks: few, current: 'bottom_left' })).toBe('bottom_left')      // hiding nothing: it stays
     expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), current: 'top_right' })).toBe('bottom_right')
   })
   it('in a thin pane of its own it sits beside the indicator\'s name, over the oldest bars', () => {

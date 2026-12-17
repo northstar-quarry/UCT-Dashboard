@@ -122,7 +122,8 @@ import { economicMeta } from './economicSeries'
 import { fundamentalFormatOfInstance, fundamentalPriceFormat } from './fundamentalFormat'
 import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from './ohlcCapability'
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
-import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle } from './presentation'
+import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotHiddenByMember, plotColorOverride, plotLineWidthOverride,
+  plotLineStyleOverride } from './presentation'
 import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
@@ -139,7 +140,7 @@ import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighb
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
 import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
-import { drawnHidden, drawnSig, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
+import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { runtimeFormingIdsOf } from './runtimeKill'
@@ -1860,9 +1861,17 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         publishDrops(inst.instanceId, rstate,
           { why: rStop || rWhy ? { ...(rStop ? { [STOPPED_KEY]: rStop } : {}), ...(rWhy || {}) } : null, servedByRun: true })
         const rsig = `${labelSpacingOn(def, inst) ? 'spaced:' : ''}rt:${bars.length}:${bars.length ? bars[bars.length - 1].t : 0}:${(payload.stats || {}).nextId}:${theme.fg || ''}/${theme.bg || ''}${tablePanelOn(def, inst) ? ':panel' : ''}${tablePositionOf(def, inst) || ''}`
-          + markSig + tablesSig(inst) + drawnSig(inst)
+          + markSig + tablesSig(inst) + drawnSig(inst) + aheadSig(inst)
         noteTables(inst.instanceId, rstate)
-        const rset = attempt(() => rlayer.set(withObjectsStyled(withTablesPlaced(rstate, inst), inst), rsig, {
+        // (2026-12-16) a line's continuation past the newest bar is drawn as the member has its line on this chart
+        const aheadStyle = (key) => {
+          const plot = (def.plots || []).find((q) => q && q.key === key)
+          if (!plot) return null
+          // a fill rides a plot that is hidden by design (its band is what shows): only the member's own hide takes it off
+          const hidden = plotHiddenByMember(inst, plot) || (!plot.fill && plotHiddenAt(plot, def, inst.inputs))
+          return { hidden, color: plotColorOverride(inst, plot), width: plotLineWidthOverride(inst, plot), style: plotLineStyleOverride(inst, plot) }
+        }
+        const rset = attempt(() => rlayer.set(withObjectsStyled(withAheadStyled(withTablesPlaced(rstate, inst), inst, aheadStyle), inst), rsig, {
           liveIds: rIds,
           createdBars: rBars,
           lane: 'runtime',

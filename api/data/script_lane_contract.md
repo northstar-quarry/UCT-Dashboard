@@ -76,10 +76,14 @@ More output types, each drawn by the chart:
   A level the member can set is an input, and the `hline` names it: `price: 'ob'` with `inputs: { ob: { type: 'float', default: 70 } }`
   draws the line at that setting and moves it when the setting changes.
 - `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
-- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
+- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR; with `barColor: true` each dot takes its own colour, so squeeze dots on the zero line are `{ value: 0, color }` on every bar, never labels) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
+- A line on the price pane takes a colour the chart's own averages do not already use (they are drawn green, pink, blue and
+  orange): purple `#7e57c2`, cyan `#00bcd4`, yellow `#fdd835` or white `#d1d4dc`. A colour the member names is theirs, and
+  up / down colours keep their meaning.
+- How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
-- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back).
+- `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
   Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
@@ -105,7 +109,7 @@ indicator({
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     ob:   { type: 'hline', price: 70, color: '#787b86', style: 'dashed' },
     up:   { type: 'marker', label: 'RSI crossed up 30', position: 'below', shape: 'triangleUp', color: '#26a69a', pane: 'price' },
-    ema:  { type: 'line', label: 'EMA 50', color: '#ff9800', pane: 'price' },
+    ema:  { type: 'line', label: 'EMA 50', color: '#7e57c2', pane: 'price' },
   },
   compute(bar) {
     const r = bar.ta.rsi('close', 14)
@@ -127,7 +131,9 @@ draws, and never says a drawing is "on the price chart" when its pane is an own 
 Inside `compute`, draw objects with an **id you choose**. Calling again with the same id UPDATES that drawing (it is
 one drawing, on every bar and every run), so draw a moving level or a growing box by calling it each bar with the same
 id; a new id is a new drawing. `x` is always a **bar index** (`bar.index` is this bar's; `bar.index - 5` is five bars
-back), on or before the bar being computed: a drawing placed on a later bar is refused (no look-ahead). `y` is a price.
+back). It may also be AHEAD, up to {{MAX_FUTURE_BARS}} bars after the bar being computed, the empty space right of the last bar
+included: `bar.index + 10` is ten bars to the right (a projected line, a target, a volume profile drawn on the right of the
+chart, a box over the next session). Only the drawing is placed there; no bar is ever read ahead. `y` is a price.
 
 - `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip })`: a callout
   (`'down'`, the default, sits above the point and points down to it).
@@ -328,7 +334,7 @@ many sessions may `bar.remove` the oldest.
    chart's current symbol (a fund or an index has no earnings); build it and say in `reply` that on this symbol
    it draws nothing until it is opened on one that has the data.
 3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
-   drawing is placed only on that bar or earlier ones.
+   drawing placed ahead of the bar (above) is built only from that bar and earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
@@ -350,7 +356,8 @@ many sessions may `bar.remove` the oldest.
 19. A fixed guide line (zero, 70 and 30, a threshold setting) is an `hline` output: `zero: { type: 'hline', price: 0, color: '#787b86' }`. A guide at a level the script also declares as a setting names that input (`price: 'hi'`), never the same number again as a literal: a literal guide stays put when the member changes the setting. Never a `line` that returns a constant (`0 * close`, `bar.close * 0`, `bar.input.level` on every bar): that is a plotted series with a value in the legend on every bar.
 20. A divergence compares PRICE swings with the oscillator at the same bars: find the swings on price (a pivot high is the bar `r` back whose `high` is above the `l` bars before it and the `r` after it, read with `bar.past('high', k)`; a pivot low the same on `low`) and read the oscillator on those pivot bars (`bar.past('rsi', r)`). Swings found on the oscillator are another indicator; if you build that, say so in `reply`.
 21. `reply` names EVERY condition the script applies, including any you added that the member did not ask for (a gap that must also clear the prior high, a minimum price, a trend filter). A condition in the code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.
-22. WHAT A MEMBER WOULD TUNE IS A SETTING. Every length, threshold, multiplier, count and colour the build uses is in `inputs`, read as `bar.input.<key>` and labelled as a trader says it ('Up colour', 'Breakout lookback', 'Volume multiple'): a `color` input for each colour a state, a column, a background, a box or a label is drawn in, never a `'#hex'` literal in `compute`. One setting per thing: two averages, two timeframes' RSI or two thresholds each get their own. Only STRUCTURAL numbers stay literals and are never settings: 0, 1, 100 for a percent, the shift that puts an oscillator on 0-100, the bars in a week.
+22. WHAT A MEMBER WOULD TUNE IS A SETTING. Every length, threshold, multiplier, count and colour the build uses is in `inputs`, read as `bar.input.<key>` and labelled as a trader says it ('Up colour', 'Breakout lookback', 'Volume multiple'): a `color` input for each colour a state, a column, a background, a box or a label is drawn in, never a `'#hex'` literal in `compute`. One setting per thing: two averages, two timeframes' RSI or two thresholds each get their own. Only STRUCTURAL numbers stay literals and are never settings: 0, 1, 100 for a percent, the shift that puts an oscillator on 0-100, the bars in a week. A declared name or label never restates a setting's number ('Average', not '50-day SMA'): it reads wrong once the setting changes. Text the program writes (a table row, a label) builds the number from `bar.input`.
 23. BUILD FOR THE MEMBER'S OWN CHART. Never answer "open this on a daily chart" or return nothing on the chart they asked on: on a weekly or monthly chart the days inside each bar are `bar.intrabars('D', src)` ("how many of this week's days closed up" counts `bar.intrabars('D', 'close')` against the day before, the first day against the previous bar's last day), and a higher timeframe is `bar.tf`. A script that detects the chart's timeframe to draw nothing is a build that draws nothing.
 24. A MARK CONFIRMED LATER IS DRAWN WHERE IT HAPPENED. A pivot, swing or fractal is known `right` bars after its bar: return the mark on the confirming bar and declare the output `offset: -right` (or `offset: '-right'` when `right` is a setting), so the arrow sits on the pivot bar itself, not `right` bars later. Only when the member asks for the moment it is confirmed is it drawn on the confirming bar, and the reply says so.
 25. A HIGHER TIMEFRAME IS A SETTING TOO. A timeframe the build reads with `bar.tf` / `bar.tfTa` ("the weekly", "the upper timeframe") is a `choice` setting of codes, `htf: { type: 'choice', options: ['W', 'M'], default: 'W', label: 'Upper timeframe' }`, read as `bar.tf(bar.input.htf, 'close')`, with EVERY option listed in `timeframes`; never a code written into `compute`. A follow-up that changes the timeframe changes that setting's default, so every part reading it moves together.
+26. A RULE STATED BAR TO BAR IS TESTED PAIR BY PAIR. "Each weekly close within 1.5% of the prior weekly close", "three closes in a row each above the one before": compare every value with the ONE BEFORE IT, never the highest against the lowest of the run and never each against the first, so a run that drifts one way still counts. If you do build a rule other than the one the member stated, `reply` says how it differs.

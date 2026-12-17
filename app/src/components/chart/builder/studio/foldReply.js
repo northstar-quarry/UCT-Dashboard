@@ -11,6 +11,10 @@ export const WHOLE = 600
 const SHOWN = 520
 /** A limit, and what a mark means, may take it this far: past 700 characters a reply was marked dense. */
 const WITH_MEANING = 700
+/** ⭐⭐ (2026-12-16) What the member ASKED FOR may take the view this far. Capability and dev sets on 820478: in 9 of 60 replies a
+ *  part the member named (the BOS lines, the equity pane, the cover rule, the cross markers, the table) was described only under
+ *  "More about this", because the sentences before it had used the 700. A named part is the first thing its asker looks for. */
+const ASKED_ROOM = 900
 /** Folding away less than this is not worth a press. */
 const WORTH = 120
 
@@ -34,6 +38,26 @@ const DRAWN_SAYS = /^(?:An?|The|Each|Every|Green|Red|Blue|Orange|Grey|Gray|Yello
 const DRAWN_THING = /\b(?:lines?|markers?|arrows?|triangles?|diamonds?|dots?|circles?|labels?|tags?|boxes|box|zones?|bands?|clouds?|channels?|tables?|panes?|backgrounds?|shading|histograms?|columns?|bars?|candles?|levels?|alerts?|signals?|ribbons?|fills?)\b/i
 const DRAWN_VERB = /\b(?:draws?|drawn|plots?|plotted|marks?|marked|shades?|shaded|paints?|painted|colou?rs?|colou?red|highlights?|labels?|labelled|lists?|fires?|appears?|sits?|adds?|shows?|puts?|places?)\b/i
 const DRAWN = { test: (s) => DRAWN_SAYS.test(s) || (DRAWN_THING.test(s) && DRAWN_VERB.test(s)) }
+
+/** Words of an ask that name nothing a sentence could be about. */
+const ASK_NOISE = new Set(('the and for with from that this when then than each every into onto over under above below also only just '
+  + 'want need please make build create show draw plot add give put use using indicator chart script code can you could would like '
+  + 'its has have are was were will not but all any one two per out off how what which where who them they their there here').split(' '))
+const stem = (w) => (w.length < 4 ? w : /(?:s|x|ch|sh)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w)
+/** The things an ask names: its words of three letters or more (and its short capitals: HH, LL, RS), without the plural. */
+export function askedWords(ask) {
+  const out = new Set()
+  for (const w of String(ask || '').match(/[A-Za-z][A-Za-z0-9]+/g) || []) {
+    const low = w.toLowerCase()
+    if (ASK_NOISE.has(low) || (w.length < 3 && w !== w.toUpperCase())) continue
+    out.add(stem(low))
+  }
+  return out
+}
+const wordsIn = (s) => new Set((s.match(/[A-Za-z][A-Za-z0-9]+/g) || []).map((w) => stem(w.toLowerCase())))
+
+/** A sentence that only makes sense after the one before it: "Those settings ...", "It stops on that bar." */
+const LEANS_BACK = /^\s*(?:Those|These|That|This|They|Their|Both)\b|\b(?:that|those|these) (?:bars?|lines?|levels?|settings?|days?|zones?|prices?|swings?|points?|values?|sessions?)\b/
 
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
@@ -70,8 +94,9 @@ export function partsOf(whole) {
 
 /** @param {string} reply
  *  @param {number} [above]  characters of the same reply already shown above it (the card's one-line meaning)
+ *  @param {string} [ask]    the member's own words: a part they named is shown before a detail they did not ask about
  *  @returns {{text: string, more: string}} the reply as it stands open, and what is folded ("" when nothing is) */
-export function foldReply(reply, above = 0) {
+export function foldReply(reply, above = 0, ask = '') {
   const whole = String(reply || '').trim()
   if (whole.length + above <= WHOLE) return { text: whole, more: '' }
   // (a full stop inside a number is followed by no space, so "0.3" never ends a sentence)
@@ -81,9 +106,36 @@ export function foldReply(reply, above = 0) {
   let size = parts[0].length + above
   const take = (i) => { if (!keep.has(i)) { keep.add(i); size += parts[i].length } }
   parts.forEach((s, i) => { if (ALWAYS.test(s.trim())) take(i) })
+  const fixed = new Set(keep)
+  // ⭐⭐ (2026-12-16) WHAT WAS ASKED FOR COMES FIRST: while a named thing is in no shown sentence, the sentence that names the most of
+  // them is shown (the first, between equals), up to `ASKED_ROOM`
+  const open = askedWords(ask)
+  const said = parts.map(wordsIn)
+  const cover = (i) => said[i].forEach((w) => open.delete(w))
+  keep.forEach(cover)
+  for (;;) {
+    let best = -1
+    let gain = 0
+    parts.forEach((s, i) => {
+      if (keep.has(i) || size + s.length > ASKED_ROOM) return
+      let n = 0
+      said[i].forEach((w) => { if (open.has(w)) n += 1 })
+      if (n > gain) { gain = n; best = i }
+    })
+    if (best < 0) break
+    take(best)
+    cover(best)
+  }
   // what is drawn comes before what was assumed: a mark nobody explains is worse than a setting named one press later
   for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
     parts.forEach((s, i) => { if (!keep.has(i) && fits(s) && size + s.length <= room) take(i) })
+  }
+  // ⭐⭐ (2026-12-16, capability K010 "It stops on that bar." / K028 "Those settings ..." shown alone) A SENTENCE THAT LEANS ON THE ONE
+  // BEFORE IT IS NEVER SHOWN WITHOUT IT: the one before is shown too where there is room, else both stand under the fold
+  for (let i = parts.length - 1; i > 0; i -= 1) {
+    if (!keep.has(i) || keep.has(i - 1) || !LEANS_BACK.test(parts[i])) continue
+    if (size + parts[i - 1].length <= ASKED_ROOM) take(i - 1)
+    else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')
   const more = side(false)

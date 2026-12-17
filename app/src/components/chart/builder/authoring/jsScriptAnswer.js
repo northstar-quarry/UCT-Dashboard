@@ -18,7 +18,12 @@ import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
-const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
+// ⭐⭐ (2026-12-16, capability K025 / K028 / K032, dev J021: "the markers are tiny and easy to miss") A SIGNAL IS DRAWN TO BE SEEN.
+// At the chart's own size 1 an arrow is about 8 px at the default zoom, next to candles and four averages. A marker that
+// names no size and carries no text is drawn at 1.5; a size the script names (`size: 'small'`, 0.25 to 4) is drawn as named,
+// and a marker with text keeps the chart's own (its label would grow with it).
+export const MARKER_SIZE = 1.5
+const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' }, size: MARKER_SIZE })
 const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
   color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string' })
 const SESSION = /^\d{4}-\d{4}(?::[1-7]{1,7})?$/

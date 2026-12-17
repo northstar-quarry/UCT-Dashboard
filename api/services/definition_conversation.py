@@ -16551,6 +16551,15 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
                "handed_off")
 
 
+#: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
+JS_STEP_FLAGS = (
+    "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
+    "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
+    "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
+    "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
+)
+
+
 def routes_of(trace: Any) -> Optional[str]:
     """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
     try:
@@ -16561,6 +16570,10 @@ def routes_of(trace: Any) -> Optional[str]:
             skipped = (trace.get(lane) or {}).get("verify_skipped") if isinstance(trace.get(lane), Mapping) else None
             if skipped in door_self_verify.UNFINISHED:
                 out.append("check:unfinished")
+        # ⭐⭐ (2026-12-15, eval infrastructure) the JavaScript lane's own steps that fired this turn (a repair, a mend, a reply
+        # gate), by their CLOSED key names only: an eval reads which door step changed an answer, never what it held
+        js = trace.get("js") if isinstance(trace.get("js"), Mapping) else {}
+        out.extend(f"js:{k}" for k in JS_STEP_FLAGS if js.get(k))
         return ",".join(out) or None
     except Exception:                              # noqa: BLE001 -- a count never fails a turn
         return None

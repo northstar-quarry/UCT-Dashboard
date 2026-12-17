@@ -128,3 +128,27 @@ export function nameAtNumbers(name, inputs) {
     return typeof to === 'number' ? before + to : all
   })
 }
+
+/** ⭐⭐ (2026-12-16, graders on two rounds: "the name says '10-bar hold' and goes wrong when the setting is changed") A
+ *  JAVASCRIPT INDICATOR'S NAME FOLLOWS ITS SETTINGS. `name` with each number that is a declared numeric setting's DEFAULT
+ *  written as this instance's value ("Breakout 20" at a lookback of 55 is "Breakout 55"). Unchanged where the instance
+ *  changed nothing, where two settings share that default and now differ (which one the name means cannot be told), and
+ *  for every definition that is not a script. Never throws. */
+export function nameAtSettings(name, def, inputs) {
+  if (typeof name !== 'string' || !def || !def.compute || def.compute.kind !== 'script' || !isObj(inputs)) return name
+  const moved = new Map()
+  for (const i of Array.isArray(def.inputs) ? def.inputs : []) {
+    if (!i || typeof i.key !== 'string' || typeof i.default !== 'number' || !Number.isFinite(i.default)) continue
+    const now = Object.prototype.hasOwnProperty.call(inputs, i.key) ? inputs[i.key] : i.default
+    const to = typeof now === 'number' && Number.isFinite(now) ? now : i.default
+    if (moved.has(i.default) && moved.get(i.default) !== to) moved.set(i.default, null)
+    else if (!moved.has(i.default)) moved.set(i.default, to)
+  }
+  let changed = false
+  for (const [from, to] of moved) if (to !== null && to !== from) changed = true
+  if (!changed) return name
+  return name.replace(/(^|[^\d.])(\d+(?:\.\d+)?)(?![\d.]*\d)/g, (all, before, n) => {
+    const to = moved.get(Number(n))
+    return typeof to === 'number' && to !== Number(n) ? before + to : all
+  })
+}
