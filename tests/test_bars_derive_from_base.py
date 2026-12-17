@@ -441,7 +441,7 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
         t = bars_fetch.derive_tally()
         return dict(sel), t["ms"], wall, sum(t["written"].values())
     big = measured(lambda: sq.put_bars("BIG", "5", [{**b, "v": b["v"] + 1} for b in rows]))
-    one = measured(lambda: sq.put_bars("BIG", "5", [{**rows[-40], "v": 1}]))
+    one = measured(lambda: sq.put_bars("BIG", "5", [{**rows[-40], "v": 5000}]))   # more shares: never `base_short`
     assert_the_rule("BIG")
     msg = (f"[derive-cost] {len(rows):,}-row 5m write: planner {big[0]['plan']} SELECTs, its writes "
            f"{big[0]['hook']} more for {big[3]:,} derived rows, hook {big[1]:.0f} ms (the whole write {big[2]:.0f} ms); "
