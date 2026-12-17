@@ -49,6 +49,7 @@ describe('historyFeed', () => {
     for (const k of ['o', 'h', 'l', 'c']) expect(got.bars.map((b) => b[k])).toEqual(W5.adjusted[k].slice(i - 10, i + 1).map(serverPrice))
     expect(got.bars.map((b) => b.v)).toEqual(W5.adjusted.v.slice(i - 10, i + 1).map(serverVolume))
     expect(W5.adjusted.v.slice(i - 10, i + 1).some((x) => !Number.isInteger(x))).toBe(true)   // (a raw row would fail)
+    expect(e.pieceAsks()).toEqual(['2026Q3.ubh', '2026Q4.ubh'])   // the piece holding the seam, and the one before
   })
 
   it('every lake row enters the store at the server grain: prices past 4 decimals and fractional volumes never do', async () => {
@@ -61,7 +62,6 @@ describe('historyFeed', () => {
     // the reference's own adjusted columns are past the grain (split-adjusted on the device: raw / f): a raw row fails
     expect(W5.adjusted.o.filter((x) => serverPrice(x) !== x).length).toBeGreaterThan(10)
     expect(got.bars.every((b) => ['o', 'h', 'l', 'c'].every((k) => serverPrice(b[k]) === b[k]) && Number.isInteger(b.v))).toBe(true)
-    expect(e.pieceAsks()).toEqual(['2026Q3.ubh', '2026Q4.ubh'])   // the piece holding the seam, and the one before
   })
 
   it('a piece that reaches the time counts as half, so a short count asks one more piece', async () => {
