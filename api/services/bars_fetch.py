@@ -1743,7 +1743,6 @@ DERIVE_VOL_TOL_PER_MIN = 1
 
 def _base_short(tf: str, made: dict, r) -> bool:
     """The rebuilt bar `made` would LOSE prints the stored row `r` (ts, o, h, l, c, v) holds (block above)."""
-    return False  # MUTANT 3
     try:
         if int(float(made.get("v") or 0)) < int(float(r[5] or 0)) - DERIVE_VOL_TOL_PER_MIN * int(tf):
             return True
