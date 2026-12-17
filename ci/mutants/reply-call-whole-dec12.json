@@ -24,8 +24,8 @@
    "id": "RW-3",
    "mutant": "the call never says its answer was capped",
    "file": "api/services/script_reply.py",
-   "from": "capped_call.is_cut(msg))",
-   "to": "False)",
+   "from": "        cut_off = capped_call.is_cut(msg)\n",
+   "to": "        cut_off = False\n",
    "rail": "python -m pytest tests/test_door_empty_reply.py -q -p no:cacheprovider -k \"stopped_at_the_token_cap\"",
    "expectRed": "test_THE_FINDING_a_reply_stopped_at_the_token_cap_ends_on_a_whole_sentence"
   },

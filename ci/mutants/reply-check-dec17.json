@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The reply check (2026-12-17): the writer's reply is checked against the code it ships with by one reply-only call; anything but a usable tagged answer leaves the reply as written; candles are said coloured only over a barcolor output.",
+ "mutants": [
+  {
+   "id": "RC-1",
+   "mutant": "the kill switch is ignored",
+   "file": "api/services/script_reply.py",
+   "from": "    if not reply_check_on() or not code.strip() or not draft:\n",
+   "to": "    if not code.strip() or not draft:\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"kill_switch\"",
+   "expectRed": "test_the_kill_switch"
+  },
+  {
+   "id": "RC-2",
+   "mutant": "an answer without the tags is said, working notes and all",
+   "file": "api/services/script_reply.py",
+   "from": "            text, cut_off = (inside.group(1) if inside else \"\"), False\n",
+   "to": "            text, cut_off = (inside.group(1) if inside else text), False\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"not_a_usable_reply\"",
+   "expectRed": "test_an_answer_that_is_not_a_usable_reply_leaves_the_draft"
+  },
+  {
+   "id": "RC-3",
+   "mutant": "a checked reply with code styling is said",
+   "file": "api/services/script_reply.py",
+   "from": "    if len(got[\"reply\"]) < CHECK_MIN_CHARS or \"`\" in got[\"reply\"]:\n",
+   "to": "    if len(got[\"reply\"]) < CHECK_MIN_CHARS:\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"not_a_usable_reply\"",
+   "expectRed": "test_an_answer_that_is_not_a_usable_reply_leaves_the_draft"
+  },
+  {
+   "id": "RC-4",
+   "mutant": "the check never sees the code before the turn",
+   "file": "api/services/script_reply.py",
+   "from": "    if before:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"sends_the_ask\"",
+   "expectRed": "test_the_check_sends_the_ask_the_code_and_the_draft_and_says_what_is_inside_the_tags"
+  },
+  {
+   "id": "RC-5",
+   "mutant": "the check runs with no room left in the turn",
+   "file": "api/services/script_reply.py",
+   "from": "        if not call_fits(last_call_s):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"no_room_or_a_spend_cap\"",
+   "expectRed": "test_no_room_or_a_spend_cap_makes_no_call"
+  },
+  {
+   "id": "RC-6",
+   "mutant": "a marker that colours itself lets the reply say candles are coloured",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if (painted and \"barcolor\" not in types and \"barcolor\" not in source and not sentence.rstrip().endswith(\"?\")\n",
+   "to": "        if (False and painted and \"barcolor\" not in types and \"barcolor\" not in source and not sentence.rstrip().endswith(\"?\")\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"candles_are_coloured_over\"",
+   "expectRed": "test_a_reply_that_says_candles_are_coloured_over_a_marker_that_colours_itself_is_a_problem"
+  },
+  {
+   "id": "RC-7",
+   "mutant": "a program that does paint candles is still judged",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if (painted and \"barcolor\" not in types and \"barcolor\" not in source and not sentence.rstrip().endswith(\"?\")\n",
+   "to": "        if (painted and not sentence.rstrip().endswith(\"?\")\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"candles_are_coloured_over\"",
+   "expectRed": "test_a_reply_that_says_candles_are_coloured_over_a_marker_that_colours_itself_is_a_problem"
+  },
+  {
+   "id": "RC-8",
+   "mutant": "an empty check answer blanks the writer's reply",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                reply = got[\"reply\"] or reply\n",
+   "to": "                reply = got[\"reply\"]\n",
+   "rail": "python -m pytest tests/test_door_reply_check.py -q -p no:cacheprovider -k \"js_lane_checks\"",
+   "expectRed": "test_the_js_lane_checks_a_written_reply_and_keeps_it_when_the_check_says_nothing"
+  }
+ ]
+}
