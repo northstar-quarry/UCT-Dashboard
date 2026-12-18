@@ -137,6 +137,9 @@ export function createRegistry({
   const _notifyDisplay = (key) => { for (const fn of [...acquireFns]) { try { fn(key) } catch { /* a listener never breaks a pin */ } } }
   let clock = 0
   let totalBars = 0
+  // ⚡ (2026-12-18, the flip's proof asked once a press: chart/useDoubleBuffer `rev`) THE REGISTRY'S REVISION: moves on every
+  // change of what it holds (an entry made, a snapshot set, an entry evicted). Equal revisions = the same bars for every key.
+  let rev = 0
   /** The keys this registry evicted (a re-created entry's life gets a page-unique generation), oldest first. */
   const evictedKeys = new Set()
   /** This registry's own eviction listeners (its network aborts the dropped key's request in flight). */
@@ -181,6 +184,7 @@ export function createRegistry({
       const state = evictedKeys.has(key) ? Object.freeze({ ...fresh, gen: _lifeGen() }) : fresh
       e = { state, base: state, refs: 0, subs: new Set(), used: ++clock }
       entries.set(key, e)
+      rev++
     }
     return e
   }
@@ -194,6 +198,7 @@ export function createRegistry({
 
   function _set(key, e, next) {
     if (next === e.state) return false
+    rev++
     const devOnly = isDevOnlyChange(e.state, next)
     totalBars += next.depth - e.state.depth
     e.state = next
@@ -254,6 +259,7 @@ export function createRegistry({
         gone.add(it.key)
         totalBars -= it.e.state.depth
         entries.delete(it.key)
+        rev++
         evictedKeys.delete(it.key); evictedKeys.add(it.key)
         if (evictedKeys.size > EVICTED_KEYS_KEPT) evictedKeys.delete(evictedKeys.values().next().value)
         for (const cb of [...evictSubs]) { try { cb(it.key) } catch { /* a listener's failure never blocks the rest */ } }
@@ -278,6 +284,8 @@ export function createRegistry({
     getBaseSnapshot(key) { const e = _entry(key); e.used = ++clock; return e.base },
     /** Snapshot if held, else null — never creates, never touches LRU. */
     peek(key) { return entries.get(key)?.state ?? null },
+    /** The registry's revision (see `rev` above): read-only, a number that moves on every change of what it holds. */
+    rev() { return rev },
     has(key) { return entries.has(key) },
     /** Pin an entry (refcount +1). */
     acquire(key, { display = false } = {}) {

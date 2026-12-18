@@ -163,9 +163,11 @@ test('(red first) a hidden layer pane: a switch reads no layout in the commit or
     expect(switched, 'a hidden pane read layout for its header in a commit or a frame').toBe(0)
     // (2026-12-01) owed to the post-paint batch (useRowLadder OWED_FIT_QUIET_MS), no longer to an idle callback
     expect(owedFitsPending(), 'NON-VACUITY: the fit is owed').toBeGreaterThan(0)
-    // the show: the owed fit runs before the paint
+    // the show: the owed fit runs before the paint, in the show's next frame (2026-12-18: never in the show's own task)
     READS.n = 0; READS.on = true
     await act(async () => { vis.set('visible'); await Promise.resolve() })
+    expect(READS.n, 'the show read layout in its own task').toBe(0)
+    act(() => { frames.splice(0).forEach((cb) => cb(0)) })
     READS.on = false
     expect(READS.n, 'the show did not fit the pane it showed').toBeGreaterThan(0)
   } finally { raf.mockRestore(); window.requestIdleCallback = savedIdle }

@@ -48,7 +48,7 @@
 // board's panes re-target and re-render while nobody sees them, and each of their header fits forced a layout of the whole
 // board, in the very frames and commits the member's presses wait for. With `hiddenNow` (the pane's layer is not shown),
 // every read the fit owes is taken in idle time instead (one pending per pane); a pane shown before that takes it on the
-// show, in a microtask of the flip's task: before the paint, so a shown header is never painted unfitted.
+// show, in the frame after it (2026-12-18: its callbacks, never the flip's own task): before the paint, so a shown header is never painted unfitted.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
@@ -259,7 +259,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     inFrameRef.current = true
     try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false }
   }
-  // (hidden layer) the owed fit: read and step now (idle time, or the show's microtask); its steps' own reads run in the
+  // (hidden layer) the owed fit: read and step now (idle time, or the show's frame); its steps' own reads run in the
   // renders flushSync commits inside it, as a frame's do
   const runOwed = () => {
     cancelIdle()
@@ -279,13 +279,27 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     _scheduleOwed(jobRef.current, aimed)
   }
   const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
-  // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)
+  // the show: an owed fit runs before the paint
+  // ⚡ (2026-12-18, the slow-PC rig's flips: `isClipped`'s forced layout 5.8 ms of a 62 ms flip, 7.7 on clicks) IN THE SHOW'S
+  // FRAME, NOT IN ITS TASK. It ran in a microtask of the flip's task: a forced style and layout of the board in the middle of
+  // the press's commit, which the rest of that task (later layout effects, the focus move, the charts' own writes) dirtied
+  // again for the frame. In the next animation frame's callbacks every write of the press is in, so the read is the layout
+  // that frame computes anyway, taken once (the reason a visible pane's switch reads there: `deferMeasure`), and a row that
+  // clips still takes its steps there synchronously (flushSync), before the paint. One frame request per pane at a time.
+  const showRafRef = useRef(null)
   useEffect(() => {
     if (typeof subscribeVisibility !== 'function') return undefined
-    return subscribeVisibility(() => {
+    const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
+    const off = subscribeVisibility(() => {
       if (!owedRef.current || isHidden()) return
-      queueMicrotask(() => { if (owedRef.current && !isHidden()) runOwed() })
+      if (typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
+      if (showRafRef.current != null) return
+      showRafRef.current = requestAnimationFrame(() => { showRafRef.current = null; runIfOwed() })
     })
+    return () => {
+      if (typeof off === 'function') off()
+      if (showRafRef.current != null) { cancelAnimationFrame(showRafRef.current); showRafRef.current = null }
+    }
   }, [subscribeVisibility])   // eslint-disable-line react-hooks/exhaustive-deps
   const startFrom = () => {
     provedRef.current = true

@@ -2,9 +2,11 @@
 // spent 3.9 s in FORCED style/layout, the React scheduler 7.4 s more) A PANE ON A HIDDEN LAYER READS NO LAYOUT IN A FRAME
 // OR A COMMIT. The double buffer's hidden panes (two per chart on a desktop) and a kept board's panes re-target and
 // re-render while nobody sees them; each of their header fits forced a layout of the whole board. Hidden, the fit is taken
-// in idle time; a pane shown before that runs it on the show, before the paint (a microtask of the flip's task).
+// in idle time; a pane shown before that runs it on the show, before the paint (in the show's next frame, 2026-12-18).
 //   H1 (red first) hidden: a switch requests no frame and reads nothing in its commit; idle time reads and steps the fit
-//   H2 shown while the fit is still owed: it runs on the show (a microtask), not later
+//   H2 shown while the fit is still owed: it runs in the show's next frame, before its paint, not later
+//   H2b (2026-12-18, red first) ...and NOT in the show's own task: no read in that task or its microtasks
+//   H2c a pane hidden again before that frame reads nothing in it; an unmount cancels the frame request
 //   H3 CONTROL visible: the switch reads in the frame, exactly as before
 //   H4 a pane MOUNTED hidden: its first measure waits for idle time too
 //   O3 (2026-12-17) a pane on the layer a decided typed name aims reads its owed fit right after the next frame, no quiet wait
@@ -64,7 +66,7 @@ describe('useRowLadder on a hidden layer', () => {
     expect(result.current).toBe(4)
     expect(reads).toBeGreaterThan(0)
   })
-  it('H2 shown while the fit is owed: it runs on the show, in a microtask of that task', async () => {
+  it('H2 shown while the fit is owed: it runs in the show\'s next frame, before its paint', async () => {
     const { result, rerender } = mount(2)
     hidden = true
     need = 5
@@ -73,10 +75,46 @@ describe('useRowLadder on a hidden layer', () => {
     reads = 0
     expect(owedFitStats().onShow).toBe(0)
     await act(async () => { show(); await Promise.resolve() })
-    expect(result.current, 'the pane shown before idle time was not fitted on the show').toBe(5)
+    expect(frames.length, 'the show asked for its frame').toBeGreaterThan(0)
+    act(() => { runFrame() })
+    expect(result.current, 'the pane shown before idle time was not fitted in the show\'s frame').toBe(5)
     expect(reads).toBeGreaterThan(0)
     // (2026-12-13, the rig's diagnostics) counted: a fit the show paid for
     expect(owedFitStats().onShow).toBe(1)
+  })
+  it('H2b (2026-12-18, red first) the show\'s own task and its microtasks read no layout: the frame does', async () => {
+    const { result, rerender } = mount(2)
+    hidden = true
+    need = 5
+    rerender({ width: 800, content: 'GOOGL' })
+    reads = 0
+    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(reads, 'a forced layout in the flip\'s own task').toBe(0)
+    expect(result.current).toBe(2)
+    expect(owedFitStats().onShow).toBe(0)
+    // CONTROL: the frame takes it (the read is owed, not dropped)
+    act(() => { runFrame() })
+    expect(reads).toBeGreaterThan(0)
+    expect(result.current).toBe(5)
+  })
+  it('H2c a pane hidden again before the show\'s frame reads nothing in it; an unmount cancels the frame', async () => {
+    const { result, rerender, unmount } = mount(2)
+    hidden = true
+    need = 5
+    rerender({ width: 800, content: 'GOOGL' })
+    reads = 0
+    await act(async () => { show(); await Promise.resolve() })
+    hidden = true
+    act(() => { runFrame() })
+    expect(reads).toBe(0)
+    expect(result.current).toBe(2)
+    // shown again: one frame asked, then the pane goes before it runs
+    hidden = true
+    const before = frames.length
+    await act(async () => { show(); await Promise.resolve() })
+    expect(frames.length, 'the show asked for its frame').toBe(before + 1)
+    unmount()
+    expect(frames.length, 'the unmounted pane left its frame request').toBe(before)
   })
   it('H3 CONTROL visible: the switch reads in the next frame, as before', () => {
     const { result, rerender } = mount(2)
