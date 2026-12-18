@@ -581,6 +581,13 @@
   bottom: calc(-1 * var(--row-hit-pad, 0px));
   z-index: -1;
 }
+/* (2026-12-17) the name of ONE value on a row that prints several (a script's outputs): muted, lighter than the value
+   it names, so the row still reads name-then-numbers. */
+.chipValName {
+  color: var(--legend-ink-muted, var(--text-muted));
+  font-weight: 400;
+  white-space: nowrap;
+}
 /* ⭐ ONE ROW PER NAME — the `+N` after a row's last printed value: how many more of the
    indicator's plots have a value on this bar. Muted, so it never reads as a value. */
 .chipValsOver {

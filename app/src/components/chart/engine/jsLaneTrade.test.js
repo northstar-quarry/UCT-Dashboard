@@ -333,3 +333,43 @@ describe('bar.trade: scaling in (size and add)', () => {
     expect(code(`t.enter('long', { size: 'half' })`)).toBe('script:object')
   })
 })
+
+// (2026-12-17, K001) An exit the script makes AT THIS BAR'S OPEN is ahead of a stop or target the bar reached later: the open
+// is the bar's first price. The engine tests the levels before compute runs, so it takes that close back.
+describe('bar.trade: an exit at the open comes before a level the same bar reaches later', () => {
+  // bar: [open, high, low, close]; enter long 100 at bar 0's close, stop 95
+  const mk = (rows) => rows.map(([o, h, l, c], i) => ({ t: 1700000000 + i * 86400, o, h, l, c, v: 1000 }))
+  const src = (exit) => `indicator({ pane: 'own', outputs: { pct: { type: 'value' }, why: { type: 'value' }, n: { type: 'value' }, ok: { type: 'value' } },
+    compute(bar) {
+      const t = bar.trade
+      if (bar.index === 0) t.enter('long', { stop: 95, target: 120 })
+      let ok = null
+      if (bar.index === 2) ok = (${exit}) ? 1 : 0
+      const last = t.last
+      return { pct: last ? last.pct : null, why: last ? ['stop', 'target', 'exit'].indexOf(last.reason) : null, n: t.stats().trades, ok } } })`
+  const run = (rows, exit) => runScript(Q, src(exit), { bars: mk(rows) })
+  const INSIDE = [[100, 101, 99, 100], [100, 102, 99, 101], [102, 103, 94, 96], [96, 97, 95.5, 96]]   // bar 2 opens 102, trades to 94
+  it('⭐ THE CASE: sold at the open, 102 (+2%), not at the 95 stop the bar reached afterwards', () => {
+    const r = run(INSIDE, 't.exit({ price: bar.open })')
+    expect(col(r, 'pct')[2]).toBe(2); expect(col(r, 'why')[2]).toBe(2); expect(col(r, 'ok')[2]).toBe(1)
+    expect(col(r, 'n')[3]).toBe(1)
+  })
+  it('⛔ CONTROL: with no exit the stop takes it, -5%; and an exit at the close is too late for a stopped trade', () => {
+    const a = run(INSIDE, 'false')
+    expect(col(a, 'pct')[2]).toBe(-5); expect(col(a, 'why')[2]).toBe(0)
+    const b = run(INSIDE, 't.exit()')
+    expect(col(b, 'pct')[2]).toBe(-5); expect(col(b, 'ok')[2]).toBe(0)
+  })
+  it('⛔ a bar that OPENED through the stop was out at that open already: the exit changes nothing', () => {
+    const r = run([[100, 101, 99, 100], [100, 102, 99, 101], [94, 96, 93, 95], [95, 96, 94, 95]], 't.exit({ price: bar.open })')
+    expect(col(r, 'pct')[2]).toBe(-6); expect(col(r, 'why')[2]).toBe(0); expect(col(r, 'ok')[2]).toBe(0)
+  })
+  it('half sold at the open, the rest still leaves at the stop the bar reached: +1% and -2.5%', () => {
+    const r = run(INSIDE, 't.exit({ price: bar.open, pct: 50 })')
+    expect(col(r, 'pct')[2]).toBe(-1.5); expect(col(r, 'why')[2]).toBe(0); expect(col(r, 'n')[3]).toBe(1)
+  })
+  it('the same for a target reached inside the bar', () => {
+    const r = run([[100, 101, 99, 100], [100, 102, 99, 101], [102, 121, 101, 118], [118, 119, 117, 118]], 't.exit({ price: bar.open })')
+    expect(col(r, 'pct')[2]).toBe(2); expect(col(r, 'why')[2]).toBe(2)
+  })
+})
