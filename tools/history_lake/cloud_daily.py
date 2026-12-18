@@ -295,7 +295,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
     plan = daily.days_to_fold(sizes, ledger["days"], spike=spike)
     days = sorted(set(daily.plan_days(plan)) | (set(unproven) & set(sizes)))
     log(f"plan: new={plan['new']} holes={plan['holes']} changed={plan['changed']} session={plan['session']} "
-        f"repaired={plan['repaired']} unproven={unproven}")
+        f"repaired={plan['repaired']} volume={plan['volume']} unproven={unproven}")
     if not days:
         code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
         log(f"[lake-cloud] nothing to fold; {msg}")

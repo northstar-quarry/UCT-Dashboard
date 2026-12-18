@@ -50,9 +50,10 @@ if __package__ in (None, ""):  # script mode (the scheduled task runs this file 
     sys.path.insert(0, str(HERE))
     import bucketing  # type: ignore[no-redef]
     import lake_state  # type: ignore[no-redef]
+    import server_volume  # type: ignore[no-redef]
     import spike_repairs  # type: ignore[no-redef]
 else:
-    from . import bucketing, lake_state, spike_repairs
+    from . import bucketing, lake_state, server_volume, spike_repairs
 HEAVY_LOCK = Path(r"C:\Users\Patrick\uct-clips\tools\heavy_lock.py")
 SERIES_PERIOD = {"1": "month", "5": "quarter", "15": "year", "30": "year", "60": "year", "60e": "year"}
 BACKUP_KEEP_DAYS = 7
@@ -108,10 +109,13 @@ def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, aske
       repaired (2026-12-18) `spike` ({day: digest} of bars-api's spike-repair objects, spike_repairs.fetch; None:
                not read this run, no day for this reason): a held day whose ledger names another repair digest
                than bars-api's object now has (repaired since it was folded, again, or undone), whatever its age.
-               build.py --spike-repairs folds it again and records the digest."""
+               build.py --spike-repairs folds it again and records the digest;
+      volume   (2026-12-18) a held day folded under another 30 / 60 / 60e volume rule than server_volume.RULE (or
+               before the rule was recorded), from server_volume.CHECK_FROM on: build.py folds it again."""
     held = {d: (v or {}) for d, v in (ledger or {}).items()}
     if not held:
-        return {"new": sorted(sizes), "holes": [], "changed": [], "session": [], "asked": [], "repaired": []}
+        return {"new": sorted(sizes), "holes": [], "changed": [], "session": [], "asked": [], "repaired": [],
+                "volume": []}
     first, last = min(held), max(held)
     recent = set(sorted(held)[-revisit:]) if revisit > 0 else set()
     changed = sorted(d for d in sizes if d in recent and held[d].get("size") is not None
@@ -125,6 +129,8 @@ def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, aske
         "asked": sorted({d for d in asked if d in held and d in sizes}),
         "repaired": [] if spike is None else sorted(
             d for d in sizes if d in held and d not in changed and held[d].get("spike") != spike.get(d)),
+        "volume": sorted(d for d in sizes if d in held and d not in changed
+                         and server_volume.folded_under_another_rule(d, held[d])),
     }
 
 
@@ -150,7 +156,7 @@ def plan_days(plan: dict) -> List[str]:
 
 
 #: The reasons days_to_fold names, every one of them folded.
-PLAN_REASONS = ("new", "holes", "changed", "session", "asked", "repaired")
+PLAN_REASONS = ("new", "holes", "changed", "session", "asked", "repaired", "volume")
 
 
 def period_of(day: str, series: str) -> str:

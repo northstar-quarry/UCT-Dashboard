@@ -24,12 +24,27 @@ import numpy as np
 
 #: the series whose volume is the 15m bars' whole shares, and that base
 ROLLED = ("30", "60", "60e")
+#: ⭐ THE RULE'S VERSION, recorded in the build ledger for every day a build folds (`"volume"`). A held day from CHECK_FROM
+#: on whose entry names another version (or none: folded by a build before the rule was recorded) is folded again by the
+#: next daily run (`daily.days_to_fold` reason `volume`; build.py folds it without --rebuild), so a day a build of older
+#: code folded never keeps the old volumes. Rule 1 (2026-12-18): every day from 2026-02-23 (the vendor's first
+#: fractional volumes) through 2026-12-16 was folded under it by the one-off refold of 2026-12-18 (PR #5357's code), so
+#: the check starts at the first day that refold did not cover. CHANGING THE RULE: raise RULE and set CHECK_FROM to the
+#: first day the change alters (here that would be 2026-02-23: no earlier day holds a fractional volume).
+RULE = 1
+CHECK_FROM = "2026-12-17"
 BASE = "15"
 SCALE = 10 ** 6                     # piece.WORK_SCALE: the builder's volume integers
 
 
 class VolumeError(ValueError):
     pass
+
+
+def folded_under_another_rule(day: str, entry) -> bool:
+    """A held day (`entry`: its build-ledger entry) whose 30 / 60 / 60e volumes may not be RULE's: from CHECK_FROM on,
+    folded under another version or before versions were recorded."""
+    return bool(entry) and day >= CHECK_FROM and entry.get("volume") != RULE
 
 
 def apply(series: str, rec: np.ndarray, offs: np.ndarray, base: np.ndarray, base_offs: np.ndarray,

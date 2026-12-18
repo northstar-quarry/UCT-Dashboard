@@ -108,3 +108,30 @@ def test_bars_that_are_not_the_15m_buckets_stop_the_build():
     rec["t"] = [0, 3600]                                                   # a bucket the 15m bars do not hold
     with pytest.raises(SV.VolumeError):
         SV.apply("30", rec, np.array([0, 2]), base, np.array([0, 3]), lambda t: t // 1800 * 1800)
+
+
+def test_a_day_folded_under_another_volume_rule_is_folded_again_by_the_next_run(tmp_path):
+    """The rule's version is in the build ledger: a held day from CHECK_FROM on that a build of older code folded (no
+    version, or another) is planned again (`volume`) and folded again by a plain build; one folded under it is not."""
+    import json
+    from tools.history_lake import daily as D
+    day = date(2026, 12, 17)
+    assert day.isoformat() >= SV.CHECK_FROM
+    raw, out = _raw(tmp_path / "raw", day, fractional=True), tmp_path / "out"
+    _build(raw, out, day)
+    led = json.loads((out / "ledger.json").read_text())
+    assert led["days"][day.isoformat()]["volume"] == SV.RULE
+    assert _build(raw, out, day)["days"] == []                             # folded under the rule: nothing to do
+    for old in (None, SV.RULE - 1):                                       # a build before the rule; an older rule
+        entry = dict(led["days"][day.isoformat()])
+        entry.pop("volume")
+        if old is not None:
+            entry["volume"] = old
+        (out / "ledger.json").write_text(json.dumps({**led, "days": {day.isoformat(): entry}}))
+        size = {day.isoformat(): entry["size"]}
+        assert D.days_to_fold(size, {day.isoformat(): entry})["volume"] == [day.isoformat()]
+        assert [d["day"] for d in _build(raw, out, day)["days"]] == [day.isoformat()]     # no --rebuild needed
+        assert json.loads((out / "ledger.json").read_text())["days"][day.isoformat()]["volume"] == SV.RULE
+    # a day before CHECK_FROM (refolded under the rule by the one-off refold of 2026-12-18) is never planned for it
+    rule = {"size": 1, "session": D.bucketing.SESSION_RULE}
+    assert D.days_to_fold({"2026-12-16": 1}, {"2026-12-16": rule})["volume"] == []

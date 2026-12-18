@@ -482,11 +482,15 @@ class Builder:
                     stale_rule = bucketing.folded_under_another_rule(day, done)
                     # (2026-12-18) bars-api repaired the day (again, or undid a repair) since it was folded
                     new_repair = self.spike is not None and done.get("spike") != self.spike.digest(day)
-                    if done.get("size") == size and not stale_rule and not new_repair:
+                    old_volume = server_volume.folded_under_another_rule(day, done)
+                    if done.get("size") == size and not stale_rule and not new_repair and not old_volume:
                         self.summary["skipped_days"].append(day)
                         continue
                     if new_repair and done.get("size") == size and not stale_rule:
                         self.log(f"{day}: bars-api's spike repairs changed since it was folded; folding it in again")
+                    elif old_volume and done.get("size") == size and not stale_rule:
+                        self.log(f"{day}: folded under volume rule {done.get('volume')!r}, not "
+                                 f"{server_volume.RULE!r}; folding it in again")
                     elif stale_rule:
                         self.log(f"{day}: folded under session rule {done.get('session')!r}, not "
                                  f"{bucketing.SESSION_RULE!r}; folding it in again")
@@ -558,7 +562,8 @@ class Builder:
             vol_base = None
         t2 = time.perf_counter()
         st = dd.stats
-        self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE}
+        self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE,
+                              "volume": server_volume.RULE}
         spike = self.spike.digest(day) if self.spike is not None else None
         if spike is not None:
             self.day_info[day]["spike"] = spike      # the repair object these bars carry
