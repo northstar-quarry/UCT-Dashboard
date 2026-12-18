@@ -202,6 +202,12 @@ RESUME_MAX_FLAGS = 250_000
 #: marker under FAST_DEATH_S old means that process died in the run (a deploy kills a run ~15 min or more in); after
 #: FAST_DEATHS_MAX such starts in a row the marker is REFUSED (an ERROR line) until the next pair of builds
 _STARTS_FILE = "pack_reconcile_starts.json"
+#: (2026-12-18, FLAG CAP) the flags one run holds at most (PACK_RECONCILE_MAX_FLAGS). 12-16's 1,019,620 flags ran
+#: all night; the 3,091,160 of 12-18 did not survive a reload. Past it the comparison stops (an ERROR, `cut` "flags"),
+#: no flag past the cap is ever held in memory (a pack's missing / absent bars are counted, not kept), and the next
+#: run starts its packs where this one stopped (`_ROTATE_FILE`), so the rest is compared on later runs.
+MAX_FLAGS_DEFAULT = 750_000
+_ROTATE_FILE = "pack_reconcile_rotate.json"
 FAST_DEATH_S = 300.0
 FAST_DEATHS_MAX = 3
 _running = threading.Event()
@@ -440,13 +446,15 @@ def _sign(dv: int) -> str:
 
 
 def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
-                 stop: Optional[Callable[[], Optional[str]]] = None) -> dict:
+                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
     dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth | eth-ext
     (`is_eth`: eth 60 = the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
     (review L1) An extended hour bars-api holds fewer than four 15m rows of is never flagged (`eth_partial`): its sum is
     short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
-    stay, every one past the noise floor (review HIGH, 4)."""
+    stay, every one past the noise floor (review HIGH, 4).
+    (2026-12-18, FLAG CAP) `room`: the flags this pack may still add (None: no cap). A flag past it is never kept (a
+    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`)."""
     from api.services import bars_sqlite
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
@@ -464,9 +472,20 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st.update(absent_flagged=0, absent_outside=0, absent_breaker=False)
     lacking: List[dict] = []
     gaps: List[dict] = []
+    n_lacking = n_gaps = 0
+    f0 = len(out["flags"])
+    st["capped"] = 0
+
+    def keep() -> bool:                                 # (FLAG CAP) one more flag fits in this pack's room
+        if room is None or len(out["flags"]) - f0 + len(lacking) + len(gaps) < room:
+            return True
+        st["capped"] += 1
+        return False
     want = {(s, t) for s, wtf, t in watch if wtf == tf}
     for sym in fmt.iter_symbols(tr):
         why = stop() if stop else None
+        if not why and st["capped"]:
+            why = "flags"
         if why:
             st["cut"] = why
             break
@@ -500,9 +519,11 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if absent and mine and min(mine) <= t <= max(mine):
                     # (BARS BARS-API LACKS) inside bars-api's own stored span of this series: the vendor decides
                     pv = int(round(float(b.get("v") or 0)))
-                    gaps.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "absent",
-                                 "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]), "stored": None,
-                                 "dv": -pv, "sign": "absent"})
+                    n_gaps += 1
+                    if keep():
+                        gaps.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "absent",
+                                     "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]), "stored": None,
+                                     "dv": -pv, "sign": "absent"})
                 elif absent:
                     st["absent_outside"] += 1           # before bars-api's first / after its last row: counted only
             elif v == "basis":
@@ -518,7 +539,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if hl and _hl_differs(b["h"], b["l"], m[2], m[3]):
                     f["hl"] = True
                     st["flagged_hl"] += 1
-                out["flags"].append(f)
+                if keep():
+                    out["flags"].append(f)
         if missing:
             # (BARS THE PACK LACKS) bars-api's rows inside this symbol's packed span that the pack does not hold
             packed = {int(b["t"]) for b in served}
@@ -526,28 +548,30 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 m = mine[t]
                 if t in packed or not lo <= t <= hi or not _packable(label, tf, t, m, eth60):
                     continue
-                lacking.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "missing", "packed": None,
-                                "stored": _row(m[1:6]), "dv": int(round(float(m[5] or 0))), "sign": "missing"})
+                n_lacking += 1
+                if keep():
+                    lacking.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "missing", "packed": None,
+                                    "stored": _row(m[1:6]), "dv": int(round(float(m[5] or 0))), "sign": "missing"})
                 if (sym, t) in want:
                     out["probes"].append({"sym": sym, "tf": tf, "t": t, "pack": label, "packed": None,
                                           "stored": _row(m[1:6]), "verdict": "missing"})
         time.sleep(0)                                   # the serving threads' turn
     compared = st["bars"] - st["absent"]
-    if lacking:
-        if len(lacking) > breaker_pct() / 100.0 * max(1, compared):
+    if n_lacking:
+        if n_lacking > breaker_pct() / 100.0 * max(1, compared):
             st["missing_breaker"] = True
             log.error("[pack-reconcile] MISSING BREAKER %s %sm: the pack lacks %d of bars-api's bars beside %d compared "
                       "(over %.1f%%): none of them is flagged (another session or grid, not a lost bar)", label, tf,
-                      len(lacking), compared, breaker_pct())
+                      n_lacking, compared, breaker_pct())
         else:
             st["missing"] = len(lacking)
             out["flags"].extend(lacking)
-    if gaps:
-        if len(gaps) > breaker_pct() / 100.0 * max(1, compared):
+    if n_gaps:
+        if n_gaps > breaker_pct() / 100.0 * max(1, compared):
             st["absent_breaker"] = True
             log.error("[pack-reconcile] ABSENT BREAKER %s %sm: bars-api lacks %d of the pack's bars beside %d compared "
                       "(over %.1f%%): none of them is flagged (another session or grid, not a lost bar)", label, tf,
-                      len(gaps), compared, breaker_pct())
+                      n_gaps, compared, breaker_pct())
         else:
             st["absent_flagged"] = len(gaps)
             out["flags"].extend(gaps)
@@ -556,6 +580,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         log.error("[pack-reconcile] BREAKER %s %sm: %d flags of %d compared bars (over %.1f%%, every one past the noise "
                   "floor): they still go to the vendor's arbitration", label, tf, st["flagged"], compared,
                   breaker_pct())
+    if st["capped"]:
+        st["cut"] = "flags"
     return st
 
 
@@ -1248,6 +1274,34 @@ def _save_progress(marker: str, rows: dict, done: set, counts: dict, symbols: Li
         "rows": {s: {tf: [ks[k] for k in sorted(ks)] for tf, ks in by.items()} for s, by in rows.items()}})
 
 
+def max_flags() -> int:
+    """(FLAG CAP) the flags one run holds at most (PACK_RECONCILE_MAX_FLAGS, MAX_FLAGS_DEFAULT)."""
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_MAX_FLAGS", MAX_FLAGS_DEFAULT)))
+    except ValueError:
+        return MAX_FLAGS_DEFAULT
+
+
+def _rotated(entries: List[Tuple[str, str, dict]], start: Optional[str]) -> List[Tuple[str, str, dict]]:
+    """(FLAG CAP) the packs in their order, from `start` ("label:tf", where the last run's cap stopped) round."""
+    keys = [f"{label}:{tf}" for label, tf, _e in entries]
+    i = keys.index(start) if start in keys else 0
+    return entries[i:] + entries[:i]
+
+
+def _log_breakdown(marker: Optional[str], flags: List[dict]) -> None:
+    """(FLAG CAP) what the flags ARE, before any vendor read: by kind, by pack, the largest tickers, the sessions."""
+    from collections import Counter
+    kinds = Counter(("hl" if f.get("hl") else f.get("kind") or f["sign"]) for f in flags)
+    packs = Counter(f"{f['pack']}:{f['tf']}" for f in flags)
+    syms = Counter(f["sym"] for f in flags)
+    days = Counter(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y-%m-%d") for f in flags)
+    log.warning("[pack-reconcile] flags of %s: %d | by kind %s | by pack %s | %d tickers, the largest %s | %d sessions "
+                "%s..%s, the largest %s", marker, len(flags), dict(kinds.most_common()), dict(packs.most_common()),
+                len(syms), syms.most_common(10), len(days), min(days) if days else None, max(days) if days else None,
+                days.most_common(5))
+
+
 def resume_max_bytes() -> float:
     """(NO CRASH LOOP) the largest resume file `_load_progress` parses (PACK_RECONCILE_RESUME_MAX_MB)."""
     try:
@@ -1353,8 +1407,9 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         else:
             acc = {"flags": [], "probes": [], "counted": {}}
             packs = []
-            for label, tf, entry in pack_entries(main, eth):
-                why = stop()
+            cap = max_flags()
+            for label, tf, entry in _rotated(pack_entries(main, eth), _read_json(_ROTATE_FILE).get("start")):
+                why = stop() or ("flags" if len(acc["flags"]) >= cap else None)
                 if why:
                     packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
                     continue
@@ -1363,12 +1418,22 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     packs.append({"pack": label, "tf": tf, "error": "unreadable"})
                     continue
                 flags0 = len(acc["flags"])
-                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop,
+                                  room=None if tf in count_tfs() else cap - len(acc["flags"]))   # 1m: counted only
                 del data
                 if tf in count_tfs():                       # counted only: never published
                     acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
                     del acc["flags"][flags0:]
                 packs.append(st)
+            first = next((p for p in packs if p.get("cut") == "flags"), None)
+            if first is not None:                       # (FLAG CAP) the next run starts where this one stopped
+                _write_json(_ROTATE_FILE, {"start": f"{first['pack']}:{first['tf']}", "marker": marker})
+                log.error("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), stopped at %s:%s; %d packs left to "
+                          "the next run", marker, len(acc["flags"]), cap, first["pack"], first["tf"],
+                          sum(1 for p in packs if p.get("cut") == "flags"))
+            else:
+                _drop(_ROTATE_FILE)
+            _log_breakdown(marker, acc["flags"])
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
                 if len(acc["flags"]) <= RESUME_MAX_FLAGS:
                     _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
